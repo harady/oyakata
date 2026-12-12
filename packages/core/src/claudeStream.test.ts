@@ -422,6 +422,19 @@ test('a new reply starts afresh, and the end of the turn clears what was streame
   assert.deepEqual(reduceStreamingReply(reply, one(RESULT_INTERRUPTED)), NO_STREAMING_REPLY)
 })
 
+test('the agent rests until it goes on, writes again or ends its turn', () => {
+  const resting = reduceStreamingReply(NO_STREAMING_REPLY, { kind: 'resting', on: true, durationMs: 600000 })
+  assert.deepEqual(resting, { blocks: [], resting: { durationMs: 600000 } })
+  assert.deepEqual(reduceStreamingReply(NO_STREAMING_REPLY, { kind: 'resting', on: true }), { blocks: [], resting: {} })
+  assert.equal(reduceStreamingReply(resting, { kind: 'resting', on: false }), NO_STREAMING_REPLY)
+  assert.equal(reduceStreamingReply(NO_STREAMING_REPLY, { kind: 'resting', on: false }), NO_STREAMING_REPLY)
+  assert.equal(reduceStreamingReply(resting, { kind: 'message-start', messageId: 'msg_3' }).resting, undefined)
+  assert.equal(reduceStreamingReply(resting, one(RESULT_INTERRUPTED)), NO_STREAMING_REPLY)
+  // Text written before it rested stays.
+  const written = reduceStreamingReply(reduceStreamingReply(NO_STREAMING_REPLY, { kind: 'text-delta', index: 0, text: 'a' }), { kind: 'resting', on: true })
+  assert.deepEqual(reduceStreamingReply(written, { kind: 'resting', on: false }), { blocks: [{ index: 0, text: 'a' }] })
+})
+
 test('that requests were allowed for full access stays past the turn, till the next turn starts', () => {
   let reply = reduceStreamingReply(NO_STREAMING_REPLY, { kind: 'message-start', messageId: 'm' })
   reply = reduceStreamingReply(reply, { kind: 'codex-allowed', on: true })

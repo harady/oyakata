@@ -44,6 +44,8 @@ export type ClaudeStreamEvent =
     }
   /** The agent began or finished compacting its conversation (Codex's app-server says so). */
   | { kind: 'compacting'; on: boolean }
+  /** The agent began or finished resting for a while in its turn (Codex's app-server says so). */
+  | { kind: 'resting'; on: boolean; durationMs?: number }
   /** The turn failed because the agent's sign-in no longer works. */
   | { kind: 'sign-in-failed' }
   /** An explicit Codex compaction requested by the user. */
@@ -586,6 +588,8 @@ export interface StreamingReply {
   blocks: { index: number; text: string }[]
   compactingSince?: number
   compactionError?: string
+  /** The agent rests in its turn, for as long as it said when it knows (until it goes on or the turn ends). */
+  resting?: { durationMs?: number }
   /** Requests were allowed for full access chosen during the turn (see codex-allowed): kept past its end. */
   allowed?: true
 }
@@ -609,6 +613,13 @@ export function reduceStreamingReply(prev: StreamingReply, event: ClaudeStreamEv
       return event.messageId ? { messageId: event.messageId, blocks: [], ...lasting(prev) } : { blocks: [], ...lasting(prev) }
     case 'turn-end':
       return prev.allowed ? { blocks: [], allowed: true } : NO_STREAMING_REPLY
+    case 'resting': {
+      if (event.on) return { ...prev, resting: event.durationMs !== undefined ? { durationMs: event.durationMs } : {} }
+      if (!prev.resting) return prev
+      const next: StreamingReply = { ...prev }
+      delete next.resting
+      return !next.blocks.length && Object.keys(next).length === 1 ? NO_STREAMING_REPLY : next
+    }
     case 'codex-allowed': {
       if (event.on) return prev.allowed ? prev : { ...prev, allowed: true }
       if (!prev.allowed) return prev

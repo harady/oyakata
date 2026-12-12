@@ -324,7 +324,7 @@ export function codexServerStarted(
         if (s.tasks.accept(event)) tasksChanged = true
         // An agent it started: its turns and its reply are its task's, not the chat's.
         if ((event.kind === 'turn-start' || event.kind === 'turn-end') && event.subagent) continue
-        if ((event.kind === 'text-delta' || event.kind === 'compacting') && event.threadId && s.threadId && event.threadId !== s.threadId) continue
+        if ((event.kind === 'text-delta' || event.kind === 'compacting' || event.kind === 'resting') && event.threadId && s.threadId && event.threadId !== s.threadId) continue
         switch (event.kind) {
           case 'response': {
             const then = s.answers.get(event.id)
@@ -390,6 +390,9 @@ export function codexServerStarted(
           }
           case 'compacting':
             page('stream:event', sessionId, { kind: 'compacting', on: event.on } satisfies ClaudeStreamEvent)
+            break
+          case 'resting':
+            page('stream:event', sessionId, { kind: 'resting', on: event.on, ...(event.durationMs !== undefined ? { durationMs: event.durationMs } : {}) } satisfies ClaudeStreamEvent)
             break
           case 'text-delta':
             if (s.replyItem !== event.itemId) {

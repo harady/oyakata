@@ -51,6 +51,7 @@ const finishHello = join(userData, 'finish-hello')
 const finishOrdinaryCompactPrompt = join(userData, 'finish-ordinary-compact-prompt')
 const finishRecordedChanges = join(userData, 'finish-recorded-changes')
 const finishHelper = join(userData, 'finish-helper')
+const finishRest = join(userData, 'finish-rest')
 const sendThirdApproval = join(userData, 'send-third-approval')
 const sendFourthApproval = join(userData, 'send-fourth-approval')
 const ordinaryCompactPrompt = '/compact is a command I want to learn about'
@@ -313,6 +314,13 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
           environmentId: null, startedAtMs: 1, cwd: ${JSON.stringify(work)},
           reason: 'Read the reference and save the result', permissions: ${JSON.stringify(requestedAccess)},
         } })
+      } else if (text === 'rest') {
+        // It rests in its turn, as the sleep tool of persistent mode says it, then goes on.
+        const rest = { type: 'sleep', id: 'sleep-1', durationMs: 600000 }
+        out({ method: 'item/started', params: { threadId, turnId: turn, item: rest } })
+        await waitForSignal(${JSON.stringify(finishRest)})
+        out({ method: 'item/completed', params: { threadId, turnId: turn, item: rest } })
+        await reply('Rested and went on.')
       } else if (text === 'slow') {
         out({ method: 'item/agentMessage/delta', params: { threadId, turnId: turn, itemId: 'msg_slow', delta: 'Thinking for a long while' } })
         held = setTimeout(() => {}, 600_000)
@@ -770,6 +778,15 @@ try {
   check('a request for a previous turn is declined without a card', await until(() =>
     JSON.stringify(permissionReply('stale access')?.result) === JSON.stringify({ permissions: {}, scope: 'turn' })) &&
     (await permissionCard.count()) === 0)
+  await settled(page)
+
+  // Resting in its turn (persistent mode) says so, with how long, in place of Thinking.
+  await box.fill('rest')
+  await box.press('Enter')
+  const restingRow = page.locator('.chat-list .chat-working')
+  check('resting in its turn shows, with for how long', await until(async () => (await restingRow.innerText()).includes('Resting (10m 00s)')), await restingRow.innerText().catch(() => ''))
+  writeFileSync(finishRest, '')
+  check('and goes once it goes on', await until(async () => (await page.locator('.chat-list').innerText()).includes('Rested and went on.') && !(await page.locator('.chat-list').innerText()).includes('Resting')))
   await settled(page)
 
   await box.fill('slow')

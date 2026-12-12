@@ -1170,6 +1170,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Go on from before this message. Its text is put back in the box, but not its pictures. The conversation as it is now stays in the history.': 'このメッセージの手前からやり直します。文は入力欄に戻りますが、画像は戻りません。いまの会話は履歴に残ります。',
   Thought: '思考',
   'Waiting for your answer': '回答を待っています',
+  Resting: '一時停止中',
+  'Resting ({time})': '一時停止中（{time}）',
   'Add a message to the queue…': 'メッセージをキューに追加…',
   'Stops the current turn (Esc)': '今の作業を止めます（Esc）',
   Stop: '停止',

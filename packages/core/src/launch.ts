@@ -164,6 +164,14 @@ export function effortChoices(vendor: VendorId, model?: ModelChoice): string[] {
   return LAUNCH_SPECS[vendor]?.efforts ?? []
 }
 
+/**
+ * An effort level as the menus and chips name it: as the agent calls it, but for Codex's
+ * persistent level, which keeps it working on a long task (a day at a time), marked with ∞.
+ */
+export function effortLabel(effort: string): string {
+  return effort === 'persistent' ? '∞ persistent' : effort
+}
+
 /** Permission modes to offer for a vendor. Empty when it takes none. */
 export function permissionChoices(vendor: VendorId): PermissionChoice[] {
   return LAUNCH_SPECS[vendor]?.permissions ?? []

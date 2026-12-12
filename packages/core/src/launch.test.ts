@@ -7,6 +7,7 @@ import {
   continuesConversation,
   createInitialState,
   effortChoices,
+  effortLabel,
   effortModel,
   type VendorId,
   launchOptionArgs,
@@ -294,6 +295,11 @@ test('effort choices follow the model when the vendor lists them', () => {
   assert.deepEqual(effortChoices('claude'), ['low', 'medium', 'high', 'xhigh', 'max'])
   assert.deepEqual(effortChoices('codex', { id: 'm', label: 'm', efforts: ['low', 'ultra'] }), ['low', 'ultra'])
   assert.deepEqual(effortChoices('shell'), [])
+})
+
+test('Codex\'s persistent level is named with ∞; the others as the agent names them', () => {
+  assert.equal(effortLabel('persistent'), '∞ persistent')
+  for (const effort of ['low', 'xhigh', 'ultra']) assert.equal(effortLabel(effort), effort)
 })
 
 test('with no model chosen or configured, Codex and Grok Build offer the levels of their first listed model', () => {

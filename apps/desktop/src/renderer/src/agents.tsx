@@ -8,6 +8,7 @@ import {
   currentWindows,
   defaultEffort,
   effortChoices,
+  effortLabel,
   effortModel,
   findModel,
   hasFastMode,
@@ -194,13 +195,13 @@ export function LaunchOptionFields(props: {
       <label>
         {t('Effort')}
         <select value={value.effort ?? ''} onChange={(e) => props.onChange({ ...value, effort: e.target.value })}>
-          <option value="">{effortDefault ? t('Default ({effort})', { effort: effortDefault.effort }) : t('Default')}</option>
+          <option value="">{effortDefault ? t('Default ({effort})', { effort: effortLabel(effortDefault.effort) }) : t('Default')}</option>
           {efforts.map((e) => (
             <option key={e} value={e}>
-              {e}
+              {effortLabel(e)}
             </option>
           ))}
-          {value.effort && !efforts.includes(value.effort) && <option value={value.effort}>{value.effort}</option>}
+          {value.effort && !efforts.includes(value.effort) && <option value={value.effort}>{effortLabel(value.effort)}</option>}
         </select>
       </label>
       {permissions.length > 0 && (
@@ -317,7 +318,7 @@ export function SessionOptionsChips(props: {
       {(info?.context || contextRequest > 0) && <ContextChip session={session} context={info?.context} openRequest={contextRequest} />}
       <ChipMenu
         className="model-chip"
-        label={[shownModel, effort, fast ? t('Fast') : null].filter(Boolean).join(' · ')}
+        label={[shownModel, effort && effortLabel(effort), fast ? t('Fast') : null].filter(Boolean).join(' · ')}
         title={t('Model and effort')}
         onOpen={reread}
         openRequest={modelRequest}
@@ -806,7 +807,7 @@ function ModelMenu(props: {
       <div className="submenu-anchor">
         <MenuItem
           label={t('Effort')}
-          hint={launch.effort ?? (effortDefault ? t('Default ({effort})', { effort: effortDefault.effort }) : t('Default'))}
+          hint={launch.effort ? effortLabel(launch.effort) : effortDefault ? t('Default ({effort})', { effort: effortLabel(effortDefault.effort) }) : t('Default')}
           arrow
           expanded={sub === 'effort'}
           // Opens: pointing at it has opened it already, and a click must not close it again.
@@ -817,7 +818,7 @@ function ModelMenu(props: {
           <div className="options-menu submenu" role="menu" aria-label={t('Effort')}>
             <MenuList>
               <MenuItem
-                label={effortDefault ? t('Default ({effort})', { effort: effortDefault.effort }) : t('Default')}
+                label={effortDefault ? t('Default ({effort})', { effort: effortLabel(effortDefault.effort) }) : t('Default')}
                 detail={
                   effortDefault?.from === 'settings'
                     ? t('As configured for {agent}', { agent })
@@ -829,7 +830,7 @@ function ModelMenu(props: {
                 onPick={() => apply({ ...launch, effort: undefined }) && close()}
               />
               {efforts.map((e, i) => (
-                <MenuItem key={e} label={e} digit={i + 1} checked={launch.effort === e} onPick={() => apply({ ...launch, effort: e }) && close()} />
+                <MenuItem key={e} label={effortLabel(e)} digit={i + 1} checked={launch.effort === e} onPick={() => apply({ ...launch, effort: e }) && close()} />
               ))}
             </MenuList>
           </div>
