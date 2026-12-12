@@ -41,6 +41,7 @@ const midTurnPrompt = join(userData, 'mid-turn-prompt.txt')
 const imagesLog = join(userData, 'images.log')
 const finishHello = join(userData, 'finish-hello')
 const finishCompact = join(userData, 'finish-compact')
+const finishWaiting = join(userData, 'finish-waiting')
 const appTemp = join(userData, 'tmp')
 mkdirSync(appTemp, { recursive: true })
 
@@ -138,6 +139,7 @@ if (args.includes('--no-session-persistence')) {
   out({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: ['compact'] })
   let n = 0
   let held = null
+  const waiting = []
   let hookSaid = ''
   const asked = new Map()
   const taskDir = join(${JSON.stringify(appTemp)}, 'claude', '0123456789abcdef', id, 'tasks')
@@ -220,6 +222,15 @@ if (args.includes('--no-session-persistence')) {
           held = null
           record({ type: 'user', uuid: 'i' + ++n, message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } })
           out({ type: 'result', subtype: 'error_during_execution', is_error: true, terminal_reason: 'aborted_streaming' })
+          // What was sent while it worked is not dropped: as Claude Code does, it takes it all at
+          // once, as one message with a block for each, and works on it (until the check lets it end).
+          const texts = waiting.splice(0)
+          if (texts.length) {
+            record({ type: 'user', uuid: 'q' + ++n, message: { role: 'user', content: texts.map((t, k) => ({ type: 'text', text: k < texts.length - 1 ? t + '\\n' : t })) } })
+            void hook('UserPromptSubmit', { prompt: texts.join('\\n') })
+              .then(() => waitForSignal(${JSON.stringify(finishWaiting)}))
+              .then(() => reply('Took the waiting messages.'))
+          }
         }
         continue
       }
@@ -244,6 +255,11 @@ if (args.includes('--no-session-persistence')) {
       const text = m.message.content.filter((c) => c.type === 'text').map((c) => c.text).join('')
       if (held && text === 'update the running reply') {
         appendFileSync(${JSON.stringify(midTurnPrompt)}, text)
+        continue
+      }
+      // Anything else sent while a long reply runs waits for that reply to end.
+      if (held) {
+        waiting.push(text)
         continue
       }
       const images = m.message.content.filter((c) => c.type === 'image').length
@@ -718,6 +734,8 @@ try {
   if (!afterShown) await shotTasks('chat-after-figure.png')
   const afterState = await page.evaluate(() => JSON.stringify({ users: [...document.querySelectorAll('.chat-user-text')].slice(-3).map((el) => el.textContent), composer: (document.querySelector('.composer')?.textContent ?? '').slice(0, 200), streaming: document.querySelectorAll('.chat-streaming').length, stop: document.querySelectorAll('.composer .stop').length, tail: [...(document.querySelector('.chat-list')?.children ?? [])].slice(-5).map((el) => el.className) }))
   check('a message sent after the figure still shows', afterShown, afterState)
+  // The chat is longer now: a figure is not squeezed to its border by what is added below it.
+  check('the figure keeps its height as the chat grows', ((await visual.boundingBox())?.height ?? 0) >= visualHeight, String((await visual.boundingBox())?.height))
   await turnEnded()
 
   // Two questions: one at a time, the way between them at the top.
@@ -832,6 +850,33 @@ try {
   check('Stop interrupts it, and what it had written goes', await until(async () => (await page.locator('.chat-streaming').count()) === 0))
   check('the interruption shows', await until(async () => (await page.locator('.chat-list').innerText()).includes('Interrupted')))
   await page.screenshot({ path: join(shotsDir, 'chat-only.png') })
+  // What the stop dropped says so once the agent is quiet, to be sent again.
+  const droppedUpdate = page.locator('.chat-sent-card.lost').filter({ hasText: 'update the running reply' })
+  check('a message the stop dropped says it seems not delivered', await until(async () => (await droppedUpdate.count()) === 1, 20_000))
+  await droppedUpdate.getByRole('button', { name: 'Put back in the box' }).click()
+  check('and goes back to the box', await until(async () => (await box.inputValue()) === 'update the running reply' && (await droppedUpdate.count()) === 0))
+  await box.fill('')
+
+  // Messages sent while it works, then Stop: the agent takes them at once, as one message. Each
+  // shows as delivered, none left waiting as queued while it works on them.
+  const sentMeanwhile = ['Make the first draft shorter, it runs too long.', 'Or start it again.', 'And keep the title as it was.']
+  await box.fill('slow')
+  await box.press('Enter')
+  await until(async () => (await page.locator('.chat-streaming').innerText()).includes('Thinking for a long while'))
+  for (const words of sentMeanwhile) {
+    await box.fill(words)
+    await box.press('Enter')
+    await until(async () => (await page.locator('.chat-sent-card').filter({ hasText: words }).count()) === 1)
+  }
+  check('messages sent while it works wait as queued', (await page.locator('.chat-sent-card').count()) === sentMeanwhile.length)
+  await page.locator('.composer .stop').click()
+  check('stopped, it takes them all as one message', await until(async () => (await page.locator('.chat-user').filter({ hasText: sentMeanwhile[1] }).count()) === 1), (await page.locator('.chat-list').innerText()).slice(-300))
+  check('and none of them is left waiting while it works on them',
+    await until(async () => (await page.locator('.chat-sent-card').count()) === 0 && (await page.locator('.composer .stop').count()) === 1),
+    JSON.stringify(await page.locator('.chat-sent-card').allInnerTexts()))
+  writeFileSync(finishWaiting, '')
+  check('it answers them', await until(async () => (await page.locator('.chat-list').innerText()).includes('Took the waiting messages.')))
+  await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
 
   // A sign-in that no longer works: signed in at a shell beside the chat, then gone on with.
   const signInBar = page.locator('.pane .sign-in-bar')

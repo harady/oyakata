@@ -57,7 +57,7 @@ How new sessions start. Agents that only support a terminal always use it.
 | --- | --- | --- |
 | **Agent** | The agent the New session page offers first. | Claude |
 | **Start sessions in** | Whether a new session opens as a Chat or in a Terminal. | Chat |
-| **Each agent's Model, Effort and Permissions** | One block per agent (Claude, Codex, Grok Build, Antigravity): the model, the effort and the permission mode a new session starts with. Choose Default to leave each to the agent's own configuration. The choices are the ones the agent itself offers. | Default |
+| **Each agent's Model, Effort and Permissions** | One block per agent (Claude, Codex, Grok Build, Antigravity): the model, the effort and the permission mode a new session starts with. Choose Default to leave each to the agent's own configuration. The choices are the ones the agent itself offers. The model, effort and permission mode you start a session with on the New session page are saved here for the agent's next new session (a change made in a running session is not); a permission mode remembered for the folder comes first, and turning the worktree on is remembered for the folder too. | Default |
 
 ### Worktrees
 
@@ -113,6 +113,7 @@ For each agent (Claude Code, Codex, Grok Build, Antigravity) there is a row with
 
 - **the command it starts with.** Empty uses the agent's usual command (shown in the box).
 - **Check again**, which looks again at whether the agent is installed and signed in.
+- A note when a newer release of Claude Code, Codex or Antigravity is out, with the command to type in a terminal (`<command> update`) and a button that copies it. The same note, with an **Update** button that opens a terminal with the command typed, shows when you choose the agent on the New session page. Nothing is updated unless you press Enter in that terminal.
 - **Show on the New session page**, to leave out an agent you do not use.
 - **Environment variables**, one `NAME=value` a line, that new sessions of that agent start with. They are saved as plain text: keep secrets such as API keys out.
 

@@ -121,7 +121,19 @@ test('the processes under one are found from what ps lists, each once', () => {
 test('the session host and all under it change at once: processors for all, priority below it (Windows)', { skip: process.platform !== 'win32' }, async () => {
   // A parent that starts a child, and says its ID.
   const parent = spawn(process.execPath, ['-e', `const c = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)'], { stdio: 'ignore', windowsHide: true }); console.log(c.pid); setTimeout(() => {}, 60_000)`], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
-  const read = (pid: number, what: string) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-Process -Id ${pid}).${what}`], { encoding: 'utf8', windowsHide: true }).trim()
+  // PowerShell itself sometimes fails to start on a busy machine, with no output at all: ask again before giving up.
+  const read = (pid: number, what: string): string => {
+    for (let tries = 1; ; tries++) {
+      try {
+        const answer = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-Process -Id ${pid}).${what}`], { encoding: 'utf8', windowsHide: true }).trim()
+        if (answer !== '') return answer
+        if (tries >= 3) throw new Error(`The process query gave no ${what}`)
+      } catch (err) {
+        if (tries >= 3) throw err
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000)
+    }
+  }
   let childPid = 0
   try {
     childPid = Number(await new Promise<string>((done) => parent.stdout!.once('data', (d) => done(String(d)))))

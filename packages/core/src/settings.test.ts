@@ -26,6 +26,9 @@ import {
   suggestsPrompts,
   followUpsOf,
   sendsWithModifierEnter,
+  rememberStartedOptions,
+  rememberWorktree,
+  worktreeRemembered,
   sendWhileWorking,
   takesMessagesInTurn,
   keepsProcessorsFree,
@@ -527,4 +530,46 @@ test('sending with Ctrl+Enter is off unless turned on, and only the on state is 
   // Settings saved before the item existed, or holding something else, read as off.
   assert.equal(sendsWithModifierEnter(parseState({ ...JSON.parse(JSON.stringify(fresh)), settings: {} })!.settings), false)
   assert.equal(sendsWithModifierEnter(parseState({ ...JSON.parse(JSON.stringify(fresh)), settings: { sendWithModifierEnter: 'yes' } })!.settings), false)
+})
+
+test('the model, effort and permission a session started with are the next new session\'s', () => {
+  const base = updateSettings(createInitialState(), {})
+  const withPermission = setNewSessionDefaults(base, 'claude', { permission: 'plan', model: 'sonnet', effort: 'high' })
+  // Another model with no effort: the effort of the one before does not stay.
+  const second = rememberStartedOptions(withPermission, 'claude', { model: 'opus', permission: 'acceptEdits' })
+  assert.deepEqual(second.settings?.newSessionDefaults?.claude, { permission: 'acceptEdits', model: 'opus' })
+  // The same again changes nothing.
+  assert.equal(rememberStartedOptions(second, 'claude', { model: 'opus', permission: 'acceptEdits' }), second)
+  // The agent's own model and mode (none picked) clear both.
+  assert.equal(rememberStartedOptions(second, 'claude', {}).settings?.newSessionDefaults?.claude, undefined)
+  // A mode the agent does not know is not kept.
+  assert.deepEqual(rememberStartedOptions(second, 'claude', { permission: 'nope' }).settings?.newSessionDefaults?.claude, undefined)
+  // Every agent that has options remembers its mode.
+  for (const [vendor, permission] of [['codex', 'read-only'], ['grok', 'plan'], ['antigravity', 'auto']] as const) {
+    assert.equal(rememberStartedOptions(base, vendor, { permission }).settings?.newSessionDefaults?.[vendor]?.permission, permission)
+  }
+  // Another agent's defaults are not touched, and a shell has none.
+  assert.equal(rememberStartedOptions(second, 'codex', undefined), second)
+  assert.equal(rememberStartedOptions(second, 'shell', { model: 'x' }), second)
+})
+
+test('the worktree is remembered for the folder it was started in, and forgotten when one starts without', () => {
+  const state = createInitialState()
+  assert.equal(worktreeRemembered(state.settings, '/w/app'), false)
+  const on = rememberWorktree(state, '/w/app', true)
+  assert.equal(worktreeRemembered(on.settings, '/w/app'), true)
+  assert.equal(worktreeRemembered(on.settings, '/w/app/'), true)
+  assert.equal(worktreeRemembered(on.settings, '/w/other'), false)
+  assert.equal(rememberWorktree(on, '/w/app', true), on)
+  const off = rememberWorktree(on, '/w/app', false)
+  assert.equal(off.settings?.rememberedWorktrees, undefined)
+  assert.equal(rememberWorktree(state, '/w/app', false), state)
+  // Only the newest fifty folders are kept; older saved data reads without the item, and odd values are dropped.
+  let many = state
+  for (let i = 0; i < 60; i++) many = rememberWorktree(many, `/w/f${i}`, true)
+  assert.equal(many.settings?.rememberedWorktrees?.length, 50)
+  assert.equal(worktreeRemembered(many.settings, '/w/f0'), false)
+  assert.equal(worktreeRemembered(many.settings, '/w/f59'), true)
+  assert.equal(parseState({ ...JSON.parse(JSON.stringify(state)), settings: {} })!.settings?.rememberedWorktrees, undefined)
+  assert.deepEqual(parseState({ ...JSON.parse(JSON.stringify(state)), settings: { rememberedWorktrees: ['/a', 3, '', '/a', '/b'] } })!.settings?.rememberedWorktrees, ['/a', '/b'])
 })
