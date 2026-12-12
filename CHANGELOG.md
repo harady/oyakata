@@ -6,7 +6,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [0.1.0] - Unreleased
 
-The first release: a desktop workbench for running coding agents from several vendors side by side. Windows first, with an experimental Linux build; macOS is planned.
+The first release of Oyakata, a desktop app to arrange your coding agents by job. Windows first, with an experimental Linux build; macOS is planned.
 
 ### Added
 

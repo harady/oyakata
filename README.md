@@ -1,8 +1,10 @@
 # Oyakata
 
-**A desktop workbench for running coding agents from any vendor, side by side.**
+**Arrange your coding agents by job.**
 
-Run Claude Code, Codex, Grok Build, Antigravity and other agent CLIs in one window. Put any session next to any other, whatever project or worktree it belongs to, and see at a glance which agents are working, which need your approval and which are waiting for you.
+Put the sessions a job needs on one workbench, from any project and any vendor. Switch workbenches, and every session keeps running.
+
+Run Claude Code, Codex, Grok Build, Antigravity and other agent CLIs in one window, and see at a glance which agents are working, which need your approval and which are waiting for you.
 
 *Oyakata* (親方) is Japanese for the master of a workshop: the person who leads a crew of skilled craftsmen and keeps the work moving. In this app, the agents are the craftsmen. You are the oyakata.
 

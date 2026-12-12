@@ -57,6 +57,18 @@ export async function pickOnPage(pageId: string): Promise<{ picked: PickResult; 
   return { picked, webContentsId: view.getWebContentsId() }
 }
 
+/**
+ * A page shown and loaded, to draw on: where its view is in the window, its address, and the
+ * contents ID its picture is taken from; null when it is not.
+ */
+export function shownPageView(pageId: string): { rect: DOMRect; url: string; webContentsId: number } | null {
+  const view = views.get(pageId)
+  if (!view || !ready.has(pageId)) return null
+  const rect = view.getBoundingClientRect()
+  if (rect.width < 1 || rect.height < 1) return null
+  return { rect, url: view.getURL(), webContentsId: view.getWebContentsId() }
+}
+
 /** Stops a pick under way on a page. */
 export function cancelPickOnPage(pageId: string): void {
   void views.get(pageId)?.executeJavaScript(CANCEL_PICK_SCRIPT).catch(() => {})
@@ -617,6 +629,8 @@ export function BrowserBar(props: {
   onVisitAddress: (address: string) => void
   onNewTab: () => void
   onAnnotate: () => void
+  /** Draws on a picture of the page, for an agent (see pageDrawing.tsx). */
+  onDraw?: () => void
   tools?: ReactNode
 }) {
   const nav = useNav(props.pageId)
@@ -843,6 +857,11 @@ export function BrowserBar(props: {
               <button type="button" className="menu-item" role="menuitem" disabled={!nav.guestId} onClick={() => { close(); openFind() }}>
                 {t('Find in page')}
               </button>
+              {props.onDraw && (
+                <button type="button" className="menu-item" role="menuitem" disabled={!nav.guestId} onClick={() => { close(); props.onDraw?.() }}>
+                  {t('Draw on the page')}
+                </button>
+              )}
               <MenuItem
                 label={t('Shrink wide pages to fit')}
                 toggle

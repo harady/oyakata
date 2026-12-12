@@ -16,6 +16,7 @@ import { useInWindow, useMenuDismiss } from './popup'
 
 export type HistoryScope = 'workbench' | 'project' | 'all'
 type HistorySort = 'updatedAt' | 'createdAt'
+type HistoryGroup = 'none' | 'folder'
 const SCOPE_KEY = 'oyakata.historyScope'
 /** Start with roughly one screen of rows. Search and Show more use the larger batches. */
 const HISTORY_FIRST_PAGE = 32
@@ -52,6 +53,8 @@ export function HistoryView(props: {
   const [query, setQuery] = useState('')
   const [vendors, setVendors] = useState<readonly HistoryVendor[]>(HISTORY_VENDORS)
   const [sort, setSort] = useState<HistorySort>('updatedAt')
+  const [groupBy, setGroupBy] = useState<HistoryGroup>('none')
+  const [closedFolders, setClosedFolders] = useState<ReadonlySet<string>>(new Set())
   const [limit, setLimit] = useState(HISTORY_FIRST_PAGE)
   const [list, setList] = useState<{ conversations: PastConversation[]; more: boolean } | null>(null)
   const [loading, setLoading] = useState(false)
@@ -87,6 +90,13 @@ export function HistoryView(props: {
     if (grouped) for (const c of shown) if (c.scheduledTask) byName.set(c.scheduledTask, [...(byName.get(c.scheduledTask) ?? []), c])
     return [...byName].map(([name, runs]) => ({ name, runs, last: Math.max(...runs.map((r) => r.updatedAt)) })).sort((a, b) => b.last - a.last)
   }, [shown, grouped])
+  // Grouped by folder, the rows of each folder sit under its name, the folder of the latest one first.
+  const folderGroups = useMemo(() => {
+    if (groupBy !== 'folder') return []
+    const byFolder = new Map<string, PastConversation[]>()
+    for (const c of grouped ? shown.filter((x) => !x.scheduledTask) : shown) byFolder.set(c.cwd, [...(byFolder.get(c.cwd) ?? []), c])
+    return [...byFolder].map(([cwd, rows]) => ({ cwd, rows: nestPastConversations(rows) }))
+  }, [shown, grouped, groupBy])
   const [tasksOpen, setTasksOpen] = useState(false)
   const [taskOpen, setTaskOpen] = useState<string | null>(null)
   const row = (c: PastConversation, depth = 0) => (
@@ -100,6 +110,7 @@ export function HistoryView(props: {
       inApp={props.inApp.has(conversationKey(c.vendor, c.id))}
       onToggle={() => setOpen(open === c.file ? null : c.file)}
       onResume={(view) => props.onResume(c, view)}
+      onDeleted={() => { setOpen(null); load(true) }}
       commandFor={props.commandFor}
     />
   )
@@ -125,6 +136,9 @@ export function HistoryView(props: {
               <p className="menu-heading">{t('Sort by')}</p>
               <MenuItem label={t('Last updated')} checked={sort === 'updatedAt'} onPick={() => { setSort('updatedAt'); close() }} />
               <MenuItem label={t('Creation date')} checked={sort === 'createdAt'} onPick={() => { setSort('createdAt'); close() }} />
+              <p className="menu-heading">{t('Group by')}</p>
+              <MenuItem label={t('None')} checked={groupBy === 'none'} onPick={() => { setGroupBy('none'); close() }} />
+              <MenuItem label={t('Folder')} checked={groupBy === 'folder'} onPick={() => { setGroupBy('folder'); close() }} />
               <p className="menu-heading">{t('Agents')}</p>
               {HISTORY_VENDORS.map((vendor) => (
                 <MenuItem
@@ -175,7 +189,24 @@ export function HistoryView(props: {
             )}
           </li>
         )}
-        {people.map(({ c, depth }) => row(c, depth))}
+        {groupBy === 'folder'
+          ? folderGroups.map(({ cwd, rows }) => (
+              <li key={cwd} className="history-group">
+                <button
+                  type="button"
+                  className="history-head history-group-head"
+                  aria-expanded={!closedFolders.has(cwd)}
+                  title={cwd}
+                  onClick={() => setClosedFolders((s) => { const next = new Set(s); if (!next.delete(cwd)) next.add(cwd); return next })}
+                >
+                  <span aria-hidden>{closedFolders.has(cwd) ? '▸' : '▾'}</span>
+                  <span className="history-title">{folderName(cwd)}</span>
+                  <span className="history-when">{rows.length}</span>
+                </button>
+                {!closedFolders.has(cwd) && <ul className="history-list">{rows.map(({ c, depth }) => row(c, depth))}</ul>}
+              </li>
+            ))
+          : people.map(({ c, depth }) => row(c, depth))}
       </ul>
       {list === null ? (
         <p className="changes-none">{t('Reading past conversations…')}</p>
@@ -203,12 +234,13 @@ export function HistoryView(props: {
 
 function HistoryRow(props: {
   c: PastConversation; depth: number; now: number; time: number; open: boolean; inApp: boolean
-  onToggle: () => void; onResume: (view?: 'terminal') => void; commandFor: (vendor: VendorId) => string
+  onToggle: () => void; onResume: (view?: 'terminal') => void; onDeleted: () => void; commandFor: (vendor: VendorId) => string
 }) {
   const { c } = props
   const row = useRef<HTMLButtonElement>(null)
   const [at, setAt] = useState<{ x: number; y: number } | null>(null)
   const [readingTranscript, setReadingTranscript] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const close = useCallback((restoreFocus: boolean) => {
     setAt(null)
     if (restoreFocus) row.current?.focus()
@@ -245,7 +277,13 @@ function HistoryRow(props: {
       </button>
       {props.open && <HistoryDetails c={c} inApp={props.inApp} onResume={props.onResume} />}
       {at && <HistoryMenu conversation={c} at={at} command={props.commandFor(c.vendor)} close={close}
-        openTranscript={() => setReadingTranscript(true)} resumeInTerminal={props.inApp ? undefined : () => props.onResume('terminal')} />}
+        openTranscript={() => setReadingTranscript(true)} resumeInTerminal={props.inApp ? undefined : () => props.onResume('terminal')}
+        deleteConversation={props.inApp || (c.vendor !== 'claude' && c.vendor !== 'codex') ? undefined : () => setDeleting(true)} trashes={c.vendor !== 'codex'} />}
+      {deleting && <HistoryDeleteDialog conversation={c} onClose={(deleted) => {
+        setDeleting(false)
+        if (deleted) props.onDeleted()
+        else row.current?.focus()
+      }} />}
       {readingTranscript && <HistoryTranscriptDialog conversation={c} onClose={() => {
         setReadingTranscript(false)
         row.current?.focus()
@@ -256,7 +294,7 @@ function HistoryRow(props: {
 
 function HistoryMenu(props: {
   conversation: PastConversation; at: { x: number; y: number }; command: string; close: (restoreFocus: boolean) => void
-  openTranscript: () => void; resumeInTerminal?: () => void
+  openTranscript: () => void; resumeInTerminal?: () => void; deleteConversation?: () => void; trashes?: boolean
 }) {
   const menu = useRef<HTMLDivElement>(null)
   const { close, conversation: c } = props
@@ -303,10 +341,47 @@ function HistoryMenu(props: {
           close(true)
           void window.oyakata.openFile(c.file, undefined, 'reveal').then((why) => { if (why) window.alert(t(why)) })
         }}>{t('Reveal transcript')}</button>
+        {props.deleteConversation && (
+          <button type="button" className="menu-item" role="menuitem" onClick={() => { close(false); props.deleteConversation?.() }}>
+            {t(props.trashes ? 'Move conversation to Trash…' : 'Delete conversation permanently…')}
+          </button>
+        )}
       </MenuList>
     </div>,
     document.body,
   )
+}
+
+/** Asks before removing a conversation: Claude Code's goes to the Trash, Codex's is deleted by Codex for good. */
+function HistoryDeleteDialog({ conversation, onClose }: { conversation: PastConversation; onClose: (deleted: boolean) => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const title = useId()
+  const [state, setState] = useState<'asking' | 'deleting' | 'failed'>('asking')
+  const trashes = conversation.vendor !== 'codex'
+  useEffect(() => { dialog.current?.showModal() }, [])
+  const close = (deleted: boolean) => {
+    dialog.current?.close()
+    onClose(deleted)
+  }
+  const remove = async () => {
+    setState('deleting')
+    const deleted = await window.oyakata.deletePastConversation(conversation.file, conversation.vendor).catch(() => false)
+    if (deleted) close(true)
+    else setState('failed')
+  }
+  return <dialog ref={dialog} className="modal history-delete" aria-labelledby={title}
+    onCancel={(event) => { event.preventDefault(); if (state !== 'deleting') close(false) }}>
+    <header className="modal-head"><h1 id={title}>{t(trashes ? 'Move this conversation to the Trash?' : 'Delete this conversation permanently?')}</h1></header>
+    <p><strong>{conversation.title}</strong></p>
+    <p>{t(trashes
+      ? 'Its transcript is moved to the Trash. Put it back from there to resume the conversation.'
+      : 'Codex deletes the conversation from this computer, and it can no longer be resumed. This cannot be undone.')}</p>
+    {state === 'failed' && <p role="alert">{t(trashes ? 'Could not move the conversation to the Trash.' : 'Could not delete the conversation.')}</p>}
+    <footer>
+      <button type="button" disabled={state === 'deleting'} onClick={() => close(false)} autoFocus>{t('Cancel')}</button>
+      <button type="button" className="primary" disabled={state === 'deleting'} onClick={() => void remove()}>{t(trashes ? 'Move to Trash' : 'Delete permanently')}</button>
+    </footer>
+  </dialog>
 }
 
 function HistoryTranscriptDialog({ conversation, onClose }: { conversation: PastConversation; onClose: () => void }) {

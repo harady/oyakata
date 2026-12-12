@@ -1,7 +1,7 @@
 {
   "name": "oyakata",
   "private": true,
-  "description": "A desktop workbench for running coding agents from any vendor, side by side.",
+  "description": "Arrange your coding agents by job.",
   "license": "MIT",
   "packageManager": "pnpm@10.30.3",
   "scripts": {

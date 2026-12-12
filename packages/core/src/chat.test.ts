@@ -410,6 +410,36 @@ test('a sent message waits above the message box until the conversation shows it
   assert.deepEqual(unshownMessages(sent, later).map((m) => m.id), [2])
 })
 
+test('messages that waited together and were recorded as one each count as shown', () => {
+  // As Claude Code records what it queued while it worked, taken in at once: one message, a block each.
+  const items = read({ type: 'user', uuid: 'u1', message: { content: [
+    { type: 'text', text: 'This is less a clean-up than a remake with the same features.\n' },
+    { type: 'text', text: 'Or generate it again.\n' },
+    { type: 'text', text: 'Also, the face looks too relaxed.' },
+  ] } })
+  const sent = [
+    { id: 1, text: 'This is less a clean-up than a remake with the same features.', before: [] },
+    { id: 2, text: 'Or generate it again.', before: [] },
+    { id: 3, text: 'Also, the face looks too relaxed.', before: [] },
+    { id: 4, text: 'One more thing', before: [] },
+  ]
+  // The one in the middle too; only the one that never came still waits.
+  assert.deepEqual(unshownMessages(sent, items).map((m) => m.id), [4])
+  // Each line counts for one message: the same words sent twice and recorded once leave one waiting.
+  const once = read({ type: 'user', uuid: 'u2', message: { content: [{ type: 'text', text: 'yes\n' }, { type: 'text', text: 'go on' }] } })
+  assert.deepEqual(unshownMessages([{ id: 1, text: 'yes', before: [] }, { id: 2, text: 'yes', before: [] }, { id: 3, text: 'go on', before: [] }], once).map((m) => m.id), [2])
+  // In a terminal they are joined by lines; a message of several lines is found as a whole run of them.
+  const joined = read({ type: 'user', uuid: 'u3', message: { content: 'first thing\nsecond thing\nthird, line one\nthird, line two' } })
+  assert.deepEqual(unshownMessages([
+    { id: 1, text: 'first thing', before: [] },
+    { id: 2, text: 'second thing', before: [] },
+    { id: 3, text: 'third, line one\n\nthird, line two', before: [] },
+  ], joined), [])
+  // Not found inside a line of another message.
+  const other = read({ type: 'user', uuid: 'u4', message: { content: 'look at the docs' } })
+  assert.deepEqual(unshownMessages([{ id: 1, text: 'ok', before: [] }, { id: 2, text: 'at the', before: [] }], other).map((m) => m.id), [1, 2])
+})
+
 test('reading the same lines twice does not repeat them', () => {
   const entries: ChatEntry[] = parseClaudeTranscriptLine(line({ type: 'user', uuid: 'u1', message: { content: 'hi' } }))
   const once = reduceChat([], entries)
