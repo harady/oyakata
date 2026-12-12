@@ -638,6 +638,8 @@ export const ja: Readonly<Record<string, string>> = {
   '{keys} is already used for "{what}".': '{keys} は「{what}」で使っています。',
   'Change keys for {what}': '{what} のキーを変更',
   'Change': '変更',
+  'Fixed': '固定',
+  'These keys cannot be changed.': 'このキーは変更できません。',
   'No keyboard shortcuts found': '該当するキーボードショートカットが見つかりません',
   'Jump to a session': 'セッションへ移動',
   'Needs attention': '要対応',

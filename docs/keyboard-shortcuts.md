@@ -12,7 +12,7 @@ The app's shortcuts, as the app lists them. The same list drives the key handlin
 - A shortcut is the app's even while a terminal has the keyboard, except where noted.
 - While a dialog or palette is open, keys act on it, not on the sessions behind it (zoom, full screen and developer tools still work).
 - Holding a key down repeats only next and previous tab (also of the same kind) and zoom. The others act once per press.
-- You can give some shortcuts other keys in the shortcut sheet (**Ctrl+/**): press **Change** beside a shortcut, then press the new keys; **Reset** puts the first keys back. A moved shortcut no longer answers to its first keys, and a key already in use is refused. A shortcut you choose must hold Ctrl or Alt (on macOS, Cmd or Option) or be a function key, so it never takes the keys typed into a box.
+- You can give a shortcut other keys in the shortcut sheet (**Ctrl+/**): press **Change** beside it, then press the new keys; **Reset** puts the first keys back. Rows marked **Fixed** (the text box's own keys, the diff's keys) cannot be changed. A moved shortcut no longer answers to its first keys, and a key already in use is refused. A shortcut you choose must hold Ctrl or Alt (on macOS, Cmd or Option) or be a function key, so it never takes the keys typed into a box.
 
 ## Sessions and tabs
 
