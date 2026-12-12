@@ -36,6 +36,7 @@ import { ChipMenu, MenuItem, MenuList, SessionOptionsChips, useAgentCheck, useAg
 import { AgentMark, BranchIcon } from './agentMark'
 import { AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { t } from './i18n'
+import { useSendWithModifierEnter } from './sendKeyChoice'
 import type { WorktreeList } from '../../shared/api'
 
 export interface DraftWorktreeAttempt {
@@ -221,11 +222,15 @@ export function NewSessionPage(props: {
     setQueued(null)
     start(queued)
   })
+  const modifierSends = useSendWithModifierEnter()
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // Enter while composing Japanese (or any IME) confirms the conversion; it must not start.
     if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return
+    // With Ctrl+Enter (Cmd+Enter on macOS) sending, Enter alone is a new line, and Ctrl+Alt+Enter
+    // starts the other view, as Ctrl+Enter does otherwise.
+    if (modifierSends && !commandKey(e)) return
     e.preventDefault()
-    start(commandKey(e) && chat ? alternateView : primaryView)
+    start(chat && (modifierSends ? e.altKey : commandKey(e)) ? alternateView : primaryView)
   }
   // A screenshot or a copied file pasted into the box is attached, not pasted as text.
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -392,13 +397,13 @@ export function NewSessionPage(props: {
             title={ready ? undefined : t('Choose a folder first')}
             onClick={() => start(primaryView)}
           >
-            {starting && worktree ? t('Creating a worktree…') : chat ? viewLabel(primaryView) : t('Start')} {!starting && <kbd>↵</kbd>}
+            {starting && worktree ? t('Creating a worktree…') : chat ? viewLabel(primaryView) : t('Start')} {!starting && <kbd>{modifierSends ? keysForPlatform('Ctrl+↵') : '↵'}</kbd>}
           </button>
         </div>
         <div className="new-foot">
           {chat ? (
             <button className="link-button" disabled={!ready || starting} onClick={() => start(alternateView)}>
-              {viewLabel(alternateView)} <kbd>{keysForPlatform('Ctrl+↵')}</kbd>
+              {viewLabel(alternateView)} <kbd>{keysForPlatform(modifierSends ? 'Ctrl+Alt+↵' : 'Ctrl+↵')}</kbd>
             </button>
           ) : (
             <span />
