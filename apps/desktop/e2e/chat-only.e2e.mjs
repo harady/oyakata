@@ -728,12 +728,10 @@ try {
   const visualHeight = (await visualFrame.boundingBox())?.height ?? 0
   check('and the frame as tall as the table, not the default', visualHeight >= 40 && visualHeight < 110, String(visualHeight))
   // Opened in a tab: the figure's page is kept in the app's data and shown in the preview tab, named for its title.
-  await visual.hover()
   await visual.getByRole('button', { name: 'Open in a new tab' }).click()
   check('a figure opens in a preview tab named for it', await until(async () => (await page.locator('.tab.file-tab', { hasText: 'Preview of Sizes-' }).count()) === 1 && (await page.locator('.html-preview-page webview').count()) === 1), (await page.locator('.tab').allInnerTexts()).join(' | '))
   const figureFiles = existsSync(join(userData, 'figures')) ? readdirSync(join(userData, 'figures')) : []
   check('its page is a file in the app data', figureFiles.length === 1 && /^Sizes-[0-9a-f]{12}\.html$/.test(figureFiles[0]), figureFiles.join(','))
-  await visual.hover()
   await visual.getByRole('button', { name: 'Open in a new tab' }).click()
   check('asking again shows the same tab, not another', await until(async () => (await page.locator('.tab.file-tab', { hasText: 'Preview of Sizes-' }).count()) === 1))
   await turnEnded()
