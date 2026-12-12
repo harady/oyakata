@@ -209,8 +209,45 @@ function planFeedback(result: string | undefined): string {
   return /the user said:\s*([\s\S]+)$/i.exec(result ?? '')?.[1]?.trim() ?? ''
 }
 
+/** The tallest a figure grows before it scrolls inside its frame. */
+const VISUAL_MAX_HEIGHT = 560
+
+/**
+ * A figure or table the agent showed (its `show_html` tool), drawn in the chat. It is in a frame
+ * with every sandbox right off: no script runs, nothing is submitted or opened, and the page's own
+ * rules (no network, images only as data:) apply to it. Not letting it run scripts is what lets the
+ * chat read the frame's height, so it fits what it holds.
+ */
+function VisualRow(props: { tool: ChatTool; html: string }) {
+  const { tool, html } = props
+  const frame = useRef<HTMLIFrameElement>(null)
+  const [height, setHeight] = useState(120)
+  const ink = useRef(typeof document === 'undefined' ? '' : getComputedStyle(document.body).color)
+  const doc = `<!doctype html><meta charset="utf-8"><style>:root{color-scheme:light dark}body{margin:8px;font:13px/1.5 system-ui,sans-serif;color:${ink.current}}img,svg{max-width:100%}table{border-collapse:collapse}th,td{border:1px solid rgba(128,128,128,.4);padding:3px 8px}</style>${html}`
+  const fit = () => {
+    const body = frame.current?.contentDocument?.body
+    // The page's own height: the root element is never shorter than the frame, so it cannot say when the frame is too tall.
+    if (body) setHeight(Math.min(VISUAL_MAX_HEIGHT, Math.max(40, Math.ceil(body.getBoundingClientRect().height + 16))))
+  }
+  useLayoutEffect(() => {
+    const el = frame.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    // A narrower pane wraps the figure taller.
+    const watch = new ResizeObserver(fit)
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [])
+  return (
+    <figure className="chat-visual">
+      {tool.summary && <figcaption>{tool.summary}</figcaption>}
+      <iframe ref={frame} title={tool.summary || t('Figure from the agent')} sandbox="allow-same-origin" srcDoc={doc} onLoad={fit} style={{ height }} />
+    </figure>
+  )
+}
+
 export function ToolRow(props: { tool: ChatTool }) {
   const { tool } = props
+  if (tool.html) return <VisualRow tool={tool} html={tool.html} />
   if (tool.asks?.length) return <AskRow tool={tool} asks={tool.asks} />
   if (tool.plan) return <PlanRow tool={tool} plan={tool.plan} />
   return <PlainToolRow tool={tool} />

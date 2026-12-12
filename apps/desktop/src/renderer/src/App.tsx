@@ -99,6 +99,7 @@ import {
   hasChatView,
   hasLaunchOptions,
   newSessionDefaults,
+  worktreeRemembered,
   permissionAfterFolderPick,
   resolvedLanguage,
   setLaunchOptions,
@@ -930,9 +931,10 @@ export function App() {
     else if (opts.existingWorktree) setWorktreeDraft((draft) => draft?.id === opened.session.id ? undefined : draft)
     update((s) => {
       const draft = openDraft(s, input, id)
-      return worktreeName || opts.existingWorktree
-        ? updateDraft(draft.state, draft.session.id, { useWorktree: !!worktreeName })
-        : draft.state
+      if (worktreeName || opts.existingWorktree) return updateDraft(draft.state, draft.session.id, { useWorktree: !!worktreeName })
+      // A new page for a folder the last session started in a worktree of its own in has the worktree on again (one already open keeps what it has).
+      const folder = draft.session.cwd
+      return draft.session.id === id && folder && worktreeRemembered(s.settings, folder) ? updateDraft(draft.state, draft.session.id, { useWorktree: true }) : draft.state
     })
     const holder = paneHolding(activeWorkbench(opened.state).layout, opened.session.id)
     if (holder) setFocusedPaneId(holder.id)
@@ -1012,12 +1014,14 @@ export function App() {
     // A folder with a remembered permission mode replaces the page's; with none, a mode already
     // picked on the page stays. The model and effort stay either way.
     // The folder left is the draft's own current one, not the page's last render: two quick picks compare right.
+    // The worktree is on or off as the last session started in that folder had it.
     onDraftFolder: (session: Session, cwd: string) =>
       update((s) => {
         const draft = s.sessions.find((x) => x.id === session.id)
         const pick = permissionAfterFolderPick(s.settings, session.vendor, draft?.cwd, cwd, draft?.launch?.permission)
-        if (!pick) return updateDraft(s, session.id, { cwd })
-        return updateDraft(s, session.id, { cwd, launch: { ...draft?.launch, permission: pick.permission } })
+        const useWorktree = worktreeRemembered(s.settings, cwd)
+        if (!pick) return updateDraft(s, session.id, { cwd, useWorktree })
+        return updateDraft(s, session.id, { cwd, useWorktree, launch: { ...draft?.launch, permission: pick.permission } })
       }),
     onDraftOptions: (session: Session, launch: LaunchOptions) => update((s) => updateDraft(s, session.id, { launch })),
     onDraftWorktree: (session: Session, on: boolean) => update((s) => updateDraft(s, session.id, { useWorktree: on })),
@@ -1030,7 +1034,8 @@ export function App() {
       const cwd = session.cwd || (await window.oyakata.homeFolder())
       const id = newId('s')
       const agent = vendorById(session.vendor).label
-      const title = step === 'install' ? t('Install {agent}', { agent }) : t('Sign in to {agent}', { agent })
+      const titles = { install: t('Install {agent}', { agent }), 'sign-in': t('Sign in to {agent}', { agent }), update: t('Update {agent}', { agent }) }
+      const title = titles[step]
       // The Windows installers are PowerShell commands, whatever shell is set.
       const windowsShell = step === 'install' && window.oyakata.platform === 'win32' ? ('powershell' as const) : undefined
       update((s) => shellBeside(s, session.id, { id, title, cwd, windowsShell, asTab: true })?.state ?? s)
@@ -1123,6 +1128,7 @@ export function App() {
     // In its own terminal where it has one; else in a shell beside its chat.
     onSetupRetry: (sessionId: string) => terminals.retrySetup(sessionId),
     onSetupSkip: (sessionId: string) => terminals.startWithoutSetup(sessionId),
+    onSetupAllow: (sessionId: string) => terminals.allowSetup(sessionId),
     onQuickCommands: (sessionId: string, at: { x: number; y: number }) => setQuickCommandsTarget({ sessionId, ...at, mode: 'run' }),
     onSignIn: (session: Session) => {
       if (!runsChatOnly(session)) {

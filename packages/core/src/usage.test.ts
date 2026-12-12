@@ -13,6 +13,9 @@ import {
   windowLengthMs,
   fullestWindow,
   parseAgyUsage,
+  keepClaudeWindows,
+  parseClaudeResetTime,
+  parseClaudeUsageText,
   parseClaudeStatusLineUsage,
   parseCodexRateLimits,
   parseGrokBilling,
@@ -243,4 +246,57 @@ test('a window with a known length says how much of it has passed', () => {
   assert.equal(agy.state, 'ok')
   assert.equal(agy.windows[0]?.label, 'Gemini · Week')
   assert.equal(Math.round(windowElapsedPercent(agy.windows[0]!, now)!), 29)
+})
+
+test('claude -p /usage: the usage lines become windows, and nothing else is read', () => {
+  const now = Date.UTC(2026, 11, 11, 3, 0)
+  const output = [
+    'You are currently using your subscription to power your Claude Code usage',
+    '',
+    'Current week (all models): 16% used · day 7 of 7 · resets Dec 12, 11am (Asia/Tokyo)',
+    'Current week (Fable): 0% used · resets Dec 12, 11am (Asia/Tokyo)',
+    '',
+    "What's contributing to your usage?",
+    'Approximate · sessions on this machine only · shares overlap',
+    'Current week (all models) is a made up line with no figure',
+  ].join('\r\n')
+  const u = parseClaudeUsageText(output, now)!
+  assert.equal(u.state, 'ok')
+  assert.deepEqual(u.windows, [
+    { label: 'Week', usedPercent: 16, resetsAt: Date.UTC(2026, 11, 12, 2, 0) },
+    { label: 'Fable · Week', usedPercent: 0, resetsAt: Date.UTC(2026, 11, 12, 2, 0) },
+  ])
+  // A session window gets the status line's name; a line with no reset time keeps none.
+  const session = parseClaudeUsageText('Current session: 40% used', now)!
+  assert.deepEqual(session.windows, [{ label: '5h', usedPercent: 40, resetsAt: null }])
+  // Not on a subscription, or a changed wording: nothing to keep.
+  assert.equal(parseClaudeUsageText('You are using an API key', now), null)
+  assert.equal(parseClaudeUsageText('', now), null)
+})
+
+test('a new Claude reading keeps the windows it does not name, until their reset', () => {
+  const now = Date.UTC(2026, 11, 11, 3, 0)
+  const old = { vendor: 'claude' as const, state: 'ok' as const, readAt: now - 1000, windows: [
+    { label: '5h', usedPercent: 40, resetsAt: now + 3600_000 },
+    { label: 'Fable \u00b7 Week', usedPercent: 7, resetsAt: now + 86_400_000 },
+    { label: 'Old', usedPercent: 9, resetsAt: now - 1 },
+  ] }
+  const fresh = [{ label: 'Week', usedPercent: 16, resetsAt: now + 86_400_000 }]
+  assert.deepEqual(keepClaudeWindows(fresh, old, now).map((w) => w.label), ['Week', '5h', 'Fable \u00b7 Week'])
+  // A window the new reading names is the new one; nothing before it: as it is.
+  assert.deepEqual(keepClaudeWindows([{ label: '5h', usedPercent: 1, resetsAt: null }], old, now).map((w) => w.usedPercent), [1, 7])
+  assert.equal(keepClaudeWindows(fresh, undefined, now), fresh)
+})
+
+test('claude reset times: no year means the next one that comes, in the zone named', () => {
+  const now = Date.UTC(2026, 11, 11, 3, 0)
+  assert.equal(parseClaudeResetTime('Dec 12, 11am (Asia/Tokyo)', now), Date.UTC(2026, 11, 12, 2, 0))
+  assert.equal(parseClaudeResetTime('Dec 12, 11:30pm (UTC)', now), Date.UTC(2026, 11, 12, 23, 30))
+  // Past this year: next year's.
+  assert.equal(parseClaudeResetTime('Dec 10, 12am (UTC)', now), Date.UTC(2027, 11, 10, 0, 0))
+  // No date: today, or tomorrow when it has passed (3 UTC now, 12:00 in Tokyo).
+  assert.equal(parseClaudeResetTime('3pm (Asia/Tokyo)', now), Date.UTC(2026, 11, 11, 6, 0))
+  assert.equal(parseClaudeResetTime('9am (Asia/Tokyo)', now), Date.UTC(2026, 11, 12, 0, 0))
+  assert.equal(parseClaudeResetTime('soon', now), null)
+  assert.equal(parseClaudeResetTime('Dec 12, 11am (Nowhere/Land)', now), null)
 })

@@ -220,6 +220,12 @@ export interface AppSettings {
    * agent's default), so the new session page offers it again there and nowhere else.
    */
   rememberedPermissions?: Record<string, Partial<Record<VendorId, string>>>
+  /**
+   * The folders (as `permissionFolderKey` writes them), newest last, where the last session started
+   * in a worktree of its own, so the new session page turns the worktree on there again. A folder
+   * where one started without is taken out.
+   */
+  rememberedWorktrees?: string[]
   /** Explicitly chosen model IDs, latest first and limited per vendor. */
   recentModels?: Partial<Record<VendorId, string[]>>
   /** Replaces a vendor's default command, for example a full path or a wrapper. */
@@ -253,6 +259,12 @@ export interface AppSettings {
    * this computer, before they are released.
    */
   updateFolder?: string
+  /**
+   * Which releases on GitHub to update to: `latest` takes each new version as soon as it is out (a
+   * pre-release there), the default takes only those marked stable after a day's use. Missing means
+   * stable; only `latest` is stored.
+   */
+  updateChannel?: 'latest'
   /** Install a downloaded update when Oyakata quits. Missing means yes; only `false` is stored. */
   installUpdatesOnQuit?: false
   /** Compact a large Claude Code conversation resting near an hour (see compactsAtRest). Missing means yes; only `false` is stored. */
@@ -261,9 +273,9 @@ export interface AppSettings {
   claudePromptSuggestions?: false
   /**
    * What a message sent while an agent works does (see FollowUps): it waits for the turn to end, or
-   * goes into the running turn where the agent can take one. Missing means each agent's own way.
+   * goes into the running turn where the agent can take one. Missing means into the turn.
    */
-  followUps?: 'queue' | 'steer'
+  followUps?: FollowUps
   /** Keep the computer awake. Missing means the default (`DEFAULT_KEEP_AWAKE`). */
   keepAwake?: KeepAwakeMode
   /** Sessions run below normal priority (see lowersAgentPriority). Missing means yes; only `false` is stored. */
@@ -287,6 +299,13 @@ export interface AppSettings {
 export function notificationDelivery(settings: AppSettings | undefined, reason: 'finished' | 'needs-you'): 'system' | 'sound' | 'unread' {
   const choice = reason === 'finished' ? settings?.notifyFinished : settings?.notifyNeedsYou
   return choice === false ? 'unread' : choice === 'sound' ? 'sound' : 'system'
+}
+
+export type UpdateChannel = 'stable' | 'latest'
+
+/** Which releases the app updates to (stable unless latest is chosen). */
+export function updateChannelOf(settings: AppSettings | undefined): UpdateChannel {
+  return settings?.updateChannel === 'latest' ? 'latest' : 'stable'
 }
 
 /** Whether a downloaded update is installed when Oyakata quits (on unless turned off). */
@@ -318,7 +337,7 @@ export const FOLLOW_UP_CHOICES: readonly { id: FollowUps; label: string }[] = [
 ]
 
 export function followUpsOf(settings: AppSettings | undefined): FollowUps {
-  return settings?.followUps ?? 'agent'
+  return settings?.followUps ?? 'steer'
 }
 
 /**
@@ -617,6 +636,49 @@ export function rememberPermission(state: AppState, vendor: VendorId, cwd: strin
   return { ...state, settings }
 }
 
+/** Whether the last session started in this folder was in a worktree of its own. */
+export function worktreeRemembered(settings: AppSettings | undefined, cwd: string | undefined): boolean {
+  return !!cwd && !!settings?.rememberedWorktrees?.includes(permissionFolderKey(cwd))
+}
+
+/** Remembers whether a session started in this folder was in a worktree of its own. */
+export function rememberWorktree(state: AppState, cwd: string, on: boolean): AppState {
+  if (!cwd) return state
+  const key = permissionFolderKey(cwd)
+  const before = state.settings?.rememberedWorktrees ?? []
+  if (before.includes(key) === on && (!on || before[before.length - 1] === key)) return state
+  const kept = before.filter((k) => k !== key)
+  // Newest last; the oldest folders go first.
+  const next = (on ? [...kept, key] : kept).slice(-REMEMBERED_FOLDERS_MAX)
+  const settings = { ...state.settings } as AppSettings
+  if (next.length) settings.rememberedWorktrees = next
+  else delete settings.rememberedWorktrees
+  return { ...state, settings }
+}
+
+/**
+ * Makes the model, effort and permission mode a new session was started with those of the agent's
+ * next new session (Settings → New sessions, where they show and can be changed). The effort goes
+ * with its model: a model picked with no effort leaves none behind from the one before. A session
+ * started with the agent's own mode (none picked) clears the mode. A folder's remembered mode still
+ * comes first (see rememberPermission and newSessionDefaults); this one is for a folder with none.
+ */
+export function rememberStartedOptions(state: AppState, vendor: VendorId, launch: LaunchOptions | undefined): AppState {
+  if (!hasLaunchOptions(vendor)) return state
+  const picked = cleanLaunchOptions(launch)
+  const current = state.settings?.newSessionDefaults?.[vendor]
+  const next: LaunchOptions = { ...current }
+  if (picked?.model) next.model = picked.model
+  else delete next.model
+  if (picked?.effort) next.effort = picked.effort
+  else delete next.effort
+  const permission = picked?.permission && permissionChoices(vendor).some((c) => c.id === picked.permission) ? picked.permission : undefined
+  if (permission) next.permission = permission
+  else delete next.permission
+  if (next.model === current?.model && next.effort === current?.effort && next.permission === current?.permission) return state
+  return setNewSessionDefaults(state, vendor, next)
+}
+
 /**
  * Changes the general and new-session settings. A value equal to the default
  * is not stored, so a later change of the default reaches everyone who never
@@ -639,6 +701,7 @@ export function updateSettings(
     allowSkippingPermissions?: boolean
     agentStatusHooks?: boolean
     installUpdatesOnQuit?: boolean
+    updateChannel?: UpdateChannel
     compactIdleClaude?: boolean
     claudePromptSuggestions?: boolean
     followUps?: FollowUps
@@ -762,6 +825,10 @@ export function updateSettings(
     if (patch.installUpdatesOnQuit === false) next.installUpdatesOnQuit = false
     else delete next.installUpdatesOnQuit
   }
+  if ('updateChannel' in patch) {
+    if (patch.updateChannel === 'latest') next.updateChannel = 'latest'
+    else delete next.updateChannel
+  }
   if ('compactIdleClaude' in patch) {
     if (patch.compactIdleClaude === false) next.compactIdleClaude = false
     else delete next.compactIdleClaude
@@ -771,7 +838,7 @@ export function updateSettings(
     else delete next.claudePromptSuggestions
   }
   if ('followUps' in patch) {
-    if (patch.followUps === 'queue' || patch.followUps === 'steer') next.followUps = patch.followUps
+    if (patch.followUps === 'agent' || patch.followUps === 'queue' || patch.followUps === 'steer') next.followUps = patch.followUps
     else delete next.followUps
   }
   if ('lowerAgentPriority' in patch) {
@@ -1067,9 +1134,10 @@ export function parseSettings(raw: unknown): AppSettings {
   const folder = cleanFolder(r.updateFolder)
   if (folder) settings.updateFolder = folder
   if (r.installUpdatesOnQuit === false) settings.installUpdatesOnQuit = false
+  if (r.updateChannel === 'latest') settings.updateChannel = 'latest'
   if (r.compactIdleClaude === false) settings.compactIdleClaude = false
   if (r.claudePromptSuggestions === false) settings.claudePromptSuggestions = false
-  if (r.followUps === 'queue' || r.followUps === 'steer') settings.followUps = r.followUps
+  if (r.followUps === 'agent' || r.followUps === 'queue' || r.followUps === 'steer') settings.followUps = r.followUps
   if (r.lowerAgentPriority === false) settings.lowerAgentPriority = false
   if (r.keepProcessorsFree === true) settings.keepProcessorsFree = true
   const shell = cleanCommand(r.shell)
@@ -1124,6 +1192,11 @@ export function parseSettings(raw: unknown): AppSettings {
       if (Object.keys(entry).length) byFolder[folder] = entry
     }
     if (Object.keys(byFolder).length) settings.rememberedPermissions = byFolder
+  }
+
+  if (Array.isArray(r.rememberedWorktrees)) {
+    const folders = [...new Set((r.rememberedWorktrees as unknown[]).filter((k): k is string => typeof k === 'string' && k.length > 0 && k.length < 4096))].slice(-REMEMBERED_FOLDERS_MAX)
+    if (folders.length) settings.rememberedWorktrees = folders
   }
 
   if (r.recentModels && typeof r.recentModels === 'object') {

@@ -21,9 +21,13 @@ import {
   editorWordWrap,
   TERMINAL_FONT_FAMILY_DEFAULT,
   installsUpdatesOnQuit,
+  updateChannelOf,
   compactsIdleClaude,
   suggestsPrompts,
   followUpsOf,
+  rememberStartedOptions,
+  rememberWorktree,
+  worktreeRemembered,
   sendWhileWorking,
   takesMessagesInTurn,
   keepsProcessorsFree,
@@ -216,6 +220,17 @@ test('a downloaded update is installed on quit unless turned off', () => {
   assert.equal('installUpdatesOnQuit' in on.settings!, false, 'the default is not stored')
 })
 
+test('updates come from stable releases unless latest is chosen', () => {
+  const fresh = createInitialState()
+  assert.equal(updateChannelOf(fresh.settings), 'stable', 'settings saved before it was added read as stable')
+  const latest = updateSettings(fresh, { updateChannel: 'latest' })
+  assert.equal(updateChannelOf(parseState(JSON.parse(JSON.stringify(latest)))!.settings), 'latest')
+  const stable = updateSettings(latest, { updateChannel: 'stable' })
+  assert.equal(updateChannelOf(stable.settings), 'stable')
+  assert.equal('updateChannel' in stable.settings!, false, 'the default is not stored')
+  assert.equal(updateChannelOf(parseState(JSON.parse(JSON.stringify({ ...fresh, settings: { updateChannel: 'beta' } })))!.settings), 'stable')
+})
+
 test('Claude Code chats offer the next message it predicts unless turned off', () => {
   const fresh = createInitialState()
   assert.equal(suggestsPrompts(fresh.settings), true, 'settings saved before it was added read as on')
@@ -225,16 +240,15 @@ test('Claude Code chats offer the next message it predicts unless turned off', (
   assert.equal('claudePromptSuggestions' in on.settings!, false, 'the default is not stored')
 })
 
-test('a message sent while an agent works goes as each agent did unless chosen', () => {
+test('a missing follow-up setting uses the running turn and each explicit choice survives a reload', () => {
   const fresh = createInitialState()
-  assert.equal(followUpsOf(fresh.settings), 'agent', 'settings saved before it was added read as each agent did')
-  for (const choice of ['queue', 'steer'] as const) {
+  assert.equal(followUpsOf(fresh.settings), 'steer')
+  for (const choice of ['agent', 'queue', 'steer'] as const) {
     const chosen = updateSettings(fresh, { followUps: choice })
-    assert.equal(followUpsOf(parseState(JSON.parse(JSON.stringify(chosen)))!.settings), choice)
-    assert.equal('followUps' in updateSettings(chosen, { followUps: 'agent' }).settings!, false, 'the default is not stored')
+    assert.equal(parseState(JSON.parse(JSON.stringify(chosen)))!.settings!.followUps, choice)
   }
   const odd = parseState({ ...JSON.parse(JSON.stringify(fresh)), settings: { followUps: 'interrupt' } })!
-  assert.equal(followUpsOf(odd.settings), 'agent', 'a value it does not know reads as the default')
+  assert.equal(followUpsOf(odd.settings), 'steer', 'a value it does not know reads as the default')
 })
 
 test('Enter sends a message written while an agent works as set, Ctrl+Enter the other way', () => {
@@ -242,7 +256,7 @@ test('Enter sends a message written while an agent works as set, Ctrl+Enter the 
     const { into, now } = sendWhileWorking({ vendor, status, appServer, followUps, chord })
     return now ? 'now' : into ? 'into' : 'wait'
   }
-  // Claude Code: waiting by default, Ctrl+Enter sends it into the turn, never stopping the step; set to go into the turn, the other way.
+  // Claude Code: Enter follows the setting and Ctrl+Enter does the other, without stopping the step.
   assert.equal(as('claude', 'queue', false), 'wait')
   assert.equal(as('claude', 'queue', true), 'into')
   assert.equal(as('claude', 'steer', false), 'into')
@@ -252,7 +266,7 @@ test('Enter sends a message written while an agent works as set, Ctrl+Enter the 
   assert.equal(as('codex', 'queue', true), 'into')
   assert.equal(as('codex', 'steer', false), 'into')
   assert.equal(as('codex', 'steer', true), 'wait')
-  // Not chosen: each as before, Claude Code waiting and Codex going into the turn, Ctrl+Enter the other.
+  // Per agent is still available: Claude Code waits and Codex goes into the turn.
   assert.equal(as('claude', 'agent', false), 'wait')
   assert.equal(as('claude', 'agent', true), 'into')
   // While Claude Code asks in its terminal, Ctrl+Enter keeps the message too: typed there, it would answer.
@@ -502,4 +516,46 @@ test('a strong mode remembered for the folder left does not follow to a folder w
   assert.deepEqual(permissionAfterFolderPick(settings, 'codex', '/w/b', '/w/a', 'workspace-write'), { permission: 'full-access' })
   // The folder left is the draft's own, so a mode not matching that folder is never taken as carried over.
   assert.deepEqual(permissionAfterFolderPick(settings, 'codex', '/w/b', '/w/c', 'full-access'), null)
+})
+
+test('the model, effort and permission a session started with are the next new session\'s', () => {
+  const base = updateSettings(createInitialState(), {})
+  const withPermission = setNewSessionDefaults(base, 'claude', { permission: 'plan', model: 'sonnet', effort: 'high' })
+  // Another model with no effort: the effort of the one before does not stay.
+  const second = rememberStartedOptions(withPermission, 'claude', { model: 'opus', permission: 'acceptEdits' })
+  assert.deepEqual(second.settings?.newSessionDefaults?.claude, { permission: 'acceptEdits', model: 'opus' })
+  // The same again changes nothing.
+  assert.equal(rememberStartedOptions(second, 'claude', { model: 'opus', permission: 'acceptEdits' }), second)
+  // The agent's own model and mode (none picked) clear both.
+  assert.equal(rememberStartedOptions(second, 'claude', {}).settings?.newSessionDefaults?.claude, undefined)
+  // A mode the agent does not know is not kept.
+  assert.deepEqual(rememberStartedOptions(second, 'claude', { permission: 'nope' }).settings?.newSessionDefaults?.claude, undefined)
+  // Every agent that has options remembers its mode.
+  for (const [vendor, permission] of [['codex', 'read-only'], ['grok', 'plan'], ['antigravity', 'auto']] as const) {
+    assert.equal(rememberStartedOptions(base, vendor, { permission }).settings?.newSessionDefaults?.[vendor]?.permission, permission)
+  }
+  // Another agent's defaults are not touched, and a shell has none.
+  assert.equal(rememberStartedOptions(second, 'codex', undefined), second)
+  assert.equal(rememberStartedOptions(second, 'shell', { model: 'x' }), second)
+})
+
+test('the worktree is remembered for the folder it was started in, and forgotten when one starts without', () => {
+  const state = createInitialState()
+  assert.equal(worktreeRemembered(state.settings, '/w/app'), false)
+  const on = rememberWorktree(state, '/w/app', true)
+  assert.equal(worktreeRemembered(on.settings, '/w/app'), true)
+  assert.equal(worktreeRemembered(on.settings, '/w/app/'), true)
+  assert.equal(worktreeRemembered(on.settings, '/w/other'), false)
+  assert.equal(rememberWorktree(on, '/w/app', true), on)
+  const off = rememberWorktree(on, '/w/app', false)
+  assert.equal(off.settings?.rememberedWorktrees, undefined)
+  assert.equal(rememberWorktree(state, '/w/app', false), state)
+  // Only the newest fifty folders are kept; older saved data reads without the item, and odd values are dropped.
+  let many = state
+  for (let i = 0; i < 60; i++) many = rememberWorktree(many, `/w/f${i}`, true)
+  assert.equal(many.settings?.rememberedWorktrees?.length, 50)
+  assert.equal(worktreeRemembered(many.settings, '/w/f0'), false)
+  assert.equal(worktreeRemembered(many.settings, '/w/f59'), true)
+  assert.equal(parseState({ ...JSON.parse(JSON.stringify(state)), settings: {} })!.settings?.rememberedWorktrees, undefined)
+  assert.deepEqual(parseState({ ...JSON.parse(JSON.stringify(state)), settings: { rememberedWorktrees: ['/a', 3, '', '/a', '/b'] } })!.settings?.rememberedWorktrees, ['/a', '/b'])
 })

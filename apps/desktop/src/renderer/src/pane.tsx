@@ -37,6 +37,7 @@ import {
 import * as terminals from './terminalPool'
 import { PaneTabStrip, sharedTitlePrefixes } from './paneTabStrip'
 import { SessionOptionsChips } from './agents'
+import { PaneLocation } from './paneLocation'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark } from './agentMark'
 import { BrowserBar, BrowserDownloadShelf, BrowserSlot, usePageTabTitle } from './browser'
@@ -112,6 +113,7 @@ type PaneProps = {
   /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
   onSetupRetry: (sessionId: string) => void
   onSetupSkip: (sessionId: string) => void
+  onSetupAllow: (sessionId: string) => void
   onQuickCommands: (sessionId: string, at: { x: number; y: number }) => void
   onContinueIn: (session: Session, form: ContinueIn) => void
   onHandOff: (session: Session, vendor: VendorId) => void
@@ -217,6 +219,7 @@ export function LayoutView(props: PaneProps & { node: LayoutNode }) {
         openSessionNamed={props.openSessionNamed}
         onSetupRetry={props.onSetupRetry}
         onSetupSkip={props.onSetupSkip}
+        onSetupAllow={props.onSetupAllow}
         onQuickCommands={props.onQuickCommands}
         onContinueIn={props.onContinueIn}
         onHandOff={props.onHandOff}
@@ -287,7 +290,7 @@ function FolderGone(props: { session: Session; onChoose: () => void; onRemove: (
       <h3>{t('This session’s folder is not there')}</h3>
       <p>{t('{path} is not there: it was moved or renamed, or it is on a drive that is not connected. The session does not start, as in another folder it would work on other files.', { path: props.session.cwd })}</p>
       <p>{t('It starts by itself when the folder is back. If it moved, choose where it is now.')}</p>
-      {resumes && <p>{t("Its conversation then goes on from where it was. If the agent cannot find it there, it stops; New conversation in this session, in the tab's right-click menu, starts a new one.")}</p>}
+      {resumes && <p>{t("Its conversation then goes on from where it was. If the agent cannot find it there, it stops; New conversation in this session, in the tab’s right-click menu, starts a new one.")}</p>}
       <div className="pane-gone-actions">
         <button className="mini" onClick={props.onChoose}>
           {t('Choose the folder…')}
@@ -396,6 +399,7 @@ export function Pane(props: {
   /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
   onSetupRetry: (sessionId: string) => void
   onSetupSkip: (sessionId: string) => void
+  onSetupAllow: (sessionId: string) => void
   onQuickCommands: (sessionId: string, at: { x: number; y: number }) => void
   onContinueIn: (session: Session, form: ContinueIn) => void
   onHandOff: (session: Session, vendor: VendorId) => void
@@ -936,6 +940,7 @@ export function Pane(props: {
             <WorktreeSetupBar
               key={`setup:${session.id}`}
               sessionId={session.id}
+              onAllow={() => props.onSetupAllow(session.id)}
               onRetry={() => props.onSetupRetry(session.id)}
               onStartAnyway={() => props.onSetupSkip(session.id)}
               onDismiss={() => props.onSetupSkip(session.id)}
@@ -1010,15 +1015,18 @@ export function Pane(props: {
               />}
             </div>
           )}
-          {!isDraft && !gone && hasLaunchOptions(session.vendor) && (
+          {!isDraft && !gone && session.vendor !== 'shell' && (
             <footer className="pane-foot">
-              <SessionOptionsChips
-                session={session}
-                status={props.status}
-                command={props.commandFor(session.vendor)}
-                recentModels={props.recentModels?.[session.vendor]}
-                onApply={(launch, restart, permissionChosen) => props.onApplyOptions(session, launch, restart, permissionChosen)}
-              />
+              <PaneLocation folder={session.cwd} busy={props.status === 'working'} focused={props.focused} />
+              {hasLaunchOptions(session.vendor) && (
+                <SessionOptionsChips
+                  session={session}
+                  status={props.status}
+                  command={props.commandFor(session.vendor)}
+                  recentModels={props.recentModels?.[session.vendor]}
+                  onApply={(launch, restart, permissionChosen) => props.onApplyOptions(session, launch, restart, permissionChosen)}
+                />
+              )}
             </footer>
           )}
         </>

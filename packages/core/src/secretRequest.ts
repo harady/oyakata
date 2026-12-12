@@ -81,6 +81,8 @@ export function secretReply(outcome: { saved: string } | 'declined' | 'timed_out
 
 /** The name Claude Code gives the tool: `mcp__<server>__<tool>`. */
 export const CLAUDE_SECRET_TOOL = 'mcp__oyakata__request_secret'
+/** The tool that shows an HTML figure or table in the chat (see `visualOf` in chat.ts). */
+export const CLAUDE_HTML_TOOL = 'mcp__oyakata__show_html'
 
 /**
  * The MCP server file for a Claude Code session (`--mcp-config`): the app's own program, run as
