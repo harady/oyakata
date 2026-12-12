@@ -17,7 +17,7 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi
 /** The ID of a Codex conversation, from its file name (`rollout-<time>-<id>.jsonl`); never one a window sent. */
 export function codexIdOfFile(file: string): string | null {
   const found = basename(file, '.jsonl').match(UUID)
-  return found ? found[found.length - 1].toLowerCase() : null
+  return found?.at(-1)?.toLowerCase() ?? null
 }
 
 /** The Codex folder that holds a conversation's file: the one above its `sessions` folder. */
