@@ -769,6 +769,8 @@ export interface OyakataApi {
   recentAgentFolders(): Promise<string[]>
   /** A listed conversation's first prompt in full and its latest turns, and whether its folder is there (null: not listed, or unreadable). */
   pastConversationDetails(file: string, vendor: HistoryVendor): Promise<PastConversationDetails | null>
+  /** Deletes a listed conversation's file for good (Claude Code and Codex only); false when it was not deleted. */
+  deletePastConversation(file: string, vendor: HistoryVendor): Promise<boolean>
   /** Where a Claude Code conversation was launched from (a vendor session ID; '' when not), or null when its record is not found. */
   launchParent(vendorSessionId: string): Promise<string | null>
   pastTranscript(file: string, vendor: HistoryVendor): Promise<PastTranscript | null>

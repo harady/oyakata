@@ -10,11 +10,12 @@ export interface PastConversationList {
   more: boolean
 }
 
-export type HistoryResponse = { launchParent: string | null } | PastConversationList | PastConversationDetails | PastTranscript | PastConversation | null
+export type HistoryResponse = { launchParent: string | null } | PastConversationList | PastConversationDetails | PastTranscript | PastConversation | { deleted: boolean } | null
 export type HistoryRequest =
   | { kind: 'list'; limit: unknown; fresh: unknown; vendors?: unknown }
   | { kind: 'details'; file: unknown; vendor: unknown }
   | { kind: 'transcript'; file: unknown; vendor: unknown }
+  | { kind: 'delete'; file: unknown; vendor: unknown }
   | { kind: 'find-claude'; vendorSessionId: string }
   | { kind: 'launch-parent'; vendorSessionId: unknown }
 
@@ -90,6 +91,12 @@ export async function listPastConversations(limit: unknown, fresh: unknown, vend
 export async function pastConversationDetails(file: unknown, vendor: unknown): Promise<PastConversationDetails | null> {
   const result = await ask({ kind: 'details', file, vendor })
   return result && 'turns' in result ? result : null
+}
+
+/** Deletes a listed conversation's file; false when it was not one of the listed single-file records. */
+export async function deletePastConversation(file: unknown, vendor: unknown): Promise<boolean> {
+  const result = await ask({ kind: 'delete', file, vendor })
+  return !!result && 'deleted' in result && result.deleted
 }
 
 export async function findPastClaudeConversation(vendorSessionId: string): Promise<PastConversation | null> {
