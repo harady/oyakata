@@ -612,8 +612,11 @@ try {
   check('Make it again makes it again where it was, on its branch', await until(page, async () => existsSync(doomed.worktree.path) && git(doomed.worktree.path, 'rev-parse', '--abbrev-ref', 'HEAD') === doomed.worktree.branch, GIT_CHAIN_MS))
   check('its folder back, the mark goes', await until(page, async () => !(await doomedRow.innerText()).includes('Worktree gone') && (await doomedPane.locator('.pane-gone').count()) === 0), await doomedRow.innerText())
   await takeAway(doomed.worktree.path)
-  await page.clock.runFor(folderCheckMs)
-  await until(page, async () => (await doomedRow.innerText()).includes('Worktree gone'))
+  // A look that is still under way skips the tick (one at a time), so tick again until it shows.
+  for (let tick = 0; tick < 8; tick++) {
+    await page.clock.runFor(folderCheckMs)
+    if (await until(page, async () => (await doomedRow.innerText()).includes('Worktree gone'), 3000)) break
+  }
   // Its branch gone too: it cannot be made again, and says why.
   git(repo, 'branch', '-D', doomed.worktree.branch)
   await doomedPane.locator('.pane-gone .mini', { hasText: 'Recreate it' }).click()
