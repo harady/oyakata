@@ -67,7 +67,7 @@ const RUN_WORDS: Record<ScheduledRun['status'], string> = {
   started: 'Ran',
   'skipped-running': 'Skipped: the previous run was still going',
   'skipped-missed': 'Skipped: missed while Oyakata was not running or the computer slept',
-  'skipped-check': 'Skipped: its check did not pass',
+  'skipped-check': 'Skipped by its check before the run',
   completed: 'Completed',
   failed: 'Failed',
 }
@@ -457,11 +457,12 @@ export function ScheduledPage(props: {
               {!runs.length && <p className="hint">{t('None yet.')}</p>}
               <ul>
                 {runs.slice(0, runLimit).map((r) => (
-                  <li key={`${r.dueAt}-${r.at}-${r.status}`} className={r.status}>
+                  // A run its own check held back is working as set: its reason (the check's exit code) is on hover, not in the line.
+                  <li key={`${r.dueAt}-${r.at}-${r.status}`} className={r.status} title={r.status === 'skipped-check' && r.detail ? runDetail(r.detail, t) : undefined}>
                     <span className="sr-when">{new Date(r.dueAt).toLocaleString()}</span>
                     <span className="sr-what">
                       {t(RUN_WORDS[r.status])}
-                      {r.detail ? ` (${runDetail(r.detail, t)})` : ''}
+                      {r.detail && r.status !== 'skipped-check' ? ` (${runDetail(r.detail, t)})` : ''}
                     </span>
                     {r.sessionId && (
                       <button className="link-button" onClick={() => props.onOpenSession(r.sessionId!)}>
