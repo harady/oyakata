@@ -40,7 +40,8 @@ export type CodexServerEvent =
   | { kind: 'turn-start'; threadId: string; turnId: string; subagent?: true }
   | { kind: 'line-too-large' }
   | { kind: 'turn-diff'; threadId: string; turnId: string; diff: string | null }
-  | { kind: 'turn-end'; threadId: string; turnId: string; status: 'completed' | 'interrupted' | 'failed'; error?: string; signInFailed?: true; subagent?: true }
+  /** `usageLimit`: the plan's usage limit stopped it. */
+  | { kind: 'turn-end'; threadId: string; turnId: string; status: 'completed' | 'interrupted' | 'failed'; error?: string; signInFailed?: true; usageLimit?: true; subagent?: true }
   | { kind: 'text-delta'; threadId?: string; itemId: string; text: string }
   /** Any item began, in any conversation: one after a command shows the command left running (see codexTasks.ts). */
   | { kind: 'item-start'; threadId: string; itemId: string }
@@ -156,10 +157,12 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
       if (!turnId || !threadId || (status !== 'completed' && status !== 'interrupted' && status !== 'failed')) return []
       const error = turn && isRecord(turn.error) ? str(turn.error.message) : undefined
       const signInFailed = turn && isRecord(turn.error) && turn.error.codexErrorInfo === 'unauthorized'
+      const usageLimit = turn && isRecord(turn.error) && turn.error.codexErrorInfo === 'usageLimitExceeded'
       return [{
         kind: 'turn-end', threadId, turnId, status,
         ...(error ? { error } : {}),
         ...(signInFailed ? { signInFailed: true as const } : {}),
+        ...(usageLimit ? { usageLimit: true as const } : {}),
         ...(subagentTurn(turn, turnId) ? { subagent: true as const } : {}),
       }]
     }
@@ -202,6 +205,45 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
     default:
       return []
   }
+}
+
+/**
+ * For a turn its usage limit ended: which of Codex's limits is used up, and when it resets (ms).
+ * Codex says its limits (`rateLimits` of `account/rateLimits/updated`) just before such a turn
+ * ends. The window used up is the one at 100%; of two, the later to reset, as both must. When
+ * none is, the time its message gives ("... try again at 3:45 PM.", in this computer's time) is
+ * taken. `window` is named as for Claude (`five_hour`, `seven_day`), and left out for another length.
+ */
+export function codexLimitReset(rateLimits: unknown, message: string | undefined, now: number): { window?: string; resetsAt?: number } {
+  let used: { window?: string; resetsAt: number } | undefined
+  for (const w of isRecord(rateLimits) ? [rateLimits.primary, rateLimits.secondary] : []) {
+    if (!isRecord(w) || (num(w.usedPercent) ?? 0) < 100) continue
+    const at = num(w.resetsAt)
+    if (at === undefined || (used && used.resetsAt >= at * 1000)) continue
+    const minutes = num(w.windowDurationMins)
+    used = { resetsAt: at * 1000, ...(minutes === 300 ? { window: 'five_hour' } : minutes === 10080 ? { window: 'seven_day' } : {}) }
+  }
+  if (used) return used
+  const resetsAt = message ? retryTime(message, now) : undefined
+  return resetsAt === undefined ? {} : { resetsAt }
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** "try again at 3:45 PM." for today, "try again at Dec 13th, 2026 3:45 PM." for another day. */
+const RETRY_AT = /try again at (?:([A-Z][a-z]{2}) (\d{1,2})(?:st|nd|rd|th), (\d{4}) )?(\d{1,2}):(\d{2}) ([AP]M)\./
+
+function retryTime(message: string, now: number): number | undefined {
+  const m = RETRY_AT.exec(message)
+  if (!m) return undefined
+  const at = new Date(now)
+  if (m[1]) {
+    const month = MONTHS.indexOf(m[1])
+    if (month < 0) return undefined
+    at.setFullYear(Number(m[3]), month, Number(m[2]))
+  }
+  at.setHours((Number(m[4]) % 12) + (m[6] === 'PM' ? 12 : 0), Number(m[5]), 0, 0)
+  // Said to the minute: the end of that minute, when the limit is surely lifted.
+  return at.getTime() + 60_000
 }
 
 /** The most of a command's output or an agent's message kept for its task (see codexTasks.ts). */
