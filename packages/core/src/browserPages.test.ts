@@ -19,6 +19,8 @@ import {
   savedState,
   sessionsInLayout,
   setBrowserPage,
+  setBrowserPageProfile,
+  parseBrowserPages,
   setPaneSession,
   updateLayout,
   webTabId,
@@ -127,4 +129,18 @@ test('a page is opened as a tab, follows where it goes, and is let go with its t
   const raw = JSON.parse(JSON.stringify(savedState(s)))
   raw.browserPages.push({ id: 'orphan', url: 'https://example.com' }, { id: 'bad id!', url: 'https://x.com' })
   assert.deepEqual(parseState(raw)!.browserPages?.map((p) => p.id), ['p1'])
+})
+
+test('a page keeps the profile it was opened in, and can move to another', () => {
+  const s0 = createInitialState()
+  const { state: s1, page } = openBrowserPage(s0, 'https://example.com', 'w1', 'work1')
+  assert.equal(page.profile, 'work1')
+  assert.equal(openBrowserPage(s0, 'https://example.com', 'w2').page.profile, undefined)
+  const moved = setBrowserPageProfile(s1, 'w1', undefined)
+  assert.equal(moved.browserPages![0]!.profile, undefined)
+  assert.equal('profile' in moved.browserPages![0]!, false)
+  assert.equal(setBrowserPageProfile(moved, 'w1', undefined), moved)
+  const titled = setBrowserPage(s1, 'w1', { title: 'Hi' })
+  assert.equal(titled.browserPages![0]!.profile, 'work1', 'a new title keeps the profile')
+  assert.deepEqual(parseBrowserPages([{ id: 'w1', url: 'https://example.com', profile: 'work1' }, { id: 'w2', url: '', profile: '../x' }]).map((p) => p.profile), ['work1', undefined])
 })

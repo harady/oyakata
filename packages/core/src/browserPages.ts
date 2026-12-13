@@ -11,6 +11,8 @@ export interface BrowserPage {
   /** Where it is (http, https or a file), or empty for a new page with nothing loaded yet. */
   url: string
   title?: string
+  /** The browser profile it uses (see BrowserProfile). Missing means the built-in one. */
+  profile?: string
 }
 
 const WEB_TAB = 'web:'
@@ -129,8 +131,8 @@ export function fileAddress(path: string): string {
 export const isPdfFile = (path: string): boolean => /\.pdf$/i.test(path)
 
 /** Opens a page (`url` may be empty: a new page to type an address in). Its tab is the caller's to place. */
-export function openBrowserPage(state: AppState, url: string, id: string = newId('w')): { state: AppState; page: BrowserPage } {
-  const page: BrowserPage = { id, url: browserAddress(url) ?? '' }
+export function openBrowserPage(state: AppState, url: string, id: string = newId('w'), profile?: string): { state: AppState; page: BrowserPage } {
+  const page: BrowserPage = { id, url: browserAddress(url) ?? '', ...(profile ? { profile } : {}) }
   const pages = [...(state.browserPages ?? []), page].slice(-BROWSER_PAGES_MAX)
   return { state: { ...state, browserPages: pages }, page }
 }
@@ -145,7 +147,19 @@ export function setBrowserPage(state: AppState, id: string, change: { url?: stri
   const title = change.title !== undefined ? change.title.slice(0, 300) : was.title
   if (url === was.url && title === was.title) return state
   const next = [...pages]
-  next[at] = { id, url, ...(title ? { title } : {}) }
+  const { title: _old, ...rest } = was
+  next[at] = { ...rest, id, url, ...(title ? { title } : {}) }
+  return { ...state, browserPages: next }
+}
+
+/** A page moves to another browser profile (undefined: the built-in one). It loads its address again there. */
+export function setBrowserPageProfile(state: AppState, id: string, profile: string | undefined): AppState {
+  const pages = state.browserPages ?? []
+  const at = pages.findIndex((p) => p.id === id)
+  if (at < 0 || pages[at]!.profile === profile) return state
+  const { profile: _was, ...rest } = pages[at]!
+  const next = [...pages]
+  next[at] = profile ? { ...rest, profile } : rest
   return { ...state, browserPages: next }
 }
 
@@ -172,7 +186,8 @@ export function parseBrowserPages(raw: unknown): BrowserPage[] {
     if (!id) continue
     const url = typeof p.url === 'string' ? (browserAddress(p.url) ?? '') : ''
     const title = typeof p.title === 'string' ? p.title.slice(0, 300) : ''
-    out.push({ id, url, ...(title ? { title } : {}) })
+    const profile = typeof p.profile === 'string' && /^[a-z0-9]{3,12}$/.test(p.profile) ? p.profile : ''
+    out.push({ id, url, ...(title ? { title } : {}), ...(profile ? { profile } : {}) })
   }
   return out.slice(-BROWSER_PAGES_MAX)
 }

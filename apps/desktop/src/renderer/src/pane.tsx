@@ -10,6 +10,7 @@ import {
   SCHEDULED_TAB,
   webTabPage,
   type BrowserPage,
+  type BrowserProfile,
   canResume,
   folderName,
   htmlPreviewPath,
@@ -40,7 +41,7 @@ import { SessionOptionsChips } from './agents'
 import { PaneLocation } from './paneLocation'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark } from './agentMark'
-import { BrowserBar, BrowserDownloadShelf, BrowserSlot, usePageTabTitle } from './browser'
+import { BrowserBar, BrowserDownloadShelf, BrowserSlot, profileOf, usePageTabTitle } from './browser'
 import { AnnotateButton, PageNotesTray, togglePagePick, type PageNotesActions } from './pageNotes'
 import { PageDrawing, startPageDrawing } from './pageDrawing'
 import { TerminalSearch } from './terminalSearch'
@@ -151,6 +152,8 @@ type PaneProps = {
   /** The pages of the app's browser, by ID (see browser.tsx). */
   pagesById: ReadonlyMap<string, BrowserPage>
   recentLocalPages?: readonly string[]
+  browserProfiles?: readonly BrowserProfile[]
+  onBrowserProfile: (pageId: string, profile: string | undefined) => void
   onVisitBrowserAddress: (address: string) => void
   onNewBrowserTab: (paneId: string) => void
   pageNotes: PageNotesActions
@@ -182,6 +185,8 @@ export function LayoutView(props: PaneProps & { node: LayoutNode }) {
         scheduled={{ folders: props.folders, chosen: props.scheduledChosen, onChoose: props.onChooseScheduled, onOpenSession: props.onOpenSession, commandFor: props.commandFor }}
         pagesById={props.pagesById}
         recentLocalPages={props.recentLocalPages}
+        browserProfiles={props.browserProfiles}
+        onBrowserProfile={props.onBrowserProfile}
         onVisitBrowserAddress={props.onVisitBrowserAddress}
         onNewBrowserTab={props.onNewBrowserTab}
         pageNotes={props.pageNotes}
@@ -432,6 +437,8 @@ export function Pane(props: {
   scheduled: Parameters<typeof ScheduledPage>[0]
   pagesById: ReadonlyMap<string, BrowserPage>
   recentLocalPages?: readonly string[]
+  browserProfiles?: readonly BrowserProfile[]
+  onBrowserProfile: (pageId: string, profile: string | undefined) => void
   onVisitBrowserAddress: (address: string) => void
   onNewBrowserTab: (paneId: string) => void
   /** Where notes on parts of a page can go, and how (see pageNotes.tsx). */
@@ -880,6 +887,9 @@ export function Pane(props: {
                 pageId={webTabPage(shownPage)}
                 initialUrl={props.pagesById.get(webTabPage(shownPage))?.url ?? ''}
                 recentLocalPages={props.recentLocalPages}
+                profiles={props.browserProfiles}
+                profile={profileOf(props.pagesById.get(webTabPage(shownPage)) ?? { id: '', url: '' }, props.browserProfiles)}
+                onProfile={(profile) => props.onBrowserProfile(webTabPage(shownPage), profile)}
                 onVisitAddress={props.onVisitBrowserAddress}
                 onNewTab={() => props.onNewBrowserTab(props.paneId)}
                 onAnnotate={() => void togglePagePick(webTabPage(shownPage), props.pageNotes.add)}

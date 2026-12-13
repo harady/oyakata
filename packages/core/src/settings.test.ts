@@ -13,6 +13,7 @@ import {
   permissionAfterFolderPick,
   rememberPermission,
   parseState,
+  validBrowserProfiles,
   resolvedTheme,
   setNewSessionDefaults,
   terminalFontSize,
@@ -486,6 +487,24 @@ test('archiving finished pull requests: off by default, stored only when on, and
   assert.equal('archiveFinishedPullRequests' in off.settings!, false, 'the default is not stored')
   assert.equal(archivesFinishedPullRequests(parseSettings({ archiveFinishedPullRequests: 'yes' })), false)
   assert.equal(archivesFinishedPullRequests(parseSettings({ terminalYenBackslash: true })), false)
+})
+
+test('browser profiles: kept apart, short, named, and the chosen one must exist', () => {
+  const s0 = createInitialState()
+  const two = [{ id: 'abc123', name: ' Work ' }, { id: 'def456', name: 'Personal' }, { id: 'abc123', name: 'again' }, { id: 'Bad Id', name: 'x' }, { id: 'zzz999', name: '   ' }]
+  assert.deepEqual(validBrowserProfiles(two), [{ id: 'abc123', name: 'Work' }, { id: 'def456', name: 'Personal' }])
+  assert.equal(validBrowserProfiles([]), undefined)
+  const on = updateSettings(s0, { browserProfiles: two, browserProfile: 'def456' })
+  assert.equal(on.settings!.browserProfile, 'def456')
+  assert.equal(updateSettings(on, { browserProfile: 'nope' }).settings!.browserProfile, undefined, 'only a profile of the list can be chosen')
+  const removed = updateSettings(on, { browserProfiles: [{ id: 'abc123', name: 'Work' }] })
+  assert.equal(removed.settings!.browserProfile, undefined, 'removing the chosen profile goes back to the built-in one')
+  const none = updateSettings(on, { browserProfiles: [] })
+  assert.equal('browserProfiles' in none.settings!, false)
+  assert.equal('browserProfile' in none.settings!, false)
+  const saved = parseSettings(JSON.parse(JSON.stringify(on.settings)))
+  assert.equal(saved.browserProfile, 'def456')
+  assert.equal(parseSettings({ browserProfile: 'def456' }).browserProfile, undefined, 'a chosen profile without a list is dropped')
 })
 
 test('hiding detached worktrees in the sidebar: off by default, stored only when on', () => {

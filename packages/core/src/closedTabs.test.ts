@@ -17,6 +17,11 @@ test('the tabs that went from the layouts are the closed ones, with the address 
   assert.deepEqual(closedTabs(['s1'], ['s1', 's2'], pages), [])
 })
 
+test('a closed page keeps the profile it was in, to open again in it', () => {
+  const pages = [{ ...page('a', 'https://a.example/'), profile: 'work1' }]
+  assert.deepEqual(closedTabs([webTabId('a')], [], pages), [{ id: webTabId('a'), url: 'https://a.example/', profile: 'work1' }])
+})
+
 test('a tab moved between panes is not a closed one (it is still in the layouts)', () => {
   assert.deepEqual(closedTabs(['s1', 's2'], ['s2', 's1'], []), [])
 })

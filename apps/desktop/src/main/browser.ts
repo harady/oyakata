@@ -6,24 +6,31 @@
 // followed.
 
 import { HTML_PARTITION, isPreviewAddress } from './htmlPreview'
-import { ipcMain, session, webContents, type Cookies, type IpcMainEvent, type WebContents } from 'electron'
+import { ipcMain, session, webContents, type Cookies, type Session, type IpcMainEvent, type WebContents } from 'electron'
 import { validShortcutKeyChoices, type ShortcutKeyChoices } from '@oyakata/core'
 import { browserKeyFor } from './browserKeys'
 import { browserOrigin } from '../shared/browserOrigin'
 import type { BrowserShortcut, BrowserSiteDataResult } from '../shared/api'
+import { BROWSER_PARTITION, browserPartition, isBrowserPartition } from '../shared/browserProfile'
 import { observeBrowserDownloads, registerBrowserDownloadPage } from './browserDownloads'
 
-/** The session every page of the app's browser shares (kept on disk: signing in to a site lasts). */
-export const BROWSER_PARTITION = 'persist:oyakata-browser'
+/** The session the pages of the app's browser share unless a profile is chosen (kept on disk: signing in to a site lasts). */
+export { BROWSER_PARTITION }
 
 const loadable = (url: string) => /^(https?|file):/i.test(url) || url === 'about:blank'
 
-let sessionReady = false
+const readyPartitions = new Set<string>()
 
-function setUpSession(): void {
-  if (sessionReady) return
-  sessionReady = true
-  const pages = session.fromPartition(BROWSER_PARTITION)
+/** Whether a session is one of the browser's (the built-in one or a profile's) that has been set up. */
+export function isBrowserSession(s: Session): boolean {
+  for (const partition of readyPartitions) if (session.fromPartition(partition) === s) return true
+  return false
+}
+
+function setUpSession(partition: string): void {
+  if (readyPartitions.has(partition)) return
+  readyPartitions.add(partition)
+  const pages = session.fromPartition(partition)
   pages.setPermissionRequestHandler((_wc, _permission, answer) => answer(false))
   pages.setPermissionCheckHandler(() => false)
   observeBrowserDownloads(pages)
@@ -35,7 +42,7 @@ function setUpSession(): void {
  * web page one of them wants to open in a new window (it opens as a tab instead).
  */
 export function guardWebviews(page: WebContents, onOpen: (url: string) => void, onCopy: (url: string) => void): void {
-  setUpSession()
+  setUpSession(BROWSER_PARTITION)
   // The keys the person chose for shortcuts, sent by the window's page when they change.
   let choices: ShortcutKeyChoices | undefined
   const onChoices = (e: IpcMainEvent, raw: unknown) => {
@@ -57,7 +64,11 @@ export function guardWebviews(page: WebContents, onOpen: (url: string) => void, 
       prefs.webviewTag = false
       return
     }
-    if (params.partition !== BROWSER_PARTITION || (params.src && !loadable(params.src))) e.preventDefault()
+    if (!isBrowserPartition(params.partition) || (params.src && !loadable(params.src))) {
+      e.preventDefault()
+      return
+    }
+    setUpSession(params.partition)
   })
   page.on('did-attach-webview', (_e, guest) => {
     if (guest.session === session.fromPartition(HTML_PARTITION)) {
@@ -114,7 +125,7 @@ async function clearSiteCookies(cookies: Cookies, origin: string): Promise<void>
 export async function clearBrowserSiteData(owner: WebContents, guestId: unknown, origin: unknown, cookies: unknown): Promise<BrowserSiteDataResult> {
   if (typeof guestId !== 'number' || !Number.isSafeInteger(guestId) || typeof origin !== 'string' || typeof cookies !== 'boolean') return 'site-changed'
   const page = webContents.fromId(guestId)
-  if (!page || page.isDestroyed() || page.getType() !== 'webview' || page.hostWebContents !== owner || page.session !== session.fromPartition(BROWSER_PARTITION)) return 'site-changed'
+  if (!page || page.isDestroyed() || page.getType() !== 'webview' || page.hostWebContents !== owner || !isBrowserSession(page.session)) return 'site-changed'
   if (browserOrigin(page.getURL()) !== origin) return 'site-changed'
   const profile = page.session
   try {
@@ -126,13 +137,31 @@ export async function clearBrowserSiteData(owner: WebContents, guestId: unknown,
   }
 }
 
-/** Clears cookies across the built-in browser's shared partition. */
-export async function clearBrowserCookies(): Promise<BrowserSiteDataResult> {
+/** Clears cookies across the built-in browser's sessions: the built-in one and each profile named. */
+export async function clearBrowserCookies(profiles: unknown): Promise<BrowserSiteDataResult> {
+  const ids = Array.isArray(profiles) ? profiles.filter((p): p is string => typeof p === 'string') : []
   try {
-    await session.fromPartition(BROWSER_PARTITION).clearStorageData({ storages: ['cookies'] })
+    for (const partition of new Set([BROWSER_PARTITION, ...ids.map(browserPartition)])) {
+      await session.fromPartition(partition).clearStorageData({ storages: ['cookies'] })
+    }
     return 'cleared'
   } catch {
     return 'failed'
+  }
+}
+
+/** Removes everything a profile's session kept (its profile was removed). The built-in one is never removed. */
+export async function forgetBrowserProfile(profile: unknown): Promise<boolean> {
+  if (typeof profile !== 'string') return false
+  const partition = browserPartition(profile)
+  if (partition === BROWSER_PARTITION) return false
+  try {
+    const kept = session.fromPartition(partition)
+    await kept.clearStorageData()
+    await kept.clearCache()
+    return true
+  } catch {
+    return false
   }
 }
 
@@ -144,7 +173,7 @@ export async function clearBrowserCookies(): Promise<BrowserSiteDataResult> {
 export async function picturePart(webContentsId: unknown, rect: unknown): Promise<Buffer | null> {
   if (typeof webContentsId !== 'number' || !rect || typeof rect !== 'object') return null
   const page = webContents.fromId(webContentsId)
-  if (!page || page.isDestroyed() || page.getType() !== 'webview' || page.session !== session.fromPartition(BROWSER_PARTITION)) return null
+  if (!page || page.isDestroyed() || page.getType() !== 'webview' || !isBrowserSession(page.session)) return null
   const r = rect as Record<string, unknown>
   const [x, y, width, height] = [r.x, r.y, r.width, r.height].map(Number) as [number, number, number, number]
   if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) return null

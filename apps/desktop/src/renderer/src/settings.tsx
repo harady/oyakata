@@ -59,6 +59,7 @@ import {
   languageSetting,
   themeSetting,
   updateSettings,
+  BROWSER_PROFILES_MAX,
   vendorById,
   vendorProgram,
   setupLine,
@@ -133,6 +134,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'browser-links': ['Open web links in', 'Built-in browser'],
     'terminal-url-click': 'Terminal URL clicks',
     'browser-user-agent': ['Browser user agent', 'Built-in browser'],
+    'browser-profiles': ['Browser profiles', 'Built-in browser'],
     'browser-cookies': ['Clear browser cookies', 'Built-in browser'],
     'usage-visibility': ['Subscription usage', 'Status bar', ...USAGE_VENDORS.map((vendor) => vendorById(vendor).label)],
     notifications: 'Notifications',
@@ -632,12 +634,58 @@ function BrowserSettings({ settings, update }: { settings?: AppSettings; update:
           <option value="chromium">Chromium</option>
         </select>
       </label>
+      <BrowserProfiles settings={settings} update={update} />
       <div className="setting" {...settingTarget('browser-cookies')}>
         <span className="setting-name">{t('Cookies')}</span>
         <div><button type="button" className="mini" onClick={() => setConfirmCookies(true)}>{t('Clear browser cookies…')}</button></div>
       </div>
-      {confirmCookies && <BrowserSiteDataDialog onClose={() => setConfirmCookies(false)} />}
+      {confirmCookies && <BrowserSiteDataDialog profiles={(settings?.browserProfiles ?? []).map((p) => p.id)} onClose={() => setConfirmCookies(false)} />}
     </section>
+  )
+}
+
+/** Extra browser profiles: each keeps its own cookies and site storage. None until one is added; the built-in one stays. */
+function BrowserProfiles({ settings, update }: { settings?: AppSettings; update: Update }) {
+  const profiles = settings?.browserProfiles ?? []
+  const [name, setName] = useState('')
+  const add = () => {
+    const label = name.trim()
+    if (!label || profiles.length >= BROWSER_PROFILES_MAX) return
+    const id = `p${Math.random().toString(36).slice(2, 8).padEnd(5, '0')}`
+    update((s) => updateSettings(s, { browserProfiles: [...(s.settings?.browserProfiles ?? []), { id, name: label }] }))
+    setName('')
+  }
+  return (
+    <div {...settingTarget('browser-profiles')}>
+      <div className="setting">
+        <span className="setting-name">{t('Browser profiles')}</span>
+        <form className="inline-form" onSubmit={(e) => { e.preventDefault(); add() }}>
+          <input aria-label={t('Profile name')} value={name} maxLength={40} placeholder={t('Profile name')} onChange={(e) => setName(e.target.value)} />
+          <button type="submit" className="mini" disabled={!name.trim() || profiles.length >= BROWSER_PROFILES_MAX}>{t('Add profile')}</button>
+        </form>
+      </div>
+      {profiles.map((p) => (
+        <div className="setting" key={p.id}>
+          <span className="setting-name">{p.name}</span>
+          <div>
+            <button type="button" className="mini" onClick={() => {
+              update((s) => updateSettings(s, { browserProfiles: (s.settings?.browserProfiles ?? []).filter((x) => x.id !== p.id) }))
+              void window.oyakata.forgetBrowserProfile(p.id)
+            }}>{t('Remove')}</button>
+          </div>
+        </div>
+      ))}
+      {profiles.length > 0 && (
+        <label className="setting">
+          <span className="setting-name">{t('Profile for new tabs')}</span>
+          <select value={settings?.browserProfile ?? ''} onChange={(e) => update((s) => updateSettings(s, { browserProfile: e.target.value }))}>
+            <option value="">{t('Default')}</option>
+            {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </label>
+      )}
+      <p className="hint setting-note">{t('Each profile keeps its own cookies and site data, so you can sign in to the same site as two people. Tabs agents open use the profile for new tabs.')}</p>
+    </div>
   )
 }
 
