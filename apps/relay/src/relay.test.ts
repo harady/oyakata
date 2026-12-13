@@ -38,6 +38,7 @@ function fakeState() {
     storage: {
       get: async <T,>(key: string) => store.get(key) as T | undefined,
       put: async (key, value) => void store.set(key, value),
+      getAlarm: async () => alarm,
       setAlarm: async (at) => void (alarm = at),
     },
     acceptWebSocket: (ws, tags = []) => void sockets.push({ ws: ws as FakeSocket, tags }),
@@ -110,6 +111,31 @@ test('anything but a WebSocket to a computer\'s or a phone\'s way in, with a pro
   assert.equal((await handleRelayRequest(new Request(`https://relay.example.dev/v1/phone/${pcId}`), env(), rt)).status, 426)
   assert.equal((await handleRelayRequest(req('phone', {}, 'bad'), env(), rt)).status, 404)
   assert.equal((await handleRelayRequest(req('phone', {}, `${pcId}/x`), env(), rt)).status, 404)
+})
+
+test('the phone\'s page and its own files are served, and nothing else of the build', async () => {
+  const rt = fakeRuntime()
+  const asked: string[] = []
+  const e = { ...env(), ASSETS: { fetch: async (r: Request) => (asked.push(new URL(r.url).pathname), new Response('file')) } }
+  for (const path of ['/', '/mobile.html', '/mobile.webmanifest', '/assets/mobile-abc.js', '/icons/icon-192.png']) {
+    assert.equal((await handleRelayRequest(new Request(`https://relay.example.dev${path}`), e, rt)).status, 200, path)
+  }
+  assert.deepEqual(asked, ['/mobile.html', '/mobile.html', '/mobile.webmanifest', '/assets/mobile-abc.js', '/icons/icon-192.png'])
+  // With the same headers as at home: no framing by another site, no guessing, nothing told on.
+  const page = await handleRelayRequest(new Request('https://relay.example.dev/'), e, rt)
+  assert.match(page.headers.get('content-security-policy') ?? '', /frame-ancestors 'none'/)
+  assert.equal(page.headers.get('x-content-type-options'), 'nosniff')
+  assert.equal(page.headers.get('referrer-policy'), 'no-referrer')
+  assert.equal(page.headers.get('cache-control'), 'no-cache')
+  const script = await handleRelayRequest(new Request('https://relay.example.dev/assets/mobile-abc.js'), e, rt)
+  assert.match(script.headers.get('cache-control') ?? '', /immutable/)
+  assert.match(script.headers.get('content-security-policy') ?? '', /frame-ancestors 'none'/)
+  for (const path of ['/index.html', '/assets/a/b.js', '/other']) {
+    assert.equal((await handleRelayRequest(new Request(`https://relay.example.dev${path}`), e, rt)).status, 404, path)
+  }
+  assert.equal((await handleRelayRequest(new Request('https://relay.example.dev/', { method: 'POST' }), e, rt)).status, 404)
+  // A relay set up without the page serves none.
+  assert.equal((await handleRelayRequest(new Request('https://relay.example.dev/'), env(), rt)).status, 404)
 })
 
 test('a phone\'s frames go to the computer as text, and the computer\'s go back to that phone only', async () => {
@@ -214,7 +240,8 @@ test('a phone that says nothing in time is let go; one that said hello stays', a
   const talker = await phone()
   core.webSocketMessage(talker, new ArrayBuffer(32))
   const late = await phone()
-  assert.equal(st.alarm(), rt.clock + RELAY_LIMITS.helloMs)
+  // The first phone's time stays the alarm's: a later phone does not put it off.
+  assert.equal(st.alarm(), rt.clock - 5_000 + RELAY_LIMITS.helloMs)
   rt.clock += RELAY_LIMITS.helloMs - 5_000
   await core.alarm()
   assert.equal(quiet.closed, RELAY_CLOSE.noHello)

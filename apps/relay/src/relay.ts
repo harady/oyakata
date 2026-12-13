@@ -12,6 +12,37 @@ export interface RelayEnv {
   /** The invitations a computer may connect with, one to a line (a Worker secret, never in the repository). */
   RELAY_INVITES?: string
   RELAY_ROOMS: CfDurableObjectNamespace
+  /** The phone's page (the desktop app's built renderer), when the relay serves it too. */
+  ASSETS?: { fetch(request: Request): Promise<Response> }
+}
+
+/**
+ * What the computer sends with the page at home (see apps/desktop/src/main/mobile.ts), sent here too:
+ * no other site may put the page in a frame (only this header stops that, not the page's own
+ * policy), and nothing is guessed or told on.
+ */
+export const PHONE_PAGE_HEADERS: Record<string, string> = {
+  'content-security-policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+}
+
+/**
+ * The phone's page, as the computer serves it at home: `/` is the page, and only its own files are
+ * served beside it (the rest of the built renderer is the desktop window's).
+ */
+async function phonePage(request: Request, env: RelayEnv): Promise<Response> {
+  const url = new URL(request.url)
+  if (!env.ASSETS || (request.method !== 'GET' && request.method !== 'HEAD')) return new Response('Not found', { status: 404 })
+  const path = url.pathname === '/' ? '/mobile.html' : url.pathname
+  const allowed = path === '/mobile.html' || path === '/mobile.webmanifest' || /^\/(assets|icons)\/[^/]+$/.test(path)
+  if (!allowed) return new Response('Not found', { status: 404 })
+  const file = await env.ASSETS.fetch(new Request(new URL(path, url), request))
+  const headers = new Headers(file.headers)
+  for (const [name, value] of Object.entries(PHONE_PAGE_HEADERS)) headers.set(name, value)
+  // The page is looked at again each time, so it always loads the files of the latest build; those are named by their contents.
+  headers.set('cache-control', path.endsWith('.html') ? 'no-cache' : 'public, max-age=31536000, immutable')
+  return new Response(file.body, { status: file.status, statusText: file.statusText, headers })
 }
 
 export interface RelayRuntime {
@@ -60,7 +91,7 @@ function refuse(rt: RelayRuntime, code: number, reason: string): Response {
 /** The Worker: checks the way in, the invitation and the ids, and hands the connection to the computer's Durable Object. */
 export async function handleRelayRequest(request: Request, env: RelayEnv, rt: RelayRuntime): Promise<Response> {
   const match = PATH.exec(new URL(request.url).pathname)
-  if (!match) return new Response('Not found', { status: 404 })
+  if (!match) return phonePage(request, env)
   if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response('Expected a WebSocket', { status: 426 })
   const [, side, pcId] = match
   if (!relayIdOk(pcId)) return new Response('Not found', { status: 404 })
@@ -136,7 +167,10 @@ export class RelayRoomCore {
     const now = this.rt.now()
     server.serializeAttachment({ c, at: now, hello: false, minute: now, frames: 0 } satisfies PhoneNote)
     pc.send(JSON.stringify({ t: 'open', c }))
-    await this.state.storage.setAlarm(now + RELAY_LIMITS.helloMs)
+    // An earlier alarm, for a phone that came before, is kept: it looks at this one too.
+    const due = now + RELAY_LIMITS.helloMs
+    const set = await this.state.storage.getAlarm()
+    if (set === null || set > due) await this.state.storage.setAlarm(due)
     return this.rt.upgrade(client)
   }
 

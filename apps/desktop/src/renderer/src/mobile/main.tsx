@@ -3,7 +3,8 @@
 // a pairing code (`#pair=…` in the address, from the QR code in Settings → Phone), it keeps the
 // token it gets for it and sends it with every request; it never uses cookies.
 
-import { installPhoneBridge, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent } from './bridge'
+import { installPhoneBridge, phoneFetch, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent } from './bridge'
+import { forgetRelay, RelayLink, relayInviteFromPage } from './relayLink'
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { STATUS_SHORT_LABEL, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
@@ -17,6 +18,10 @@ import './mobile.css'
 // Before anything asks the app for something.
 installPhoneBridge()
 
+// Opened from a relay (the QR code for using the phone away from home): everything goes through it.
+const fromRelay = relayInviteFromPage()
+if (fromRelay) setPhoneRelay(new RelayLink(fromRelay.invite))
+
 const TOKEN_KEY = 'oyakata-phone-token'
 
 function savedToken(): string | null {
@@ -29,10 +34,10 @@ function saveToken(token: string | null): void {
 
 /** Trades the pairing code in the address for this phone's token, and takes the code out of the address. */
 async function pairFromAddress(): Promise<string | null> {
-  const code = /(?:^|[#&])pair=([A-Za-z0-9_-]+)/.exec(location.hash)?.[1]
+  const code = fromRelay ? fromRelay.code : /(?:^|[#&])pair=([A-Za-z0-9_-]+)/.exec(location.hash)?.[1]
   if (!code) return null
-  history.replaceState(null, '', location.pathname)
-  const res = await fetch('/api/pair', {
+  if (!fromRelay) history.replaceState(null, '', location.pathname)
+  const res = await phoneFetch('/api/pair', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ code, name: phoneName() }),
@@ -71,9 +76,10 @@ function App() {
       while (!stopped) {
         abort = new AbortController()
         try {
-          const res = await fetch('/api/events', { headers: { authorization: `Bearer ${token}` }, signal: abort.signal })
+          const res = await phoneFetch('/api/events', { headers: { authorization: `Bearer ${token}` }, signal: abort.signal })
           if (res.status === 401) {
             saveToken(null)
+            forgetRelay()
             setPhase({ kind: 'unpaired' })
             return
           }

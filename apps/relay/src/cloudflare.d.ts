@@ -13,6 +13,7 @@ interface CfWebSocket {
 interface CfDurableObjectStorage {
   get<T = unknown>(key: string): Promise<T | undefined>
   put(key: string, value: unknown): Promise<void>
+  getAlarm(): Promise<number | null>
   setAlarm(at: number): Promise<void>
 }
 
