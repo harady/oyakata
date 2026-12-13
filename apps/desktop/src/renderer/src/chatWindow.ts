@@ -1,6 +1,7 @@
 // Which rows of a chat's conversation are drawn, and where its view is kept as the conversation
 // changes; reading more of a long conversation as the view nears what is not read yet.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject, type UIEvent } from 'react'
+import { flushSync } from 'react-dom'
 import type { ChatShown, Session } from '@oyakata/core'
 import { turnAtHeight, turnFrom, turnTops } from '../../shared/chatOutline'
 import { rangeOfChatMatch, type ChatFindMatch } from './chatFind'
@@ -32,7 +33,7 @@ const EARLIER_AT_PX = 300
  * after, and again as the view goes on: waiting for the scrolling to rest left it blank for as
  * long as the scrollbar was dragged.
  */
-const UNREAD_WAIT_MS = 150
+const UNREAD_WAIT_MS = 50
 /** The most room the parts not read take: a browser lays out no taller page than about 16 million pixels. */
 const UNREAD_MAX_PX = 8_000_000
 
@@ -562,7 +563,8 @@ export function useChatWindow(props: {
       }
       return
     }
-    readAtScroll(el)
+    // Drawn in this frame: a frame later, a view dragged past the rows drawn is painted without them.
+    flushSync(() => readAtScroll(el))
   }
   // Let go of the scrollbar: what is in view now is what is read, and kept in place again.
   const letGo = useRef(() => {})
