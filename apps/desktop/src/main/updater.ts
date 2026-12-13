@@ -41,7 +41,7 @@ import { isLocalHost, type UpdateChannel } from '@oyakata/core'
 import type { UpdateStatus } from '../shared/api'
 import { updateFileAsked } from './updateFolderFiles'
 import { verifyUpdateSignature } from './updateSignature'
-import { githubStandIn } from './updateSource'
+import { githubStandIn, updateChannelFile } from './updateSource'
 import { endWhenSilent } from './updateTimeout'
 import { mayCheck, onAvailable, onDownloaded, onFailed, onNothingNewer, onProgress, whileChecking } from './updateState'
 
@@ -225,12 +225,15 @@ async function useSource(autoUpdater: AppUpdater): Promise<void> {
   // going back down: switching to stable keeps a newer pre-release until a stable one passes it.
   autoUpdater.allowPrerelease = !url && !dir && channel === 'latest'
   autoUpdater.allowDowngrade = false
-  if (url) autoUpdater.setFeedURL({ provider: 'generic', url })
-  else if (dir) autoUpdater.setFeedURL({ provider: 'generic', url: await serveFolder(dir) })
+  // Windows on Arm has installers of its own, listed in latest-arm64.yml beside the x64 ones'
+  // latest.yml (the release workflow builds them so); elsewhere the arch is told apart as usual.
+  const own = updateChannelFile(process.platform, process.arch)
+  if (url) autoUpdater.setFeedURL({ provider: 'generic', url, ...own })
+  else if (dir) autoUpdater.setFeedURL({ provider: 'generic', url: await serveFolder(dir), ...own })
   else {
     closeFolderServer()
     // The same place as `publish` in electron-builder.yml.
-    autoUpdater.setFeedURL({ provider: 'github', owner: 'harady', repo: 'oyakata', releaseType: 'release', ...githubStandIn(process.env.OYAKATA_UPDATE_GITHUB_URL) })
+    autoUpdater.setFeedURL({ provider: 'github', owner: 'harady', repo: 'oyakata', releaseType: 'release', ...own, ...githubStandIn(process.env.OYAKATA_UPDATE_GITHUB_URL) })
   }
 }
 

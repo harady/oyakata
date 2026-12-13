@@ -49,7 +49,7 @@ The agent CLIs are not bundled. Install and sign in to the ones you want: for Cl
 
 ### Windows
 
-1. Download `Oyakata-Setup-<version>.exe` from [Releases](https://github.com/harady/oyakata/releases/latest) and run it. It installs for your user only, with no administrator rights. The installer is not code-signed yet, so Windows SmartScreen asks the first time: choose **More info**, then **Run anyway**.
+1. Download `Oyakata-Setup-<version>.exe` (on Windows on Arm, `Oyakata-Setup-<version>-arm64.exe`) from [Releases](https://github.com/harady/oyakata/releases/latest) and run it. It installs for your user only, with no administrator rights. The installer is not code-signed yet, so Windows SmartScreen asks the first time: choose **More info**, then **Run anyway**.
 2. Install and sign in to at least one agent CLI: for example [Claude Code](https://code.claude.com/docs/en/setup) or [Codex](https://learn.chatgpt.com/docs/codex/cli).
 3. Open Oyakata. Its first screen shows which agent CLIs it found and whether each is signed in.
 

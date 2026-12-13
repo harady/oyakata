@@ -2,7 +2,7 @@
 
 ## Windows
 
-Run `Oyakata-Setup-<version>.exe`. It installs for your user only (no administrator rights) and adds Start menu and desktop shortcuts. The installer is not code-signed yet, so Windows SmartScreen asks the first time; choose **More info**, then **Run anyway**.
+Run `Oyakata-Setup-<version>.exe`, or on Windows on Arm `Oyakata-Setup-<version>-arm64.exe` (the x64 one runs there too, emulated and slower, and keeps updating as x64). It installs for your user only (no administrator rights) and adds Start menu and desktop shortcuts. The installer is not code-signed yet, so Windows SmartScreen asks the first time; choose **More info**, then **Run anyway**.
 
 The installed app checks for a new version at launch and every few hours, and downloads it in the background. When it is ready, **Update x.y.z ready · Restart** appears in the top bar. Nothing restarts on its own: the update is installed when you quit Oyakata completely (closing the window leaves it running by its icon), or right away if you press the button. Your sessions run on through the restart and are taken up by the new version (their terminals run in a process of their own, apart from the app's files); after quitting completely, they resume when Oyakata starts again.
 

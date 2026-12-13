@@ -15,6 +15,9 @@ test('only the builds that publish a release are given the usage token', () => {
   const given = steps.filter((s) => s.includes(passed)).map((s) => s.split(/\r?\n/)[0])
   assert.deepEqual(given, ['Build Windows to be signed', 'Build and publish', 'Build, sign, notarize and publish macOS'])
   assert.equal(workflow.split(passed).length, 4)
+  // The Windows on Arm build both publishes and builds by hand, in one step: only when publishing.
+  const whenPublishing = `${name}: \${{ github.event_name == 'push' && secrets.${name} || '' }}`
+  assert.deepEqual(steps.filter((s) => s.includes(whenPublishing)).map((s) => s.split(/\r?\n/)[0]), ['Build and publish Windows on Arm'])
 })
 
 test('a build with no secret, which gives an empty or blank value, sends nothing', () => {

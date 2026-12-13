@@ -21,3 +21,14 @@ export function githubStandIn(given: string | undefined): { host: string; protoc
   if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname.toLowerCase())) return null
   return { host: url.host, protocol: url.protocol === 'http:' ? 'http' : 'https' }
 }
+
+/**
+ * The update file to read, where it is not the one electron-updater picks by itself. On Windows it
+ * reads latest.yml whatever the processor; the release workflow builds the installers for Windows
+ * on Arm apart and lists them in latest-arm64.yml, so that an x64 copy is never offered an Arm
+ * installer, nor the other way round. Nothing (electron-updater's own) everywhere else: on macOS one
+ * latest-mac.yml lists both, and on Linux it adds the processor to the name itself.
+ */
+export function updateChannelFile(platform: NodeJS.Platform, arch: string): { channel: string } | Record<string, never> {
+  return platform === 'win32' && arch === 'arm64' ? { channel: 'latest-arm64' } : {}
+}
