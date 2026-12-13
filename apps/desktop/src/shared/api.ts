@@ -1,9 +1,9 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
-import type { MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, SecretRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PullRequestCheck } from '@oyakata/core'
-import type { AgentGoal, CodexGoalChange, GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestCommit, PullRequestFile, PullRequestToMerge, ShortcutKeyChoices, SystemRoom } from '@oyakata/core'
+import type { LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
+import type { MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, SecretRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PastTurn, PullRequestCheck } from '@oyakata/core'
+import type { AgentGoal, CodexGoalChange, GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestCommit, PullRequestFile, PullRequestToMerge, ProjectPullRequest, ShortcutKeyChoices, SystemRoom, UpdateChannel } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
 import type { ChatOutline } from './chatOutline'
 
@@ -160,6 +160,8 @@ export interface ArchivedWorktreeCandidate {
   branch: string
   path: string
   head: string
+  /** Its pull request was merged with this very commit: the local branch goes with the worktree. */
+  dropsBranch?: boolean
 }
 
 /** An archived worktree that is old enough to clean up but is kept, and what keeps it. */
@@ -177,6 +179,8 @@ export interface WorktreeCleanupRecord {
   title: string
   branch: string
   removed: boolean
+  /** The local branch was deleted too (its pull request was merged). */
+  branchDeleted?: boolean
 }
 
 /**
@@ -263,6 +267,8 @@ export const DRAFT_ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024
 export interface DraftAttachment extends ChatAttachment {
   id: string
   name: string
+  /** Its size in bytes, so the message box can say what will not go as it is. */
+  size: number
 }
 
 export type DraftAttachmentSource = { path: string } | { data: Uint8Array; mime: string }
@@ -371,6 +377,8 @@ export type PullRequestPartsReply =
 export type PullRequestMergeView = { ok: true; merge: PullRequestToMerge; login: string } | { ok: false; error: string }
 /** Who has been asked to review a pull request, and who else could be. */
 export type PullRequestReviewers = { ok: true; requested: string[]; candidates: string[]; login: string } | { ok: false; error: string }
+/** A project's open pull requests, as read for its list. */
+export type ProjectPullRequestsReply = { ok: true; root: string; pulls: ProjectPullRequest[] } | { ok: false; error: string }
 export interface GitHubIssue {
   number: number
   title: string
@@ -462,6 +470,8 @@ export interface ProjectTools {
 export interface McpServerInfo extends McpServerRow { project: boolean; off: boolean }
 export type McpListResult = { ok: true; servers: McpServerInfo[] } | { ok: false; error: string }
 /** `error` is the CLI's own last words, empty when the request was not fit to run. */
+export type StreamMcpOp = { kind: 'status' } | { kind: 'reconnect'; name: string } | { kind: 'toggle'; name: string; enabled: boolean }
+export type StreamMcpResult = { ok: true; servers: LiveMcpServer[] } | { ok: false; error: string }
 export type McpResult = { ok: true } | { ok: false; error: string }
 
 export interface MemorySnapshot {
@@ -480,6 +490,11 @@ export interface OyakataApi {
   mcpLogin(folder: string, name: string): Promise<McpResult>
   mcpLogout(folder: string, name: string): Promise<McpResult>
   mcpSwitch(folder: string, name: string, enabled: boolean): Promise<McpResult>
+  /**
+   * A running Claude chat's MCP servers as it has them now, after the change if one is asked for:
+   * reconnect one, or turn one on or off. The answer is the chat's own.
+   */
+  streamMcp(sessionId: string, op: StreamMcpOp): Promise<StreamMcpResult>
   memorySnapshot(): Promise<MemorySnapshot>
   platform: string
   /** An automated test drives this window (it is hidden, and counts as the one in front). */
@@ -511,6 +526,8 @@ export interface OyakataApi {
   setUpdateFolder(folder: string | null): void
   /** Whether a downloaded update is installed when Oyakata quits. */
   setInstallUpdatesOnQuit(on: boolean): void
+  /** Which releases on GitHub to update to (the Update channel setting). */
+  setUpdateChannel(channel: UpdateChannel): void
   /** Keep the computer awake: always, while agents work, or never. */
   setKeepAwake(mode: KeepAwakeMode): void
   keepAwakeStatus(): Promise<KeepAwakeStatus>
@@ -599,15 +616,17 @@ export interface OyakataApi {
    */
   onOwnedTerminals(listener: (sessionIds: string[]) => void): () => void
   pickFolder(): Promise<string | null>
+  /** Makes a folder of its own for a session started without a project. */
+  createScratchFolder(): Promise<string>
   /** Asks for files to attach; empty when none were chosen. */
   pickFiles(): Promise<string[]>
   /** A small picture of an image file, as a data URL; null when it is not one. */
   imagePreview(path: string): Promise<string | null>
   /**
    * Opens a file (relative paths from the folder given), or, as asked, shows it in its folder
-   * (`reveal`) or opens it in VS Code (`editor`). Resolves to why it could not, or '' when it did.
+   * (`reveal`) or opens it in VS Code (`editor`). An editor opens it at the line (and column) `at` names. Resolves to why it could not, or '' when it did.
    */
-  openFile(path: string, cwd?: string, how?: 'open' | 'reveal' | 'editor' | `editor:${string}`): Promise<string>
+  openFile(path: string, cwd?: string, how?: 'open' | 'reveal' | 'editor' | `editor:${string}`, at?: { line: number; column?: number }): Promise<string>
   sessionPdfUrl(path: string, cwd?: string): Promise<string | null>
   openMedia(path: string, cwd?: string): Promise<string | null>
   closeMedia(url: string): void
@@ -621,6 +640,9 @@ export interface OyakataApi {
   imageFile(path: string, cwd?: string): Promise<string | null>
   /** The main folder of the git repository a folder is in, or null when it is in none. */
   repositoryRoot(folder: string): Promise<string | null>
+  /** The setup command in the repository's oyakata.yaml, and whether it was allowed as it is; null when none. */
+  repoSetup(root: string): Promise<{ command: string; hash: string; allowed: boolean } | null>
+  allowRepoSetup(root: string, hash: string): Promise<boolean>
   projectPreviews(folder: string): Promise<{ entries: ProjectPreview[]; invalid?: true }>
   /** The worktrees of the repository a folder is in (but its main folder), or null outside git. */
   listWorktrees(folder: string): Promise<WorktreeList | null>
@@ -669,7 +691,11 @@ export interface OyakataApi {
   onFolderChanged(listener: (folder: string) => void): () => void
   documentImage(document: string, ref: string): Promise<string | null>
   openHtmlPreview(path: string): Promise<{ token: string; url: string } | null>
+  /** Keeps a figure's page where a preview tab can open it: the file's path, or null when it is too large. */
+  saveHtmlFigure(document: string, title?: string): Promise<string | null>
   closeHtmlPreview(token: string): void
+  /** Fires (after writes settle) when the file behind an open preview changed on disk. */
+  onHtmlPreviewChanged(listener: (token: string) => void): () => void
   /** A file of a session's folder as text to edit (see TextFile). */
   readTextFile(path: string): Promise<TextFile>
   /** Resolve a diff path to a file that still exists in this session's working folder. */
@@ -712,6 +738,8 @@ export interface OyakataApi {
   /** Asks these people to review the branch's pull request; who is asked now, or why not. */
   requestPullRequestReviewers(root: string, branch: string, confirmedUrl: string, logins: string[]): Promise<{ ok: true; requested: string[] } | { ok: false; error: string }>
   githubIssues(folder: string): Promise<{ ok: true; issues: GitHubIssue[] } | { ok: false; error: string }>
+  /** The open pull requests of the folder's repository: as read in the last half minute, or read now when `again`. */
+  projectPullRequests(folder: string, again?: boolean): Promise<ProjectPullRequestsReply>
   githubBudget(): Promise<{ ok: true; rows: GitHubBudgetRow[] } | { ok: false; error: string }>
   /** The message asking an agent to fix a pull request's failing checks (with the ends of their logs), or why there is none. */
   pullRequestCheckLog(root: string, number: number, link: string): Promise<{ ok: true; text: string } | { ok: false; error: string }>
@@ -747,16 +775,20 @@ export interface OyakataApi {
   recentAgentFolders(): Promise<string[]>
   /** A listed conversation's first prompt in full and its latest turns, and whether its folder is there (null: not listed, or unreadable). */
   pastConversationDetails(file: string, vendor: HistoryVendor): Promise<PastConversationDetails | null>
+  /** Deletes a listed conversation's file for good (Claude Code and Codex only); false when it was not deleted. */
+  deletePastConversation(file: string, vendor: HistoryVendor): Promise<boolean>
   /** Where a Claude Code conversation was launched from (a vendor session ID; '' when not), or null when its record is not found. */
   launchParent(vendorSessionId: string): Promise<string | null>
   pastTranscript(file: string, vendor: HistoryVendor): Promise<PastTranscript | null>
+  /** The latest turns of a subagent a session's agent ran (still working or stopped), to read; null when they cannot be. */
+  agentChildTurns(sessionId: string, agentId: string): Promise<PastTurn[] | null>
   /** Takes a session's worktree away, with its branch (see RemoveWorktreeResult). */
   /** What removing a session's worktree would lose (see WorktreeState). */
   worktreeState(root: string, path: string, branch: string): Promise<WorktreeState>
   archivedWorktreeCandidates(): Promise<ArchivedWorktreeCandidate[]>
-  cleanArchivedWorktree(id: string, head: string): Promise<boolean>
+  cleanArchivedWorktree(id: string, head: string, days?: number): Promise<boolean>
   /** The worktrees ready to clean up, those kept with the reason, and what earlier cleanups did. */
-  archivedWorktreeReport(): Promise<{ ready: ArchivedWorktreeCandidate[]; kept: KeptArchivedWorktree[]; records: WorktreeCleanupRecord[] }>
+  archivedWorktreeReport(days?: number): Promise<{ ready: ArchivedWorktreeCandidate[]; kept: KeptArchivedWorktree[]; records: WorktreeCleanupRecord[] }>
   worktreeHasChanges(root: string, path: string): Promise<boolean>
   /** A session's worktree taken away outside the app, made again where it was, on its branch (when that is still there). */
   makeWorktreeAgain(root: string, path: string, branch: string): Promise<{ ok: true } | { ok: false; error: string }>
@@ -779,6 +811,8 @@ export interface OyakataApi {
    * of the agents, running only the CLIs that may run unasked (see agentCheck.ts).
    */
   checkAgent(vendor: VendorId, command: string, force?: boolean, cwd?: string, light?: boolean): Promise<AgentCheck>
+  /** The newer release of an agent's program than the installed one (its version), or null. */
+  agentUpdate(vendor: VendorId): Promise<string | null>
   /** The person's home folder. */
   homeFolder(): Promise<string>
   /** The permission mode the agent starts in when none is passed to it, in that folder, as its settings set it. */
@@ -844,6 +878,8 @@ export interface OyakataApi {
   onDraftAttachmentsChanged(listener: (sessionId: string, closed: boolean) => void): () => void
   /** A picture of a part of a page of the app's browser (its <webview>'s contents ID, where the part is in its view), saved: where, or null. */
   picturePagePart(webContentsId: number, rect: { x: number; y: number; width: number; height: number }): Promise<string | null>
+  /** A picture of a page of the app's browser as shown (its view's width and height), as a PNG data URL, not saved; or null. */
+  picturePage(webContentsId: number, size: { width: number; height: number }): Promise<string | null>
   /** The name other Claude Code sessions send messages to for a conversation, or null when it is not running. */
   messageName(vendorSessionId: string): Promise<string | null>
   /** Starts showing a Claude Code conversation as a chat. Entries arrive through onChatEntries. */
@@ -982,6 +1018,8 @@ export interface OyakataApi {
   answerCli(id: string, reply: CliReply): void
   /** Names people gave Claude Code conversations with `/rename`, now and whenever they change. */
   claudeNames(): Promise<ClaudeNames>
+  /** The title Claude Code gave a conversation (read from its file), or null when it has given none. */
+  claudeAiTitle(vendorSessionId: string): Promise<string | null>
   onClaudeNames(listener: (names: ClaudeNames) => void): () => void
   codexNames(): Promise<[string, string][]>
   onCodexNames(listener: (names: [string, string][]) => void): () => void

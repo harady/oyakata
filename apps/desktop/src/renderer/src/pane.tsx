@@ -37,10 +37,12 @@ import {
 import * as terminals from './terminalPool'
 import { PaneTabStrip, sharedTitlePrefixes } from './paneTabStrip'
 import { SessionOptionsChips } from './agents'
+import { PaneLocation } from './paneLocation'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark } from './agentMark'
 import { BrowserBar, BrowserDownloadShelf, BrowserSlot, usePageTabTitle } from './browser'
 import { AnnotateButton, PageNotesTray, togglePagePick, type PageNotesActions } from './pageNotes'
+import { PageDrawing, startPageDrawing } from './pageDrawing'
 import { TerminalSearch } from './terminalSearch'
 import { t } from './i18n'
 import { ChatView, type RewindRequest } from './chat'
@@ -50,8 +52,9 @@ import { FileEditor } from './fileEditor'
 import { ScheduledPage } from './scheduled'
 import { matchAppShortcut } from './shortcutChoices'
 import { SignInBar } from './signIn'
+import { UsageLimitBar } from './usageLimit'
 import { WorktreeSetupBar } from './worktreeSetupBar'
-import { ClockIcon, TabStatus } from './badges'
+import { ClockIcon, PinIcon, TabStatus } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
 import { showsChat } from './appHelpers'
 import { Divider } from './chrome'
@@ -112,6 +115,7 @@ type PaneProps = {
   /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
   onSetupRetry: (sessionId: string) => void
   onSetupSkip: (sessionId: string) => void
+  onSetupAllow: (sessionId: string) => void
   onQuickCommands: (sessionId: string, at: { x: number; y: number }) => void
   onContinueIn: (session: Session, form: ContinueIn) => void
   onHandOff: (session: Session, vendor: VendorId) => void
@@ -124,6 +128,7 @@ type PaneProps = {
   onRename: (session: Session, title: string) => void
   onToggleChatPin: (sessionId: string) => void
   onActivate: (paneId: string, sessionId: string) => void
+  onPinTab: (paneId: string, id: string, pinned: boolean) => void
   onCloseTab: (paneId: string, sessionId: string) => void
   onOpenShell: (paneId: string, sessionId: string, side?: 'right' | 'bottom', windowsShell?: WindowsShellPreset) => void
   /** The terminal being searched, and how many times Ctrl+F asked (to give the box the keyboard again). */
@@ -169,6 +174,8 @@ export function LayoutView(props: PaneProps & { node: LayoutNode }) {
         session={session}
         commandPreviews={session && showsChat(session) ? props.commandPreviewsFor(session.id, node.id) : null}
         tabIds={tabIds}
+        pinnedTabs={node.pinnedTabs ?? []}
+        onPinTab={(id, pinned) => props.onPinTab(node.id, id, pinned)}
         shownFile={node.sessionId && (isFileTab(node.sessionId) || isHtmlPreviewTab(node.sessionId)) ? node.sessionId : null}
         shownPage={node.sessionId && isWebTab(node.sessionId) && props.pagesById.has(webTabPage(node.sessionId)) ? node.sessionId : null}
         shownScheduled={!!node.sessionId && isScheduledTab(node.sessionId)}
@@ -214,6 +221,7 @@ export function LayoutView(props: PaneProps & { node: LayoutNode }) {
         openSessionNamed={props.openSessionNamed}
         onSetupRetry={props.onSetupRetry}
         onSetupSkip={props.onSetupSkip}
+        onSetupAllow={props.onSetupAllow}
         onQuickCommands={props.onQuickCommands}
         onContinueIn={props.onContinueIn}
         onHandOff={props.onHandOff}
@@ -284,7 +292,7 @@ function FolderGone(props: { session: Session; onChoose: () => void; onRemove: (
       <h3>{t('This session’s folder is not there')}</h3>
       <p>{t('{path} is not there: it was moved or renamed, or it is on a drive that is not connected. The session does not start, as in another folder it would work on other files.', { path: props.session.cwd })}</p>
       <p>{t('It starts by itself when the folder is back. If it moved, choose where it is now.')}</p>
-      {resumes && <p>{t("Its conversation then goes on from where it was. If the agent cannot find it there, it stops; New conversation in this session, in the tab's right-click menu, starts a new one.")}</p>}
+      {resumes && <p>{t("Its conversation then goes on from where it was. If the agent cannot find it there, it stops; New conversation in this session, in the tab’s right-click menu, starts a new one.")}</p>}
       <div className="pane-gone-actions">
         <button className="mini" onClick={props.onChoose}>
           {t('Choose the folder…')}
@@ -393,6 +401,7 @@ export function Pane(props: {
   /** A session's worktree setup run again, or waited for no longer (and its bar closed). */
   onSetupRetry: (sessionId: string) => void
   onSetupSkip: (sessionId: string) => void
+  onSetupAllow: (sessionId: string) => void
   onQuickCommands: (sessionId: string, at: { x: number; y: number }) => void
   onContinueIn: (session: Session, form: ContinueIn) => void
   onHandOff: (session: Session, vendor: VendorId) => void
@@ -412,6 +421,8 @@ export function Pane(props: {
   onMoveFolder: (session: Session) => void
   /** Every tab's ID in order: sessions and files (see isFileTab). */
   tabIds: string[]
+  pinnedTabs: string[]
+  onPinTab: (id: string, pinned: boolean) => void
   /** The file shown, when the shown tab is one. */
   shownFile: string | null
   /** The page of the app's browser shown (its tab's ID), when the shown tab is one. */
@@ -511,13 +522,18 @@ export function Pane(props: {
     props.onDragStart({ sessionId, fromPaneId: props.paneId })
   }
   // The tab row (or the single header) takes drops as a new tab at the pointer.
+  const dropIndex = (e: ReactDragEvent<HTMLElement>) => {
+    const at = tabIndexAt(e, props.tabIds.length)
+    const boundary = props.pinnedTabs.length
+    return props.drag?.pinned ? Math.min(boundary, at) : Math.max(boundary, at)
+  }
   const rowDrop = {
     onDragOver: (e: ReactDragEvent<HTMLElement>) => {
       if (!props.drag) return
       e.preventDefault()
       e.stopPropagation()
       e.dataTransfer.dropEffect = 'move'
-      const at = tabIndexAt(e, props.tabIds.length)
+      const at = dropIndex(e)
       if (at !== tabDropAt) setTabDropAt(at)
     },
     onDragLeave: () => setTabDropAt(null),
@@ -525,12 +541,13 @@ export function Pane(props: {
       if (!props.drag) return
       e.preventDefault()
       e.stopPropagation()
-      props.onTabDrop(tabIndexAt(e, props.tabIds.length))
+      props.onTabDrop(dropIndex(e))
       setTabDropAt(null)
     },
   }
   // The ＋ sits right after the tabs (or among the buttons of an empty pane).
   const paneMenuEvents = (tab: string | null) => ({
+    ...(tab ? { draggable: true, onDragStart: (e: ReactDragEvent<HTMLElement>) => startDrag(e, tab), onDragEnd: props.onDragEnd } : {}),
     onContextMenu: (e: ReactMouseEvent<HTMLElement>) => {
       e.preventDefault()
       e.stopPropagation()
@@ -546,9 +563,12 @@ export function Pane(props: {
     },
   })
   const newButton = (
-    <button className="tab-new" title={t('New session in this pane. Right-click for more options.')}
-      aria-label={t('New session in this pane')} aria-haspopup="menu" aria-expanded={paneMenu?.tab === null}
-      onClick={props.onNewHere} {...paneMenuEvents(null)}>
+    <button className="tab-new" title={t('New tab: a session, a terminal or a browser tab')}
+      aria-label={t('New tab')} aria-haspopup="menu" aria-expanded={paneMenu?.tab === null}
+      onClick={(e) => {
+        const { left, bottom } = e.currentTarget.getBoundingClientRect()
+        setPaneMenu({ tab: null, x: left, y: bottom, from: e.currentTarget })
+      }} {...paneMenuEvents(null)}>
       ＋
     </button>
   )
@@ -607,17 +627,7 @@ export function Pane(props: {
           <path d="M7 1.5v2.5h2.5" fill="none" stroke="currentColor" />
         </svg>
         <span className="tab-title">{name}</span>
-        <button
-          className="tab-x"
-          aria-label={t('Close tab {title}', { title: name })}
-          title={t('Close')}
-          onClick={(e) => {
-            e.stopPropagation()
-            props.onCloseTab(id)
-          }}
-        >
-          ×
-        </button>
+        <TabEnd pinned={props.pinnedTabs.includes(id)} title={name} onClose={() => props.onCloseTab(id)} />
       </div>
     )
   }
@@ -629,6 +639,7 @@ export function Pane(props: {
       id={id}
       page={props.pagesById.get(webTabPage(id))}
       on={id === shownTab}
+      pinned={props.pinnedTabs.includes(id)}
       dropBefore={tabDropAt === i}
       onActivate={() => props.onActivate(id)}
       onClose={() => props.onCloseTab(id)}
@@ -658,17 +669,7 @@ export function Pane(props: {
       >
         <ClockIcon className="file-tab-icon" />
         <span className="tab-title">{t('Scheduled')}</span>
-        <button
-          className="tab-x"
-          aria-label={t('Close tab {title}', { title: t('Scheduled') })}
-          title={t('Close')}
-          onClick={(e) => {
-            e.stopPropagation()
-            props.onCloseTab(id)
-          }}
-        >
-          ×
-        </button>
+        <TabEnd pinned={props.pinnedTabs.includes(id)} title={t('Scheduled')} onClose={() => props.onCloseTab(id)} />
       </div>
     )
   }
@@ -783,17 +784,7 @@ export function Pane(props: {
           <span className="tab-title">{label}</span>
         )}
         <TabStatus status={st} />
-        <button
-          className="tab-x"
-          aria-label={t('Close tab {title}', { title: tab.title })}
-          title={t('Close this tab (the session keeps running)')}
-          onClick={(e) => {
-            e.stopPropagation()
-            props.onCloseTab(tab.id)
-          }}
-        >
-          ×
-        </button>
+        <TabEnd pinned={props.pinnedTabs.includes(tab.id)} title={tab.title} onClose={() => props.onCloseTab(tab.id)} hint={t('Close this tab (the session keeps running)')} />
       </div>
     )
   }
@@ -828,6 +819,7 @@ export function Pane(props: {
       {moreMenu && <PaneActionsMenu target={moreMenu} label={t('Pane options')} onClose={closeMoreMenu} actions={moreActions} />}
       {paneMenu && auxiliaryTab && auxiliaryIndex >= 0 && <PaneActionsMenu target={paneMenu} label={t('Tab actions')} onClose={closePaneMenu}
         actions={[
+          { label: t(props.pinnedTabs.includes(auxiliaryTab) ? 'Unpin tab' : 'Pin tab'), run: () => props.onPinTab(auxiliaryTab, !props.pinnedTabs.includes(auxiliaryTab)) },
           { label: t('Close tab'), run: () => props.onCloseTab(auxiliaryTab) },
           ...(auxiliaryIndex > 0 ? [{ label: t('Close tabs to the left'), run: () => props.onCloseTabsBeside(auxiliaryTab, 'left') }] : []),
           ...(auxiliaryIndex < props.tabIds.length - 1 ? [{ label: t('Close tabs to the right'), run: () => props.onCloseTabsBeside(auxiliaryTab, 'right') }] : []),
@@ -847,6 +839,8 @@ export function Pane(props: {
           onRename={menuSession.draft ? undefined : () => setRenaming(menuSession.id)}
           onOpenTerminalWindow={menuSession.id === shownId && terminals.canOpenTerminalWindow(menuSession.id) ? () => terminals.openTerminalWindow(menuSession) : undefined}
           onOpenShell={menuSession.draft || !menuSession.cwd ? undefined : (side) => props.onOpenShell(menuSession.id, side)}
+          pinned={props.pinnedTabs.includes(menuSession.id)}
+          onTogglePin={() => props.onPinTab(menuSession.id, !props.pinnedTabs.includes(menuSession.id))}
           onCloseTab={() => props.onCloseTab(menuSession.id)}
           onCloseOthers={tabbed ? () => props.onCloseOtherTabs(menuSession.id) : undefined}
           onCloseLeft={menuIndex > 0 ? () => props.onCloseTabsBeside(menuSession.id, 'left') : undefined}
@@ -889,10 +883,12 @@ export function Pane(props: {
                 onVisitAddress={props.onVisitBrowserAddress}
                 onNewTab={() => props.onNewBrowserTab(props.paneId)}
                 onAnnotate={() => void togglePagePick(webTabPage(shownPage), props.pageNotes.add)}
+                onDraw={() => void startPageDrawing(webTabPage(shownPage))}
                 tools={<AnnotateButton pageId={webTabPage(shownPage)} notes={props.pageNotes} />}
               />
               <BrowserDownloadShelf pageId={webTabPage(shownPage)} />
               <PageNotesTray pageId={webTabPage(shownPage)} notes={props.pageNotes} />
+              <PageDrawing pageId={webTabPage(shownPage)} add={props.pageNotes.add} />
               <BrowserSlot pageId={webTabPage(shownPage)} />
             </div>
           ) : props.shownScheduled ? (
@@ -951,6 +947,7 @@ export function Pane(props: {
             <WorktreeSetupBar
               key={`setup:${session.id}`}
               sessionId={session.id}
+              onAllow={() => props.onSetupAllow(session.id)}
               onRetry={() => props.onSetupRetry(session.id)}
               onStartAnyway={() => props.onSetupSkip(session.id)}
               onDismiss={() => props.onSetupSkip(session.id)}
@@ -959,6 +956,7 @@ export function Pane(props: {
           {!isDraft && !gone && (
             <SignInBar key={`sign-in:${session.id}`} session={session} status={props.status} onSignIn={() => props.onSignIn(session)} onContinue={() => terminals.continueAfterSignIn(session)} />
           )}
+          {!isDraft && !gone && <UsageLimitBar key={`limit:${session.id}`} session={session} />}
           {/* The terminal stays attached while the chat is shown: it is the same running agent. */}
           {!gone && (!isDraft || chat) && (
             <div
@@ -1025,15 +1023,18 @@ export function Pane(props: {
               />}
             </div>
           )}
-          {!isDraft && !gone && hasLaunchOptions(session.vendor) && (
+          {!isDraft && !gone && session.vendor !== 'shell' && (
             <footer className="pane-foot">
-              <SessionOptionsChips
-                session={session}
-                status={props.status}
-                command={props.commandFor(session.vendor)}
-                recentModels={props.recentModels?.[session.vendor]}
-                onApply={(launch, restart, permissionChosen) => props.onApplyOptions(session, launch, restart, permissionChosen)}
-              />
+              <PaneLocation folder={session.cwd} busy={props.status === 'working'} focused={props.focused} />
+              {hasLaunchOptions(session.vendor) && (
+                <SessionOptionsChips
+                  session={session}
+                  status={props.status}
+                  command={props.commandFor(session.vendor)}
+                  recentModels={props.recentModels?.[session.vendor]}
+                  onApply={(launch, restart, permissionChosen) => props.onApplyOptions(session, launch, restart, permissionChosen)}
+                />
+              )}
             </footer>
           )}
         </>
@@ -1101,8 +1102,14 @@ function tabIndexAt(e: ReactDragEvent<HTMLElement>, count: number): number {
   return tabs.length
 }
 
+function TabEnd({ pinned, title, hint, onClose }: { pinned: boolean; title: string; hint?: string; onClose: () => void }) {
+  if (pinned) return <PinIcon />
+  return <button className="tab-x" aria-label={t('Close tab {title}', { title })} title={hint ?? t('Close')}
+    onClick={(e) => { e.stopPropagation(); onClose() }}>×</button>
+}
+
 /** A page's tab: a globe, and its title as the page says. */
-function PageTab(props: { id: string; page: BrowserPage | undefined; on: boolean; dropBefore: boolean; onActivate: () => void; onClose: () => void; menuEvents: Pick<React.HTMLAttributes<HTMLDivElement>, 'onContextMenu' | 'onKeyDown'> }) {
+function PageTab(props: { id: string; page: BrowserPage | undefined; on: boolean; pinned: boolean; dropBefore: boolean; onActivate: () => void; onClose: () => void; menuEvents: Pick<React.HTMLAttributes<HTMLDivElement>, 'onContextMenu' | 'onKeyDown'> }) {
   const title = usePageTabTitle(props.page)
   return (
     <div
@@ -1126,17 +1133,7 @@ function PageTab(props: { id: string; page: BrowserPage | undefined; on: boolean
         <path d="M1.5 6h9M6 1.5c-1.6 1.4-1.6 7.6 0 9M6 1.5c1.6 1.4 1.6 7.6 0 9" fill="none" stroke="currentColor" />
       </svg>
       <span className="tab-title">{title}</span>
-      <button
-        className="tab-x"
-        aria-label={t('Close tab {title}', { title })}
-        title={t('Close')}
-        onClick={(e) => {
-          e.stopPropagation()
-          props.onClose()
-        }}
-      >
-        ×
-      </button>
+      <TabEnd pinned={props.pinned} title={title} onClose={props.onClose} />
     </div>
   )
 }

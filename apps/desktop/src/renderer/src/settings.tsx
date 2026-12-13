@@ -11,12 +11,16 @@ import {
   compactsIdleClaude,
   suggestsPrompts,
   followUpsOf,
+  sendsWithModifierEnter,
   FOLLOW_UP_CHOICES,
   keysForPlatform,
   lowersAgentPriority,
   keepsProcessorsFree,
   installsUpdatesOnQuit,
+  updateChannelOf,
+  type UpdateChannel,
   archivesFinishedPullRequests,
+  hidesDetachedWorktrees,
   notificationDelivery,
   newSessionDefaults,
   setNewSessionDefaults,
@@ -57,6 +61,7 @@ import {
   updateSettings,
   vendorById,
   vendorProgram,
+  setupLine,
   folderName,
   projectFolder,
   projectKey,
@@ -78,7 +83,8 @@ import {
   type TerminalColorTheme,
   type VendorId,
 } from '@oyakata/core'
-import { LaunchOptionFields, SignInNote, useAgentCheck } from './agents'
+import { LaunchOptionFields, SignInNote, useAgentCheck, useAgentUpdate } from './agents'
+import { CopyTextButton } from './chatMarkdown'
 import type { AppInfo, MemorySnapshot, ProjectTools, UpdateStatus } from '../../shared/api'
 import { t } from './i18n'
 import { McpServers } from './mcpServers'
@@ -120,6 +126,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'editor-minimap': 'Editor minimap',
     'editor-final-newline': 'Insert final newline on save',
     'chat-text-size': 'Chat text size',
+    'send-key': 'Send messages with',
     'browser-links': ['Open web links in', 'Built-in browser'],
     'terminal-url-click': 'Terminal URL clicks',
     'browser-user-agent': ['Browser user agent', 'Built-in browser'],
@@ -134,6 +141,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'usage-data': ['Share usage counts', 'Privacy'],
     version: 'Version',
     'update-source': 'Update from',
+    'update-channel': 'Update channel',
     'install-update': [INSTALL_ON_QUIT.name, INSTALL_ON_QUIT.option],
   },
   'new-sessions': {
@@ -144,6 +152,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'worktree-location': 'Location',
     'branch-prefix': 'Branch prefix',
     'archive-finished-pull-requests': 'Archive when the pull request is finished',
+    'hide-detached-worktrees': 'Hide detached worktrees',
     'repository-preferences': ['Repository preferences', 'Create worktrees from', 'Sidebar badge'],
     'worktree-setup': 'Setup command for new worktrees',
     'github-budget': 'GitHub API budget',
@@ -428,6 +437,17 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
           ))}
         </div>
       </div>
+      <div className="setting" {...settingTarget('send-key')}>
+        <span className="setting-name">{t('Send messages with')}</span>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={sendsWithModifierEnter(props.settings)}
+            onChange={(e) => props.update((s) => updateSettings(s, { sendWithModifierEnter: e.target.checked }))}
+          />
+          {window.oyakata.platform === 'darwin' ? t('⌘+Enter (Enter adds a new line)') : t('Ctrl+Enter (Enter adds a new line)')}
+        </label>
+      </div>
       <div className="setting" {...settingTarget('notifications')}>
         <span className="setting-name">{t('Notifications')}</span>
         <div className="checks">
@@ -613,6 +633,11 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
     props.update((s) => updateSettings(s, { installUpdatesOnQuit: on }))
     window.oyakata.setInstallUpdatesOnQuit(on)
   }
+  const channel = updateChannelOf(props.settings)
+  const setChannel = (next: UpdateChannel) => {
+    props.update((s) => updateSettings(s, { updateChannel: next }))
+    window.oyakata.setUpdateChannel(next)
+  }
   const setFolder = (updateFolder: string | null) => {
     props.update((s) => updateSettings(s, { updateFolder: updateFolder ?? undefined }))
     window.oyakata.setUpdateFolder(updateFolder)
@@ -660,6 +685,20 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
           )}
         </div>
       </div>
+      {/* Only for GitHub Releases: a folder holds one build, with no channels. */}
+      {!(folder ?? info?.defaultUpdateFolder) && <div className="setting" {...settingTarget('update-channel')}>
+        <label className="setting-name" htmlFor="update-channel">{t('Update channel')}</label>
+        <div className="update-row">
+          <select id="update-channel" value={channel} onChange={(e) => setChannel(e.target.value === 'latest' ? 'latest' : 'stable')}>
+            {/* The channels' names, the same in every language (as agents' CLIs name theirs). */}
+            <option value="stable">Stable</option>
+            <option value="latest">Latest</option>
+          </select>
+          <span className="hint">{t(channel === 'latest'
+            ? 'Each new version as soon as it is out.'
+            : 'A new version once it has been used for a day without problems.')}</span>
+        </div>
+      </div>}
       <div className="setting" {...settingTarget('install-update')}>
         <span className="setting-name">{t(INSTALL_ON_QUIT.name)}</span>
         <label className="check">
@@ -807,6 +846,19 @@ function WorktreeSettings(props: { settings: AppSettings | undefined; update: Up
       <p className="hint setting-note">
         {t('A session waiting for a prompt is archived once the pull request of its branch is merged or closed. One whose worktree has changes that are not committed stays. The files are kept. A finished pull request left on a branch of the same name counts too.')}
       </p>
+      <div className="setting" {...settingTarget('hide-detached-worktrees')}>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={hidesDetachedWorktrees(props.settings)}
+            onChange={(e) => props.update((s) => updateSettings(s, { hideDetachedWorktrees: e.target.checked }))}
+          />
+          {t('Hide detached worktrees')}
+        </label>
+      </div>
+      <p className="hint setting-note">
+        {t('Sessions in worktrees with no branch checked out are left out of the sidebar list.')}
+      </p>
     </>
   )
 }
@@ -891,6 +943,7 @@ function WorktreeSetupSettings(props: { state: AppState; update: Update }) {
     <>
       <h3 className="setting-group" {...settingTarget('worktree-setup')}>{t('Setup command for new worktrees')}</h3>
       <p className="hint">{t('Runs in a terminal in each new worktree of the project, for example to install dependencies.')}</p>
+      <p className="hint">{t('A repository can also carry one in oyakata.yaml (scripts: setup:). It runs after you have seen and allowed it, and only when no command is set here.')}</p>
       <p className="hint">{t('The command receives OYAKATA_ROOT_PATH (main checkout), OYAKATA_WORKTREE_PATH (new checkout), and OYAKATA_WORKTREE_NAME (folder name).')}</p>
       {sorted.length === 0 && <p className="hint">{t('Projects show here once they have a session, or one being set up on the New session page.')}</p>}
       {sorted.map((folder) => (
@@ -1004,7 +1057,7 @@ function AgentsGroup(props: { state: AppState; settings: AppSettings | undefined
           ))}
         </div>
       </div>
-      <p className="hint setting-note">{keysForPlatform(t("Per agent, Claude Code's messages wait and Codex's go into its turn. One that waits can be edited or cancelled until the turn ends; Claude Code reads one sent into its turn after its current step. Ctrl+Enter does the other for that message. Other agents take one turn at a time, so theirs always wait, and Ctrl+Enter stops the turn to send."))}</p>
+      <p className="hint setting-note">{keysForPlatform(t("By default, messages join the running turn in Claude Code and Codex. With Per agent, Claude Code’s messages wait. One that waits can be edited or cancelled until the turn ends; Claude Code reads one sent into its turn after its current step. Ctrl+Enter does the other for that message. Other agents take one turn at a time, so theirs always wait, and Ctrl+Enter stops the turn to send."))}</p>
       <div className="setting" {...settingTarget('compact-idle-claude')}>
         <label className="check">
           <input type="checkbox" checked={compactsIdleClaude(props.settings)}
@@ -1266,6 +1319,8 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
   const command = vendorCommand(props.settings, vendor)
   const [draft, setDraft] = useState(props.settings?.commands?.[vendor] ?? '')
   const { check, recheck } = useAgentCheck(vendor, command, undefined, true)
+  const updateVersion = useAgentUpdate(vendor, command, check?.installed)
+  const updateLine = updateVersion ? setupLine(vendor, 'update', window.oyakata.platform, command) : null
   const save = () => props.update((s) => setVendorCommand(s, vendor, draft))
   return (
     <li className="agent-row" {...settingTarget(`agent-${vendor}`)}>
@@ -1286,6 +1341,12 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
           {t('Check again')}
         </button>
       </div>
+      {updateVersion && updateLine && (
+        <p className="hint agent-update" role="note">
+          {t('{agent} {version} is available.', { agent: vendorProgram(vendor), version: updateVersion })} {t('Type this in a terminal:')} <code>{updateLine}</code>{' '}
+          <CopyTextButton label="Copy command" read={() => updateLine} />
+        </p>
+      )}
       <ShownInList vendor={vendor} settings={props.settings} update={props.update} />
       <EnvField vendor={vendor} settings={props.settings} update={props.update} />
     </li>

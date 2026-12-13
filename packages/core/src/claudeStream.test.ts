@@ -10,6 +10,10 @@ import {
   claudePlanAnswerLine,
   claudeResumeAgainMs,
   claudeSideAnswer,
+  claudeMcpReconnectLine,
+  claudeMcpServers,
+  claudeMcpStatusLine,
+  claudeMcpToggleLine,
   claudeSideQuestionArgs,
   claudeStreamAnswerLine,
   claudeStreamAnswerMode,
@@ -47,8 +51,10 @@ import {
   nextStatus,
   parseClaudeStreamLine,
   parseClaudeTranscriptLine,
+  pictureGoesByPath,
   reduceStreamingReply,
   streamingReplyText,
+  CHAT_IMAGE_MAX_BYTES,
   type ChatItem,
   type Session,
   type ClaudeStreamEvent,
@@ -406,6 +412,15 @@ test('follows the reply being written, and hands it over to the conversation fil
   assert.deepEqual(streamingReplyText(reply, other as ChatItem[]), ['still here'])
 })
 
+test('the end of a turn keeps what was written until the file has it, unless it was stopped', () => {
+  const reply = [MESSAGE_START, TEXT_DELTA].flatMap(parseClaudeStreamLine).reduce(reduceStreamingReply, NO_STREAMING_REPLY)
+  const ended = reduceStreamingReply(reply, one(RESULT_OK))
+  assert.equal(ended.ended, true)
+  assert.deepEqual(streamingReplyText(ended, []), streamingReplyText(reply, []))
+  assert.deepEqual(reduceStreamingReply(reply, one(RESULT_INTERRUPTED)), NO_STREAMING_REPLY)
+  assert.deepEqual(reduceStreamingReply(reply, one(RESULT_FAILED)), NO_STREAMING_REPLY)
+})
+
 test('a new reply starts afresh, and the end of the turn clears what was streamed', () => {
   let reply = [MESSAGE_START, TEXT_DELTA].flatMap(parseClaudeStreamLine).reduce(reduceStreamingReply, NO_STREAMING_REPLY)
   reply = reduceStreamingReply(reply, { kind: 'message-start', messageId: 'msg_2' })
@@ -416,6 +431,19 @@ test('a new reply starts afresh, and the end of the turn clears what was streame
   assert.deepEqual(reduceStreamingReply(reply, one(RESULT_INTERRUPTED)), NO_STREAMING_REPLY)
 })
 
+test('the agent rests until it goes on, writes again or ends its turn', () => {
+  const resting = reduceStreamingReply(NO_STREAMING_REPLY, { kind: 'resting', on: true, durationMs: 600000 })
+  assert.deepEqual(resting, { blocks: [], resting: { durationMs: 600000 } })
+  assert.deepEqual(reduceStreamingReply(NO_STREAMING_REPLY, { kind: 'resting', on: true }), { blocks: [], resting: {} })
+  assert.equal(reduceStreamingReply(resting, { kind: 'resting', on: false }), NO_STREAMING_REPLY)
+  assert.equal(reduceStreamingReply(NO_STREAMING_REPLY, { kind: 'resting', on: false }), NO_STREAMING_REPLY)
+  assert.equal(reduceStreamingReply(resting, { kind: 'message-start', messageId: 'msg_3' }).resting, undefined)
+  assert.equal(reduceStreamingReply(resting, one(RESULT_INTERRUPTED)), NO_STREAMING_REPLY)
+  // Text written before it rested stays.
+  const written = reduceStreamingReply(reduceStreamingReply(NO_STREAMING_REPLY, { kind: 'text-delta', index: 0, text: 'a' }), { kind: 'resting', on: true })
+  assert.deepEqual(reduceStreamingReply(written, { kind: 'resting', on: false }), { blocks: [{ index: 0, text: 'a' }] })
+})
+
 test('that requests were allowed for full access stays past the turn, till the next turn starts', () => {
   let reply = reduceStreamingReply(NO_STREAMING_REPLY, { kind: 'message-start', messageId: 'm' })
   reply = reduceStreamingReply(reply, { kind: 'codex-allowed', on: true })
@@ -423,9 +451,10 @@ test('that requests were allowed for full access stays past the turn, till the n
   reply = reduceStreamingReply(reply, { kind: 'text-delta', index: 0, text: 'done' })
   assert.deepEqual(reply, { messageId: 'n', blocks: [{ index: 0, text: 'done' }], allowed: true })
   reply = reduceStreamingReply(reply, { kind: 'turn-end', isError: false, interrupted: false, subtype: 'completed' })
-  assert.deepEqual(reply, { blocks: [], allowed: true })
+  const written = { messageId: 'n', blocks: [{ index: 0, text: 'done' }], ended: true as const }
+  assert.deepEqual(reply, { ...written, allowed: true })
   assert.equal(reduceStreamingReply(reply, { kind: 'codex-allowed', on: true }), reply)
-  assert.deepEqual(reduceStreamingReply(reply, { kind: 'codex-allowed', on: false }), { blocks: [] })
+  assert.deepEqual(reduceStreamingReply(reply, { kind: 'codex-allowed', on: false }), written)
   assert.equal(reduceStreamingReply(NO_STREAMING_REPLY, { kind: 'codex-allowed', on: false }), NO_STREAMING_REPLY)
 })
 
@@ -679,4 +708,34 @@ test('claudeStreamArgs adds the app\'s MCP servers file beside the user\'s own, 
   assert.equal(args[args.indexOf('--mcp-config') + 1], '/data/mcp.json')
   assert.ok(!args.includes('--strict-mcp-config'))
   assert.ok(!claudeStreamArgs({}).includes('--mcp-config'))
+})
+
+test('MCP servers are asked about and changed through the stream, and its answer is read', () => {
+  assert.deepEqual(JSON.parse(claudeMcpStatusLine('m1')), { type: 'control_request', request_id: 'm1', request: { subtype: 'mcp_status' } })
+  assert.deepEqual(JSON.parse(claudeMcpReconnectLine('m2', 'docs')).request, { subtype: 'mcp_reconnect', serverName: 'docs' })
+  assert.deepEqual(JSON.parse(claudeMcpToggleLine('m3', 'docs', false)).request, { subtype: 'mcp_toggle', serverName: 'docs', enabled: false })
+  const events = parseClaudeStreamLine(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'm1', response: { mcpServers: [
+    { name: 'docs', status: 'connected', scope: 'project' },
+    { name: 'notes', status: 'needs-auth', error: 'sign in\nfirst' },
+    { name: 'odd', status: 'something' },
+    { name: 7 },
+  ] } } }))
+  const answer = events.find((e) => e.kind === 'control-response')
+  assert.deepEqual(answer && answer.kind === 'control-response' ? answer.mcpServers : null, [
+    { name: 'docs', state: 'connected', scope: 'project' },
+    { name: 'notes', state: 'needs-auth', error: 'sign in first' },
+    { name: 'odd', state: 'unknown' },
+  ])
+  assert.deepEqual(claudeMcpServers([{ name: 'a\nb', status: 'connected' }]), [])
+})
+
+test('a picture over the limit goes by its path only where the chat puts pictures in the message', () => {
+  const big = CHAT_IMAGE_MAX_BYTES + 1
+  assert.equal(pictureGoesByPath({ vendor: 'claude', chatOnly: true }, big), true)
+  assert.equal(pictureGoesByPath({ vendor: 'grok', chatOnly: true }, big), true)
+  assert.equal(pictureGoesByPath({ vendor: 'antigravity', chatOnly: true }, big), true)
+  assert.equal(pictureGoesByPath({ vendor: 'claude', chatOnly: true }, CHAT_IMAGE_MAX_BYTES), false)
+  // A terminal and Codex's app-server take every picture by its path and resize it themselves.
+  assert.equal(pictureGoesByPath({ vendor: 'claude' }, big), false)
+  assert.equal(pictureGoesByPath({ vendor: 'codex', chatOnly: true }, big), false)
 })

@@ -2,7 +2,7 @@ import type { IpcMain } from 'electron'
 import { cleanFolder } from '@oyakata/core'
 import { leaveSessionHost, sessionHostOutlivesUpdate, stopSessionHostAndWait } from '../sessionHost'
 import { keepMailForNextStart } from '../sessionMail'
-import { checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateFolder, updateReady, updateStatus } from '../updater'
+import { checkForUpdates, restartToUpdate, setInstallOnQuit, setUpdateChannel, setUpdateFolder, updateReady, updateStatus } from '../updater'
 
 /**
  * Restarting to update leaves the session host running (see update:restart) for this long, for the
@@ -40,4 +40,5 @@ export function registerUpdateIpc(ipcMain: IpcMain, { quitAfterFileSaves, hostSt
   ipcMain.on('update:check', () => void checkForUpdates())
   ipcMain.on('update:folder', (_e, folder: unknown) => setUpdateFolder(cleanFolder(folder)))
   ipcMain.on('update:installOnQuit', (_e, on: unknown) => setInstallOnQuit(on !== false))
+  ipcMain.on('update:channel', (_e, channel: unknown) => setUpdateChannel(channel === 'latest' ? 'latest' : 'stable'))
 }

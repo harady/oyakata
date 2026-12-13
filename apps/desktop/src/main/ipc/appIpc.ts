@@ -2,10 +2,11 @@
 // windows and workbenches, sessions and their terminals, the oyakata command, phones and more.
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme } from 'electron'
 import { existsSync, readFileSync, type Stats } from 'node:fs'
-import { stat } from 'node:fs/promises'
-import { freemem, totalmem } from 'node:os'
+import { mkdir, stat } from 'node:fs/promises'
+import { randomBytes } from 'node:crypto'
+import { freemem, homedir, totalmem } from 'node:os'
 import { join } from 'node:path'
-import { allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, isMailNotNow, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId } from '@oyakata/core'
+import { allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId } from '@oyakata/core'
 import type { AgentEvent, AppInfo, SpawnReply, SpawnRequest } from '../../shared/api'
 import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
@@ -16,6 +17,7 @@ import { clearUnread, setUnread } from '../attention'
 import { chatImageFile, grokImageNamed } from '../chatImages'
 import { readCodexInfo } from '../chatWatch'
 import { codexServerPermissions } from '../codexAppServerSessions'
+import { claudeAiTitle } from '../claudeAiTitle'
 import { currentClaudeNames } from '../claudeNames'
 import { cliAnswered } from '../cli'
 import { registerCodexHandoffIpc } from '../codexHandoff'
@@ -24,7 +26,7 @@ import { discoveredCommands, findFileContents, folderFiles, imagePreview } from 
 import { acpCommands } from '../acpSessions'
 import { streamCommands } from '../claudeStreamSessions'
 import type { DraftAttachments } from '../draftAttachments'
-import { editorById, editorUrl, installedEditors } from '../editors'
+import { editorById, editorPosition, editorUrl, installedEditors } from '../editors'
 import { copyFileToClipboard } from '../fileClipboard'
 import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl } from '../files'
 import { firstRunSeen, isFirstRun } from '../firstRun'
@@ -190,6 +192,16 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     if (!w) return null
     const result = await dialog.showOpenDialog(w, { properties: ['openDirectory'] })
     return result.canceled ? null : (result.filePaths[0] ?? null)
+  })
+
+  // One folder per session, kept when the session is removed. Outside the app's own data, so an agent
+  // working there cannot reach the app's state or the sessions' command tokens by going up a folder.
+  // (A folder made and then not used stays empty; it costs nothing.)
+  ipcMain.handle('scratch:create', async () => {
+    const day = new Date().toISOString().slice(0, 10)
+    const folder = join(process.env.OYAKATA_SCRATCH_ROOT || join(homedir(), SCRATCH_PARENT, SCRATCH_FOLDER), `${day}-${randomBytes(4).toString('hex')}`)
+    await mkdir(folder, { recursive: true })
+    return folder
   })
 
   registerChatIpc(ipcMain)
@@ -388,7 +400,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('editors:list', () => installedEditors(hiddenWindow).map(({ id, label }) => ({ id, label })))
   ipcMain.handle('file:pdf', (_e, path: unknown, cwd: unknown) => sessionPdfUrl(sessionPath(path, cwd)))
   ipcMain.handle('file:chat-editor-path', (_e, path: unknown, cwd: unknown) => chatEditorPath(sessionPath(path, cwd), cwd))
-  ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown, how: unknown) => {
+  ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown, how: unknown, at: unknown) => {
     const full = sessionPath(path, cwd)
     if (!full) return 'No file'
     let found: Stats
@@ -404,7 +416,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
         revealPath(full)
         return ''
       }
-      return openUrl(editorUrl(editor, full), { path: full, how: `opened in ${editor.label}` }).then(
+      const place = found.isFile() ? editorPosition(at) : undefined
+      return openUrl(editorUrl(editor, full, place), { path: full, how: `opened in ${editor.label}${place ? ` at ${place.line}${place.column ? `:${place.column}` : ''}` : ''}` }).then(
         () => '',
         () => `${editor.label} could not be opened`,
       )
@@ -531,6 +544,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
 
   ipcMain.on('cli:reply', (_e, id: unknown, reply: unknown) => cliAnswered(id, reply))
   ipcMain.handle('claude:names', () => currentClaudeNames())
+  ipcMain.handle('claude:aiTitle', (_e, vendorSessionId: unknown) => claudeAiTitle(vendorSessionId))
   ipcMain.handle('codex:names', () => currentCodexNames())
   ipcMain.handle('approval:pending', () => pendingApprovals())
   // The value of a secret goes by this channel and no other: to the file, never to a reply or a log.

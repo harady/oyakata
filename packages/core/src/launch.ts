@@ -28,6 +28,8 @@ export interface LaunchOptions {
   permission?: string
   /** Fast mode on or off (Claude Code's `fastMode` setting); unset leaves it to the agent's settings. */
   fast?: boolean
+  /** Codex: the speed tier (its `service_tier`, for example "priority" for Fast); unset is the standard speed. */
+  speed?: string
 }
 
 export interface PermissionChoice {
@@ -53,6 +55,15 @@ export interface ModelChoice {
   defaultEffort?: string
   /** Older or less used models, offered under "Other model" as the vendor's own picker does. */
   more?: boolean
+  /** Speed tiers this model offers besides the standard speed, as the vendor lists them (Codex). */
+  speeds?: SpeedChoice[]
+}
+
+export interface SpeedChoice {
+  /** What is passed to the vendor (Codex's `service_tier`). */
+  id: string
+  label: string
+  detail?: string
 }
 
 interface LaunchSpec {
@@ -164,6 +175,14 @@ export function effortChoices(vendor: VendorId, model?: ModelChoice): string[] {
   return LAUNCH_SPECS[vendor]?.efforts ?? []
 }
 
+/**
+ * An effort level as the menus and chips name it: as the agent calls it, but for Codex's
+ * persistent level, which keeps it working on a long task (a day at a time), marked with ∞.
+ */
+export function effortLabel(effort: string): string {
+  return effort === 'persistent' ? '∞ persistent' : effort
+}
+
 /** Permission modes to offer for a vendor. Empty when it takes none. */
 export function permissionChoices(vendor: VendorId): PermissionChoice[] {
   return LAUNCH_SPECS[vendor]?.permissions ?? []
@@ -249,7 +268,7 @@ export function isValidOptionValue(value: unknown): value is string {
 /** Keeps only valid, non-empty options. Returns undefined when nothing is left. */
 export function cleanLaunchOptions(raw: unknown): LaunchOptions | undefined {
   if (!raw || typeof raw !== 'object') return undefined
-  const r = raw as { model?: unknown; effort?: unknown; permission?: unknown; fast?: unknown }
+  const r = raw as { model?: unknown; effort?: unknown; permission?: unknown; fast?: unknown; speed?: unknown }
   const out: LaunchOptions = {}
   const model = typeof r.model === 'string' ? r.model.trim() : ''
   const effort = typeof r.effort === 'string' ? r.effort.trim() : ''
@@ -258,7 +277,9 @@ export function cleanLaunchOptions(raw: unknown): LaunchOptions | undefined {
   if (isValidOptionValue(effort)) out.effort = effort
   if (isValidOptionValue(permission)) out.permission = permission
   if (typeof r.fast === 'boolean') out.fast = r.fast
-  return out.model || out.effort || out.permission || out.fast !== undefined ? out : undefined
+  const speed = typeof r.speed === 'string' ? r.speed.trim() : ''
+  if (isValidOptionValue(speed)) out.speed = speed
+  return out.model || out.effort || out.permission || out.fast !== undefined || out.speed ? out : undefined
 }
 
 /**
@@ -277,6 +298,7 @@ export function launchOptionArgv(vendor: VendorId, options: LaunchOptions | unde
   const args: string[] = []
   if (clean.model) args.push(...spec.modelArgs(clean.model))
   if (clean.effort) args.push(...spec.effortArgs(clean.effort))
+  if (clean.speed && vendor === 'codex') args.push('-c', `service_tier=${clean.speed}`)
   const permission = permissionChoice(vendor, clean)
   if (permission) args.push(...permission.args)
   return args
@@ -296,7 +318,12 @@ export function launchOptionsLabel(vendor: VendorId, options: LaunchOptions | un
 export function sameLaunchOptions(a: LaunchOptions | undefined, b: LaunchOptions | undefined): boolean {
   const x = cleanLaunchOptions(a) ?? {}
   const y = cleanLaunchOptions(b) ?? {}
-  return x.model === y.model && x.effort === y.effort && x.permission === y.permission && x.fast === y.fast
+  return x.model === y.model && x.effort === y.effort && x.permission === y.permission && x.fast === y.fast && x.speed === y.speed
+}
+
+/** The speed tiers a model offers besides the standard speed (none for a model the list does not name). */
+export function speedChoices(models: readonly ModelChoice[], modelId: string | undefined): SpeedChoice[] {
+  return (modelId && models.find((m) => m.id === modelId)?.speeds) || []
 }
 
 /** Whether the vendor has a fast mode to switch (Claude Code). */
@@ -428,6 +455,12 @@ export function parseCodexModelsCache(text: string): ModelChoice[] {
       const choice: ModelChoice = { id: m.slug, label: typeof m.display_name === 'string' ? m.display_name : m.slug }
       if (efforts.length) choice.efforts = efforts
       if (isValidOptionValue(m.default_reasoning_level)) choice.defaultEffort = m.default_reasoning_level
+      const speeds = Array.isArray(m.service_tiers)
+        ? m.service_tiers
+            .filter((s: { id?: unknown; name?: unknown }) => s && isValidOptionValue(s.id) && typeof s.name === 'string' && s.name)
+            .map((s: { id: string; name: string; description?: unknown }): SpeedChoice => ({ id: s.id, label: s.name, ...(typeof s.description === 'string' && s.description ? { detail: s.description } : {}) }))
+        : []
+      if (speeds.length) choice.speeds = speeds
       return choice
     })
 }
@@ -482,4 +515,18 @@ export function parseGrokModelsCache(text: string): ModelChoice[] {
     out.push(choice)
   }
   return out
+}
+
+/**
+ * The permission mode another vendor's agent takes over in, when a conversation is handed to it:
+ * its own mode that lets it do the most without exceeding what the source was set to. When even
+ * its strictest mode exceeds that, the strictest one. Undefined when nothing was chosen for the source.
+ */
+export function handOffPermission(fromVendor: VendorId, chosen: string | undefined, toVendor: VendorId): string | undefined {
+  const level = PERMISSION_LEVELS[chosen ?? VENDOR_DEFAULT_PERMISSION[fromVendor] ?? '']
+  if (level === undefined || chosen === undefined) return undefined
+  const levels = permissionChoices(toVendor).map((p) => ({ id: p.id, level: PERMISSION_LEVELS[p.id] ?? 4 }))
+  if (levels.length === 0) return undefined
+  const within = levels.filter((p) => p.level <= level).sort((a, b) => b.level - a.level)
+  return (within[0] ?? levels.sort((a, b) => a.level - b.level)[0])?.id
 }

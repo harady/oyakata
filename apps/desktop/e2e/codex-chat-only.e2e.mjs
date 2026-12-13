@@ -51,6 +51,7 @@ const finishHello = join(userData, 'finish-hello')
 const finishOrdinaryCompactPrompt = join(userData, 'finish-ordinary-compact-prompt')
 const finishRecordedChanges = join(userData, 'finish-recorded-changes')
 const finishHelper = join(userData, 'finish-helper')
+const finishRest = join(userData, 'finish-rest')
 const sendThirdApproval = join(userData, 'send-third-approval')
 const sendFourthApproval = join(userData, 'send-fourth-approval')
 const ordinaryCompactPrompt = '/compact is a command I want to learn about'
@@ -266,6 +267,17 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       } else if (text === 'No files need changing' && previousDiffTurn) {
         out({ method: 'turn/diff/updated', params: { threadId, turnId: previousDiffTurn, diff: 'A stale snapshot.' } })
         await reply('No edits in this turn.')
+      } else if (text === 'hit limit') {
+        // As codex-cli 0.177.3 ends a turn its usage limit stops: it says its limits first, here
+        // the five-hour one used up and resetting a few seconds from now, and the turn fails.
+        const resetsAt = Math.ceil(Date.now() / 1000) + 3
+        out({ method: 'account/rateLimits/updated', params: { rateLimits: { limitId: 'codex', primary: { usedPercent: 100, windowDurationMins: 300, resetsAt }, secondary: { usedPercent: 40, windowDurationMins: 10080, resetsAt: ${usageReset} }, rateLimitReachedType: 'rate_limit_reached' } } })
+        const error = { message: 'You’ve hit your usage limit. Try again later.', codexErrorInfo: 'usageLimitExceeded', additionalDetails: null }
+        out({ method: 'error', params: { threadId, turnId: turn, willRetry: false, error } })
+        const done = turn
+        turn = null
+        recordEvent({ type: 'task_complete', turn_id: done })
+        out({ method: 'turn/completed', params: { threadId, turn: { id: done, status: 'failed', error } } })
       } else if (text === 'background') {
         // As codex-cli 0.173.0 sends them: a command left running, and an agent it starts, whose
         // turn names the turn it came from and whose words are not the chat's.
@@ -313,6 +325,13 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
           environmentId: null, startedAtMs: 1, cwd: ${JSON.stringify(work)},
           reason: 'Read the reference and save the result', permissions: ${JSON.stringify(requestedAccess)},
         } })
+      } else if (text === 'rest') {
+        // It rests in its turn, as the sleep tool of persistent mode says it, then goes on.
+        const rest = { type: 'sleep', id: 'sleep-1', durationMs: 600000 }
+        out({ method: 'item/started', params: { threadId, turnId: turn, item: rest } })
+        await waitForSignal(${JSON.stringify(finishRest)})
+        out({ method: 'item/completed', params: { threadId, turnId: turn, item: rest } })
+        await reply('Rested and went on.')
       } else if (text === 'slow') {
         out({ method: 'item/agentMessage/delta', params: { threadId, turnId: turn, itemId: 'msg_slow', delta: 'Thinking for a long while' } })
         held = setTimeout(() => {}, 600_000)
@@ -601,7 +620,7 @@ try {
 
   const originalRollout = join(codexHome, 'sessions', '2026', '11', '30', 'rollout-2026-11-30T09-00-00-' + THREAD + '.jsonl')
   const originalBytes = readFileSync(originalRollout)
-  const side = page.getByRole('region', { name: 'Side question' })
+  const side = page.getByRole('region', { name: 'Side chat' })
   await box.fill('/side')
   await box.press('Enter')
   await side.getByRole('textbox', { name: 'Ask a side question' }).fill('Which sample was it?')
@@ -618,14 +637,14 @@ try {
     !sent().some(m => m.params?.threadId === THREAD && m.params.input?.some(input => input.text?.includes('Which sample was it?'))))
   check('the fork is unsubscribed after its answer', await until(() => sent().some(m => m.method === 'thread/unsubscribe' && m.params.threadId === SIDE)))
   await capture('codex-side-question.png')
-  await side.getByRole('button', { name: 'Close side question' }).click()
+  await side.getByRole('button', { name: 'Close side chat' }).click()
   writeFileSync(rejectEphemeral, '')
   await box.fill('/side another question')
   await box.press('Enter')
   check('an unsupported fork sends no side turn and never falls back to the main chat', await until(() => side.getByRole('alert').isVisible()) &&
     sent().filter(m => m.method === 'turn/start' && m.params.threadId === SIDE).length === 1 &&
     !sent().some(m => m.params?.threadId === THREAD && m.params.input?.some(input => input.text?.includes('another question'))))
-  await side.getByRole('button', { name: 'Close side question' }).click()
+  await side.getByRole('button', { name: 'Close side chat' }).click()
   rmSync(rejectEphemeral)
 
   const compactRequests = () => sent().filter((m) => m.method === 'thread/compact/start')
@@ -738,6 +757,17 @@ try {
   check('its answer goes back by question', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Blue.')))
   await settled(page)
 
+  // Codex's usage limit ends a turn: the pane says which and when it resets, and goes on then if asked.
+  await box.fill('hit limit')
+  await box.press('Enter')
+  const limitBar = page.locator('.usage-limit')
+  check('a usage limit reached shows which one and when it resets', await until(async () => /Codex hit its 5-hour limit\. It resets at /.test(await limitBar.innerText().catch(() => ''))))
+  await limitBar.getByRole('button', { name: 'Continue when it resets' }).click()
+  const goneOn = () => sent().filter((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === 'Continue where you left off.'))
+  check('at the reset the app sends the one message, and the bar goes', await until(async () => goneOn().length === 1 && (await limitBar.count()) === 0, 20_000))
+  await settled(page)
+  check('and sends it only once', goneOn().length === 1)
+
   const permissionCard = page.getByRole('alertdialog', { name: 'Codex requests additional permissions' })
   const permissionReply = (id) => sent().find((m) => m.id === id && m.result)
   for (const [message, choice, permissions] of [
@@ -770,6 +800,15 @@ try {
   check('a request for a previous turn is declined without a card', await until(() =>
     JSON.stringify(permissionReply('stale access')?.result) === JSON.stringify({ permissions: {}, scope: 'turn' })) &&
     (await permissionCard.count()) === 0)
+  await settled(page)
+
+  // Resting in its turn (persistent mode) says so, with how long, in place of Thinking.
+  await box.fill('rest')
+  await box.press('Enter')
+  const restingRow = page.locator('.chat-list .chat-working')
+  check('resting in its turn shows, with for how long', await until(async () => (await restingRow.innerText()).includes('Resting (10m 00s)')), await restingRow.innerText().catch(() => ''))
+  writeFileSync(finishRest, '')
+  check('and goes once it goes on', await until(async () => (await page.locator('.chat-list').innerText()).includes('Rested and went on.') && !(await page.locator('.chat-list').innerText()).includes('Resting')))
   await settled(page)
 
   await box.fill('slow')
@@ -929,6 +968,8 @@ try {
   await box.fill(immediate)
   await page.getByRole('button', { name: 'Queue', exact: true }).waitFor()
   check('Queue tells it does what Ctrl+Enter does', (await page.getByRole('button', { name: 'Queue', exact: true }).getAttribute('title'))?.includes(mac ? 'Cmd+Enter' : 'Ctrl+Enter'))
+  check('the composer names the two shortcuts for the running Codex turn',
+    (await box.getAttribute('title')) === `Steer (Enter) · Queue (${mac ? 'Cmd' : 'Ctrl'}+Enter)`)
   await box.press('Enter')
   check('Enter steers the running turn directly, as Codex does unless chosen otherwise', await until(() => sent().some((m) =>
     m.method === 'turn/steer' && m.params.threadId === THREAD && m.params.expectedTurnId &&

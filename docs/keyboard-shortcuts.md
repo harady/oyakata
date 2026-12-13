@@ -10,9 +10,9 @@ The app's shortcuts, as the app lists them. The same list drives the key handlin
 - Keys are matched by the character typed and, when none is typed, by the key's place. They work on a Japanese keyboard as well as a US one, where `\`, `[` and `]` sit on different keys and Shift turns them into other characters.
 - While an input method is composing text, no shortcut fires.
 - A shortcut is the app's even while a terminal has the keyboard, except where noted.
-- While a dialog or palette is open, keys act on it, not on the sessions behind it.
-- Holding a key down repeats only the shortcuts that move between tabs or zoom. The others act once per press.
-- You can give some shortcuts other keys in the shortcut sheet (**Ctrl+/**): press **Change** beside a shortcut, then press the new keys; **Reset** puts the first keys back. A moved shortcut no longer answers to its first keys, and a key already in use is refused. A shortcut you choose must hold Ctrl or Alt (on macOS, Cmd or Option) or be a function key, so it never takes the keys typed into a box.
+- While a dialog or palette is open, keys act on it, not on the sessions behind it (zoom, full screen and developer tools still work).
+- Holding a key down repeats only next and previous tab (also of the same kind) and zoom. The others act once per press.
+- You can give a shortcut other keys in the shortcut sheet (**Ctrl+/**): press **Change** beside it, then press the new keys; **Reset** puts the first keys back. Rows marked **Fixed** (the text box's own keys, the diff's keys) cannot be changed. A moved shortcut no longer answers to its first keys, and a key already in use is refused. A shortcut you choose must hold Ctrl or Alt (on macOS, Cmd or Option) or be a function key, so it never takes the keys typed into a box.
 
 ## Sessions and tabs
 
@@ -20,7 +20,7 @@ The app's shortcuts, as the app lists them. The same list drives the key handlin
 | --- | --- |
 | Ctrl+N | New session |
 | Ctrl+T | Open a terminal in the session's folder. In the browser: new browser tab |
-| Ctrl+Shift+T | Reopen the last closed browser page |
+| Ctrl+Shift+T | Reopen the last closed tab |
 | Ctrl+J | Jump to a session |
 | Ctrl+P | Find a file of the session and open it |
 | Ctrl+W | Close the tab (the session keeps running). On a New session page: close the page without starting it |
@@ -64,7 +64,7 @@ With the keyboard on a tab, the Menu key or Shift+F10 opens the tab's menu (the 
 | Keys | What happens |
 | --- | --- |
 | Ctrl+Shift+F11 | Show a session started in a terminal as a chat or as its terminal |
-| Ctrl+; | Ask a side question (in a Claude or Codex chat) |
+| Ctrl+; | Open side chat (in a Claude or Codex chat) |
 | Ctrl+O | Cycle the conversation view (in a Claude chat) |
 | Ctrl+Shift+C | Copy the working folder (in a Codex chat) |
 | Ctrl+Alt+P | Pin or unpin the focused chat |
@@ -74,8 +74,8 @@ With the keyboard on a tab, the Menu key or Shift+F10 opens the tab's menu (the 
 | Ctrl+Shift+M | Choose the permission mode (on a Markdown file: toggle its preview) |
 | Enter | Send |
 | Shift+Enter | New line |
-| Ctrl+Enter or Cmd+Enter | Send, and have the agent read it now |
-| Ctrl+Shift+Enter | Have the agent read the queued messages now |
+| Ctrl+Enter or Cmd+Enter | Use the other send action while working (queue, steer, or interrupt and send). With **Send messages with** on, Ctrl+Enter sends and Enter starts a new line, and Ctrl+Alt+Enter is the other send action |
+| Ctrl+Shift+Enter or Cmd+Shift+Enter | Send the queued messages now while the agent works, or interrupt and send if it takes one turn at a time |
 | Up | On the first line, take the last queued message back; in an empty box with none queued, bring back the previous prompt |
 | Esc | Stop the agent |
 | / | Open the list of commands and skills |

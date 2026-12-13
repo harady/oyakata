@@ -83,6 +83,7 @@ test('each saved setting is in the document, or listed here as not on the settin
     terminalClipboardWrites: 'Terminal clipboard',
     terminalYenBackslash: 'Japanese yen key',
     chatTextSize: 'Chat text size',
+    sendWithModifierEnter: 'Send messages with',
     notifyFinished: 'when an agent finishes',
     notifyNeedsYou: 'when an agent needs you',
     keepAwake: 'Keep computer awake',
@@ -92,6 +93,7 @@ test('each saved setting is in the document, or listed here as not on the settin
     terminalUrlClick: 'Terminal URL clicks',
     cleanBrowserUserAgent: 'Browser user agent',
     updateFolder: 'Update from',
+    updateChannel: 'Update channel',
     installUpdatesOnQuit: 'When you quit',
     defaultVendor: 'Agent',
     defaultSessionView: 'Start sessions in',
@@ -99,6 +101,7 @@ test('each saved setting is in the document, or listed here as not on the settin
     worktreeFolder: 'Location',
     branchPrefix: 'Branch prefix',
     archiveFinishedPullRequests: 'Archive when the pull request is finished',
+    hideDetachedWorktrees: 'Hide detached worktrees',
     worktreeSetups: 'Setup command for new worktrees',
     repositoryPreferences: 'Repository preferences',
     allowSkippingPermissions: 'Allow agents to run without asking',
@@ -116,10 +119,13 @@ test('each saved setting is in the document, or listed here as not on the settin
   /** Saved, but not chosen on the settings page. */
   const elsewhere = [
     'recentModels', // remembered from the model menu
+    'rememberedPermissions', // remembered from the permission chip, per folder
+    'rememberedWorktrees', // remembered when a session starts, per folder
     'trustedFolders', // answered when a chat asks to trust a folder
     'quickCommands', // saved from the Quick commands menu
     'editorWordWrap', // Alt+Z in the editor
     'shortcutKeys', // the keyboard shortcuts dialog (docs/keyboard-shortcuts.md)
+    'workbenchSort', // chosen from the Workbenches heading in the sidebar (docs/workbenches.md)
   ]
   const saved = between(read('../../../packages/core/src/settings.ts'), 'export interface AppSettings {', '\n}\n')
   const fields = [...saved.matchAll(/^  (\w+)\??:/gm)].map((m) => m[1]!)

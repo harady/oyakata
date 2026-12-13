@@ -406,6 +406,12 @@ process.stdin.on('data', (d) => {
         '\\n\\n\`\`\`mermaid\\npie title Time\\n  \"Coding\" : 60\\n  \"Review\" : 40\\n\`\`\`')
       continue
     }
+    // 'formula': an answer with maths: inline, on lines of its own, a price that is not maths, and one that cannot be typeset.
+    if (text === 'formula') {
+      appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } }) + '\\n')
+      say('Energy: $E = mc^2$ and a cost of $5 and $10.\\n\\n$$\\n\\\\frac{a}{b}\\n$$\\n\\nNot finished: $\\\\frac{a$ and code \`$x$\` stays.')
+      continue
+    }
     if (text === ${JSON.stringify(rtlMessage)}) {
       const paste = ${JSON.stringify('<pasted_content id="cafe">\n' + rtlPaste + '\n</pasted_content id="cafe">')}
       appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text + '\\n' + paste } }) + '\\n')
@@ -483,7 +489,7 @@ writeFileSync(
       { id: 'wb_other', name: 'Other', layout: { kind: 'pane', id: 'p_2', sessionId: null } },
     ],
     activeWorkbenchId: 'wb_main',
-    settings: { commands: { claude: `node ${quote(fake)}` } },
+    settings: { followUps: 'queue', commands: { claude: `node ${quote(fake)}` } },
   }),
 )
 
@@ -568,7 +574,7 @@ const showAs = async (name) => {
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in agent ready'), null, { timeout: 30_000 })
   const menuItems = await tabMenuItems()
-  check('the tab of a Claude Code session offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy\[Copy message name\|Copy session ID(\|Copy branch name)?\],(File Explorer|Finder|File manager),Open in\[VS Code[^\]]*\],Terminal\[Open terminal in new window\|Open terminal here\|Split terminal right\|Split terminal down\|Quick commands…(\|Reset terminal)?\],New conversation in this session,Hand off to\[Codex\|Grok Build\|Antigravity\],Close tab$/.test(menuItems.join(',')), menuItems.join(','))
+  check('the tab of a Claude Code session offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy\[Copy message name\|Copy session ID(\|Copy branch name)?\],(File Explorer|Finder|File manager),Open in\[VS Code[^\]]*\],Terminal\[Open terminal in new window\|Open terminal here\|Split terminal right\|Split terminal down\|Quick commands…(\|Reset terminal)?\],New conversation in this session,Hand off to\[Codex\|Grok Build\|Antigravity\],Pin tab,Close tab$/.test(menuItems.join(',')), menuItems.join(','))
   await page.locator('.pane .tab.on').first().click({ button: 'right' })
   await page.locator('.tab-menu').getByRole('menuitem', { name: 'Copy', exact: true }).hover()
   const nameItem = page.locator('.tab-menu .menu-item', { hasText: 'Copy message name' })
@@ -784,7 +790,7 @@ try {
   const idle = (await page.locator('.pane .tab.on .tab-status').first().getAttribute('title')) ?? ''
   check('a finished turn reads Done', idle.endsWith('Done'), idle)
 
-  // Send now: Esc stops the current step, and the agent takes the queued message at once.
+  // Claude Code can read queued messages in the running turn.
   await box.fill('busy')
   await box.press('Enter')
   await page.waitForFunction(() => [...document.querySelectorAll('.chat-user-text')].filter((el) => el.textContent === 'busy').length === 2)
@@ -792,8 +798,10 @@ try {
   await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 })
   await box.fill('Change of plan')
   await box.press('Enter')
-  const sendNow = chat.locator('.chat-sent-card').getByRole('button', { name: 'Send now' })
-  check('a queued message offers Send now while the agent works', await sendNow.waitFor({ timeout: 5_000 }).then(() => true, () => false))
+  const sendNow = chat.locator('.chat-sent-card').getByRole('button', { name: 'Steer', exact: true })
+  check('a queued message offers to send it while the agent works', await sendNow.waitFor({ timeout: 5_000 }).then(() => true, () => false))
+  check('the composer distinguishes queuing on Enter from adding to the turn with the shortcut',
+    /^Queue \(Enter\) · Steer \((Ctrl|Cmd)\+Enter\)$/.test(await box.getAttribute('title')))
   // The same copy button as under a reply, which shows it was pressed.
   const copyQueued = chat.locator('.chat-sent-card').getByRole('button', { name: 'Copy message' })
   await copyQueued.click()
@@ -831,13 +839,13 @@ try {
   await box.press('ArrowUp')
   check('Up in the box takes the last queued message back, not the previous prompt', await soon(async () => (await box.inputValue()) === 'Cancel me by key' && (await queuedCard('Cancel me by key').count()) === 0 && (await chat.locator('.chat-sent-card').count()) === 1), JSON.stringify(await box.inputValue()))
   await box.fill('')
-  // Send now hands the message to the agent, into the running turn: Claude Code takes it in after
-  // the step it is on and goes on, so nothing is stopped (an Esc would stop the turn that is to
-  // answer it, the agent having taken it in meanwhile).
+  // Steer hands the message to the agent, into the running turn: Claude Code takes it
+  // in after the step it is on and goes on, so nothing is stopped (an Esc would stop the turn that
+  // is to answer it, the agent having taken it in meanwhile).
   await sendNow.click()
   await shot('chat-10-send-now.png')
   const tookIn = (text) => chat.getByText(`Took in mid-turn: ${text}`).waitFor({ timeout: 6_000 }).then(() => true, () => false)
-  check('Send now hands the message into the running turn, and the agent takes it in', await tookIn('Change of plan'))
+  check('Steer hands the message into the running turn, and the agent takes it in', await tookIn('Change of plan'))
   check('which shows in the conversation, with nothing left waiting above the box', await soon(async () => (await chat.locator('.chat-user-text', { hasText: 'Change of plan' }).count()) === 1 && (await chat.locator('.chat-sent-card').count()) === 0))
   // Longer than a stop used to wait for its message to arrive.
   await page.waitForTimeout(2_500)
@@ -866,7 +874,7 @@ try {
   await box.fill('And then this')
   await box.press('Enter')
   const meanwhile = chat.locator('.chat-sent-card', { hasText: 'And then this' })
-  check('a message sent meanwhile waits, with no Send now, which would stop the compaction', (await soon(async () => (await meanwhile.count()) === 1)) && (await meanwhile.getByRole('button', { name: 'Send now' }).count()) === 0, await compactShown())
+  check('a message sent meanwhile waits until compaction ends', (await soon(async () => (await meanwhile.count()) === 1)) && (await meanwhile.locator('.chat-sent-now').count()) === 0, await compactShown())
   await box.press(command('Control+Shift+Enter'))
   // Longer than a stop waits for its message to arrive.
   await page.waitForTimeout(2_500)
@@ -1344,7 +1352,7 @@ try {
   await box.fill(sideDraft)
   await box.press('Enter')
   check('a Claude side question with an attachment stays in the composer',
-    await chat.getByRole('alert').getByText('Send a side question without attachments.').waitFor({ timeout: 4000 }).then(() => true, () => false) &&
+    await chat.getByRole('alert').getByText('Side chats take text only. Remove attachments, then send it again.').waitFor({ timeout: 4000 }).then(() => true, () => false) &&
     await box.inputValue() === sideDraft && (await chat.locator('.attachment-name', { hasText: attachedName }).count()) === 1)
   await box.fill('')
   await chat.getByRole('button', { name: `Remove ${attachedName}` }).click()
@@ -1416,7 +1424,7 @@ try {
   const focused = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? '')
   check('the keyboard moves into the viewer', (await focused()) === 'Close', await focused())
   await page.keyboard.press('Tab')
-  check('Tab goes round to its first button', (await focused()) === 'Actual size', await focused())
+  check('Tab goes round to its first button', (await focused()) === 'Annotate', await focused())
   await page.keyboard.press('Shift+Tab')
   check('and Shift+Tab back round to the last', (await focused()) === 'Close', await focused())
   // Fitted (a small image shows at its own size), the wheel zooms in, and the Fit button comes back.
@@ -1446,6 +1454,35 @@ try {
   await shot('chat-26b-image-on-dark.png')
   await viewer.locator('.image-viewer-body').click({ position: { x: 20, y: 20 } })
   check('a click on the dark closes it', await viewer.waitFor({ state: 'detached', timeout: 3_000 }).then(() => true, () => false))
+  // Annotations: Annotate turns on pins and boxes; each has a numbered note; Add to message puts the marked copy and the notes in the box.
+  await imagesReply.locator('.file-link').first().click()
+  await viewer.waitFor({ timeout: 5_000 })
+  await viewer.getByRole('button', { name: 'Annotate', exact: true }).click()
+  const markImg = await viewer.locator('.image-viewer-canvas img').boundingBox()
+  await page.mouse.click(markImg.x + markImg.width * 0.3, markImg.y + markImg.height * 0.3)
+  const note1 = viewer.getByRole('textbox', { name: 'Note 1' })
+  check('a click on the image puts a numbered pin and its note takes the keyboard', (await viewer.locator('.image-mark').count()) === 1 && (await note1.evaluate((el) => el === document.activeElement)))
+  await page.keyboard.type('make this bigger')
+  await page.mouse.move(markImg.x + markImg.width * 0.5, markImg.y + markImg.height * 0.5)
+  await page.mouse.down()
+  await page.mouse.move(markImg.x + markImg.width * 0.8, markImg.y + markImg.height * 0.8, { steps: 4 })
+  await page.mouse.up()
+  check('a drag draws a box with the next number', (await viewer.locator('.image-mark.box').count()) === 1 && (await viewer.getByRole('textbox', { name: 'Note 2' }).count()) === 1)
+  await page.keyboard.type('move this left')
+  check('the viewer stays open while marking', (await viewer.count()) === 1)
+  const boxDraftBefore = await chat.locator('.composer-box textarea').inputValue()
+  await viewer.getByRole('button', { name: 'Add to message' }).click()
+  check('Add to message closes the viewer', await viewer.waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
+  check('and puts the marked copy in the message box', await chat.locator('.composer-attachments img[alt="pasted.png"]').waitFor({ timeout: 5_000 }).then(() => true, () => false))
+  const markedDraft = await chat.locator('.composer-box textarea').inputValue()
+  check('with the numbered notes', markedDraft.includes('1. make this bigger') && markedDraft.includes('2. move this left') && markedDraft !== boxDraftBefore, markedDraft)
+  await chat.getByRole('button', { name: 'Remove pasted.png' }).click().catch(() => {})
+  await chat.locator('.composer-box textarea').fill(boxDraftBefore)
+  await imagesReply.locator('.file-link').first().click()
+  await viewer.waitFor({ timeout: 5_000 })
+  const tabsBefore = await page.locator('[role="tab"]').count()
+  await page.keyboard.press('Control+w')
+  check('Ctrl+W closes the image and nothing behind it', await viewer.waitFor({ state: 'detached', timeout: 3_000 }).then(() => true, () => false) && (await page.locator('[role="tab"]').count()) === tabsBefore)
   await imagesReply.locator('.file-link').first().click()
   await viewer.getByRole('button', { name: 'Open in another app' }).click()
   const openedImage = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
@@ -1842,6 +1879,49 @@ try {
   check('the box is empty again', (await thumbs.count()) === 0 && (await box.inputValue()) === '')
   check('and the queued card goes once the conversation shows the message', await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
 
+  // A message with a picture sent while the agent works waits in the same line as one without:
+  // going at once, it reached the agent before the words typed first.
+  await box.fill('busy')
+  await box.press('Enter')
+  await page.locator('.pane .tab-status.ts-working').waitFor({ timeout: 10_000 })
+  await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 })
+  const tookInBefore = await chat.getByText(/^Took in mid-turn:/).count()
+  await box.fill('Words first')
+  await box.press('Enter')
+  await chat.locator('.chat-sent-card', { hasText: 'Words first' }).waitFor({ timeout: 5_000 })
+  await dropImage('later.png')
+  await thumbs.first().waitFor({ timeout: 5_000 })
+  await box.fill('Then a picture')
+  await box.press('Enter')
+  const queuedTexts = () => chat.locator('.chat-sent-card .chat-sent-text').allInnerTexts()
+  check('a message with a picture sent while the agent works is queued after the one sent before it',
+    await soon(async () => (await queuedTexts()).join(' | ') === 'Words first | Then a picture (1)'), (await queuedTexts()).join(' | '))
+  check('its picture goes with it, out of the box', (await thumbs.count()) === 0 && (await box.inputValue()) === '')
+  // Taken back, the words and the picture both go back into the box.
+  await dropImage('back.png')
+  await thumbs.first().waitFor({ timeout: 5_000 })
+  await box.fill('Take me back')
+  await box.press('Enter')
+  const takeBack = chat.locator('.chat-sent-card', { hasText: 'Take me back' })
+  await takeBack.waitFor({ timeout: 5_000 })
+  await takeBack.getByRole('button', { name: 'Cancel queued message' }).click()
+  check('a queued message with a picture taken back puts its words and picture back in the box',
+    await soon(async () => (await box.inputValue()) === 'Take me back' && (await thumbs.count()) === 1 && (await takeBack.count()) === 0))
+  await thumbs.first().getByRole('button').click()
+  await box.fill('')
+  await page.waitForTimeout(1_000)
+  check('nothing queued is handed over while the turn goes on', (await chat.getByText(/^Took in mid-turn:/).count()) === tookInBefore)
+  writeFileSync(join(claudeConfig, 'busy-done'), '')
+  const pictureEcho = chat.getByText(/^Echo: .*attachments[\\/]pasted-.*\.png.*Then a picture$/)
+  const inOrder = await pictureEcho.waitFor({ timeout: 15_000 }).then(async () => {
+    const replies = await chat.locator('.md p').allInnerTexts()
+    const words = replies.indexOf('Echo: Words first')
+    return words >= 0 && words < replies.findIndex((r) => r.endsWith('Then a picture'))
+  }, () => false)
+  check('once the turn ends both go, in the order they were sent, the picture by its saved path', inOrder, (await chat.locator('.md p').allInnerTexts()).slice(-3).join(' | '))
+  check('and the one taken back never went', (await chat.getByText(/Take me back/).count()) === 0)
+  check('nor does anything wait above the box', await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
+
   await box.fill(rtlMessage)
   const direction = (element) => element.evaluate((el) => getComputedStyle(el).direction)
   check('the composer follows the direction of the text', await direction(box) === 'rtl')
@@ -1929,6 +2009,19 @@ try {
   check('the diagram is drawn again in the dark theme, in its colors', lightBox !== null && darkBox !== null && darkBox !== lightBox, `${lightBox} → ${darkBox}`)
   await diagramReply.scrollIntoViewIfNeeded()
   await shot('chat-28-diagram-dark.png')
+
+  // Maths in a reply is typeset; what is not maths, or cannot be typeset, stays as written.
+  await box.fill('formula')
+  await box.press('Enter')
+  const formulaReply = chat.locator('.md', { hasText: 'Energy:' }).last()
+  await formulaReply.waitFor({ timeout: 10_000 })
+  const typeset = await formulaReply.locator('.math-inline .katex').first().waitFor({ timeout: 20_000 }).then(() => true, () => false)
+  check('a $…$ formula in a reply is typeset', typeset)
+  check('and one on lines of its own is typeset as a block', (await formulaReply.locator('.math-display .katex-display, .math-display .katex').count()) >= 1)
+  const proseText = await formulaReply.innerText()
+  check('a cost written with two dollar signs stays as written', proseText.includes('$5 and $10'))
+  check('a formula that cannot be typeset shows as written', (await formulaReply.locator('code.math-inline', { hasText: 'frac{a' }).count()) === 1)
+  check('code that looks like a formula is not typeset', (await formulaReply.locator('code', { hasText: '$x$' }).count()) === 1 && (await formulaReply.locator('.katex').count()) === 2)
 
   // The agent renames its session with the oyakata command: when its turn is over, the app
   // also types /rename into Claude Code, so the name messages are addressed to agrees.

@@ -10,7 +10,6 @@ import {
   folderName,
   DEFAULT_LIST_VIEW,
   isDefaultListView,
-  type GroupBy,
   type ListView,
   type SessionGroup,
   type SortBy,
@@ -33,7 +32,7 @@ import { handOffTargets } from './handoff'
 import { PULL_REQUEST_STATE_LABEL } from './badges'
 import { removeDetail } from './appHelpers'
 import { useInWindow, useMenuDismiss } from './popup'
-import type { ContinueIn, NewTabSearch, PaneMenuTarget, PullFilter } from './appTypes'
+import type { ContinueIn, NewTabSearch, PaneMenuTarget } from './appTypes'
 
 /**
  * Opens a session's folder (its worktree's, for one in a worktree) in an editor installed here or
@@ -185,8 +184,10 @@ export function WorkbenchRowMenu(props: {
           ))}
         </div>
         {/* Not one a window shows: shown, it wakes. Opening it wakes it. */}
-        {!props.here && !props.elsewhere && !props.asleep && (
-          <MenuItem label={t('Sleep')} detail={t('Stops its sessions to free memory and CPU. Opening it wakes it.')} onPick={pick(props.onSleep)} />
+        {!props.asleep && (
+          <MenuItem label={t('Sleep')} unavailable={props.here || props.elsewhere}
+            detail={props.here || props.elsewhere ? t('It can’t sleep while a window shows it.') : t('Stops its sessions to free memory and CPU. Opening it wakes it.')}
+            onPick={pick(props.onSleep)} />
         )}
         {props.canRemove && (
           <>
@@ -212,6 +213,8 @@ export function SessionRowMenu(props: {
   /** Auto-fix of the pull request, offered for a session shown as a chat. */
   autoFix?: { on: boolean; toggle: () => void }
   onGitHubIssues: () => void
+  /** Opens the list of the open pull requests of the session's project. */
+  onProjectPullRequests: () => void
   onSplit: () => void
   onRename: () => void
   onToggleRead: () => void
@@ -278,6 +281,7 @@ export function SessionRowMenu(props: {
             />}
           </>
         )}
+        {!session.archived && <MenuItem label={t('Pull requests…')} onPick={pick(props.onProjectPullRequests)} />}
         {!session.archived && <MenuItem label={t('GitHub issues…')} onPick={pick(props.onGitHubIssues)} />}
         <MenuItem
           label={session.archived ? t('Unarchive') : t('Archive')}
@@ -291,21 +295,72 @@ export function SessionRowMenu(props: {
   )
 }
 
-const GROUP_BY_LABEL: Record<GroupBy, () => string> = {
-  folder: () => t('Folder'),
-  status: () => t('Status'),
-  date: () => t('Date'),
-  none: () => t('None'),
+/** The ⚙ on the workbenches heading: the order they are listed in. */
+export function WorkbenchSortMenu(props: { sort: 'recent' | 'name' | undefined; onPick: (sort: 'manual' | 'recent' | 'name') => void }) {
+  const [at, setAt] = useState<{ left: number; top: number } | null>(null)
+  const ref = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!at) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
+      e.stopPropagation()
+      setAt(null)
+      trigger.current?.focus()
+    }
+    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setAt(null)
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('mousedown', onDown, true)
+    ref.current?.querySelector<HTMLButtonElement>('.list-view-menu [aria-checked="true"]')?.focus()
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('mousedown', onDown, true)
+    }
+  }, [at])
+  const item = (label: string, value: 'manual' | 'recent' | 'name') => (
+    <MenuItem label={label} checked={(props.sort ?? 'manual') === value} onPick={() => {
+      props.onPick(value)
+      setAt(null)
+      trigger.current?.focus()
+    }} />
+  )
+  return (
+    <div className="list-view-tools" ref={ref}>
+      <button
+        ref={trigger}
+        className="head-action"
+        title={t('Sort workbenches')}
+        aria-label={t('Sort workbenches')}
+        aria-haspopup="menu"
+        aria-expanded={at !== null}
+        onClick={(e) => {
+          if (at) return setAt(null)
+          const r = e.currentTarget.getBoundingClientRect()
+          setAt({ left: Math.max(8, Math.min(r.left, window.innerWidth - 268)), top: r.bottom + 4 })
+        }}
+      >
+        ⚙
+      </button>
+      {at && (
+        <div className="options-menu list-view-menu" role="menu" aria-label={t('Sort workbenches')}
+          onKeyDown={(event) => menuKeys(event.nativeEvent)} style={at}>
+          <MenuList>
+            <p className="menu-heading">{t('Sort by')}</p>
+            {item(t('Manual'), 'manual')}
+            {item(t('Recently used'), 'recent')}
+            {item(t('By name'), 'name')}
+          </MenuList>
+        </div>
+      )}
+    </div>
+  )
 }
+
 const SORT_BY_LABEL: Record<SortBy, () => string> = { updated: () => t('Last updated'), created: () => t('Created'), name: () => t('Name') }
 
-const PULL_FILTERS: readonly PullFilter[] = ['open', 'draft', 'merged', 'closed', 'none']
-const pullFilterLabel = (state: PullFilter) => t(state === 'none' ? 'No pull request' : PULL_REQUEST_STATE_LABEL[state])
-
-/** The ⚙ on the sessions heading: how they are grouped, sorted and filtered. */
+/** The ⚙ on the sessions heading: which sessions show, how the projects are ordered, how the sessions are. */
 export function ListViewMenu(props: {
   view: ListView; onChange: (view: ListView) => void; projectChoices: () => SessionGroup[]; resetProjectOrder?: () => void
-  pullFilter?: PullFilter; onPullFilterChange: (value?: PullFilter) => void
 }) {
   const { view } = props
   const [choosingProject, setChoosingProject] = useState(false)
@@ -348,7 +403,6 @@ export function ListViewMenu(props: {
     close()
     trigger.current?.focus()
   }
-  const byName = view.sortBy === 'name'
   const filter = STATUS_FILTERS.find((g) => g.key === view.statusFilter)
   return (
     <div className="list-view-tools" ref={ref}>
@@ -380,17 +434,11 @@ export function ListViewMenu(props: {
           <span aria-hidden="true">×</span>
         </button>
       )}
-      {props.pullFilter && (
-        <button type="button" className="session-filter" aria-label={t('Clear pull request filter')}
-          onClick={() => { props.onPullFilterChange(); trigger.current?.focus() }}>
-          <span>{pullFilterLabel(props.pullFilter)}</span><span aria-hidden="true">×</span>
-        </button>
-      )}
       <button
         ref={trigger}
         className="head-action"
-        title={t('Group, sort and filter')}
-        aria-label={t('Group, sort and filter')}
+        title={t('Filter and sort')}
+        aria-label={t('Filter and sort')}
         aria-haspopup="menu"
         aria-expanded={at !== null}
         onClick={(e) => {
@@ -411,7 +459,7 @@ export function ListViewMenu(props: {
         <div
           className="options-menu list-view-menu"
           role="menu"
-          aria-label={t(choosingProject ? 'Filter by project' : 'Group, sort and filter')}
+          aria-label={t(choosingProject ? 'Filter by project' : 'Filter and sort')}
           onKeyDown={(event) => menuKeys(event.nativeEvent)}
           style={{ left: at.left, [at.above ? 'bottom' : 'top']: at.offset, maxHeight: `calc(100vh - ${at.offset + 8}px)` }}
         >
@@ -432,41 +480,27 @@ export function ListViewMenu(props: {
               ))}
             </MenuList>
           ) : <MenuList>
-            <MenuItem label={t('Filter by project')} hint={projectLabel || undefined} arrow onPick={() => setChoosingProject(true)} />
-            <hr />
-            <p className="menu-heading">{t('Filter by status')}</p>
+            <p className="menu-heading">{t('Show')}</p>
             <MenuItem label={t('All sessions')} checked={view.statusFilter === undefined} onPick={() => set({ statusFilter: undefined })} />
             {STATUS_FILTERS.map((g) => (
               <MenuItem key={g.key} label={t(g.label)} checked={view.statusFilter === g.key} onPick={() => set({ statusFilter: g.key })} />
             ))}
-            <MenuItem label={t('Hide detached worktrees')} toggle checked={!!view.hideDetached}
-              onPick={() => { set({ hideDetached: view.hideDetached ? undefined : true }); close(); trigger.current?.focus() }} />
+            <MenuItem label={t('Filter by project')} hint={projectLabel || undefined} arrow onPick={() => setChoosingProject(true)} />
             <hr />
-            <p className="menu-heading">{t('Filter by pull request')}</p>
-            <MenuItem label={t('Any pull request status')} checked={props.pullFilter === undefined} onPick={() => props.onPullFilterChange()} />
-            {PULL_FILTERS.map((state) => (
-              <MenuItem key={state} label={pullFilterLabel(state)} checked={props.pullFilter === state} onPick={() => props.onPullFilterChange(state)} />
-            ))}
+            <p className="menu-heading">{t('Projects')}</p>
+            <MenuItem label={t('Workbench first')} checked={view.projectsBy === undefined} onPick={() => set({ projectsBy: undefined })} />
+            <MenuItem label={t('As arranged')} checked={view.projectsBy === 'hand'} onPick={() => set({ projectsBy: 'hand' })} />
             <hr />
-            <p className="menu-heading">{t('Group by')}</p>
-            {(Object.keys(GROUP_BY_LABEL) as GroupBy[]).map((g) => (
-              <MenuItem key={g} label={GROUP_BY_LABEL[g]()} checked={view.groupBy === g} onPick={() => set({ groupBy: g })} />
-            ))}
-            <hr />
-            <p className="menu-heading">{t('Sort by')}</p>
+            <p className="menu-heading">{t('Sessions')}</p>
             {(Object.keys(SORT_BY_LABEL) as SortBy[]).map((s) => (
-              <MenuItem key={s} label={SORT_BY_LABEL[s]()} checked={view.sortBy === s} onPick={() => set({ sortBy: s })} />
+              <MenuItem key={s} label={SORT_BY_LABEL[s]()} checked={view.sortBy === s} onPick={() => set({ sortBy: s, ascending: s === 'name' })} />
             ))}
-            <hr />
-            <MenuItem label={byName ? t('Z to A') : t('Newest first')} checked={!view.ascending} onPick={() => set({ ascending: false })} />
-            <MenuItem label={byName ? t('A to Z') : t('Oldest first')} checked={view.ascending} onPick={() => set({ ascending: true })} />
             <hr />
             <button
               className="menu-item"
               role="menuitem"
-              disabled={isDefaultListView(view) && !props.resetProjectOrder && !props.pullFilter}
+              disabled={isDefaultListView(view) && !props.resetProjectOrder}
               onClick={() => {
-                if (props.pullFilter) props.onPullFilterChange()
                 props.onChange(DEFAULT_LIST_VIEW)
                 props.resetProjectOrder?.()
                 close()
@@ -518,6 +552,8 @@ export function TabMenu(props: {
   onRename?: () => void
   onOpenTerminalWindow?: () => void
   onOpenShell?: (side?: 'right' | 'bottom') => void
+  pinned: boolean
+  onTogglePin: () => void
   onCloseTab: () => void
   /** Closes the pane's other tabs; unset when the pane has no others. */
   onCloseOthers?: () => void
@@ -668,6 +704,7 @@ export function TabMenu(props: {
             {props.handOffTargets.map((v) => <MenuItem key={v.id} label={v.label} onPick={pick(() => props.onHandOff?.(v.id))} />)}
           </MenuSub>
         )}
+        <MenuItem label={t(props.pinned ? 'Unpin tab' : 'Pin tab')} toggle checked={props.pinned} onPick={pick(props.onTogglePin)} />
         <MenuItem label={t('Close tab')} detail={`${keysForPlatform('Ctrl+W')} · ${t('The session keeps running')}`} onPick={pick(props.onCloseTab)} />
         {props.onCloseOthers && <MenuItem label={t('Close other tabs')} onPick={pick(props.onCloseOthers)} />}
         {props.onCloseLeft && <MenuItem label={t('Close tabs to the left')} onPick={pick(props.onCloseLeft)} />}

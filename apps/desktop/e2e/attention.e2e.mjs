@@ -232,7 +232,7 @@ try {
   await page.keyboard.press('Enter')
   check('Enter jumps to the session waiting for approval', await until(page, async () => saved().workbenches[0].layout.sessionId === 's_other'))
 
-  await page.getByRole('button', { name: 'Group, sort and filter' }).click()
+  await page.getByRole('button', { name: 'Filter and sort' }).click()
   await page.getByRole('menuitemradio', { name: 'Needs attention', exact: true }).click()
   const clear = page.getByRole('button', { name: 'Clear status filter (Needs attention)' })
   await page.keyboard.press('Escape')
@@ -294,7 +294,7 @@ try {
     return page.locator('.session-menu')
   }
   let menu = await openMenu('A shell')
-  check('a session’s menu offers rename, read, pin, "Show more", open in, GitHub issues, archive and remove', /^Rename…,Mark as unread,Pin to the top,Move to “Show more”,Open in split view,(File Explorer|Finder|File manager),Open in,GitHub issues…,Archive,Remove…$/.test((await menu.locator('.mi-label').allInnerTexts()).join(',')), (await menu.locator('.mi-label').allInnerTexts()).join(','))
+  check('a session’s menu offers rename, read, pin, "Show more", open in, pull requests, GitHub issues, archive and remove', /^Rename…,Mark as unread,Pin to the top,Move to “Show more”,Open in split view,(File Explorer|Finder|File manager),Open in,Pull requests…,GitHub issues…,Archive,Remove…$/.test((await menu.locator('.mi-label').allInnerTexts()).join(',')), (await menu.locator('.mi-label').allInnerTexts()).join(','))
   await menu.locator('.menu-item', { hasText: 'Pin to the top' }).click()
   const order = async () => page.locator('.sidebar .sessions .s-title').allInnerTexts()
   check('a pinned session goes to the top of its group', await until(page, async () => (await order())[0] === 'A shell'), (await order()).join(','))
@@ -363,7 +363,13 @@ try {
   await archivedHead.click()
   await shot('attention-2-archived.png')
   await page.locator('.project.archived .session', { hasText: 'Renamed shell' }).click()
-  check('clicking an archived session brings it back and shows it', await until(page, async () => !sessionOf('s_shell').archived && (saved().workbenches[0].layout.tabs ?? []).includes('s_shell')))
+  const reader = page.locator('dialog.archived-view')
+  check('clicking an archived session opens it to read, and it stays archived', await reader.isVisible() && sessionOf('s_shell').archived === true && (await reader.innerText()).includes('Archived: Renamed shell'))
+  await reader.getByRole('button', { name: 'Close', exact: true }).last().click()
+  check('closing it leaves it archived', await until(page, async () => (await reader.count()) === 0) && sessionOf('s_shell').archived === true && (await page.locator('.project.archived').count()) === 1)
+  await page.locator('.project.archived .session', { hasText: 'Renamed shell' }).click()
+  await reader.getByRole('button', { name: 'Unarchive', exact: true }).click()
+  check('Unarchive in it brings it back and shows it', await until(page, async () => !sessionOf('s_shell').archived && (saved().workbenches[0].layout.tabs ?? []).includes('s_shell')))
   check('and the archived group goes', (await page.locator('.project.archived').count()) === 0)
 
   await page.locator('.pane .tab', { hasText: 'Other work' }).click()
@@ -407,13 +413,19 @@ try {
   check('while the session itself reads as done', await until(page, async () => (await row('Other work').innerText()).includes('Done')), await row('Other work').innerText())
   check('the subagent’s row says it is working', (await child.innerText()).includes('Working'), await child.innerText())
   const childToggle = page.getByRole('button', { name: 'Subagents for Other work' })
+  // Its button sits at the row's right: the icon of a session with subagents starts where the others'
+  // do, so it does not read as a child of the row above.
+  const iconOffsets = await page.locator('.sidebar .sessions li:not(.subagent):has(.session .agent-icon)').evaluateAll((rows) =>
+    rows.map((li) => Math.round(li.querySelector('.agent-icon').getBoundingClientRect().left - li.getBoundingClientRect().left)))
+  check('a session with subagents keeps its icon where the other rows have theirs', iconOffsets.length > 1 && new Set(iconOffsets).size === 1, JSON.stringify(iconOffsets))
   await childToggle.click()
   check('collapsing hides the child without stopping it', await child.count() === 0 && await childToggle.getAttribute('aria-expanded') === 'false')
   await childToggle.press('Enter')
   check('expanding restores the running child row', await child.count() === 1 && await childToggle.getAttribute('aria-expanded') === 'true')
   await shot('attention-3-subagent.png')
   cue('s_other', 'subagent-done')
-  check('once it stops, its row goes', await until(page, async () => (await page.locator('.sidebar li.subagent').count()) === 0))
+  check('once it stops, its row stays and says it is done', await until(page, async () => (await child.count()) === 1 && (await child.innerText()).includes('Done')), await page.locator('.sidebar .sessions').innerText())
+  check('a finished subagent has a button to read what it did', await child.getByRole('button', { name: /Read what/ }).count() === 1)
 
   // Archiving a working session asks, and it is not continued at the next start.
   await tab('Other work').click()
@@ -508,6 +520,7 @@ try {
   if ((await page.locator('.project.archived .session').count()) === 0) await page.locator('.project.archived .project-toggle').click()
   rmSync(join(cueDir, 's_other.typed'), { force: true })
   await page.locator('.project.archived .session', { hasText: 'Other work' }).click()
+  await page.locator('dialog.archived-view').getByRole('button', { name: 'Unarchive', exact: true }).click()
   check('brought back after a restart, it starts', await until(page, async () => !sessionOf('s_other').archived && saved().workbenches[0].layout.sessionId === 's_other'))
   check('reading as not started, not working', await until(page, async () => !(await row('Other work').innerText()).includes('Working')), await row('Other work').innerText())
   await page.waitForTimeout(6000)

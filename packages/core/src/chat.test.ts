@@ -16,6 +16,7 @@ import {
   reduceChat,
   foldFinishedTurns,
   groupToolRuns,
+  HTML_LIMIT,
   steeredIn,
   sessionEnv,
   setSessionView,
@@ -74,6 +75,23 @@ test("an image in a tool's result (a screenshot, an image file read) is kept wit
   assert.deepEqual(tool.images, ['data:image/png;base64,iVBORw0KGgo='])
   // A kind that is not shown still says it was there.
   assert.equal(tool.result, '[image]')
+})
+
+test('a figure the agent shows is kept with its call, as a row of its own, and a too-long or empty one is not', () => {
+  const show = (id: string, input: object) => ({ type: 'assistant', uuid: `a-${id}`, message: { content: [{ type: 'tool_use', id, name: 'mcp__oyakata__show_html', input }] } })
+  const items = read(show('v1', { html: '<b>hi</b>', title: 'Sizes\n' }), show('v2', { html: '   ' }), show('v3', { html: 'x'.repeat(HTML_LIMIT + 1) }))
+  const [one, two, three] = items as ChatTool[]
+  assert.equal(one!.html, '<b>hi</b>')
+  assert.equal(one!.summary, 'Sizes')
+  assert.equal(two!.html, undefined)
+  assert.equal(three!.html, undefined)
+  // Calls around it fold into runs; the figure stays between them, not in either.
+  const read1: ChatItem = { kind: 'tool', id: 'r1', name: 'Read', summary: 'a' }
+  const read2: ChatItem = { kind: 'tool', id: 'r2', name: 'Read', summary: 'b' }
+  const shown = groupToolRuns([read1, read2, one!, read1, read2])
+  assert.deepEqual(shown.map((b) => b.kind), ['tool-run', 'tool', 'tool-run'])
+  const done = reduceChat([], [{ kind: 'text', id: 't1', text: 'Here' }, { kind: 'tool', id: 'v1', name: 'mcp__oyakata__show_html', summary: 'Sizes', html: '<b>hi</b>' }])
+  assert.equal(shedToolDetail({ ...(done[1] as ChatTool), result: 'Shown.'.repeat(50) }).html, '<b>hi</b>', 'old calls keep the figure')
 })
 
 test('a tool call gets its result, matched by ID', () => {
@@ -390,6 +408,36 @@ test('a sent message waits above the message box until the conversation shows it
   assert.deepEqual(unshownMessages(sent, items).map((m) => m.id), [2, 3])
   const later = reduceChat(items, parseClaudeTranscriptLine(line({ type: 'user', uuid: 'u3', message: { content: 'Also the docs' } })))
   assert.deepEqual(unshownMessages(sent, later).map((m) => m.id), [2])
+})
+
+test('messages that waited together and were recorded as one each count as shown', () => {
+  // As Claude Code records what it queued while it worked, taken in at once: one message, a block each.
+  const items = read({ type: 'user', uuid: 'u1', message: { content: [
+    { type: 'text', text: 'This is less a clean-up than a remake with the same features.\n' },
+    { type: 'text', text: 'Or generate it again.\n' },
+    { type: 'text', text: 'Also, the face looks too relaxed.' },
+  ] } })
+  const sent = [
+    { id: 1, text: 'This is less a clean-up than a remake with the same features.', before: [] },
+    { id: 2, text: 'Or generate it again.', before: [] },
+    { id: 3, text: 'Also, the face looks too relaxed.', before: [] },
+    { id: 4, text: 'One more thing', before: [] },
+  ]
+  // The one in the middle too; only the one that never came still waits.
+  assert.deepEqual(unshownMessages(sent, items).map((m) => m.id), [4])
+  // Each line counts for one message: the same words sent twice and recorded once leave one waiting.
+  const once = read({ type: 'user', uuid: 'u2', message: { content: [{ type: 'text', text: 'yes\n' }, { type: 'text', text: 'go on' }] } })
+  assert.deepEqual(unshownMessages([{ id: 1, text: 'yes', before: [] }, { id: 2, text: 'yes', before: [] }, { id: 3, text: 'go on', before: [] }], once).map((m) => m.id), [2])
+  // In a terminal they are joined by lines; a message of several lines is found as a whole run of them.
+  const joined = read({ type: 'user', uuid: 'u3', message: { content: 'first thing\nsecond thing\nthird, line one\nthird, line two' } })
+  assert.deepEqual(unshownMessages([
+    { id: 1, text: 'first thing', before: [] },
+    { id: 2, text: 'second thing', before: [] },
+    { id: 3, text: 'third, line one\n\nthird, line two', before: [] },
+  ], joined), [])
+  // Not found inside a line of another message.
+  const other = read({ type: 'user', uuid: 'u4', message: { content: 'look at the docs' } })
+  assert.deepEqual(unshownMessages([{ id: 1, text: 'ok', before: [] }, { id: 2, text: 'at the', before: [] }], other).map((m) => m.id), [1, 2])
 })
 
 test('reading the same lines twice does not repeat them', () => {

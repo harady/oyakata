@@ -24,6 +24,9 @@ import {
   parsePullRequestFiles,
   parsePullRequests,
   parsePullRequestView,
+  parseProjectPullRequests,
+  PROJECT_PULL_REQUEST_FIELDS,
+  PROJECT_PULL_REQUEST_LIMIT,
   pullRequestActivityArgs,
   pullRequestAsked,
   pullRequestToMerge,
@@ -40,7 +43,7 @@ import {
 } from '@oyakata/core'
 import { isFullPath, isLocalPath } from './pathChecks'
 import { repositoryRoot, SAFE_GIT_ENV } from './worktrees'
-import { GITHUB_REACTIONS, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestMergeView, type PullRequestPartsReply, type PullRequestReviewers, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type ReviewCommentWrite } from '../shared/api'
+import { GITHUB_REACTIONS, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestMergeView, type PullRequestPartsReply, type PullRequestReviewers, type ProjectPullRequestsReply, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type ReviewCommentWrite } from '../shared/api'
 
 /** After a failed lookup (no gh, signed out, offline, rate limited), the repository is left alone this long. */
 const RETRY_AFTER_MS = 10 * 60_000
@@ -88,10 +91,49 @@ export async function pullRequestsOf(roots: readonly unknown[]): Promise<Record<
   return Object.fromEntries(wanted.flatMap((r) => (found.has(r) ? [[r, found.get(r)!]] : [])))
 }
 
+/**
+ * The commits a branch's merged pull requests had as their head, newest first; empty when there
+ * is none or GitHub cannot be asked. A squash or rebase merge leaves the branch's own commits in
+ * no other branch, so only this says that what it held went in.
+ */
+export async function mergedPullRequestHeads(root: string, branch: string): Promise<string[]> {
+  if (!branch || branch.startsWith('-')) return []
+  // The checks drive a stand-in file (branch → heads) instead of gh.
+  const stand = process.env.OYAKATA_E2E_MERGED_HEADS
+  if (stand) {
+    try {
+      const heads = (JSON.parse(readFileSync(stand, 'utf8')) as Record<string, unknown>)[branch]
+      return Array.isArray(heads) ? heads.filter((h): h is string => typeof h === 'string') : []
+    } catch {
+      return []
+    }
+  }
+  const result = await gh(root, ['pr', 'list', '--head', branch, '--state', 'merged', '--limit', '10', '--json', 'headRefOid'])
+  if (result.failed) return []
+  try {
+    const list: unknown = JSON.parse(result.out)
+    return Array.isArray(list) ? list.flatMap((item) => (typeof (item as { headRefOid?: unknown })?.headRefOid === 'string' ? [(item as { headRefOid: string }).headRefOid] : [])) : []
+  } catch {
+    return []
+  }
+}
+
 /** The page of a branch's pull request, as last looked up; null when there is none. */
 export function pullRequestPage(root: unknown, branch: unknown): string | null {
   if (typeof root !== 'string' || typeof branch !== 'string') return null
   return found.get(root)?.[branch]?.url ?? null
+}
+
+/**
+ * A pull request the app has found in the repository, by its number: a session's branch's, or one
+ * its project's list read. Only these are read or written by number, never one the page names.
+ */
+function knownPullRequest(root: string, number: number): PullRequest | undefined {
+  const ofBranch = Object.values(found.get(root) ?? {}).find((pr) => pr.number === number)
+  if (ofBranch) return ofBranch
+  const listed = projectPullsRead.get(root)?.reply
+  const pr = listed?.ok ? listed.pulls.find((p) => p.number === number) : undefined
+  return pr && { number: pr.number, state: pr.draft ? 'draft' : 'open', url: pr.url, title: pr.title, ...(pr.review ? { review: pr.review } : {}) }
 }
 
 /** What `gh pr view` says of a pull request, as JSON; or why it said nothing. */
@@ -190,7 +232,7 @@ export function githubBudget(): Promise<BudgetResult> {
 export async function pullRequestActivity(root: unknown, number: unknown): Promise<
   { ok: true; activity: PullRequestActivity } | { ok: false; error: string }> {
   const pr = typeof root === 'string' && typeof number === 'number'
-    ? Object.values(found.get(root) ?? {}).find((pr) => pr.number === number) : undefined
+    ? knownPullRequest(root, number) : undefined
   if (typeof root !== 'string' || !pr) return { ok: false, error: 'There is no such pull request.' }
   const args = pullRequestActivityArgs(pr)
   if (!args) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
@@ -212,7 +254,7 @@ const writingReviewComments = new Set<string>()
 
 function reviewResource(root: unknown, number: unknown) {
   if (typeof root !== 'string' || typeof number !== 'number') return null
-  const pr = Object.values(found.get(root) ?? {}).find((pr) => pr.number === number)
+  const pr = knownPullRequest(root, number)
   const asked = pullRequestAsked(pr?.url)
   if (!asked?.repo || asked.number !== number || asked.repo.split('/').some((part) => part === '.' || part === '..')) return null
   return { root, url: pr!.url, repository: `repos/${asked.repo}`, pull: `repos/${asked.repo}/pulls/${number}` }
@@ -730,6 +772,49 @@ export async function githubIssues(folder: unknown): Promise<{ ok: true; issues:
   }
 }
 
+/** The signed-in login, asked of GitHub once; it marks which pull requests are one's own or ask for one's review. */
+let signedInLogin: Promise<string> | undefined
+
+/**
+ * A project's open pull requests, read when its list is opened or read again: one `gh pr list`
+ * call, which brings each one's checks along. Nothing reads it on a timer.
+ */
+export async function projectPullRequests(folder: unknown, again: unknown): Promise<ProjectPullRequestsReply> {
+  if (!isLocalPath(folder)) return { ok: false, error: 'There is no folder.' }
+  const root = await repositoryRoot(folder)
+  if (!root) return { ok: false, error: 'The folder is not in a git repository.' }
+  // Opened again soon, the list is the one just read; reading again asks GitHub anew.
+  const had = projectPullsRead.get(root)
+  if (again !== true && had && Date.now() - had.at < PROJECT_PULLS_FRESH_MS) return had.reply
+  const reply = await readProjectPullRequests(root)
+  if (reply.ok) projectPullsRead.set(root, { at: Date.now(), reply })
+  return reply
+}
+
+/** A project's list is read from GitHub again no sooner than this, unless the person asks. */
+const PROJECT_PULLS_FRESH_MS = 30_000
+const projectPullsRead = new Map<string, { at: number; reply: ProjectPullRequestsReply }>()
+
+async function readProjectPullRequests(root: string): Promise<ProjectPullRequestsReply> {
+  try {
+    // The checks drive a stand-in: { login, pulls } instead of gh.
+    const stand = process.env.OYAKATA_E2E_PROJECT_PULL_REQUESTS
+    if (stand) {
+      const fixture = JSON.parse(readFileSync(stand, 'utf8')) as { login?: string; pulls?: unknown; fail?: boolean }
+      if (fixture.fail) return { ok: false, error: GITHUB_READ_MESSAGES.unreachable }
+      return { ok: true, root, pulls: parseProjectPullRequests(JSON.stringify(fixture.pulls ?? []), fixture.login ?? '') }
+    }
+    const result = await gh(root, ['pr', 'list', '--state', 'open', '--limit', String(PROJECT_PULL_REQUEST_LIMIT), '--json', PROJECT_PULL_REQUEST_FIELDS], 8 * 1024 * 1024)
+    if (result.failed) return { ok: false, error: /none of the git remotes|no git remotes/i.test(result.err) ? 'This repository is not on GitHub.' : GITHUB_READ_MESSAGES[result.kind] }
+    signedInLogin ??= ghLogin(root, undefined).then((r) => (r.ok ? r.login : ''), () => '')
+    const login = await signedInLogin
+    if (!login) signedInLogin = undefined
+    return { ok: true, root, pulls: parseProjectPullRequests(result.out, login) }
+  } catch {
+    return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+  }
+}
+
 /** A pull request's checks as gh reports them; null when they cannot be read (no gh, offline), [] when it has none. */
 function readChecks(root: string, n: number): Promise<PullRequestCheck[] | null> {
   // The checks drive a stand-in: a file of each pull request's checks, by number, read anew each time.
@@ -797,7 +882,7 @@ async function failedLog(root: string, check: PullRequestCheck): Promise<string>
 export async function pullRequestCheckLog(root: unknown, number: unknown, link: unknown): Promise<
   { ok: true; text: string } | { ok: false; error: string }> {
   if (typeof root !== 'string' || typeof number !== 'number' || typeof link !== 'string' || !actionsJobOf(link) ||
-    !Object.values(found.get(root) ?? {}).some((pr) => pr.number === number)) {
+    !knownPullRequest(root, number)) {
     return { ok: false, error: 'Its checks could not be read.' }
   }
   const checks = (await pullRequestChecks([{ root, number }]))[checksKey(root, number)] ?? []
@@ -814,7 +899,7 @@ export async function pullRequestCheckLog(root: unknown, number: unknown, link: 
  */
 export async function fixChecksText(root: unknown, number: unknown): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
   if (typeof root !== 'string' || typeof number !== 'number') return { ok: false, error: 'There is no such pull request.' }
-  const pr = Object.values(found.get(root) ?? {}).find((p) => p.number === number)
+  const pr = knownPullRequest(root, number)
   if (!pr) return { ok: false, error: 'There is no such pull request.' }
   checksRead.delete(checksKey(root, number))
   const checks = (await pullRequestChecks([{ root, number }]))[checksKey(root, number)]

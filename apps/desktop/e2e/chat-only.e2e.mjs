@@ -37,9 +37,11 @@ writeFileSync(join(work, '資料', 'intro.md'), '# Introduction\n')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
 const movedPrompt = join(userData, 'moved-prompt.txt')
+const midTurnPrompt = join(userData, 'mid-turn-prompt.txt')
 const imagesLog = join(userData, 'images.log')
 const finishHello = join(userData, 'finish-hello')
 const finishCompact = join(userData, 'finish-compact')
+const finishWaiting = join(userData, 'finish-waiting')
 const appTemp = join(userData, 'tmp')
 mkdirSync(appTemp, { recursive: true })
 
@@ -137,6 +139,7 @@ if (args.includes('--no-session-persistence')) {
   out({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: ['compact'] })
   let n = 0
   let held = null
+  const waiting = []
   let hookSaid = ''
   const asked = new Map()
   const taskDir = join(${JSON.stringify(appTemp)}, 'claude', '0123456789abcdef', id, 'tasks')
@@ -160,7 +163,7 @@ if (args.includes('--no-session-persistence')) {
     const thought = { type: 'thinking', thinking: args.includes('--thinking-display') ? 'Weighing how to answer this.' : '', signature: 'sig' }
     record({ type: 'assistant', uuid: 'a' + n, message: { id: mid, role: 'assistant', content: [thought, { type: 'text', text }] } })
     // What it sent in (as Claude Code says it in each reply), the limits, and the model's window.
-    out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, cache_creation_input_tokens: 30000, cache_read_input_tokens: 20000, output_tokens: 9 } } })
+    out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: text.includes('switch model please') ? 'claude-fallback-model' : 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, cache_creation_input_tokens: 30000, cache_read_input_tokens: 20000, output_tokens: 9 } } })
     const now = Math.floor(Date.now() / 1000)
     const weekReset = now + 7 * 24 * 3600
     out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'seven_day', resetsAt: weekReset, unifiedWindows: { five_hour: { utilization: 0.12, resetsAt: now + 5 * 3600 }, seven_day: { utilization: 0.38, resetsAt: weekReset } } } })
@@ -169,6 +172,7 @@ if (args.includes('--no-session-persistence')) {
     if (args.includes('--prompt-suggestions') && text.startsWith('Got it: hello')) out({ type: 'prompt_suggestion', suggestion: 'Now say it in one line', uuid: 'ps' + n, session_id: id })
     await hook('Stop')
   }
+  const mcpServers = [{ name: 'docs-tool', status: 'connected', scope: 'project' }, { name: 'notes-tool', status: 'needs-auth' }, { name: 'build-tool', status: 'failed', error: 'spawn failed' }]
   let rest = ''
   process.stdin.setEncoding('utf8').on('data', async (d) => {
     rest += d
@@ -191,6 +195,15 @@ if (args.includes('--no-session-persistence')) {
         out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { commands, models: [] } } })
         continue
       }
+      // Its MCP servers: asked how they stand, connected again, turned on or off.
+      if (m.type === 'control_request' && /^mcp_/.test(m.request.subtype)) {
+        appendFileSync(${JSON.stringify(join(userData, 'controls.log'))}, JSON.stringify(m.request) + '\\n')
+        const named = mcpServers.find((s) => s.name === m.request.serverName)
+        if (m.request.subtype === 'mcp_toggle' && named) named.status = m.request.enabled ? 'connected' : 'disabled'
+        if (m.request.subtype === 'mcp_reconnect' && named && named.status === 'failed') named.status = 'connected'
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request.subtype === 'mcp_status' ? { mcpServers } : {} } })
+        continue
+      }
       if (m.type === 'control_request' && m.request.subtype === 'stop_task') {
         appendFileSync(${JSON.stringify(join(userData, 'controls.log'))}, JSON.stringify(m.request) + '\\n')
         if (++stops === 1) {
@@ -209,6 +222,15 @@ if (args.includes('--no-session-persistence')) {
           held = null
           record({ type: 'user', uuid: 'i' + ++n, message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } })
           out({ type: 'result', subtype: 'error_during_execution', is_error: true, terminal_reason: 'aborted_streaming' })
+          // What was sent while it worked is not dropped: as Claude Code does, it takes it all at
+          // once, as one message with a block for each, and works on it (until the check lets it end).
+          const texts = waiting.splice(0)
+          if (texts.length) {
+            record({ type: 'user', uuid: 'q' + ++n, message: { role: 'user', content: texts.map((t, k) => ({ type: 'text', text: k < texts.length - 1 ? t + '\\n' : t })) } })
+            void hook('UserPromptSubmit', { prompt: texts.join('\\n') })
+              .then(() => waitForSignal(${JSON.stringify(finishWaiting)}))
+              .then(() => reply('Took the waiting messages.'))
+          }
         }
         continue
       }
@@ -231,6 +253,15 @@ if (args.includes('--no-session-persistence')) {
       }
       if (m.type !== 'user') continue
       const text = m.message.content.filter((c) => c.type === 'text').map((c) => c.text).join('')
+      if (held && text === 'update the running reply') {
+        appendFileSync(${JSON.stringify(midTurnPrompt)}, text)
+        continue
+      }
+      // Anything else sent while a long reply runs waits for that reply to end.
+      if (held) {
+        waiting.push(text)
+        continue
+      }
       const images = m.message.content.filter((c) => c.type === 'image').length
       for (const c of m.message.content.filter((c) => c.type === 'image'))
         appendFileSync(${JSON.stringify(imagesLog)}, c.source.media_type + ' ' + createHash('sha256').update(Buffer.from(c.source.data, 'base64')).digest('hex') + '\\n')
@@ -259,6 +290,14 @@ if (args.includes('--no-session-persistence')) {
         await reply('The parent also received this message.')
         continue
       }
+      if (text === 'show a figure' || text === 'show no figure') {
+        // The app's own tool, kept in the conversation as Claude Code keeps a call and its result.
+        const call = 'toolu_v' + ++n
+        record({ type: 'assistant', uuid: 'v' + n, message: { role: 'assistant', content: [{ type: 'tool_use', id: call, name: 'mcp__oyakata__show_html', input: { title: 'Sizes', html: text === 'show no figure' ? ' ' : '<table><tr><th>File</th><th>Lines</th></tr><tr><td>roadmap.md</td><td>120</td></tr></table><script>document.title="ran"</script>' } }] } })
+        record({ type: 'user', uuid: 'vr' + n, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: call, content: 'Shown to the person in the chat.' }] } })
+        await reply('Here is the figure.')
+        continue
+      }
       if (text === 'fill finished tasks') {
         out({ type: 'system', subtype: 'task_started', task_id: 'long-completed', task_type: 'local_agent', description: 'Long review' })
         out({ type: 'system', subtype: 'task_started', task_id: 'long-stopped', task_type: 'local_agent', description: 'Long check' })
@@ -278,6 +317,13 @@ if (args.includes('--no-session-persistence')) {
         await waitForSignal(go)
         await hook('PostCompact', { trigger: 'auto' })
         await reply('Went on after compacting.')
+        continue
+      }
+      if (text === 'hit limit') {
+        // As Claude Code says the plan's limit was reached: it resets a few seconds from now.
+        const resetsAt = Math.floor(Date.now() / 1000) + 3
+        out({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt, unifiedWindows: { five_hour: { utilization: 1, resetsAt } } } })
+        out({ type: 'result', subtype: 'success', is_error: true, terminal_reason: 'completed' })
         continue
       }
       if (text === 'old sign-in') {
@@ -453,12 +499,25 @@ try {
   check('Git folder names are shown with their original characters', await until(async () => (await firstPath.innerText()) === '資料/'))
   await box.press('Tab')
   check('the inserted folder name retains those characters', await until(async () => (await box.inputValue()) === 'Read @資料 '))
+  // Watched from before the message goes: the newest words of a reply are drawn faint for a moment.
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.evaluate(() => {
+    window.__replyFaded = false
+    const watch = setInterval(() => {
+      if (![0, 1, 2, 3, 4].some((i) => CSS.highlights.get(`reply-fade-${i}`)?.size)) return
+      window.__replyFaded = true
+      clearInterval(watch)
+    }, 5)
+  })
   await box.fill('hello')
   await box.press('Enter')
   check('the first pieces are visible before the rest of the reply arrives', await until(async () => {
     const partial = await page.locator('.chat-streaming').innerText()
     return partial.includes('Got it') && !partial.includes('This reply came in pieces.')
   }))
+  check('the words of a reply being written come in faint, then are fully drawn', await until(async () => page.evaluate(() =>
+    window.__replyFaded && [0, 1, 2, 3, 4].every((i) => !CSS.highlights.get(`reply-fade-${i}`)?.size))))
+  await page.emulateMedia({ reducedMotion: null })
   writeFileSync(finishHello, '')
   check('then from the conversation file, once', await until(async () => (await page.locator('.chat-list').innerText()).includes('This reply came in pieces.') && (await page.locator('.chat-streaming').count()) === 0))
   check('the message shows as the user’s', (await page.locator('.chat-user', { hasText: 'hello' }).count()) === 1)
@@ -563,6 +622,15 @@ try {
   check('it is not started again', launches().length === started, JSON.stringify(launches()))
   check('the chips show the new options', (await page.locator('.pane .permission-chip').innerText()) === 'Accept edits' && /Sonnet/.test(await page.locator('.pane .model-chip').innerText()))
 
+  // A reply from another model than the one asked for (Claude Code moves a request its safety checks
+  // hold back): the chip names the model that answered, and the next reply from the first one names it again.
+  await box.fill('switch model please')
+  await box.press('Enter')
+  check('the chip names the model that answered when it was another', await until(async () => /claude-fallback-model/.test(await page.locator('.pane .model-chip').innerText())), await page.locator('.pane .model-chip').innerText())
+  await box.fill('and back')
+  await box.press('Enter')
+  check('and the one that answers next, when it is back to the first', await until(async () => /claude-stand-in/.test(await page.locator('.pane .model-chip').innerText())), await page.locator('.pane .model-chip').innerText())
+
   // Its tab's menu: no terminal view to switch to, a way to continue in one instead.
   await page.locator('.pane .tab, .pane .pane-title').first().click({ button: 'right' })
   const menu = page.locator('.tab-menu')
@@ -657,6 +725,70 @@ try {
       list.length === 30 && !list.some((task) => task.id === 'short-1')
   }))
   check('and with nothing running, the chip goes', await until(async () => (await tasks.count()) === 0))
+  await turnEnded()
+
+  // A figure the agent showed is drawn in the chat, in a frame that runs nothing; messages after it still show.
+  // The same call with nothing to draw: a plain row, and the next message still goes.
+  await box.fill('show no figure')
+  await box.press('Enter')
+  await until(async () => (await page.locator('.chat-user-text', { hasText: 'show no figure' }).count()) === 1)
+  await turnEnded()
+  await box.fill('after no figure')
+  await box.press('Enter')
+  check('a message sent after a call with nothing to draw still shows', await until(async () => (await page.evaluate(() => [...document.querySelectorAll('.chat-user-text')].at(-1)?.textContent)) === 'after no figure'), await page.evaluate(() => [...document.querySelectorAll('.chat-user-text')].slice(-3).map((el) => el.textContent).join(' | ')))
+  await turnEnded()
+  await box.fill('show a figure')
+  await box.press('Enter')
+  const visual = page.locator('.chat-visual')
+  check('a figure the agent showed is drawn in the chat, with its title', await until(async () => (await visual.count()) === 1 && (await visual.locator('figcaption span').innerText()) === 'Sizes'), String(await visual.count()))
+  const visualFrame = visual.locator('iframe')
+  check('in a frame with no script and no way out', (await visualFrame.getAttribute('sandbox')) === 'allow-same-origin')
+  check('showing its table', await until(async () => (await visualFrame.evaluate((f) => f.contentDocument?.body.innerText ?? '')).includes('roadmap.md')))
+  check('with its script not run', (await visualFrame.evaluate((f) => f.contentDocument?.title ?? '')) !== 'ran')
+  const visualHeight = (await visualFrame.boundingBox())?.height ?? 0
+  check('and the frame as tall as the table, not the default', visualHeight >= 40 && visualHeight < 110, String(visualHeight))
+  // Opened in a tab: the figure's page is kept in the app's data and shown in the preview tab, named for its title.
+  const openFigure = visual.getByRole('button', { name: 'Open in a new tab' })
+  check('the figure keeps its height in a long chat, not squeezed to its border', ((await visual.boundingBox())?.height ?? 0) >= visualHeight, String((await visual.boundingBox())?.height))
+  await openFigure.click()
+  check('a figure opens in a preview tab named for it', await until(async () => (await page.locator('.tab.file-tab', { hasText: 'Preview of Sizes-' }).count()) === 1 && (await page.locator('.html-preview-page webview').count()) === 1), (await page.locator('.tab').allInnerTexts()).join(' | '))
+  const figureFiles = existsSync(join(userData, 'figures')) ? readdirSync(join(userData, 'figures')) : []
+  check('its page is a file in the app data', figureFiles.length === 1 && /^Sizes-[0-9a-f]{12}\.html$/.test(figureFiles[0]), figureFiles.join(','))
+  await visual.getByRole('button', { name: 'Open in a new tab' }).click()
+  check('asking again shows the same tab, not another', await until(async () => (await page.locator('.tab.file-tab', { hasText: 'Preview of Sizes-' }).count()) === 1))
+  // Closing its tab closes the pane it was in, leaving the chat alone as the rest of the run expects.
+  await page.locator('.tab.file-tab', { hasText: 'Preview of Sizes-' }).click({ button: 'middle' })
+  check('closing the preview tab leaves the chat alone', await until(async () => (await page.locator('.tab.file-tab').count()) === 0 && (await page.locator('.pane').count()) === 1), String(await page.locator('.pane').count()))
+  await turnEnded()
+  // The reply being written must not go away and come back as its turn ends: the chat jumped.
+  await page.evaluate(() => {
+    const seen = (window.__turnEnd = { reverted: false, shrank: 0, started: false, top: 0 })
+    const tick = () => {
+      const list = document.querySelector('.chat-list')
+      const last = [...(list?.querySelectorAll('.md') ?? [])].at(-1)?.textContent ?? ''
+      if (last.startsWith('Got')) seen.started = true
+      else if (seen.started) seen.reverted = true
+      if (seen.started && list) {
+        seen.shrank = Math.max(seen.shrank, seen.top - list.scrollHeight)
+        seen.top = Math.max(seen.top, list.scrollHeight)
+      }
+      seen.frame = requestAnimationFrame(tick)
+    }
+    tick()
+  })
+  await box.fill('after the figure')
+  await box.press('Enter')
+  const afterShown = await until(async () => (await page.evaluate(() => [...document.querySelectorAll('.chat-user-text')].at(-1)?.textContent)) === 'after the figure')
+  if (!afterShown) await shotTasks('chat-after-figure.png')
+  const afterState = await page.evaluate(() => JSON.stringify({ users: [...document.querySelectorAll('.chat-user-text')].slice(-3).map((el) => el.textContent), composer: (document.querySelector('.composer')?.textContent ?? '').slice(0, 200), streaming: document.querySelectorAll('.chat-streaming').length, stop: document.querySelectorAll('.composer .stop').length, tail: [...(document.querySelector('.chat-list')?.children ?? [])].slice(-5).map((el) => el.className) }))
+  check('a message sent after the figure still shows', afterShown, afterState)
+  await turnEnded()
+  await new Promise((r) => setTimeout(r, 1500))
+  const turnEnd = await page.evaluate(() => (cancelAnimationFrame(window.__turnEnd.frame), window.__turnEnd))
+  check('the reply does not go and come back as its turn ends', turnEnd.started && !turnEnd.reverted, JSON.stringify(turnEnd))
+  check('and the chat does not get shorter', turnEnd.shrank <= 2, JSON.stringify(turnEnd))
+  // The chat is longer now: a figure is not squeezed to its border by what is added below it.
+  check('the figure keeps its height as the chat grows', ((await visual.boundingBox())?.height ?? 0) >= visualHeight, String((await visual.boundingBox())?.height))
   await turnEnded()
 
   // Two questions: one at a time, the way between them at the top.
@@ -759,10 +891,63 @@ try {
   await box.fill('slow')
   await box.press('Enter')
   check('a long reply shows as it comes', await until(async () => (await page.locator('.chat-streaming').innerText()).includes('Thinking for a long while')))
+  await box.fill('update the running reply')
+  await box.press(command('Control+Enter'))
+  const queuedUpdate = page.locator('.chat-sent-card').filter({ hasText: 'update the running reply' })
+  await queuedUpdate.getByRole('button', { name: 'Cancel queued message' }).click()
+  check('the default shortcut queues a follow-up and taking it back restores the draft',
+    await box.inputValue() === 'update the running reply' && !existsSync(midTurnPrompt))
+  await box.press('Enter')
+  check('by default Enter gives the draft to Claude Code during the same reply', await until(() => existsSync(midTurnPrompt)))
   await page.locator('.composer .stop').click()
   check('Stop interrupts it, and what it had written goes', await until(async () => (await page.locator('.chat-streaming').count()) === 0))
   check('the interruption shows', await until(async () => (await page.locator('.chat-list').innerText()).includes('Interrupted')))
+
+  // A limit reached: the pane says which and when it resets, and goes on by itself only if asked.
+  await box.fill('hit limit')
+  await box.press('Enter')
+  const limitBar = page.locator('.usage-limit')
+  check('a limit reached shows which one and when it resets', await until(async () => /Claude hit its 5-hour limit\. It resets at /.test(await limitBar.innerText().catch(() => ''))))
+  check('it does not go on by itself unless chosen', !(await limitBar.innerText()).includes('The app will continue then.') && (await page.locator('.chat-list').innerText()).split('Continue where you left off.').length === 1)
+  await limitBar.getByRole('button', { name: 'Continue when it resets' }).click()
+  check('choosing it says so', (await limitBar.innerText()).includes('The app will continue then.'))
+  check('at the reset the app sends the one message, and the bar goes', await until(async () => (await page.locator('.chat-list').innerText()).includes('Continue where you left off.') && (await limitBar.count()) === 0, 20_000))
   await page.screenshot({ path: join(shotsDir, 'chat-only.png') })
+  // What the stop dropped says so once the agent is quiet, to be sent again.
+  const droppedUpdate = page.locator('.chat-sent-card.lost').filter({ hasText: 'update the running reply' })
+  check('a message the stop dropped says it seems not delivered', await until(async () => (await droppedUpdate.count()) === 1, 20_000))
+  await droppedUpdate.getByRole('button', { name: 'Put back in the box' }).click()
+  check('and goes back to the box', await until(async () => (await box.inputValue()) === 'update the running reply' && (await droppedUpdate.count()) === 0))
+  await box.fill('')
+
+  // Messages sent while it works, then Stop: the agent takes them at once, as one message. Each
+  // shows as delivered, none left waiting as queued while it works on them.
+  const sentMeanwhile = ['Make the first draft shorter, it runs too long.', 'Or start it again.', 'And keep the title as it was.']
+  await box.fill('slow')
+  await box.press('Enter')
+  await until(async () => (await page.locator('.chat-streaming').innerText()).includes('Thinking for a long while'))
+  // The reply comes on the agent's output at once, but its own message only once the app reads the
+  // conversation's file again (every 600 ms): until then that message still shows as a card.
+  check('the long reply’s own message leaves the queue once the conversation has it',
+    await until(async () => (await page.locator('.chat-sent-card').count()) === 0),
+    JSON.stringify(await page.locator('.chat-sent-card').allInnerTexts()))
+  for (const words of sentMeanwhile) {
+    await box.fill(words)
+    await box.press('Enter')
+    await until(async () => (await page.locator('.chat-sent-card').filter({ hasText: words }).count()) === 1)
+  }
+  const cardsMeanwhile = await page.locator('.chat-sent-card').allInnerTexts()
+  check('messages sent while it works wait as queued',
+    cardsMeanwhile.length === sentMeanwhile.length && sentMeanwhile.every((words) => cardsMeanwhile.some((card) => card.includes(words))),
+    JSON.stringify(cardsMeanwhile))
+  await page.locator('.composer .stop').click()
+  check('stopped, it takes them all as one message', await until(async () => (await page.locator('.chat-user').filter({ hasText: sentMeanwhile[1] }).count()) === 1), (await page.locator('.chat-list').innerText()).slice(-300))
+  check('and none of them is left waiting while it works on them',
+    await until(async () => (await page.locator('.chat-sent-card').count()) === 0 && (await page.locator('.composer .stop').count()) === 1),
+    JSON.stringify(await page.locator('.chat-sent-card').allInnerTexts()))
+  writeFileSync(finishWaiting, '')
+  check('it answers them', await until(async () => (await page.locator('.chat-list').innerText()).includes('Took the waiting messages.')))
+  await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
 
   // A sign-in that no longer works: signed in at a shell beside the chat, then gone on with.
   const signInBar = page.locator('.pane .sign-in-bar')
@@ -811,8 +996,27 @@ try {
   await messageBox.fill('')
   await page.keyboard.press('Control+;')
   check('Ctrl+; opens the panel again, with the earlier answers kept', (await until(async () => (await sidePanel.count()) === 1)) && (await sidePanel.locator('.side-pager').count()) === 1)
-  await sidePanel.getByRole('button', { name: 'Close side question' }).click()
+  await sidePanel.getByRole('button', { name: 'Close side chat' }).click()
   check('closing it takes the panel away', await until(async () => (await sidePanel.count()) === 0))
+
+  // /mcp: how its MCP servers stand in this chat, and turning one off and on, and connecting one again.
+  const controlsLog = () => readFileSync(join(userData, 'controls.log'), 'utf8')
+  await box.fill('/mcp')
+  await box.press('Enter')
+  const mcpPanel = page.locator('section.mcp-panel')
+  const mcpRow = (name) => mcpPanel.locator('.mcp-rows li', { has: page.getByText(name, { exact: true }) })
+  check('/mcp shows how each of its servers stands', await until(async () => (await mcpRow('docs-tool').innerText().catch(() => '')).includes('Connected') && (await mcpRow('notes-tool').innerText().catch(() => '')).includes('Sign-in needed') && (await mcpRow('build-tool').innerText().catch(() => '')).includes('spawn failed')))
+  check('and does not go to the agent as a message', (await page.locator('.chat-user').count()) === userMessagesBeforeSide)
+  check('a server that needs sign-in offers it', (await mcpRow('notes-tool').getByRole('button', { name: 'Sign in' }).count()) === 1)
+  await page.screenshot({ path: join(shotsDir, 'chat-only-mcp.png') })
+  await mcpRow('docs-tool').getByRole('button', { name: 'Turn off' }).click()
+  check('turning a server off is done by the chat, and shows', await until(async () => (await mcpRow('docs-tool').innerText().catch(() => '')).includes('Off')) && controlsLog().includes('"subtype":"mcp_toggle","serverName":"docs-tool","enabled":false'))
+  await mcpRow('docs-tool').getByRole('button', { name: 'Turn on' }).click()
+  check('and on again', await until(async () => (await mcpRow('docs-tool').innerText().catch(() => '')).includes('Connected')))
+  await mcpRow('build-tool').getByRole('button', { name: 'Reconnect' }).click()
+  check('a server that failed is connected again', await until(async () => (await mcpRow('build-tool').innerText().catch(() => '')).includes('Connected')) && controlsLog().includes('"subtype":"mcp_reconnect","serverName":"build-tool"'))
+  await mcpPanel.getByRole('button', { name: 'Close MCP servers' }).click()
+  check('closing it takes the panel away', await until(async () => (await mcpPanel.count()) === 0))
 
   // Continue in terminal: a copy of the conversation, in a new tab; the chat stays.
   await page.locator('.pane .tab, .pane .pane-title').first().click({ button: 'right' })
@@ -1274,6 +1478,34 @@ try {
   check('the agent gets each pasted picture byte for byte, with its own type',
     arrived().join() === pastedPictures.join(), JSON.stringify({ pasted: pastedPictures, arrived: arrived() }))
   await until(async () => (await savedAttachments(again)).length === 0)
+
+  // A picture over the size the chat puts in a message is said as it is attached, on its chip and
+  // under the box: it reaches the agent by its path, for the agent to open, not as the picture.
+  const bigPicture = join(work, 'big-picture.png')
+  writeFileSync(bigPicture, Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(10 * 1024 * 1024)]))
+  await attach(again, bigPicture)
+  check('a picture over 10 MB says, before it is sent, that it goes by its path', await until(async () =>
+    (await restored.locator('.composer-note', { hasText: 'big-picture.png is over 10 MB, so Claude gets its file path, not the picture.' }).count()) === 1))
+  check('and its chip is marked with the reason', await until(async () =>
+    /^Over 10 MB: Claude gets its file path, not the picture\n/.test(await restored.locator('.composer-attachments .attachment.warn').getAttribute('title').catch(() => '') ?? '')))
+  const picturesBeforeBig = received().length
+  await restoredBox.fill('Open the big picture')
+  await restored.getByRole('button', { name: 'Send', exact: true }).click()
+  check('the agent gets the big picture by its path, not as a picture', await until(async () =>
+    /Got it: [^\n]*big-picture\.png\s*Open the big picture\. This reply came in pieces/.test(await restored.locator('.chat-list').innerText()), 30_000) &&
+    received().length === picturesBeforeBig)
+  check('the note goes with the picture', await until(async () => (await restored.locator('.composer-note', { hasText: 'over 10 MB' }).count()) === 0))
+  await until(async () => (await savedAttachments(again)).length === 0)
+
+  // A pasted file too large to keep says why it was not attached.
+  await restoredBox.evaluate((el) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.items.add(new File([new Uint8Array(20 * 1024 * 1024 + 1)], 'clipboard', { type: 'image/png' }))
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+  })
+  check('a pasted file over 20 MB says why it is not attached', await until(async () =>
+    (await restored.locator('.composer-note', { hasText: 'A pasted file over 20 MB cannot be attached' }).count()) === 1))
+  check('and nothing is attached for it', (await restored.locator('.composer-attachments li').count()) === 0)
 
   await attach(again, agedSource)
   const remove = restored.getByRole('button', { name: 'Remove expired.txt' })

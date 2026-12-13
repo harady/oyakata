@@ -4,7 +4,7 @@ Instructions for AI coding agents working in this repository. `CLAUDE.md` import
 
 ## What this is
 
-Oyakata is a desktop workbench for running coding agents from any vendor side by side. Read [README.md](README.md), [docs/features.md](docs/features.md) and [docs/requirements.md](docs/requirements.md) before making changes.
+Oyakata is a desktop app that lets you arrange your coding agents by job: the sessions a job needs sit together on one workbench, from any project and any vendor. Read [README.md](README.md), [docs/features.md](docs/features.md) and [docs/requirements.md](docs/requirements.md) before making changes.
 
 ## This is a public, open-source repository
 
@@ -25,11 +25,17 @@ If a task needs context that is private, keep it out of the repository and descr
 - Write code, comments, documentation and commit messages in English.
 - Keep commits small and explain *why* in the message.
 - Stage specific paths. Never use `git add -A`.
-- Run official vendor CLIs, unmodified, as the user installed and signed in to them. Never handle their sign-in, resell tokens, or proxy vendor APIs. To show usage, Oyakata may read the token a CLI already saved and send it only to that vendor's own usage endpoint, never anywhere else; it never stores or logs it. See "Claude and the Agent SDK" in [docs/requirements.md](docs/requirements.md).
+- Run official vendor CLIs, unmodified, as the user installed and signed in to them. Never handle their sign-in, resell tokens, or proxy vendor APIs. To show usage, Oyakata may read the token a CLI already saved and send it only to that vendor's own usage endpoint, never anywhere else; it never stores or logs it. Claude Code is the exception: Oyakata never reads its token, and asks the `claude` CLI itself for usage instead. See "Claude and the Agent SDK" in [docs/requirements.md](docs/requirements.md).
 - Start every program through `apps/desktop/src/shared/hiddenChild.ts`, never with `node:child_process` or `utilityProcess` directly. On Windows, a program started from a process with no console (the app, the session host) shows a console window unless it is hidden and inherits none of the standard streams. `src/noConsoleWindows.test.ts` enforces this. A library the app runs that starts programs itself is listed, with why it opens no window, in `src/partsThatStartPrograms.test.ts`: when you update one, check what the test reports.
 - Never write to a vendor CLI's user-wide settings (such as `~/.claude/settings.json`). Hooks, status lines and other settings go only to the sessions Oyakata starts, through the CLI's per-session options. User-wide settings reach every session on the computer, including those Oyakata did not start.
 - Prefer familiar, established interactions over inventing new ones.
 - When borrowing code from other MIT-licensed projects, keep their copyright notice and record the source in `THIRD-PARTY-NOTICES.md`.
+
+## Pull requests
+
+- One problem per pull request, on a branch of its own with an English name.
+- Write the title and description in English. The description has three parts, as in [the template](.github/pull_request_template.md): **Problem**, **Change** and **How it was checked**. Keep it short: what changed and why, and the checks you ran with what you saw.
+- The rules for commits hold for the description and every comment too: no private information, as listed above.
 
 ## Checking your changes without disturbing the user
 

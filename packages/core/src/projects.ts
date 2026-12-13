@@ -16,25 +16,28 @@ export interface ListView {
   /** Oldest (or A) first when true. */
   ascending: boolean
   statusFilter?: (typeof STATUS_FILTERS)[number]['key']
-  hideDetached?: true
+  /** The projects as the person arranged them. Missing: the ones the workbench in use works in come first. */
+  projectsBy?: 'hand'
 }
 
 export const DEFAULT_LIST_VIEW: ListView = { groupBy: 'folder', sortBy: 'updated', ascending: false }
 
-const GROUP_BYS: readonly GroupBy[] = ['folder', 'status', 'date', 'none']
 const SORT_BYS: readonly SortBy[] = ['updated', 'created', 'name']
 
 /** Reads a saved list view, falling back to the default for anything unknown. */
 export function parseListView(raw: unknown): ListView {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof ListView, unknown>>
   const statusFilter = STATUS_FILTERS.find((g) => g.key === r.statusFilter)?.key
+  const sortBy = SORT_BYS.find((by) => by === r.sortBy) ?? DEFAULT_LIST_VIEW.sortBy
   return {
-    groupBy: GROUP_BYS.includes(r.groupBy as GroupBy) ? (r.groupBy as GroupBy) : DEFAULT_LIST_VIEW.groupBy,
-    sortBy: SORT_BYS.includes(r.sortBy as SortBy) ? (r.sortBy as SortBy) : DEFAULT_LIST_VIEW.sortBy,
-    ascending: typeof r.ascending === 'boolean' ? r.ascending : DEFAULT_LIST_VIEW.ascending,
+    // The sidebar groups by project and sorts newest first (A to Z by name): what an older version saved for
+    // these is read as the default.
+    groupBy: DEFAULT_LIST_VIEW.groupBy,
+    sortBy,
+    ascending: sortBy === 'name',
     ...(typeof r.projectFilter === 'string' && r.projectFilter && { projectFilter: r.projectFilter }),
     ...(statusFilter && { statusFilter }),
-    ...(r.hideDetached === true && { hideDetached: true }),
+    ...(r.projectsBy === 'hand' && { projectsBy: 'hand' as const }),
   }
 }
 
@@ -45,7 +48,7 @@ export function isDefaultListView(view: ListView): boolean {
     view.ascending === DEFAULT_LIST_VIEW.ascending &&
     view.projectFilter === undefined &&
     view.statusFilter === undefined &&
-    !view.hideDetached
+    view.projectsBy === undefined
   )
 }
 
@@ -76,6 +79,19 @@ export function projectKey(path: string, platform: string): string {
   return platform === 'win32' || platform === 'darwin' ? unified.toLowerCase() : unified
 }
 
+/** Where each project-less session gets a folder of its own: <home>/Oyakata/scratch/<name>, outside the app's own data. */
+export const SCRATCH_PARENT = 'Oyakata'
+export const SCRATCH_FOLDER = 'scratch'
+
+/** A folder made for a session started without a project. */
+export function isScratchFolder(path: string): boolean {
+  const parts = path.split(/[\\/]/).filter(Boolean)
+  return parts.length >= 3 && parts[parts.length - 3] === SCRATCH_PARENT && parts[parts.length - 2] === SCRATCH_FOLDER
+}
+
+/** The sidebar group the project-less sessions go in. */
+export const NO_PROJECT_KEY = 'no-project'
+
 function lastParts(path: string, count: number): string {
   const parts = path.split(/[\\/]/).filter(Boolean)
   return parts.slice(-count).join('/') || path
@@ -92,7 +108,9 @@ export const STATUS_GROUPS = [
 ] as const satisfies readonly { key: string; label: string; statuses: readonly SessionStatus[] }[]
 
 const ATTENTION_FILTER = { key: 'status:attention', label: 'Needs attention' } as const
-export const STATUS_FILTERS = [ATTENTION_FILTER, ...STATUS_GROUPS] as const
+const WORKING_FILTER = { key: 'status:working', label: STATUS_LABEL.working, statuses: ['working', 'background'] } as const
+/** What the list can be narrowed to: what needs the person, or what is working (a subagent too). */
+export const STATUS_FILTERS = [ATTENTION_FILTER, WORKING_FILTER] as const
 
 /** Local midnight `days` days earlier. Not that many times 24 hours: a day the clocks change is longer or shorter. */
 function daysBefore(midnight: number, days: number): number {
@@ -115,6 +133,8 @@ export interface ListContext {
   statusOf: (sessionId: string) => SessionStatus
   /** Normalized paths reported by Git; a session's saved branch can be out of date. */
   detachedWorktrees?: ReadonlySet<string>
+  /** Leave out the sessions in those (the setting `hideDetachedWorktrees`). */
+  hideDetached?: boolean
   /** Local midnight today, for the date groups. */
   startOfToday: number
 }
@@ -136,13 +156,13 @@ function compareSessions(view: ListView): (a: Session, b: Session) => number {
 export function groupSessions(allSessions: readonly Session[], view: ListView, ctx: ListContext): SessionGroup[] {
   const project = view.projectFilter
   const sessions = project ? allSessions.filter((s) => projectKey(projectFolder(s), ctx.platform) === project) : allSessions
-  const filter: readonly SessionStatus[] | undefined = STATUS_GROUPS.find((g) => g.key === view.statusFilter)?.statuses
+  const filter: readonly SessionStatus[] | undefined = view.statusFilter === WORKING_FILTER.key ? WORKING_FILTER.statuses : undefined
   const matches = view.statusFilter === ATTENTION_FILTER.key
     ? needsAttention
     : filter ? (status: SessionStatus) => filter.includes(status) : null
   const sorted = sessions.filter((s) =>
     (!matches || matches(ctx.statusOf(s.id))) &&
-    !(view.hideDetached && s.worktree && ctx.detachedWorktrees?.has(projectKey(s.worktree.path, ctx.platform)))
+    !(ctx.hideDetached && s.worktree && ctx.detachedWorktrees?.has(projectKey(s.worktree.path, ctx.platform)))
   ).sort(compareSessions(view))
   if (view.groupBy === 'none') return sorted.length ? [{ key: 'all', label: '', sessions: sorted }] : []
 
@@ -174,9 +194,10 @@ export function groupSessions(allSessions: readonly Session[], view: ListView, c
   const byKey = new Map<string, SessionGroup>()
   for (const s of sorted) {
     const folder = projectFolder(s)
-    const key = projectKey(folder, ctx.platform)
+    const scratch = isScratchFolder(folder)
+    const key = scratch ? NO_PROJECT_KEY : projectKey(folder, ctx.platform)
     let group = byKey.get(key)
-    if (!group) byKey.set(key, (group = { key, label: lastParts(folder, 1), detail: folder, sessions: [] }))
+    if (!group) byKey.set(key, (group = scratch ? { key, label: 'No project', sessions: [] } : { key, label: lastParts(folder, 1), detail: folder, sessions: [] }))
     group.sessions.push(s)
   }
   const groups = [...byKey.values()]

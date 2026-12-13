@@ -39,7 +39,8 @@ import { join } from 'node:path'
 const [who, ...args] = process.argv.slice(2)
 // The app also runs the command to ask about sign-in, and Codex's app-server for what it has no
 // terminal for: no start of a session here, so neither leaves a trace.
-if (args[0] === 'auth' || args[0] === 'login' || args[0] === 'app-server') process.exit(0)
+// The usage reading starts it too (--version, -p /usage): it must not take the cue meant for a session.
+if (args[0] === 'auth' || args[0] === 'login' || args[0] === 'app-server' || args[0] === '--version' || args.includes('-p')) process.exit(0)
 const out = (what) => join(process.env.OYAKATA_E2E_OUT, who + '.' + what + '.txt')
 // The oyakata command's address for this session, for the test to ask it as this session.
 writeFileSync(join(process.env.OYAKATA_E2E_OUT, 'url.' + process.env.OYAKATA_SESSION_ID + '.txt'), process.env.OYAKATA_CLI_URL ?? '')

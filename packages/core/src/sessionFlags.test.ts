@@ -14,6 +14,7 @@ import {
   unarchiveSession,
   stampArchived,
   archivedWorktreesToRemove,
+  cleanupDays,
   unreadCount,
   withAttentionMarks,
   type AppState,
@@ -136,6 +137,8 @@ test('an archived session notes when, and its worktree becomes eligible for clea
   assert.equal(state.sessions.find((x) => x.id === 'old')?.archivedAt, 1 * DAY)
   // Not yet a month.
   assert.deepEqual(archivedWorktreesToRemove(state, 20 * DAY), [])
+  // A shorter time asked for in the cleanup window lists it earlier.
+  assert.deepEqual(archivedWorktreesToRemove(state, 10 * DAY, 7).map((w) => w.sessionId), ['old'])
   // A month on: its own worktree, not one there already, not one another session still works in.
   assert.deepEqual(archivedWorktreesToRemove(state, 31 * DAY).map((w) => w.sessionId), ['old'])
   assert.deepEqual(archivedWorktreesToRemove(state, 31 * DAY)[0], { sessionId: 'old', root: '/r', path: '/r/.claude/worktrees/old', branch: 'worktree-old' })
@@ -152,4 +155,10 @@ test('an archived session notes when, and its worktree becomes eligible for clea
   const stamped = stampArchived(unnoted, 50 * DAY)
   assert.equal(stamped.sessions.find((x) => x.id === 'old')?.archivedAt, 50 * DAY)
   assert.equal(stampArchived(stamped, 60 * DAY), stamped)
+})
+
+test('the cleanup window takes only the days it offers, and anything else is the usual 30', () => {
+  assert.equal(cleanupDays(7), 7)
+  assert.equal(cleanupDays(90), 90)
+  for (const bad of [0, 1, -5, 30.5, 365, '7', null, undefined, NaN]) assert.equal(cleanupDays(bad), 30)
 })

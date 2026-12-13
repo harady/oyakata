@@ -67,12 +67,13 @@ const RUN_WORDS: Record<ScheduledRun['status'], string> = {
   started: 'Ran',
   'skipped-running': 'Skipped: the previous run was still going',
   'skipped-missed': 'Skipped: missed while Oyakata was not running or the computer slept',
-  'skipped-check': 'Skipped: its check did not pass',
+  'skipped-check': 'Skipped by its check before the run',
+  completed: 'Completed',
   failed: 'Failed',
 }
 
 function lastRunWords(run: ScheduledRun): string {
-  const status = t(run.status === 'started' ? 'Started' : run.status === 'failed' ? 'Failed' : 'Skipped')
+  const status = t(run.status === 'started' ? 'Started' : run.status === 'completed' ? 'Completed' : run.status === 'failed' ? 'Failed' : 'Skipped')
   return t('Last run: {status} · {when}', { status, when: new Date(run.at).toLocaleString() })
 }
 
@@ -178,7 +179,7 @@ export function ScheduledPage(props: {
   const query = search.trim().toLocaleLowerCase()
   const filteredTasks = list.tasks.filter((task) => {
     const status = list.runs[task.id]?.at(-1)?.status
-    const outcome = status?.startsWith('skipped-') ? 'skipped' : status ?? 'never'
+    const outcome = status?.startsWith('skipped-') ? 'skipped' : status === 'completed' ? 'started' : status ?? 'never'
     return (statusFilter === 'all' || (statusFilter === 'enabled') === task.enabled) &&
       (!agentFilter || task.vendor === agentFilter) &&
       (runFilter === 'all' || runFilter === outcome) &&
@@ -359,7 +360,19 @@ export function ScheduledPage(props: {
             </label>
             <button onClick={() => void window.oyakata.pickFolder().then((f) => f && change({ cwd: f }))}>{t('Other folder…')}</button>
           </div>
-          {(checkoutList !== null || draft.worktree === true) && (
+          {draft.vendor === 'shell' && (
+          <label className="check">
+            <input type="checkbox" checked={draft.background === true} onChange={(e) => change({ background: e.target.checked || undefined, ...(e.target.checked ? { worktree: undefined } : {}) })} />
+            {t('Run in the background, without a tab')}
+          </label>
+          )}
+          {draft.vendor !== 'shell' && draft.worktree !== true && (
+          <label className="check">
+            <input type="checkbox" checked={draft.reuseSession === true} onChange={(e) => change({ reuseSession: e.target.checked || undefined })} />
+            {t('Go on in the previous run\'s session')}
+          </label>
+          )}
+          {draft.background !== true && draft.reuseSession !== true && (checkoutList !== null || draft.worktree === true) && (
           <label className="check">
             <input type="checkbox" checked={draft.worktree === true} onChange={(e) => change({ worktree: e.target.checked || undefined })} />
             {t('Each run in a new worktree')}
@@ -450,11 +463,12 @@ export function ScheduledPage(props: {
               {!runs.length && <p className="hint">{t('None yet.')}</p>}
               <ul>
                 {runs.slice(0, runLimit).map((r) => (
-                  <li key={`${r.dueAt}-${r.at}-${r.status}`} className={r.status}>
+                  // A run its own check held back is working as set: its reason (the check's exit code) is on hover, not in the line.
+                  <li key={`${r.dueAt}-${r.at}-${r.status}`} className={r.status} title={r.status === 'skipped-check' && r.detail ? runDetail(r.detail, t) : undefined}>
                     <span className="sr-when">{new Date(r.dueAt).toLocaleString()}</span>
                     <span className="sr-what">
                       {t(RUN_WORDS[r.status])}
-                      {r.detail ? ` (${runDetail(r.detail, t)})` : ''}
+                      {r.detail && r.status !== 'skipped-check' ? ` (${runDetail(r.detail, t)})` : ''}
                     </span>
                     {r.sessionId && (
                       <button className="link-button" onClick={() => props.onOpenSession(r.sessionId!)}>

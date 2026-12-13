@@ -30,6 +30,7 @@ import {
   codexThreadOptions,
   codexUserInput,
   codexGoal,
+  codexLimitReset,
   isCodexCompactCommand,
   parseCodexServerLine,
   type AgentGoal,
@@ -111,6 +112,8 @@ interface CodexSession {
   /** The conversation's goal (/goal), as Codex last told it; null with none. */
   goal: AgentGoal | null
   setGoal: (goal: AgentGoal | null) => void
+  /** Codex's limits as it last said them, for when one stops a turn. */
+  rateLimits?: unknown
 }
 
 const sessions = new Map<string, CodexSession>()
@@ -324,7 +327,7 @@ export function codexServerStarted(
         if (s.tasks.accept(event)) tasksChanged = true
         // An agent it started: its turns and its reply are its task's, not the chat's.
         if ((event.kind === 'turn-start' || event.kind === 'turn-end') && event.subagent) continue
-        if ((event.kind === 'text-delta' || event.kind === 'compacting') && event.threadId && s.threadId && event.threadId !== s.threadId) continue
+        if ((event.kind === 'text-delta' || event.kind === 'compacting' || event.kind === 'resting') && event.threadId && s.threadId && event.threadId !== s.threadId) continue
         switch (event.kind) {
           case 'response': {
             const then = s.answers.get(event.id)
@@ -371,6 +374,11 @@ export function codexServerStarted(
             if (compacted) s.compaction = null
             s.replyItem = null
             if (event.signInFailed) page('stream:event', sessionId, { kind: 'sign-in-failed' } satisfies ClaudeStreamEvent)
+            // Said as a Claude chat's limit is: the pane says when it resets and can go on then.
+            if (event.usageLimit && event.threadId === s.threadId) {
+              const limit = codexLimitReset(s.rateLimits, event.error, Date.now())
+              page('stream:event', sessionId, { kind: 'rate-limit', status: 'rejected', ...limit, windows: [] } satisfies ClaudeStreamEvent)
+            }
             const end: ClaudeStreamEvent = { kind: 'turn-end', isError: event.status === 'failed', interrupted: event.status === 'interrupted', subtype: event.status }
             page('stream:event', sessionId, end)
             if (compacted && event.status !== 'completed') {
@@ -390,6 +398,9 @@ export function codexServerStarted(
           }
           case 'compacting':
             page('stream:event', sessionId, { kind: 'compacting', on: event.on } satisfies ClaudeStreamEvent)
+            break
+          case 'resting':
+            page('stream:event', sessionId, { kind: 'resting', on: event.on, ...(event.durationMs !== undefined ? { durationMs: event.durationMs } : {}) } satisfies ClaudeStreamEvent)
             break
           case 'text-delta':
             if (s.replyItem !== event.itemId) {
@@ -436,6 +447,7 @@ export function codexServerStarted(
             write(codexServerDeclineLine(event.rpcId, event.method))
             break
           case 'rate-limits':
+            s.rateLimits = event.rateLimits
             onRateLimits(event.rateLimits)
             break
           case 'goal':

@@ -30,9 +30,10 @@ import {
   sessionOfConversation,
   type PastConversation,
   type OpenChangeRequest,
-  closedBrowserPages,
+  closedTabs,
   forgetClosedPages,
-  rememberClosedPages,
+  rememberClosedTabs,
+  type ClosedTab,
   isWebTab,
   isScheduledTab,
   SCHEDULED_TAB,
@@ -61,6 +62,7 @@ import {
   markDiffNotesSent,
   removeDiffNotes,
   addWorkbench,
+  listedWorkbenches,
   closePane,
   evenLayout,
   dropSession,
@@ -80,6 +82,7 @@ import {
   closeTab,
   archivesFinishedPullRequests,
   closeTabsBeside,
+  setTabPinned,
   setSessionPinned,
   setSessionUnread,
   unarchiveSession,
@@ -98,6 +101,8 @@ import {
   hasChatView,
   hasLaunchOptions,
   newSessionDefaults,
+  worktreeRemembered,
+  permissionAfterFolderPick,
   resolvedLanguage,
   setLaunchOptions,
   setSessionView,
@@ -129,6 +134,7 @@ import {
   recentFolders,
   updateDraft,
   followUpsOf,
+  sendsWithModifierEnter,
   vendorById,
   sessionsInLayout,
   focusedPaneOf,
@@ -165,7 +171,7 @@ import { cycleTranscriptView, keptChatViews } from './chatViewState'
 import { addToChatDraft, insertChatReference } from './chatDraft'
 import { attachDroppedFiles } from './draftAttachments'
 import { UsageBar } from './usage'
-import { buildHandoff } from './handoff'
+import { buildHandoff, waitForTurnEnd } from './handoff'
 import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
 import { MediaViewer } from './mediaViewer'
@@ -176,6 +182,7 @@ import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
 import type { DraftWorktreeAttempt } from './newSession'
 import { useAppearance } from './appearance'
 import { setFollowUps } from './followUpsChoice'
+import { setSendWithModifierEnter } from './sendKeyChoice'
 import { useArchiveFinishedPullRequests } from './archiveFinished'
 import { canStopCommandPreview, closeFileTabs, countBadge, removeQuestion, sessionFolder, showsChat, wakesOnOpen, type CommandPreview } from './appHelpers'
 import { loadSidebarWidth, SidebarResizer, TopBar } from './chrome'
@@ -395,6 +402,8 @@ export function App() {
   // Every chat's message box reads it there.
   const followUps = followUpsOf(state?.settings)
   useEffect(() => setFollowUps(followUps), [followUps])
+  const sendWithModifier = sendsWithModifierEnter(state?.settings)
+  useEffect(() => setSendWithModifierEnter(sendWithModifier), [sendWithModifier])
   const editorFont = cleanFontFamily(state?.settings?.editorFontFamily) ?? terminalLook(state?.settings).fontFamily
   const editorWrap = editorWordWrap(state?.settings)
   const editorMinimap = state?.settings?.editorMinimap === true
@@ -421,15 +430,20 @@ export function App() {
     window.oyakata.setBadge(unread, unread ? countBadge(unread) : null, t('{n} unread', { n: unread }))
   }, [unread])
 
-  // The browser pages whose tab was closed, to open again (Ctrl+Shift+T). Kept in memory only: not saved.
-  const closedPages = useRef<{ seen: BrowserPage[] | undefined; list: string[] }>({ seen: undefined, list: [] })
+  // The tabs closed (a session, a file, a terminal, a page), to open again (Ctrl+Shift+T). Kept in
+  // memory only: not saved. A tab is closed when it is in none of the layouts any more.
+  const closedPages = useRef<{ seen: string[] | undefined; pages: BrowserPage[] | undefined; list: ClosedTab[] }>({ seen: undefined, pages: undefined, list: [] })
   const browserPagesNow = state?.browserPages
+  const workbenchesNow = state?.workbenches
   useEffect(() => {
+    if (!workbenchesNow) return
     const kept = closedPages.current
-    const closed = closedBrowserPages(kept.seen, browserPagesNow)
-    if (closed.length) kept.list = rememberClosedPages(kept.list, closed)
-    kept.seen = browserPagesNow
-  }, [browserPagesNow])
+    const tabs = [...new Set(workbenchesNow.flatMap((w) => panesOf(w.layout).flatMap(tabsOf)))]
+    const closed = closedTabs(kept.seen, tabs, kept.pages)
+    if (closed.length) kept.list = rememberClosedTabs(kept.list, closed)
+    kept.seen = tabs
+    kept.pages = browserPagesNow
+  }, [workbenchesNow, browserPagesNow])
   useEffect(() => {
     setWorktreeAttempts((current) => {
       if (!current.size) return current
@@ -656,6 +670,11 @@ export function App() {
     }
     setDrag(null)
   }
+  const mayCloseTab = (paneId: string, id: string) =>
+    !findPane(wb.layout, paneId)?.pinnedTabs?.includes(id) || confirm(t('Close this pinned tab?'))
+  const startTabDrag = (source: DragSource) => setDrag({
+    ...source, pinned: paneHolding(wb.layout, source.sessionId)?.pinnedTabs?.includes(source.sessionId),
+  })
   const closeFromLayout = (fn: (layout: LayoutNode) => LayoutNode) => {
     closeFileTabs(() => stateRef.current, wb.id, () => update((s) => forgetClosedPages(updateLayout(s, wb.id, fn))), fn)
   }
@@ -906,11 +925,12 @@ export function App() {
     const fromPane = opts.paneId ? findPane(wb.layout, opts.paneId) : null
     const paneCwd = fromPane?.sessionId ? sessionsById.get(fromPane.sessionId)?.cwd : undefined
     const vendor = opts.vendor ?? defaultVendor(state.settings)
+    const fallbackCwd = recentFolders(state.sessions)[0]
     const input = {
       vendor,
-      launch: newSessionDefaults(state.settings, vendor),
+      launch: newSessionDefaults(state.settings, vendor, opts.cwd ?? (paneCwd || fallbackCwd)),
       cwd: opts.cwd ?? (paneCwd || undefined),
-      fallbackCwd: recentFolders(state.sessions)[0],
+      fallbackCwd,
       preservedDrafts: new Set(worktreeAttempts.keys()),
       paneId: opts.paneId,
       focusedPaneId: focusedId,
@@ -922,9 +942,10 @@ export function App() {
     else if (opts.existingWorktree) setWorktreeDraft((draft) => draft?.id === opened.session.id ? undefined : draft)
     update((s) => {
       const draft = openDraft(s, input, id)
-      return worktreeName || opts.existingWorktree
-        ? updateDraft(draft.state, draft.session.id, { useWorktree: !!worktreeName })
-        : draft.state
+      if (worktreeName || opts.existingWorktree) return updateDraft(draft.state, draft.session.id, { useWorktree: !!worktreeName })
+      // A new page for a folder the last session started in a worktree of its own in has the worktree on again (one already open keeps what it has).
+      const folder = draft.session.cwd
+      return draft.session.id === id && folder && worktreeRemembered(s.settings, folder) ? updateDraft(draft.state, draft.session.id, { useWorktree: true }) : draft.state
     })
     const holder = paneHolding(activeWorkbench(opened.state).layout, opened.session.id)
     if (holder) setFocusedPaneId(holder.id)
@@ -999,9 +1020,20 @@ export function App() {
     worktreeDraft,
     defaultSessionAgent: defaultVendor(state.settings),
     onDraftVendor: (session: Session, vendor: VendorId) =>
-      update((s) => updateDraft(s, session.id, { vendor, launch: newSessionDefaults(s.settings, vendor) })),
+      update((s) => updateDraft(s, session.id, { vendor, launch: newSessionDefaults(s.settings, vendor, session.cwd) })),
     onSetDefaultAgent: (vendor: VendorId) => update((s) => updateSettings(s, { defaultVendor: vendor })),
-    onDraftFolder: (session: Session, cwd: string) => update((s) => updateDraft(s, session.id, { cwd })),
+    // A folder with a remembered permission mode replaces the page's; with none, a mode already
+    // picked on the page stays. The model and effort stay either way.
+    // The folder left is the draft's own current one, not the page's last render: two quick picks compare right.
+    // The worktree is on or off as the last session started in that folder had it.
+    onDraftFolder: (session: Session, cwd: string) =>
+      update((s) => {
+        const draft = s.sessions.find((x) => x.id === session.id)
+        const pick = permissionAfterFolderPick(s.settings, session.vendor, draft?.cwd, cwd, draft?.launch?.permission)
+        const useWorktree = worktreeRemembered(s.settings, cwd)
+        if (!pick) return updateDraft(s, session.id, { cwd, useWorktree })
+        return updateDraft(s, session.id, { cwd, useWorktree, launch: { ...draft?.launch, permission: pick.permission } })
+      }),
     onDraftOptions: (session: Session, launch: LaunchOptions) => update((s) => updateDraft(s, session.id, { launch })),
     onDraftWorktree: (session: Session, on: boolean) => update((s) => updateDraft(s, session.id, { useWorktree: on })),
     onDraftStart: createDraftStart({ stateRef, update, worktreeAttempts, keepWorktreeAttempt }),
@@ -1013,7 +1045,8 @@ export function App() {
       const cwd = session.cwd || (await window.oyakata.homeFolder())
       const id = newId('s')
       const agent = vendorById(session.vendor).label
-      const title = step === 'install' ? t('Install {agent}', { agent }) : t('Sign in to {agent}', { agent })
+      const titles = { install: t('Install {agent}', { agent }), 'sign-in': t('Sign in to {agent}', { agent }), update: t('Update {agent}', { agent }) }
+      const title = titles[step]
       // The Windows installers are PowerShell commands, whatever shell is set.
       const windowsShell = step === 'install' && window.oyakata.platform === 'win32' ? ('powershell' as const) : undefined
       update((s) => shellBeside(s, session.id, { id, title, cwd, windowsShell, asTab: true })?.state ?? s)
@@ -1049,7 +1082,7 @@ export function App() {
     focusedId,
     drag,
     onFocus: setFocusedPaneId,
-    onDragStart: setDrag,
+    onDragStart: startTabDrag,
     onDragEnd: () => setDrag(null),
     onDrop: (targetPaneId: string, side: DropSide) => {
       if (drag) changeLayout((l) => dropSession(l, drag.sessionId, targetPaneId, side, drag.fromPaneId))
@@ -1070,7 +1103,13 @@ export function App() {
       setFocusedPaneId(paneId)
       setTimeout(() => terminals.focusSession(sessionId), 0)
     },
-    onCloseTab: (paneId: string, sessionId: string) => closeFromLayout((l) => closeTab(l, paneId, sessionId)),
+    onCloseTab: (paneId: string, id: string) => {
+      if (mayCloseTab(paneId, id)) closeFromLayout((l) => closeTab(l, paneId, id))
+    },
+    onPinTab: (paneId: string, id: string, pinned: boolean) => {
+      if (pinned && isFileTab(id)) keepFile(id)
+      changeLayout((layout) => setTabPinned(layout, paneId, id, pinned))
+    },
     onTabDrop: (paneId: string, index: number) => {
       if (drag) changeLayout((l) => moveTab(l, drag.sessionId, paneId, index))
       setFocusedPaneId(paneId)
@@ -1088,7 +1127,9 @@ export function App() {
     },
     onResize: (splitId: string, index: number, delta: number) => changeLayout((l) => resizeSplit(l, splitId, index, delta)),
     onHandOff: async (session: Session, vendor: VendorId) => {
-      // The brief is read first, so the new session is opened with everything it needs.
+      // Asked for while it is answering, it goes through once the turn ends. The brief is read
+      // first, so the new session is opened with everything it needs.
+      await waitForTurnEnd(terminals.statusOf, session.id)
       const text = await buildHandoff(session)
       const id = newId('s')
       update((s) => handOffSession(s, session.id, vendor, id)?.state ?? s)
@@ -1098,6 +1139,7 @@ export function App() {
     // In its own terminal where it has one; else in a shell beside its chat.
     onSetupRetry: (sessionId: string) => terminals.retrySetup(sessionId),
     onSetupSkip: (sessionId: string) => terminals.startWithoutSetup(sessionId),
+    onSetupAllow: (sessionId: string) => terminals.allowSetup(sessionId),
     onQuickCommands: (sessionId: string, at: { x: number; y: number }) => setQuickCommandsTarget({ sessionId, ...at, mode: 'run' }),
     onSignIn: (session: Session) => {
       if (!runsChatOnly(session)) {
@@ -1407,10 +1449,19 @@ export function App() {
       : shownSession?.cwd && !shownSession.draft && !folderGone(shownSession)
       ? () => paneProps.onOpenShell(focusedId, shownSession.id)
       : undefined,
-    // The page closed last comes back as a tab of the pane in use (nothing happens when none was closed).
+    // The tab closed last comes back (a page, a file or a session, in the pane in use; a session that
+    // is gone, archived or shown again already is passed over). Nothing happens when none was closed.
     reopenClosedPage: () => {
-      const url = closedPages.current.list.pop()
-      if (url) openPage(url)
+      const list = closedPages.current.list
+      while (list.length) {
+        const tab = list.pop()!
+        if (tab.url) return openPage(tab.url)
+        if (isFileTab(tab.id)) return openFileTab(fileTabPath(tab.id), true)
+        if (isHtmlPreviewTab(tab.id)) return previewHtmlBeside(htmlPreviewPath(tab.id))
+        if (isScheduledTab(tab.id)) return openScheduled()
+        const session = state.sessions.find((s) => s.id === tab.id)
+        if (session && !session.draft && !session.archived && !state.workbenches.some((w) => paneHolding(w.layout, tab.id))) return showSessionRef.current(tab.id)
+      }
     },
     jump: () => setOverlay('jump'),
     sideQuestion: shownSession && !shownSession.draft ? () => askAside(shownSession.id) : undefined,
@@ -1431,7 +1482,8 @@ export function App() {
     } : undefined,
     workbenchSlot: (key?: string) => {
       if (key === '0') return newWorkbench()
-      const target = state.workbenches[Number(key) - 1]
+      // The one in that place of the list, as it is shown.
+      const target = listedWorkbenches(state)[Number(key) - 1]
       if (target) switchWorkbench(target.id)
     },
     removeHoveredWorkbench: (id?: string) => {
@@ -1442,7 +1494,7 @@ export function App() {
     clearUnread: window.oyakata.clearUnread,
     closeTab: () => {
       if (shownHere && isFileTab(shownHere)) return paneProps.onCloseTab(focusedId, shownHere)
-      if (!shownSession) return
+      if (!shownSession || !mayCloseTab(focusedId, shownSession.id)) return
       if (shownSession.draft) update((s) => removeSession(s, shownSession.id))
       else changeLayout((l) => closeTab(l, focusedId, shownSession.id))
       keyboardToFocusedPane()
@@ -1571,7 +1623,7 @@ export function App() {
           onToggleAutoFix={(s) => setAutoFixIds((was) => { const next = new Set(was); if (!next.delete(s.id)) next.add(s.id); return next })}
           onPullRequestState={updatePullRequestState}
           onPullRequestChanged={changePullRequest}
-          onDragStart={(id) => setDrag({ sessionId: id, fromPaneId: null })}
+          onDragStart={(id) => startTabDrag({ sessionId: id, fromPaneId: null })}
           onDragEnd={() => setDrag(null)}
           update={update}
           onNewWorkbench={newWorkbench}
@@ -1618,7 +1670,7 @@ export function App() {
               'Preserve unrelated changes. Leave the merge or rebase in progress and explain the proposed resolutions.',
               'Conflicting files:', ...paths.map((path) => JSON.stringify(path))].join('\n')) : undefined}
           reviewSessionId={sideFolder && shownSession && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
-          draftSessionId={sideFolder && shownSession?.vendor === 'claude' ? shownSession.id : undefined}
+          draftSessionId={sideFolder && (shownSession?.vendor === 'claude' || shownSession?.vendor === 'codex') ? shownSession.id : undefined}
         />}
         <BrowserLayer pages={shownPages} openPages={state.browserPages} cleanUserAgent={state.settings?.cleanBrowserUserAgent === true} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
       </div>

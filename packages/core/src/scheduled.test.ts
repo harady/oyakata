@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addRuns, cleanCatchUpMinutes, cleanPrecheck, decideDue, dueBetween, nextDue, parseCron, parseSchedule, SCHEDULED_RUNS_KEPT, type ScheduledRun, type Schedule } from './scheduled.ts'
+import { addRuns, cleanCatchUpMinutes, lastLine, cleanPrecheck, decideDue, dueBetween, nextDue, parseCron, parseSchedule, SCHEDULED_RUNS_KEPT, type ScheduledRun, type Schedule } from './scheduled.ts'
 
 // Local times, so the checks read the same in any time zone. 2026-12-07 is a Monday.
 const at = (y: number, mo: number, d: number, h = 0, mi = 0, s = 0) => new Date(y, mo - 1, d, h, mi, s).getTime()
@@ -111,4 +111,10 @@ test("a task's check is kept as one trimmed line, or dropped when empty", () => 
   assert.equal(cleanPrecheck('a' + String.fromCharCode(13, 10) + 'b'), 'a b')
   assert.equal(cleanPrecheck('   '), undefined)
   assert.equal(cleanPrecheck(5), undefined)
+})
+
+test('the last line a background run wrote is kept plain and short', () => {
+  assert.equal(lastLine('start\r\n\x1b[32mdone 3 files\x1b[0m\r\n\r\n'), 'done 3 files')
+  assert.equal(lastLine(''), '')
+  assert.equal(lastLine('x'.repeat(300)).length, 201)
 })

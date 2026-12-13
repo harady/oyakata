@@ -29,15 +29,18 @@ import {
   conversationIdFromHook,
   devDataFolderName,
   installsUpdatesOnQuit,
+  updateChannelOf,
   compactsIdleClaude,
   isNetworkPath,
   keepAwakeMode,
   subagentDescription,
   subagentMetaPath,
 } from '@oyakata/core'
+import { noteSubagentRecord } from './subagentRecords'
 import { logsFolder, startLog } from './appLog'
 import { watchMainThread } from './mainThreadWatch'
 import type { AgentEvent, TailscaleState } from '../shared/api'
+import { SubagentEnds } from '../shared/subagentEnds'
 import { cleanAttachments } from './attachments'
 import { DraftAttachments } from './draftAttachments'
 import { actInWindow, INTO_TURN_ACT_MS, phoneAct, startScheduledRun } from './pageActs'
@@ -209,6 +212,32 @@ function phoneSnapshot(): MobileSnapshot {
 }
 
 /**
+ * A subagent the agent stopped sends no `SubagentStop`: the agent is told in its record instead.
+ * Per session, the subagents that started and the record where the news of them comes.
+ */
+const watchedSubagents = new Map<string, { ends: SubagentEnds; running: Set<string> }>()
+
+function noteSubagentStarted(sessionId: string, agentId: string, transcriptPath: string): void {
+  if (!isAbsolute(transcriptPath) || isNetworkPath(transcriptPath)) return
+  let w = watchedSubagents.get(sessionId)
+  if (!w || w.ends.path !== transcriptPath) {
+    w = { ends: new SubagentEnds(transcriptPath), running: new Set() }
+    watchedSubagents.set(sessionId, w)
+  }
+  w.running.add(agentId)
+}
+
+/** Whatever the session's hooks say next, the record may now tell of a subagent that ended. */
+function stopEndedSubagents(sessionId: string): void {
+  const w = watchedSubagents.get(sessionId)
+  if (!w?.running.size) return
+  for (const agentId of w.ends.take()) {
+    if (!w.running.delete(agentId)) continue
+    send('agent:event', { name: 'SubagentStop', sessionId, agentId } as AgentEvent)
+  }
+}
+
+/**
  * What a subagent that just started was asked to do, from its record beside the conversation.
  * The record may be written a moment after the start, so it is looked for a few times.
  */
@@ -368,7 +397,12 @@ app.whenReady().then(async () => {
       send('agent:event', event)
       if (event.name === 'PreCompact' && event.sessionId && !event.agentId) mailCompacting(event.sessionId)
       if (event.sessionId) ptys.get(event.sessionId)?.statusHook(event)
+      if (event.sessionId && !event.agentId) stopEndedSubagents(event.sessionId)
+      if (event.name === 'SubagentStop' && event.sessionId && event.agentId) watchedSubagents.get(event.sessionId)?.running.delete(event.agentId)
+      if (event.sessionId && event.name === 'SessionEnd') watchedSubagents.delete(event.sessionId)
       if (event.name === 'SubagentStart' && event.sessionId && event.agentId && event.transcriptPath) {
+        noteSubagentStarted(event.sessionId, event.agentId, event.transcriptPath)
+        noteSubagentRecord(event.sessionId, event.agentId, event.transcriptPath)
         void describeSubagent(event.sessionId, event.agentId, event.transcriptPath)
       }
     },
@@ -607,7 +641,7 @@ app.whenReady().then(async () => {
     void startTray({ title: baseWindowTitle, open: showWindow, quit: () => app.quit() }, hiddenWindow)
   }
   const saved = savedSettings()
-  startUpdater((status) => send('update:status', status), saved.updateFolder, installsUpdatesOnQuit(saved))
+  startUpdater((status) => send('update:status', status), saved.updateFolder, installsUpdatesOnQuit(saved), updateChannelOf(saved))
   startKeepAwake(keepAwakeMode(saved), (id) => ptys.has(id), (status) => send('awake:status', status))
   app.on('activate', () => showWindow())
   desktopStarted = true

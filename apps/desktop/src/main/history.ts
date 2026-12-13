@@ -2,7 +2,7 @@ import { realpath, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { Worker } from 'node:worker_threads'
-import { foldersOfConversations, type PastConversation, type PastConversationDetails, type PastTranscript } from '@oyakata/core'
+import { foldersOfConversations, type HistoryVendor, type PastConversation, type PastConversationDetails, type PastTranscript } from '@oyakata/core'
 import { isLocalPath } from './pathChecks'
 
 export interface PastConversationList {
@@ -10,11 +10,13 @@ export interface PastConversationList {
   more: boolean
 }
 
-export type HistoryResponse = { launchParent: string | null } | PastConversationList | PastConversationDetails | PastTranscript | PastConversation | null
+export type HistoryResponse = { launchParent: string | null } | PastConversationList | PastConversationDetails | PastTranscript | PastConversation | { target: { file: string; vendor: HistoryVendor } | null } | { forgotten: true } | null
 export type HistoryRequest =
   | { kind: 'list'; limit: unknown; fresh: unknown; vendors?: unknown }
   | { kind: 'details'; file: unknown; vendor: unknown }
   | { kind: 'transcript'; file: unknown; vendor: unknown }
+  | { kind: 'removable'; file: unknown; vendor: unknown }
+  | { kind: 'forget'; file: unknown }
   | { kind: 'find-claude'; vendorSessionId: string }
   | { kind: 'launch-parent'; vendorSessionId: unknown }
 
@@ -90,6 +92,23 @@ export async function listPastConversations(limit: unknown, fresh: unknown, vend
 export async function pastConversationDetails(file: unknown, vendor: unknown): Promise<PastConversationDetails | null> {
   const result = await ask({ kind: 'details', file, vendor })
   return result && 'turns' in result ? result : null
+}
+
+/**
+ * Removes a listed conversation, as `remove` does for its file; false when it was not one of the
+ * listed single-file records or `remove` failed. The list forgets it afterwards.
+ */
+export async function deletePastConversation(file: unknown, vendor: unknown, remove: (target: { file: string; vendor: HistoryVendor }) => Promise<boolean>): Promise<boolean> {
+  const result = await ask({ kind: 'removable', file, vendor })
+  const target = result && 'target' in result ? result.target : null
+  if (!target) return false
+  const removed = await remove(target).catch((err) => {
+    console.warn('Removing a conversation failed:', err instanceof Error ? err.message : err)
+    return false
+  })
+  if (!removed) return false
+  await ask({ kind: 'forget', file: target.file })
+  return true
 }
 
 export async function findPastClaudeConversation(vendorSessionId: string): Promise<PastConversation | null> {

@@ -38,6 +38,8 @@ const seen = join(base, 'seen.json')
 writeFileSync(standIn, [
   "import { existsSync, writeFileSync } from 'node:fs'",
   'const args = process.argv.slice(2)',
+  // The app also asks it for its version, usage and sign-in: those are not a start of a session, so they leave no trace.
+  "if (args[0] === '--version' || args[0] === 'auth' || args[0] === 'login' || args.includes('-p')) process.exit(0)",
   "const after = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : '')",
   `writeFileSync(new URL('./seen.json', import.meta.url), JSON.stringify({ cwd: process.cwd(), settings: existsSync(after('--settings')), plugin: existsSync(after('--plugin-dir')), args }))`,
   "process.stdout.write('stand-in ready\\r\\n> ')",

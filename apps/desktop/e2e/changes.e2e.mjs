@@ -199,8 +199,17 @@ try {
 
   const detachedRow = page.locator('button.session[data-session-id="s_local"]')
   git(localTree, 'switch', '-q', '--detach')
-  await page.getByRole('button', { name: 'Group, sort and filter' }).click()
-  await page.getByRole('menuitemcheckbox', { name: 'Hide detached worktrees' }).click()
+  // The setting (in Settings, under New sessions), no longer a choice in the sidebar's menu.
+  const hideDetached = async (on) => {
+    await page.getByRole('button', { name: 'Settings' }).click()
+    const modal = page.locator('.modal.settings')
+    await modal.waitFor()
+    await modal.getByRole('button', { name: 'New sessions', exact: true }).click()
+    await modal.getByRole('checkbox', { name: 'Hide detached worktrees' }).setChecked(on)
+    await page.keyboard.press('Escape')
+    await modal.waitFor({ state: 'hidden' })
+  }
+  await hideDetached(true)
   check('the sidebar can hide a worktree detached after the session started',
     await until(page, async () => (await detachedRow.count()) === 0))
   await page.keyboard.press(command('Control+j'))
@@ -211,8 +220,7 @@ try {
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   check('on returning to the window, a worktree back on its branch is visible again',
     await until(page, async () => await detachedRow.isVisible()))
-  await page.getByRole('button', { name: 'Group, sort and filter' }).click()
-  await page.getByRole('menuitemcheckbox', { name: 'Hide detached worktrees' }).click()
+  await hideDetached(false)
 
   const projectName = page.locator('.project-name').filter({ hasText: repo.split(/[\\/]/).pop() })
   await page.evaluate(() => window.oyakata.setUnread('s_tree', true))
@@ -248,6 +256,13 @@ try {
   check('a file opens its diff in place', await committedDiff.waitFor({ timeout: 5000 }).then(() => true, () => false))
   const added = await committedDiff.locator('.diff-line.add, .add').allTextContents()
   check('with the lines the branch added', added.join('|').includes('export const c = 3'), added.join('|'))
+  const viewedBox = committed.locator('.changes-file', { hasText: 'feature.ts' }).locator('input.changes-viewed')
+  await viewedBox.check()
+  check('marking a file viewed folds its diff', await until(page, async () => (await committed.locator('.changes-file.open .diff-box').count()) === 0))
+  check('and counts it in its group', (await committed.locator('.changes-viewed-count').textContent()) === '1 / 1 files viewed', await committed.locator('.changes-viewed-count').textContent().catch(() => ''))
+  check('the mark stays with the file when its diff is opened again', await committed.locator('.changes-file-row', { hasText: 'feature.ts' }).click().then(() => viewedBox.isChecked()))
+  await viewedBox.uncheck()
+  check('removing the mark takes the count away', await until(page, async () => (await committed.locator('.changes-viewed-count').count()) === 0))
   const comparison = frame.getByRole('combobox', { name: 'Compare committed changes with' })
   await comparison.locator('option[value="review-base"]').waitFor({ state: 'attached' })
   const options = await comparison.locator('option').allTextContents()

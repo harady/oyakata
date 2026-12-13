@@ -8,16 +8,19 @@ import {
   currentWindows,
   defaultEffort,
   effortChoices,
+  effortLabel,
   effortModel,
   findModel,
   hasFastMode,
   hasLaunchOptions,
+  offersUpdate,
   isValidOptionValue,
   permissionChoice,
   startLaunchOptions,
   offeredPermissionChoices,
   permissionChoices,
   sameLaunchOptions,
+  speedChoices,
   vendorById,
   vendorProgram,
   type AgentDefaults,
@@ -56,6 +59,31 @@ export function useAgentInfo(sessionId: string): AgentInfo | undefined {
 
 /** How long after a check that gave no answer in time it is asked again. */
 const AGAIN_AFTER_TIMEOUT_MS = 3 * 60_000
+
+/** How long a screen has to stay open before the newer release is asked, so starting a session at once never waits for it. */
+const UPDATE_ASK_AFTER_MS = 2500
+
+/**
+ * The newer release of an agent's program than the installed one, as its version: asked once for
+ * each time a screen that shows the agent has stayed open a moment (and kept for hours by the app),
+ * and only for a program that is installed. Asking runs the program to read its version, which
+ * would slow the start of a session started right away.
+ */
+export function useAgentUpdate(vendor: VendorId, command: string, installed: boolean | null | undefined): string | null {
+  const [version, setVersion] = useState<string | null>(null)
+  useEffect(() => {
+    setVersion(null)
+    if (!offersUpdate(vendor) || installed !== true) return
+    let live = true
+    const timer = setTimeout(() => {
+      void window.oyakata.agentUpdate(vendor).catch(() => null).then((found) => {
+        if (live) setVersion(found)
+      })
+    }, UPDATE_ASK_AFTER_MS)
+    return () => { live = false; clearTimeout(timer) }
+  }, [vendor, command, installed])
+  return version
+}
 
 /**
  * Checks a vendor CLI once per command (again by itself after one that timed out); `recheck` asks again. `reread` only
@@ -194,13 +222,13 @@ export function LaunchOptionFields(props: {
       <label>
         {t('Effort')}
         <select value={value.effort ?? ''} onChange={(e) => props.onChange({ ...value, effort: e.target.value })}>
-          <option value="">{effortDefault ? t('Default ({effort})', { effort: effortDefault.effort }) : t('Default')}</option>
+          <option value="">{effortDefault ? t('Default ({effort})', { effort: effortLabel(effortDefault.effort) }) : t('Default')}</option>
           {efforts.map((e) => (
             <option key={e} value={e}>
-              {e}
+              {effortLabel(e)}
             </option>
           ))}
-          {value.effort && !efforts.includes(value.effort) && <option value={value.effort}>{value.effort}</option>}
+          {value.effort && !efforts.includes(value.effort) && <option value={value.effort}>{effortLabel(value.effort)}</option>}
         </select>
       </label>
       {permissions.length > 0 && (
@@ -279,6 +307,8 @@ export function SessionOptionsChips(props: {
   // A model the lists do not name (one the agent switched to itself) goes by the name the agent gives it.
   const shownModel = !modelId ? t('Default model') : findModel(models, modelId) ? modelName(models, modelId) : (info?.model === modelId && info.modelName) || modelId
   const fast = hasFastMode(session.vendor) && (launch.fast ?? info?.fast ?? false)
+  // Codex: the speed tier chosen, by the name the model's own list gives it ("Fast").
+  const speedName = launch.speed ? t(speedChoices(models, modelId).find((s) => s.id === launch.speed)?.label ?? launch.speed) : undefined
   const permissionDefault = defaultPermissionName(session.vendor, defaults)
   const serverRunning = running && usesCodexAppServer(session)
   const [snapshot, setSnapshot] = useState<AgentInfo | null>(null)
@@ -317,7 +347,7 @@ export function SessionOptionsChips(props: {
       {(info?.context || contextRequest > 0) && <ContextChip session={session} context={info?.context} openRequest={contextRequest} />}
       <ChipMenu
         className="model-chip"
-        label={[shownModel, effort, fast ? t('Fast') : null].filter(Boolean).join(' · ')}
+        label={[shownModel, effort && effortLabel(effort), fast ? t('Fast') : null, speedName ?? null].filter(Boolean).join(' · ')}
         title={t('Model and effort')}
         onOpen={reread}
         openRequest={modelRequest}
@@ -672,6 +702,8 @@ export function MenuItem(props: {
   expanded?: boolean
   /** Switches something on or off (checked when on), rather than choosing one of several. */
   toggle?: boolean
+  /** Shown but not to be picked, its `detail` saying why. It keeps its place in the keyboard's order. */
+  unavailable?: boolean
   onPick: () => void
   onHover?: () => void
 }) {
@@ -686,7 +718,8 @@ export function MenuItem(props: {
       aria-expanded={props.arrow ? Boolean(props.expanded) : undefined}
       data-digit={digit}
       aria-keyshortcuts={digit}
-      onClick={props.onPick}
+      aria-disabled={props.unavailable || undefined}
+      onClick={props.unavailable ? undefined : props.onPick}
       onMouseEnter={props.onHover}
     >
       <span className="mi-text">
@@ -765,11 +798,14 @@ function ModelMenu(props: {
     // Another model may not take the same effort levels; keep the effort only when it does.
     const next = effortModel(session.vendor, all, model, defaults?.model)
     const keepEffort = launch.effort && effortChoices(session.vendor, next).includes(launch.effort)
-    if (!apply({ ...launch, model, effort: keepEffort ? launch.effort : undefined })) return
+    // Likewise the speed tier, when the other model does not offer it.
+    const keepSpeed = launch.speed && speedChoices(all, model ?? defaults?.model).some((s) => s.id === launch.speed)
+    if (!apply({ ...launch, model, effort: keepEffort ? launch.effort : undefined, speed: keepSpeed ? launch.speed : undefined })) return
     if (model && all.some((choice) => choice.id === model)) window.oyakata.rememberModel(session.vendor, model)
     close()
   }
   const fast = launch.fast ?? props.info?.fast ?? false
+  const speeds = speedChoices(all, launch.model ?? defaults?.model)
   return (
     <MenuList>
       {recent.length > 0 && (
@@ -806,7 +842,7 @@ function ModelMenu(props: {
       <div className="submenu-anchor">
         <MenuItem
           label={t('Effort')}
-          hint={launch.effort ?? (effortDefault ? t('Default ({effort})', { effort: effortDefault.effort }) : t('Default'))}
+          hint={launch.effort ? effortLabel(launch.effort) : effortDefault ? t('Default ({effort})', { effort: effortLabel(effortDefault.effort) }) : t('Default')}
           arrow
           expanded={sub === 'effort'}
           // Opens: pointing at it has opened it already, and a click must not close it again.
@@ -817,7 +853,7 @@ function ModelMenu(props: {
           <div className="options-menu submenu" role="menu" aria-label={t('Effort')}>
             <MenuList>
               <MenuItem
-                label={effortDefault ? t('Default ({effort})', { effort: effortDefault.effort }) : t('Default')}
+                label={effortDefault ? t('Default ({effort})', { effort: effortLabel(effortDefault.effort) }) : t('Default')}
                 detail={
                   effortDefault?.from === 'settings'
                     ? t('As configured for {agent}', { agent })
@@ -829,7 +865,15 @@ function ModelMenu(props: {
                 onPick={() => apply({ ...launch, effort: undefined }) && close()}
               />
               {efforts.map((e, i) => (
-                <MenuItem key={e} label={e} digit={i + 1} checked={launch.effort === e} onPick={() => apply({ ...launch, effort: e }) && close()} />
+                <MenuItem
+                  key={e}
+                  label={effortLabel(e)}
+                  // Persistent keeps Codex at a task for hours, so it says so before it is picked.
+                  detail={e === 'persistent' ? t('Keeps working for hours. Uses a lot of your usage.') : undefined}
+                  digit={i + 1}
+                  checked={launch.effort === e}
+                  onPick={() => apply({ ...launch, effort: e }) && close()}
+                />
               ))}
             </MenuList>
           </div>
@@ -887,6 +931,17 @@ function ModelMenu(props: {
           onPick={() => apply({ ...launch, fast: !fast }) && close()}
           onHover={() => setSub(null)}
         />
+      )}
+      {speeds.length > 0 && (
+        <div role="group" aria-label={t('Speed')}>
+          <hr />
+          <p className="menu-note" aria-hidden="true">{t('Speed')}</p>
+          <MenuItem label={t('Standard')} checked={!launch.speed} onPick={() => apply({ ...launch, speed: undefined }) && close()} onHover={() => setSub(null)} />
+          {speeds.map((s) => (
+            <MenuItem key={s.id} label={t(s.label)} detail={s.detail} checked={launch.speed === s.id}
+              onPick={() => apply({ ...launch, speed: s.id }) && close()} onHover={() => setSub(null)} />
+          ))}
+        </div>
       )}
       <RestartNote session={session} running={props.running} />
     </MenuList>

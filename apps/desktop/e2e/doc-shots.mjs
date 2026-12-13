@@ -14,6 +14,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
+import { command } from './commandKey.mjs'
 import { closeApp, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -238,8 +239,8 @@ try {
     await box.press('Enter')
     await until('the task list', async () => (await page.locator('.task-panel').count()) > 0)
     await box.fill('Also check the tests')
-    await box.press('Enter')
-    await until('the queued message', async () => (await page.getByRole('button', { name: 'Send now' }).count()) > 0)
+    await box.press(command('Control+Enter'))
+    await until('the queued message', async () => (await page.getByRole('button', { name: 'Steer', exact: true }).count()) > 0)
     await atRest(page)
     // As wide as the box, down to the row of the model and the permissions under it.
     const wide = await around(page, [page.locator('.task-panel'), page.locator('.composer-box')], 8)
