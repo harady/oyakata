@@ -640,11 +640,6 @@ export function JumpPalette(props: {
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={onKeyDown}
       />
-      {!!props.turns && !typed && !activity && (
-        <button type="button" className="mini palette-turn" onClick={() => props.onYourTurn?.()}>
-          {t('Your turn')} <span className="turn-count">{props.turns}</span> <kbd>{platform === 'darwin' ? '⌘+Enter' : 'Ctrl+Enter'}</kbd>
-        </button>
-      )}
       {projects.size > 0 && (
         <div className="palette-project-filters">
           <button type="button" className="mini" ref={filterTrigger} aria-haspopup="menu" aria-expanded={filterOpen}
@@ -786,6 +781,12 @@ export function JumpPalette(props: {
           onClick={() => { setShowMore(!showMore); setIndex(0); input.current?.focus() }}
         >
           {t(showMore ? 'Show less' : 'Show more')}
+        </button>
+      )}
+      {/* Under the rows: above them it would move them under a resting pointer, which picks one. */}
+      {!!props.turns && !typed && !activity && (
+        <button type="button" className="mini palette-turn" onClick={() => props.onYourTurn?.()}>
+          {t('Your turn')} <span className="turn-count">{props.turns}</span> <kbd>{platform === 'darwin' ? '⌘+Enter' : 'Ctrl+Enter'}</kbd>
         </button>
       )}
     </Overlay>
