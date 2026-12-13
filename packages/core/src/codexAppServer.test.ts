@@ -8,6 +8,7 @@ import {
   codexServerApproval,
   codexServerDeclineLine,
   codexServerStatusEvent,
+  codexLimitReset,
   codexThreadOptions,
   codexThreadAtRest,
   codexUserInput,
@@ -69,6 +70,28 @@ test('reads a turn, the reply as it is written, the context and the limits', () 
   assert.deepEqual(one(TURN_FAILED), { kind: 'turn-end', threadId: 't-1', turnId: 'u-2', status: 'failed', error: 'The model is not supported' })
 })
 
+// As codex-cli 0.177.3 ends a turn its usage limit stopped, after it says its limits.
+const LIMIT_MESSAGE = 'You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at 3:45 PM.'
+const TURN_LIMITED = JSON.stringify({ method: 'turn/completed', params: { threadId: 't-1', turn: { id: 'u-4', status: 'failed', error: { message: LIMIT_MESSAGE, codexErrorInfo: 'usageLimitExceeded', additionalDetails: null } } } })
+test('a turn its usage limit ended says so, with which limit and when it resets', () => {
+  assert.deepEqual(one(TURN_LIMITED), { kind: 'turn-end', threadId: 't-1', turnId: 'u-4', status: 'failed', error: LIMIT_MESSAGE, usageLimit: true })
+  assert.equal((one(TURN_FAILED) as { usageLimit?: true }).usageLimit, undefined)
+  const now = new Date(2026, 11, 12, 10, 0).getTime()
+  const fiveHours = { usedPercent: 100, windowDurationMins: 300, resetsAt: 1796313000 }
+  const week = { usedPercent: 100, windowDurationMins: 10080, resetsAt: 1796700000 }
+  // The window used up, from the limits Codex said just before; of two, the later to reset.
+  assert.deepEqual(codexLimitReset({ primary: fiveHours, secondary: { ...week, usedPercent: 61 } }, LIMIT_MESSAGE, now), { window: 'five_hour', resetsAt: 1796313000_000 })
+  assert.deepEqual(codexLimitReset({ primary: fiveHours, secondary: week }, LIMIT_MESSAGE, now), { window: 'seven_day', resetsAt: 1796700000_000 })
+  assert.deepEqual(codexLimitReset({ primary: { ...fiveHours, windowDurationMins: 60 } }, undefined, now), { resetsAt: 1796313000_000 })
+  // None used up: the time its message gives, at the end of that minute.
+  assert.deepEqual(codexLimitReset({ primary: { ...fiveHours, usedPercent: 98 } }, LIMIT_MESSAGE, now), { resetsAt: new Date(2026, 11, 12, 15, 46).getTime() })
+  assert.deepEqual(codexLimitReset(null, 'Switch to another model now, or try again at Dec 13th, 2026 12:05 AM.', now), { resetsAt: new Date(2026, 11, 13, 0, 6).getTime() })
+  assert.deepEqual(codexLimitReset(undefined, '... or try again at 12:30 PM.', now), { resetsAt: new Date(2026, 11, 12, 12, 31).getTime() })
+  // Nothing says when.
+  assert.deepEqual(codexLimitReset(undefined, 'Your workspace is out of credits. Add credits to continue.', now), {})
+  assert.deepEqual(codexLimitReset({ primary: { usedPercent: 100 } }, undefined, now), {})
+})
+
 test('a subagent’s turn is told apart, and leaves the status alone', () => {
   // As codex-cli 0.173.0 sends them: a subagent's turn names the turn it came from.
   const started = one('{"method":"turn/started","params":{"threadId":"t-2","turn":{"id":"a-1","rootTurnId":"u-1","status":"inProgress"}}}')
@@ -100,6 +123,16 @@ test('reads commands, their output, subagents and whole messages from items', ()
   assert.deepEqual(item('started', { type: 'agentMessage', id: 'm-1', text: '' }, 't-2'), [{ kind: 'item-start', threadId: 't-2', itemId: 'm-1' }])
   // Compaction says which conversation compacts: an agent's own is not the chat's.
   assert.deepEqual(item('started', { type: 'contextCompaction', id: 'c-9' }, 't-2'), [{ kind: 'compacting', threadId: 't-2', on: true }])
+  // Resting in persistent mode (its sleep tool): for how long, when it says.
+  assert.deepEqual(item('started', { type: 'sleep', id: 's-1', durationMs: 600000 }), [
+    { kind: 'item-start', threadId: 't-1', itemId: 's-1' },
+    { kind: 'resting', threadId: 't-1', on: true, durationMs: 600000 },
+  ])
+  assert.deepEqual(item('completed', { type: 'sleep', id: 's-1', durationMs: 600000 }), [{ kind: 'resting', threadId: 't-1', on: false, durationMs: 600000 }])
+  assert.deepEqual(item('started', { type: 'sleep', id: 's-2', durationMs: 'soon' }), [
+    { kind: 'item-start', threadId: 't-1', itemId: 's-2' },
+    { kind: 'resting', threadId: 't-1', on: true },
+  ])
 })
 
 test('skips what it cannot read, and what the app has no use for', () => {

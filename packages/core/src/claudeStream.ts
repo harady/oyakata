@@ -44,6 +44,8 @@ export type ClaudeStreamEvent =
     }
   /** The agent began or finished compacting its conversation (Codex's app-server says so). */
   | { kind: 'compacting'; on: boolean }
+  /** The agent began or finished resting for a while in its turn (Codex's app-server says so). */
+  | { kind: 'resting'; on: boolean; durationMs?: number }
   /** The turn failed because the agent's sign-in no longer works. */
   | { kind: 'sign-in-failed' }
   /** An explicit Codex compaction requested by the user. */
@@ -586,8 +588,12 @@ export interface StreamingReply {
   blocks: { index: number; text: string }[]
   compactingSince?: number
   compactionError?: string
+  /** The agent rests in its turn, for as long as it said when it knows (until it goes on or the turn ends). */
+  resting?: { durationMs?: number }
   /** Requests were allowed for full access chosen during the turn (see codex-allowed): kept past its end. */
   allowed?: true
+  /** The turn has ended: the text stays until the conversation's file has written it (see streamingReplyText). */
+  ended?: true
 }
 
 export const NO_STREAMING_REPLY: StreamingReply = { blocks: [] }
@@ -598,7 +604,11 @@ const lasting = (prev: StreamingReply): Pick<StreamingReply, 'allowed'> => (prev
 /** A reply's text is long, but never without bound: past this, the rest waits for the file. */
 export const STREAMING_REPLY_LIMIT = 200_000
 
-/** Follows the stream: a new reply starts afresh, and the end of the turn clears it. */
+/**
+ * Follows the stream: a new reply starts afresh. The end of the turn keeps what was written, which
+ * the file has not caught up with yet (taken away at once, the chat jumped as it went and came
+ * back); a turn stopped clears it.
+ */
 export function reduceStreamingReply(prev: StreamingReply, event: ClaudeStreamEvent): StreamingReply {
   switch (event.kind) {
     case 'compaction':
@@ -608,7 +618,15 @@ export function reduceStreamingReply(prev: StreamingReply, event: ClaudeStreamEv
     case 'message-start':
       return event.messageId ? { messageId: event.messageId, blocks: [], ...lasting(prev) } : { blocks: [], ...lasting(prev) }
     case 'turn-end':
+      if (!event.interrupted && !event.isError && prev.messageId && prev.blocks.some((b) => b.text.trim())) return { messageId: prev.messageId, blocks: prev.blocks, ended: true, ...lasting(prev) }
       return prev.allowed ? { blocks: [], allowed: true } : NO_STREAMING_REPLY
+    case 'resting': {
+      if (event.on) return { ...prev, resting: event.durationMs !== undefined ? { durationMs: event.durationMs } : {} }
+      if (!prev.resting) return prev
+      const next: StreamingReply = { ...prev }
+      delete next.resting
+      return !next.blocks.length && Object.keys(next).length === 1 ? NO_STREAMING_REPLY : next
+    }
     case 'codex-allowed': {
       if (event.on) return prev.allowed ? prev : { ...prev, allowed: true }
       if (!prev.allowed) return prev

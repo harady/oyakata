@@ -18,6 +18,7 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 | **Insert final newline on save** | Adds a line end at the end of a file when saving, if it has none. | Off |
 | **Subscription usage** | Which agents' subscription limits the bar along the bottom shows: Claude, Codex, Grok Build and Antigravity. | All shown |
 | **Chat text size** | The size of the text in the chat view: Standard or Large. | Standard |
+| **Send messages with** | Turn on to send a message with Ctrl+Enter (Cmd+Enter on macOS) and use Enter for a new line. Applies to the message box, the new session page and side chats. While on, Ctrl+Alt+Enter does what Ctrl+Enter does otherwise (the other way to send while an agent works, or the other view on the new session page). | Off: Enter sends, Shift+Enter adds a new line |
 | **Notifications** | What happens **when an agent finishes** and **when an agent needs you**, each one: System notification, Sound only, or Unread mark only. Nothing is sent for the session you are viewing while Oyakata is in front. | System notification, for both |
 | **Keep computer awake** | Whether Oyakata keeps the computer from sleeping: On (while Oyakata is open), Agent (while an agent is working, not while it waits for your answer) or Off. On Windows the display stays on as well. | Off |
 | **Run agents at low priority** | Agents, and everything they start (builds, tests, installs), run below normal priority: they give way to what you are doing and still use the time you leave unused. A change applies at once to agents running and what they have started; on macOS and Linux, turning it off applies to agents started next (the system lets only an administrator raise a priority again). | On |
@@ -38,7 +39,7 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 | Setting | What it changes | Default |
 | --- | --- | --- |
 | **Version** | Shows the version you run, and **Check for updates** (or **Restart to update** once one is downloaded). A development build does not update. | (Shows the version) |
-| **Update from** | Where updates come from: GitHub Releases, or a folder holding an installer you built yourself with its `latest.yml`, so you can try a version before it is released. | GitHub Releases |
+| **Update from** | Where updates come from: GitHub Releases, or a folder holding an installer you built yourself with its `latest.yml`, so you can try a version before it is released. A build made on this computer may come with its own folder, used until you choose another source. | GitHub Releases |
 | **Update channel** | Which versions from GitHub Releases to take. **Stable** takes a new version once it has been used for a day without problems; **Latest** takes each one as soon as it is out (published as a pre-release first; the same files become the stable release a day later). Shown only when updates come from GitHub Releases. | Stable |
 | **When you quit** | **Install a downloaded update** when Oyakata quits. Turned off, an update waits until you press **Restart to update**. | On |
 
@@ -56,7 +57,7 @@ How new sessions start. Agents that only support a terminal always use it.
 | --- | --- | --- |
 | **Agent** | The agent the New session page offers first. | Claude |
 | **Start sessions in** | Whether a new session opens as a Chat or in a Terminal. | Chat |
-| **Each agent's Model, Effort and Permissions** | One block per agent (Claude, Codex, Grok Build, Antigravity): the model, the effort and the permission mode a new session starts with. Choose Default to leave each to the agent's own configuration. The choices are the ones the agent itself offers. | Default |
+| **Each agent's Model, Effort and Permissions** | One block per agent (Claude, Codex, Grok Build, Antigravity): the model, the effort and the permission mode a new session starts with. Choose Default to leave each to the agent's own configuration. The choices are the ones the agent itself offers. The model, effort and permission mode you start a session with on the New session page are saved here for the agent's next new session (a change made in a running session is not); a permission mode remembered for the folder comes first, and turning the worktree on is remembered for the folder too. | Default |
 
 ### Worktrees
 
@@ -112,6 +113,7 @@ For each agent (Claude Code, Codex, Grok Build, Antigravity) there is a row with
 
 - **the command it starts with.** Empty uses the agent's usual command (shown in the box).
 - **Check again**, which looks again at whether the agent is installed and signed in.
+- A note when a newer release of Claude Code, Codex or Antigravity is out, with the command to type in a terminal (`<command> update`) and a button that copies it. The same note, with an **Update** button that opens a terminal with the command typed, shows when you choose the agent on the New session page. Nothing is updated unless you press Enter in that terminal.
 - **Show on the New session page**, to leave out an agent you do not use.
 - **Environment variables**, one `NAME=value` a line, that new sessions of that agent start with. They are saved as plain text: keep secrets such as API keys out.
 

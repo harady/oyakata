@@ -107,7 +107,10 @@ function presence(vendor: VendorId, command: string): Probe {
  */
 export async function checkAgent(vendor: VendorId, command: string, force = false, cwd?: string, light = false): Promise<AgentCheck> {
   const key = `${vendor}\n${command}`
-  if (force) cache.delete(key)
+  if (force) {
+    cache.delete(key)
+    if (vendor === 'codex') codexLists.delete(command || vendorById('codex').command)
+  }
   if (force && vendor === 'claude') planNames.delete(command)
   // Not for a list of the agents (`light`), which shows no models.
   const renewing = vendor === 'antigravity' && !light && cache.renew(key, MODELS_OLD_MS, () => runProbe(vendor, command, true), tellsOfModels)
@@ -120,7 +123,9 @@ export async function checkAgent(vendor: VendorId, command: string, force = fals
     result = probeAndKeep(vendor, command, key)
   }
   const probe = await result
-  const { models, defaults } = readVendorFiles(vendor, probe.output, cwd)
+  // Codex's list is the CLI's own, not the file shared with other Codex programs (see codexCommandModels).
+  const codexModels = vendor === 'codex' && probe.installed !== false ? await codexCommandModels(command || vendorById('codex').command) : []
+  const { models, defaults } = readVendorFiles(vendor, probe.output, cwd, codexModels)
   const check: AgentCheck = { vendor, command, installed: probe.installed, signIn: probe.signIn, readiness: agentReadiness(vendor, probe), models, defaults }
   if (probe.detail) check.detail = probe.detail
   if (probe.timedOut) check.timedOut = true
@@ -216,13 +221,13 @@ async function programBehind(name: string): Promise<boolean> {
 }
 
 /** Runs an agent's own command, its output and errors together, with no window ever showing (see hiddenRun.ts). */
-function runAgentCommand(commandLine: string, background = false): Promise<{ output: string; code: number | null; timedOut: boolean }> {
+function runAgentCommand(commandLine: string, background = false, maxOutput = 64_000): Promise<{ output: string; code: number | null; timedOut: boolean }> {
   return new Promise((resolve) => {
     let output = ''
     const run = runHidden(commandLine, { stderr: true, env: { ...process.env, NO_COLOR: '1' }, background })
     const deadline = withDeadline(CHECK_TIMEOUT_MS, () => run.kill())
     run.onData((chunk) => {
-      if (output.length < 64_000) output += chunk.toString('utf8')
+      if (output.length < maxOutput) output += chunk.toString('utf8')
     })
     run.onExit((code) => {
       deadline.cancel()
@@ -281,11 +286,35 @@ function readJson(file: string): unknown {
   }
 }
 
+/**
+ * Codex's models as the CLI the person set up lists them (`debug models`, about a second), kept
+ * for CODEX_LIST_OLD_MS. Its models_cache.json is shared by every Codex on the computer (the
+ * desktop app's own CLI too), and an older one writes its shorter list back over a newer one's.
+ * Asked only when a menu or page asks for the models, never on a timer; a list asked for again
+ * is asked behind the screen, and one that could not be had leaves the file's list to be used.
+ */
+const CODEX_LIST_OLD_MS = 15 * 60_000
+const codexLists = keptAnswers<ModelChoice[]>()
+
+async function askCodexModels(command: string): Promise<ModelChoice[]> {
+  const { output, code, timedOut } = await runAgentCommand(`${command} debug models`, true, 4_000_000)
+  return timedOut || code !== 0 ? [] : parseCodexModelsCache(output)
+}
+
+async function codexCommandModels(command: string): Promise<ModelChoice[]> {
+  // A test run checks only stand-ins, never the agent's own CLI (see isTestRun).
+  if (!command || (isTestRun() && command === vendorById('codex').command) || !canStart(command)) return []
+  const key = command
+  if (!codexLists.get(key)) codexLists.set(key, askCodexModels(command).catch(() => []))
+  else codexLists.renew(key, CODEX_LIST_OLD_MS, () => askCodexModels(command), (fresh) => fresh.length > 0)
+  return (await codexLists.get(key)) ?? []
+}
+
 /** The models to offer and what the agent starts with by default. */
-function readVendorFiles(vendor: VendorId, output: string, cwd: string | undefined): { models: ModelChoice[]; defaults: AgentDefaults } {
+function readVendorFiles(vendor: VendorId, output: string, cwd: string | undefined, codexModels: ModelChoice[] = []): { models: ModelChoice[]; defaults: AgentDefaults } {
   if (vendor === 'codex') {
     const home = codexHome()
-    return { models: parseCodexModelsCache(readText(join(home, 'models_cache.json'))), defaults: codexDefaults(readText(join(home, 'config.toml'))) }
+    return { models: codexModels.length ? codexModels : parseCodexModelsCache(readText(join(home, 'models_cache.json'))), defaults: codexDefaults(readText(join(home, 'config.toml'))) }
   }
   if (vendor === 'grok') {
     const home = grokHome()
@@ -370,7 +399,7 @@ export async function defaultPermission(vendor: VendorId, cwd: string): Promise<
   return {}
 }
 
-function claudeSettingsFiles(cwd: string | undefined): string[] {
+export function claudeSettingsFiles(cwd: string | undefined): string[] {
   const managed =
     process.platform === 'win32'
       ? ['C:\\Program Files\\ClaudeCode\\managed-settings.json', 'C:\\ProgramData\\ClaudeCode\\managed-settings.json']

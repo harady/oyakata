@@ -7,7 +7,7 @@ import { DiffView } from './chatDiff'
 import { runSentence, SAFE_CHAT_IMAGE, shortPath } from './chatFormat'
 import { MessageText, showPathMenu } from './chatMarkdown'
 import { useRememberedOpen } from './chatOpenRows'
-import { openFile, showChatImage } from './files'
+import { openFigureInTab, openFile, showChatImage } from './files'
 import { t } from './i18n'
 
 /** Tools whose one line is the file they work on. */
@@ -222,8 +222,13 @@ function VisualRow(props: { tool: ChatTool; html: string }) {
   const { tool, html } = props
   const frame = useRef<HTMLIFrameElement>(null)
   const [height, setHeight] = useState(120)
+  const { origin } = useContext(ChatLocation)
   const ink = useRef(typeof document === 'undefined' ? '' : getComputedStyle(document.body).color)
-  const doc = `<!doctype html><meta charset="utf-8"><style>:root{color-scheme:light dark}body{margin:8px;font:13px/1.5 system-ui,sans-serif;color:${ink.current}}img,svg{max-width:100%}table{border-collapse:collapse}th,td{border:1px solid rgba(128,128,128,.4);padding:3px 8px}</style>${html}`
+  const paper = useRef(typeof document === 'undefined' ? '' : getComputedStyle(document.body).backgroundColor)
+  const figurePage = (extra: string) => `<!doctype html><meta charset="utf-8"><style>:root{color-scheme:light dark}body{margin:8px;font:13px/1.5 system-ui,sans-serif;color:${ink.current}}img,svg{max-width:100%}table{border-collapse:collapse}th,td{border:1px solid rgba(128,128,128,.4);padding:3px 8px}${extra}</style>${html}`
+  const doc = figurePage('')
+  // In a tab the page has its own background, so it takes the chat's, and a wider margin as a page.
+  const tabPage = () => figurePage(`html{background:${paper.current}}body{margin:16px 24px;font-size:14px}`)
   const fit = () => {
     const body = frame.current?.contentDocument?.body
     // The page's own height: the root element is never shorter than the frame, so it cannot say when the frame is too tall.
@@ -239,7 +244,12 @@ function VisualRow(props: { tool: ChatTool; html: string }) {
   }, [])
   return (
     <figure className="chat-visual">
-      {tool.summary && <figcaption>{tool.summary}</figcaption>}
+      {(tool.summary || origin) && (
+        <figcaption>
+          <span>{tool.summary}</span>
+          {origin && <button className="mini chat-visual-open" onClick={() => void openFigureInTab(tabPage(), tool.summary ?? '', origin)}>{t('Open in a new tab')}</button>}
+        </figcaption>
+      )}
       <iframe ref={frame} title={tool.summary || t('Figure from the agent')} sandbox="allow-same-origin" srcDoc={doc} onLoad={fit} style={{ height }} />
     </figure>
   )

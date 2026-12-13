@@ -15,11 +15,34 @@ import { ChangesPublish } from './changesPublish'
 import { ChangesFindContext, ChangesFindScope } from './changesFind'
 import { withoutTrimChanges } from './diffWhitespace'
 import { createListeners } from './listeners'
+import { loadJson, saveJson } from './storage'
+import { readMarks, stillViewed, viewedKey, viewedLinesHash, viewedSignature, withMark, type ViewedMark, type ViewedMarks } from './changesViewed'
 import type { ChangeConflict, ChangePatch, ChangesComparison, CodexReviewResult, CodexTurnDiff, ComparisonCommit, GitOperation, ImageChange } from '../../shared/api'
 
 // ---- The changes of each folder, shared by its chip and its frame --------------------------
 
 const NONE: BranchChanges = { uncommitted: [], committed: [], base: null }
+
+// ---- The files marked "viewed": folded, and unmarked once they change ------------------------
+
+const VIEWED_KEY = 'oyakata.changes.viewed'
+let viewedMarks: ViewedMarks | undefined
+const viewedListeners = createListeners()
+
+function currentMarks(): ViewedMarks {
+  return (viewedMarks ??= readMarks(loadJson(VIEWED_KEY)))
+}
+
+/** Keeps a mark for a file, or forgets it (null). */
+function setViewed(key: string, mark: ViewedMark | null): void {
+  viewedMarks = withMark(currentMarks(), key, mark)
+  saveJson(VIEWED_KEY, viewedMarks)
+  viewedListeners.tell()
+}
+
+function useViewedMarks(): ViewedMarks {
+  return useSyncExternalStore(viewedListeners.subscribe, currentMarks)
+}
 const found = new Map<string, BranchChanges>()
 const listeners = createListeners()
 const looking = new Set<string>()
@@ -574,11 +597,14 @@ function ChangedTreeRows({ node, fileRow }: { node: ChangedFolder; fileRow: (fil
 
 function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: UncommittedScope; comparison?: ChangesComparison; title: string; files: readonly BranchFile[]; more?: boolean; notes?: ChangesNotes; indexAction?: IndexAction; patches?: ReadonlyMap<string, RecordedPatch | null>; operations?: ReadonlyMap<string, TurnDiffOperation>; onOpenFile?: (path: string, keep: boolean) => void; onPreviewHtml?: (path: string) => void }) {
   const tree = useMemo(() => changedTree(props.files), [props.files])
+  const marks = useViewedMarks()
+  const viewedCount = props.files.filter((f) => stillViewed(marks[viewedKey(props.folder, props.group, f)], f)).length
   if (!props.files.length) return null
   return (
     <section className="changes-group" aria-label={props.title}>
       <h3>
         {props.title} <span className="changes-count">{props.more ? `${props.files.length}+` : props.files.length}</span>
+        {viewedCount > 0 && <span className="changes-count changes-viewed-count">{t('{viewed} / {count} files viewed', { viewed: viewedCount, count: props.files.length })}</span>}
       </h3>
       <ul>
         <ChangedTreeRows node={tree} fileRow={(f) => (
@@ -704,6 +730,25 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
       live = false
     }
   }, [shown, props.folder, props.group, props.scope, props.comparison, file, requestKey, image, recorded])
+  // Marked "viewed": folded, and unmarked as soon as the file's counts or lines are not what they were.
+  const marks = useViewedMarks()
+  const viewKey = viewedKey(props.folder, props.group, file)
+  const mark = marks[viewKey]
+  const linesHash = fresh && diff ? viewedLinesHash(diff.lines) : undefined
+  const viewed = stillViewed(mark, file, linesHash)
+  useEffect(() => {
+    if (!mark) return
+    if (!viewed) setViewed(viewKey, null)
+    else if (linesHash && !mark.lines) setViewed(viewKey, { ...mark, lines: linesHash })
+  }, [mark, viewed, linesHash, viewKey])
+  const toggleViewed = () => {
+    if (viewed) {
+      setViewed(viewKey, null)
+      return
+    }
+    setViewed(viewKey, linesHash ? { sig: viewedSignature(file), lines: linesHash } : { sig: viewedSignature(file) })
+    setShown(false)
+  }
   const truncated = !!diff && diff.lines.filter((line) => line.kind === 'add' || line.kind === 'del').length < diff.added + diff.removed
   const hideTrim = ignoreTrim && !truncated
   const baseLines = useMemo(() => diff && (hideTrim ? withoutTrimChanges(diff.lines) : diff.lines), [diff, hideTrim])
@@ -770,8 +815,11 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   const canDiscard = action?.discard && !file.oldPath && !action.conflicts?.includes(file.path)
   const actionLabel = action && t(action.stage ? 'Stage {file}' : 'Unstage {file}', { file: file.path })
   return (
-    <li className={`changes-file ${shown ? 'open' : ''}`} ref={row}>
+    <li className={`changes-file ${shown ? 'open' : ''}${viewed ? ' viewed' : ''}`} ref={row}>
       <div className="changes-file-heading">
+        <input type="checkbox" className="changes-viewed" checked={viewed} onChange={toggleViewed}
+          title={t(viewed ? 'Remove the viewed mark' : 'Mark as viewed')}
+          aria-label={t(viewed ? 'Remove the viewed mark from {file}' : 'Mark {file} as viewed', { file: file.path })} />
         <button className="changes-file-row" aria-expanded={shown} title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path} onClick={() => setShown((s) => !s)}>
           <span className="changes-name">{name}</span>
           {dir && <span className="changes-dir">{dir}</span>}

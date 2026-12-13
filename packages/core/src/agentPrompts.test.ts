@@ -133,7 +133,7 @@ test('the bottom of a screen is told to the log with its words hidden, its marks
   const screen = [
     '● Done. The tests pass.',
     '',
-    '─'.repeat(64) + ' 親方・開発サブ1 ─',
+    '─'.repeat(64) + ' 担当・調査担当1 ─',
     '❯ ',
     '─'.repeat(87),
     '  [Opus 5.5] ctx: 19%',

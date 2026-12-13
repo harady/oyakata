@@ -1,12 +1,26 @@
-import type { IpcMain } from 'electron'
+import { shell, type IpcMain } from 'electron'
+import { execFileHidden } from '../../shared/hiddenChild'
+import { removeConversation } from '../conversationRemoval'
+import { pipeCommand } from '../pipeCommand'
 import { subagentTurns } from '../subagentRecords'
-import { launchParentOf, listPastConversations, pastConversationDetails, pastTranscript, recentAgentFolders } from '../history'
+import { deletePastConversation, launchParentOf, listPastConversations, pastConversationDetails, pastTranscript, recentAgentFolders } from '../history'
+
+/** `codex delete` for one conversation, in the Codex folder that holds it: Codex clears its own lists too. */
+function codexDelete(id: string, home: string): Promise<void> {
+  const env = { ...process.env, CODEX_HOME: home }
+  const program = pipeCommand('codex', env)
+  return new Promise((resolve, reject) => {
+    // --force: no question on the terminal (the app asked already); it takes the conversation's ID.
+    execFileHidden(program.file, [...program.args, 'delete', '--force', id], { env, timeout: 60_000 }, (error) => (error ? reject(error) : resolve()))
+  })
+}
 
 export function registerHistoryIpc(ipcMain: IpcMain): void {
   // Past conversations of the agents, from their own files (the History tab, the jump palette).
   ipcMain.handle('history:list', (_e, limit: unknown, fresh: unknown, vendors: unknown) => listPastConversations(limit, fresh, vendors))
   ipcMain.handle('history:folders', () => recentAgentFolders())
   ipcMain.handle('history:details', (_e, file: unknown, vendor: unknown) => pastConversationDetails(file, vendor))
+  ipcMain.handle('history:delete', (_e, file: unknown, vendor: unknown) => deletePastConversation(file, vendor, (target) => removeConversation(target, { trash: (path) => shell.trashItem(path), codexDelete })))
   ipcMain.handle('history:launchParent', (_e, vendorSessionId: unknown) => launchParentOf(vendorSessionId))
   ipcMain.handle('history:transcript', (_e, file: unknown, vendor: unknown) => pastTranscript(file, vendor))
   // A subagent of a session, read where its hook said it keeps its conversation (never a path from a window).

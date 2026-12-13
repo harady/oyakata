@@ -37,10 +37,12 @@ import {
 import * as terminals from './terminalPool'
 import { PaneTabStrip, sharedTitlePrefixes } from './paneTabStrip'
 import { SessionOptionsChips } from './agents'
+import { PaneLocation } from './paneLocation'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark } from './agentMark'
 import { BrowserBar, BrowserDownloadShelf, BrowserSlot, usePageTabTitle } from './browser'
 import { AnnotateButton, PageNotesTray, togglePagePick, type PageNotesActions } from './pageNotes'
+import { PageDrawing, startPageDrawing } from './pageDrawing'
 import { TerminalSearch } from './terminalSearch'
 import { t } from './i18n'
 import { ChatView, type RewindRequest } from './chat'
@@ -50,6 +52,7 @@ import { FileEditor } from './fileEditor'
 import { ScheduledPage } from './scheduled'
 import { matchAppShortcut } from './shortcutChoices'
 import { SignInBar } from './signIn'
+import { UsageLimitBar } from './usageLimit'
 import { WorktreeSetupBar } from './worktreeSetupBar'
 import { ClockIcon, PinIcon, TabStatus } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
@@ -289,7 +292,7 @@ function FolderGone(props: { session: Session; onChoose: () => void; onRemove: (
       <h3>{t('This session’s folder is not there')}</h3>
       <p>{t('{path} is not there: it was moved or renamed, or it is on a drive that is not connected. The session does not start, as in another folder it would work on other files.', { path: props.session.cwd })}</p>
       <p>{t('It starts by itself when the folder is back. If it moved, choose where it is now.')}</p>
-      {resumes && <p>{t("Its conversation then goes on from where it was. If the agent cannot find it there, it stops; New conversation in this session, in the tab's right-click menu, starts a new one.")}</p>}
+      {resumes && <p>{t("Its conversation then goes on from where it was. If the agent cannot find it there, it stops; New conversation in this session, in the tab’s right-click menu, starts a new one.")}</p>}
       <div className="pane-gone-actions">
         <button className="mini" onClick={props.onChoose}>
           {t('Choose the folder…')}
@@ -560,9 +563,12 @@ export function Pane(props: {
     },
   })
   const newButton = (
-    <button className="tab-new" title={t('New session in this pane. Right-click for more options.')}
-      aria-label={t('New session in this pane')} aria-haspopup="menu" aria-expanded={paneMenu?.tab === null}
-      onClick={props.onNewHere} {...paneMenuEvents(null)}>
+    <button className="tab-new" title={t('New tab: a session, a terminal or a browser tab')}
+      aria-label={t('New tab')} aria-haspopup="menu" aria-expanded={paneMenu?.tab === null}
+      onClick={(e) => {
+        const { left, bottom } = e.currentTarget.getBoundingClientRect()
+        setPaneMenu({ tab: null, x: left, y: bottom, from: e.currentTarget })
+      }} {...paneMenuEvents(null)}>
       ＋
     </button>
   )
@@ -877,10 +883,12 @@ export function Pane(props: {
                 onVisitAddress={props.onVisitBrowserAddress}
                 onNewTab={() => props.onNewBrowserTab(props.paneId)}
                 onAnnotate={() => void togglePagePick(webTabPage(shownPage), props.pageNotes.add)}
+                onDraw={() => void startPageDrawing(webTabPage(shownPage))}
                 tools={<AnnotateButton pageId={webTabPage(shownPage)} notes={props.pageNotes} />}
               />
               <BrowserDownloadShelf pageId={webTabPage(shownPage)} />
               <PageNotesTray pageId={webTabPage(shownPage)} notes={props.pageNotes} />
+              <PageDrawing pageId={webTabPage(shownPage)} add={props.pageNotes.add} />
               <BrowserSlot pageId={webTabPage(shownPage)} />
             </div>
           ) : props.shownScheduled ? (
@@ -948,6 +956,7 @@ export function Pane(props: {
           {!isDraft && !gone && (
             <SignInBar key={`sign-in:${session.id}`} session={session} status={props.status} onSignIn={() => props.onSignIn(session)} onContinue={() => terminals.continueAfterSignIn(session)} />
           )}
+          {!isDraft && !gone && <UsageLimitBar key={`limit:${session.id}`} session={session} />}
           {/* The terminal stays attached while the chat is shown: it is the same running agent. */}
           {!gone && (!isDraft || chat) && (
             <div
@@ -1014,15 +1023,18 @@ export function Pane(props: {
               />}
             </div>
           )}
-          {!isDraft && !gone && hasLaunchOptions(session.vendor) && (
+          {!isDraft && !gone && session.vendor !== 'shell' && (
             <footer className="pane-foot">
-              <SessionOptionsChips
-                session={session}
-                status={props.status}
-                command={props.commandFor(session.vendor)}
-                recentModels={props.recentModels?.[session.vendor]}
-                onApply={(launch, restart, permissionChosen) => props.onApplyOptions(session, launch, restart, permissionChosen)}
-              />
+              <PaneLocation folder={session.cwd} busy={props.status === 'working'} focused={props.focused} />
+              {hasLaunchOptions(session.vendor) && (
+                <SessionOptionsChips
+                  session={session}
+                  status={props.status}
+                  command={props.commandFor(session.vendor)}
+                  recentModels={props.recentModels?.[session.vendor]}
+                  onApply={(launch, restart, permissionChosen) => props.onApplyOptions(session, launch, restart, permissionChosen)}
+                />
+              )}
             </footer>
           )}
         </>

@@ -24,6 +24,7 @@ import {
   runsChatOnly,
 } from '@oyakata/core'
 import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
+import { useFadeIn } from './streamingFade'
 import { chatTerminal } from './chatTerminal'
 import { onFirstMessage, waitingFirstMessage } from './firstMessages'
 import { currentLanguage, t } from './i18n'
@@ -53,6 +54,14 @@ export type { RewindRequest }
 const SENT_SETTLE_MS = 8000
 /** Each session's messages not shown yet, kept while its chat is not on the page. */
 const sentCards = new Map<string, SentMessage[]>()
+
+/** A block of the reply still being written, its new words coming in from faint to full ink. */
+function StreamingText({ text }: { text: string }) {
+  const block = useRef<HTMLDivElement>(null)
+  useFadeIn(block, text)
+  // The same height as the message it turns into, the copy row too.
+  return <div ref={block} className="chat-streaming"><MessageText text={text} copy={!chatTerminal().remote} /></div>
+}
 
 export function ChatView(props: {
   session: Session
@@ -95,7 +104,8 @@ export function ChatView(props: {
   const chatOnly = runsChatOnly(session)
   const showTerminal = chatOnly || chatTerminal().remote ? undefined : props.onShowTerminal
   const streaming = useStreamingReply(session.id)
-  const streamingText = useMemo(() => streamingReplyText(streaming, items), [streaming, items])
+  // Kept past the turn's end only for this conversation: one cleared has none of it.
+  const streamingText = useMemo(() => (streaming.ended && !items.length ? [] : streamingReplyText(streaming, items)), [streaming, items])
   // Interruptions the app caused with Send now are not shown; the messages they brought in
   // are marked as sent now. The user's own Esc still shows as an interruption.
   const steerTimes = useSteerTimes(session.id)
@@ -177,14 +187,15 @@ export function ChatView(props: {
   // A file attached from a file's menu (the file tree, a path a terminal printed).
   useEffect(() => {
     const onAttach = (e: Event) => {
-      const { sessionId, paths } = (e as CustomEvent<{ sessionId: string; paths: string[] }>).detail
+      const { sessionId, paths, files } = (e as CustomEvent<{ sessionId: string; paths?: string[]; files?: File[] }>).detail
       if (sessionId !== session.id) return
-      addPaths(paths)
+      if (paths) addPaths(paths)
+      if (files) addFiles(files)
       document.querySelector<HTMLTextAreaElement>(`.chat[data-session-id="${CSS.escape(session.id)}"] .composer-box textarea`)?.focus()
     }
     window.addEventListener(ATTACH_EVENT, onAttach)
     return () => window.removeEventListener(ATTACH_EVENT, onAttach)
-  }, [session.id, addPaths])
+  }, [session.id, addPaths, addFiles])
 
   // A turn seen working here stays open once it ends, folding only when the next one starts:
   // its reply may be being read, and folding it then took the text away mid-sentence. One that
@@ -303,24 +314,26 @@ export function ChatView(props: {
         {begun.map((m) => (
           <ShownBlock key={`sent:${m.id}`} block={{ kind: 'user', id: `sent:${m.id}`, text: m.text, images: [] }} language={currentLanguage()} />
         ))}
-        {streamingText.map((text, i) => (
-          <div key={`streaming:${i}`} className="chat-streaming">
-            <MessageText text={text} />
-          </div>
-        ))}
+        {streamingText.map((text, i) => <StreamingText key={`streaming:${i}`} text={text} />)}
         {/* Full access chosen as the turn ran: the app allowed what it asked from then on. */}
         {allowed && <p className="chat-notice">— {t('Allowed, as full access was turned on')} —</p>}
         {compactionError && (
           <p className="chat-empty" role="alert">{t('Could not compact the conversation: {error}', { error: t(compactionError) })}</p>
         )}
-        {showWorking && (
-          <WorkingRow
-            items={items}
-            asking={status === 'needs-approval'}
-            compacting={compacting}
-            compactingSince={streaming.compactingSince}
-            compactFromHistory={session.vendor !== 'codex' || !chatOnly}
-          />
+        {/* The working line's room is kept when the turn ends, so the chat does not move as it goes. */}
+        {!showEmpty && (
+          <div className="chat-tail">
+            {showWorking && (
+              <WorkingRow
+                items={items}
+                asking={status === 'needs-approval'}
+                compacting={compacting}
+                compactingSince={streaming.compactingSince}
+                compactFromHistory={session.vendor !== 'codex' || !chatOnly}
+                resting={streaming.resting}
+              />
+            )}
+          </div>
         )}
       </div>
       {!atEnd && (

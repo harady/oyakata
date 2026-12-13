@@ -34,6 +34,8 @@ export interface ShownImage {
   url: string
   /** An image in the chat (pasted, or a tool gave it) rather than a file the chat names. */
   inChat?: true
+  /** The chat it was opened from, which marks on it can be sent to. */
+  sessionId?: string
   /** The chat's images in the order shown, when there are several: the viewer steps through them. */
   group?: { images: ShownImage[]; at: number }
 }
@@ -63,12 +65,25 @@ export interface OpenChatEditor {
   position?: FileLinkPosition
 }
 
+/**
+ * Opens a figure the agent showed in a tab of its own, in the preview tab a page of the folder
+ * opens in: the figure's page is kept in the app's data and shown from there.
+ */
+export async function openFigureInTab(document: string, title: string, origin: ChatFileOrigin): Promise<boolean> {
+  const editorPath = await window.oyakata.saveHtmlFigure(document, title).catch(() => null)
+  if (!editorPath) return false
+  window.dispatchEvent(new CustomEvent<OpenChatEditor>(OPEN_CHAT_EDITOR_EVENT, { detail: { editorPath, origin } }))
+  return true
+}
+
 /** Images the app shows itself; other files open in the program the system picks. */
 const VIEWABLE_IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i
 
 /** Shows an image of the chat itself over the app, as a file the chat names is shown. */
 export function showChatImage(url: string, name: string, from?: Element | null): void {
   const detail: ShownImage = { path: name, url, inChat: true }
+  const sessionId = from?.closest<HTMLElement>('.chat')?.dataset.sessionId
+  if (sessionId) detail.sessionId = sessionId
   // The other images of the same conversation (marked data-viewer-image), to step to with the arrow keys.
   const marked = [...(from?.closest('.chat')?.querySelectorAll<HTMLElement>('[data-viewer-url]') ?? [])]
   const images: ShownImage[] = []
@@ -100,7 +115,7 @@ export async function openFile(path: string, cwd?: string, origin?: ChatFileOrig
   if (VIEWABLE_IMAGE.test(path)) {
     const url = await window.oyakata.imageFile(path, cwd).catch(() => null)
     if (url) {
-      window.dispatchEvent(new CustomEvent<ShownImage>(SHOW_IMAGE_EVENT, { detail: { path, cwd, url } }))
+      window.dispatchEvent(new CustomEvent<ShownImage>(SHOW_IMAGE_EVENT, { detail: { path, cwd, url, ...(origin ? { sessionId: origin.sessionId } : {}) } }))
       return ''
     }
   }
@@ -165,8 +180,8 @@ export function watchFolder(folder: string, changed: () => void): () => void {
 }
 
 /** Shows a file the chat or a terminal names in its folder, or opens it in an editor. Resolves to why it could not, or ''. */
-export function openFileWith(path: string, cwd: string | undefined, how: 'reveal' | 'editor' | `editor:${string}`): Promise<string> {
-  return window.oyakata.openFile(path, cwd, how)
+export function openFileWith(path: string, cwd: string | undefined, how: 'reveal' | 'editor' | `editor:${string}`, at?: { line: number; column?: number }): Promise<string> {
+  return window.oyakata.openFile(path, cwd, how, at)
 }
 
 export interface EditorChoice {
