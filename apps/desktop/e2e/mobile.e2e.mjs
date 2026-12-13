@@ -406,11 +406,39 @@ try {
   check('the service worker is served, looked at again each time', sw.status === 200 && sw.headers.get('cache-control') === 'no-cache')
   check('the page registers it', await until(() => phone.evaluate(async () => !!(await navigator.serviceWorker.getRegistration('/'))?.active), 15_000))
   check('the page offers to notify this phone', await until(async () => (await phone.locator('.phone-push input[type=checkbox]').count()) === 1))
-  await phone.evaluate(() => (location.hash = 'session=s_build'))
-  check('opened at a session (a tapped note), the page shows its chat', await until(async () => (await phone.locator('.phone-chat-title').innerText().catch(() => '')) === 'Build'))
+  // A session that does not wait for the person (the shell) opens as itself.
+  await phone.evaluate(() => (location.hash = 'session=s_docs'))
+  check('opened at a session (a tapped note), the page shows it', await until(async () => (await phone.locator('.phone-chat-title').innerText().catch(() => '')) === 'Docs renamed'))
   check('and takes it out of the address', !(await phone.evaluate(() => location.hash)).includes('session'))
   await phone.goBack().catch(() => {})
   await until(async () => (await phone.locator('.phone-sessions').count()) === 1)
+
+  // "Your turn": the computer shows another session, so one asking for permission waits.
+  await ask('/api/act', asJson({ session: build.id, act: { kind: 'message', text: 'write queue.txt' } }))
+  const turns = phone.locator('.phone-turns')
+  check('a session waiting for the person is in "Your turn" on the phone', await until(async () => (await turns.locator('.turn-title').allInnerTexts()).join() === 'Build', 20_000))
+  await phone.evaluate(() => (location.hash = 'session=s_build'))
+  const asked = turns.locator('.approval')
+  check('a note tapped for it stays on the list, open with its request', await until(async () => (await asked.count()) === 1) && (await phone.locator('.phone-chat').count()) === 0)
+  {
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
+      w.webContents.invalidate()
+      await new Promise((r) => setTimeout(r, 300))
+      return (await w.webContents.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shotsDir, 'mobile-5-phone-your-turn.png'), Buffer.from(png, 'base64'))
+  }
+  await asked.getByRole('button', { name: 'Yes', exact: true }).click()
+  // Allowed, the agent finishes its turn, unseen: it waits again, with the way to reply.
+  const box = turns.getByRole('textbox', { name: 'Reply to Build' })
+  check('then, its turn ended, with the end of its answer and a box to reply in', await until(async () => (await box.count()) === 1 && (await turns.locator('.turn-last').innerText().catch(() => '')).includes('Decision for queue.txt: allow'), 20_000), await turns.innerText().catch(() => 'no list'))
+  await box.fill('thank you')
+  await phone.locator('.phone-turns .turn-write button').click()
+  check('a reply written there reaches the agent', await until(async () => {
+    const res = await ask(`/api/last?session=${build.id}`, withToken())
+    return res.body.includes('Echo: thank you')
+  }, 20_000))
 
   // Removed on the computer, the phone is let in no more.
   await page.getByRole('button', { name: 'Settings' }).click()

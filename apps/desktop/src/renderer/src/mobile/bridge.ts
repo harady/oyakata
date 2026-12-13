@@ -36,6 +36,11 @@ async function post(path: string, body: unknown): Promise<{ ok?: boolean } | nul
   }
 }
 
+/** Sends a reply to a session's agent; whether the computer could. */
+export async function sendPhoneMessage(sessionId: string, text: string): Promise<boolean> {
+  return (await post('/api/act', { session: sessionId, act: { kind: 'message', text } }))?.ok === true
+}
+
 /** Asks the app to start a session (see MobileStart): its id, or why it could not. */
 export async function startPhoneSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string }> {
   try {
@@ -175,6 +180,10 @@ const known: Record<string, unknown> = {
     return () => chatListeners.delete(listener)
   },
   pendingApprovals: async () => [...approvals.values()],
+  lastAnswer: async (sessionId: string) => {
+    const res = await phoneFetch(`/api/last?session=${encodeURIComponent(sessionId)}`, { headers: headers() })
+    return res.ok ? ((await res.json()) as { text: string }).text : ''
+  },
   onApprovalRequest: (listener: (request: ApprovalRequest) => void) => {
     requestListeners.add(listener)
     return () => requestListeners.delete(listener)

@@ -35,3 +35,10 @@ body { -webkit-text-size-adjust: 100%; }
 .phone-new-form .warn { color: var(--ask); margin: 0; }
 .phone-start { border: 0; border-radius: 8px; background: var(--accent); color: #fff; font: inherit; font-weight: 700; padding: 12px; }
 .phone-start:disabled { opacity: 0.5; }
+
+/* "Your turn" on the phone (see turnAnswer.tsx and styles.css): above the list, sized for a finger. */
+.phone-heading { margin: 0; padding: 14px 16px 4px; font-size: 13px; font-weight: 700; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+.phone-turns .turn-list { padding: 4px 8px; overflow: visible; }
+.phone-turns .turn-title { max-width: 60%; }
+.phone-turns .turn-pick { color: inherit; font: inherit; }
+.phone-turns .turn-write textarea { font-size: 16px; }

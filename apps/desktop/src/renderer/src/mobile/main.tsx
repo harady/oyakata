@@ -3,16 +3,18 @@
 // a pairing code (`#pair=…` in the address, from the QR code in Settings → Phone), it keeps the
 // token it gets for it and sends it with every request; it never uses cookies.
 
-import { installPhoneBridge, phoneFetch, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent } from './bridge'
+import { installPhoneBridge, phoneFetch, sendPhoneMessage, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent } from './bridge'
 import { forgetRelay, RelayLink, relayInviteFromPage } from './relayLink'
 import { onNoteTapped, pushState, refreshPush, turnPushOff, turnPushOn, type PushState } from './pagePush'
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { STATUS_SHORT_LABEL, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
+import { phoneTurns, STATUS_SHORT_LABEL, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
 import { AgentMark, STATUS_ICON } from '../agentMark'
 import { ChatView } from '../chat'
 import { setLanguage, t } from '../i18n'
 import { loadItem, saveItem } from '../storage'
+import { TurnAnswer } from '../turnAnswer'
+import { agoText } from '../usage'
 import '../styles.css'
 import './mobile.css'
 
@@ -65,6 +67,11 @@ function App() {
   const [open, setOpen] = useState<string | null>(null)
   // The page to start a new session on, over the list.
   const [starting, setStarting] = useState(false)
+  // "Your turn": the session open in it (none: the first), and those answered and not yet seen at work.
+  const [picked, setPicked] = useState<string | null>(null)
+  const [answered, setAnswered] = useState<ReadonlyMap<string, number>>(new Map())
+  // The session a tapped note named, until the list to find it in has come.
+  const [noted, setNoted] = useState<string | null>(null)
 
   useEffect(() => {
     let stopped = false
@@ -149,11 +156,11 @@ function App() {
       const id = /(?:^|[#&])session=([A-Za-z0-9_-]{1,80})/.exec(location.hash)?.[1]
       if (!id) return
       history.replaceState(null, '', location.pathname)
-      show(id)
+      setNoted(id)
     }
     fromAddress()
     window.addEventListener('hashchange', fromAddress)
-    const stop = onNoteTapped(show)
+    const stop = onNoteTapped(setNoted)
     return () => {
       window.removeEventListener('hashchange', fromAddress)
       stop()
@@ -161,6 +168,18 @@ function App() {
   }, [])
 
   const sessions = phase.kind === 'live' ? (phase.snapshot?.sessions ?? []) : []
+  const turns = phoneTurns(sessions).filter((s) => answered.get(s.id) !== s.since)
+
+  // A tapped note: its session comes to the front of "Your turn" when it waits there, else its chat.
+  const listed = phase.kind === 'live' && phase.snapshot !== null
+  useEffect(() => {
+    if (!noted || !listed) return
+    setNoted(null)
+    if (!turns.some((s) => s.id === noted)) return show(noted)
+    setPicked(noted)
+    setStarting(false)
+    setOpen(null)
+  }, [noted, listed])
   const opened = open ? sessions.find((s) => s.id === open) : undefined
   const link = phase.kind === 'live' && <span className={`phone-link ${phase.connected ? 'on' : ''}`}>{phase.connected ? t('Connected') : t('Reconnecting…')}</span>
   if (starting && phase.kind === 'live' && phase.snapshot) {
@@ -182,6 +201,19 @@ function App() {
           <p>{t('This phone is not paired. On the computer, open Oyakata, Settings, Phone, and scan the pairing code shown there.')}</p>
         </div>
       )}
+      {turns.length > 0 && (
+        <PhoneTurns
+          turns={turns}
+          picked={picked}
+          onPick={setPicked}
+          onOpen={show}
+          onSent={(s) => {
+            setAnswered((all) => new Map(all).set(s.id, s.since))
+            setPicked(null)
+          }}
+        />
+      )}
+      {turns.length > 0 && <h2 className="phone-heading">{t('All sessions')}</h2>}
       {phase.kind === 'live' && phase.snapshot && <SessionList sessions={sessions} onOpen={show} />}
       {phase.kind === 'live' && phase.snapshot && <PushToggle />}
     </div>
@@ -228,6 +260,40 @@ function StatusBadge(props: { status: MobileSession['status'] }) {
       </span>
       {t(STATUS_SHORT_LABEL[props.status])}
     </span>
+  )
+}
+
+/** The sessions waiting for the person, one open at a time with the way to answer it (see turnAnswer.tsx). */
+function PhoneTurns(props: {
+  turns: readonly MobileSession[]
+  picked: string | null
+  onPick: (id: string) => void
+  onOpen: (id: string) => void
+  onSent: (session: MobileSession) => void
+}) {
+  const open = props.turns.find((s) => s.id === props.picked) ?? props.turns[0]
+  const now = Date.now()
+  return (
+    <section className="phone-turns" aria-label={t('Your turn')}>
+      <h2 className="phone-heading">{t('Your turn')} <span className="turn-count">{props.turns.length}</span></h2>
+      <ol className="turn-list">
+        {props.turns.map((s) => (
+          <li key={s.id} className={s === open ? 'open' : ''}>
+            <div className="turn-row">
+              <button type="button" className="turn-pick" aria-expanded={s === open} onClick={() => props.onPick(s.id)}>
+                <AgentMark vendor={s.vendor} size={16} />
+                <span className="turn-title">{s.title}</span>
+                <span className="turn-meta">{[s.folder, agoText(s.since, now)].join(' · ')}</span>
+              </button>
+              <button type="button" className="mini" onClick={() => props.onOpen(s.id)}>{t('Open')}</button>
+            </div>
+            {s === open && (
+              <TurnAnswer key={s.id} session={s} status={s.status} since={s.since} send={(text) => sendPhoneMessage(s.id, text)} onSent={() => props.onSent(s)} />
+            )}
+          </li>
+        ))}
+      </ol>
+    </section>
   )
 }
 

@@ -128,6 +128,7 @@ import {
   sessionById,
   workingNow,
 } from './appState'
+import { lastAnswer } from './sessionRead'
 
 // Development and test hooks:
 //   OYAKATA_USER_DATA    use a separate data folder (keeps tests away from your real state)
@@ -644,6 +645,10 @@ app.whenReady().then(async () => {
         return startScheduledRun({ id: PHONE_START_TASK_ID, name: '', enabled: true, schedule: { kind: 'manual' }, vendor: start.vendor, cwd, prompt: start.prompt, createdAt: Date.now() })
       },
       pendingApprovals: () => pendingApprovals(),
+      lastAnswer: async (sessionId) => {
+        const session = sessionById(sessionId)
+        return (session && (await lastAnswer(session))) ?? ''
+      },
       answerApproval: (id, answer) => {
         const asked = pendingApprovals().find((r) => r.id === id)
         const ok = answerApproval(id, answer)

@@ -4,6 +4,7 @@
 
 import { jumpItems, type JumpItem } from './jumpPalette.ts'
 import type { AppState } from './index.ts'
+import type { MobileSession } from './mobile.ts'
 import type { SessionStatus } from './status.ts'
 
 export interface TurnItem extends JumpItem {
@@ -15,6 +16,11 @@ export interface TurnItem extends JumpItem {
 export function isPersonsTurn(status: SessionStatus, unread: boolean): boolean {
   if (status === 'needs-approval') return true
   return unread && (status === 'waiting' || status === 'quiet')
+}
+
+/** Of the sessions a phone is shown, those waiting for the person, the longest waiting first. */
+export function phoneTurns(sessions: readonly MobileSession[]): MobileSession[] {
+  return sessions.filter((s) => s.vendor !== 'shell' && isPersonsTurn(s.status, s.unread)).sort((a, b) => a.since - b.since)
 }
 
 /** The sessions waiting for the person, the longest waiting first. Plain shells are never listed. */
