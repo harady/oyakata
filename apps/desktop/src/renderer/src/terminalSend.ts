@@ -1,4 +1,4 @@
-import { chatPastes, terminalDropPastes, pathForTerminal, isCodexCompactCommand, selectorOpen, claudeInputTyped, claudeInputHolds, type ChatAttachment, type Session } from '@oyakata/core'
+import { chatPastes, terminalDropPastes, pathForTerminal, isCodexCompactCommand, selectorOpen, claudeInputTyped, claudeInputHolds, claudePasting, type ChatAttachment, type Session } from '@oyakata/core'
 import { streamingReplyOf } from './streamingReplies'
 import { t } from './i18n'
 import { firstMessageDone } from './firstMessages'
@@ -62,8 +62,8 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
   const pastes = chatPastes(vendor, text, attachments)
   const d = e?.drawing
   if (!e || !d?.opened || replaying(d) || !pastes.length || e.status === 'not-started' || e.status === 'exited') return false
-  // Each paste is its own bracketed paste, a moment apart, so an image path pasted alone is
-  // taken in as an image before the next paste begins. A message sent while the one before
+  // Each paste is its own bracketed paste, so an image path pasted alone is taken in as an image
+  // before the next paste begins (Claude Code shows it in its box). A message sent while the one before
   // still waits for its Enter starts after it, so the two do not run into one.
   // A message from another session still waiting for its Enter in this box would be sent with this
   // one as a single message: it is taken out again, and given after this one.
@@ -73,17 +73,34 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
     takeOwnWordsBack(sessionId, d)
     dropGoOnWaiting(sessionId)
   }
+  // Claude Code's images go first, each pasted alone; Enter follows the last paste.
+  const images = vendor === 'claude' ? attachments.filter((a) => a.image).length : 0
+  const last = pastes[pastes.length - 1] ?? ''
+  // A long paste takes the agent longer to take in before Enter counts as sending it. Codex
+  // treats an Enter that comes right after many lines as one more line of the paste.
+  const enterAfter = SUBMIT_AFTER_MS + (last.includes('\n') ? MULTILINE_EXTRA_MS : 0) + Math.min(2000, Math.round(last.length / 40))
   const now = Date.now()
-  let at = Math.max(0, (inputFreeAt.get(sessionId) ?? 0) - now)
+  // A message still going into the box before this one: this one follows it, a moment after its
+  // Enter, so the two do not run into one.
+  const before = going.get(sessionId)
+  const startAt = Math.max(now, inputFreeAt.get(sessionId) ?? 0)
+  // The box is this message's until its Enter, for as long as its images could take to go in.
+  let freeAt = startAt + images * IMAGE_TAKE_MAX_MS + enterAfter + SUBMIT_AFTER_MS
+  inputFreeAt.set(sessionId, freeAt)
   // When the app's own last paste went in: keys pressed after it are someone's. A paste is input in
   // the terminal too, so keys pressed between two of its pastes (an image's and the words') are
   // noted as the next goes in.
   let pastedAt = now
   let typedBetween = false
-  for (const [i, paste] of pastes.entries()) {
-    setTimeout(() => {
+  const put = (async () => {
+    if (before) {
+      await before.catch(() => {})
+      await pause(SUBMIT_AFTER_MS)
+    } else await pause(startAt - now)
+    for (const [i, paste] of pastes.entries()) {
       if (i > 0 && typedSince(sessionId, pastedAt)) typedBetween = true
-      if (hold?.cancelled) return
+      if (hold?.cancelled) continue
+      const marks = i < images ? imagesInBox(sessionId) : null
       if (e.drawing === d) d.term.paste(paste)
       if (hold) {
         hold.pasted = true
@@ -91,16 +108,20 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
       }
       pastedAt = Date.now()
       typedAfterMail.set(sessionId, '')
-    }, at)
-    at += i === pastes.length - 1 ? 0 : IMAGE_PASTE_MS
-  }
-  const last = pastes[pastes.length - 1] ?? ''
-  // A long paste takes the agent longer to take in before Enter counts as sending it. Codex
-  // treats an Enter that comes right after many lines as one more line of the paste.
-  const wait = at + SUBMIT_AFTER_MS + (last.includes('\n') ? MULTILINE_EXTRA_MS : 0) + Math.min(2000, Math.round(last.length / 40))
-  const freeAt = now + wait + SUBMIT_AFTER_MS
-  inputFreeAt.set(sessionId, freeAt)
-  setTimeout(() => {
+      // Words or Enter that went in while Claude Code still reads an image would go without it, and
+      // the image with the next message. When it is still reading it after a long while, the words
+      // are not given: the message shows as not delivered.
+      if (i < images && !(await imageTaken(sessionId, paste, marks, () => e.drawing !== d))) {
+        if (inputFreeAt.get(sessionId) === freeAt) inputFreeAt.set(sessionId, Date.now())
+        return after?.('held')
+      }
+    }
+    if (images || before) {
+      const pastedFreeAt = Date.now() + enterAfter + SUBMIT_AFTER_MS
+      if (inputFreeAt.get(sessionId) === freeAt) inputFreeAt.set(sessionId, pastedFreeAt)
+      freeAt = pastedFreeAt
+    }
+    await pause(enterAfter)
     if (e.drawing !== d) return after?.('gone')
     // Someone has typed there since the first paste, or is putting words together with an IME:
     // Enter would send their words with it. The message is left in the box, where they see it.
@@ -114,8 +135,56 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
     // screen it opened (as the choice of how to sign in).
     if (!COMMAND.test(text.trimStart())) confirmSubmitted(sessionId, 2, freeAt)
     if (isGoOnWords(text)) watchOwnWords(sessionId, entered.get(sessionId))
-  }, wait)
+  })()
+  going.set(sessionId, put)
+  void put.finally(() => {
+    if (going.get(sessionId) === put) going.delete(sessionId)
+  })
   return true
+}
+
+/** The message each session's box is taking in now, if any: the next one waits for it (see sendMessage). */
+const going = new Map<string, Promise<void>>()
+
+const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, Math.max(0, ms)))
+
+/** How often Claude Code's box is looked at while it takes in a pasted image. */
+const IMAGE_LOOK_MS = 50
+/** How long Claude Code is given to take in a pasted image before the message is given up. */
+const IMAGE_TAKE_MAX_MS = 30_000
+
+/** What Claude Code's input box holds, or null when no box can be read on its screen. */
+const claudeBox = (sessionId: string) => claudeInputTyped(screenLines(sessionId, 40, { currentScreen: true, withoutDim: true }))
+/** How many images a box holds: Claude Code shows each as "[Image #2]". */
+const imageMarks = (box: string) => (box.match(/\[Image #\d+\]/g) ?? []).length
+
+/** How many images Claude Code's input box shows, or null when no box can be read. */
+function imagesInBox(sessionId: string): number | null {
+  const box = claudeBox(sessionId)
+  return box === null ? null : imageMarks(box)
+}
+
+/**
+ * Waits for Claude Code to take in an image whose path was just pasted alone. It reads the file, and
+ * shrinks a large one, before it shows "[Image #N]" in its box: 1.5 to 3.5 seconds for a 6 MB PNG
+ * (Claude Code 2.1.346), while "Pasting…" shows under the box. True once the box shows one more
+ * image, or the path as words (a file it could not read as an image, kept as text, at once), or when
+ * `gone`. After a moment, it is waited for only while Claude Code still says "Pasting…": with
+ * nothing on the screen to tell (a box that cannot be read, a version that draws it otherwise), it
+ * goes on then, as it always did. False when Claude Code still says so after IMAGE_TAKE_MAX_MS.
+ */
+async function imageTaken(sessionId: string, path: string, marks: number | null, gone: () => boolean): Promise<boolean> {
+  const plain = (s: string) => s.replace(/["'\s]/g, '').replace(/\\/g, '/')
+  const since = Date.now()
+  for (;;) {
+    await pause(IMAGE_LOOK_MS)
+    if (gone()) return true
+    const box = marks === null ? null : claudeBox(sessionId)
+    if (marks !== null && box !== null && (imageMarks(box) > marks || plain(box).includes(plain(path)))) return true
+    const waited = Date.now() - since
+    if (waited >= IMAGE_PASTE_MS && !claudePasting(screenLines(sessionId, 40, { currentScreen: true }))) return true
+    if (waited >= IMAGE_TAKE_MAX_MS) return false
+  }
 }
 
 /**
@@ -212,7 +281,7 @@ export function typedSince(sessionId: string, at: number): boolean {
   return (lastInputAt.get(sessionId) ?? 0) > at || composing.has(sessionId)
 }
 
-/** Time for the agent to read an image pasted as its path before the next paste. */
+/** Time for the agent to read an image pasted as its path before the next paste, where its box cannot be read. */
 export const IMAGE_PASTE_MS = 500
 
 /** Types files' paths into a terminal, a moment apart, so each image path is taken in on its own. */
