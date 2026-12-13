@@ -909,12 +909,20 @@ try {
   await box.fill('slow')
   await box.press('Enter')
   await until(async () => (await page.locator('.chat-streaming').innerText()).includes('Thinking for a long while'))
+  // The reply comes on the agent's output at once, but its own message only once the app reads the
+  // conversation's file again (every 600 ms): until then that message still shows as a card.
+  check('the long reply’s own message leaves the queue once the conversation has it',
+    await until(async () => (await page.locator('.chat-sent-card').count()) === 0),
+    JSON.stringify(await page.locator('.chat-sent-card').allInnerTexts()))
   for (const words of sentMeanwhile) {
     await box.fill(words)
     await box.press('Enter')
     await until(async () => (await page.locator('.chat-sent-card').filter({ hasText: words }).count()) === 1)
   }
-  check('messages sent while it works wait as queued', (await page.locator('.chat-sent-card').count()) === sentMeanwhile.length)
+  const cardsMeanwhile = await page.locator('.chat-sent-card').allInnerTexts()
+  check('messages sent while it works wait as queued',
+    cardsMeanwhile.length === sentMeanwhile.length && sentMeanwhile.every((words) => cardsMeanwhile.some((card) => card.includes(words))),
+    JSON.stringify(cardsMeanwhile))
   await page.locator('.composer .stop').click()
   check('stopped, it takes them all as one message', await until(async () => (await page.locator('.chat-user').filter({ hasText: sentMeanwhile[1] }).count()) === 1), (await page.locator('.chat-list').innerText()).slice(-300))
   check('and none of them is left waiting while it works on them',
