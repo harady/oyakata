@@ -447,8 +447,10 @@ async function copyIncluded(root: string, worktree: string): Promise<string[]> {
   for (const file of ignored.out.split('\0').filter(Boolean)) {
     const to = resolve(worktree, file)
     if (relative(worktree, to).startsWith('..')) continue
+    // Taken away meanwhile (removed right after it was made): the copy would make its folder again.
+    if (!existsSync(worktree)) break
     try {
-      await mkdir(dirname(to), { recursive: true })
+      if (dirname(to) !== resolve(worktree)) await mkdir(dirname(to), { recursive: true })
       await copyFile(join(root, file), to)
       copied.push(file)
     } catch {
