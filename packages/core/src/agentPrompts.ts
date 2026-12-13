@@ -266,6 +266,17 @@ export function claudeInputTyped(lines: readonly string[], plainExampleAtStart =
 }
 
 /**
+ * Whether Claude Code says, under its input box, that it is still taking in a paste: it shows
+ * "Pasting…" there while it reads, and shrinks, an image whose path was pasted, until the image
+ * shows in the box as "[Image #N]" (Claude Code 2.1.346; seconds for a large image).
+ */
+export function claudePasting(lines: readonly string[]): boolean {
+  const bottom = apartFromRules(lines).filter((l) => l.trim()).slice(-12)
+  const under = bottom.findLastIndex((l) => BOX_RULE.test(l))
+  return under >= 0 && bottom.slice(under + 1).some((l) => /^\s*Pasting(?:…|\.\.\.)/.test(l))
+}
+
+/**
  * Whether Claude Code holds a permission prompt or a question back until the words in its input box
  * are sent or cleared, as it says just above the box (2.1.339). Enter then sends those words and
  * answers nothing. A narrow terminal wraps the line.

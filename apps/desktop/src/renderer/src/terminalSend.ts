@@ -1,4 +1,4 @@
-import { chatPastes, terminalDropPastes, pathForTerminal, isCodexCompactCommand, selectorOpen, claudeInputTyped, claudeInputHolds, type ChatAttachment, type Session } from '@oyakata/core'
+import { chatPastes, terminalDropPastes, pathForTerminal, isCodexCompactCommand, selectorOpen, claudeInputTyped, claudeInputHolds, claudePasting, type ChatAttachment, type Session } from '@oyakata/core'
 import { streamingReplyOf } from './streamingReplies'
 import { t } from './i18n'
 import { firstMessageDone } from './firstMessages'
@@ -109,8 +109,8 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
       pastedAt = Date.now()
       typedAfterMail.set(sessionId, '')
       // Words or Enter that went in while Claude Code still reads an image would go without it, and
-      // the image with the next message. When it does not take the image at all, the words are not
-      // given: the message shows as not delivered.
+      // the image with the next message. When it is still reading it after a long while, the words
+      // are not given: the message shows as not delivered.
       if (i < images && !(await imageTaken(sessionId, paste, marks, () => e.drawing !== d))) {
         if (inputFreeAt.get(sessionId) === freeAt) inputFreeAt.set(sessionId, Date.now())
         return after?.('held')
@@ -169,8 +169,9 @@ function imagesInBox(sessionId: string): number | null {
  * shrinks a large one, before it shows "[Image #N]" in its box: 1.5 to 3.5 seconds for a 6 MB PNG
  * (Claude Code 2.1.346), while "Pasting…" shows under the box. True once the box shows one more
  * image, or the path as words (a file it could not read as an image, kept as text, at once), or when
- * `gone`; false when it shows neither within IMAGE_TAKE_MAX_MS. Where the box could not be read
- * before the paste, or cannot be read now, it waits a moment, as before, and goes on.
+ * `gone`. After a moment, it is waited for only while Claude Code still says "Pasting…": with
+ * nothing on the screen to tell (a box that cannot be read, a version that draws it otherwise), it
+ * goes on then, as it always did. False when Claude Code still says so after IMAGE_TAKE_MAX_MS.
  */
 async function imageTaken(sessionId: string, path: string, marks: number | null, gone: () => boolean): Promise<boolean> {
   const plain = (s: string) => s.replace(/["'\s]/g, '').replace(/\\/g, '/')
@@ -178,13 +179,10 @@ async function imageTaken(sessionId: string, path: string, marks: number | null,
   for (;;) {
     await pause(IMAGE_LOOK_MS)
     if (gone()) return true
-    const waited = Date.now() - since
     const box = marks === null ? null : claudeBox(sessionId)
-    if (marks === null || box === null) {
-      if (waited >= IMAGE_PASTE_MS) return true
-      continue
-    }
-    if (imageMarks(box) > marks || plain(box).includes(plain(path))) return true
+    if (marks !== null && box !== null && (imageMarks(box) > marks || plain(box).includes(plain(path)))) return true
+    const waited = Date.now() - since
+    if (waited >= IMAGE_PASTE_MS && !claudePasting(screenLines(sessionId, 40, { currentScreen: true }))) return true
     if (waited >= IMAGE_TAKE_MAX_MS) return false
   }
 }

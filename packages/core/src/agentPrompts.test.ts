@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { askAnswered, askAnswerKeys, claudeAsksAfterBox, claudeInputEmpty, claudeInputHolds, claudeInputTyped, codexInputEmpty, codexModelSwitchMenu, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, screenShape, selectorOpen } from './index.ts'
+import { askAnswered, askAnswerKeys, claudeAsksAfterBox, claudeInputEmpty, claudePasting, claudeInputHolds, claudeInputTyped, codexInputEmpty, codexModelSwitchMenu, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, screenShape, selectorOpen } from './index.ts'
 
 const color = { question: 'Which color?', options: [{ label: 'Red' }, { label: 'Blue' }], multiSelect: false }
 const toppings = { question: 'Which toppings?', options: [{ label: 'Egg' }, { label: 'Leek' }, { label: 'Pork' }], multiSelect: true }
@@ -126,6 +126,18 @@ test("what is typed in Claude Code's input box is read, its lines joined", () =>
   const scrolled = ['✻ Idle · 3m', '─── ↑ more above ' + '─'.repeat(40), '  second line of the message', '  third line', status, '  ⏵⏵ bypass permissions on']
   assert.equal(claudeInputTyped(scrolled), 'second line of the message  third line')
   assert.equal(claudeInputEmpty(scrolled), false)
+})
+
+test("Claude Code saying under its box that it is still taking in a paste is read", () => {
+  // As Claude Code 2.1.346 draws it while it reads a large image whose path was pasted, and after.
+  const under = '  Pasting…' + ' '.repeat(60) + '◐ medium · /effort'
+  assert.equal(claudePasting(['', rule, '❯ ', rule, under]), true)
+  assert.equal(claudePasting(['', rule, '❯ [Image #1]', rule, under]), true)
+  assert.equal(claudePasting(['', ...inputBox('❯ [Image #1]')]), false)
+  // The word above the box, in the conversation or typed in the box, is not it.
+  assert.equal(claudePasting(['  Pasting… the logs', '', ...inputBox('❯ ')]), false)
+  assert.equal(claudePasting(['', rule, '❯ Pasting… is slow', rule, '  [Opus 5.5]']), false)
+  assert.equal(claudePasting(['  Pasting…']), false)
 })
 
 test('the bottom of a screen is told to the log with its words hidden, its marks kept', () => {
