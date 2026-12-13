@@ -2,6 +2,8 @@
 
 Thank you for wanting to help. Oyakata is built by a small team with a clear direction, and reviewing a change often takes longer than writing it. The rules below keep that review small, so that good changes get in quickly.
 
+Questions and loose ideas go to [Discussions](https://github.com/harady/oyakata/discussions); bugs and feature requests go to [issues](https://github.com/harady/oyakata/issues).
+
 Found a security problem? Do not open a public issue or pull request. Report it privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## Report a bug
