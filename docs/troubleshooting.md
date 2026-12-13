@@ -1,6 +1,6 @@
 # Troubleshooting on Windows
 
-On Linux (experimental), see [Install and update](install-and-update.md#linux-experimental): what to do when the AppImage asks for FUSE, and where it runs [without the sandbox](install-and-update.md#the-sandbox).
+On Linux (experimental), see [Install and update](install-and-update.md#linux-experimental): what to do when the AppImage asks for FUSE, and where it runs [without the sandbox](install-and-update.md#the-sandbox) (the .deb and .rpm do not).
 
 ## Windows stops the installer
 

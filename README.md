@@ -59,16 +59,17 @@ Oyakata updates itself. When a new version is ready, **Update x.y.z ready · Res
 
 The Linux build is tested much less than the Windows one, so expect rough edges.
 
-> **On some setups it runs without the Chromium sandbox,** without saying so, Ubuntu 24.04 with its default settings among them. [Read what that means](docs/install-and-update.md#the-sandbox) before you use it.
+> **On some setups the AppImage runs without the Chromium sandbox,** without saying so, Ubuntu 24.04 with its default settings among them; the .deb and .rpm keep it on. [Read what that means](docs/install-and-update.md#the-sandbox) before you use it.
 
-It is an AppImage for x86_64: download `Oyakata-<version>-x86_64.AppImage` from [Releases](https://github.com/harady/oyakata/releases/latest), make it executable and run it.
+[Releases](https://github.com/harady/oyakata/releases/latest) has it for x86_64 as a .deb, an .rpm and an AppImage:
 
 ```bash
-chmod +x Oyakata-*-x86_64.AppImage
-./Oyakata-*-x86_64.AppImage
+sudo apt install ./Oyakata-*-amd64.deb        # Debian, Ubuntu
+sudo dnf install ./Oyakata-*-x86_64.rpm       # Fedora
+chmod +x Oyakata-*-x86_64.AppImage && ./Oyakata-*-x86_64.AppImage   # anywhere, nothing installed
 ```
 
-If it says that AppImages require FUSE, [install FUSE 2](https://docs.appimage.org/user-guide/troubleshooting/fuse.html) (on Ubuntu 24.04 the package is `libfuse2t64`). Install and sign in to an agent CLI as above. On Linux, closing the window quits Oyakata and stops its agents; see [what differs](docs/install-and-update.md#linux-experimental).
+If the AppImage says that AppImages require FUSE, [install FUSE 2](https://docs.appimage.org/user-guide/troubleshooting/fuse.html) (on Ubuntu 24.04 the package is `libfuse2t64`). Install and sign in to an agent CLI as above. On Linux, closing the window quits Oyakata and stops its agents; see [what differs](docs/install-and-update.md#linux-experimental).
 
 ## Getting started
 

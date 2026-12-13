@@ -11,6 +11,8 @@ extraMetadata:
   # Windows shows the package's description as the setup file's and the uninstaller's description
   # (its properties, its entry in Task Manager) and as the shortcuts' tooltip: the app's name there.
   description: Oyakata
+  # The Linux packages' home page (left out, it would be taken from the git remote).
+  homepage: https://github.com/harady/oyakata
 directories:
   output: dist
 # Chromium's translations of its own screens (menus, spell-check marks, dialogs). The app has English
@@ -120,9 +122,19 @@ linux:
   files:
     - "!node_modules/node-pty/prebuilds/**"
   extraFiles: *notices
+  # The AppImage runs as it is; the .deb (Debian, Ubuntu) and .rpm (Fedora, openSUSE) install to
+  # /opt/Oyakata. All three update themselves from the same latest-linux.yml: each installed copy
+  # takes the file of its own kind (the packages mark theirs in resources/package-type). The
+  # packages are built after the AppImage, so the AppImage carries no such mark.
   target:
     - target: AppImage
       arch: [x64]
+    - target: deb
+      arch: [x64]
+    - target: rpm
+      arch: [x64]
+  # The packages' maintainer field (the app's package.json has no author email).
+  maintainer: Oyakata contributors
   category: Development
   artifactName: Oyakata-${version}-${arch}.${ext}
   synopsis: A workbench for coding agents
@@ -130,7 +142,8 @@ linux:
   description: A workbench for coding agents
   # No arguments in the menu entry: left unset, electron-builder writes --no-sandbox there, which
   # turns the sandbox off even where it works. Where it cannot, the AppImage's own start script
-  # still adds the flag (it tries `unshare -Ur true` first).
+  # still adds the flag (it tries `unshare -Ur true` first). The packages need none: installing
+  # one adds an AppArmor profile that lets the sandbox run where the system restricts it.
   executableArgs: []
 # Each system's files are added to a draft release of the version, and installed copies see it
 # only once the draft is published by hand, after every system's files are in (the macOS ones

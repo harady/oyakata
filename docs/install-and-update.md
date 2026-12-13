@@ -10,15 +10,21 @@ Settings → General → **Updates** shows your version and has **Check for upda
 
 ## Linux (experimental)
 
-The Linux build is tested much less than the Windows one. It is an AppImage for x86_64, so there is nothing to install: download `Oyakata-<version>-x86_64.AppImage` from [Releases](https://github.com/harady/oyakata/releases/latest), then run `chmod +x` on it and start it. If it says that AppImages require FUSE, [install FUSE 2](https://docs.appimage.org/user-guide/troubleshooting/fuse.html) (on Ubuntu 24.04 the package is `libfuse2t64`).
+The Linux build is tested much less than the Windows one. [Releases](https://github.com/harady/oyakata/releases/latest) has it for x86_64 in three forms:
 
-It updates itself from GitHub Releases: **Update x.y.z ready · Restart** appears in the top bar, as on Windows. Installing the update replaces the AppImage file; when its name carries a version, the new file is named after the new one, so a shortcut to the old name has to be pointed at it.
+- **.deb**, for Debian, Ubuntu and the systems built on them: `sudo apt install ./Oyakata-<version>-amd64.deb`
+- **.rpm**, for Fedora, openSUSE and their kin: `sudo dnf install ./Oyakata-<version>-x86_64.rpm` (on openSUSE, `sudo zypper install` it)
+- **AppImage**, which needs no installing: run `chmod +x` on `Oyakata-<version>-x86_64.AppImage` and start it. If it says that AppImages require FUSE, [install FUSE 2](https://docs.appimage.org/user-guide/troubleshooting/fuse.html) (on Ubuntu 24.04 the package is `libfuse2t64`).
+
+The packages install Oyakata to `/opt/Oyakata`, with a menu entry and the `oyakata` command. Where you can, choose a package over the AppImage: it keeps [the sandbox](#the-sandbox) on.
+
+Each updates itself from GitHub Releases: **Update x.y.z ready · Restart** appears in the top bar, as on Windows, and each takes the new version in its own form. A package is updated by the system's package manager (dpkg or apt; zypper, dnf, yum or rpm), so installing the update asks for an administrator's password, when you press **Restart** or when you quit. The AppImage replaces its file instead; when its name carries a version, the new file is named after the new one, so a shortcut to the old name has to be pointed at it.
 
 ### The sandbox
 
-The app's windows, and the pages you open in its browser, are meant to run inside Chromium's sandbox. Where the system restricts unprivileged user namespaces, as Ubuntu 24.04 does by default, the AppImage starts Oyakata with `--no-sandbox` instead, without saying so (adding an AppArmor profile for Oyakata does not change this for the AppImage).
+The app's windows, and the pages you open in its browser, are meant to run inside Chromium's sandbox. Some systems restrict what the sandbox needs (unprivileged user namespaces), as Ubuntu 24.04 does by default. Installing the .deb or .rpm lets it run there all the same: the package adds an AppArmor profile for Oyakata where the system uses AppArmor, or lets the sandbox's helper start with the rights it needs where it cannot use namespaces. The AppImage cannot do either: there it starts Oyakata with `--no-sandbox` instead, without saying so (adding an AppArmor profile by hand does not change this for the AppImage).
 
-Then neither is sandboxed. If that matters to you, open only pages you trust in the app's browser, or do not use the Linux build yet.
+Then neither is sandboxed. If that matters to you, install the .deb or .rpm instead, or open only pages you trust in the app's browser.
 
 ### What differs from Windows
 

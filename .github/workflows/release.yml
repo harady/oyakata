@@ -1,5 +1,6 @@
-# Builds the Windows and Linux installers and adds them to a draft GitHub Release when a version
-# tag (v0.0.2, ...) is pushed. The tag must match apps/desktop/package.json "version".
+# Builds the Windows installer and the Linux AppImage, .deb and .rpm, and adds them to a draft
+# GitHub Release when a version tag (v0.0.2, ...) is pushed. The tag must match
+# apps/desktop/package.json "version".
 #
 # The macOS files are built here only when the repository has the signing certificate and the
 # notarization credentials (the secrets MAC_CERTS, a base64 .p12 of the "Developer ID Application"
@@ -121,6 +122,10 @@ jobs:
         if: steps.chosen.outputs.run == 'true' && matrix.system == 'linux'
         working-directory: apps/desktop/node_modules/node-pty
         run: npx --yes node-gyp@11 rebuild
+      # electron-builder makes the .rpm with rpmbuild, which the runner does not have.
+      - name: Add the tool that makes the .rpm
+        if: steps.chosen.outputs.run == 'true' && matrix.system == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends rpm
       # Windows releases are signed through SignPath once the repository has its API token (the
       # secret SIGNPATH_API_TOKEN) and its names (the variables below). Until then they are built
       # and published unsigned, by the step after these. A token without the names stops the build
@@ -330,5 +335,7 @@ jobs:
             apps/desktop/dist/*.dmg
             apps/desktop/dist/*.zip
             apps/desktop/dist/*.AppImage
+            apps/desktop/dist/*.deb
+            apps/desktop/dist/*.rpm
             apps/desktop/dist/*.yml
           if-no-files-found: error
