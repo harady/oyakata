@@ -1,4 +1,4 @@
-# Builds the Windows installer and the Linux AppImage, .deb and .rpm, and adds them to a draft
+# Builds the Windows installers (x64 and Arm) and the Linux AppImage, .deb and .rpm, and adds them to a draft
 # GitHub Release when a version tag (v0.0.2, ...) is pushed. The tag must match
 # apps/desktop/package.json "version".
 #
@@ -26,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       systems:
-        description: 'Systems to build (windows, macos, linux; comma-separated)'
+        description: 'Systems to build (windows, windows-arm64, macos, linux; comma-separated)'
         default: 'macos,linux'
 
 permissions:
@@ -58,6 +58,12 @@ jobs:
           - system: windows
             runner: windows-latest
             script: release
+          # Windows on Arm, built on the same x64 runner (electron-builder fetches the Arm Electron,
+          # and the terminal library ships its Arm part). Its own installer, and latest-arm64.yml,
+          # which copies on Arm read instead of latest.yml (src/main/updateSource.ts). Not signed
+          # through SignPath yet: the signing steps below are for the x64 build.
+          - system: windows-arm64
+            runner: windows-latest
           - system: macos
             runner: macos-latest
             script: release:mac:signed # on a tag only with the certificate (see the top)
@@ -300,7 +306,7 @@ jobs:
           gh release upload $env:TAG "dist/$name" "dist/$name.blockmap" dist/latest.yml --clobber
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build and publish
-        if: steps.chosen.outputs.run == 'true' && github.event_name == 'push' && steps.signpath.outputs.on != 'true' && matrix.system != 'macos'
+        if: steps.chosen.outputs.run == 'true' && github.event_name == 'push' && steps.signpath.outputs.on != 'true' && (matrix.system == 'windows' || matrix.system == 'linux')
         run: pnpm --filter @oyakata/desktop ${{ matrix.script }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -323,8 +329,22 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      # Named apart from the x64 installer, which keeps its name, and listed in latest-arm64.yml
+      # rather than latest.yml. Run by hand, it only builds, as below.
+      - name: Build and publish Windows on Arm
+        if: steps.chosen.outputs.run == 'true' && matrix.system == 'windows-arm64'
+        working-directory: apps/desktop
+        env:
+          GH_TOKEN: ${{ github.event_name == 'push' && secrets.GITHUB_TOKEN || '' }}
+          OYAKATA_POSTHOG_PROJECT_TOKEN: ${{ github.event_name == 'push' && secrets.OYAKATA_POSTHOG_PROJECT_TOKEN || '' }}
+          PUBLISH: ${{ github.event_name == 'push' && 'always' || 'never' }}
+        run: |
+          pnpm exec electron-vite build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm exec electron-builder --win --arm64 --publish $env:PUBLISH '-c.win.artifactName=Oyakata-Setup-${version}-arm64.${ext}' '-c.publish.channel=latest-arm64'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build only
-        if: steps.chosen.outputs.run == 'true' && github.event_name == 'workflow_dispatch'
+        if: steps.chosen.outputs.run == 'true' && github.event_name == 'workflow_dispatch' && matrix.system != 'windows-arm64'
         run: pnpm --filter @oyakata/desktop ${{ matrix.script == 'release' && 'dist' || (matrix.system == 'macos' && 'dist:mac' || 'dist:linux') }}
       - if: steps.chosen.outputs.run == 'true' && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
