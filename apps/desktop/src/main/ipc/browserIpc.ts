@@ -1,6 +1,7 @@
 import { app, type IpcMain } from 'electron'
 import { saveAttachment } from '../attachments'
 import { clearBrowserCookies, clearBrowserSiteData, picturePart } from '../browser'
+import { tabOpened } from '../agentBrowser'
 import { actOnBrowserDownload, browserDownloads } from '../browserDownloads'
 
 export function registerBrowserIpc(ipcMain: IpcMain): void {
@@ -16,6 +17,7 @@ export function registerBrowserIpc(ipcMain: IpcMain): void {
     const png = await picturePart(webContentsId, { x: 0, y: 0, width: s.width, height: s.height })
     return png ? `data:image/png;base64,${png.toString('base64')}` : null
   })
+  ipcMain.on('agentbrowser:opened', (_e, id: unknown, guestId: unknown) => tabOpened(id, guestId))
   ipcMain.handle('browser:downloads', (e, guestId: unknown) => browserDownloads(e.sender, guestId))
   ipcMain.handle('browser:download-action', (e, guestId: unknown, id: unknown, action: unknown) => actOnBrowserDownload(e.sender, guestId, id, action))
   ipcMain.handle('browser:clear-site-data', (e, guestId: unknown, origin: unknown, cookies: unknown) => clearBrowserSiteData(e.sender, guestId, origin, cookies))

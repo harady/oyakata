@@ -47,6 +47,7 @@ import { actInWindow, INTO_TURN_ACT_MS, phoneAct, startScheduledRun } from './pa
 import { unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseSession, SETTLING_EVENTS } from './approvals'
 import { holdSecret, secretFolderName, setupSecrets, sweepSecrets } from './secrets'
+import { browserCommand, requestTab, setupAgentBrowser } from './agentBrowser'
 import { startMadeWorktrees, worktreeOf } from './worktrees'
 import { agentEndedHere, runsHere } from './sessionRuntime'
 import { cliTokensDir, contextOf, forgetEndedCliTokens, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir } from './sessionHooks'
@@ -442,6 +443,7 @@ app.whenReady().then(async () => {
           return { folder: sessionFolders.get(id) ?? session.cwd, terminal }
         }),
         holdSecret,
+        browserCommand,
       ),
   }
   startSessionMail(
@@ -521,6 +523,29 @@ app.whenReady().then(async () => {
       if (!now) return
       send('agent:status', sessionId, now.status, now.source)
       noteStatus(sessionId, 'needs-approval', now.status)
+    },
+  })
+  setupAgentBrowser({
+    folder: () => join(app.getPath('userData'), 'agent-browser'),
+    openTab: (sessionId, url) => {
+      const window = (openWindows().find((w) => w.shown.has(sessionId))?.win ?? leadWindow())?.webContents
+      return window ? requestTab(window, sessionId, url) : Promise.resolve(null)
+    },
+    // The session is the person's turn while the card is open, as with a secret.
+    card: {
+      request: (request) => {
+        send('browser-access:request', request)
+        const before = statuses.get(request.sessionId)?.status ?? 'working'
+        send('agent:status', request.sessionId, 'needs-approval', 'hooks')
+        noteStatus(request.sessionId, before, 'needs-approval')
+      },
+      cleared: (id, sessionId) => {
+        send('browser-access:cleared', id, sessionId)
+        const now = statuses.get(sessionId)
+        if (!now) return
+        send('agent:status', sessionId, now.status, now.source)
+        noteStatus(sessionId, 'needs-approval', now.status)
+      },
     },
   })
   onApprovals({

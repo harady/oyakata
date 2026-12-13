@@ -160,7 +160,7 @@ import { setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
 import { FileContentPalette, JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { ConversationVisits } from './conversationVisits'
-import { BrowserLayer } from './browser'
+import { BrowserLayer, guestIdOf } from './browser'
 import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
 import { togglePagePick, type PageNotesActions } from './pageNotes'
 import { pathsOf, TerminalLinkMenu } from './terminalSearch'
@@ -553,7 +553,7 @@ export function App() {
   useScheduledStarts(stateRef, update)
   useHeldRelease()
   // A page for the app's browser, asked for by a link's menu or by a page opening a window.
-  const openPageRef = useRef<(url: string, reuse?: boolean) => void>(() => {})
+  const openPageRef = useRef<(url: string, reuse?: boolean, paneId?: string, beside?: boolean) => string | undefined>(() => undefined)
   const openChatEditorRef = useRef<(file: OpenChatEditor) => void>(() => {})
   const previewTerminalHtmlRef = useRef<(link: terminals.TerminalLink) => void>(() => {})
   useEffect(() => {
@@ -568,8 +568,20 @@ export function App() {
     const htmlLink = (e: Event) => previewTerminalHtmlRef.current((e as CustomEvent<terminals.TerminalLink>).detail)
     window.addEventListener(terminals.PREVIEW_HTML_LINK_EVENT, htmlLink)
     const off = window.oyakata.onBrowserOpen((url) => openPageRef.current(url))
+    // A tab an agent asked for (it opens beside the chat); the main process works it once it is ready.
+    const offAgentTab = window.oyakata.onAgentBrowserOpen((id, _sessionId, url) => {
+      const pageId = openPageRef.current(url, false, undefined, true)
+      const started = Date.now()
+      const wait = setInterval(() => {
+        const guest = pageId ? guestIdOf(pageId) : undefined
+        if (guest === undefined && Date.now() - started < 15_000) return
+        clearInterval(wait)
+        window.oyakata.answerAgentBrowserOpen(id, guest ?? null)
+      }, 100)
+    })
     const offReopen = window.oyakata.onBrowserReopen(() => shortcutActions.reopenClosedPage?.())
     return () => {
+      offAgentTab()
       window.removeEventListener(OPEN_IN_BROWSER_EVENT, asked)
       window.removeEventListener(OPEN_PDF_EVENT, pdf)
       window.removeEventListener(OPEN_CHAT_EDITOR_EVENT, chatFile)
@@ -1363,6 +1375,7 @@ export function App() {
       })
     })
     setFocusedPaneId((reuse ? findPage(wb.layout, shownPages)?.pane : undefined) ?? targetPane(wb.layout))
+    return id
   }
   openPageRef.current = openPage
   /** Opens the scheduled tasks' page: where it already is in this workbench, else as a tab of the pane in use. */

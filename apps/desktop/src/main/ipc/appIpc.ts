@@ -11,6 +11,7 @@ import type { AgentEvent, AppInfo, SpawnReply, SpawnRequest } from '../../shared
 import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
 import { answerSecret, pendingSecrets } from '../secrets'
+import { answerBrowserAccess, pendingBrowserAccess } from '../agentBrowser'
 import { appState, keepState, savedSettings, statePath } from '../appState'
 import { saveAttachment } from '../attachments'
 import { clearUnread, setUnread } from '../attention'
@@ -553,6 +554,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   // The value of a secret goes by this channel and no other: to the file, never to a reply or a log.
   ipcMain.handle('secret:pending', () => pendingSecrets())
   ipcMain.handle('secret:answer', (_e, id: unknown, value: unknown) => answerSecret(id, value))
+  ipcMain.handle('browser-access:pending', () => pendingBrowserAccess())
+  ipcMain.handle('browser-access:answer', (_e, id: unknown, allow: unknown) => answerBrowserAccess(id, allow))
   ipcMain.handle('approval:answer', (_e, id: string, answer: ApprovalAnswer) => answerApproval(id, answer))
   // Escape or Ctrl+C in the terminal declined the prompt there.
   ipcMain.on('approval:release', (_e, sessionId: string) => releaseSession(sessionId, { hooksOnly: true }))
