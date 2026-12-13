@@ -412,6 +412,15 @@ test('follows the reply being written, and hands it over to the conversation fil
   assert.deepEqual(streamingReplyText(reply, other as ChatItem[]), ['still here'])
 })
 
+test('the end of a turn keeps what was written until the file has it, unless it was stopped', () => {
+  const reply = [MESSAGE_START, TEXT_DELTA].flatMap(parseClaudeStreamLine).reduce(reduceStreamingReply, NO_STREAMING_REPLY)
+  const ended = reduceStreamingReply(reply, one(RESULT_OK))
+  assert.equal(ended.ended, true)
+  assert.deepEqual(streamingReplyText(ended, []), streamingReplyText(reply, []))
+  assert.deepEqual(reduceStreamingReply(reply, one(RESULT_INTERRUPTED)), NO_STREAMING_REPLY)
+  assert.deepEqual(reduceStreamingReply(reply, one(RESULT_FAILED)), NO_STREAMING_REPLY)
+})
+
 test('a new reply starts afresh, and the end of the turn clears what was streamed', () => {
   let reply = [MESSAGE_START, TEXT_DELTA].flatMap(parseClaudeStreamLine).reduce(reduceStreamingReply, NO_STREAMING_REPLY)
   reply = reduceStreamingReply(reply, { kind: 'message-start', messageId: 'msg_2' })
@@ -442,9 +451,10 @@ test('that requests were allowed for full access stays past the turn, till the n
   reply = reduceStreamingReply(reply, { kind: 'text-delta', index: 0, text: 'done' })
   assert.deepEqual(reply, { messageId: 'n', blocks: [{ index: 0, text: 'done' }], allowed: true })
   reply = reduceStreamingReply(reply, { kind: 'turn-end', isError: false, interrupted: false, subtype: 'completed' })
-  assert.deepEqual(reply, { blocks: [], allowed: true })
+  const written = { messageId: 'n', blocks: [{ index: 0, text: 'done' }], ended: true as const }
+  assert.deepEqual(reply, { ...written, allowed: true })
   assert.equal(reduceStreamingReply(reply, { kind: 'codex-allowed', on: true }), reply)
-  assert.deepEqual(reduceStreamingReply(reply, { kind: 'codex-allowed', on: false }), { blocks: [] })
+  assert.deepEqual(reduceStreamingReply(reply, { kind: 'codex-allowed', on: false }), written)
   assert.equal(reduceStreamingReply(NO_STREAMING_REPLY, { kind: 'codex-allowed', on: false }), NO_STREAMING_REPLY)
 })
 
