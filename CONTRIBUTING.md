@@ -18,10 +18,11 @@ This is how Oyakata stays simple. Every new button or setting is one more thing 
 
 ## Open a pull request
 
-A small fix for an obvious bug needs no issue. For anything larger, link the issue it fixes, or the one a maintainer agreed to.
+A small fix for an obvious bug needs no issue. For anything larger, a pull request from outside the maintainers must link an issue: the one it fixes, or the one a maintainer agreed to. A feature without that agreement is closed, as above; for other changes without a link, we ask you to talk it over in an issue before we review.
 
 - **One problem per pull request.** Include every change the fix needs: code, tests and docs. Cleanups, refactors and a second fix go in pull requests of their own.
 - **Describe it in three parts.** The template has them: **Problem** (what is wrong or missing, with the issue it fixes), **Change** (what you changed and why this way) and **How it was checked** (how you found the problem, the checks you ran and what you saw). For a change on screen, add screenshots of before and after to the pull request, not to the repository.
+- **Add an agent review.** Ask the coding agent you used to review the change, and sum up what it found in a few lines under **Agent review**: whether it works on Windows, macOS and Linux, whether it makes the app heavier, how it looks on screen and whether it is safe. If you used no agent, check these yourself and write what you saw.
 - **Run the checks.** `pnpm typecheck`, `pnpm test` and `pnpm build`, and the end-to-end checks for the part you changed (`pnpm e2e <name>`). [Development](README.md#development) has the setup.
 - **Follow [AGENTS.md](AGENTS.md).** It holds this repository's rules, for people and coding agents alike: write in English, keep private information out, run vendor CLIs unmodified, and never write to a vendor CLI's user-wide settings.
 - **Leave the version alone.** Maintainers set versions and make releases.
