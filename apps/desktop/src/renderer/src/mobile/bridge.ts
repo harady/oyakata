@@ -4,8 +4,21 @@
 
 import type { ApprovalAnswer, ApprovalRequest, ChatEntry, MobileAct, MobileStart, SessionStatus } from '@oyakata/core'
 import { setChatTerminal } from '../chatTerminal'
+import type { RelayLink } from './relayLink'
 
 let token = ''
+
+/** The relay to go through, when the page came from one (see relayLink.ts); none: straight to the computer. */
+let relay: RelayLink | null = null
+
+export function setPhoneRelay(next: RelayLink | null): void {
+  relay = next
+}
+
+/** The page's one way to the computer: through the relay when there is one, or straight to it. */
+export function phoneFetch(path: string, init?: RequestInit): Promise<Response> {
+  return relay ? relay.fetch(path, init) : fetch(path, init)
+}
 
 /** The phone's token, sent with every request. */
 export function setPhoneToken(next: string): void {
@@ -16,7 +29,7 @@ const headers = (json = false): Record<string, string> => ({ authorization: `Bea
 
 async function post(path: string, body: unknown): Promise<{ ok?: boolean } | null> {
   try {
-    const res = await fetch(path, { method: 'POST', headers: headers(true), body: JSON.stringify(body) })
+    const res = await phoneFetch(path, { method: 'POST', headers: headers(true), body: JSON.stringify(body) })
     return res.ok ? ((await res.json()) as { ok?: boolean }) : null
   } catch {
     return null
@@ -26,7 +39,7 @@ async function post(path: string, body: unknown): Promise<{ ok?: boolean } | nul
 /** Asks the app to start a session (see MobileStart): its id, or why it could not. */
 export async function startPhoneSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string }> {
   try {
-    const res = await fetch('/api/new', { method: 'POST', headers: headers(true), body: JSON.stringify(start) })
+    const res = await phoneFetch('/api/new', { method: 'POST', headers: headers(true), body: JSON.stringify(start) })
     const body = (await res.json().catch(() => null)) as { ok?: boolean; sessionId?: string; error?: string } | null
     return res.ok && body?.ok && body.sessionId ? { ok: true, sessionId: body.sessionId } : { ok: false, error: body?.error ?? '' }
   } catch {
@@ -101,7 +114,7 @@ function followChat(sessionId: string, from: number): void {
     // Followed again after a break, from where it got to.
     for (let wait = 1000; !abort.signal.aborted; wait = Math.min(wait * 2, 15_000)) {
       try {
-        const res = await fetch(`/api/chat?session=${encodeURIComponent(sessionId)}&from=${at}`, { headers: headers(), signal: abort.signal })
+        const res = await phoneFetch(`/api/chat?session=${encodeURIComponent(sessionId)}&from=${at}`, { headers: headers(), signal: abort.signal })
         if (res.ok) {
           wait = 1000
           await readLines(res, (m) => {

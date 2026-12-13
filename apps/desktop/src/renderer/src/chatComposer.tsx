@@ -41,6 +41,7 @@ import { isCompacting, useCompacting } from './compacting'
 import { PickerList, PlusMenu, usePicker } from './composerPicker'
 import { draftFiles, sendWithAttachments } from './draftAttachments'
 import { t } from './i18n'
+import { ADD_FOLDER_EVENT, type AddFolderRequest } from './paneLocation'
 import { dropPromptSuggestion, usePromptSuggestion } from './promptSuggestions'
 import { useAgentInfo } from './agents'
 import { McpPanel } from './mcpPanel'
@@ -415,6 +416,18 @@ export function Composer(props: {
       putInComposer(`/add-dir ${folder}`)
     }
     : undefined
+  // The folder's menu at the lower left offers the same, when the ＋ menu would.
+  const addFolderRef = useRef(chooseWorkingFolder)
+  addFolderRef.current = chooseWorkingFolder
+  useEffect(() => {
+    const onAsk = (e: Event) => {
+      const { sessionId, offer } = (e as CustomEvent<AddFolderRequest>).detail
+      const run = addFolderRef.current
+      if (sessionId === session.id && run) offer(() => void run())
+    }
+    window.addEventListener(ADD_FOLDER_EVENT, onAsk)
+    return () => window.removeEventListener(ADD_FOLDER_EVENT, onAsk)
+  }, [session.id])
   // A message sent while the agent works waits for the turn to end, or goes into the running turn,
   // as the settings say; Ctrl+Enter does the other (see core sendWhileWorking).
   const followUpsChosen = useFollowUps()

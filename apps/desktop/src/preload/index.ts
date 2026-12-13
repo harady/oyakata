@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type { StatePatch, AgentInfo, ApprovalRequest, SecretRequest, BrowserAccessRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
-import type { AgentEvent, BrowserDownload, BrowserShortcut, KeepAwakeStatus, OyakataApi, StatusSource, TerminalSize, UpdateStatus } from '../shared/api'
+import type { AgentEvent, BrowserDownload, BrowserShortcut, KeepAwakeStatus, OyakataApi, RelayStatus, StatusSource, TerminalSize, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
   platform: process.platform,
@@ -112,6 +112,13 @@ const api: OyakataApi = {
     const handler = () => listener()
     ipcRenderer.on('mobile:devices-changed', handler)
     return () => ipcRenderer.removeListener('mobile:devices-changed', handler)
+  },
+  relayStatus: () => ipcRenderer.invoke('relay:status'),
+  relayUse: (on) => ipcRenderer.invoke('relay:use', on),
+  onRelayStatus: (listener) => {
+    const handler = (_e: unknown, status: RelayStatus) => listener(status)
+    ipcRenderer.on('relay:status', handler)
+    return () => ipcRenderer.removeListener('relay:status', handler)
   },
   detachedTerminalIds: () => ipcRenderer.invoke('pty:detached-terminals'),
   onDetachedTerminalIds: (listener) => {
@@ -258,6 +265,7 @@ const api: OyakataApi = {
   comparisonBranches: (folder) => ipcRenderer.invoke('changes:branches', folder),
   comparisonCommits: (folder) => ipcRenderer.invoke('changes:commits', folder),
   changesPublishState: (folder) => ipcRenderer.invoke('changes:publish-state', folder),
+  githubRepositoryOf: (folder) => ipcRenderer.invoke('changes:github-repository', folder),
   commitStagedChanges: (folder, revision, message) => ipcRenderer.invoke('changes:commit', folder, revision, message),
   pushChangesBranch: (folder, revision) => ipcRenderer.invoke('changes:push', folder, revision),
   previewChangesPullRequest: (folder, revision) => ipcRenderer.invoke('changes:preview-pr', folder, revision),

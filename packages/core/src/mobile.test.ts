@@ -61,6 +61,16 @@ test('the phone is opened only when asked, and so kept', () => {
   assert.equal(parseSettings({ mobile: 'yes' }).mobile, undefined)
 })
 
+test('the relay is used only when asked, and so kept', () => {
+  let state: AppState = createInitialState()
+  assert.equal(state.settings?.mobileRelay, undefined)
+  state = updateSettings(state, { mobileRelay: true })
+  assert.equal(parseSettings(JSON.parse(JSON.stringify(state.settings))).mobileRelay, true)
+  state = updateSettings(state, { mobileRelay: false })
+  assert.equal(state.settings?.mobileRelay, undefined)
+  assert.equal(parseSettings({ mobileRelay: 1 }).mobileRelay, undefined)
+})
+
 test('through Tailscale, only the person this computer belongs to is let in', () => {
   // Not through Tailscale: from this computer itself.
   assert.equal(tailscaleCallerAllowed(undefined, null), true)
