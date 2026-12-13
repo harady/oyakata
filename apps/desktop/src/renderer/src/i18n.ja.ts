@@ -2102,8 +2102,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Hide': '隠す',
   'Save securely': '安全に保存',
   'Decline': '拒否',
-  '{agent} asks to use a browser tab': '{agent} がブラウザのタブを使いたがっています',
-  'It can open pages, read them, press and fill things in that tab, and take pictures of it. The tab is signed in to the same sites as the other tabs of the browser. It never fills a password, and stops when you use the tab.': 'そのタブでページを開く・読む・押す・入力する・写真を撮ることができます。タブは、ブラウザのほかのタブと同じサイトにサインインした状態です。パスワードは入力せず、あなたがタブを触ると止まります。',
+  '{agent} asks to use a browser tab': '{agent} がブラウザーのタブを求めています',
+  'It can open pages, read them, press and fill things in that tab, and take pictures of it. The tab is signed in to the same sites as the other tabs of the browser. It never fills a password, and stops when you use the tab.': 'そのタブでページを開く・読む・押す・入力する・スクリーンショットを撮ることができます。タブは、ブラウザーのほかのタブと同じサイトにサインインした状態です。パスワードは入力せず、あなたがタブを触ると止まります。',
   'Allow in this chat': 'このチャットで許可',
   'It goes to a file only you can read, and the agent is told only where it is. It is removed when the session ends, or after a day.': 'あなただけが読めるファイルに入り、エージェントには置き場所だけが伝わります。セッションが終わるか、1 日たつと消えます。',
 }
