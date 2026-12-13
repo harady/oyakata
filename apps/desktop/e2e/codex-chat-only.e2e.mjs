@@ -267,6 +267,17 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       } else if (text === 'No files need changing' && previousDiffTurn) {
         out({ method: 'turn/diff/updated', params: { threadId, turnId: previousDiffTurn, diff: 'A stale snapshot.' } })
         await reply('No edits in this turn.')
+      } else if (text === 'hit limit') {
+        // As codex-cli 0.177.3 ends a turn its usage limit stops: it says its limits first, here
+        // the five-hour one used up and resetting a few seconds from now, and the turn fails.
+        const resetsAt = Math.ceil(Date.now() / 1000) + 3
+        out({ method: 'account/rateLimits/updated', params: { rateLimits: { limitId: 'codex', primary: { usedPercent: 100, windowDurationMins: 300, resetsAt }, secondary: { usedPercent: 40, windowDurationMins: 10080, resetsAt: ${usageReset} }, rateLimitReachedType: 'rate_limit_reached' } } })
+        const error = { message: 'You’ve hit your usage limit. Try again later.', codexErrorInfo: 'usageLimitExceeded', additionalDetails: null }
+        out({ method: 'error', params: { threadId, turnId: turn, willRetry: false, error } })
+        const done = turn
+        turn = null
+        recordEvent({ type: 'task_complete', turn_id: done })
+        out({ method: 'turn/completed', params: { threadId, turn: { id: done, status: 'failed', error } } })
       } else if (text === 'background') {
         // As codex-cli 0.173.0 sends them: a command left running, and an agent it starts, whose
         // turn names the turn it came from and whose words are not the chat's.
@@ -745,6 +756,17 @@ try {
   await card.getByRole('button', { name: /Blue/ }).click()
   check('its answer goes back by question', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Blue.')))
   await settled(page)
+
+  // Codex's usage limit ends a turn: the pane says which and when it resets, and goes on then if asked.
+  await box.fill('hit limit')
+  await box.press('Enter')
+  const limitBar = page.locator('.usage-limit')
+  check('a usage limit reached shows which one and when it resets', await until(async () => /Codex hit its 5-hour limit\. It resets at /.test(await limitBar.innerText().catch(() => ''))))
+  await limitBar.getByRole('button', { name: 'Continue when it resets' }).click()
+  const goneOn = () => sent().filter((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === 'Continue where you left off.'))
+  check('at the reset the app sends the one message, and the bar goes', await until(async () => goneOn().length === 1 && (await limitBar.count()) === 0, 20_000))
+  await settled(page)
+  check('and sends it only once', goneOn().length === 1)
 
   const permissionCard = page.getByRole('alertdialog', { name: 'Codex requests additional permissions' })
   const permissionReply = (id) => sent().find((m) => m.id === id && m.result)
