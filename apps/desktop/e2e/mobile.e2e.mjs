@@ -401,6 +401,17 @@ try {
   for (const a of await approvals()) await ask('/api/answer', asJson({ id: a.id, answer: { behavior: 'deny' } }))
   check('the phone may turn it off itself, too', (await ask('/api/push', asJson({ subscription: { endpoint: subscription.endpoint }, off: true }))).status === 200)
 
+  // The page's side: its service worker, the choice to be told, and a tapped note opening its session.
+  const sw = await fetch(`${base}/mobile-sw.js`)
+  check('the service worker is served, looked at again each time', sw.status === 200 && sw.headers.get('cache-control') === 'no-cache')
+  check('the page registers it', await until(() => phone.evaluate(async () => !!(await navigator.serviceWorker.getRegistration('/'))?.active), 15_000))
+  check('the page offers to notify this phone', await until(async () => (await phone.locator('.phone-push input[type=checkbox]').count()) === 1))
+  await phone.evaluate(() => (location.hash = 'session=s_build'))
+  check('opened at a session (a tapped note), the page shows its chat', await until(async () => (await phone.locator('.phone-chat-title').innerText().catch(() => '')) === 'Build'))
+  check('and takes it out of the address', !(await phone.evaluate(() => location.hash)).includes('session'))
+  await phone.goBack().catch(() => {})
+  await until(async () => (await phone.locator('.phone-sessions').count()) === 1)
+
   // Removed on the computer, the phone is let in no more.
   await page.getByRole('button', { name: 'Settings' }).click()
   await modal.locator('.settings-nav').getByRole('button', { name: 'Phone' }).click()
