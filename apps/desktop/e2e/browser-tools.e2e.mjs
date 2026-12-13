@@ -80,6 +80,11 @@ writeFileSync(
   }),
 )
 
+// A picture left by a session that is gone, as after the app was closed or crashed.
+const leftover = join(userData, 'agent-browser', 's_gone')
+mkdirSync(leftover, { recursive: true })
+writeFileSync(join(leftover, 'page-1.png'), 'old')
+
 // A page to work on, and a record of what its form was sent.
 const heard = []
 const site = createServer((req, res) => {
@@ -116,6 +121,7 @@ try {
   const page = await app.firstWindow()
   await page.waitForSelector('.chat', { timeout: 40000 })
   check('Claude Code is started', await until(() => existsSync(log), 30000))
+  check('pictures of a session that is gone are removed at start', await until(() => !existsSync(leftover), 30000))
   const started = JSON.parse(readFileSync(log, 'utf8'))
   const call = (...args) =>
     fetch(started.url, {
@@ -161,6 +167,27 @@ try {
   check('the page heard it', await until(() => heard.includes('Ada'), 10000), JSON.stringify(heard))
   const after = await call('snapshot')
   check('and the next page is read', after.ok && after.message.includes('Thanks, Ada'), after.message)
+  // The person touches the page the agent's click went to.
+  const touch = (events) =>
+    app.evaluate(({ webContents }, sent) => {
+      const guest = webContents.getAllWebContents().find((w) => w.getType() === 'webview')
+      for (const e of sent) guest.sendInputEvent(e)
+    }, events)
+  for (const [name, events] of [
+    ['a key', [{ type: 'keyDown', keyCode: 'A' }, { type: 'keyUp', keyCode: 'A' }]],
+    ['a press', [{ type: 'mouseDown', x: 5, y: 5, button: 'left', clickCount: 1 }, { type: 'mouseUp', x: 5, y: 5, button: 'left', clickCount: 1 }]],
+  ]) {
+    await touch(events)
+    let stopped
+    check(`${name} of the person on the next page stops the agent`, await until(async () => {
+      stopped = await call('snapshot')
+      return stopped.ok === false && /using this tab/.test(stopped.message)
+    }, 5000), JSON.stringify(stopped))
+    const again = await call('open', `${address}pressed?name=Ada`)
+    const read = await call('snapshot')
+    check(`opening again goes on after ${name}`, again.ok === true && read.ok === true, JSON.stringify([again, read]))
+  }
+
   const stale = await call('click', '99')
   check('a number that is not there is refused', stale.ok === false && /snapshot/.test(stale.message), JSON.stringify(stale))
 

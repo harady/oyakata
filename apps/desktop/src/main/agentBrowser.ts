@@ -6,7 +6,7 @@
 // never fill a password or key through here (a secret is asked for with a card, see secrets.ts).
 
 import { randomBytes } from 'node:crypto'
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { webContents, type WebContents } from 'electron'
 import { BROWSER_ACCESS_WAIT_MS, BROWSER_SNAPSHOT_MAX, type BrowserAccessRequest, type BrowserCommand, type CliReply } from '@oyakata/core'
@@ -32,12 +32,17 @@ const pending = new Map<string, Pending>()
 const allowed = new Set<string>()
 const tabs = new Map<string, number>()
 const marks = new Map<string, { key?: string; timer?: ReturnType<typeof setTimeout> }>()
+/** Sessions whose tab the person has used since the agent last opened it. */
+const touched = new Set<string>()
+const watched = new WeakSet<WebContents>()
 
 export function setupAgentBrowser(s: Setup): void {
   setup = s
 }
 
 const safe = (sessionId: string): string => sessionId.replace(/[^\w-]/g, '_')
+/** What a session's folder of pictures is called. */
+export const browserFolderName = safe
 const fail = (message: string): CliReply => ({ ok: false, message })
 
 export function pendingBrowserAccess(): BrowserAccessRequest[] {
@@ -98,14 +103,20 @@ async function mark(sessionId: string, page: WebContents): Promise<void> {
   }, MARK_MS)
 }
 
-// A real touch of the person (a key, a press, the wheel) on the page is marked; what a script does is not.
-const WATCH_SCRIPT = `(() => {
-  if (!window.__oyakataWatch) {
-    window.__oyakataWatch = true
-    for (const t of ['pointerdown', 'keydown', 'wheel']) addEventListener(t, (e) => { if (e.isTrusted) window.__oyakataTouched = true }, true)
-  }
-  return Boolean(window.__oyakataTouched)
-})()`
+/**
+ * Marks a key, a press or the wheel of the person on the tab; what a script does on the page sends no
+ * input. Watched from here and not in the page, so it holds when the page goes to another address.
+ */
+function watch(sessionId: string, page: WebContents): void {
+  if (watched.has(page)) return
+  watched.add(page)
+  page.on('before-input-event', (_event, input) => {
+    if (input.type === 'keyDown') touched.add(sessionId)
+  })
+  page.on('input-event', (_event, input) => {
+    if (input.type === 'mouseDown' || input.type === 'mouseWheel' || input.type === 'touchStart') touched.add(sessionId)
+  })
+}
 
 const SNAPSHOT_SCRIPT = `(() => {
   const sel = 'a[href],button,input,select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=tab],[role=menuitem],[contenteditable=""],[contenteditable=true]'
@@ -206,14 +217,13 @@ export async function browserCommand(sessionId: string, command: BrowserCommand)
       if (!page) return fail('The tab could not be opened.')
       await settled(page, true)
     }
-    await page.executeJavaScript('window.__oyakataTouched = false').catch(() => {})
-    await page.executeJavaScript(WATCH_SCRIPT).catch(() => {})
+    watch(sessionId, page)
+    touched.delete(sessionId)
     await mark(sessionId, page)
     return { ok: true, message: `Opened ${page.getURL()}. Use browser_snapshot to read it.` }
   }
   if (!page) return fail('This chat has no browser tab open (or it was closed): start with browser_open.')
-  const touched = await page.executeJavaScript(WATCH_SCRIPT).catch(() => false)
-  if (touched) return fail('The person is using this tab. Stop, and ask them; browser_open starts it again.')
+  if (touched.has(sessionId)) return fail('The person is using this tab. Stop and ask them whether you may go on; call browser_open again only after they say so.')
   await mark(sessionId, page)
   if (command.verb === 'snapshot') {
     const got = jsonOf(await page.executeJavaScript(SNAPSHOT_SCRIPT).catch(() => null))
@@ -245,10 +255,25 @@ export function releaseBrowser(sessionId: string): void {
   for (const p of [...pending.values()]) if (p.request.sessionId === sessionId) p.finish(false)
   allowed.delete(sessionId)
   tabs.delete(sessionId)
+  touched.delete(sessionId)
   const m = marks.get(sessionId)
   if (m?.timer) clearTimeout(m.timer)
   marks.delete(sessionId)
   if (setup) rmSync(join(setup.folder(), safe(sessionId)), { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
+}
+
+/** At start-up: the pictures of sessions that ended while the app was not there to see it go. */
+export function sweepBrowserPictures(isRunning: (sessionId: string) => boolean): void {
+  if (!setup || !existsSync(setup.folder())) return
+  const keep = new Set([...allowed].map(safe))
+  for (const name of readdirSync(setup.folder())) {
+    if (keep.has(name) || isRunning(name)) continue
+    try {
+      rmSync(join(setup.folder(), name), { recursive: true, force: true })
+    } catch {
+      // Left for the next start.
+    }
+  }
 }
 
 const opening = new Map<string, (guestId: number | null) => void>()
