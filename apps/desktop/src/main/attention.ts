@@ -12,6 +12,7 @@
 
 import { attentionFrom, DelegatedTurns, notificationDelivery, vendorById, withAttentionMarks, type AppSettings, type AppState, type Attention, type AttentionMarks, type SessionStatus, type VendorId } from '@oyakata/core'
 import { basename } from 'node:path'
+import { mobilePush } from './mobile'
 
 /** What is known of a session, from the app's state. */
 interface SessionFacts {
@@ -141,15 +142,15 @@ function notifyOf(sessionId: string, session: SessionFacts, reason: Attention): 
   const now = Date.now()
   if (now - (lastNotified.get(sessionId) ?? 0) < NOTIFY_AGAIN_AFTER_MS) return
   lastNotified.set(sessionId, now)
-  if (delivery === 'sound') {
-    hooks.sound()
-    return
-  }
   const ja = hooks.language() === 'ja'
   const agent = vendorById(session.vendor).label
   const what = reason === 'finished' ? (ja ? `${agent} が終わりました` : `${agent} finished`) : ja ? `${agent} が返事を待っています` : `${agent} needs you`
   const folder = basename(session.cwd) || session.cwd
-  hooks.notify({ sessionId, title: `${session.title} - ${what}`, body: ja ? `${folder} で` : `In ${folder}` })
+  const note = { sessionId, title: `${session.title} - ${what}`, body: ja ? `${folder} で` : `In ${folder}` }
+  // The phones that asked are told too, whichever way the computer says it.
+  mobilePush(note)
+  if (delivery === 'sound') hooks.sound()
+  else hooks.notify(note)
 }
 
 /** The person marked a session read or unread. A session put away is never unread. */

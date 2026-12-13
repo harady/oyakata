@@ -31,6 +31,24 @@ export function parsePushSubscription(raw: unknown): PushSubscriptionInfo | null
   return { endpoint: o.endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } }
 }
 
+/**
+ * The push services of the browsers a phone runs (Chrome and other Chromium browsers, Firefox,
+ * Safari, Edge). A subscription comes from the phone, so the computer sends only to these: never
+ * to an address on its own network that a page could name.
+ */
+const PUSH_SERVICES = [/^fcm\.googleapis\.com$/, /^updates\.push\.services\.mozilla\.com$/, /^web\.push\.apple\.com$/, /^[a-z0-9-]+\.notify\.windows\.com$/]
+
+/** Whether an endpoint is at a known push service, over HTTPS on its usual port. */
+export function pushServiceKnown(endpoint: string): boolean {
+  let url: URL
+  try {
+    url = new URL(endpoint)
+  } catch {
+    return false
+  }
+  return url.protocol === 'https:' && url.port === '' && !url.username && !url.password && PUSH_SERVICES.some((p) => p.test(url.hostname))
+}
+
 /** The most a message may hold: a push service takes 4096 bytes, less the header and the seal. */
 export const PUSH_PAYLOAD_MAX = 3800
 
