@@ -922,6 +922,8 @@ export interface OyakataApi {
   onChatEntries(listener: (sessionId: string, entries: ChatEntry[], reset: boolean, at: number, caughtUp: boolean, before?: number) => void): () => void
   /** Permission prompts open right now (Claude Code), for a window that loads after they arrived. */
   pendingApprovals(): Promise<ApprovalRequest[]>
+  /** The answer a session's conversation ends with; empty when there is none to read. */
+  lastAnswer(sessionId: string): Promise<string>
   /** Answers a permission prompt from the chat. False when it was already answered elsewhere. */
   answerApproval(id: string, answer: ApprovalAnswer): Promise<boolean>
   /** The prompt was declined in the terminal (Escape): stop holding it. */

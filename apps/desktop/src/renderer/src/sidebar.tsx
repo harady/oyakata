@@ -118,6 +118,9 @@ export function Sidebar(props: {
   onNew: (cwd?: string) => void
   /** Opens the scheduled tasks' page, choosing a task when given. */
   onScheduled: (taskId?: string) => void
+  /** How many sessions wait for the person, and the way to answer them in turn. */
+  turns: number
+  onYourTurn: () => void
   selectedScheduledTask: string | null
   /** The sessions on screen in this window's workbench, and the one in the pane in use. */
   shownSessionIds: ReadonlySet<string>
@@ -534,6 +537,12 @@ export function Sidebar(props: {
 
   return (
     <aside className="sidebar">
+      {props.turns > 0 && (
+        <button className="side-turn" onClick={props.onYourTurn}>
+          {t('Your turn')}
+          <span className="turn-count">{props.turns}</span>
+        </button>
+      )}
       <button className="side-new block" onClick={open}>
         ＋ {t('New session')}
       </button>

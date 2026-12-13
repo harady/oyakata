@@ -1,6 +1,7 @@
 import { useEffect, type RefObject } from 'react'
 import type { AppState, MobileAct, SessionMailAct, SessionCommandAct } from '@oyakata/core'
 import * as terminals from '../terminalPool'
+import { takeUp } from '../takeUp'
 
 export function usePhoneActs(stateRef: RefObject<AppState | null>) {
   // What a phone asked this window to do in a session's terminal: send a message, type keys, or
@@ -40,10 +41,7 @@ export function usePhoneActs(stateRef: RefObject<AppState | null>) {
     for (let i = 0; i < 100 && !stateRef.current; i++) await wait(100)
     const session = stateRef.current?.sessions.find((s) => s.id === sessionId)
     if (!session) return false
-    // Drawn here or not, it may only now be taking the terminal up (a window just made again).
-    if (!terminals.drawsHere(sessionId)) terminals.startHidden(session)
-    for (let i = 0; i < 100 && (!terminals.drawsHere(sessionId) || terminals.statusOf(sessionId) === 'not-started'); i++) await wait(100)
-    if (!terminals.drawsHere(sessionId)) return false
+    if (!(await takeUp(session))) return false
     if (act.kind === 'escape') {
       terminals.sendEscape(sessionId)
       return true
