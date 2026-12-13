@@ -27,6 +27,7 @@ const METRICS = [
   ['idleCpu', 'Idle CPU (whole computer)', '%'],
   ['openLongMs', 'Open the long conversation', 'ms'],
   ['keyMs', 'Typed key to display', 'ms'],
+  ['scrollFrameMs', 'Scroll frame (90th percentile)', 'ms'],
   ['resizeFrameMs', 'Resize frame (90th percentile)', 'ms'],
   ['historyOpenMs', 'Open History', 'ms'],
   ['historyStallMs', 'Longest stall while opening History', 'ms'],

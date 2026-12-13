@@ -774,7 +774,14 @@ button.p-branch:hover { text-decoration: underline; }
 .chat-task-detail pre { margin: 0; max-height: 116px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 /* The pane gives the list its size. Changes in its scrolling rows stay inside it. */
 .chat-list { --chat-row-gap: 10px; position: relative; flex: 1; min-height: 0; contain: strict; overflow-y: auto; overflow-anchor: none; padding: 12px 16px 12px; display: flex; flex-direction: column; gap: var(--chat-row-gap); }
-.chat-history-space { flex: none; }
+/* The room of rows not drawn or not read yet: faint lines of text, so that scrolled there faster
+   than the rows are drawn, the view is not blank. */
+.chat-history-space {
+  flex: none;
+  background-image: linear-gradient(transparent 12px, var(--line) 12px 22px, transparent 22px), linear-gradient(transparent 34px, var(--line) 34px 44px, transparent 44px), linear-gradient(transparent 56px, var(--line) 56px 66px, transparent 66px);
+  background-size: 92% 96px, 100% 96px, 58% 96px;
+  background-repeat: repeat-y;
+}
 /* Back to the latest, shown while reading above: a round button over the bottom of the conversation. */
 .chat-latest-dock { position: relative; height: 0; }
 .chat-latest { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); width: 30px; height: 30px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--panel); color: var(--ink); box-shadow: 0 2px 6px var(--shadow); font-size: 15px; line-height: 1; cursor: pointer; z-index: 2; }
