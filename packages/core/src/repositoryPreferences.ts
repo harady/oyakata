@@ -3,6 +3,8 @@ import { mergeMethodOf, type MergeMethod } from './pullRequests.ts'
 import { projectKey } from './projects.ts'
 import type { AppSettings } from './settings.ts'
 import { cleanStartingPoint } from './worktrees.ts'
+import { cleanLaunchOptions, type LaunchOptions } from './launch.ts'
+import type { VendorId } from './vendors.ts'
 
 export const PROJECT_BADGES = [
   { id: 'circle', label: 'Circle' },
@@ -15,6 +17,20 @@ export interface RepositoryPreference {
   base?: string
   mergeMethod?: MergeMethod
   badge?: { shape: (typeof PROJECT_BADGES)[number]['id']; color: string }
+  /** The agent a new session here starts with; missing means the general default. */
+  agent?: VendorId
+  /** Model, effort and permission mode for new sessions here, by agent; a missing one follows the general default. */
+  launch?: Partial<Record<VendorId, LaunchOptions>>
+}
+
+function cleanProjectLaunch(raw: unknown): RepositoryPreference['launch'] {
+  if (!raw || typeof raw !== 'object') return undefined
+  const out: Record<string, LaunchOptions> = {}
+  for (const [vendor, value] of Object.entries(raw as Record<string, unknown>)) {
+    const launch = cleanLaunchOptions(value)
+    if (launch) out[vendor] = launch
+  }
+  return Object.keys(out).length ? (out as RepositoryPreference['launch']) : undefined
 }
 
 function cleanPreference(raw: unknown): RepositoryPreference | undefined {
@@ -27,8 +43,17 @@ function cleanPreference(raw: unknown): RepositoryPreference | undefined {
   const color = typeof appearance?.color === 'string' && /^#[0-9a-f]{6}$/i.test(appearance.color) ? appearance.color : undefined
   const badge = shape && color ? { shape, color } : undefined
   const mergeMethod = mergeMethodOf(r.mergeMethod)
-  if (!base && !badge && !mergeMethod) return undefined
-  return { folder: r.folder, ...(base ? { base } : {}), ...(badge ? { badge } : {}), ...(mergeMethod ? { mergeMethod } : {}) }
+  const agent = typeof r.agent === 'string' && /^[\w.-]{1,64}$/.test(r.agent) ? (r.agent as VendorId) : undefined
+  const launch = cleanProjectLaunch(r.launch)
+  if (!base && !badge && !mergeMethod && !agent && !launch) return undefined
+  return {
+    folder: r.folder,
+    ...(base ? { base } : {}),
+    ...(badge ? { badge } : {}),
+    ...(mergeMethod ? { mergeMethod } : {}),
+    ...(agent ? { agent } : {}),
+    ...(launch ? { launch } : {}),
+  }
 }
 
 export function parseRepositoryPreferences(raw: unknown): RepositoryPreference[] | undefined {

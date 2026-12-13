@@ -508,7 +508,9 @@ function cleanFontSize(value: unknown): number | undefined {
   return Math.min(TERMINAL_FONT_SIZE.max, Math.max(TERMINAL_FONT_SIZE.min, Math.round(value)))
 }
 
-export function defaultVendor(settings: AppSettings | undefined): VendorId {
+export function defaultVendor(settings: AppSettings | undefined, cwd?: string): VendorId {
+  const own = cwd ? projectPreference(settings, cwd)?.agent : undefined
+  if (own && isVendorId(own)) return own
   return settings?.defaultVendor ?? 'claude'
 }
 
@@ -590,9 +592,27 @@ export async function launchToStartAfterReading(
   return launchToStart(settings, vendor, launch, defaults)
 }
 
+/** The saved preferences of the project a folder belongs to (the folder is written the same however it is spelled). */
+export function projectPreference(settings: AppSettings | undefined, cwd: string): RepositoryPreference | undefined {
+  const key = permissionFolderKey(cwd)
+  return settings?.repositoryPreferences?.find((entry) => permissionFolderKey(entry.folder) === key)
+}
+
+/**
+ * Model, effort and permission mode in the order they are taken: what was last started with in the
+ * folder (permission only), then the project's own, then the general default for the agent.
+ */
+function launchWithoutRemembered(settings: AppSettings | undefined, vendor: VendorId, cwd?: string): LaunchOptions | undefined {
+  const general = settings?.newSessionDefaults?.[vendor]
+  const own = cwd ? projectPreference(settings, cwd)?.launch?.[vendor] : undefined
+  if (!own) return general
+  const permission = own.permission && permissionChoices(vendor).some((c) => c.id === own.permission) ? own.permission : undefined
+  return { ...general, ...own, ...(permission ? { permission } : own.permission ? { permission: general?.permission } : {}) }
+}
+
 /** The options a new session for this agent starts with, before the user changes them. */
 export function newSessionDefaults(settings: AppSettings | undefined, vendor: VendorId, cwd?: string): LaunchOptions {
-  const base = settings?.newSessionDefaults?.[vendor]
+  const base = launchWithoutRemembered(settings, vendor, cwd)
   const remembered = cwd ? settings?.rememberedPermissions?.[permissionFolderKey(cwd)]?.[vendor] : undefined
   const launch = remembered && permissionChoices(vendor).some((c) => c.id === remembered) ? { ...base, permission: remembered } : base
   return withoutForbiddenPermission(settings, launch) ?? {}
@@ -629,7 +649,7 @@ export function rememberPermission(state: AppState, vendor: VendorId, cwd: strin
   const key = permissionFolderKey(cwd)
   const all = { ...state.settings?.rememberedPermissions }
   const chosen = permission && isValidOptionValue(permission) && permissionChoices(vendor).some((c) => c.id === permission) ? permission : undefined
-  const fallback = state.settings?.newSessionDefaults?.[vendor]?.permission ?? VENDOR_DEFAULT_PERMISSION[vendor]
+  const fallback = launchWithoutRemembered(state.settings, vendor, cwd)?.permission ?? VENDOR_DEFAULT_PERMISSION[vendor]
   const keep = chosen && chosen !== fallback ? chosen : undefined
   const { [vendor]: _old, ...others } = all[key] ?? {}
   if (_old === keep) return state
@@ -665,27 +685,66 @@ export function rememberWorktree(state: AppState, cwd: string, on: boolean): App
   return { ...state, settings }
 }
 
+/** Writes a started model and effort over the project's own. A field left at Default is cleared in the general default too, so it shows as Default next time. */
+function rememberForProject(state: AppState, project: RepositoryPreference, vendor: VendorId, picked: LaunchOptions | undefined): AppState {
+  const own: LaunchOptions = { ...project.launch?.[vendor] }
+  const general: LaunchOptions = { ...state.settings?.newSessionDefaults?.[vendor] }
+  let changed = false
+  let generalChanged = false
+  for (const field of ['model', 'effort'] as const) {
+    const value = picked?.[field]
+    if (own[field] !== value) changed = true
+    if (value) own[field] = value
+    else {
+      delete own[field]
+      if (general[field]) { delete general[field]; generalChanged = true }
+    }
+  }
+  const next = generalChanged ? setNewSessionDefaults(state, vendor, general) : state
+  if (!changed) return next
+  const { [vendor]: _old, ...others } = project.launch ?? {}
+  const launch = { ...others, ...(cleanLaunchOptions(own) ? { [vendor]: own } : {}) }
+  const { launch: _launch, ...rest } = project
+  const updated: RepositoryPreference = Object.keys(launch).length ? { ...rest, launch } : rest
+  const preferences = (next.settings?.repositoryPreferences ?? [])
+    .map((entry) => (entry.folder === project.folder ? updated : entry))
+    .filter((entry) => Object.keys(entry).length > 1)
+  const settings = { ...next.settings } as AppSettings
+  if (preferences.length) settings.repositoryPreferences = preferences
+  else delete settings.repositoryPreferences
+  return { ...next, settings }
+}
+
 /**
  * Makes the model, effort and permission mode a new session was started with those of the agent's
  * next new session (Settings → New sessions, where they show and can be changed). The effort goes
  * with its model: a model picked with no effort leaves none behind from the one before. A session
  * started with the agent's own mode (none picked) clears the mode. A folder's remembered mode still
  * comes first (see rememberPermission and newSessionDefaults); this one is for a folder with none.
+ *
+ * In a folder whose project sets its own model or effort for the agent, those would win over the
+ * general default and hide the pick, so the model and effort are written to the project instead.
  */
-export function rememberStartedOptions(state: AppState, vendor: VendorId, launch: LaunchOptions | undefined): AppState {
+export function rememberStartedOptions(state: AppState, vendor: VendorId, launch: LaunchOptions | undefined, cwd?: string): AppState {
   if (!hasLaunchOptions(vendor)) return state
   const picked = cleanLaunchOptions(launch)
-  const current = state.settings?.newSessionDefaults?.[vendor]
+  const project = cwd ? projectPreference(state.settings, cwd) : undefined
+  const own = project?.launch?.[vendor]
+  const forProject = project && (own?.model || own?.effort) ? project : undefined
+  const base = forProject ? rememberForProject(state, forProject, vendor, picked) : state
+  const current = base.settings?.newSessionDefaults?.[vendor]
   const next: LaunchOptions = { ...current }
-  if (picked?.model) next.model = picked.model
-  else delete next.model
-  if (picked?.effort) next.effort = picked.effort
-  else delete next.effort
+  if (!forProject) {
+    if (picked?.model) next.model = picked.model
+    else delete next.model
+    if (picked?.effort) next.effort = picked.effort
+    else delete next.effort
+  }
   const permission = picked?.permission && permissionChoices(vendor).some((c) => c.id === picked.permission) ? picked.permission : undefined
   if (permission) next.permission = permission
   else delete next.permission
-  if (next.model === current?.model && next.effort === current?.effort && next.permission === current?.permission) return state
-  return setNewSessionDefaults(state, vendor, next)
+  if (next.model === current?.model && next.effort === current?.effort && next.permission === current?.permission) return base
+  return setNewSessionDefaults(base, vendor, next)
 }
 
 /**

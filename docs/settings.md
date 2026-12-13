@@ -97,6 +97,10 @@ Shown for the projects that have a session. Pick the **Project**, then:
 | --- | --- | --- |
 | **Create worktrees from** | The branch new worktrees of that repository start from. | Use the repository default |
 | **Sidebar badge** | A mark (Circle, Square or Diamond) and a color shown beside the project in the sidebar. | None |
+| **Default agent** | The agent a new session in that project starts with. | Use the general default |
+| **Model, Effort and Permissions** | For the project's default agent, what new sessions there start with. A field left at Default follows the general default. | General default |
+
+The order is: the permission mode last used in that folder, then the project's own, then the general default in **New sessions**. In a project with its own model or effort, the model and effort you start a session with are saved to that project, so they are offered there next time.
 
 ## Agents
 

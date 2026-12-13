@@ -924,8 +924,9 @@ export function App() {
   const openNew = (opts: { paneId?: string; cwd?: string; worktreeName?: string; existingWorktree?: boolean; vendor?: VendorId } = {}) => {
     const fromPane = opts.paneId ? findPane(wb.layout, opts.paneId) : null
     const paneCwd = fromPane?.sessionId ? sessionsById.get(fromPane.sessionId)?.cwd : undefined
-    const vendor = opts.vendor ?? defaultVendor(state.settings)
     const fallbackCwd = recentFolders(state.sessions)[0]
+    // The project's own default agent, when it has one, before the general one.
+    const vendor = opts.vendor ?? defaultVendor(state.settings, opts.cwd ?? (paneCwd || fallbackCwd))
     const input = {
       vendor,
       launch: newSessionDefaults(state.settings, vendor, opts.cwd ?? (paneCwd || fallbackCwd)),
@@ -1029,8 +1030,19 @@ export function App() {
     onDraftFolder: (session: Session, cwd: string) =>
       update((s) => {
         const draft = s.sessions.find((x) => x.id === session.id)
-        const pick = permissionAfterFolderPick(s.settings, session.vendor, draft?.cwd, cwd, draft?.launch?.permission)
         const useWorktree = worktreeRemembered(s.settings, cwd)
+        // Agent, model and effort still as the folder left set them (nothing picked on the page) follow the new folder's project.
+        const left = draft?.cwd
+        const same = (a?: string, b?: string) => (a ?? '') === (b ?? '')
+        if (left && draft && draft.vendor === defaultVendor(s.settings, left)) {
+          const was = newSessionDefaults(s.settings, draft.vendor, left)
+          const held = draft.launch
+          if (same(held?.model, was.model) && same(held?.effort, was.effort) && same(held?.permission, was.permission)) {
+            const vendor = defaultVendor(s.settings, cwd)
+            return updateDraft(s, session.id, { cwd, useWorktree, vendor, launch: newSessionDefaults(s.settings, vendor, cwd) })
+          }
+        }
+        const pick = permissionAfterFolderPick(s.settings, session.vendor, draft?.cwd, cwd, draft?.launch?.permission)
         if (!pick) return updateDraft(s, session.id, { cwd, useWorktree })
         return updateDraft(s, session.id, { cwd, useWorktree, launch: { ...draft?.launch, permission: pick.permission } })
       }),
