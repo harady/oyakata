@@ -81,6 +81,7 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 ## Scheduled tasks and the phone
 
 - **Scheduled** starts an agent at set times, with a prompt, in a folder, while the app runs. A short check command can skip a run when there is nothing to do. Times are those of the computer's clock: when it is set forward, a daily or weekly time it skips runs that much later; when it is set back, a daily or weekly time shown twice runs once.
+- A task can go on in the session of its previous run instead of starting a new one each time: its prompt is sent there, and the session is started again if it ended. It is a choice per task, off by default, and not offered with a new worktree per run or for a shell. When that session is gone or archived, the run starts a new one.
 - With **Settings → Phone** turned on, a paired phone shows your sessions in its browser, to read a chat, send a message, answer prompts and start a new session (an agent, a folder you worked in lately, and a first message; the rest is what a new session has by default). It is reached through Tailscale, in your own tailnet only.
 
 ## Names and the `oyakata` command

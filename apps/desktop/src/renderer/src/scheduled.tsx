@@ -366,7 +366,13 @@ export function ScheduledPage(props: {
             {t('Run in the background, without a tab')}
           </label>
           )}
-          {draft.background !== true && (checkoutList !== null || draft.worktree === true) && (
+          {draft.vendor !== 'shell' && draft.worktree !== true && (
+          <label className="check">
+            <input type="checkbox" checked={draft.reuseSession === true} onChange={(e) => change({ reuseSession: e.target.checked || undefined })} />
+            {t('Go on in the previous run\'s session')}
+          </label>
+          )}
+          {draft.background !== true && draft.reuseSession !== true && (checkoutList !== null || draft.worktree === true) && (
           <label className="check">
             <input type="checkbox" checked={draft.worktree === true} onChange={(e) => change({ worktree: e.target.checked || undefined })} />
             {t('Each run in a new worktree')}

@@ -84,6 +84,7 @@ export function parseTask(value: unknown): ScheduledTask | null {
     ...(launch ? { launch } : {}),
     ...(t.worktree === true && t.background !== true ? { worktree: true } : {}),
     ...(t.background === true && t.vendor === 'shell' ? { background: true } : {}),
+    ...(t.reuseSession === true && t.vendor !== 'shell' && t.worktree !== true ? { reuseSession: true } : {}),
     ...(cleanPrecheck(t.precheck) ? { precheck: cleanPrecheck(t.precheck) } : {}),
     ...(catchUpMinutes !== undefined ? { catchUpMinutes } : {}),
     createdAt: typeof t.createdAt === 'number' ? t.createdAt : Date.now(),
@@ -258,7 +259,9 @@ async function run(task: ScheduledTask, dueAt: number, check = false): Promise<S
   if (task.vendor === 'shell' && task.background) return runInBackground(task, dueAt, !check)
   let started: ScheduledStart
   try {
-    started = await startRun(task)
+    // Going on in the previous run's session (the page starts a new one when it is gone).
+    const previous = task.reuseSession ? saved.runs[task.id]?.findLast((r) => r.status === 'started' && !!r.sessionId)?.sessionId : undefined
+    started = await startRun(previous ? { ...task, continueSessionId: previous } : task)
   } catch (err) {
     started = { ok: false, error: err instanceof Error ? err.message : String(err) }
   }
