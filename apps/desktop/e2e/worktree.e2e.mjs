@@ -473,6 +473,29 @@ try {
     return said.includes('app') && said.includes('Worktree handed') && said.includes('worktree-handed')
   }, GIT_CHAIN_MS), await locationSays())
   check('the folder says its whole path', (await location.locator('.loc-folder').getAttribute('title')) === handed)
+  // Each chip opens a menu above it of what can be done with what it names.
+  const chipMenu = page.locator('.loc-menu')
+  const chipItems = () => chipMenu.locator('.mi-label').allInnerTexts()
+  // Only the push address is changed, and put back: nothing is pushed while it says GitHub.
+  git(handed, 'config', 'remote.origin.pushurl', 'https://github.com/example/app.git')
+  await location.locator('.loc-folder').click()
+  await chipMenu.waitFor()
+  const folderItems = await chipItems()
+  check('a click on the folder offers to show it, copy its path and open a terminal there',
+    ['Copy path', 'Open terminal here'].every((label) => folderItems.includes(label)) && folderItems.length >= 3, folderItems.join(' | '))
+  check('and, with origin on GitHub, to open the repository there', folderItems.includes('Open repository on GitHub'), folderItems.join(' | '))
+  git(handed, 'config', '--unset', 'remote.origin.pushurl')
+  const [menuBox, chipBox] = [await chipMenu.boundingBox(), await location.locator('.loc-folder').boundingBox()]
+  check('the menu stands above the chip', menuBox.y + menuBox.height <= chipBox.y, JSON.stringify([menuBox, chipBox]))
+  await page.keyboard.press('Escape')
+  check('Escape closes it', (await chipMenu.count()) === 0)
+  await location.locator('.loc-branch').click()
+  await chipMenu.waitFor()
+  check('the branch offers its name to copy', (await chipItems()).includes('Copy branch name'), (await chipItems()).join(' | '))
+  await location.locator('.loc-branch').click()
+  // Long enough for a menu that wrongly opened again to have asked for origin and shown.
+  await page.waitForTimeout(1000)
+  check('a second click closes it', (await chipMenu.count()) === 0)
   const handedRunning = () => page.evaluate(() => window.oyakata.adoptable('s_claude'))
   check('the agent is running before trying to sleep its worktree', await until(page, handedRunning))
   await page.getByRole('button', { name: 'Close tab Handed work' }).click()

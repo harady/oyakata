@@ -699,7 +699,29 @@ try {
   await showAdd()
   check('the folder action leaves an existing draft alone', !(await addFolder.isVisible()) && await box.inputValue() === 'A draft already here')
   await showAdd()
+  // The folder's menu at the lower left offers the same action on the same condition.
+  const folderChip = page.locator('.pane .pane-location .loc-folder')
+  const fromChip = page.locator('.loc-menu').getByRole('menuitemradio', { name: 'Add working folder…' })
+  await folderChip.click()
+  await page.locator('.loc-menu').waitFor()
+  check('the folder’s menu leaves an existing draft alone too', (await fromChip.count()) === 0)
+  await page.keyboard.press('Escape')
   await box.fill('')
+  await folderChip.click()
+  await fromChip.click()
+  check('the folder’s menu opens the same folder picker', await box.inputValue() === '' && !existsSync(folderCommand))
+  if (process.env.LOC_SHOT) {
+    await folderChip.click()
+    await page.locator('.loc-menu').waitFor()
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const wc = BrowserWindow.getAllWindows()[0].webContents
+      wc.invalidate()
+      await new Promise((r) => setTimeout(r, 400))
+      return (await wc.capturePage()).toPNG().toString('base64')
+    })
+    ;(await import('node:fs')).writeFileSync(process.env.LOC_SHOT, Buffer.from(png, 'base64'))
+    await page.keyboard.press('Escape')
+  }
   await showAdd()
   await addFolder.click()
   check('cancelling the folder picker leaves the composer empty', await box.inputValue() === '' && !existsSync(folderCommand))

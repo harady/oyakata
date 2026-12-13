@@ -666,6 +666,8 @@ export interface OyakataApi {
   comparisonCommits(folder: string): Promise<ComparisonCommit[]>
   /** The branch, staged files and origin of a checkout, with the revisions its actions must match. */
   changesPublishState(folder: string): Promise<ChangesPublishState | null>
+  /** `owner/name` of the folder's origin when it is on GitHub, whatever is checked out. */
+  githubRepositoryOf(folder: string): Promise<string | null>
   /** Commit only what is staged, if the checkout still matches the reviewed revision. */
   commitStagedChanges(folder: string, revision: string, message: string): Promise<PublishResult>
   /** Push the checked-out branch to origin, if the checkout still matches the confirmed revision. */
