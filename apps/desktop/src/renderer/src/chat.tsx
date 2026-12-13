@@ -24,6 +24,7 @@ import {
   runsChatOnly,
 } from '@oyakata/core'
 import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
+import { useFadeIn } from './streamingFade'
 import { chatTerminal } from './chatTerminal'
 import { onFirstMessage, waitingFirstMessage } from './firstMessages'
 import { currentLanguage, t } from './i18n'
@@ -53,6 +54,14 @@ export type { RewindRequest }
 const SENT_SETTLE_MS = 8000
 /** Each session's messages not shown yet, kept while its chat is not on the page. */
 const sentCards = new Map<string, SentMessage[]>()
+
+/** A block of the reply still being written, its new words coming in from faint to full ink. */
+function StreamingText({ text }: { text: string }) {
+  const block = useRef<HTMLDivElement>(null)
+  useFadeIn(block, text)
+  // The same height as the message it turns into, the copy row too.
+  return <div ref={block} className="chat-streaming"><MessageText text={text} copy={!chatTerminal().remote} /></div>
+}
 
 export function ChatView(props: {
   session: Session
@@ -305,12 +314,7 @@ export function ChatView(props: {
         {begun.map((m) => (
           <ShownBlock key={`sent:${m.id}`} block={{ kind: 'user', id: `sent:${m.id}`, text: m.text, images: [] }} language={currentLanguage()} />
         ))}
-        {streamingText.map((text, i) => (
-          <div key={`streaming:${i}`} className="chat-streaming">
-            {/* The same height as the message it turns into, the copy row too. */}
-            <MessageText text={text} copy={!chatTerminal().remote} />
-          </div>
-        ))}
+        {streamingText.map((text, i) => <StreamingText key={`streaming:${i}`} text={text} />)}
         {/* Full access chosen as the turn ran: the app allowed what it asked from then on. */}
         {allowed && <p className="chat-notice">— {t('Allowed, as full access was turned on')} —</p>}
         {compactionError && (
