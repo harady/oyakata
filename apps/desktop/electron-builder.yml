@@ -106,10 +106,12 @@ mac:
   category: public.app-category.developer-tools
   artifactName: Oyakata-${version}-${arch}.${ext}
   # Signed with the "Developer ID Application" certificate found in the keychain of the Mac that
-  # builds it; on a Mac without one (and on other systems) the app is left unsigned, and macOS
-  # asks before opening it and updates do not install. `pnpm dist:mac:signed` refuses to build
-  # unsigned. Notarized when the build is given its credentials (APPLE_KEYCHAIN_PROFILE, a
-  # profile saved with `xcrun notarytool store-credentials`): never written in the repository.
+  # builds it, or given in CSC_LINK (the release workflow's GitHub Mac); on a Mac without one (and
+  # on other systems) the app is left unsigned, and macOS asks before opening it and updates do
+  # not install. `pnpm dist:mac:signed` refuses to build unsigned. Notarized when the build is
+  # given its credentials: on a Mac, APPLE_KEYCHAIN_PROFILE (a profile saved with
+  # `xcrun notarytool store-credentials`); in the release workflow, APPLE_ID,
+  # APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID from its secrets. Never written in the repository.
   hardenedRuntime: true
   entitlements: signing/entitlements.mac.plist
   entitlementsInherit: signing/entitlements.mac.plist
