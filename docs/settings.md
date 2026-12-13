@@ -33,6 +33,7 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 | **Open web links in** | Where a link from a chat or a terminal opens: the System browser or the Built-in browser. Hold Shift to use the other one for one link. | System browser |
 | **Terminal URL clicks** | What a click on a web address in a terminal does: Show link actions, Open directly, or Require Ctrl or Command. | Show link actions |
 | **Browser user agent** | How the built-in browser names itself to sites: Native, or Chromium. | Native |
+| **Browser profiles** | Extra profiles for the built-in browser, each with its own cookies and site data (to sign in to a site as two people). **Add profile** names one; **Remove** deletes it and what it kept. **Profile for new tabs** is the one new tabs, and the tabs agents open, use. A tab's profile can be changed from its **⋯** menu. With none added, the browser works as before. | No extra profiles |
 | **Cookies** | **Clear browser cookies…** removes the built-in browser's cookies and site data. | (A button; nothing is saved) |
 
 ### Updates

@@ -41,6 +41,7 @@ import {
   browserAddressOrSearch,
   matchingWebAddress,
   setBrowserPage,
+  setBrowserPageProfile,
   rememberLocalBrowserPage,
   webTabId,
   webTabPage,
@@ -1248,6 +1249,8 @@ export function App() {
     referenceFile,
     pagesById,
     recentLocalPages: wb.recentLocalPages,
+    browserProfiles: state.settings?.browserProfiles,
+    onBrowserProfile: (pageId: string, profile: string | undefined) => update((s) => setBrowserPageProfile(s, pageId, profile)),
     onVisitBrowserAddress: (address: string) => update((s) => rememberLocalBrowserPage(s, wb.id, address)),
     onNewBrowserTab: (paneId: string) => openPage('', false, paneId),
     pageNotes: pageNotesSending,
@@ -1339,7 +1342,7 @@ export function App() {
     commandFor: (vendor: VendorId) => vendorCommand(state.settings, vendor),
   }
   /** Opens an address in the built-in browser, in a pane or beside it. */
-  const openPage = (url: string, reuse = false, paneId = focusedId, beside = false) => {
+  const openPage = (url: string, reuse = false, paneId = focusedId, beside = false, from?: { profile?: string }) => {
     const id = newId('w')
     const tab = webTabId(id)
     const address = reuse && /^https?:\/\//i.test(url) && URL.canParse(url) ? new URL(url) : null
@@ -1366,7 +1369,8 @@ export function App() {
         const found = layout && findPage(layout, s.browserPages ?? [])
         if (found) return updateLayout(s, wb.id, (l) => activateTab(l, found.pane, found.tab))
       }
-      const opened = openBrowserPage(s, url, id)
+      // A page opened again stays in the profile it was in; a new one takes the one chosen for new tabs.
+      const opened = openBrowserPage(s, url, id, from ? from.profile : s.settings?.browserProfile)
       return updateLayout(opened.state, wb.id, (layout) => {
         const target = targetPane(layout)
         return beside && target === paneId && !isWebTab(findPane(layout, target)?.sessionId ?? '')
@@ -1468,7 +1472,7 @@ export function App() {
       const list = closedPages.current.list
       while (list.length) {
         const tab = list.pop()!
-        if (tab.url) return openPage(tab.url)
+        if (tab.url) return openPage(tab.url, false, focusedId, false, tab)
         if (isFileTab(tab.id)) return openFileTab(fileTabPath(tab.id), true)
         if (isHtmlPreviewTab(tab.id)) return previewHtmlBeside(htmlPreviewPath(tab.id))
         if (isScheduledTab(tab.id)) return openScheduled()
@@ -1685,7 +1689,7 @@ export function App() {
           reviewSessionId={sideFolder && shownSession && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
           draftSessionId={sideFolder && (shownSession?.vendor === 'claude' || shownSession?.vendor === 'codex') ? shownSession.id : undefined}
         />}
-        <BrowserLayer pages={shownPages} openPages={state.browserPages} cleanUserAgent={state.settings?.cleanBrowserUserAgent === true} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
+        <BrowserLayer pages={shownPages} openPages={state.browserPages} profiles={state.settings?.browserProfiles} cleanUserAgent={state.settings?.cleanBrowserUserAgent === true} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
       </div>
       <UsageBar state={state} update={update} />
       <ImageViewer />

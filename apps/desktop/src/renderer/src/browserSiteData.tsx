@@ -3,7 +3,7 @@ import type { BrowserSiteDataResult } from '../../shared/api'
 import { t } from './i18n'
 
 export function BrowserSiteDataDialog(props: (
-  { guestId: number; origin: string } | { guestId?: never; origin?: never }
+  { guestId: number; origin: string; profiles?: never } | { guestId?: never; origin?: never; profiles?: readonly string[] }
 ) & { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const title = useId()
@@ -17,7 +17,7 @@ export function BrowserSiteDataDialog(props: (
     if (status !== 'ready' && status !== 'failed') return
     setStatus('clearing')
     const operation = props.origin === undefined
-      ? window.oyakata.clearBrowserCookies()
+      ? window.oyakata.clearBrowserCookies([...(props.profiles ?? [])])
       : window.oyakata.clearBrowserSiteData(props.guestId, props.origin, cookies)
     const result = await operation.catch(() => 'failed' as const)
     setStatus(result)

@@ -1,10 +1,11 @@
 import type { BrowserPage } from './browserPages.ts'
 import { isWebTab, webTabPage } from './browserPages.ts'
 
-/** A tab that was closed, to open again: its ID, and for a page the address it had. */
+/** A tab that was closed, to open again: its ID, and for a page the address and profile it had. */
 export interface ClosedTab {
   id: string
   url?: string
+  profile?: string
 }
 
 /** The most closed tabs kept. */
@@ -31,8 +32,8 @@ export function closedTabs(
       out.push({ id })
       continue
     }
-    const url = pages?.find((p) => p.id === webTabPage(id))?.url
-    if (url && url !== 'about:blank') out.push({ id, url })
+    const page = pages?.find((p) => p.id === webTabPage(id))
+    if (page?.url && page.url !== 'about:blank') out.push({ id, url: page.url, ...(page.profile ? { profile: page.profile } : {}) })
   }
   return out
 }

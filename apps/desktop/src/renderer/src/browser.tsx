@@ -8,18 +8,16 @@
 // may do is kept apart from the app by the main process (main/browser.ts).
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
-import { browserAddressOrSearch, isPdfFile, matchLocalBrowserPages, type BrowserPage } from '@oyakata/core'
+import { browserAddressOrSearch, isPdfFile, matchLocalBrowserPages, type BrowserPage, type BrowserProfile } from '@oyakata/core'
 import { browserOrigin } from '../../shared/browserOrigin'
 import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
 import { BrowserDownloads } from './browserDownloads'
 import { BrowserSiteDataDialog } from './browserSiteData'
+import { browserPartition } from '../../shared/browserProfile'
 import { t } from './i18n'
 import { CANCEL_PICK_SCRIPT, PICK_SCRIPT, type PickResult } from './pagePick'
 import { createListeners } from './listeners'
 import { loadJson, saveJson } from './storage'
-
-/** The session every page shares, kept on disk (see main/browser.ts). */
-const BROWSER_PARTITION = 'persist:oyakata-browser'
 
 /** What the app needs of a <webview> element. */
 interface WebviewElement extends HTMLElement {
@@ -261,11 +259,16 @@ function browserUserAgent(clean: boolean): string {
 
 type Rect = { left: number; top: number; width: number; height: number }
 
+/** The profile a page uses: its own while it is still in the list, else the built-in one (undefined). */
+export function profileOf(page: BrowserPage, profiles: readonly BrowserProfile[] | undefined): string | undefined {
+  return page.profile && profiles?.some((p) => p.id === page.profile) ? page.profile : undefined
+}
+
 /**
  * Every page of the window, each laid over its place when its tab is shown, hidden (and kept)
  * when not. `onChange` is told where a page went and its title, to keep with the state.
  */
-export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?: readonly BrowserPage[]; cleanUserAgent: boolean; onChange: (pageId: string, change: { url?: string; title?: string }) => void }) {
+export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?: readonly BrowserPage[]; profiles?: readonly BrowserProfile[]; cleanUserAgent: boolean; onChange: (pageId: string, change: { url?: string; title?: string }) => void }) {
   const [rects, setRects] = useState<Map<string, Rect>>(new Map())
   const measure = useCallback(() => {
     const next = new Map<string, Rect>()
@@ -299,7 +302,7 @@ export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?:
   return (
     <div className="web-layer">
       {props.pages.map((p) => (
-        <PageFrame key={p.id} page={p} rect={rects.get(p.id) ?? null} cleanUserAgent={props.cleanUserAgent} onChange={props.onChange} />
+        <PageFrame key={p.id} page={p} partition={browserPartition(profileOf(p, props.profiles))} rect={rects.get(p.id) ?? null} cleanUserAgent={props.cleanUserAgent} onChange={props.onChange} />
       ))}
     </div>
   )
@@ -315,7 +318,7 @@ function same(a: Map<string, Rect>, b: Map<string, Rect>): boolean {
 }
 
 /** One page: its <webview>, made once, loading the page's address at first and never again by itself. */
-function PageFrame(props: { page: BrowserPage; rect: Rect | null; cleanUserAgent: boolean; onChange: (pageId: string, change: { url?: string; title?: string }) => void }) {
+function PageFrame(props: { page: BrowserPage; partition: string; rect: Rect | null; cleanUserAgent: boolean; onChange: (pageId: string, change: { url?: string; title?: string }) => void }) {
   const { page } = props
   const viewport = useViewportSize(page.id)
   const nav = useNav(page.id)
@@ -334,7 +337,7 @@ function PageFrame(props: { page: BrowserPage; rect: Rect | null; cleanUserAgent
     view.className = 'web-view'
     view.setAttribute('allowpopups', '')
     // The browser's own session, apart from the app's (the main process refuses any other).
-    view.setAttribute('partition', BROWSER_PARTITION)
+    view.setAttribute('partition', props.partition)
     const cleanAtAttach = cleanUserAgent.current
     if (cleanAtAttach) view.setAttribute('useragent', browserUserAgent(true))
     const id = page.id
@@ -388,8 +391,9 @@ function PageFrame(props: { page: BrowserPage; rect: Rect | null; cleanUserAgent
       view.remove()
     }
     // Made once for the page: its address changing (it went somewhere) does not load it again.
+    // Another profile makes it again, loading where the page is.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page.id])
+  }, [page.id, props.partition])
   useLayoutEffect(() => {
     const view = views.get(page.id)
     if (view && ready.has(page.id)) view.setUserAgent(browserUserAgent(props.cleanUserAgent))
@@ -631,6 +635,10 @@ export function BrowserBar(props: {
   pageId: string
   initialUrl: string
   recentLocalPages?: readonly string[]
+  /** The extra profiles, the one this page uses (none: the built-in one), and a change of it. Nothing to choose without extra profiles. */
+  profiles?: readonly BrowserProfile[]
+  profile?: string
+  onProfile?: (profile: string | undefined) => void
   onVisitAddress: (address: string) => void
   onNewTab: () => void
   onAnnotate: () => void
@@ -873,6 +881,15 @@ export function BrowserBar(props: {
                 checked={shrinks}
                 onPick={() => { if (origin) setShrinks(origin, !shrinks); close() }}
               />
+              {props.profiles?.length && props.onProfile ? (
+                <>
+                  <div className="menu-heading">{t('Profile')}</div>
+                  <MenuItem label={t('Default')} checked={!props.profile} onPick={() => { props.onProfile?.(undefined); close() }} />
+                  {props.profiles.map((p) => (
+                    <MenuItem key={p.id} label={p.name} checked={props.profile === p.id} onPick={() => { props.onProfile?.(p.id); close() }} />
+                  ))}
+                </>
+              ) : null}
               <div className="menu-heading">{t('Page size')}</div>
               <MenuItem label={t('Fit to pane')} checked={!viewport} onPick={() => { setSize(undefined); close() }} />
               {viewportPresets.map(({ label, width }) => (

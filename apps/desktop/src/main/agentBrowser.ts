@@ -8,9 +8,9 @@
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { session as electronSession, webContents, type WebContents } from 'electron'
+import { webContents, type WebContents } from 'electron'
 import { BROWSER_ACCESS_WAIT_MS, BROWSER_SNAPSHOT_MAX, type BrowserAccessRequest, type BrowserCommand, type CliReply } from '@oyakata/core'
-import { BROWSER_PARTITION } from './browser'
+import { isBrowserSession } from './browser'
 
 interface Setup {
   /** Where each session's pictures go. */
@@ -75,7 +75,7 @@ function askPerson(sessionId: string): Promise<boolean> {
 function pageOf(sessionId: string): WebContents | null {
   const id = tabs.get(sessionId)
   const page = id === undefined ? undefined : webContents.fromId(id)
-  if (!page || page.isDestroyed() || page.getType() !== 'webview' || page.session !== electronSession.fromPartition(BROWSER_PARTITION)) {
+  if (!page || page.isDestroyed() || page.getType() !== 'webview' || !isBrowserSession(page.session)) {
     tabs.delete(sessionId)
     return null
   }

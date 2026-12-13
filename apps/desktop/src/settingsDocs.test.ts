@@ -92,6 +92,8 @@ test('each saved setting is in the document, or listed here as not on the settin
     browserLinksInApp: 'Open web links in',
     terminalUrlClick: 'Terminal URL clicks',
     cleanBrowserUserAgent: 'Browser user agent',
+    browserProfiles: 'Browser profiles',
+    browserProfile: 'Profile for new tabs',
     updateFolder: 'Update from',
     updateChannel: 'Update channel',
     installUpdatesOnQuit: 'When you quit',

@@ -149,6 +149,31 @@ export function removeTerminalPalette(state: AppState, key: string): AppState {
   return { ...state, settings }
 }
 
+/** A browser profile besides the built-in one: its own cookies, site storage and cache. */
+export interface BrowserProfile {
+  id: string
+  name: string
+}
+
+export const BROWSER_PROFILES_MAX = 8
+const BROWSER_PROFILE_NAME_MAX = 40
+
+/** The profiles in a saved or patched list: a short ID, a name, no repeats, at most BROWSER_PROFILES_MAX. Undefined when none is usable. */
+export function validBrowserProfiles(raw: unknown): BrowserProfile[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  const out: BrowserProfile[] = []
+  for (const x of raw) {
+    if (!x || typeof x !== 'object') continue
+    const { id, name } = x as Record<string, unknown>
+    if (typeof id !== 'string' || !/^[a-z0-9]{3,12}$/.test(id) || out.some((p) => p.id === id)) continue
+    const label = typeof name === 'string' ? name.replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, '').trim().slice(0, BROWSER_PROFILE_NAME_MAX) : ''
+    if (!label) continue
+    out.push({ id, name: label })
+    if (out.length === BROWSER_PROFILES_MAX) break
+  }
+  return out.length ? out : undefined
+}
+
 export interface AppSettings {
   /** Light or dark. Missing means the system's choice. */
   theme?: ThemeSetting
@@ -205,6 +230,10 @@ export interface AppSettings {
   terminalUrlClick?: 'open' | 'modifier'
   /** Use the Chromium user agent without the application and Electron version tokens. */
   cleanBrowserUserAgent?: true
+  /** Extra browser profiles (cookies and site storage kept apart). The first, built-in one is not listed. Missing means only that one. */
+  browserProfiles?: BrowserProfile[]
+  /** The profile new browser tabs, and the tabs agents open, use. Missing means the built-in one. */
+  browserProfile?: string
   /** Text size in the chat view. Missing means standard; only `large` is stored. */
   chatTextSize?: 'large'
   /** The app's language. Missing means the system's language (Japanese for Japanese, English otherwise). */
@@ -730,6 +759,10 @@ export function updateSettings(
     browserLinksInApp?: boolean
     terminalUrlClick?: 'menu' | NonNullable<AppSettings['terminalUrlClick']>
     cleanBrowserUserAgent?: boolean
+    /** Replaces the whole list; empty or missing removes it (and the chosen profile with it). */
+    browserProfiles?: BrowserProfile[]
+    /** A profile of the list for new tabs; empty or missing means the built-in one. */
+    browserProfile?: string
     notifyNeedsYou?: boolean | 'sound'
     mobile?: boolean
     language?: LanguageSetting
@@ -908,6 +941,14 @@ export function updateSettings(
     if (!(key in patch)) continue
     if (patch[key] === true) next[key] = true
     else delete next[key]
+  }
+  if ('browserProfiles' in patch || 'browserProfile' in patch) {
+    const profiles = 'browserProfiles' in patch ? validBrowserProfiles(patch.browserProfiles) : next.browserProfiles
+    if (profiles) next.browserProfiles = profiles
+    else delete next.browserProfiles
+    const chosen = 'browserProfile' in patch ? patch.browserProfile : next.browserProfile
+    if (profiles && typeof chosen === 'string' && profiles.some((p) => p.id === chosen)) next.browserProfile = chosen
+    else delete next.browserProfile
   }
   if ('terminalUrlClick' in patch) {
     if (patch.terminalUrlClick === 'open' || patch.terminalUrlClick === 'modifier') next.terminalUrlClick = patch.terminalUrlClick
@@ -1190,6 +1231,11 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.browserLinksInApp === true) settings.browserLinksInApp = true
   if (r.terminalUrlClick === 'open' || r.terminalUrlClick === 'modifier') settings.terminalUrlClick = r.terminalUrlClick
   if (r.cleanBrowserUserAgent === true) settings.cleanBrowserUserAgent = true
+  const browserProfiles = validBrowserProfiles(r.browserProfiles)
+  if (browserProfiles) {
+    settings.browserProfiles = browserProfiles
+    if (typeof r.browserProfile === 'string' && browserProfiles.some((p) => p.id === r.browserProfile)) settings.browserProfile = r.browserProfile
+  }
   if (r.notifyNeedsYou === false || r.notifyNeedsYou === 'sound') settings.notifyNeedsYou = r.notifyNeedsYou
   if (r.mobile === true) settings.mobile = true
 
