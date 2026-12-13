@@ -67,7 +67,8 @@ import { watchClaudeNames } from './claudeNames'
 import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage } from './usage'
 import { startScheduledTasks } from './scheduledTasks'
-import { initMobile, mobileApproval, startMobile } from './mobile'
+import { initMobile, mobileApproval, mobileStatus, startMobile } from './mobile'
+import { initRelay, relayStatus, setRelay } from './relay'
 import { keepWindowsAway, windowsToOpen } from './windowPlace'
 import { OPENED_AT_LOGIN_ARG, openedAtLogin } from './openAtLogin'
 import { startTray } from './tray'
@@ -658,7 +659,17 @@ app.whenReady().then(async () => {
     // A test run never asks the real Tailscale, nor changes it: it has the one it is given (or none).
     ...(hiddenWindow ? { testTailscale: testTailscaleState() } : {}),
   })
-  if (savedSettings().mobile) void startMobile(mobilePort())
+  // The phone's way in through a relay, where one is set up (see relay.ts): while the page is open.
+  initRelay({
+    userData: app.getPath('userData'),
+    mobilePort: () => (mobileStatus().open ? mobileStatus().port : 0),
+    onChange: () => send('relay:status', relayStatus()),
+  })
+  if (savedSettings().mobile) {
+    void startMobile(mobilePort()).then((status) => {
+      if (status.open && savedSettings().mobileRelay === true) setRelay(true)
+    })
+  }
   registerIpc(draftAttachments)
   startTelemetry(appState)
   // Each page is told when the tasks or their runs change.

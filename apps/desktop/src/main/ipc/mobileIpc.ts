@@ -1,10 +1,22 @@
 import type { IpcMain } from 'electron'
+import { savedSettings } from '../appState'
 import { mobileDevices, mobileStatus, newPairing, removeMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState } from '../mobile'
+import { relayStatus, setRelay } from '../relay'
 
 /** `mobilePort` gives the port the phone's page is served on (see index.ts). */
 export function registerMobileIpc(ipcMain: IpcMain, mobilePort: () => number): void {
-  // The phone's page (see mobile.ts): opened only when asked, on this computer only.
-  ipcMain.handle('mobile:open', (_e, open: unknown) => (open === true ? startMobile(mobilePort()) : (stopMobile(), mobileStatus())))
+  // The phone's page (see mobile.ts): opened only when asked, on this computer only. The relay
+  // (see relay.ts), where it is turned on, connects while the page is open.
+  ipcMain.handle('mobile:open', async (_e, open: unknown) => {
+    if (open !== true) {
+      setRelay(false)
+      stopMobile()
+      return mobileStatus()
+    }
+    const status = await startMobile(mobilePort())
+    if (status.open && savedSettings().mobileRelay === true) setRelay(true)
+    return status
+  })
   ipcMain.handle('mobile:status', () => mobileStatus())
   ipcMain.handle('mobile:tailscale', () => tailscaleState())
   ipcMain.handle('mobile:serve', (_e, on: unknown) => tailscaleServe(on === true))
@@ -13,4 +25,7 @@ export function registerMobileIpc(ipcMain: IpcMain, mobilePort: () => number): v
   ipcMain.handle('mobile:remove-device', (_e, id: unknown) => {
     if (typeof id === 'string') removeMobileDevice(id)
   })
+  ipcMain.handle('relay:status', () => relayStatus())
+  // The setting itself is saved by the page, as the phone's own is.
+  ipcMain.handle('relay:use', (_e, on: unknown) => setRelay(on === true && mobileStatus().open))
 }

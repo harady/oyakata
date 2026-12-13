@@ -1,0 +1,343 @@
+import assert from 'node:assert/strict'
+import { after, test } from 'node:test'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer, type IncomingHttpHeaders, type Server } from 'node:http'
+import type { AddressInfo, Socket } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fromBase64Url, relayPhoneHello, toBase64Url, type RelayChannel, type RelayMessage } from '@oyakata/core'
+import { initRelay, relayStatus, setRelay } from './main/relay.ts'
+
+// The computer's side of the relay (see main/relay.ts), against a stand-in relay and a stand-in
+// phone page: it connects with its invitation, meets a phone, and passes the phone's requests to
+// the page and the answers back, sealed, without anything the relay could read.
+
+/** A WebSocket connection to the stand-in relay, as the relay sees it: text frames only. */
+interface RelaySide {
+  path: string
+  headers: IncomingHttpHeaders
+  send(text: string): void
+  close(code: number): void
+  /** The next text from the computer that `want` takes, within a few seconds. */
+  next(want: (text: string) => boolean): Promise<string>
+}
+
+/** The smallest WebSocket server that does: enough of RFC 6455 for one computer's text frames. */
+function standInRelay(onConnect: (side: RelaySide) => void): Promise<{ server: Server; url: string }> {
+  const server = createServer()
+  server.on('upgrade', (req, socket: Socket) => {
+    const accept = createHash('sha1').update(`${req.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64')
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`)
+    const texts: string[] = []
+    const waiting: (() => void)[] = []
+    let buffer = Buffer.alloc(0)
+    const frame = (op: number, payload: Buffer) => {
+      const n = payload.length
+      const head = n < 126 ? Buffer.from([0x80 | op, n]) : Buffer.alloc(n < 65536 ? 4 : 10)
+      if (n >= 126) {
+        head[0] = 0x80 | op
+        if (n < 65536) {
+          head[1] = 126
+          head.writeUInt16BE(n, 2)
+        } else {
+          head[1] = 127
+          head.writeBigUInt64BE(BigInt(n), 2)
+        }
+      }
+      if (!socket.destroyed) socket.write(Buffer.concat([head, payload]))
+    }
+    socket.on('data', (data: Buffer) => {
+      buffer = Buffer.concat([buffer, data])
+      for (;;) {
+        if (buffer.length < 2) return
+        const op = buffer[0]! & 0x0f
+        let length = buffer[1]! & 0x7f
+        let at = 2
+        if (length === 126) {
+          if (buffer.length < 4) return
+          length = buffer.readUInt16BE(2)
+          at = 4
+        } else if (length === 127) {
+          if (buffer.length < 10) return
+          length = Number(buffer.readBigUInt64BE(2))
+          at = 10
+        }
+        const mask = buffer.subarray(at, at + 4)
+        at += 4
+        if (buffer.length < at + length) return
+        const payload = Buffer.from(buffer.subarray(at, at + length))
+        for (let i = 0; i < payload.length; i++) payload[i]! ^= mask[i % 4]!
+        buffer = buffer.subarray(at + length)
+        if (op === 1) {
+          texts.push(payload.toString('utf8'))
+          for (const wake of waiting.splice(0)) wake()
+        } else if (op === 8) {
+          frame(8, payload.subarray(0, 2))
+          socket.end()
+        } else if (op === 9) frame(10, payload)
+      }
+    })
+    socket.on('error', () => {})
+    onConnect({
+      path: req.url ?? '',
+      headers: req.headers,
+      send: (text) => frame(1, Buffer.from(text)),
+      close: (code) => {
+        const payload = Buffer.alloc(2)
+        payload.writeUInt16BE(code)
+        frame(8, payload)
+        socket.end()
+      },
+      next: (want) =>
+        new Promise((done, fail) => {
+          const timer = setTimeout(() => fail(new Error('Nothing came from the computer')), 5000)
+          const look = () => {
+            const i = texts.findIndex(want)
+            if (i < 0) return void waiting.push(look)
+            clearTimeout(timer)
+            done(texts.splice(i, 1)[0]!)
+          }
+          look()
+        }),
+    })
+  })
+  return new Promise((done) => server.listen(0, '127.0.0.1', () => done({ server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` })))
+}
+
+/** What the stand-in phone page was asked, and whether a stream it was giving was let go. */
+const asked: { path: string; headers: IncomingHttpHeaders; body: string }[] = []
+let streamLetGo = false
+const BIG = 'あ'.repeat(300_000)
+
+const page = createServer((req, res) => {
+  let body = ''
+  req.on('data', (chunk) => (body += chunk))
+  req.on('end', () => {
+    asked.push({ path: req.url ?? '', headers: req.headers, body })
+    if (req.url === '/api/events') {
+      res.writeHead(200, { 'content-type': 'application/x-ndjson' })
+      const timer = setInterval(() => res.write('{"kind":"alive"}\n'), 20)
+      res.on('close', () => {
+        clearInterval(timer)
+        streamLetGo = true
+      })
+      return
+    }
+    if (req.url === '/api/big') {
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' })
+      return res.end(BIG)
+    }
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+    res.end(JSON.stringify({ path: req.url, body }))
+  })
+})
+let pagePort = 0
+const userData = mkdtempSync(join(tmpdir(), 'oyakata-relay-'))
+const servers: Server[] = [page]
+let changes = 0
+
+after(() => {
+  setRelay(false)
+  for (const s of servers) {
+    s.closeAllConnections()
+    s.close()
+  }
+  rmSync(userData, { recursive: true, force: true })
+})
+
+async function until(check: () => boolean, what: string): Promise<void> {
+  const start = Date.now()
+  while (!check()) {
+    if (Date.now() - start > 5000) throw new Error(`Never: ${what}`)
+    await new Promise((r) => setTimeout(r, 10))
+  }
+}
+
+/** A phone met through the relay: what it asks, and the answers, opened in order. */
+async function meetPhone(side: RelaySide, c: number): Promise<{ channel: RelayChannel; ask(message: RelayMessage): Promise<void>; answer(): Promise<RelayMessage> }> {
+  const status = relayStatus()
+  assert.ok(status.invite)
+  const hello = await relayPhoneHello(status.invite)
+  side.send(JSON.stringify({ t: 'open', c }))
+  side.send(JSON.stringify({ t: 'data', c, d: toBase64Url(hello.hello) }))
+  const isMine = (text: string) => (JSON.parse(text) as { c?: number }).c === c
+  const reply = JSON.parse(await side.next(isMine)) as { t: string; d: string }
+  assert.equal(reply.t, 'data')
+  const channel = await hello.finish(fromBase64Url(reply.d)!)
+  assert.ok(channel, 'the phone made the same keys as the computer')
+  return {
+    channel,
+    ask: async (message) => side.send(JSON.stringify({ t: 'data', c, d: toBase64Url(await channel.sealJson(message)) })),
+    answer: async () => {
+      const frame = JSON.parse(await side.next(isMine)) as { t: string; d: string }
+      assert.equal(frame.t, 'data')
+      const opened = await channel.openJson(fromBase64Url(frame.d)!)
+      assert.ok(opened)
+      return opened
+    },
+  }
+}
+
+/** Every answer to one request, to its end. */
+async function wholeAnswer(answer: () => Promise<RelayMessage>): Promise<{ status: number; body: string; frames: number }> {
+  const start = (await answer()) as { s: number }
+  let body = ''
+  let frames = 0
+  for (;;) {
+    const m = await answer()
+    if ('end' in m) return { status: start.s, body, frames }
+    body += (m as { b: string }).b
+    frames++
+  }
+}
+
+let side: RelaySide
+let relayUrl = ''
+
+test('nothing is shown or connected where no relay is set up', () => {
+  initRelay({ userData, mobilePort: () => pagePort, onChange: () => changes++ })
+  assert.deepEqual(relayStatus(), { configured: false, state: 'off', phones: 0 })
+  assert.equal(setRelay(true).state, 'off')
+  // An address that is not HTTPS (and not on this computer) is not a relay.
+  writeFileSync(join(userData, 'relay.json'), JSON.stringify({ url: 'http://relay.example', invite: 'x' }))
+  assert.equal(relayStatus().configured, false)
+})
+
+test('the computer connects with its invitation and its own name, kept for next time', async () => {
+  await new Promise<void>((done) => page.listen(0, '127.0.0.1', () => done()))
+  pagePort = (page.address() as AddressInfo).port
+  const sides: RelaySide[] = []
+  const relay = await standInRelay((s) => sides.push(s))
+  servers.push(relay.server)
+  relayUrl = relay.url
+  writeFileSync(join(userData, 'relay.json'), JSON.stringify({ url: relayUrl, invite: 'the-invitation' }))
+  assert.equal(relayStatus().configured, true)
+  setRelay(true)
+  await until(() => relayStatus().state === 'connected', 'connected')
+  side = sides[0]!
+  const kept = JSON.parse(readFileSync(join(userData, 'relay-identity.json'), 'utf8')) as { pcId: string; pcSecret: string; publicKey: string }
+  assert.equal(side.path, `/v1/pc/${kept.pcId}`)
+  assert.equal(side.headers.authorization, 'Bearer the-invitation')
+  assert.equal(side.headers['x-oyakata-pc-secret'], kept.pcSecret)
+  // What the QR code needs: the relay, this computer's name and its public key (never its secret).
+  assert.deepEqual(relayStatus().invite, { relay: relayUrl, pcId: kept.pcId, key: kept.publicKey })
+  assert.ok(changes > 0)
+})
+
+test('a phone asks the phone page through the sealed channel, with its token and nothing else', async () => {
+  const phone = await meetPhone(side, 1)
+  await until(() => relayStatus().phones === 1, 'the phone counted')
+  await phone.ask({ id: 1, m: 'GET', p: '/api/sessions', h: { Authorization: 'Bearer phone-token', 'tailscale-user-login': 'someone@example.com', cookie: 'a=b' } })
+  const got = await wholeAnswer(phone.answer)
+  assert.equal(got.status, 200)
+  assert.deepEqual(JSON.parse(got.body), { path: '/api/sessions', body: '' })
+  const seen = asked.at(-1)!
+  assert.equal(seen.headers.authorization, 'Bearer phone-token')
+  // Nothing that would say it came through Tailscale, nor anything else the phone made up.
+  assert.equal(seen.headers['tailscale-user-login'], undefined)
+  assert.equal(seen.headers.cookie, undefined)
+  assert.equal(seen.headers.host, `127.0.0.1:${pagePort}`)
+
+  await phone.ask({ id: 2, m: 'POST', p: '/api/act', h: { 'content-type': 'application/json' }, b: '{"say":"hello"}' })
+  const posted = await wholeAnswer(phone.answer)
+  assert.deepEqual(JSON.parse(posted.body), { path: '/api/act', body: '{"say":"hello"}' })
+})
+
+test('a large answer comes in frames the relay takes, and whole', async () => {
+  const phone = await meetPhone(side, 2)
+  await phone.ask({ id: 1, m: 'GET', p: '/api/big' })
+  const got = await wholeAnswer(phone.answer)
+  assert.equal(got.body, BIG)
+  assert.ok(got.frames > 1, 'in more than one frame')
+})
+
+test('a stream goes on until the phone lets it go, and then the page stops giving it', async () => {
+  const phone = await meetPhone(side, 3)
+  streamLetGo = false
+  await phone.ask({ id: 7, m: 'GET', p: '/api/events', h: { authorization: 'Bearer phone-token' } })
+  assert.equal(((await phone.answer()) as { s: number }).s, 200)
+  assert.match(((await phone.answer()) as { b: string }).b, /"alive"/)
+  await phone.ask({ id: 7, abort: true })
+  await until(() => streamLetGo, 'the stream let go')
+})
+
+test('a frame that does not open ends that phone, and the relay is told to close it', async () => {
+  const phone = await meetPhone(side, 4)
+  // Sealed for another count: as if the relay had dropped one.
+  await phone.channel.sealJson({ id: 1, m: 'GET', p: '/api/sessions' })
+  side.send(JSON.stringify({ t: 'data', c: 4, d: toBase64Url(await phone.channel.sealJson({ id: 2, m: 'GET', p: '/api/sessions' })) }))
+  assert.deepEqual(JSON.parse(await side.next((t) => (JSON.parse(t) as { c?: number }).c === 4)), { t: 'close', c: 4 })
+})
+
+test('a hello that is not a key ends that phone', async () => {
+  side.send(JSON.stringify({ t: 'open', c: 5 }))
+  side.send(JSON.stringify({ t: 'data', c: 5, d: toBase64Url(new Uint8Array(7)) }))
+  assert.deepEqual(JSON.parse(await side.next((t) => (JSON.parse(t) as { c?: number }).c === 5)), { t: 'close', c: 5 })
+})
+
+test('with the phone page closed, a phone is told so', async () => {
+  const phone = await meetPhone(side, 6)
+  const port = pagePort
+  pagePort = 0
+  await phone.ask({ id: 1, m: 'GET', p: '/api/sessions' })
+  const got = await wholeAnswer(phone.answer)
+  pagePort = port
+  assert.equal(got.status, 503)
+})
+
+test('a phone the relay lets go is no longer counted', async () => {
+  const before = relayStatus().phones
+  assert.ok(before > 0)
+  for (const c of [1, 2, 3, 6]) side.send(JSON.stringify({ t: 'close', c }))
+  await until(() => relayStatus().phones === 0, 'no phones')
+})
+
+test('an invitation the relay does not take is said, and not tried again', async () => {
+  setRelay(false)
+  assert.equal(relayStatus().state, 'off')
+  const refused = await standInRelay((s) => s.close(4401))
+  servers.push(refused.server)
+  writeFileSync(join(userData, 'relay.json'), JSON.stringify({ url: refused.url, invite: 'not-this-one' }))
+  setRelay(true)
+  await until(() => relayStatus().state === 'error', 'refused')
+  assert.equal(relayStatus().error, 'The relay did not take the invitation.')
+  assert.equal(relayStatus().invite, undefined)
+})
+
+test('a connection that drops is tried again, and one taken by this computer elsewhere is not', async () => {
+  setRelay(false)
+  let tries = 0
+  const sides: RelaySide[] = []
+  const flaky = await standInRelay((s) => {
+    // The first goes as a relay restarting would; the second stays.
+    if (++tries === 1) s.close(1001)
+    else sides.push(s)
+  })
+  servers.push(flaky.server)
+  writeFileSync(join(userData, 'relay.json'), JSON.stringify({ url: flaky.url, invite: 'the-invitation' }))
+  setRelay(true)
+  await until(() => relayStatus().state === 'connected', 'connected on the second try')
+  assert.equal(tries, 2)
+  // The same computer connected again from somewhere else: taking it back would only go on and on.
+  sides[0]!.close(4000)
+  await until(() => relayStatus().state === 'error', 'let go for good')
+  assert.equal(relayStatus().error, 'This computer connected to the relay from somewhere else.')
+  await new Promise((r) => setTimeout(r, 1500))
+  assert.equal(tries, 2, 'not tried again')
+})
+
+test('turned off, it lets the relay go', async () => {
+  const sides: RelaySide[] = []
+  const relay = await standInRelay((s) => sides.push(s))
+  servers.push(relay.server)
+  writeFileSync(join(userData, 'relay.json'), JSON.stringify({ url: relay.url, invite: 'the-invitation' }))
+  setRelay(false)
+  setRelay(true)
+  await until(() => relayStatus().state === 'connected', 'connected again')
+  // The same name and keys as before.
+  assert.ok(existsSync(join(userData, 'relay-identity.json')))
+  assert.equal(sides[0]!.path, `/v1/pc/${(JSON.parse(readFileSync(join(userData, 'relay-identity.json'), 'utf8')) as { pcId: string }).pcId}`)
+  setRelay(false)
+  assert.equal(relayStatus().state, 'off')
+})
