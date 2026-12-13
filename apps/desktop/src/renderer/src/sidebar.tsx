@@ -28,6 +28,9 @@ import {
   renameSession,
   sessionsToSleep,
   sleepWorkbench,
+  listedWorkbenches,
+  moveWorkbench,
+  updateSettings,
   setSessionsParent,
   parentsInList,
   vendorById,
@@ -57,12 +60,14 @@ import { AttentionBadge, AttentionDot, ClockIcon, PinIcon, PullRequestBadge, Sta
 import type { DraftWorktreeAttempt } from './newSession'
 import { removeQuestion, showsChat } from './appHelpers'
 import { DRAG_TYPE } from './appTypes'
-import { ListViewMenu, PaneActionsMenu, SessionRowMenu, WorkbenchRowMenu } from './menus'
+import { ListViewMenu, PaneActionsMenu, SessionRowMenu, WorkbenchRowMenu, WorkbenchSortMenu } from './menus'
 import { loadJson, saveJson } from './storage'
 
 // Which projects are folded in the sidebar. A view preference of this window only, so it is not part of the saved state.
 const COLLAPSED_KEY = 'oyakata.collapsedProjects'
 const PROJECT_ORDER_KEY = 'oyakata.projectOrder'
+/** A workbench's row being dragged to another place in the list. */
+const WORKBENCH_DRAG_TYPE = 'application/x-oyakata-workbench'
 /** How long what has moved in the list waits, once the pointer is away from it, to be shown all at once. */
 const SETTLE_MS = 3000
 
@@ -165,6 +170,10 @@ export function Sidebar(props: {
   const worktreeSelectionAnchor = useRef<string | null>(null)
   const [projectOrder, setProjectOrder] = useState(() => loadSidebarKeys(PROJECT_ORDER_KEY))
   const draggedProject = useRef<string | null>(null)
+  const draggedWorkbench = useRef<Workbench | null>(null)
+  const [workbenchDrop, setWorkbenchDrop] = useState<string | null>(null)
+  // The order as it was when the pointer came onto the list: a click does not move the rows from under it.
+  const [heldWorkbenches, setHeldWorkbenches] = useState<readonly string[] | null>(null)
   // How many sessions each project has in this window's workbench, taken only when the window opens and when
   // another workbench is switched to: the projects it works in come first, and adding a tab later moves nothing.
   const [inWorkbench, setInWorkbench] = useState<ReadonlyMap<string, number>>(() => new Map())
@@ -344,6 +353,18 @@ export function Sidebar(props: {
     !['working', 'background', 'needs-approval'].includes(statusOf(s.id)))
   const listContext = { platform: window.oyakata.platform, statusOf, detachedWorktrees, hideDetached, startOfToday: new Date().setHours(0, 0, 0, 0) }
   const groups = groupSessions(listed, listView, listContext)
+  const workbenchSort = props.state.settings?.workbenchSort
+  const orderedNow = listedWorkbenches(props.state)
+  const held = workbenchSort === 'recent' && heldWorkbenches
+  const workbenchOrder = held ? [...orderedNow].sort((a, b) => Number(!!a.asleep) - Number(!!b.asleep) || held.indexOf(a.id) - held.indexOf(b.id)) : orderedNow
+  const asleepCount = workbenchOrder.filter((w) => w.asleep).length
+  const sleepingOpen = isFolded('open:wb-asleep')
+  // Those awake, then the "Show more" row (null) and, while it is open, those asleep.
+  const workbenchRows: (Workbench | null)[] = [
+    ...workbenchOrder.filter((w) => !w.asleep),
+    ...(asleepCount ? [null] : []),
+    ...(sleepingOpen ? workbenchOrder.filter((w) => w.asleep) : []),
+  ]
   const projectChoices = () => groupSessions(listed, { ...DEFAULT_LIST_VIEW, sortBy: 'name', ascending: true }, listContext)
   if (listView.groupBy === 'folder' && projectOrder.length) {
     const ranks = new Map(projectOrder.map((key, i) => [key, i]))
@@ -544,6 +565,11 @@ export function Sidebar(props: {
             <span className="section-name">{t('Workbenches')}</span>
             {isFolded('section:workbenches') && <span className="section-current">{activeWorkbench(props.state).name}</span>}
           </button>
+          <WorkbenchSortMenu sort={workbenchSort}
+            onPick={(sort) => {
+              setHeldWorkbenches(null)
+              props.update((s) => updateSettings(s, { workbenchSort: sort }))
+            }} />
           <button
             className="head-action"
             title={t('New workbench')}
@@ -554,15 +580,56 @@ export function Sidebar(props: {
           </button>
         </div>
         {!isFolded('section:workbenches') && (
-          <ul className="workbench-list">
-            {props.state.workbenches.map((w) => {
+          <ul className="workbench-list"
+            onPointerEnter={() => { if (workbenchSort === 'recent') setHeldWorkbenches(listedWorkbenches(props.state).map((w) => w.id)) }}
+            onPointerLeave={() => setHeldWorkbenches(null)}>
+            {workbenchRows.map((w) => {
+              // Those asleep are behind this, as a project's quiet sessions are.
+              if (!w) return (
+                <li key="more" className="more-sessions">
+                  <button type="button" aria-expanded={sleepingOpen} onClick={() => toggleFolded('open:wb-asleep')}>
+                    {sleepingOpen ? t('Show less') : t('Show more ({n})', { n: asleepCount })}
+                  </button>
+                </li>
+              )
               // Folded, as it is at first: how many sessions it holds and how they are; opened, the sessions.
               const open = isFolded(`open:wb:${w.id}`)
               const inIt = sessionsInLayout(w.layout).flatMap((id) => props.state.sessions.filter((s) => s.id === id && !s.draft))
               return (
               <Fragment key={w.id}>
-              <li className={[w.id === props.state.activeWorkbenchId ? 'on' : '', w.asleep ? 'asleep' : ''].filter(Boolean).join(' ')}
-                data-removable-workbench={props.state.workbenches.length > 1 && editingWb !== w.id ? w.id : undefined}>
+              <li className={[w.id === props.state.activeWorkbenchId ? 'on' : '', w.asleep ? 'asleep' : '',
+                workbenchDrop === 'before:' + w.id ? 'project-drop-before' : workbenchDrop === 'after:' + w.id ? 'project-drop-after' : ''].filter(Boolean).join(' ')}
+                data-removable-workbench={props.state.workbenches.length > 1 && editingWb !== w.id ? w.id : undefined}
+                draggable={!workbenchSort && editingWb !== w.id && props.state.workbenches.length > 1}
+                onDragStart={(event) => {
+                  draggedWorkbench.current = w
+                  event.dataTransfer.setData(WORKBENCH_DRAG_TYPE, w.id)
+                  event.dataTransfer.effectAllowed = 'move'
+                }}
+                onDragOver={(event) => {
+                  const from = draggedWorkbench.current
+                  // Among its own kind: one asleep is listed behind "Show more" wherever it is moved.
+                  if (!from || from.id === w.id || !!from.asleep !== !!w.asleep || !event.dataTransfer.types.includes(WORKBENCH_DRAG_TYPE)) return
+                  event.preventDefault()
+                  event.dataTransfer.dropEffect = 'move'
+                  setWorkbenchDrop((afterMiddle(event) ? 'after:' : 'before:') + w.id)
+                }}
+                onDragLeave={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setWorkbenchDrop(null)
+                }}
+                onDrop={(event) => {
+                  const from = draggedWorkbench.current
+                  if (!from || !event.dataTransfer.types.includes(WORKBENCH_DRAG_TYPE)) return
+                  event.preventDefault()
+                  const after = afterMiddle(event)
+                  props.update((s) => moveWorkbench(s, from.id, w.id, after))
+                  draggedWorkbench.current = null
+                  setWorkbenchDrop(null)
+                }}
+                onDragEnd={() => {
+                  draggedWorkbench.current = null
+                  setWorkbenchDrop(null)
+                }}>
                 <button
                   className="wb-twisty chevron"
                   aria-expanded={open}

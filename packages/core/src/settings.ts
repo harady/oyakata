@@ -278,6 +278,8 @@ export interface AppSettings {
   followUps?: FollowUps
   /** Send a message with Ctrl+Enter (Cmd+Enter on macOS); Enter then adds a new line. Off unless turned on; only `true` is stored. */
   sendWithModifierEnter?: true
+  /** The order of the sidebar's workbenches; unset is the order arranged by hand. */
+  workbenchSort?: 'recent' | 'name'
   /** Keep the computer awake. Missing means the default (`DEFAULT_KEEP_AWAKE`). */
   keepAwake?: KeepAwakeMode
   /** Sessions run below normal priority (see lowersAgentPriority). Missing means yes; only `false` is stored. */
@@ -713,6 +715,7 @@ export function updateSettings(
     claudePromptSuggestions?: boolean
     followUps?: FollowUps
     sendWithModifierEnter?: boolean
+    workbenchSort?: 'recent' | 'name' | 'manual'
     lowerAgentPriority?: boolean
     keepProcessorsFree?: boolean
     notifyFinished?: boolean | 'sound'
@@ -888,6 +891,10 @@ export function updateSettings(
   if ('hideDetachedWorktrees' in patch) {
     if (patch.hideDetachedWorktrees === true) next.hideDetachedWorktrees = true
     else delete next.hideDetachedWorktrees
+  }
+  if ('workbenchSort' in patch) {
+    if (patch.workbenchSort === 'recent' || patch.workbenchSort === 'name') next.workbenchSort = patch.workbenchSort
+    else delete next.workbenchSort
   }
   if ('sendWithModifierEnter' in patch) {
     if (patch.sendWithModifierEnter === true) next.sendWithModifierEnter = true
@@ -1173,6 +1180,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.terminalClipboardWrites === false) settings.terminalClipboardWrites = false
   if (r.terminalYenBackslash === true) settings.terminalYenBackslash = true
   if (r.sendWithModifierEnter === true) settings.sendWithModifierEnter = true
+  if (r.workbenchSort === 'recent' || r.workbenchSort === 'name') settings.workbenchSort = r.workbenchSort
   if (r.archiveFinishedPullRequests === true) settings.archiveFinishedPullRequests = true
   if (r.hideDetachedWorktrees === true) settings.hideDetachedWorktrees = true
   const shortcutKeys = validShortcutKeyChoices(r.shortcutKeys)

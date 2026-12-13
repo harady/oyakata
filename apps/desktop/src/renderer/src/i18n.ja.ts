@@ -353,6 +353,9 @@ export const ja: Readonly<Record<string, string>> = {
   Sleep: 'スリープ',
   'Stops its sessions to free memory and CPU. Opening it wakes it.': 'セッションを止めて、メモリと CPU を空けます。開くと起きます。',
   Sleeping: 'スリープ中',
+  'It can’t sleep while a window shows it.': 'ウィンドウに表示している間はスリープできません。',
+  'Sort workbenches': 'ワークベンチの並べ替え',
+  'Recently used': '最近使った順',
   'Sleep worktree': 'ワークツリーをスリープ',
   'Put this worktree to sleep? Its running sessions stop. Select a session to start it again.':
     'このワークツリーをスリープしますか？ 実行中のセッションを停止します。セッションを選ぶと再開できます。',

@@ -62,6 +62,7 @@ import {
   markDiffNotesSent,
   removeDiffNotes,
   addWorkbench,
+  listedWorkbenches,
   closePane,
   evenLayout,
   dropSession,
@@ -1481,7 +1482,8 @@ export function App() {
     } : undefined,
     workbenchSlot: (key?: string) => {
       if (key === '0') return newWorkbench()
-      const target = state.workbenches[Number(key) - 1]
+      // The one in that place of the list, as it is shown.
+      const target = listedWorkbenches(state)[Number(key) - 1]
       if (target) switchWorkbench(target.id)
     },
     removeHoveredWorkbench: (id?: string) => {

@@ -238,6 +238,8 @@ export interface Workbench {
    * do not start when the app opens. Opening the workbench wakes it.
    */
   asleep?: boolean
+  /** When it was last switched to or away from (ms since 1970), for the list's "Recently used" order. */
+  usedAt?: number
   /** Its colour, for the dots that say which workbench a session is open in (see workbenchColors.ts). */
   color?: WorkbenchColor
   /**
@@ -289,7 +291,7 @@ export function updateLayout(state: AppState, workbenchId: string, fn: (layout: 
 
 export function addWorkbench(state: AppState, name: string): AppState {
   const wb: Workbench = { id: newId('wb'), name: name.trim() || 'Workbench', layout: gridLayout(2, 1), color: nextWorkbenchColor(state.workbenches) }
-  return { ...state, workbenches: [...state.workbenches, wb], activeWorkbenchId: wb.id }
+  return setActiveWorkbench({ ...state, workbenches: [...state.workbenches, wb] }, wb.id)
 }
 
 export function renameWorkbench(state: AppState, id: string, name: string): AppState {
@@ -307,9 +309,35 @@ export function removeWorkbench(state: AppState, id: string): AppState {
   return { ...state, workbenches, activeWorkbenchId }
 }
 
-export function setActiveWorkbench(state: AppState, id: string): AppState {
+export function setActiveWorkbench(state: AppState, id: string, at = Date.now()): AppState {
   if (!state.workbenches.some((w) => w.id === id)) return state
-  return { ...state, activeWorkbenchId: id }
+  if (state.activeWorkbenchId === id) return state
+  // The one left was in use until now: it comes right after the one switched to.
+  const used = (w: Workbench) => (w.id === id ? { ...w, usedAt: at } : w.id === state.activeWorkbenchId ? { ...w, usedAt: at - 1 } : w)
+  return { ...state, workbenches: state.workbenches.map(used), activeWorkbenchId: id }
+}
+
+/** Moves a workbench before or after another, in the order they are kept (the list's "Manual" order). */
+export function moveWorkbench(state: AppState, id: string, target: string, after: boolean): AppState {
+  const moved = state.workbenches.find((w) => w.id === id)
+  if (!moved || id === target) return state
+  const rest = state.workbenches.filter((w) => w.id !== id)
+  const at = rest.findIndex((w) => w.id === target)
+  if (at < 0) return state
+  rest.splice(at + Number(after), 0, moved)
+  return rest.every((w, i) => w === state.workbenches[i]) ? state : { ...state, workbenches: rest }
+}
+
+/**
+ * The workbenches in the order the list shows them: those awake, then those asleep (behind its
+ * "Show more"), each as chosen: as arranged by hand, the last used first, or by name.
+ */
+export function listedWorkbenches(state: AppState): Workbench[] {
+  const sort = state.settings?.workbenchSort
+  const sorted = [...state.workbenches]
+  if (sort === 'recent') sorted.sort((a, b) => (b.usedAt ?? 0) - (a.usedAt ?? 0))
+  if (sort === 'name') sorted.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
+  return [...sorted.filter((w) => !w.asleep), ...sorted.filter((w) => w.asleep)]
 }
 
 /** Notes the pane in use in a workbench (see Workbench.focusedPaneId); the state as it was when it is noted already, or not one of its panes. */
@@ -926,7 +954,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   })
   // Archived sessions are in no workbench (an older version that knew no archive may have put one back).
   const ids = new Set(sessions.filter((x) => !x.archived).map((x) => x.id))
-  const workbenches = withWorkbenchColors((s.workbenches as { id: string; name: string; layout: unknown; asleep?: unknown; recentLocalPages?: unknown; color?: unknown; focusedPaneId?: unknown }[]).map((w): Workbench => {
+  const workbenches = withWorkbenchColors((s.workbenches as { id: string; name: string; layout: unknown; asleep?: unknown; usedAt?: unknown; recentLocalPages?: unknown; color?: unknown; focusedPaneId?: unknown }[]).map((w): Workbench => {
     const layout = keepKnownSessions((s.version === 1 ? migrateGrid(w.layout) : usableLayout(w.layout)) ?? gridLayout(2, 1), ids)
     const recentLocalPages = parseRecentLocalPages(w.recentLocalPages)
     return {
@@ -934,6 +962,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
       name: w.name,
       layout,
       ...(w.asleep === true ? { asleep: true } : {}),
+      ...(typeof w.usedAt === 'number' && Number.isFinite(w.usedAt) ? { usedAt: w.usedAt } : {}),
       ...(isWorkbenchColor(w.color) ? { color: w.color } : {}),
       ...(recentLocalPages.length ? { recentLocalPages } : {}),
       // Only while that pane is still there.

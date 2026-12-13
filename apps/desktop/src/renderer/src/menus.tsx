@@ -184,8 +184,10 @@ export function WorkbenchRowMenu(props: {
           ))}
         </div>
         {/* Not one a window shows: shown, it wakes. Opening it wakes it. */}
-        {!props.here && !props.elsewhere && !props.asleep && (
-          <MenuItem label={t('Sleep')} detail={t('Stops its sessions to free memory and CPU. Opening it wakes it.')} onPick={pick(props.onSleep)} />
+        {!props.asleep && (
+          <MenuItem label={t('Sleep')} unavailable={props.here || props.elsewhere}
+            detail={props.here || props.elsewhere ? t('It can’t sleep while a window shows it.') : t('Stops its sessions to free memory and CPU. Opening it wakes it.')}
+            onPick={pick(props.onSleep)} />
         )}
         {props.canRemove && (
           <>
@@ -289,6 +291,67 @@ export function SessionRowMenu(props: {
         <hr />
         <MenuItem label={t('Remove…')} detail={removeDetail(session)} onPick={pick(props.onRemove)} />
       </MenuList>
+    </div>
+  )
+}
+
+/** The ⚙ on the workbenches heading: the order they are listed in. */
+export function WorkbenchSortMenu(props: { sort: 'recent' | 'name' | undefined; onPick: (sort: 'manual' | 'recent' | 'name') => void }) {
+  const [at, setAt] = useState<{ left: number; top: number } | null>(null)
+  const ref = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!at) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
+      e.stopPropagation()
+      setAt(null)
+      trigger.current?.focus()
+    }
+    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setAt(null)
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('mousedown', onDown, true)
+    ref.current?.querySelector<HTMLButtonElement>('.list-view-menu [aria-checked="true"]')?.focus()
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('mousedown', onDown, true)
+    }
+  }, [at])
+  const item = (label: string, value: 'manual' | 'recent' | 'name') => (
+    <MenuItem label={label} checked={(props.sort ?? 'manual') === value} onPick={() => {
+      props.onPick(value)
+      setAt(null)
+      trigger.current?.focus()
+    }} />
+  )
+  return (
+    <div className="list-view-tools" ref={ref}>
+      <button
+        ref={trigger}
+        className="head-action"
+        title={t('Sort workbenches')}
+        aria-label={t('Sort workbenches')}
+        aria-haspopup="menu"
+        aria-expanded={at !== null}
+        onClick={(e) => {
+          if (at) return setAt(null)
+          const r = e.currentTarget.getBoundingClientRect()
+          setAt({ left: Math.max(8, Math.min(r.left, window.innerWidth - 268)), top: r.bottom + 4 })
+        }}
+      >
+        ⚙
+      </button>
+      {at && (
+        <div className="options-menu list-view-menu" role="menu" aria-label={t('Sort workbenches')}
+          onKeyDown={(event) => menuKeys(event.nativeEvent)} style={at}>
+          <MenuList>
+            <p className="menu-heading">{t('Sort by')}</p>
+            {item(t('Manual'), 'manual')}
+            {item(t('Recently used'), 'recent')}
+            {item(t('By name'), 'name')}
+          </MenuList>
+        </div>
+      )}
     </div>
   )
 }

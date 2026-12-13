@@ -27,6 +27,14 @@ The **Workbenches** section at the top of the sidebar lists them. The one on scr
 
 The name of the workbench on screen is also shown in the top bar.
 
+## Order
+
+The **⚙** beside **Workbenches** chooses how the list is ordered:
+
+- **Manual** (as at first): the order you arrange. Drag a workbench to move it.
+- **Recently used**: the one on screen first, then the one you were in before it. The rows do not move while the pointer is on the list.
+- **By name**.
+
 In the **Projects** list, a colored dot beside each session says which workbenches show it. Hover a session to read their names; a session in none of them says so.
 
 ## Create one
@@ -43,7 +51,7 @@ You can split, resize and re-arrange the panes freely. The layout is saved as yo
 
 ## Switch
 
-Click a workbench in the sidebar, or press **Ctrl+Alt+1** to **Ctrl+Alt+9** to go to the one in that place of the list. Each workbench comes back as you left it, with the same panes and the same tab in each. Sessions in the workbench you left keep running, and keep reporting their status in the list. In the **Projects** list, the projects holding the sessions of the workbench you switched to are opened, even if you had folded them before.
+Click a workbench in the sidebar, or press **Ctrl+Alt+1** to **Ctrl+Alt+9** to go to the one in that place of the list, in the order it shows them (those asleep come last). Each workbench comes back as you left it, with the same panes and the same tab in each. Sessions in the workbench you left keep running, and keep reporting their status in the list. In the **Projects** list, the projects holding the sessions of the workbench you switched to are opened, even if you had folded them before.
 
 ![Bug triage on screen after a click in the list](images/workbenches-switched.png)
 
@@ -62,8 +70,8 @@ Right-click a workbench that is not on screen in this window and choose **Open i
 A workbench you are not looking at still runs its sessions. When you are done with one for a while, right-click it and choose **Sleep**. This stops its sessions to free memory and CPU. Their conversations are kept, and they do not start when the app opens.
 
 - A session that another awake workbench also shows keeps running.
-- A sleeping workbench is marked **Sleeping** in the list. Opening it wakes it, and its sessions start again where they left off.
-- **Sleep** is offered only for a workbench that is not on screen in any window.
+- A sleeping workbench leaves the list for **Show more** at its end. There it is marked **Sleeping**. Opening it wakes it, returns it to the list, and starts its sessions again where they left off.
+- A workbench on screen in a window can't be put to sleep: **Sleep** is shown dimmed in its menu, and says so.
 
 ## Remove
 

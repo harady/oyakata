@@ -1080,6 +1080,9 @@ button.p-branch:hover { text-decoration: underline; }
 .wb-asleep { flex: none; font-size: 11px; color: var(--muted); }
 .workbench-list li.wb-sessions { display: block; padding-left: 18px; }
 .workbench-list li.wb-sessions:hover { background: transparent; }
+.workbench-list li.more-sessions:hover { background: transparent; }
+.workbench-list li.project-drop-before { box-shadow: inset 0 2px var(--focus); }
+.workbench-list li.project-drop-after { box-shadow: inset 0 -2px var(--focus); }
 .wb-sessions .sessions { margin: 0 0 2px; }
 .wb-edit { flex: 1; min-width: 0; border: 1px solid var(--focus); border-radius: 6px; padding: 4px 7px; background: var(--field); }
 .menu-heading { margin: 4px 8px 2px; font-size: 11px; font-weight: 700; color: var(--muted); }
@@ -1104,7 +1107,7 @@ button.p-branch:hover { text-decoration: underline; }
 .wc-pull-request { display: flex; flex-direction: column; gap: 2px; min-height: 16px; }
 .wc-pr-title { margin: 0 0 0 70px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wc-hint.wc-error { color: var(--warn); }
-.menu-item:disabled { opacity: .45; cursor: default; background: transparent; }
+.menu-item:disabled, .menu-item[aria-disabled='true'] { opacity: .45; cursor: default; background: transparent; }
 .session .status { flex: 0 0 auto; }
 
 /* Tabs in a pane */
@@ -1706,7 +1709,7 @@ button.check-name:hover { text-decoration: underline; }
   .file-row.drop-into, .file-tree.drop-into, .file-row:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
   .question-option.on { outline: 2px solid Highlight; outline-offset: -2px; }
   .wb-swatch[aria-checked='true'] { outline: 2px solid ButtonText; outline-offset: 2px; }
-  .pane.focused, .tab.on, .project-head.project-drop-before, .project-head.project-drop-after, .diff-line.current { outline: 2px solid Highlight; outline-offset: -2px; }
+  .pane.focused, .tab.on, .project-head.project-drop-before, .project-head.project-drop-after, .workbench-list li.project-drop-before, .workbench-list li.project-drop-after, .diff-line.current { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 .mcp-rows { list-style: none; padding: 0; margin: 0 0 8px; }
 .mcp-rows li { display: grid; grid-template-columns: minmax(120px, 1fr) auto; gap: 2px 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }

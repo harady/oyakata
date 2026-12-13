@@ -702,6 +702,8 @@ export function MenuItem(props: {
   expanded?: boolean
   /** Switches something on or off (checked when on), rather than choosing one of several. */
   toggle?: boolean
+  /** Shown but not to be picked, its `detail` saying why. It keeps its place in the keyboard's order. */
+  unavailable?: boolean
   onPick: () => void
   onHover?: () => void
 }) {
@@ -716,7 +718,8 @@ export function MenuItem(props: {
       aria-expanded={props.arrow ? Boolean(props.expanded) : undefined}
       data-digit={digit}
       aria-keyshortcuts={digit}
-      onClick={props.onPick}
+      aria-disabled={props.unavailable || undefined}
+      onClick={props.unavailable ? undefined : props.onPick}
       onMouseEnter={props.onHover}
     >
       <span className="mi-text">
