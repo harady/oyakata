@@ -90,13 +90,19 @@ try {
       const page = await app.firstWindow({ timeout: 20_000 })
       await page.locator('.sidebar').waitFor({ timeout: 20_000 })
       await checkShellCount('every workbench’s sessions run at first', 3, 30_000)
-      // The menu of the workbench shown offers no Sleep: shown, it would wake at once.
+      // The menu of the workbench shown says why it can't sleep: shown, it would wake at once.
       await row(page, 'Main').locator('.workbench').click({ button: 'right' })
-      check('the workbench shown offers no Sleep', (await page.locator('.workbench-menu .menu-item', { hasText: /^Sleep/ }).count()) === 0)
+      const shownSleep = page.locator('.workbench-menu .menu-item', { hasText: /^Sleep/ })
+      check('the workbench shown can’t be put to sleep, and says why', (await shownSleep.getAttribute('aria-disabled')) === 'true' && (await shownSleep.textContent()).includes('while a window shows it'))
+      await shownSleep.click({ force: true })
+      check('clicking it does nothing', (await row(page, 'Main').locator('.wb-asleep').count()) === 0 && (await page.locator('.workbench-menu').count()) === 1)
       await page.keyboard.press('Escape')
       await row(page, 'Other').locator('.workbench').click({ button: 'right' })
       await page.locator('.workbench-menu .menu-item', { hasText: /^Sleep/ }).click()
-      check('a workbench put to sleep says so', await until(async () => (await row(page, 'Other').locator('.wb-asleep').count()) === 1), await row(page, 'Other').textContent())
+      const more = page.locator('.workbench-list .more-sessions button')
+      check('a workbench put to sleep goes behind Show more', await until(async () => (await more.textContent().catch(() => '')) === 'Show more (1)') && (await row(page, 'Other').count()) === 0)
+      await more.click()
+      check('opened, it is listed, saying it sleeps', await until(async () => (await row(page, 'Other').locator('.wb-asleep').count()) === 1), await row(page, 'Other').textContent())
       await checkShellCount('its sessions stop', 1, 15_000)
       check('it is kept asleep', await until(() => saved().workbenches.find((w) => w.id === 'wb_other')?.asleep === true))
       check('the workbench shown runs on', (await row(page, 'Main').locator('.wb-asleep').count()) === 0)
@@ -110,7 +116,8 @@ try {
     try {
       const page = await app.firstWindow({ timeout: 20_000 })
       await page.locator('.sidebar').waitFor({ timeout: 20_000 })
-      check('opened again, it is still asleep', (await row(page, 'Other').locator('.wb-asleep').count()) === 1)
+      // Show more stays as it was left.
+      check('opened again, it is still asleep', await until(async () => (await row(page, 'Other').locator('.wb-asleep').count()) === 1))
       await sleep(4000)
       let asleepCount = await waitForShellCount(1)
       if (asleepCount === 1) {
@@ -122,6 +129,25 @@ try {
       check('opened, it wakes', await until(async () => (await row(page, 'Other').locator('.wb-asleep').count()) === 0))
       await checkShellCount('its sessions start again, the tab behind too', 3, 30_000)
       check('it is kept awake', await until(() => saved().workbenches.find((w) => w.id === 'wb_other')?.asleep === undefined))
+      check('awake again, nothing is behind Show more', (await page.locator('.workbench-list .more-sessions').count()) === 0)
+
+      // The order: as arranged until another is chosen, and one dragged by hand stays where it is put.
+      const names = () => page.locator('.workbench-list .wb-name').allInnerTexts()
+      const sortBy = async (label) => {
+        await page.getByRole('button', { name: 'Sort workbenches' }).click()
+        await page.getByRole('menuitemradio', { name: label }).click()
+      }
+      check('listed as arranged', (await names()).join() === 'Main,Other', (await names()).join())
+      await row(page, 'Other').dragTo(row(page, 'Main'), { targetPosition: { x: 30, y: 3 } })
+      check('dragged to the top, it stays there', await until(async () => (await names()).join() === 'Other,Main'), (await names()).join())
+      check('and the order is kept', await until(() => saved().workbenches[0].id === 'wb_other'))
+      await sortBy('By name')
+      check('listed by name', await until(async () => (await names()).join() === 'Main,Other'), (await names()).join())
+      check('the choice is kept', await until(() => saved().settings?.workbenchSort === 'name'))
+      await sortBy('Recently used')
+      check('listed by last use', await until(async () => (await names()).join() === 'Other,Main'), (await names()).join())
+      await sortBy('Manual')
+      check('by hand again, as arranged before', await until(async () => (await names()).join() === 'Other,Main') && (await until(() => saved().settings?.workbenchSort === undefined)))
     } finally {
       await app.close()
     }

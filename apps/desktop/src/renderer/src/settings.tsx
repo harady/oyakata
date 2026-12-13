@@ -11,6 +11,7 @@ import {
   compactsIdleClaude,
   suggestsPrompts,
   followUpsOf,
+  sendsWithModifierEnter,
   FOLLOW_UP_CHOICES,
   keysForPlatform,
   lowersAgentPriority,
@@ -60,6 +61,7 @@ import {
   updateSettings,
   vendorById,
   vendorProgram,
+  setupLine,
   folderName,
   projectFolder,
   projectKey,
@@ -81,7 +83,8 @@ import {
   type TerminalColorTheme,
   type VendorId,
 } from '@oyakata/core'
-import { LaunchOptionFields, SignInNote, useAgentCheck } from './agents'
+import { LaunchOptionFields, SignInNote, useAgentCheck, useAgentUpdate } from './agents'
+import { CopyTextButton } from './chatMarkdown'
 import type { AppInfo, MemorySnapshot, ProjectTools, UpdateStatus } from '../../shared/api'
 import { t } from './i18n'
 import { McpServers } from './mcpServers'
@@ -123,6 +126,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'editor-minimap': 'Editor minimap',
     'editor-final-newline': 'Insert final newline on save',
     'chat-text-size': 'Chat text size',
+    'send-key': 'Send messages with',
     'browser-links': ['Open web links in', 'Built-in browser'],
     'terminal-url-click': 'Terminal URL clicks',
     'browser-user-agent': ['Browser user agent', 'Built-in browser'],
@@ -433,6 +437,17 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
             </button>
           ))}
         </div>
+      </div>
+      <div className="setting" {...settingTarget('send-key')}>
+        <span className="setting-name">{t('Send messages with')}</span>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={sendsWithModifierEnter(props.settings)}
+            onChange={(e) => props.update((s) => updateSettings(s, { sendWithModifierEnter: e.target.checked }))}
+          />
+          {window.oyakata.platform === 'darwin' ? t('⌘+Enter (Enter adds a new line)') : t('Ctrl+Enter (Enter adds a new line)')}
+        </label>
       </div>
       <div className="setting" {...settingTarget('notifications')}>
         <span className="setting-name">{t('Notifications')}</span>
@@ -1081,7 +1096,7 @@ function AgentsGroup(props: { state: AppState; settings: AppSettings | undefined
           ))}
         </div>
       </div>
-      <p className="hint setting-note">{keysForPlatform(t("By default, messages join the running turn in Claude Code and Codex. With Per agent, Claude Code's messages wait. One that waits can be edited or cancelled until the turn ends; Claude Code reads one sent into its turn after its current step. Ctrl+Enter does the other for that message. Other agents take one turn at a time, so theirs always wait, and Ctrl+Enter stops the turn to send."))}</p>
+      <p className="hint setting-note">{keysForPlatform(t("By default, messages join the running turn in Claude Code and Codex. With Per agent, Claude Code’s messages wait. One that waits can be edited or cancelled until the turn ends; Claude Code reads one sent into its turn after its current step. Ctrl+Enter does the other for that message. Other agents take one turn at a time, so theirs always wait, and Ctrl+Enter stops the turn to send."))}</p>
       <div className="setting" {...settingTarget('compact-idle-claude')}>
         <label className="check">
           <input type="checkbox" checked={compactsIdleClaude(props.settings)}
@@ -1343,6 +1358,8 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
   const command = vendorCommand(props.settings, vendor)
   const [draft, setDraft] = useState(props.settings?.commands?.[vendor] ?? '')
   const { check, recheck } = useAgentCheck(vendor, command, undefined, true)
+  const updateVersion = useAgentUpdate(vendor, command, check?.installed)
+  const updateLine = updateVersion ? setupLine(vendor, 'update', window.oyakata.platform, command) : null
   const save = () => props.update((s) => setVendorCommand(s, vendor, draft))
   return (
     <li className="agent-row" {...settingTarget(`agent-${vendor}`)}>
@@ -1363,6 +1380,12 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
           {t('Check again')}
         </button>
       </div>
+      {updateVersion && updateLine && (
+        <p className="hint agent-update" role="note">
+          {t('{agent} {version} is available.', { agent: vendorProgram(vendor), version: updateVersion })} {t('Type this in a terminal:')} <code>{updateLine}</code>{' '}
+          <CopyTextButton label="Copy command" read={() => updateLine} />
+        </p>
+      )}
       <ShownInList vendor={vendor} settings={props.settings} update={props.update} />
       <EnvField vendor={vendor} settings={props.settings} update={props.update} />
     </li>

@@ -72,12 +72,17 @@ export type ShortcutId =
   | 'resetZoom'
   | 'fullScreen'
   | 'devTools'
+  | 'goToLine'
+  | 'referenceSelection'
+  | 'copyPageUrl'
 
 export type ShortcutGroup = 'Sessions and tabs' | 'Panes' | 'Chat' | 'Window'
 
 export interface Shortcut {
   /** Unset for keys the sheet only lists (the chat box handles them itself). */
   id?: ShortcutId
+  /** Handled where the key is pressed (the editor, a page), not by the window: matchShortcut does not match its first keys. */
+  local?: true
   /** The keys as the sheet shows them. */
   keys: string
   /** What it does, in the app's English words (translated where shown). */
@@ -89,7 +94,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'newSession', keys: 'Ctrl+N', label: 'New session', group: 'Sessions and tabs' },
   { id: 'newTerminalTab', keys: 'Ctrl+T', label: 'Open terminal here', group: 'Sessions and tabs' },
   { keys: 'Ctrl+T', label: 'New browser tab (in the browser)', group: 'Sessions and tabs' },
-  { id: 'reopenClosedPage', keys: 'Ctrl+Shift+T', label: 'Reopen the last closed browser page', group: 'Sessions and tabs' },
+  { id: 'reopenClosedPage', keys: 'Ctrl+Shift+T', label: 'Reopen the last closed tab', group: 'Sessions and tabs' },
   { id: 'jump', keys: 'Ctrl+J', label: 'Jump to a session', group: 'Sessions and tabs' },
   { id: 'quickOpen', keys: 'Ctrl+P', label: 'Find a file of the session and open it', group: 'Sessions and tabs' },
   { id: 'closeTab', keys: 'Ctrl+W', label: 'Close tab (the session keeps running)', group: 'Sessions and tabs' },
@@ -108,9 +113,9 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'closePane', keys: 'Ctrl+Shift+W', label: 'Close pane', group: 'Panes' },
   { id: 'evenPanes', keys: 'Ctrl+Shift+B', label: 'Make the panes the same size', group: 'Panes' },
   { id: 'terminalPane', keys: 'Ctrl+`', label: 'Switch to the terminal or back', group: 'Panes' },
-  { keys: 'Ctrl+L / Cmd+L', label: 'Go to line in the editor', group: 'Panes' },
-  { keys: 'Alt+K', label: 'Reference selection in chat', group: 'Panes' },
-  { keys: 'Ctrl+Shift+C / Shift+Cmd+C', label: 'Copy page URL (browser)', group: 'Panes' },
+  { id: 'goToLine', local: true, keys: 'Ctrl+L / Cmd+L', label: 'Go to line in the editor', group: 'Panes' },
+  { id: 'referenceSelection', local: true, keys: 'Alt+K', label: 'Reference selection in chat', group: 'Panes' },
+  { id: 'copyPageUrl', local: true, keys: 'Ctrl+Shift+C / Shift+Cmd+C', label: 'Copy page URL (browser)', group: 'Panes' },
   { id: 'annotateBrowser', keys: 'Ctrl+Shift+S / Shift+Cmd+S', label: 'Pick a part of the page (browser)', group: 'Panes' },
   { id: 'findInTerminal', keys: 'Ctrl+F', label: 'Find in the pane', group: 'Panes' },
   { id: 'findFileContents', keys: 'Ctrl+Shift+F', label: 'Find text in project files', group: 'Panes' },
@@ -385,6 +390,20 @@ export function matchShortcutWith(press: KeyPress, choices?: ShortcutKeyChoices,
   const id = matchShortcut(e, false)
   // A shortcut moved to other keys no longer answers to its first ones.
   return id && choices?.[id] ? null : id
+}
+
+/**
+ * Whether a key press is these keys of a shortcut the app does not match itself (one the editor or
+ * a page handles where the key is pressed): the keys chosen for it, else the ones it has.
+ */
+export function pressesShortcut(press: KeyPress, id: ShortcutId, choices?: ShortcutKeyChoices, mac: boolean = isMac()): boolean {
+  const e = forPlatform(press, mac)
+  const shortcut = SHORTCUTS.find((s) => s.id === id)
+  if (!e || !shortcut || e.isComposing || e.keyCode === 229) return false
+  return shortcutKeysNow(shortcut, choices).split(' / ').some((one) => {
+    const combo = parseKeyCombo(one)
+    return !!combo && comboMatches(combo, e)
+  })
 }
 
 /** The keys a shortcut answers to now. */

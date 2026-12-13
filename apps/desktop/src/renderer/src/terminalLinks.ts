@@ -114,7 +114,7 @@ export function providePathLinks(term: Terminal, session: Session, host: HTMLEle
   void Promise.all(found.map((f) => fileExists(f.path, cwd))).then((there) => {
     const links = found.flatMap((f, i): ILink[] => {
       if (!there[i]) return []
-      const link: TerminalLink = { kind: 'file', target: f.path, sessionId: session.id, cwd }
+      const link: TerminalLink = { kind: 'file', target: f.path, sessionId: session.id, cwd, ...(f.line ? { position: { line: f.line, ...(f.column ? { column: f.column } : {}) } } : {}) }
       return [
         {
           range: { start: { x: (cells[f.start] ?? 0) + 1, y }, end: { x: cells[f.end - 1] !== undefined ? cells[f.end - 1]! + 1 : term.cols, y } },

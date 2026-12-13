@@ -17,6 +17,8 @@ let pending = false
 let frame = 0
 let timer: ReturnType<typeof setTimeout> | undefined
 const FALLBACK_MS = 250
+/** What was written is let go this long after the turn's end, should the file never write it. */
+const ENDED_KEPT_MS = 5000
 
 function tell(): void {
   pending = false
@@ -53,6 +55,12 @@ function follow(): void {
       return
     }
     replies.set(sessionId, next)
+    if (next.ended && !was.ended)
+      setTimeout(() => {
+        if (replies.get(sessionId) !== next) return
+        replies.delete(sessionId)
+        tell()
+      }, ENDED_KEPT_MS)
     // Pieces of text once a frame, the first of a reply at once; all else at once.
     if (event.kind === 'text-delta' && was.blocks.length) tellSoon()
     else tell()

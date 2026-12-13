@@ -49,7 +49,8 @@ const saved = () => Object.values(JSON.parse(readFileSync(stateFile, 'utf8')).se
 const until = async (fn, timeout = 15000) => {
   const end = Date.now() + timeout
   do {
-    if (await fn()) return true
+    // A file the shell is still writing is locked on Windows (EBUSY): read it again on the next try.
+    if (await Promise.resolve().then(fn).catch(() => false)) return true
     await new Promise((done) => setTimeout(done, 150))
   } while (Date.now() < end)
   return false

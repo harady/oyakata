@@ -1,7 +1,7 @@
 // Picking a part of a web page in the app's browser: run in the page itself (see browser.tsx), it
 // outlines the part under the pointer, names it, and on a click tells what it is: a selector, its
-// HTML, the styles that make its look, where it is in the code when a development build says,
-// and where it is on the page (for its picture). Esc, or the page let go of, picks nothing. While
+// HTML, the styles that make its look, where it is in the code when a development build says, the
+// words it shows, and where it is on the page (for its picture). Esc, or the page let go of, picks nothing. While
 // it picks, the page gets no clicks.
 //
 // It is sent to the page as source (Function.toString), so it uses nothing from outside itself.
@@ -88,15 +88,41 @@ function pickInPage(): Promise<PickResult | null> {
         return [[name, value]]
       })
     }
-    // Where a development build says the part is made: React's (up to 18) record of it, the
-    // attributes some build tools add, or the file of a Vue component.
+    // Where a development build says the part is made: React's record of it, the attributes some
+    // build tools add, or the file of a Vue component. React up to 18 records the file and line;
+    // React 19 records only the call that made the part, whose line is in the code as served,
+    // not as written, so only its file is told.
     const sourceOf = (el: Element): string | undefined => {
-      const short = (file: string) => file.replace(/^.*?\/(src|app|pages|components)\//, '$1/')
-      const fiberKey = Object.keys(el).find((k) => k.startsWith('__reactFiber$'))
-      let fiber = fiberKey ? (el as unknown as Record<string, { _debugSource?: { fileName: string; lineNumber: number }; return?: unknown }>)[fiberKey] : undefined
-      for (let i = 0; fiber && i < 20; i++) {
-        if (fiber._debugSource) return `${short(fiber._debugSource.fileName)}:${fiber._debugSource.lineNumber}`
-        fiber = fiber.return as typeof fiber
+      const short = (file: string) =>
+        file
+          .replace(/[?#].*$/, '')
+          .replace(/^(webpack-internal|webpack|turbopack):\/\/\/(\[project\]\/|\.\/)?/, '')
+          .replace(/^https?:\/\/[^/]+\//, '')
+          .replace(/^file:\/\/\/?/, '/')
+          .replace(/^.*?\/(src|app|pages|components)\//, '$1/')
+      type Fiber = {
+        _debugSource?: { fileName?: string; lineNumber?: number }
+        _debugOwner?: Fiber
+        _debugStack?: { stack?: string }
+        return?: Fiber
+      }
+      const fiberKey = Object.keys(el).find((k) => k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$'))
+      const first = fiberKey ? (el as unknown as Record<string, Fiber>)[fiberKey] : undefined
+      let fiber = first
+      for (let i = 0; fiber && i < 30; i++) {
+        const at = fiber._debugSource ?? fiber._debugOwner?._debugSource
+        if (at?.fileName && at.lineNumber) return `${short(at.fileName)}:${at.lineNumber}`
+        fiber = fiber.return
+      }
+      fiber = first
+      for (let i = 0; fiber && i < 30; i++) {
+        // The first call outside React and the build tool's own files is where the part is made.
+        const frames = (fiber._debugStack?.stack ?? '').split('\n').slice(1)
+        for (const frame of frames) {
+          const url = /\(?((?:https?|file|webpack[\w-]*|turbopack):\/\/[^\s)]+?)(?::\d+){1,2}\)?\s*$/.exec(frame)?.[1]
+          if (url && !/\/(node_modules|\.vite|_next\/static\/chunks|@vite|@react-refresh)\/|react-dom|react-jsx|jsx-dev-runtime/.test(url)) return short(url)
+        }
+        fiber = fiber.return
       }
       const marked = el.closest('[data-inspector-relative-path],[data-source],[data-loc]')
       if (marked) {
@@ -113,6 +139,14 @@ function pickInPage(): Promise<PickResult | null> {
       return undefined
     }
 
+    // The words a part shows, on one line and cut short (200, as PAGE_NOTE_TEXT_CHARS), or what
+    // it is called when it shows none (an icon's label, a field's placeholder).
+    const textOf = (el: Element): string | undefined => {
+      const shown = ((el as HTMLElement).innerText ?? el.textContent ?? '').slice(0, 2000)
+      const said = shown.trim() ? shown : (el.getAttribute('aria-label') ?? el.getAttribute('alt') ?? el.getAttribute('placeholder') ?? el.getAttribute('title') ?? '')
+      const line = said.replace(/\s+/g, ' ').trim()
+      return line ? line.slice(0, 200) : undefined
+    }
     const under = (x: number, y: number): Element | null => {
       const el = document.elementFromPoint(x, y)
       return el && !el.hasAttribute('data-oyakata-pick') ? el : null
@@ -143,6 +177,7 @@ function pickInPage(): Promise<PickResult | null> {
         html: el.outerHTML.slice(0, 20000),
         styles: stylesOf(el),
         source: sourceOf(el),
+        text: textOf(el),
         rect: { x: r.left, y: r.top, width: r.width, height: r.height },
       }
       finish(result)

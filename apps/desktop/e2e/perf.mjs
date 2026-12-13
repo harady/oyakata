@@ -227,11 +227,12 @@ async function measureHistory(app, page) {
 }
 
 async function measureNewSession(page, pane) {
-  const add = pane.getByRole('button', { name: 'New session in this pane' })
+  const add = pane.getByRole('button', { name: 'New tab', exact: true })
   const start = pane.getByRole('button', { name: 'Start in the terminal' })
   await add.waitFor()
   const started = performance.now()
   await add.click({ force: true })
+  await page.getByRole('menuitem', { name: 'New session' }).click()
   await start.click()
   await pane.locator('.tab.on').filter({ hasText: 'Claude · work' }).waitFor({ timeout: 30_000 })
   await pane.locator('.xterm-rows').getByText(/stand-in agent screen line/).first().waitFor({ timeout: 30_000 })

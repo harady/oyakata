@@ -8,6 +8,9 @@ const press = (key: string, mods: Partial<BrowserInput> = {}): BrowserInput => (
 
 test('a page of the browser answers to the usual keys when none are chosen', () => {
   assert.equal(browserKeyFor(press('f'), undefined, 'win32'), 'find')
+  assert.equal(browserKeyFor(press('C', { shift: true }), undefined, 'win32'), 'copy-url')
+  assert.equal(browserKeyFor(press('C', { shift: true }), { copyPageUrl: 'Ctrl+Alt+U' }, 'win32'), null)
+  assert.equal(browserKeyFor(press('u', { alt: true }), { copyPageUrl: 'Ctrl+Alt+U' }, 'win32'), 'copy-url')
   assert.equal(browserKeyFor(press('l'), undefined, 'win32'), 'address')
   assert.equal(browserKeyFor(press('t'), undefined, 'win32'), 'new-tab')
   assert.equal(browserKeyFor(press('T', { shift: true }), undefined, 'win32'), 'reopen')
