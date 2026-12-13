@@ -60,6 +60,21 @@ test('merge choices survive reload per repository alongside existing preferences
     [{ folder: '/app', base: 'main' }])
 })
 
+test('a project can set its own default agent, model and permission over the general ones', () => {
+  let state = updateSettings(createInitialState(), { defaultVendor: 'codex' })
+  assert.equal(defaultVendor(state.settings, '/app'), 'codex')
+  state = setRepositoryPreference(state, '/app', { agent: 'claude', launch: { claude: { model: 'opus', permission: 'plan' } } }, 'linux')
+  const restored = parseSettings(JSON.parse(JSON.stringify(state.settings)))
+  assert.equal(defaultVendor(restored, '/app/'), 'claude')
+  assert.equal(defaultVendor(restored, '/other'), 'codex')
+  assert.equal(defaultVendor(restored), 'codex')
+  assert.deepEqual(newSessionDefaults(restored, 'claude', '/app'), { model: 'opus', permission: 'plan' })
+  assert.deepEqual(newSessionDefaults(restored, 'claude', '/other'), {})
+  // Without a project's entry, or an old file without these fields, everything reads as before.
+  assert.deepEqual(parseSettings({ repositoryPreferences: [{ folder: '/app', base: 'main' }] }).repositoryPreferences, [{ folder: '/app', base: 'main' }])
+  assert.equal(parseSettings({ repositoryPreferences: [{ folder: '/app', agent: 'not a name!', launch: {} }] }).repositoryPreferences, undefined)
+})
+
 test('the session format defaults to chat where available and accepts explicit choices', () => {
   const terminal = updateSettings(createInitialState(), { defaultSessionView: 'terminal' })
   const settings = parseSettings(terminal.settings)
@@ -551,6 +566,28 @@ test('the model, effort and permission a session started with are the next new s
   // Another agent's defaults are not touched, and a shell has none.
   assert.equal(rememberStartedOptions(second, 'codex', undefined), second)
   assert.equal(rememberStartedOptions(second, 'shell', { model: 'x' }), second)
+})
+
+test('a pick started in a project with its own model is what that project offers next', () => {
+  let state = setNewSessionDefaults(createInitialState(), 'claude', { model: 'sonnet' })
+  state = setRepositoryPreference(state, '/app', { launch: { claude: { model: 'opus', effort: 'high' } } }, 'linux')
+  const next = rememberStartedOptions(state, 'claude', { model: 'haiku' }, '/app/')
+  assert.deepEqual(newSessionDefaults(next.settings, 'claude', '/app'), { model: 'haiku' })
+  // Other folders keep the general default.
+  assert.deepEqual(newSessionDefaults(next.settings, 'claude', '/other'), { model: 'sonnet' })
+  // The same again changes nothing.
+  assert.equal(rememberStartedOptions(next, 'claude', { model: 'haiku' }, '/app'), next)
+  // Started with the agent's own model: that is what shows next, and no empty entry is left.
+  const own = rememberStartedOptions(next, 'claude', {}, '/app')
+  assert.deepEqual(newSessionDefaults(own.settings, 'claude', '/app'), {})
+  assert.equal(own.settings?.repositoryPreferences, undefined)
+  // The permission mode started with is the general default's there too.
+  const asked = rememberStartedOptions(state, 'claude', { model: 'haiku', permission: 'plan' }, '/app')
+  assert.deepEqual(asked.settings?.newSessionDefaults?.claude, { model: 'sonnet', permission: 'plan' })
+  assert.deepEqual(newSessionDefaults(asked.settings, 'claude', '/app'), { model: 'haiku', permission: 'plan' })
+  // A project without its own model or effort leaves the pick to the general default.
+  const plain = setRepositoryPreference(createInitialState(), '/app', { launch: { claude: { permission: 'plan' } } }, 'linux')
+  assert.deepEqual(rememberStartedOptions(plain, 'claude', { model: 'opus' }, '/app').settings?.newSessionDefaults?.claude, { model: 'opus' })
 })
 
 test('the worktree is remembered for the folder it was started in, and forgotten when one starts without', () => {

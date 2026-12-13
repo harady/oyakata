@@ -68,6 +68,9 @@ import {
   PROJECT_BADGES,
   repositoryPreference,
   setRepositoryPreference,
+  projectPreference,
+  cleanLaunchOptions,
+  type RepositoryPreference,
   setWorktreeSetup,
   worktreeSetup,
   vendorCommand,
@@ -949,6 +952,7 @@ function RepositoryPreferencesSettings(props: { state: AppState; update: Update 
           </select>
         </div>
       )}
+      <ProjectAgentSettings state={props.state} folder={folder} update={props.update} />
       <div className="setting">
         <label className="setting-name" htmlFor="sidebar-project-badge">{t('Sidebar badge')}</label>
         <div className="stepper">
@@ -966,6 +970,41 @@ function RepositoryPreferencesSettings(props: { state: AppState; update: Update 
           }} />}
         </div>
       </div>
+    </>
+  )
+}
+
+/**
+ * A project's own default agent and, for that agent, model and permission mode for new sessions
+ * there. What is not set here follows the general default (Settings › New sessions).
+ */
+function ProjectAgentSettings(props: { state: AppState; folder: string; update: Update }) {
+  const { folder } = props
+  const settings = props.state.settings
+  const own = projectPreference(settings, folder)
+  const general = defaultVendor(settings)
+  const agent = defaultVendor(settings, folder)
+  const { check } = useAgentCheck(agent, vendorCommand(settings, agent), undefined, true)
+  const patch = (change: Partial<Pick<RepositoryPreference, 'agent' | 'launch'>>) =>
+    props.update((state) => setRepositoryPreference(state, folder, change, window.oyakata.platform))
+  const setLaunch = (value: LaunchOptions) => {
+    const { [agent]: _old, ...others } = own?.launch ?? {}
+    patch({ launch: { ...others, ...(cleanLaunchOptions(value) ? { [agent]: value } : {}) } })
+  }
+  return (
+    <>
+      <div className="setting">
+        <label className="setting-name" htmlFor="repository-default-agent">{t('Default agent')}</label>
+        <select id="repository-default-agent" value={own?.agent ?? ''} onChange={(event) => patch({ agent: (event.currentTarget.value || undefined) as VendorId | undefined })}>
+          <option value="">{t('Use the general default ({agent})', { agent: vendorById(general).label })}</option>
+          {allVendors().map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
+        </select>
+      </div>
+      <fieldset className="defaults-row project-defaults">
+        <legend>{t('{agent} in this project', { agent: vendorById(agent).label })}</legend>
+        <LaunchOptionFields vendor={agent} check={check} value={own?.launch?.[agent] ?? {}} onChange={setLaunch} />
+      </fieldset>
+      <p className="hint setting-note">{t('Order: the mode last used in the folder, then this project, then the general default. A field left at Default follows the general default.')}</p>
     </>
   )
 }

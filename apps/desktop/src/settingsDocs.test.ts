@@ -53,7 +53,7 @@ test('each setting the search lists is in the document, in its group', () => {
 
 test('each row of the document names something the settings page shows', () => {
   // Rows that describe a control instead of naming it.
-  const described = ['Each agent\'s Model, Effort and Permissions', 'The command']
+  const described = ['Each agent\'s Model, Effort and Permissions', 'Model, Effort and Permissions', 'The command']
   const rows = [...docs.matchAll(/^\| \*\*(.+?)\*\* \|/gm)].map((m) => m[1]!)
   assert.ok(rows.length > 35, String(rows.length))
   const gone = rows.filter((name) => !described.includes(name) && !screen.includes(`'${name}'`) && !screen.includes(`'${name}…'`))

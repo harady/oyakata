@@ -459,7 +459,7 @@ try {
   check('new sessions start in chat by default', (await startIn.inputValue()) === 'chat')
   await startIn.selectOption('terminal')
   await modal.getByLabel('Agent', { exact: true }).selectOption('codex')
-  const codexBox = modal.locator('.defaults-row', { hasText: 'Codex' })
+  const codexBox = modal.locator('.defaults-row:not(.project-defaults)', { hasText: 'Codex' })
   await codexBox.getByLabel('Model').fill('gpt-test-model')
   await codexBox.getByLabel('Permissions').selectOption('read-only')
   await shot('settings-3-new-sessions.png')
