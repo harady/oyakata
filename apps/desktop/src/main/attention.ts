@@ -12,7 +12,6 @@
 
 import { attentionFrom, DelegatedTurns, notificationDelivery, vendorById, withAttentionMarks, type AppSettings, type AppState, type Attention, type AttentionMarks, type SessionStatus, type VendorId } from '@oyakata/core'
 import { basename } from 'node:path'
-import { mobilePush } from './mobile'
 
 /** What is known of a session, from the app's state. */
 interface SessionFacts {
@@ -48,6 +47,8 @@ let hooks: {
   /** Whether the person can see the session now (shown, with the window in front). */
   looking: (sessionId: string) => boolean
   notify: (note: AttentionNote) => void
+  /** The phones that asked are told too (see mobilePush in mobile.ts). */
+  push?: (note: AttentionNote) => void
   sound: () => void
   /** The marks changed: the window is told, and the state written. */
   changed: () => void
@@ -148,7 +149,7 @@ function notifyOf(sessionId: string, session: SessionFacts, reason: Attention): 
   const folder = basename(session.cwd) || session.cwd
   const note = { sessionId, title: `${session.title} - ${what}`, body: ja ? `${folder} で` : `In ${folder}` }
   // The phones that asked are told too, whichever way the computer says it.
-  mobilePush(note)
+  hooks.push?.(note)
   if (delivery === 'sound') hooks.sound()
   else hooks.notify(note)
 }
