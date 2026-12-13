@@ -121,6 +121,15 @@ test('the phone\'s page and its own files are served, and nothing else of the bu
     assert.equal((await handleRelayRequest(new Request(`https://relay.example.dev${path}`), e, rt)).status, 200, path)
   }
   assert.deepEqual(asked, ['/mobile.html', '/mobile.html', '/mobile.webmanifest', '/assets/mobile-abc.js', '/icons/icon-192.png'])
+  // With the same headers as at home: no framing by another site, no guessing, nothing told on.
+  const page = await handleRelayRequest(new Request('https://relay.example.dev/'), e, rt)
+  assert.match(page.headers.get('content-security-policy') ?? '', /frame-ancestors 'none'/)
+  assert.equal(page.headers.get('x-content-type-options'), 'nosniff')
+  assert.equal(page.headers.get('referrer-policy'), 'no-referrer')
+  assert.equal(page.headers.get('cache-control'), 'no-cache')
+  const script = await handleRelayRequest(new Request('https://relay.example.dev/assets/mobile-abc.js'), e, rt)
+  assert.match(script.headers.get('cache-control') ?? '', /immutable/)
+  assert.match(script.headers.get('content-security-policy') ?? '', /frame-ancestors 'none'/)
   for (const path of ['/index.html', '/assets/a/b.js', '/other']) {
     assert.equal((await handleRelayRequest(new Request(`https://relay.example.dev${path}`), e, rt)).status, 404, path)
   }

@@ -17,16 +17,32 @@ export interface RelayEnv {
 }
 
 /**
+ * What the computer sends with the page at home (see apps/desktop/src/main/mobile.ts), sent here too:
+ * no other site may put the page in a frame (only this header stops that, not the page's own
+ * policy), and nothing is guessed or told on.
+ */
+export const PHONE_PAGE_HEADERS: Record<string, string> = {
+  'content-security-policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+}
+
+/**
  * The phone's page, as the computer serves it at home: `/` is the page, and only its own files are
  * served beside it (the rest of the built renderer is the desktop window's).
  */
-function phonePage(request: Request, env: RelayEnv): Promise<Response> | Response {
+async function phonePage(request: Request, env: RelayEnv): Promise<Response> {
   const url = new URL(request.url)
   if (!env.ASSETS || (request.method !== 'GET' && request.method !== 'HEAD')) return new Response('Not found', { status: 404 })
   const path = url.pathname === '/' ? '/mobile.html' : url.pathname
   const allowed = path === '/mobile.html' || path === '/mobile.webmanifest' || /^\/(assets|icons)\/[^/]+$/.test(path)
   if (!allowed) return new Response('Not found', { status: 404 })
-  return env.ASSETS.fetch(new Request(new URL(path, url), request))
+  const file = await env.ASSETS.fetch(new Request(new URL(path, url), request))
+  const headers = new Headers(file.headers)
+  for (const [name, value] of Object.entries(PHONE_PAGE_HEADERS)) headers.set(name, value)
+  // The page is looked at again each time, so it always loads the files of the latest build; those are named by their contents.
+  headers.set('cache-control', path.endsWith('.html') ? 'no-cache' : 'public, max-age=31536000, immutable')
+  return new Response(file.body, { status: file.status, statusText: file.statusText, headers })
 }
 
 export interface RelayRuntime {

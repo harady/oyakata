@@ -13,6 +13,8 @@ It keeps nothing but a hash of each computer's secret.
 
 It also serves the phone's page, so a phone needs only to scan the QR code: the page opens from the relay, and the key and the pairing code stay in the part of the address after `#`, which a browser never sends.
 
+What the relay cannot read is what passes through it. The page that seals it comes from the relay too, so whoever runs a relay could serve a page that reads everything. Use a relay you run yourself, or one run by someone you trust as much as the computer, and deploy it only from this repository's code.
+
 It runs on Cloudflare Workers, with one Durable Object for each computer. It uses the WebSocket Hibernation API, so a connection that is quiet costs no running time, and the computer's ping every 30 seconds is answered without waking the object.
 
 ## What it allows

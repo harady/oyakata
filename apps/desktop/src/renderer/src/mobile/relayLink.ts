@@ -41,6 +41,8 @@ interface Pending {
   start: (res: Response) => void
   fail: (error: Error) => void
   body: ReadableStreamDefaultController<Uint8Array> | null
+  /** Stops listening for the request's abort, once it is over. */
+  done: () => void
 }
 
 /** Waits this long for the relay and the computer to answer the hello. */
@@ -105,6 +107,7 @@ export class RelayLink {
     this.channel = null
     const gone = new Error('The connection to the computer was lost')
     for (const p of this.pending.values()) {
+      p.done()
       p.fail(gone)
       try {
         p.body?.error(gone)
@@ -140,6 +143,7 @@ export class RelayLink {
       p.body?.enqueue(new TextEncoder().encode(message.b))
     } else if ('end' in message) {
       this.pending.delete(message.id)
+      p.done()
       try {
         p.body?.close()
       } catch {
@@ -157,28 +161,36 @@ export class RelayLink {
   }
 
   private async abort(id: number): Promise<void> {
+    this.pending.get(id)?.done()
     this.pending.delete(id)
     await this.send({ id, abort: true }).catch(() => {})
   }
 
   /** As `fetch`, for the computer's /api/… paths, through the relay. */
   async fetch(path: string, init: RequestInit = {}): Promise<Response> {
+    if (init.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
     await this.connect()
+    if (init.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
     const id = this.nextId++
     const headers: Record<string, string> = {}
     new Headers(init.headers).forEach((value, name) => (headers[name] = value))
     const body = typeof init.body === 'string' ? init.body : undefined
-    const answered = new Promise<Response>((start, fail) => this.pending.set(id, { start, fail, body: null }))
-    init.signal?.addEventListener('abort', () => {
+    const signal = init.signal
+    const onAbort = () => {
       const p = this.pending.get(id)
-      p?.fail(new DOMException('Aborted', 'AbortError'))
+      // The answer already ended: nothing to stop.
+      if (!p) return
+      p.fail(new DOMException('Aborted', 'AbortError'))
       try {
-        p?.body?.error(new DOMException('Aborted', 'AbortError'))
+        p.body?.error(new DOMException('Aborted', 'AbortError'))
       } catch {
         // Already closed.
       }
       void this.abort(id)
-    })
+    }
+    const done = () => signal?.removeEventListener('abort', onAbort)
+    const answered = new Promise<Response>((start, fail) => this.pending.set(id, { start, fail, body: null, done }))
+    signal?.addEventListener('abort', onAbort)
     await this.send({ id, m: init.method === 'POST' ? 'POST' : 'GET', p: path, h: headers, ...(body !== undefined ? { b: body } : {}) })
     return answered
   }
