@@ -224,13 +224,16 @@ try {
   await app.close().catch(() => {})
 }
 
-// The next start: the relay connects by itself, with the same name.
+// Quit, it lets the relay go; at the next start, it connects again by itself, with the same name.
 const before = computers.at(-1)?.path
+check('quit, it lets the relay go', await until(async () => connected().length === 0), `${connected().length} still open`)
+const fromBefore = computers.length
+const fresh = () => computers.slice(fromBefore).filter((c) => !c.closed)
 app = await launch()
 try {
   await (await app.firstWindow()).waitForSelector('.sidebar')
-  check('at the next start, it connects to the relay by itself', await until(async () => connected().length === 1, 20_000))
-  check('with the same name as before', connected()[0]?.path === before, `${connected()[0]?.path} ${before}`)
+  check('at the next start, it connects to the relay by itself', await until(async () => fresh().length === 1, 20_000), `${fresh().length} new, ${connected().length} open`)
+  check('with the same name as before', fresh()[0]?.path === before, `${fresh()[0]?.path} ${before}`)
 } finally {
   await app.close().catch(() => {})
   relay.closeAllConnections()
