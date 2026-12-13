@@ -913,6 +913,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Show pull request': 'プルリクエストを表示',
   'Pull request #{number}': 'PR #{number}',
   'Open on GitHub': 'GitHub で開く',
+  'Open repository on GitHub': 'GitHub でリポジトリを開く',
   Conversation: '会話',
   Commits: 'コミット',
   Checks: 'チェック',

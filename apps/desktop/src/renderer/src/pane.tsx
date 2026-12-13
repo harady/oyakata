@@ -1035,7 +1035,8 @@ export function Pane(props: {
           )}
           {!isDraft && !gone && session.vendor !== 'shell' && (
             <footer className="pane-foot">
-              <PaneLocation folder={session.cwd} busy={props.status === 'working'} focused={props.focused} />
+              <PaneLocation sessionId={session.id} folder={session.cwd} busy={props.status === 'working'} focused={props.focused}
+                onOpenShell={canOpenShell ? () => props.onOpenShell(session.id) : undefined} />
               {hasLaunchOptions(session.vendor) && (
                 <SessionOptionsChips
                   session={session}
