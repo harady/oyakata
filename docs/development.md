@@ -12,7 +12,7 @@ pnpm typecheck
 pnpm build
 pnpm dist         # build the Windows installer into apps/desktop/dist (publishes nothing)
 pnpm dist:mac     # on a Mac: a dmg and zip (Apple silicon and Intel); the signed ones are built on the Mac that signs the app and added to the Release by hand (see Releases below)
-pnpm dist:linux   # on Linux: an AppImage (experimental); build node-pty first (see release.yml)
+pnpm dist:linux   # on Linux: an AppImage, .deb and .rpm (experimental; the .rpm needs rpmbuild); build node-pty first (see release.yml)
 pnpm e2e          # drive a build through every end-to-end check with Playwright (run pnpm build first)
 pnpm e2e chat     # only some checks, by name
 ```
@@ -21,7 +21,7 @@ pnpm e2e chat     # only some checks, by name
 
 `pnpm dev` runs as **Oyakata Dev**: a separate data folder, its own window title and a **Dev** mark in the top bar. It can run beside an installed Oyakata, and it never checks for updates.
 
-Releases: set `version` in `apps/desktop/package.json`, then push a matching tag (`v0.0.3`). The release workflow builds the Windows and Linux installers and adds them to a draft GitHub Release. With the macOS signing certificate and notarization credentials in the repository's secrets, it builds, signs and notarizes the macOS app on a GitHub Mac too; without them, a Mac that has the certificate adds its files with `pnpm --filter @oyakata/desktop release:mac:signed` (run from the repository root) (see the top of `.github/workflows/release.yml`). Once all are in, publish the draft, and installed copies find it. Once the repository has a SignPath token, the Windows installer and the app's programs in it are signed through SignPath before they are added (the settings it needs are listed in the workflow). Run by hand, it only builds, for the systems chosen, and keeps the files with the run.
+Releases: set `version` in `apps/desktop/package.json`, then push a matching tag (`v0.0.3`). The release workflow builds the Windows installer and the Linux AppImage, .deb and .rpm, and adds them to a draft GitHub Release. With the macOS signing certificate and notarization credentials in the repository's secrets, it builds, signs and notarizes the macOS app on a GitHub Mac too; without them, a Mac that has the certificate adds its files with `pnpm --filter @oyakata/desktop release:mac:signed` (run from the repository root) (see the top of `.github/workflows/release.yml`). Once all are in, publish the draft, and installed copies find it. Once the repository has a SignPath token, the Windows installer and the app's programs in it are signed through SignPath before they are added (the settings it needs are listed in the workflow). Run by hand, it only builds, for the systems chosen, and keeps the files with the run.
 
 `pnpm install` does not download Electron itself; the first `pnpm dev` does (a download of more than 100 MB). If that fails, run `node apps/desktop/node_modules/electron/install.js` to try again.
 
