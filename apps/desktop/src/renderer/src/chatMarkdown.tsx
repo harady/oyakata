@@ -1,6 +1,6 @@
 // How the chat draws a message's text: Markdown with tables, code blocks with a copy button,
 // diagrams, and the file paths and links in it, which open as the app opens files and pages.
-import { isValidElement, memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, isValidElement, memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
@@ -13,6 +13,7 @@ import { Formula, looksLikeMath } from './math'
 import { fileExists, openFile, showChatImage } from './files'
 import { t } from './i18n'
 import { useForAWhile } from './forAWhile'
+import { streamingBlocks } from './streamingBlocks'
 
 function CopyIcon() {
   return (
@@ -288,11 +289,16 @@ export function readMarkdown(text: string, keep: boolean): ReactNode {
   return read
 }
 
+/** A part of a reply still coming in (see streamingBlocks): read again only when it changes. */
+const StreamingBlock = memo(function StreamingBlock(props: { text: string }) {
+  return <>{readMarkdown(props.text, false)}</>
+})
+
 /**
  * Markdown with tables and openable file paths. Raw HTML in a message is shown as text, never run. An agent's reply
  * in the conversation is quotable: text selected in it can be added to the message box.
  */
-export const MessageText = memo(function MessageText(props: { text: string; quotable?: boolean; findCurrent?: boolean; copy?: boolean }) {
+export const MessageText = memo(function MessageText(props: { text: string; quotable?: boolean; findCurrent?: boolean; copy?: boolean; streaming?: boolean }) {
   // Kept when it is first drawn: a reply coming in is drawn again at each step, and only kept once
   // a chat is drawn anew with it.
   const drawn = useRef(false)
@@ -301,7 +307,10 @@ export const MessageText = memo(function MessageText(props: { text: string; quot
   }, [])
   return (
     <div className="md" data-quotable={props.quotable ? '' : undefined} data-chat-find-current={props.findCurrent ? '' : undefined}>
-      {readMarkdown(props.text, !drawn.current)}
+      {props.streaming
+        // The line break react-markdown puts between two blocks, between two parts too.
+        ? streamingBlocks(props.text).map((block, i) => <Fragment key={i}>{i > 0 && '\n'}<StreamingBlock text={block} /></Fragment>)
+        : readMarkdown(props.text, !drawn.current)}
       {props.copy && <div className="chat-reply-actions">
         <CopyTextButton label="Copy message" read={() => props.text} />
       </div>}

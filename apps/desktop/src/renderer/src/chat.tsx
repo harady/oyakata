@@ -60,7 +60,7 @@ function StreamingText({ text }: { text: string }) {
   const block = useRef<HTMLDivElement>(null)
   useFadeIn(block, text)
   // The same height as the message it turns into, the copy row too.
-  return <div ref={block} className="chat-streaming"><MessageText text={text} copy={!chatTerminal().remote} /></div>
+  return <div ref={block} className="chat-streaming"><MessageText text={text} copy={!chatTerminal().remote} streaming /></div>
 }
 
 export function ChatView(props: {
