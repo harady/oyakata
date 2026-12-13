@@ -1,8 +1,13 @@
 # Builds the Windows and Linux installers and adds them to a draft GitHub Release when a version
 # tag (v0.0.2, ...) is pushed. The tag must match apps/desktop/package.json "version".
 #
-# The macOS files are not built here: an unsigned app cannot update itself on macOS, and the
-# signing certificate stays on the Mac that signs. That Mac adds them to the same draft with
+# The macOS files are built here only when the repository has the signing certificate and the
+# notarization credentials (the secrets MAC_CERTS, a base64 .p12 of the "Developer ID Application"
+# certificate, and MAC_CERTS_PASSWORD, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID): an
+# unsigned app cannot update itself on macOS. Keep them in the environment "release", limited to
+# version tags and main (a private repository on the free plan has no environment secrets: there
+# they are the repository's, and nothing limits them). Without them, a Mac that has the
+# certificate adds the macOS files to the same draft with
 # `APPLE_KEYCHAIN_PROFILE=<profile> GH_TOKEN=<token> pnpm --filter @oyakata/desktop release:mac:signed`, with
 # OYAKATA_POSTHOG_PROJECT_TOKEN set too if its copies are to send usage counts. Then the draft is
 # published by hand as a pre-release (`gh release edit v<version> --draft=false --prerelease`):
@@ -54,11 +59,13 @@ jobs:
             script: release
           - system: macos
             runner: macos-latest
-            script: dist:mac # never on a tag (see the top)
+            script: release:mac:signed # on a tag only with the certificate (see the top)
           - system: linux
             runner: ubuntu-latest
             script: release:linux
     runs-on: ${{ matrix.runner }}
+    # Where the signing secrets are kept, limited to version tags and main (see the top).
+    environment: release
     # A signed Windows build waits for each signing to be approved by hand.
     timeout-minutes: 330
     steps:
@@ -71,9 +78,12 @@ jobs:
           SYSTEMS: ${{ github.event.inputs.systems }}
           EVENT: ${{ github.event_name }}
           SYSTEM: ${{ matrix.system }}
+          MAC_CERTS_SET: ${{ secrets.MAC_CERTS != '' }}
         run: |
-          # A release's macOS files come from the Mac that signs them (see the top).
-          if [ "$EVENT" = push ] && [ "$SYSTEM" = macos ]; then
+          # Without the certificate, a release's macOS files come from the Mac that signs them
+          # (see the top).
+          if [ "$EVENT" = push ] && [ "$SYSTEM" = macos ] && [ "$MAC_CERTS_SET" != true ]; then
+            echo "No macOS signing certificate here: the macOS files are added from a Mac."
             echo "run=false" >> "$GITHUB_OUTPUT"
           elif [ "$EVENT" = workflow_dispatch ] && [[ ",${SYSTEMS// /}," != *",$SYSTEM,"* ]]; then
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -285,7 +295,7 @@ jobs:
           gh release upload $env:TAG "dist/$name" "dist/$name.blockmap" dist/latest.yml --clobber
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build and publish
-        if: steps.chosen.outputs.run == 'true' && github.event_name == 'push' && steps.signpath.outputs.on != 'true'
+        if: steps.chosen.outputs.run == 'true' && github.event_name == 'push' && steps.signpath.outputs.on != 'true' && matrix.system != 'macos'
         run: pnpm --filter @oyakata/desktop ${{ matrix.script }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -293,6 +303,21 @@ jobs:
           # built into the app. With no such secret it is empty, and the app sends nothing. The
           # builds made by hand below are not given it, so trying one out sends nothing either.
           OYAKATA_POSTHOG_PROJECT_TOKEN: ${{ secrets.OYAKATA_POSTHOG_PROJECT_TOKEN }}
+      # Signed with the certificate, which electron-builder puts in a keychain of its own for the
+      # build, and notarized with the Apple ID. scripts/notary-check.cjs stops the build first if a
+      # notarization credential is missing, and forceCodeSigning if the certificate cannot be used:
+      # never released unsigned or un-notarized. Both architectures, dmg and zip, and latest-mac.yml.
+      - name: Build, sign, notarize and publish macOS
+        if: steps.chosen.outputs.run == 'true' && github.event_name == 'push' && matrix.system == 'macos'
+        run: pnpm --filter @oyakata/desktop ${{ matrix.script }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OYAKATA_POSTHOG_PROJECT_TOKEN: ${{ secrets.OYAKATA_POSTHOG_PROJECT_TOKEN }}
+          CSC_LINK: ${{ secrets.MAC_CERTS }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTS_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       - name: Build only
         if: steps.chosen.outputs.run == 'true' && github.event_name == 'workflow_dispatch'
         run: pnpm --filter @oyakata/desktop ${{ matrix.script == 'release' && 'dist' || (matrix.system == 'macos' && 'dist:mac' || 'dist:linux') }}

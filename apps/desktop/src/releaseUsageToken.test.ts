@@ -10,11 +10,11 @@ test('only the builds that publish a release are given the usage token', () => {
   const workflow = read('../../../.github/workflows/release.yml')
   const passed = `${name}: \${{ secrets.${name} }}`
   // Each step, from its name to the next: the token goes only to the release builds (the Windows
-  // one signed through SignPath, and the others), never to a build made by hand.
+  // one signed through SignPath, the macOS one and the others), never to a build made by hand.
   const steps = workflow.split(/\n\s+- name: /).slice(1)
   const given = steps.filter((s) => s.includes(passed)).map((s) => s.split(/\r?\n/)[0])
-  assert.deepEqual(given, ['Build Windows to be signed', 'Build and publish'])
-  assert.equal(workflow.split(passed).length, 3)
+  assert.deepEqual(given, ['Build Windows to be signed', 'Build and publish', 'Build, sign, notarize and publish macOS'])
+  assert.equal(workflow.split(passed).length, 4)
 })
 
 test('a build with no secret, which gives an empty or blank value, sends nothing', () => {
