@@ -117,6 +117,7 @@ test('each saved setting is in the document, or listed here as not on the settin
     customAgents: 'Add your own',
     shell: 'Shell',
     mobile: 'Open Oyakata on the phone',
+    mobileRelay: 'Reach it through the relay too',
   }
   /** Saved, but not chosen on the settings page. */
   const elsewhere = [

@@ -133,6 +133,8 @@ For each agent (Claude Code, Codex, Grok Build, Antigravity) there is a row with
 
 **Open Oyakata on the phone** serves your sessions to the phone's browser, which can keep it on its home screen. It is served on this computer only, and the phone reaches it through Tailscale in your own tailnet; nothing is served while it is off (default: off). The page shows whether Tailscale is installed and running, and **Serve over Tailscale** / **Stop serving**; it needs HTTPS certificates turned on in Tailscale's admin console. **Show a pairing code** gives a QR code, valid once for 10 minutes, to scan with the phone's camera; **Paired phones** lists the phones paired and lets you remove one.
 
+Where a relay is set up on this computer (a `relay.json` in the app's data folder, with the relay's address and an invitation it takes), **Reach it through the relay too** lets a phone reach the page from anywhere, without Tailscale (default: off; nothing is shown where no relay is set up). While the page is open, the app keeps one connection open to the relay, and the page says whether it is connected, how many phones are through it, and why the relay refused if it did. What passes is encrypted between the phone and this computer, and the relay cannot read it. While the relay is connected, **Show a pairing code** gives a QR code for the relay's page instead of the Tailscale address.
+
 ## Terminal
 
 | Setting | What it changes | Default |

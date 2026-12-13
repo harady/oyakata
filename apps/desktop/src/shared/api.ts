@@ -70,6 +70,19 @@ export interface TailscaleState {
   url?: string
 }
 
+/**
+ * The phone's way in through a relay (see main/relay.ts): whether one is set up on this computer,
+ * the connection to it, how many phones are connected through it, and what the QR code needs to
+ * reach this computer there while connected.
+ */
+export interface RelayStatus {
+  configured: boolean
+  state: 'off' | 'connecting' | 'connected' | 'error'
+  error?: string
+  phones: number
+  invite?: { relay: string; pcId: string; key: string }
+}
+
 /** A pairing code, for the QR code a phone reads (once, before it expires). */
 export interface MobilePairing {
   code: string
@@ -605,6 +618,11 @@ export interface OyakataApi {
   removeMobileDevice(id: string): Promise<void>
   /** Called when a phone is paired or removed. */
   onMobileDevices(listener: () => void): () => void
+  relayStatus(): Promise<RelayStatus>
+  /** Turns the relay on or off (kept in the settings); connected while the phone's page is open. */
+  relayUse(on: boolean): Promise<RelayStatus>
+  /** Called when the relay connects or goes, or a phone does through it. */
+  onRelayStatus(listener: (status: RelayStatus) => void): () => void
   detachedTerminalIds(): Promise<string[]>
   onDetachedTerminalIds(listener: (sessionIds: string[]) => void): () => void
   /** Stops the worktree's processes only if all its sessions are idle and off-screen. */

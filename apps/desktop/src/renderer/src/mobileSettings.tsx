@@ -1,11 +1,12 @@
 // Settings → Phone: open Oyakata on a phone. Step by step, top to bottom: open
 // the page (on this computer only), have Tailscale serve it in the tailnet,
-// pair a phone with a QR code, and see or remove the phones paired.
+// pair a phone with a QR code, and see or remove the phones paired. Where a relay is set up on
+// this computer (see relay.ts in main), the phone can reach the page through it too.
 
 import { useCallback, useEffect, useState } from 'react'
-import { updateSettings, type AppSettings, type AppState } from '@oyakata/core'
+import { relayInviteUrl, updateSettings, type AppSettings, type AppState } from '@oyakata/core'
 import qrcode from 'qrcode-generator'
-import type { MobileDevice, MobilePairing, MobileStatus, TailscaleState } from '../../shared/api'
+import type { MobileDevice, MobilePairing, MobileStatus, RelayStatus, TailscaleState } from '../../shared/api'
 import { t } from './i18n'
 
 type Update = (fn: (s: AppState) => AppState) => void
@@ -15,6 +16,8 @@ export function PhoneGroup(props: { settings: AppSettings | undefined; update: U
   const [status, setStatus] = useState<MobileStatus | null>(null)
   const [tailscale, setTailscale] = useState<TailscaleState | null>(null)
   const [devices, setDevices] = useState<MobileDevice[]>([])
+  const [relay, setRelay] = useState<RelayStatus | null>(null)
+  const relayOn = props.settings?.mobileRelay === true
   const [pairing, setPairing] = useState<MobilePairing | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -23,14 +26,20 @@ export function PhoneGroup(props: { settings: AppSettings | undefined; update: U
     void window.oyakata.mobileStatus().then(setStatus)
     void window.oyakata.tailscaleState().then(setTailscale)
     void window.oyakata.mobileDevices().then(setDevices)
+    void window.oyakata.relayStatus().then(setRelay)
   }, [])
   useEffect(() => {
     look()
+    const offRelay = window.oyakata.onRelayStatus(setRelay)
     // A phone just paired: its QR code is done with.
-    return window.oyakata.onMobileDevices(() => {
+    const offDevices = window.oyakata.onMobileDevices(() => {
       setPairing(null)
       void window.oyakata.mobileDevices().then(setDevices)
     })
+    return () => {
+      offRelay()
+      offDevices()
+    }
   }, [look])
 
   const toggle = async (next: boolean) => {
@@ -49,7 +58,16 @@ export function PhoneGroup(props: { settings: AppSettings | undefined; update: U
     setTailscale(await window.oyakata.tailscaleState())
     setBusy(false)
   }
+  const chooseRelay = async (next: boolean) => {
+    props.update((s) => updateSettings(s, { mobileRelay: next }))
+    setRelay(await window.oyakata.relayUse(next))
+  }
   const pair = async () => setPairing(await window.oyakata.mobilePair())
+  // Through the relay while it is connected (the phone then reaches it from anywhere), else through Tailscale.
+  const invite = relayOn && relay?.state === 'connected' ? relay.invite : undefined
+  const pairUrl = (code: string) => (invite ? relayInviteUrl({ ...invite, code }) : tailscale?.url ? `${tailscale.url}#pair=${code}` : null)
+  const canPair = !!invite || !!tailscale?.url
+  const pairingUrl = pairing ? pairUrl(pairing.code) : null
 
   return (
     <>
@@ -82,17 +100,40 @@ export function PhoneGroup(props: { settings: AppSettings | undefined; update: U
               )}
             </div>
           </div>
+          {relay?.configured && (
+            <div className="setting" data-setting="phone-relay">
+              <span className="setting-name">{t('Relay')}</span>
+              <div className="mobile-step">
+                <label className="check">
+                  <input type="checkbox" checked={relayOn} onChange={(e) => void chooseRelay(e.target.checked)} />
+                  {t('Reach it through the relay too')}
+                </label>
+                <p className="hint setting-note">
+                  {t('The phone reaches this computer from anywhere, through the relay set up on it. What passes is encrypted between the phone and this computer; the relay cannot read it.')}
+                </p>
+                {relayOn && <RelayLine relay={relay} />}
+              </div>
+            </div>
+          )}
           <div className="setting">
             <span className="setting-name">{t('Pair a phone')}</span>
             <div className="mobile-step">
-              {pairing && tailscale?.url ? (
-                <PairingCode url={`${tailscale.url}#pair=${pairing.code}`} expiresAt={pairing.expiresAt} onExpired={() => setPairing(null)} />
+              {pairing && pairingUrl ? (
+                <PairingCode url={pairingUrl} expiresAt={pairing.expiresAt} onExpired={() => setPairing(null)} />
               ) : (
                 <>
-                  <button disabled={!tailscale?.url} onClick={() => void pair()}>
+                  <button disabled={!canPair} onClick={() => void pair()}>
                     {t('Show a pairing code')}
                   </button>
-                  <p className="hint setting-note">{tailscale?.url ? t('A QR code to scan with the phone’s camera, once, within 10 minutes.') : t('Serve it over Tailscale first.')}</p>
+                  <p className="hint setting-note">
+                    {invite
+                      ? t('A QR code to scan with the phone’s camera, once, within 10 minutes. It opens the page through the relay.')
+                      : tailscale?.url
+                        ? t('A QR code to scan with the phone’s camera, once, within 10 minutes.')
+                        : relayOn
+                          ? t('Connect to the relay or serve it over Tailscale first.')
+                          : t('Serve it over Tailscale first.')}
+                  </p>
                 </>
               )}
             </div>
@@ -122,6 +163,33 @@ export function PhoneGroup(props: { settings: AppSettings | undefined; update: U
       )}
     </>
   )
+}
+
+/** The relay's connection, and why it is not connected when it says. */
+function RelayLine(props: { relay: RelayStatus }) {
+  const r = props.relay
+  if (r.state === 'error') {
+    return (
+      <p className="hint setting-note warn" role="alert" data-relay-state="error">
+        {t(r.error ?? 'The relay could not be reached.')}
+      </p>
+    )
+  }
+  const line =
+    r.state === 'connected'
+      ? r.phones
+        ? t('Connected to the relay. Phones through it now: {n}', { n: r.phones })
+        : t('Connected to the relay.')
+      : r.state === 'connecting'
+        ? r.error
+          ? `${t('Connecting to the relay…')} ${t(r.error)}`
+          : t('Connecting to the relay…')
+        : ''
+  return line ? (
+    <p className="hint setting-note" data-relay-state={r.state}>
+      {line}
+    </p>
+  ) : null
 }
 
 /** Where Tailscale stands, and the one thing to do next. */

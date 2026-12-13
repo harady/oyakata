@@ -14,6 +14,7 @@ import { stopHiddenRuns } from './hiddenRun'
 import { stopKeepAwake } from './keepAwake'
 import { type AppWindow, closesToTray, hiddenWindow, openWindows, ptys, say, statuses } from './mainContext'
 import { stopMobile } from './mobile'
+import { setRelay } from './relay'
 import { stopScheduledTasks } from './scheduledTasks'
 import { hooksDir, hookSetup, removeQuietly } from './sessionHooks'
 import { leaveSessionHost, sessionHostRunning, stopSessionHostAndWait } from './sessionHost'
@@ -265,6 +266,8 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     stopKeepAwake()
     stopAsks()
     stopHiddenRuns()
+    // The relay is told this computer has gone, so its phones are told at once.
+    setRelay(false)
     stopMobile()
     stopScheduledTasks()
     removeQuietly(hooksDir())

@@ -326,6 +326,11 @@ export interface AppSettings {
   shortcutKeys?: ShortcutKeyChoices
   /** Serve the phone's page (see mobile.ts). Missing means no: it is opened only when asked. */
   mobile?: true
+  /**
+   * Reach the phone's page through a relay too (see relay.ts in the desktop app), where a relay is
+   * set up on this computer. Missing means no.
+   */
+  mobileRelay?: true
 }
 
 /** What to deliver in addition to the session's unread mark. */
@@ -824,6 +829,7 @@ export function updateSettings(
     browserProfile?: string
     notifyNeedsYou?: boolean | 'sound'
     mobile?: boolean
+    mobileRelay?: boolean
     language?: LanguageSetting
     chatTextSize?: ChatTextSize
     defaultSessionView?: SessionView
@@ -1016,6 +1022,10 @@ export function updateSettings(
   if ('mobile' in patch) {
     if (patch.mobile === true) next.mobile = true
     else delete next.mobile
+  }
+  if ('mobileRelay' in patch) {
+    if (patch.mobileRelay === true) next.mobileRelay = true
+    else delete next.mobileRelay
   }
   return { ...state, settings: next }
 }
@@ -1297,6 +1307,7 @@ export function parseSettings(raw: unknown): AppSettings {
   }
   if (r.notifyNeedsYou === false || r.notifyNeedsYou === 'sound') settings.notifyNeedsYou = r.notifyNeedsYou
   if (r.mobile === true) settings.mobile = true
+  if (r.mobileRelay === true) settings.mobileRelay = true
 
   if (r.newSessionDefaults && typeof r.newSessionDefaults === 'object') {
     const defaults: Partial<Record<VendorId, LaunchOptions>> = {}
