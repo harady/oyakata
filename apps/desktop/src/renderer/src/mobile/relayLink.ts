@@ -1,0 +1,193 @@
+// The phone's way to its computer through the relay (see packages/core/src/relay.ts): one WebSocket to
+// the relay, a sealed channel with the computer inside it, and the page's requests to /api/… sent
+// as frames on that channel. To the rest of the page it is `fetch`: each request gets a Response
+// whose body is the computer's answer as it comes, so a stream (the events, a chat) reads the same
+// as at home. When the connection drops, what was in flight fails, and the page's own retries open
+// a new one.
+
+import { parseRelayInvite, relayPhoneHello, relayPhonePath, type RelayChannel, type RelayInvite, type RelayMessage } from '@oyakata/core'
+import { loadItem, saveItem } from '../storage'
+
+const INVITE_KEY = 'oyakata-relay'
+
+/**
+ * The relay to use: the one in the page's address (from the QR code), kept for next time, or the
+ * one kept from before. The pairing code, when there is one, is given back once and not kept.
+ */
+export function relayInviteFromPage(): { invite: RelayInvite; code?: string } | null {
+  const given = parseRelayInvite(location.href)
+  if (given) {
+    const { code, ...kept } = given
+    saveItem(INVITE_KEY, JSON.stringify(kept))
+    // The key and the code out of the address, so they are not kept in the history or shared with it.
+    history.replaceState(null, '', location.pathname)
+    return { invite: kept, ...(code ? { code } : {}) }
+  }
+  try {
+    const kept = JSON.parse(loadItem(INVITE_KEY) ?? 'null') as RelayInvite | null
+    // Only the relay that served this page: a kept one for another place is not used.
+    return kept && kept.relay === location.origin ? { invite: kept } : null
+  } catch {
+    return null
+  }
+}
+
+/** Forgets the relay (the phone was removed on the computer). */
+export function forgetRelay(): void {
+  saveItem(INVITE_KEY, null)
+}
+
+interface Pending {
+  start: (res: Response) => void
+  fail: (error: Error) => void
+  body: ReadableStreamDefaultController<Uint8Array> | null
+}
+
+/** Waits this long for the relay and the computer to answer the hello. */
+const MEET_MS = 15_000
+
+export class RelayLink {
+  private readonly invite: RelayInvite
+  private socket: WebSocket | null = null
+  private channel: RelayChannel | null = null
+  private connecting: Promise<void> | null = null
+  private nextId = 1
+  private readonly pending = new Map<number, Pending>()
+
+  constructor(invite: RelayInvite) {
+    this.invite = invite
+  }
+
+  /** Opens the WebSocket and meets the computer, unless that is done or under way. */
+  private connect(): Promise<void> {
+    if (this.channel && this.socket?.readyState === WebSocket.OPEN) return Promise.resolve()
+    this.connecting ??= this.meet().finally(() => (this.connecting = null))
+    return this.connecting
+  }
+
+  private async meet(): Promise<void> {
+    const hello = await relayPhoneHello(this.invite)
+    const url = new URL(relayPhonePath(this.invite.pcId), this.invite.relay)
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+    const socket = new WebSocket(url)
+    socket.binaryType = 'arraybuffer'
+    this.socket = socket
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reject(new Error('The computer did not answer'))
+        socket.close()
+      }, MEET_MS)
+      socket.onopen = () => socket.send(hello.hello)
+      socket.onclose = (e) => {
+        clearTimeout(timer)
+        reject(new Error(closeReason(e.code)))
+      }
+      socket.onmessage = async (e) => {
+        clearTimeout(timer)
+        socket.onmessage = null
+        const channel = e.data instanceof ArrayBuffer ? await hello.finish(new Uint8Array(e.data)) : null
+        if (!channel) {
+          socket.close()
+          return reject(new Error('This is not the computer the phone was paired with'))
+        }
+        this.channel = channel
+        socket.onmessage = (m) => void this.receive(channel, m.data)
+        socket.onclose = () => this.drop(socket)
+        resolve()
+      }
+    })
+  }
+
+  /** The connection is gone: whatever was in flight on it fails. */
+  private drop(socket: WebSocket): void {
+    if (this.socket !== socket) return
+    this.socket = null
+    this.channel = null
+    const gone = new Error('The connection to the computer was lost')
+    for (const p of this.pending.values()) {
+      p.fail(gone)
+      try {
+        p.body?.error(gone)
+      } catch {
+        // Already closed.
+      }
+    }
+    this.pending.clear()
+  }
+
+  private async receive(channel: RelayChannel, data: unknown): Promise<void> {
+    if (!(data instanceof ArrayBuffer)) return
+    const message = await channel.openJson(new Uint8Array(data))
+    if (!message) {
+      // Not from the computer, or out of order: this connection can no longer be trusted.
+      this.socket?.close()
+      return
+    }
+    this.take(message)
+  }
+
+  private take(message: RelayMessage): void {
+    const p = this.pending.get(message.id)
+    if (!p) return
+    if ('s' in message) {
+      const body = new ReadableStream<Uint8Array>({
+        start: (controller) => void (p.body = controller),
+        cancel: () => void this.abort(message.id),
+      })
+      // A status with no body (such as 204) takes none.
+      p.start(new Response([101, 204, 205, 304].includes(message.s) ? null : body, { status: message.s, headers: message.h ?? {} }))
+    } else if ('b' in message && !('m' in message)) {
+      p.body?.enqueue(new TextEncoder().encode(message.b))
+    } else if ('end' in message) {
+      this.pending.delete(message.id)
+      try {
+        p.body?.close()
+      } catch {
+        // Already closed.
+      }
+    }
+  }
+
+  private async send(message: RelayMessage): Promise<void> {
+    const channel = this.channel
+    const socket = this.socket
+    if (!channel || !socket) throw new Error('Not connected')
+    const frame = await channel.sealJson(message)
+    socket.send(frame)
+  }
+
+  private async abort(id: number): Promise<void> {
+    this.pending.delete(id)
+    await this.send({ id, abort: true }).catch(() => {})
+  }
+
+  /** As `fetch`, for the computer's /api/… paths, through the relay. */
+  async fetch(path: string, init: RequestInit = {}): Promise<Response> {
+    await this.connect()
+    const id = this.nextId++
+    const headers: Record<string, string> = {}
+    new Headers(init.headers).forEach((value, name) => (headers[name] = value))
+    const body = typeof init.body === 'string' ? init.body : undefined
+    const answered = new Promise<Response>((start, fail) => this.pending.set(id, { start, fail, body: null }))
+    init.signal?.addEventListener('abort', () => {
+      const p = this.pending.get(id)
+      p?.fail(new DOMException('Aborted', 'AbortError'))
+      try {
+        p?.body?.error(new DOMException('Aborted', 'AbortError'))
+      } catch {
+        // Already closed.
+      }
+      void this.abort(id)
+    })
+    await this.send({ id, m: init.method === 'POST' ? 'POST' : 'GET', p: path, h: headers, ...(body !== undefined ? { b: body } : {}) })
+    return answered
+  }
+}
+
+/** What a close code from the relay means, for the page to show. */
+function closeReason(code: number): string {
+  if (code === 4404) return 'The computer is not connected to the relay'
+  if (code === 4429) return 'Too many phones are connected to this computer'
+  if (code === 4408) return 'The computer did not answer'
+  return 'Could not reach the relay'
+}
