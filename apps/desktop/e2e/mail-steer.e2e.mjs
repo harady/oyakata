@@ -33,6 +33,7 @@ const firstLongPrompt = 'please work long'
 // 'finish'; any other ends at once. A message into the turn under way is taken, unless it says
 // "refuse". Everything the app sends is written down.
 const sentLog = join(userData, 'codex.sent.log')
+const turnsOverLog = join(userData, 'codex.turns-over.log')
 const refusalLog = join(userData, 'codex.refused.log')
 const fakeCodex = join(userData, 'fake-codex.mjs')
 writeFileSync(
@@ -50,6 +51,7 @@ const complete = () => {
   if (!turn) return
   const done = turn
   turn = null
+  appendFileSync(${JSON.stringify(turnsOverLog)}, JSON.stringify({ id: done }) + '\\n')
   out({ method: 'turn/completed', params: { threadId: '${THREAD}', turn: { id: done, status: 'completed', error: null } } })
 }
 setInterval(() => {
@@ -277,12 +279,17 @@ const waitForLateRefusals = async (mainClockOffset, ...messages) => {
   }
 }
 
+// The computer's room as the app reads it, given: a session asked to go on after a restart waits
+// for room, so on a busy computer it would be asked minutes later, in the middle of a later step.
+const room = join(userData, 'system-room.json')
+writeFileSync(room, JSON.stringify({ freeMB: 32_000, totalMB: 64_000, busy: 0.1 }))
+
 /** The app, started (again, on the same data folder: the sessions start anew). */
 const launch = () =>
   electron.launch({
     executablePath: electronPath,
     args: [appDir],
-    env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), CODEX_HOME: join(userData, 'codex-home'), OYAKATA_E2E_OUT: userData },
+    env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude-home'), CODEX_HOME: join(userData, 'codex-home'), OYAKATA_E2E_OUT: userData, OYAKATA_TEST_SYSTEM_ROOM: room },
   })
 let app = await launch()
 let mainClockOffset = 0
@@ -526,6 +533,7 @@ try {
   writeFileSync(heldFile, JSON.stringify({ messages }))
   // Only the newly launched stand-in can recreate its address, even if the port is reused.
   rmSync(out('s_helper', 'url'))
+  const turnsOverBeforeRestart = readLog(turnsOverLog).length
   app = await launch()
   page = await app.firstWindow()
   page.on('dialog', (d) => void d.accept().catch(() => {}))
@@ -539,7 +547,12 @@ try {
   check('so is the sender of the one its answer had not come for', await until(() => restartedNotice.test(read('s_other', 'paste')), 30_000), read('s_other', 'paste').slice(-400))
 
   // Started anew: its session stops with one unanswered past the while, and one given just before.
-  await until(async () => !['Not started', 'Working', null].includes(await statusOf('Codex chat')), 30_000)
+  // Its turn was cut off as the app went, so the window asks it to go on, some while after it
+  // starts: that short turn is waited out, or the long one below could be steered into it.
+  if (!(await until(() => readLog(turnsOverLog).length > turnsOverBeforeRestart, 60_000))) {
+    throw new Error('The Codex chat was not asked to go on, or that turn did not end')
+  }
+  await waitForCodexDone()
   await send('s_lead', 'Codex chat', 'please work long, the last')
   check('a long turn once more', await until(async () => (await statusOf('Codex chat')) === 'Working', 20_000), String(await statusOf('Codex chat')))
   const toldInBeforeStop = senders.map(codexDeliveryNotices)
