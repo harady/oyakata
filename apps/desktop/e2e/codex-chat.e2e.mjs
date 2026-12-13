@@ -431,8 +431,11 @@ try {
   check('the stand-in got the hook relay', await page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('ready with hooks')))
   await showAs('Chat')
   const card = chat.getByRole('alertdialog')
+  // Typed, as a person would: the same words put in the box without typing within two seconds of
+  // being sent are taken for the sent message coming back, and are not sent again.
   const askFor = async () => {
-    await box.fill('run the build')
+    await box.fill('')
+    await box.pressSequentially('run the build')
     await box.press('Enter')
     return card.getByRole('button', { name: 'Yes', exact: true }).waitFor({ timeout: 10_000 }).then(() => true, () => false)
   }
