@@ -32,11 +32,11 @@ const KNOWN: Record<string, { code: string; places: Record<string, string> }> = 
       'BaseUpdater.js: spawnSync × 1': 'Linux packages only',
       'AppImageUpdater.js: execFileSync × 2': 'Linux only',
       'MacUpdater.js: execFileSync × 2': 'macOS only',
-      // Checks an update's signature with PowerShell, only when the build names its signer
-      // (publisherName): it names none. Before signing the app, give the updater a check of our
-      // own (autoUpdater.verifyUpdateCodeSignature) that starts PowerShell hidden.
-      'windowsExecutableCodeSignatureVerifier.js: execFile × 1': 'not run: the build names no signer',
-      'windowsExecutableCodeSignatureVerifier.js: execFileSync × 1': 'not run: the build names no signer',
+      // Checks an update's signature with PowerShell, not hidden, when the build names its signer
+      // (publisherName, in signed releases). The updater is given a check of our own instead
+      // (main/updateSignature.ts), which starts PowerShell hidden.
+      'windowsExecutableCodeSignatureVerifier.js: execFile × 1': 'not run: replaced by main/updateSignature.ts',
+      'windowsExecutableCodeSignatureVerifier.js: execFileSync × 1': 'not run: replaced by main/updateSignature.ts',
     },
   },
 }

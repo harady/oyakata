@@ -21,7 +21,7 @@ pnpm e2e chat     # only some checks, by name
 
 `pnpm dev` runs as **Oyakata Dev**: a separate data folder, its own window title and a **Dev** mark in the top bar. It can run beside an installed Oyakata, and it never checks for updates.
 
-Releases: set `version` in `apps/desktop/package.json`, then push a matching tag (`v0.0.3`). The release workflow builds the Windows and Linux installers and adds them to a draft GitHub Release; the Mac that signs the macOS app adds its files with `pnpm --filter @oyakata/desktop release:mac:signed` (run from the repository root) (see the top of `.github/workflows/release.yml`). Once all are in, publish the draft, and installed copies find it. Run by hand, it only builds, for the systems chosen, and keeps the files with the run.
+Releases: set `version` in `apps/desktop/package.json`, then push a matching tag (`v0.0.3`). The release workflow builds the Windows and Linux installers and adds them to a draft GitHub Release; the Mac that signs the macOS app adds its files with `pnpm --filter @oyakata/desktop release:mac:signed` (run from the repository root) (see the top of `.github/workflows/release.yml`). Once all are in, publish the draft, and installed copies find it. Once the repository has a SignPath token, the Windows installer and the app's programs in it are signed through SignPath before they are added (the settings it needs are listed in the workflow). Run by hand, it only builds, for the systems chosen, and keeps the files with the run.
 
 `pnpm install` does not download Electron itself; the first `pnpm dev` does (a download of more than 100 MB). If that fails, run `node apps/desktop/node_modules/electron/install.js` to try again.
 

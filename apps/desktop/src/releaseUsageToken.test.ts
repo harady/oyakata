@@ -6,12 +6,15 @@ import { collectionBlock } from './main/telemetry/policy.ts'
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
 const name = 'OYAKATA_POSTHOG_PROJECT_TOKEN'
 
-test('only the build that publishes a release is given the usage token', () => {
+test('only the builds that publish a release are given the usage token', () => {
   const workflow = read('../../../.github/workflows/release.yml')
   const passed = `${name}: \${{ secrets.${name} }}`
-  const publish = workflow.slice(workflow.indexOf('- name: Build and publish'), workflow.indexOf('- name: Build only'))
-  assert.ok(publish.includes(passed))
-  assert.equal(workflow.split(passed).length, 2)
+  // Each step, from its name to the next: the token goes only to the release builds (the Windows
+  // one signed through SignPath, and the others), never to a build made by hand.
+  const steps = workflow.split(/\n\s+- name: /).slice(1)
+  const given = steps.filter((s) => s.includes(passed)).map((s) => s.split(/\r?\n/)[0])
+  assert.deepEqual(given, ['Build Windows to be signed', 'Build and publish'])
+  assert.equal(workflow.split(passed).length, 3)
 })
 
 test('a build with no secret, which gives an empty or blank value, sends nothing', () => {

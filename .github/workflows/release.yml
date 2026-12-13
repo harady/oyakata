@@ -25,6 +25,8 @@ on:
 
 permissions:
   contents: write
+  # SignPath reads the run's job and its artifacts, to check they were built here.
+  actions: read
 
 jobs:
   # The draft is made here, before anything is built. Left to the build, the files uploaded at the
@@ -57,6 +59,8 @@ jobs:
             runner: ubuntu-latest
             script: release:linux
     runs-on: ${{ matrix.runner }}
+    # A signed Windows build waits for each signing to be approved by hand.
+    timeout-minutes: 330
     steps:
       - name: Skip a system not chosen
         id: chosen
@@ -107,8 +111,181 @@ jobs:
         if: steps.chosen.outputs.run == 'true' && matrix.system == 'linux'
         working-directory: apps/desktop/node_modules/node-pty
         run: npx --yes node-gyp@11 rebuild
+      # Windows releases are signed through SignPath once the repository has its API token (the
+      # secret SIGNPATH_API_TOKEN) and its names (the variables below). Until then they are built
+      # and published unsigned, by the step after these. A token without the names stops the build
+      # rather than releasing unsigned.
+      #
+      #   SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG, SIGNPATH_SIGNING_POLICY_SLUG
+      #   SIGNPATH_INSTALLER_CONFIGURATION  the artifact configuration for the installer: a zip
+      #                                     holding Oyakata-Setup-<version>.exe
+      #   SIGNPATH_APP_CONFIGURATION        (optional) the one for the app's own programs: a zip
+      #                                     holding app/** (the unpacked app's unsigned .exe, .dll
+      #                                     and .node files) and uninstaller/uninstaller.exe.
+      #                                     Without it, only the installer is signed.
+      #   SIGNPATH_PUBLISHER_NAME           (optional) the signer installed copies check each
+      #                                     update against; SignPath Foundation if not set
+      #
+      # The installer is made in two passes when the app is signed too: built once, its programs
+      # (and the NSIS uninstaller, caught as it is built: scripts/signpathUninstaller.cjs) are
+      # signed, put back, and the installer is made again from them (--prepackaged). Then the
+      # installer is signed, its update files are made again for it (scripts/signedInstaller.mjs),
+      # and the three files are added to the draft.
+      - name: Sign Windows through SignPath?
+        id: signpath
+        if: steps.chosen.outputs.run == 'true' && github.event_name == 'push' && matrix.system == 'windows'
+        shell: bash
+        env:
+          TOKEN_SET: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+          ORGANIZATION: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          PROJECT: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          POLICY: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          INSTALLER: ${{ vars.SIGNPATH_INSTALLER_CONFIGURATION }}
+          APP: ${{ vars.SIGNPATH_APP_CONFIGURATION }}
+          PUBLISHER: ${{ vars.SIGNPATH_PUBLISHER_NAME }}
+        run: |
+          if [ "$TOKEN_SET" != true ]; then
+            echo "on=false" >> "$GITHUB_OUTPUT"
+            echo "No SignPath token: the Windows installer is released unsigned."
+            exit 0
+          fi
+          for name in ORGANIZATION PROJECT POLICY INSTALLER; do
+            [ -n "${!name}" ] || { echo "SignPath has a token here but no $name variable set (see release.yml)"; exit 1; }
+          done
+          {
+            echo "on=true"
+            echo "app=$([ -n "$APP" ] && echo true || echo false)"
+            echo "publisher=${PUBLISHER:-SignPath Foundation}"
+            echo "version=$(node -p "require('./apps/desktop/package.json').version")"
+          } >> "$GITHUB_OUTPUT"
+      - name: Build Windows to be signed
+        if: steps.signpath.outputs.on == 'true'
+        working-directory: apps/desktop
+        env:
+          OYAKATA_POSTHOG_PROJECT_TOKEN: ${{ secrets.OYAKATA_POSTHOG_PROJECT_TOKEN }}
+          OYAKATA_WIN_UNINSTALLER_EXPORT: ${{ runner.temp }}\signing\uninstaller.exe
+          PUBLISHER: ${{ steps.signpath.outputs.publisher }}
+        # The signer is written into the app (app-update.yml): from this release on, installed
+        # copies install an update only when it is signed by it (src/main/updateSignature.ts).
+        run: |
+          pnpm exec electron-vite build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm exec electron-builder --win --publish never "-c.win.signtoolOptions.sign=./scripts/signpathUninstaller.cjs" "-c.win.signtoolOptions.publisherName=$env:PUBLISHER"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      # Files signed already (the console host's, by Microsoft) keep their signature.
+      - name: Gather the app's programs to be signed
+        if: steps.signpath.outputs.on == 'true' && steps.signpath.outputs.app == 'true'
+        run: |
+          $root = Resolve-Path apps/desktop/dist/win-unpacked
+          $stage = New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP/signing/app-stage/app"
+          Get-ChildItem -Path $root -Recurse -File | Where-Object { $_.Extension -in '.exe', '.dll', '.node' } | ForEach-Object {
+            $relative = [System.IO.Path]::GetRelativePath($root, $_.FullName)
+            if ((Get-AuthenticodeSignature -FilePath $_.FullName).Status -eq 'Valid') {
+              Write-Host "Signed already: $relative"
+              return
+            }
+            $to = Join-Path $stage $relative
+            New-Item -ItemType Directory -Force -Path (Split-Path $to) | Out-Null
+            Copy-Item -LiteralPath $_.FullName -Destination $to
+            Write-Host "To be signed: $relative"
+          }
+          if (-not (Test-Path -LiteralPath (Join-Path $stage 'Oyakata.exe'))) { throw 'Oyakata.exe is not among the files to be signed' }
+          $uninstaller = "$env:RUNNER_TEMP/signing/uninstaller.exe"
+          if (-not (Test-Path -LiteralPath $uninstaller)) { throw 'The NSIS uninstaller was not caught as the installer was built' }
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP/signing/app-stage/uninstaller" | Out-Null
+          Copy-Item -LiteralPath $uninstaller -Destination "$env:RUNNER_TEMP/signing/app-stage/uninstaller/uninstaller.exe"
+      - name: Upload the app's programs to be signed
+        id: app-unsigned
+        if: steps.signpath.outputs.on == 'true' && steps.signpath.outputs.app == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: oyakata-windows-app-unsigned
+          path: ${{ runner.temp }}/signing/app-stage/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Sign the app's programs
+        if: steps.signpath.outputs.on == 'true' && steps.signpath.outputs.app == 'true'
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_APP_CONFIGURATION }}
+          github-artifact-id: ${{ steps.app-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: ${{ runner.temp }}/signing/app-signed
+      - name: Make the installer again from the signed programs
+        if: steps.signpath.outputs.on == 'true' && steps.signpath.outputs.app == 'true'
+        working-directory: apps/desktop
+        env:
+          OYAKATA_WIN_UNINSTALLER_SIGNED: ${{ runner.temp }}\signing\app-signed\uninstaller\uninstaller.exe
+          PUBLISHER: ${{ steps.signpath.outputs.publisher }}
+        run: |
+          $signed = Resolve-Path "$env:RUNNER_TEMP/signing/app-signed"
+          $root = Resolve-Path dist/win-unpacked
+          Get-ChildItem -Path "$signed/app" -Recurse -File | ForEach-Object {
+            $relative = [System.IO.Path]::GetRelativePath("$signed/app", $_.FullName)
+            $signature = Get-AuthenticodeSignature -FilePath $_.FullName
+            if ($signature.Status -ne 'Valid') { throw "$relative came back not signed ($($signature.Status))" }
+            Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $root $relative) -Force
+          }
+          if ((Get-AuthenticodeSignature -FilePath $env:OYAKATA_WIN_UNINSTALLER_SIGNED).Status -ne 'Valid') { throw 'The uninstaller came back not signed' }
+          pnpm exec electron-builder --win --publish never --prepackaged dist/win-unpacked "-c.win.signtoolOptions.sign=./scripts/signpathUninstaller.cjs" "-c.win.signtoolOptions.publisherName=$env:PUBLISHER"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Gather the installer to be signed
+        if: steps.signpath.outputs.on == 'true'
+        env:
+          VERSION: ${{ steps.signpath.outputs.version }}
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP/signing/installer-stage" | Out-Null
+          Copy-Item -LiteralPath "apps/desktop/dist/Oyakata-Setup-$env:VERSION.exe" -Destination "$env:RUNNER_TEMP/signing/installer-stage/"
+      - name: Upload the installer to be signed
+        id: installer-unsigned
+        if: steps.signpath.outputs.on == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: oyakata-windows-installer-unsigned
+          path: ${{ runner.temp }}/signing/installer-stage/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Sign the installer
+        if: steps.signpath.outputs.on == 'true'
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_INSTALLER_CONFIGURATION }}
+          github-artifact-id: ${{ steps.installer-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: ${{ runner.temp }}/signing/installer-signed
+      - name: Check the signed installer and add it to the draft
+        if: steps.signpath.outputs.on == 'true'
+        working-directory: apps/desktop
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.signpath.outputs.version }}
+          PUBLISHER: ${{ steps.signpath.outputs.publisher }}
+        run: |
+          $name = "Oyakata-Setup-$env:VERSION.exe"
+          $signed = Get-ChildItem -Path "$env:RUNNER_TEMP/signing/installer-signed" -Recurse -File -Filter $name | Select-Object -First 1
+          if ($null -eq $signed) { throw "SignPath returned no $name" }
+          $signature = Get-AuthenticodeSignature -FilePath $signed.FullName
+          if ($signature.Status -ne 'Valid') { throw "$name came back not signed ($($signature.Status))" }
+          if ($signature.SignerCertificate.Subject -notlike "*CN=$env:PUBLISHER*") { throw "$name is signed by $($signature.SignerCertificate.Subject), not $env:PUBLISHER" }
+          Copy-Item -LiteralPath $signed.FullName -Destination "dist/$name" -Force
+          node scripts/signedInstaller.mjs "dist/$name" dist/latest.yml
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          gh release upload $env:TAG "dist/$name" "dist/$name.blockmap" dist/latest.yml --clobber
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build and publish
-        if: steps.chosen.outputs.run == 'true' && github.event_name == 'push'
+        if: steps.chosen.outputs.run == 'true' && github.event_name == 'push' && steps.signpath.outputs.on != 'true'
         run: pnpm --filter @oyakata/desktop ${{ matrix.script }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -40,6 +40,7 @@ import { join } from 'node:path'
 import { isLocalHost, type UpdateChannel } from '@oyakata/core'
 import type { UpdateStatus } from '../shared/api'
 import { updateFileAsked } from './updateFolderFiles'
+import { verifyUpdateSignature } from './updateSignature'
 import { githubStandIn } from './updateSource'
 import { endWhenSilent } from './updateTimeout'
 import { mayCheck, onAvailable, onDownloaded, onFailed, onNothingNewer, onProgress, whileChecking } from './updateState'
@@ -192,6 +193,11 @@ async function loadUpdater(): Promise<AppUpdater> {
   if (httpExecutor) Object.assign(httpExecutor, { addTimeOutHandler: endWhenSilent })
   // Only the full installer is built. Left unsaid, every download is warned about.
   autoUpdater.disableWebInstaller = true
+  // A signed build names its signer, and each update is checked against it before it is
+  // installed: by a check of our own, which shows no console window (updateSignature.ts).
+  if (process.platform === 'win32') {
+    Object.assign(autoUpdater, { verifyUpdateCodeSignature: verifyUpdateSignature })
+  }
   autoUpdater.autoInstallOnAppQuit = installOnQuit && !isTestRun
   autoUpdater.on('update-available', (info) => set(onAvailable(status, info.version)))
   autoUpdater.on('download-progress', (p) => {

@@ -11,7 +11,7 @@ Only Oyakata's own Windows installer and app, built from the source in this repo
 ## Who does what
 
 - **Committers and reviewers:** [the maintainers](https://github.com/harady). A change from anyone else comes as a pull request, and a maintainer reviews it before it is merged.
-- **Approvers:** [the maintainers](https://github.com/harady). Every signing request, one for each release, is approved by hand.
+- **Approvers:** [the maintainers](https://github.com/harady). Every signing request is approved by hand: for each release, one for the app's own programs and one for the installer made from them.
 
 Everyone in these roles uses multi-factor authentication for GitHub and for SignPath.
 
