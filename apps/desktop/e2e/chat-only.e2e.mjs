@@ -1281,6 +1281,38 @@ try {
     return existsSync(folder) ? readdirSync(folder).map((dir) => join(folder, dir, draft.name)) : []
   }
 
+  // An input method can put the words it committed back in the box as the box is emptied, and the
+  // next Enter, a moment later, would send them a second time. The same words that soon go once.
+  const repeated = 'Only once, please.'
+  const repeatedAsked = () => page.locator('.chat-user').filter({ hasText: repeated }).count()
+  const repeatedAnswered = async () => (await page.locator('.chat-list').innerText()).split('Got it: ' + repeated).length - 1
+  await box.fill(repeated)
+  await box.press('Enter')
+  const repeatedAt = Date.now()
+  await until(async () => (await box.inputValue()) === '')
+  await box.fill(repeated)
+  await box.press('Enter')
+  check('the same words entered again at once leave the box, not sent again', (await box.inputValue()) === '', await box.inputValue())
+  await until(async () => (await repeatedAnswered()) === 1)
+  await page.waitForTimeout(1500)
+  check('they reach the agent once', (await repeatedAsked()) === 1 && (await repeatedAnswered()) === 1, (await page.locator('.chat-list').innerText()).slice(-300))
+  // Sent again on purpose later, they go.
+  await page.waitForTimeout(Math.max(0, repeatedAt + 2500 - Date.now()))
+  await box.fill(repeated)
+  await box.press('Enter')
+  check('the same words sent again later go again', await until(async () => (await repeatedAsked()) === 2 && (await repeatedAnswered()) === 2), (await page.locator('.chat-list').innerText()).slice(-300))
+  await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
+  // The same short words typed again on purpose, at once, go both times.
+  const typedTwice = 'Yep'
+  const typedTwiceAnswers = async () => (await page.locator('.chat-list').innerText()).split('Got it: ' + typedTwice + '.').length - 1
+  await box.pressSequentially(typedTwice)
+  await box.press('Enter')
+  await until(async () => (await box.inputValue()) === '')
+  await box.pressSequentially(typedTwice)
+  await box.press('Enter')
+  check('the same short words typed again at once go both times', await until(async () => (await typedTwiceAnswers()) === 2), (await page.locator('.chat-list').innerText()).slice(-300))
+  await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
+
   // A sidebar drop works when the destination chat's composer is not mounted.
   await box.fill('Keep this draft')
   const sidebar = page.locator('section.side-section[aria-label="Sessions"]')

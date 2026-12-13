@@ -61,6 +61,26 @@ const LARGE_PASTE_BYTES = 32 * 1024
 const STEER_AFTER_MS = 1500
 
 /**
+ * The same words entered again this soon, with nothing typed in the box since, are the message that
+ * just went coming back, not a second one: an input method can put the words it committed back in
+ * the box as the box is emptied, and the next Enter would send them again. Kept per session, so a
+ * box drawn anew meanwhile knows it too. Words typed again (a second "yes") go as usual.
+ */
+const SAME_WORDS_AGAIN_MS = 2000
+const lastWordsSent = new Map<string, { words: string; at: number; typed: boolean }>()
+/** Keys pressed with no other: they type nothing. */
+const BARE_MODIFIERS = new Set(['Control', 'Shift', 'Alt', 'Meta'])
+
+/**
+ * Something typed or pasted in a session's box since its last message went, or words the person
+ * put back there (a queued message taken back, one that seems not delivered): those go when sent.
+ */
+function typedInBox(sessionId: string): void {
+  const last = lastWordsSent.get(sessionId)
+  if (last) last.typed = true
+}
+
+/**
  * Whether the cursor, with nothing selected, is on the first line the box shows. A long line wraps,
  * so the text before the cursor is laid out in a copy of the box to see how many lines it takes.
  */
@@ -149,6 +169,7 @@ export function Composer(props: {
   const codex = usesCodexAppServer(session) && !chatTerminal().remote
   const picker = usePicker(session, text, setText, ref, codex)
   const putInComposer = (value: string, caret = value.length) => {
+    typedInBox(session.id)
     setText(value)
     // The picker learns where the caret will be now, including in a window whose frames are held.
     picker.caretAt(caret)
@@ -336,6 +357,7 @@ export function Composer(props: {
       const update = (e as CustomEvent<ChatDraftUpdate>).detail
       if (update.sessionId !== session.id) return
       const value = draftText(session.id)
+      typedInBox(session.id)
       setTextState(value)
       if (update.clearAttachments) return
       const caret = update.caret ?? value.length
@@ -528,10 +550,28 @@ export function Composer(props: {
       })
       return false
     }
+    const words = attachments.length ? '' : text.trim()
+    const last = lastWordsSent.get(session.id)
+    if (words && last?.words === words && !last.typed && Date.now() - last.at < SAME_WORDS_AGAIN_MS) {
+      setText('')
+      setFailed(false)
+      return false
+    }
+    const noteSent = () => {
+      if (words) lastWordsSent.set(session.id, { words, at: Date.now(), typed: false })
+      else lastWordsSent.delete(session.id)
+    }
+    // The box is emptied as the message goes, so its words are not there to be sent again while it
+    // goes. They come back only if it could not go, before anything typed meanwhile.
+    const giveBack = () => {
+      const typed = draftText(session.id)
+      setText(typed.trim() ? `${text}\n${typed}` : text)
+    }
     // The agent takes a message into its own queue and cannot give one back, so while it works the
     // app keeps the message itself: it can be cancelled, and goes when the turn ends or on Steer (Interrupt & send for an agent that takes one turn at a time).
     // One with files waits in the same line: going at once, it went before those typed first.
     if (hold(into) && !claudeSideDraft) {
+      setText('')
       if (!attachments.length) props.onHold(text.trim(), [])
       else {
         // Its files are copied now, as for one sent now, so the box can be cleared and the copies
@@ -549,18 +589,19 @@ export function Composer(props: {
           sending.current = false
         }
         if (!kept) {
+          giveBack()
           setFailed(true)
           return false
         }
         props.onDiscardAttachments(attachments)
       }
+      noteSent()
       dropPromptSuggestion(session.id)
-      // Not what was typed while its files were copied.
-      if (!attachments.length || draftText(session.id) === text) setText('')
       setFailed(false)
       return true
     }
     sending.current = true
+    setText('')
     let accepted = false
     try {
       accepted = await sendWithAttachments(session.id, attachments, (prepared) =>
@@ -571,6 +612,7 @@ export function Composer(props: {
       sending.current = false
     }
     if (accepted) {
+      noteSent()
       setPlanError(undefined)
       lastSentAt.current = Date.now()
       dropPromptSuggestion(session.id)
@@ -580,16 +622,17 @@ export function Composer(props: {
       }
       // A command that opens the agent's own screen (a picker, a dialog) is answered in the terminal.
       if (picker.opensInTerminal(text)) props.onShowTerminal?.()
-      if (draftText(session.id) === text) setText('')
       props.onDiscardAttachments(attachments)
       setFailed(false)
       return !claudeSideDraft
     }
+    giveBack()
     setFailed(true)
     return false
   }
   // The composer keeps files and long clipboard text with the draft until the user sends it.
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    typedInBox(session.id)
     if (keepPasteInline.current) {
       keepPasteInline.current = false
       return
@@ -658,6 +701,7 @@ export function Composer(props: {
     if (!intoTurn) steer()
   }
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if ((e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229) && !BARE_MODIFIERS.has(e.key)) typedInBox(session.id)
     if (picker.onKeyDown(e)) return
     const up = (e.key === 'ArrowUp' || e.code === 'ArrowUp') && !e.nativeEvent.isComposing &&
       !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey
@@ -710,6 +754,7 @@ export function Composer(props: {
 
   // A message that did not arrive goes back into the box, after anything typed since.
   const putBack = (m: SentMessage) => {
+    typedInBox(session.id)
     setText(text.trim() ? `${text}\n${m.text}` : m.text)
     props.onDropSent(m.id)
     ref.current?.focus()
