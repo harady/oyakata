@@ -1538,6 +1538,12 @@ button.p-branch:hover { text-decoration: underline; }
 ::highlight(document-find) { background-color: var(--run-soft); color: var(--ink); }
 .chat [data-chat-find-current] { outline: 1px solid var(--run); outline-offset: 3px; }
 ::highlight(chat-find) { background-color: var(--run-soft); color: var(--ink); }
+/* The newest words of a reply being written, on their way to full ink (streamingFade.ts). */
+::highlight(reply-fade-0) { color: color-mix(in srgb, var(--ink) 10%, transparent); }
+::highlight(reply-fade-1) { color: color-mix(in srgb, var(--ink) 28%, transparent); }
+::highlight(reply-fade-2) { color: color-mix(in srgb, var(--ink) 46%, transparent); }
+::highlight(reply-fade-3) { color: color-mix(in srgb, var(--ink) 64%, transparent); }
+::highlight(reply-fade-4) { color: color-mix(in srgb, var(--ink) 82%, transparent); }
 
 /* How full the context is: a small ring and the share, before the model chip. */
 .context-chip { display: inline-flex; align-items: center; gap: 4px; }
