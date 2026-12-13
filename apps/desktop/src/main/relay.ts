@@ -281,7 +281,16 @@ function forward(phone: Phone, ask: Ask): void {
     const key = name.toLowerCase()
     if (key === 'authorization' || key === 'content-type') headers[key] = value
   }
+  // Once its answer has begun, a request ends with `end` however it ends (and only once): the
+  // phone has its start, and waits for its end.
+  let begun = false
+  const ended = () => {
+    if (phone.requests.get(id) !== req) return
+    phone.requests.delete(id)
+    tell(phone, { id, end: true })
+  }
   const req = httpRequest({ host: '127.0.0.1', port, method: ask.m, path: ask.p, headers }, (res) => {
+    begun = true
     const type = res.headers['content-type']
     tell(phone, { id, s: res.statusCode ?? 502, ...(type ? { h: { 'content-type': type } } : {}) })
     res.setEncoding('utf8')
@@ -298,15 +307,15 @@ function forward(phone: Phone, ask: Ask): void {
       if (gathered.length >= PIECE) flush()
       else timer ??= setTimeout(flush, GATHER_MS)
     })
-    res.on('end', () => {
+    // Ended, or cut off (the page closed in the middle of a stream): what came is passed on, then its end.
+    res.on('close', () => {
       flush()
-      if (phone.requests.get(id) !== req) return
-      phone.requests.delete(id)
-      tell(phone, { id, end: true })
+      ended()
     })
     res.on('error', () => {})
   })
   req.on('error', () => {
+    if (begun) return ended()
     if (phone.requests.get(id) !== req) return
     phone.requests.delete(id)
     fail(502, 'The phone page did not answer.')

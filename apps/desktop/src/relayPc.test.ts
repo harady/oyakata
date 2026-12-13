@@ -124,6 +124,13 @@ const page = createServer((req, res) => {
       })
       return
     }
+    if (req.url === '/api/cut') {
+      // Its answer begun, the page goes (as when the app quits in the middle of a stream).
+      res.writeHead(200, { 'content-type': 'application/x-ndjson' })
+      res.write('{"kind":"first"}\n')
+      setTimeout(() => res.socket?.destroy(), 100)
+      return
+    }
     if (req.url === '/api/big') {
       res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' })
       return res.end(BIG)
@@ -190,6 +197,11 @@ async function wholeAnswer(answer: () => Promise<RelayMessage>): Promise<{ statu
     body += (m as { b: string }).b
     frames++
   }
+}
+
+/** What is left of an answer once its start was read: up to its end. */
+async function wholeAnswerRest(answer: () => Promise<RelayMessage>): Promise<void> {
+  while (!('end' in (await answer())));
 }
 
 let side: RelaySide
@@ -274,6 +286,27 @@ test('a hello that is not a key ends that phone', async () => {
   side.send(JSON.stringify({ t: 'open', c: 5 }))
   side.send(JSON.stringify({ t: 'data', c: 5, d: toBase64Url(new Uint8Array(7)) }))
   assert.deepEqual(JSON.parse(await side.next((t) => (JSON.parse(t) as { c?: number }).c === 5)), { t: 'close', c: 5 })
+})
+
+test('an answer cut off once begun ends once, with no second start', async () => {
+  const phone = await meetPhone(side, 7)
+  await phone.ask({ id: 1, m: 'GET', p: '/api/cut' })
+  const said: RelayMessage[] = []
+  for (;;) {
+    const m = await phone.answer()
+    said.push(m)
+    if ('end' in m) break
+  }
+  assert.deepEqual(
+    said.map((m) => ('s' in m ? `s${m.s}` : 'end' in m ? 'end' : 'b')),
+    ['s200', 'b', 'end'],
+  )
+  // Nothing more for it after its end: the next answer is to the next request.
+  await phone.ask({ id: 2, m: 'GET', p: '/api/sessions' })
+  const next = (await phone.answer()) as { id: number; s: number }
+  assert.deepEqual([next.id, next.s], [2, 200])
+  await wholeAnswerRest(phone.answer)
+  side.send(JSON.stringify({ t: 'close', c: 7 }))
 })
 
 test('with the phone page closed, a phone is told so', async () => {
