@@ -31,6 +31,12 @@ If a task needs context that is private, keep it out of the repository and descr
 - Prefer familiar, established interactions over inventing new ones.
 - When borrowing code from other MIT-licensed projects, keep their copyright notice and record the source in `THIRD-PARTY-NOTICES.md`.
 
+## Pull requests
+
+- One problem per pull request, on a branch of its own with an English name.
+- Write the title and description in English. The description has three parts, as in [the template](.github/pull_request_template.md): **Problem**, **Change** and **How it was checked**. Keep it short: what changed and why, and the checks you ran with what you saw.
+- The rules for commits hold for the description and every comment too: no private information, as listed above.
+
 ## Checking your changes without disturbing the user
 
 The person you work for is usually using the same computer, often with an installed Oyakata open. When you run the app to check a change:
