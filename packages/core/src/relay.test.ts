@@ -78,6 +78,17 @@ test('a phone given another key than its computer\'s cannot read the computer, s
   await assert.rejects(channel.seal(bytes('more')))
 })
 
+test('frames sealed and opened all at once, without waiting for the one before, come out whole and in order', async () => {
+  const { phone, computer } = await meet()
+  const parts = Array.from({ length: 20 }, (_, i) => `part ${i}`)
+  const sealed = await Promise.all(parts.map((p) => phone.seal(bytes(p))))
+  const opened = await Promise.all(sealed.map((f) => computer.open(f)))
+  assert.deepEqual(opened.map(words), parts)
+  // The same the other way, with seals and opens asked for in between each other.
+  const back = parts.map((p) => computer.seal(bytes(p)).then((f) => phone.open(f)))
+  assert.deepEqual((await Promise.all(back)).map(words), parts)
+})
+
 test('a hello or a reply that is not a key is turned down', async () => {
   const pc = await newRelayKeyPair()
   const pcId = relayRandomId()
@@ -97,6 +108,13 @@ test('the requests and answers inside are read back as sent, and nothing else is
   // Only the phone's paths, a number for an id, and headers that are words.
   assert.equal(parseRelayMessage('{"id":1,"m":"GET","p":"/index.html"}'), null)
   assert.equal(parseRelayMessage('{"id":1,"m":"DELETE","p":"/api/x"}'), null)
+  // A request of another kind is turned down, not read as a part of an answer.
+  assert.equal(parseRelayMessage('{"id":1,"m":"PUT","p":"/api/act","b":"x"}'), null)
+  // No stepping out of /api/, plain, escaped or with a backslash.
+  for (const p of ['/api/../x', '/api/./x', '/api/%2e%2e/x', '/api/%2E%2E/x', '/api/a%2f..%2fx', '/api\\..\\x', '/api/a%5c..', '/api/%zz']) {
+    assert.equal(parseRelayMessage(JSON.stringify({ id: 1, m: 'GET', p })), null, p)
+  }
+  assert.ok(parseRelayMessage('{"id":1,"m":"GET","p":"/api/chat?session=a&from=0"}'))
   assert.equal(parseRelayMessage('{"id":"1","end":true}'), null)
   assert.equal(parseRelayMessage('{"id":1,"m":"GET","p":"/api/x","h":{"a":1}}'), null)
   assert.equal(parseRelayMessage('{"id":1,"s":99}'), null)

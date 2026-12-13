@@ -39,6 +39,8 @@ export const RELAY_CLOSE = {
   invitation: 4401,
   /** The phone's computer is not connected. */
   noComputer: 4404,
+  /** The phone did not say hello in time (see RELAY_LIMITS.helloMs). */
+  noHello: 4408,
   /** The id belongs to another computer (its secret is not this one's). */
   takenId: 4409,
   /** Too many phones, frames too large or too many. */
@@ -205,11 +207,16 @@ async function channelKeys(lasting: Uint8Array, once: Uint8Array, pcId: string, 
 /**
  * One phone's sealed channel with the computer. Each way counts its frames, and the count is the
  * nonce, so a frame the relay dropped, repeated or reordered fails to open, and the channel is over.
+ * Seals and opens are done one at a time each way, in the order they were asked for, so a caller
+ * may seal or open each frame as it comes without waiting for the one before, and sends the sealed
+ * frames in the order their promises settle.
  */
 export class RelayChannel {
   private sent = 0
   private read = 0
   private broken = false
+  private sealing: Promise<unknown> = Promise.resolve()
+  private opening: Promise<unknown> = Promise.resolve()
   private readonly sealKey: CryptoKey
   private readonly openKey: CryptoKey
 
@@ -224,24 +231,32 @@ export class RelayChannel {
     return iv
   }
 
-  async seal(plain: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
-    if (this.broken) throw new Error('the channel is closed')
-    const iv = RelayChannel.nonce(this.sent++)
-    return new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, this.sealKey, plain))
+  seal(plain: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
+    const done = this.sealing.then(async () => {
+      if (this.broken) throw new Error('the channel is closed')
+      const iv = RelayChannel.nonce(this.sent++)
+      return new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, this.sealKey, plain))
+    })
+    this.sealing = done.catch(() => {})
+    return done
   }
 
   /** The frame opened, or null when it does not open (then nothing after it will either). */
-  async open(sealed: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer> | null> {
-    if (this.broken) return null
-    try {
-      const iv = RelayChannel.nonce(this.read)
-      const plain = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, this.openKey, sealed))
-      this.read++
-      return plain
-    } catch {
-      this.broken = true
-      return null
-    }
+  open(sealed: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer> | null> {
+    const done = this.opening.then(async () => {
+      if (this.broken) return null
+      try {
+        const iv = RelayChannel.nonce(this.read)
+        const plain = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, this.openKey, sealed))
+        this.read++
+        return plain
+      } catch {
+        this.broken = true
+        return null
+      }
+    })
+    this.opening = done
+    return done
   }
 
   async sealJson(message: RelayMessage): Promise<Uint8Array<ArrayBuffer>> {
@@ -310,6 +325,19 @@ export type RelayMessage =
   | { id: number; end: true }
   | { id: number; abort: true }
 
+/** A path the phone may ask for: under /api/, with no step up or back, plain or escaped. */
+export function relayPathOk(p: string): boolean {
+  if (!p.startsWith('/api/') || p.includes('\\')) return false
+  const path = p.split(/[?#]/, 1)[0] ?? ''
+  let plain: string
+  try {
+    plain = decodeURIComponent(path)
+  } catch {
+    return false
+  }
+  return !plain.includes('\\') && !plain.split('/').some((seg) => seg === '..' || seg === '.')
+}
+
 const headersOk = (h: unknown): h is Record<string, string> => !!h && typeof h === 'object' && !Array.isArray(h) && Object.values(h).every((v) => typeof v === 'string')
 
 export function parseRelayMessage(json: string): RelayMessage | null {
@@ -325,9 +353,10 @@ export function parseRelayMessage(json: string): RelayMessage | null {
   if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 0) return null
   if (o.h !== undefined && !headersOk(o.h)) return null
   const h = o.h as Record<string, string> | undefined
-  if (o.m === 'GET' || o.m === 'POST') {
-    // Only the phone's own paths, as at home.
-    if (typeof o.p !== 'string' || !o.p.startsWith('/api/')) return null
+  if (o.m !== undefined) {
+    if (o.m !== 'GET' && o.m !== 'POST') return null
+    // Only the phone's own paths, as at home, and none that could step out of them.
+    if (typeof o.p !== 'string' || !relayPathOk(o.p)) return null
     if (o.b !== undefined && typeof o.b !== 'string') return null
     return { id, m: o.m, p: o.p, ...(h ? { h } : {}), ...(typeof o.b === 'string' ? { b: o.b } : {}) }
   }
