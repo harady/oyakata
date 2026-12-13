@@ -393,6 +393,7 @@ export function ShortcutSheet(props: { choices?: ShortcutKeyChoices; onChoose: (
                     {s.id && props.choices?.[s.id] && changing !== s.id && (
                       <button type="button" className="mini shortcut-change" onClick={() => choose(s.id as ShortcutId, null)}>{t('Reset')}</button>
                     )}
+                    {!s.id && <span className="shortcut-fixed" title={t('These keys cannot be changed.')}>{t('Fixed')}</span>}
                     {s.id && changing === s.id && problem && <div className="shortcut-problem" role="status">{problem}</div>}
                   </dd>
                 </div>

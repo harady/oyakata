@@ -16,8 +16,6 @@ import {
   parseState,
   parseRecentLocalPages,
   rememberLocalBrowserPage,
-  closedBrowserPages,
-  rememberClosedPages,
   savedState,
   sessionsInLayout,
   setBrowserPage,
@@ -129,18 +127,4 @@ test('a page is opened as a tab, follows where it goes, and is let go with its t
   const raw = JSON.parse(JSON.stringify(savedState(s)))
   raw.browserPages.push({ id: 'orphan', url: 'https://example.com' }, { id: 'bad id!', url: 'https://x.com' })
   assert.deepEqual(parseState(raw)!.browserPages?.map((p) => p.id), ['p1'])
-})
-
-test('a closed page is remembered by its address, once, and the newest comes last', () => {
-  const a = { id: 'a', url: 'https://a.example/' }
-  const b = { id: 'b', url: 'https://b.example/' }
-  const blank = { id: 'c', url: '' }
-  assert.deepEqual(closedBrowserPages([a, b, blank], [b]), ['https://a.example/'])
-  assert.deepEqual(closedBrowserPages([a, blank], []), ['https://a.example/'])
-  assert.deepEqual(closedBrowserPages(undefined, [a]), [])
-  assert.deepEqual(rememberClosedPages(['x', 'y'], ['x']), ['y', 'x'])
-  assert.deepEqual(rememberClosedPages(['x'], ['y', 'y']), ['x', 'y'])
-  const many = Array.from({ length: 30 }, (_, i) => `u${i}`)
-  assert.equal(rememberClosedPages([], many).length, 20)
-  assert.equal(rememberClosedPages([], many).at(-1), 'u29')
 })

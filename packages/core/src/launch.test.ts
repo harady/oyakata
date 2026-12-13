@@ -7,12 +7,15 @@ import {
   continuesConversation,
   createInitialState,
   effortChoices,
+  effortLabel,
   effortModel,
   type VendorId,
   launchOptionArgs,
   launchOptionsLabel,
   parseAgyModels,
   parseCodexModelsCache,
+  speedChoices,
+  launchOptionArgv,
   parseGrokModelsCache,
   parseSignIn,
   agentReadiness,
@@ -296,6 +299,11 @@ test('effort choices follow the model when the vendor lists them', () => {
   assert.deepEqual(effortChoices('shell'), [])
 })
 
+test('Codex\'s persistent level is named with ∞; the others as the agent names them', () => {
+  assert.equal(effortLabel('persistent'), '∞ persistent')
+  for (const effort of ['low', 'xhigh', 'ultra']) assert.equal(effortLabel(effort), effort)
+})
+
 test('with no model chosen or configured, Codex and Grok Build offer the levels of their first listed model', () => {
   const models = parseCodexModelsCache(JSON.stringify({
     models: [
@@ -329,4 +337,24 @@ test('an agent is ready, needs signing in, is not here, or cannot be told; a che
   assert.equal(agentReadiness('copilot', { installed: true, signIn: 'unknown' }), 'ready')
   const order = (['not-installed', 'unknown', 'needs-sign-in', 'ready', 'checking'] as const).slice().sort((a, b) => readinessRank(a) - readinessRank(b))
   assert.deepEqual(order, ['ready', 'needs-sign-in', 'unknown', 'checking', 'not-installed'])
+})
+
+test('a Codex model lists the speed tiers it offers, and a chosen tier goes to Codex as its service tier', () => {
+  const text = JSON.stringify({
+    models: [
+      { slug: 'fast-model', display_name: 'F', visibility: 'list', priority: 1, service_tiers: [{ id: 'priority', name: 'Fast', description: '2x speed, increased usage' }] },
+      { slug: 'plain-model', display_name: 'P', visibility: 'list', priority: 2, service_tiers: [] },
+      { slug: 'odd-model', display_name: 'O', visibility: 'list', priority: 3, service_tiers: [{ id: 'bad id', name: 'X' }, { id: 'ok', name: '' }] },
+    ],
+  })
+  const models = parseCodexModelsCache(text)
+  assert.deepEqual(speedChoices(models, 'fast-model'), [{ id: 'priority', label: 'Fast', detail: '2x speed, increased usage' }])
+  assert.deepEqual(speedChoices(models, 'plain-model'), [])
+  assert.deepEqual(speedChoices(models, 'odd-model'), [])
+  assert.deepEqual(speedChoices(models, undefined), [])
+  assert.deepEqual(launchOptionArgv('codex', { model: 'fast-model', speed: 'priority' }), ['-m', 'fast-model', '-c', 'service_tier=priority'])
+  assert.deepEqual(launchOptionArgv('codex', { model: 'fast-model' }), ['-m', 'fast-model'])
+  assert.deepEqual(launchOptionArgv('claude', { speed: 'priority' }), [])
+  assert.equal(sameLaunchOptions({ speed: 'priority' }, {}), false)
+  assert.equal(cleanLaunchOptions({ speed: 'a b' }), undefined)
 })

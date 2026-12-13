@@ -14,6 +14,9 @@ export function setShortcutChoices(choices: ShortcutKeyChoices | undefined): voi
   window.oyakata?.setBrowserShortcutKeys?.(choices)
 }
 
+/** The keys chosen for shortcuts now, for what handles its own keys (the editor). */
+export const chosenShortcutKeys = (): ShortcutKeyChoices | undefined => current
+
 /** The shortcut a key press is, by the list and the choices made. */
 export function matchAppShortcut(e: KeyPress): ShortcutId | null {
   return matchShortcutWith(e, current)

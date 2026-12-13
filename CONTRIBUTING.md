@@ -21,7 +21,7 @@ This is how Oyakata stays simple. Every new button or setting is one more thing 
 A small fix for an obvious bug needs no issue. For anything larger, link the issue it fixes, or the one a maintainer agreed to.
 
 - **One problem per pull request.** Include every change the fix needs: code, tests and docs. Cleanups, refactors and a second fix go in pull requests of their own.
-- **Show that it works.** Say how you found the problem, how you checked the change and what you saw. For a change on screen, add screenshots of before and after to the pull request, not to the repository.
+- **Describe it in three parts.** The template has them: **Problem** (what is wrong or missing, with the issue it fixes), **Change** (what you changed and why this way) and **How it was checked** (how you found the problem, the checks you ran and what you saw). For a change on screen, add screenshots of before and after to the pull request, not to the repository.
 - **Run the checks.** `pnpm typecheck`, `pnpm test` and `pnpm build`, and the end-to-end checks for the part you changed (`pnpm e2e <name>`). [Development](README.md#development) has the setup.
 - **Follow [AGENTS.md](AGENTS.md).** It holds this repository's rules, for people and coding agents alike: write in English, keep private information out, run vendor CLIs unmodified, and never write to a vendor CLI's user-wide settings.
 - **Leave the version alone.** Maintainers set versions and make releases.

@@ -83,6 +83,7 @@ test('each saved setting is in the document, or listed here as not on the settin
     terminalClipboardWrites: 'Terminal clipboard',
     terminalYenBackslash: 'Japanese yen key',
     chatTextSize: 'Chat text size',
+    sendWithModifierEnter: 'Send messages with',
     notifyFinished: 'when an agent finishes',
     notifyNeedsYou: 'when an agent needs you',
     keepAwake: 'Keep computer awake',
@@ -119,6 +120,7 @@ test('each saved setting is in the document, or listed here as not on the settin
   const elsewhere = [
     'recentModels', // remembered from the model menu
     'rememberedPermissions', // remembered from the permission chip, per folder
+    'rememberedWorktrees', // remembered when a session starts, per folder
     'trustedFolders', // answered when a chat asks to trust a folder
     'quickCommands', // saved from the Quick commands menu
     'editorWordWrap', // Alt+Z in the editor

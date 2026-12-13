@@ -17,6 +17,7 @@ import { clearUnread, setUnread } from '../attention'
 import { chatImageFile, grokImageNamed } from '../chatImages'
 import { readCodexInfo } from '../chatWatch'
 import { codexServerPermissions } from '../codexAppServerSessions'
+import { claudeAiTitle } from '../claudeAiTitle'
 import { currentClaudeNames } from '../claudeNames'
 import { cliAnswered } from '../cli'
 import { registerCodexHandoffIpc } from '../codexHandoff'
@@ -25,7 +26,7 @@ import { discoveredCommands, findFileContents, folderFiles, imagePreview } from 
 import { acpCommands } from '../acpSessions'
 import { streamCommands } from '../claudeStreamSessions'
 import type { DraftAttachments } from '../draftAttachments'
-import { editorById, editorUrl, installedEditors } from '../editors'
+import { editorById, editorPosition, editorUrl, installedEditors } from '../editors'
 import { copyFileToClipboard } from '../fileClipboard'
 import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl } from '../files'
 import { firstRunSeen, isFirstRun } from '../firstRun'
@@ -399,7 +400,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('editors:list', () => installedEditors(hiddenWindow).map(({ id, label }) => ({ id, label })))
   ipcMain.handle('file:pdf', (_e, path: unknown, cwd: unknown) => sessionPdfUrl(sessionPath(path, cwd)))
   ipcMain.handle('file:chat-editor-path', (_e, path: unknown, cwd: unknown) => chatEditorPath(sessionPath(path, cwd), cwd))
-  ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown, how: unknown) => {
+  ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown, how: unknown, at: unknown) => {
     const full = sessionPath(path, cwd)
     if (!full) return 'No file'
     let found: Stats
@@ -415,7 +416,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
         revealPath(full)
         return ''
       }
-      return openUrl(editorUrl(editor, full), { path: full, how: `opened in ${editor.label}` }).then(
+      const place = found.isFile() ? editorPosition(at) : undefined
+      return openUrl(editorUrl(editor, full, place), { path: full, how: `opened in ${editor.label}${place ? ` at ${place.line}${place.column ? `:${place.column}` : ''}` : ''}` }).then(
         () => '',
         () => `${editor.label} could not be opened`,
       )
@@ -542,6 +544,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
 
   ipcMain.on('cli:reply', (_e, id: unknown, reply: unknown) => cliAnswered(id, reply))
   ipcMain.handle('claude:names', () => currentClaudeNames())
+  ipcMain.handle('claude:aiTitle', (_e, vendorSessionId: unknown) => claudeAiTitle(vendorSessionId))
   ipcMain.handle('codex:names', () => currentCodexNames())
   ipcMain.handle('approval:pending', () => pendingApprovals())
   // The value of a secret goes by this channel and no other: to the file, never to a reply or a log.

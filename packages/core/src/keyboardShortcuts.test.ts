@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { commandKey, isTerminalYenKey, keysForPlatform, pressedKeys } from './keyboardShortcuts.ts'
+import { commandKey, isTerminalYenKey, keysForPlatform, pressedKeys, pressesShortcut } from './keyboardShortcuts.ts'
 import { closeOtherTabs, closeTabsBeside, findPane, matchShortcut, matchShortcutWith, normalizeKeyCombo, parseSettings, shortcutKeysTakenBy, updateSettings, validShortcutKeyChoices, pane, repeatsWhileHeld, SHORTCUTS, setPaneSession, tabsOf, type KeyPress, type LayoutNode } from './index.ts'
 
 // The checks that name no platform are of Ctrl keyboards. Node gives a navigator too, which on a Mac
@@ -248,4 +248,18 @@ test('a press is written as the list writes keys, with Command as its Ctrl on a 
   // What it gives is what a choice is stored as.
   assert.equal(normalizeKeyCombo(pressedKeys(key('k', { metaKey: true, shiftKey: true }), true)), 'Ctrl+Shift+K')
   assert.equal(normalizeKeyCombo(pressedKeys(key('k', { ctrlKey: true, shiftKey: true }), true)), null)
+})
+
+test('shortcuts that the editor and the page handle where the key is pressed follow the keys chosen', () => {
+  assert.equal(pressesShortcut(press('l', 'KeyL'), 'goToLine'), true)
+  assert.equal(pressesShortcut(press('l', 'KeyL', { shiftKey: true }), 'goToLine'), false)
+  assert.equal(pressesShortcut(press('k', 'KeyK', { ctrlKey: false, altKey: true }), 'referenceSelection'), true)
+  // Moved: the new keys answer, the first ones no longer.
+  const choices = { goToLine: 'Ctrl+Alt+G' }
+  assert.equal(pressesShortcut(press('g', 'KeyG', { altKey: true }), 'goToLine', choices), true)
+  assert.equal(pressesShortcut(press('l', 'KeyL'), 'goToLine', choices), false)
+  // Cmd+L on a Mac.
+  assert.equal(pressesShortcut(press('l', 'KeyL', { ctrlKey: false, metaKey: true }), 'goToLine', undefined, true), true)
+  // The three can be chosen, and taken keys are refused.
+  assert.equal(validShortcutKeyChoices({ copyPageUrl: 'Ctrl+Alt+U', referenceSelection: 'Ctrl+Alt+U' })?.referenceSelection, undefined)
 })

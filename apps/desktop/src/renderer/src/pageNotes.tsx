@@ -1,8 +1,10 @@
 // Notes on parts of a web page in the app's browser, for an agent (see pageNotes.ts in @oyakata/core):
 // Annotate on the page's bar lets the user pick a part of the page; each part picked becomes a note
-// in the tray under the bar, to say what to change; Send gives them, together and with each part's
-// picture, to a session the user chooses (the same menu as notes on a diff). Sent notes go. The
-// notes are kept with the app's state, so they are there after a restart, as notes on a diff are.
+// in the tray under the bar, to say what to change (a drawing on the page becomes one too, see
+// pageDrawing.tsx); Send gives them, together and with each part's picture, to a session the user
+// chooses (the same menu as notes on a diff), in short unless the page details are asked for in
+// that menu. Sent notes go. The notes are kept with the app's state, so they are there after a
+// restart, as notes on a diff are.
 
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
 import { newId, pageNotesMessage, STATUS_SHORT_LABEL, vendorById, type ChatAttachment, type PageNote } from '@oyakata/core'
@@ -37,6 +39,17 @@ const changed = () => {
   version++
   tell()
 }
+
+/** Gives the keyboard to a note's box when it shows (a note just made). */
+export function focusNoteWhenShown(id: string): void {
+  fresh = id
+}
+
+/**
+ * The pages whose notes go with the page details (each part's size, look and HTML; see
+ * pageNotesMessage). Off at first; kept for a page while the app runs.
+ */
+const withDetails = new Set<string>()
 
 /** Picks a part of the page and makes a note of it, with its picture; again stops the pick. */
 export async function togglePagePick(pageId: string, add: (note: PageNote) => void): Promise<void> {
@@ -87,14 +100,17 @@ export function AnnotateButton(props: { pageId: string; notes: PageNotesActions 
 
 /** The notes on a page, under its bar, while there are any: each to write on, then Send. */
 export function PageNotesTray(props: { pageId: string; notes: PageNotesActions }) {
+  useSyncExternalStore(subscribe, () => version)
   const actions = props.notes
   const notes = actions.notesOf(props.pageId)
   const [said, say] = useForAWhile<string>(4000)
   if (!notes.length) return null
+  const details = withDetails.has(props.pageId)
+  const message = (of: readonly PageNote[]) => pageNotesMessage(of, { details: withDetails.has(props.pageId) })
   const send = async (target: NoteTarget) => {
     const now = actions.notesOf(props.pageId)
     const attachments = now.flatMap((n): ChatAttachment[] => (n.screenshot ? [{ path: n.screenshot, image: true }] : []))
-    const sent = await actions.send(target.id, pageNotesMessage(now), attachments)
+    const sent = await actions.send(target.id, message(now), attachments)
     if (sent) actions.remove(now.map((n) => n.id))
     say(sent ? t('Sent to {title}', { title: target.title }) : t('Not sent: {title} is not running.', { title: target.title }))
   }
@@ -131,7 +147,7 @@ export function PageNotesTray(props: { pageId: string; notes: PageNotesActions }
                 label={t('Copy notes')}
                 onPick={() => {
                   close()
-                  window.oyakata.copyText(pageNotesMessage(actions.notesOf(props.pageId)))
+                  window.oyakata.copyText(message(actions.notesOf(props.pageId)))
                   say(t('Copied'))
                 }}
               />
@@ -140,6 +156,19 @@ export function PageNotesTray(props: { pageId: string; notes: PageNotesActions }
                 onPick={() => {
                   close()
                   actions.remove(notes.map((n) => n.id))
+                }}
+              />
+              <div className="menu-sep" role="separator" />
+              {/* Stays open, as a switch does, so the choice is seen before sending. */}
+              <MenuItem
+                label={t('Include page details')}
+                detail={t('Size, styles and HTML of each part')}
+                toggle
+                checked={details}
+                onPick={() => {
+                  if (details) withDetails.delete(props.pageId)
+                  else withDetails.add(props.pageId)
+                  changed()
                 }}
               />
             </>
@@ -182,13 +211,19 @@ function PageNoteCard(props: { note: PageNote; onEdit: (body: string) => void; o
       {picture ? <img className="page-note-picture" src={picture} alt="" /> : <span className="page-note-picture none" aria-hidden="true" />}
       <div className="page-note-main">
         <div className="page-note-head">
-          <span className="page-note-label" title={note.selector}>
-            {note.label}
-          </span>
-          <span className="page-note-size">
-            {Math.round(note.width)}×{Math.round(note.height)}
-          </span>
-          {note.source && <span className="page-note-source">{note.source}</span>}
+          {note.drawing ? (
+            <span className="page-note-label">{t('Drawing on the page')}</span>
+          ) : (
+            <>
+              <span className="page-note-label" title={note.selector}>
+                {note.label}
+              </span>
+              <span className="page-note-size">
+                {Math.round(note.width)}×{Math.round(note.height)}
+              </span>
+              {note.source && <span className="page-note-source">{note.source}</span>}
+            </>
+          )}
           <button type="button" className="mini page-note-x" aria-label={t('Delete note')} title={t('Delete note')} onClick={props.onRemove}>
             ×
           </button>

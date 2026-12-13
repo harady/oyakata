@@ -7,7 +7,7 @@
 import { powerMonitor } from 'electron'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { addRuns, cleanCatchUpMinutes, cleanLaunchOptions, cleanPrecheck, decideDue, nextDue, parseSchedule, quoteShellArg, sessionEnv, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
+import { addRuns, cleanCatchUpMinutes, lastLine, cleanLaunchOptions, cleanPrecheck, decideDue, nextDue, parseSchedule, quoteShellArg, sessionEnv, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
 import { withDeadline } from '../shared/childEnd'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 import { runHidden } from './hiddenRun'
@@ -43,6 +43,10 @@ let isWorking: (sessionId: string) => boolean = () => false
 let changed: () => void = () => {}
 let timer: ReturnType<typeof setTimeout> | null = null
 let looking = false
+/** Background runs at work (their tasks): there is no session to ask. */
+const backgroundRunning = new Set<string>()
+/** The longest a background run may take before it is stopped. */
+const BACKGROUND_MS = 60 * 60_000
 
 function load(): Saved {
   try {
@@ -78,7 +82,8 @@ export function parseTask(value: unknown): ScheduledTask | null {
     cwd: t.cwd,
     prompt: t.prompt.slice(0, 20_000),
     ...(launch ? { launch } : {}),
-    ...(t.worktree === true ? { worktree: true } : {}),
+    ...(t.worktree === true && t.background !== true ? { worktree: true } : {}),
+    ...(t.background === true && t.vendor === 'shell' ? { background: true } : {}),
     ...(cleanPrecheck(t.precheck) ? { precheck: cleanPrecheck(t.precheck) } : {}),
     ...(catchUpMinutes !== undefined ? { catchUpMinutes } : {}),
     createdAt: typeof t.createdAt === 'number' ? t.createdAt : Date.now(),
@@ -144,7 +149,7 @@ export async function lookNow(now = Date.now()): Promise<void> {
     for (const task of saved.tasks) {
       const since = saved.checkedAt[task.id] ?? task.createdAt
       const last = saved.runs[task.id]?.findLast((r) => r.status === 'started')
-      const decision = decideDue(task, since, now, !!last?.sessionId && isWorking(last.sessionId))
+      const decision = decideDue(task, since, now, backgroundRunning.has(task.id) || (!!last?.sessionId && isWorking(last.sessionId)))
       // Never back: a clock set back does not make the times since then due again.
       saved.checkedAt[task.id] = Math.max(since, now)
       if (decision.skipped.length) saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], decision.skipped)
@@ -185,16 +190,51 @@ async function startWaiting(): Promise<void> {
 }
 
 /**
+ * A line of the user's own as a command line. Elsewhere it is run as the shell's own command (`exec`),
+ * which would end a line of several commands after the first: so it is given to a shell as one argument.
+ */
+function shellLine(line: string): string {
+  return process.platform === 'win32' ? line : `/bin/sh -c ${quoteShellArg(line, process.platform)}`
+}
+
+/**
+ * Starts a shell task's command with no session. It is recorded when it ends: completed (with the
+ * last line it wrote) or failed (how it ended, and that line). Returns at once, with what is shown
+ * for the start.
+ */
+function runInBackground(task: ScheduledTask, dueAt: number, manual: boolean): ScheduledRun {
+  backgroundRunning.add(task.id)
+  let tail = ''
+  const child = runHidden(shellLine(task.prompt), { cwd: task.cwd, env: { ...sessionEnv(process.env), NO_COLOR: '1' } })
+  const deadline = withDeadline(BACKGROUND_MS, () => child.kill())
+  child.onData((chunk) => {
+    tail = (tail + chunk.toString('utf8')).slice(-4000)
+  })
+  child.onExit((code) => {
+    deadline.cancel()
+    backgroundRunning.delete(task.id)
+    const last = lastLine(tail)
+    const how = deadline.timedOut() ? `did not end in ${BACKGROUND_MS / 60_000} minutes` : code === null ? 'could not start' : code === 0 ? null : `exit code ${code}`
+    const record: ScheduledRun = how === null
+      ? { taskId: task.id, dueAt, at: Date.now(), status: 'completed', ...(last ? { detail: last } : {}), ...(manual ? { manual: true } : {}) }
+      : { taskId: task.id, dueAt, at: Date.now(), status: 'failed', detail: last ? `${how}: ${last}` : how, ...(manual ? { manual: true } : {}) }
+    // Removed while it ran: its record has nowhere to go.
+    if (saved.tasks.some((x) => x.id === task.id)) {
+      saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [record])
+      save()
+    }
+  })
+  return { taskId: task.id, dueAt, at: Date.now(), status: 'started', ...(manual ? { manual: true } : {}) }
+}
+
+/**
  * Runs a task's check in its folder, in the user's shell (it is what the user wrote for the task):
  * null when it passed, else how it ended. Its output is not kept.
  */
 function checkFailure(task: ScheduledTask): Promise<string | null> {
   if (!task.precheck) return Promise.resolve(null)
   return new Promise((resolve) => {
-    // Elsewhere the line is run as the shell's own command (`exec`), which would end a line of
-    // several commands after the first: so it is given to a shell as one argument.
-    const line = process.platform === 'win32' ? task.precheck! : `/bin/sh -c ${quoteShellArg(task.precheck!, process.platform)}`
-    const check = runHidden(line, { cwd: task.cwd, env: { ...sessionEnv(process.env), NO_COLOR: '1' } })
+    const check = runHidden(shellLine(task.precheck!), { cwd: task.cwd, env: { ...sessionEnv(process.env), NO_COLOR: '1' } })
     const deadline = withDeadline(PRECHECK_MS, () => check.kill())
     check.onData(() => {})
     check.onExit((code) => {
@@ -214,6 +254,8 @@ async function run(task: ScheduledTask, dueAt: number, check = false): Promise<S
     saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [skipped])
     return skipped
   }
+  // A shell task kept in the background has no session: it is started here, and recorded when it ends.
+  if (task.vendor === 'shell' && task.background) return runInBackground(task, dueAt, !check)
   let started: ScheduledStart
   try {
     started = await startRun(task)
@@ -277,7 +319,7 @@ export async function runScheduledTaskNow(id: unknown): Promise<ScheduledRun | n
   if (!task) return null
   const last = saved.runs[task.id]?.findLast((r) => r.status === 'started')
   const now = Date.now()
-  if (last?.sessionId && isWorking(last.sessionId)) {
+  if (backgroundRunning.has(task.id) || (last?.sessionId && isWorking(last.sessionId))) {
     const skipped: ScheduledRun = { taskId: task.id, dueAt: now, at: now, status: 'skipped-running' }
     saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [skipped])
     save()

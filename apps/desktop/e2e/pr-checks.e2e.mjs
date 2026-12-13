@@ -46,6 +46,19 @@ writeFileSync(issues, JSON.stringify([
   { number: 11, title: 'Fix documentation', state: 'CLOSED', url: 'https://github.com/example/app/issues/11', updatedAt: '2026-01-01T00:00:00Z' },
   { number: 12, title: 'Invalid address', state: 'OPEN', url: 'file:///tmp/issue', updatedAt: '2026-01-01T00:00:00Z' },
 ]))
+// The project's open pull requests, as one `gh pr list` call gives them with their checks.
+const projectPulls = join(userData, 'project-pulls.json')
+const listed = (number, o) => ({ number, title: `Change ${number}`, url: `https://github.com/example/app/pull/${number}`, isDraft: false, author: { login: 'bea' },
+  headRefName: `feature/${number}`, baseRefName: 'main', isCrossRepository: false, updatedAt: '2026-11-30T00:00:00Z', reviewDecision: '', reviewRequests: [], statusCheckRollup: [], ...o })
+writeFileSync(projectPulls, JSON.stringify({ login: 'me', pulls: [
+  listed(7, { title: 'Fix the loader', author: { login: 'me' }, headRefName: 'feature/loader', updatedAt: '2026-11-30T03:00:00Z',
+    statusCheckRollup: [{ name: 'build', status: 'COMPLETED', conclusion: 'FAILURE' }] }),
+  listed(9, { title: 'Loader cache', author: { login: 'me' }, headRefName: 'feature/loader-cache', baseRefName: 'feature/loader', isDraft: true, updatedAt: '2026-11-30T04:00:00Z' }),
+  listed(20, { title: 'Faster start', reviewRequests: [{ login: 'me' }], reviewDecision: 'APPROVED', updatedAt: '2026-11-30T02:00:00Z',
+    statusCheckRollup: [{ name: 'build', status: 'COMPLETED', conclusion: 'SUCCESS' }] }),
+  listed(21, { title: 'New icons', reviewRequests: [{ login: 'me' }], updatedAt: '2026-11-30T01:00:00Z', statusCheckRollup: [{ name: 'build', status: 'IN_PROGRESS' }] }),
+  listed(22, { title: 'Someone else', updatedAt: '2026-11-30T00:30:00Z' }),
+] }))
 const job = (n) => `https://github.com/example/app/actions/runs/11/job/${n}`
 const buildJob = 'https://github.com/other-org/build-checks/actions/runs/11/job/2?pr=7'
 const checksFile = join(userData, 'checks.json')
@@ -167,6 +180,7 @@ const app = await electron.launch({
     OYAKATA_E2E_OUT: userData,
     OYAKATA_E2E_PULL_REQUESTS: pullRequests,
     OYAKATA_E2E_GITHUB_ISSUES: issues,
+    OYAKATA_E2E_PROJECT_PULL_REQUESTS: projectPulls,
     OYAKATA_E2E_PULL_REQUEST_CHECKS: checksFile,
     OYAKATA_E2E_CHECK_LOGS: logsFile,
     OYAKATA_E2E_PULL_REQUEST_VIEW: reviewView,
@@ -369,6 +383,48 @@ try {
   await shot('github-issues.png')
   await page.keyboard.press('Escape')
   check('Escape closes the issue dialog', !await issueList.isVisible())
+
+  // The project's open pull requests in one list, from the session's menu.
+  await openRowMenu()
+  await sessionMenu.getByText('Pull requests…', { exact: true }).click()
+  const pullList = page.getByRole('dialog', { name: 'Pull requests' })
+  const scope = (name) => pullList.locator('.project-prs-scopes').getByRole('button', { name: new RegExp(`^${name} \\d+$`) })
+  const listedTitles = () => pullList.locator('li header button').allInnerTexts()
+  await pullList.getByRole('button', { name: '#20 Faster start' }).waitFor()
+  check('the list opens on those asking for one’s review, with how many each way holds',
+    await scope('Review requested').getAttribute('aria-pressed') === 'true' &&
+    (await listedTitles()).join('|') === '#20 Faster start|#21 New icons' &&
+    await scope('Review requested').innerText() === 'Review requested 2' && await scope('Mine').innerText() === 'Mine 2' && await scope('All open').innerText() === 'All open 5',
+    (await listedTitles()).join('|'))
+  check('each shows its checks and review',
+    await pullList.getByRole('img', { name: 'Checks passed' }).count() === 1 && await pullList.getByRole('img', { name: 'Checks running' }).count() === 1 &&
+    await pullList.getByText(/^Approved · Review requested · bea · feature\/20/).isVisible())
+  await scope('Mine').click()
+  const stacked = pullList.locator('li').filter({ hasText: '#9 Loader cache' })
+  check('one’s own, a stacked one right under the one it goes into',
+    (await listedTitles()).join('|') === '#7 Fix the loader|#9 Loader cache' &&
+    await stacked.getByText(/^Draft · On #7 · me/).isVisible() &&
+    await stacked.evaluate((li) => parseFloat(getComputedStyle(li).paddingInlineStart)) > 0 &&
+    await pullList.getByRole('img', { name: 'Checks failed' }).count() === 1,
+    (await listedTitles()).join('|'))
+  await scope('All open').click()
+  await pullList.getByRole('textbox', { name: 'Find pull requests' }).fill('icons')
+  check('search finds one among all', (await listedTitles()).join('|') === '#21 New icons')
+  await pullList.getByRole('textbox', { name: 'Find pull requests' }).fill('nothing like it')
+  check('a search that finds none says so', await pullList.getByText('No matching pull requests.').isVisible())
+  await pullList.getByRole('textbox', { name: 'Find pull requests' }).fill('')
+  await shot('project-pull-requests.png')
+  await pullList.getByRole('button', { name: '#7 Fix the loader' }).click()
+  const fromList = page.getByRole('dialog', { name: 'Pull request #7' })
+  // Its conversation is read from GitHub for it, as for a session's own pull request.
+  const openedOver = await until(page, () => fromList.getByText('No reviews yet.').isVisible().catch(() => false), 10000)
+  check('picking one opens it inside the app, over the list', openedOver && await fromList.getByText('Fix the loader', { exact: true }).isVisible() && await pullList.isVisible(),
+    openedOver ? '' : (await page.evaluate(() => [...document.querySelectorAll('dialog[open]')].map((d) => (d.textContent ?? '').slice(0, 300)).join(' || '))))
+  await page.keyboard.press('Escape')
+  check('closing it goes back to the list', !await fromList.isVisible() && await pullList.isVisible() &&
+    await page.evaluate(() => document.activeElement?.textContent ?? '') === '#7 Fix the loader')
+  await page.keyboard.press('Escape')
+  check('Escape closes the list', !await pullList.isVisible())
 
   // Asking for a review, from the session's menu.
   await openRowMenu()

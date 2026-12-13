@@ -100,6 +100,16 @@ test('reads commands, their output, subagents and whole messages from items', ()
   assert.deepEqual(item('started', { type: 'agentMessage', id: 'm-1', text: '' }, 't-2'), [{ kind: 'item-start', threadId: 't-2', itemId: 'm-1' }])
   // Compaction says which conversation compacts: an agent's own is not the chat's.
   assert.deepEqual(item('started', { type: 'contextCompaction', id: 'c-9' }, 't-2'), [{ kind: 'compacting', threadId: 't-2', on: true }])
+  // Resting in persistent mode (its sleep tool): for how long, when it says.
+  assert.deepEqual(item('started', { type: 'sleep', id: 's-1', durationMs: 600000 }), [
+    { kind: 'item-start', threadId: 't-1', itemId: 's-1' },
+    { kind: 'resting', threadId: 't-1', on: true, durationMs: 600000 },
+  ])
+  assert.deepEqual(item('completed', { type: 'sleep', id: 's-1', durationMs: 600000 }), [{ kind: 'resting', threadId: 't-1', on: false, durationMs: 600000 }])
+  assert.deepEqual(item('started', { type: 'sleep', id: 's-2', durationMs: 'soon' }), [
+    { kind: 'item-start', threadId: 't-1', itemId: 's-2' },
+    { kind: 'resting', threadId: 't-1', on: true },
+  ])
 })
 
 test('skips what it cannot read, and what the app has no use for', () => {

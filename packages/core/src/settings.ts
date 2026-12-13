@@ -220,6 +220,12 @@ export interface AppSettings {
    * agent's default), so the new session page offers it again there and nowhere else.
    */
   rememberedPermissions?: Record<string, Partial<Record<VendorId, string>>>
+  /**
+   * The folders (as `permissionFolderKey` writes them), newest last, where the last session started
+   * in a worktree of its own, so the new session page turns the worktree on there again. A folder
+   * where one started without is taken out.
+   */
+  rememberedWorktrees?: string[]
   /** Explicitly chosen model IDs, latest first and limited per vendor. */
   recentModels?: Partial<Record<VendorId, string[]>>
   /** Replaces a vendor's default command, for example a full path or a wrapper. */
@@ -270,6 +276,8 @@ export interface AppSettings {
    * goes into the running turn where the agent can take one. Missing means into the turn.
    */
   followUps?: FollowUps
+  /** Send a message with Ctrl+Enter (Cmd+Enter on macOS); Enter then adds a new line. Off unless turned on; only `true` is stored. */
+  sendWithModifierEnter?: true
   /** Keep the computer awake. Missing means the default (`DEFAULT_KEEP_AWAKE`). */
   keepAwake?: KeepAwakeMode
   /** Sessions run below normal priority (see lowersAgentPriority). Missing means yes; only `false` is stored. */
@@ -329,6 +337,11 @@ export const FOLLOW_UP_CHOICES: readonly { id: FollowUps; label: string }[] = [
   { id: 'queue', label: 'After the turn' },
   { id: 'steer', label: 'Into the turn' },
 ]
+
+/** Whether a message is sent with Ctrl+Enter (Cmd+Enter on macOS) rather than Enter. */
+export function sendsWithModifierEnter(settings: AppSettings | undefined): boolean {
+  return settings?.sendWithModifierEnter === true
+}
 
 export function followUpsOf(settings: AppSettings | undefined): FollowUps {
   return settings?.followUps ?? 'steer'
@@ -630,6 +643,49 @@ export function rememberPermission(state: AppState, vendor: VendorId, cwd: strin
   return { ...state, settings }
 }
 
+/** Whether the last session started in this folder was in a worktree of its own. */
+export function worktreeRemembered(settings: AppSettings | undefined, cwd: string | undefined): boolean {
+  return !!cwd && !!settings?.rememberedWorktrees?.includes(permissionFolderKey(cwd))
+}
+
+/** Remembers whether a session started in this folder was in a worktree of its own. */
+export function rememberWorktree(state: AppState, cwd: string, on: boolean): AppState {
+  if (!cwd) return state
+  const key = permissionFolderKey(cwd)
+  const before = state.settings?.rememberedWorktrees ?? []
+  if (before.includes(key) === on && (!on || before[before.length - 1] === key)) return state
+  const kept = before.filter((k) => k !== key)
+  // Newest last; the oldest folders go first.
+  const next = (on ? [...kept, key] : kept).slice(-REMEMBERED_FOLDERS_MAX)
+  const settings = { ...state.settings } as AppSettings
+  if (next.length) settings.rememberedWorktrees = next
+  else delete settings.rememberedWorktrees
+  return { ...state, settings }
+}
+
+/**
+ * Makes the model, effort and permission mode a new session was started with those of the agent's
+ * next new session (Settings → New sessions, where they show and can be changed). The effort goes
+ * with its model: a model picked with no effort leaves none behind from the one before. A session
+ * started with the agent's own mode (none picked) clears the mode. A folder's remembered mode still
+ * comes first (see rememberPermission and newSessionDefaults); this one is for a folder with none.
+ */
+export function rememberStartedOptions(state: AppState, vendor: VendorId, launch: LaunchOptions | undefined): AppState {
+  if (!hasLaunchOptions(vendor)) return state
+  const picked = cleanLaunchOptions(launch)
+  const current = state.settings?.newSessionDefaults?.[vendor]
+  const next: LaunchOptions = { ...current }
+  if (picked?.model) next.model = picked.model
+  else delete next.model
+  if (picked?.effort) next.effort = picked.effort
+  else delete next.effort
+  const permission = picked?.permission && permissionChoices(vendor).some((c) => c.id === picked.permission) ? picked.permission : undefined
+  if (permission) next.permission = permission
+  else delete next.permission
+  if (next.model === current?.model && next.effort === current?.effort && next.permission === current?.permission) return state
+  return setNewSessionDefaults(state, vendor, next)
+}
+
 /**
  * Changes the general and new-session settings. A value equal to the default
  * is not stored, so a later change of the default reaches everyone who never
@@ -656,6 +712,7 @@ export function updateSettings(
     compactIdleClaude?: boolean
     claudePromptSuggestions?: boolean
     followUps?: FollowUps
+    sendWithModifierEnter?: boolean
     lowerAgentPriority?: boolean
     keepProcessorsFree?: boolean
     notifyFinished?: boolean | 'sound'
@@ -831,6 +888,10 @@ export function updateSettings(
   if ('hideDetachedWorktrees' in patch) {
     if (patch.hideDetachedWorktrees === true) next.hideDetachedWorktrees = true
     else delete next.hideDetachedWorktrees
+  }
+  if ('sendWithModifierEnter' in patch) {
+    if (patch.sendWithModifierEnter === true) next.sendWithModifierEnter = true
+    else delete next.sendWithModifierEnter
   }
   if ('terminalYenBackslash' in patch) {
     if (patch.terminalYenBackslash === true) next.terminalYenBackslash = true
@@ -1111,6 +1172,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.notifyFinished === false || r.notifyFinished === 'sound') settings.notifyFinished = r.notifyFinished
   if (r.terminalClipboardWrites === false) settings.terminalClipboardWrites = false
   if (r.terminalYenBackslash === true) settings.terminalYenBackslash = true
+  if (r.sendWithModifierEnter === true) settings.sendWithModifierEnter = true
   if (r.archiveFinishedPullRequests === true) settings.archiveFinishedPullRequests = true
   if (r.hideDetachedWorktrees === true) settings.hideDetachedWorktrees = true
   const shortcutKeys = validShortcutKeyChoices(r.shortcutKeys)
@@ -1143,6 +1205,11 @@ export function parseSettings(raw: unknown): AppSettings {
       if (Object.keys(entry).length) byFolder[folder] = entry
     }
     if (Object.keys(byFolder).length) settings.rememberedPermissions = byFolder
+  }
+
+  if (Array.isArray(r.rememberedWorktrees)) {
+    const folders = [...new Set((r.rememberedWorktrees as unknown[]).filter((k): k is string => typeof k === 'string' && k.length > 0 && k.length < 4096))].slice(-REMEMBERED_FOLDERS_MAX)
+    if (folders.length) settings.rememberedWorktrees = folders
   }
 
   if (r.recentModels && typeof r.recentModels === 'object') {

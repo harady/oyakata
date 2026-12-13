@@ -23,7 +23,7 @@ function conversation(turns: number): string {
   const line = (o: unknown) => lines.push(JSON.stringify(o))
   const output = 'output line of the command, long enough to make the conversation long\n'.repeat(60)
   for (let i = 0; i < turns; i++) {
-    line({ type: 'user', uuid: `u${i}`, message: { role: 'user', content: i % 1000 === 7 ? `Question ${i} about 統括 and the "quoted" word` : `Question ${i}` } })
+    line({ type: 'user', uuid: `u${i}`, message: { role: 'user', content: i % 1000 === 7 ? `Question ${i} about 設計 and the "quoted" word` : `Question ${i}` } })
     line({ type: 'assistant', uuid: `a${i}`, message: { content: [{ type: 'tool_use', id: `toolu_${i}`, name: 'Bash', input: { command: `echo ${i}` } }] } })
     line({ type: 'user', uuid: `r${i}`, message: { content: [{ type: 'tool_result', tool_use_id: `toolu_${i}`, content: i % 1000 === 9 ? `${output}Needle in a result` : output }] } })
     // A reply whose Markdown is drawn: "**bold** words" reads "bold words"; a link reads as its label.
@@ -63,7 +63,7 @@ const whole = readAll(id)
 
 test('find in the file counts as find on the page does, in the file\'s order', async () => {
   assert.ok(size > 3 * END_BYTES)
-  for (const query of ['question 12', '統括', 'bold words', 'needle', '"quoted" word', 'no such words here']) {
+  for (const query of ['question 12', '設計', 'bold words', 'needle', '"quoted" word', 'no such words here']) {
     const found = await findInConversation('claude', id, query, [[0, null]], () => true)
     assert.ok(found, query)
     const want = countsIn(whole, query)
@@ -134,5 +134,5 @@ test('the word looked for in the file is the query\'s longest, without Markdown 
   assert.equal(rawWordOf('say "hello there"'), 'hello')
   assert.equal(rawWordOf('C:\\path\\to'), 'path')
   assert.equal(rawWordOf('**'), '')
-  assert.equal(rawWordOf('統括 へ'), '統括')
+  assert.equal(rawWordOf('設計 へ'), '設計')
 })

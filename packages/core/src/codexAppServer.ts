@@ -63,6 +63,8 @@ export type CodexServerEvent =
   | { kind: 'unsupported-request'; rpcId: RpcId; method: string }
   /** It began or finished compacting the conversation. */
   | { kind: 'compacting'; threadId?: string; on: boolean }
+  /** It began or finished resting for a while in its turn (its sleep tool, offered in persistent mode). */
+  | { kind: 'resting'; threadId: string; on: boolean; durationMs?: number }
   | { kind: 'context'; usedTokens: number; contextWindow?: number }
   | { kind: 'rate-limits'; rateLimits: unknown }
   | { kind: 'error'; message: string }
@@ -250,6 +252,9 @@ function itemEvents(ended: boolean, p: Record<string, unknown>): CodexServerEven
   } else if (type === 'agentMessage' && ended) {
     const text = str(item.text)
     if (text) events.push({ kind: 'agent-message', threadId, text: text.slice(-TASK_TEXT) })
+  } else if (type === 'sleep') {
+    const durationMs = num(item.durationMs)
+    events.push({ kind: 'resting', threadId, on: !ended, ...(durationMs !== undefined && durationMs >= 0 ? { durationMs } : {}) })
   }
   return events
 }
@@ -448,7 +453,10 @@ const PRESETS: Record<string, { sandbox: string; approvalPolicy: string }> = {
 export function codexThreadOptions(cwd: string, options: LaunchOptions | undefined): Record<string, unknown> {
   const params: Record<string, unknown> = { cwd }
   if (options?.model) params.model = options.model
-  if (options?.effort) params.config = { model_reasoning_effort: options.effort }
+  const config: Record<string, string> = {}
+  if (options?.effort) config.model_reasoning_effort = options.effort
+  if (options?.speed) config.service_tier = options.speed
+  if (Object.keys(config).length) params.config = config
   const preset = options?.permission ? PRESETS[options.permission] : undefined
   if (preset) Object.assign(params, preset)
   return params

@@ -76,7 +76,7 @@ function SetupCommandBar(props: Props) {
         <span>{t('This repository asks to run a setup command in each new worktree:')}</span>
         <pre className="setup-ask-command">{run.command}</pre>
         <button className="primary" onClick={props.onAllow}>{t('Run it')}</button>
-        <button className="mini" onClick={props.onStartAnyway}>{t("Don't run it")}</button>
+        <button className="mini" onClick={props.onStartAnyway}>{t("Don’t run it")}</button>
       </div>
     )
   }

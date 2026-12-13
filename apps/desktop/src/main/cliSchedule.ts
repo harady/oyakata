@@ -76,7 +76,7 @@ export async function scheduleCommand(sessionId: string, request: ScheduleReques
   const limit = counted(sessionId)
   if (limit) return { ok: false, message: limit }
   const run = await runScheduledTaskNow(task.id)
-  if (run?.status === 'started') return { ok: true, message: `Started "${task.name}" (session ${run.sessionId})` }
+  if (run?.status === 'started') return { ok: true, message: run.sessionId ? `Started "${task.name}" (session ${run.sessionId})` : `Started "${task.name}" in the background` }
   if (run?.status === 'skipped-running') return { ok: false, message: `oyakata: not started: the previous run of "${task.name}" is still going` }
   return { ok: false, message: `oyakata: "${task.name}" could not be started${run?.detail ? `: ${run.detail}` : ''}` }
 }

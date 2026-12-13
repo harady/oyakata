@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { CLOSED_TABS_MAX, closedTabs, rememberClosedTabs } from './closedTabs.ts'
+import { webTabId } from './browserPages.ts'
+
+const page = (id: string, url: string) => ({ id, url })
+
+test('the tabs that went from the layouts are the closed ones, with the address of a page', () => {
+  const pages = [page('a', 'https://a.example/'), page('b', 'about:blank'), page('c', '')]
+  const before = ['s1', 'file:/x/y.ts', webTabId('a'), webTabId('b'), webTabId('c'), 's2']
+  assert.deepEqual(closedTabs(before, ['s2'], pages), [
+    { id: 's1' },
+    { id: 'file:/x/y.ts' },
+    { id: webTabId('a'), url: 'https://a.example/' },
+  ])
+  assert.deepEqual(closedTabs(undefined, ['s2'], pages), [])
+  assert.deepEqual(closedTabs(['s1'], ['s1', 's2'], pages), [])
+})
+
+test('a tab moved between panes is not a closed one (it is still in the layouts)', () => {
+  assert.deepEqual(closedTabs(['s1', 's2'], ['s2', 's1'], []), [])
+})
+
+test('the closed tabs are kept once each, the newest last, at most the limit', () => {
+  const a = { id: 'a' }
+  const b = { id: 'b' }
+  assert.deepEqual(rememberClosedTabs([a, b], [a]), [b, a])
+  assert.deepEqual(rememberClosedTabs([a], [b, b]), [a, b])
+  const w1 = { id: webTabId('1'), url: 'https://x.example/' }
+  const w2 = { id: webTabId('2'), url: 'https://x.example/' }
+  assert.deepEqual(rememberClosedTabs([w1], [w2]), [w2])
+  const many = Array.from({ length: 30 }, (_, i) => ({ id: `s${i}` }))
+  assert.equal(rememberClosedTabs([], many).length, CLOSED_TABS_MAX)
+  assert.equal(rememberClosedTabs([], many).at(-1)?.id, 's29')
+})

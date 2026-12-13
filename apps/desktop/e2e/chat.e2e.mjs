@@ -406,6 +406,12 @@ process.stdin.on('data', (d) => {
         '\\n\\n\`\`\`mermaid\\npie title Time\\n  \"Coding\" : 60\\n  \"Review\" : 40\\n\`\`\`')
       continue
     }
+    // 'formula': an answer with maths: inline, on lines of its own, a price that is not maths, and one that cannot be typeset.
+    if (text === 'formula') {
+      appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } }) + '\\n')
+      say('Energy: $E = mc^2$ and a cost of $5 and $10.\\n\\n$$\\n\\\\frac{a}{b}\\n$$\\n\\nNot finished: $\\\\frac{a$ and code \`$x$\` stays.')
+      continue
+    }
     if (text === ${JSON.stringify(rtlMessage)}) {
       const paste = ${JSON.stringify('<pasted_content id="cafe">\n' + rtlPaste + '\n</pasted_content id="cafe">')}
       appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text + '\\n' + paste } }) + '\\n')
@@ -1418,7 +1424,7 @@ try {
   const focused = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? '')
   check('the keyboard moves into the viewer', (await focused()) === 'Close', await focused())
   await page.keyboard.press('Tab')
-  check('Tab goes round to its first button', (await focused()) === 'Actual size', await focused())
+  check('Tab goes round to its first button', (await focused()) === 'Annotate', await focused())
   await page.keyboard.press('Shift+Tab')
   check('and Shift+Tab back round to the last', (await focused()) === 'Close', await focused())
   // Fitted (a small image shows at its own size), the wheel zooms in, and the Fit button comes back.
@@ -1448,6 +1454,30 @@ try {
   await shot('chat-26b-image-on-dark.png')
   await viewer.locator('.image-viewer-body').click({ position: { x: 20, y: 20 } })
   check('a click on the dark closes it', await viewer.waitFor({ state: 'detached', timeout: 3_000 }).then(() => true, () => false))
+  // Annotations: Annotate turns on pins and boxes; each has a numbered note; Add to message puts the marked copy and the notes in the box.
+  await imagesReply.locator('.file-link').first().click()
+  await viewer.waitFor({ timeout: 5_000 })
+  await viewer.getByRole('button', { name: 'Annotate', exact: true }).click()
+  const markImg = await viewer.locator('.image-viewer-canvas img').boundingBox()
+  await page.mouse.click(markImg.x + markImg.width * 0.3, markImg.y + markImg.height * 0.3)
+  const note1 = viewer.getByRole('textbox', { name: 'Note 1' })
+  check('a click on the image puts a numbered pin and its note takes the keyboard', (await viewer.locator('.image-mark').count()) === 1 && (await note1.evaluate((el) => el === document.activeElement)))
+  await page.keyboard.type('make this bigger')
+  await page.mouse.move(markImg.x + markImg.width * 0.5, markImg.y + markImg.height * 0.5)
+  await page.mouse.down()
+  await page.mouse.move(markImg.x + markImg.width * 0.8, markImg.y + markImg.height * 0.8, { steps: 4 })
+  await page.mouse.up()
+  check('a drag draws a box with the next number', (await viewer.locator('.image-mark.box').count()) === 1 && (await viewer.getByRole('textbox', { name: 'Note 2' }).count()) === 1)
+  await page.keyboard.type('move this left')
+  check('the viewer stays open while marking', (await viewer.count()) === 1)
+  const boxDraftBefore = await chat.locator('.composer-box textarea').inputValue()
+  await viewer.getByRole('button', { name: 'Add to message' }).click()
+  check('Add to message closes the viewer', await viewer.waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
+  check('and puts the marked copy in the message box', await chat.locator('.composer-attachments img[alt="pasted.png"]').waitFor({ timeout: 5_000 }).then(() => true, () => false))
+  const markedDraft = await chat.locator('.composer-box textarea').inputValue()
+  check('with the numbered notes', markedDraft.includes('1. make this bigger') && markedDraft.includes('2. move this left') && markedDraft !== boxDraftBefore, markedDraft)
+  await chat.getByRole('button', { name: 'Remove pasted.png' }).click().catch(() => {})
+  await chat.locator('.composer-box textarea').fill(boxDraftBefore)
   await imagesReply.locator('.file-link').first().click()
   await viewer.waitFor({ timeout: 5_000 })
   const tabsBefore = await page.locator('[role="tab"]').count()
@@ -1979,6 +2009,19 @@ try {
   check('the diagram is drawn again in the dark theme, in its colors', lightBox !== null && darkBox !== null && darkBox !== lightBox, `${lightBox} → ${darkBox}`)
   await diagramReply.scrollIntoViewIfNeeded()
   await shot('chat-28-diagram-dark.png')
+
+  // Maths in a reply is typeset; what is not maths, or cannot be typeset, stays as written.
+  await box.fill('formula')
+  await box.press('Enter')
+  const formulaReply = chat.locator('.md', { hasText: 'Energy:' }).last()
+  await formulaReply.waitFor({ timeout: 10_000 })
+  const typeset = await formulaReply.locator('.math-inline .katex').first().waitFor({ timeout: 20_000 }).then(() => true, () => false)
+  check('a $…$ formula in a reply is typeset', typeset)
+  check('and one on lines of its own is typeset as a block', (await formulaReply.locator('.math-display .katex-display, .math-display .katex').count()) >= 1)
+  const proseText = await formulaReply.innerText()
+  check('a cost written with two dollar signs stays as written', proseText.includes('$5 and $10'))
+  check('a formula that cannot be typeset shows as written', (await formulaReply.locator('code.math-inline', { hasText: 'frac{a' }).count()) === 1)
+  check('code that looks like a formula is not typeset', (await formulaReply.locator('code', { hasText: '$x$' }).count()) === 1 && (await formulaReply.locator('.katex').count()) === 2)
 
   // The agent renames its session with the oyakata command: when its turn is over, the app
   // also types /rename into Claude Code, so the name messages are addressed to agrees.

@@ -1,13 +1,14 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FileLinkPosition } from '@oyakata/core'
 import { createPortal } from 'react-dom'
-import { keysForPlatform, isProtectedFile } from '@oyakata/core'
+import { keysForPlatform, isProtectedFile, pressesShortcut } from '@oyakata/core'
 import { ChipMenu, MenuItem } from './agents'
 import { autoSave, EditorDocument, setAutoSave } from './editorDocument'
 import type * as Monaco from 'monaco-editor/editor/editor.api'
 import type { FileContentMatch } from '../../shared/api'
 import { watchFolder } from './files'
 import { t } from './i18n'
+import { chosenShortcutKeys } from './shortcutChoices'
 import { DiffView } from './chatDiff'
 import type { ChangePatch } from '../../shared/api'
 
@@ -238,7 +239,6 @@ export function FileEditor(props: {
         label: t('Reference selection in chat'),
         precondition: 'editorHasSelection && canReferenceSavedSelection',
         keybindingContext: 'editorTextFocus',
-        keybindings: [api.KeyMod.Alt | api.KeyCode.KeyK],
         contextMenuGroupId: 'navigation',
         run: async (source) => {
           const range = source.getSelection()
@@ -271,9 +271,21 @@ export function FileEditor(props: {
       setState('ready')
       editor.addCommand(api.KeyMod.CtrlCmd | api.KeyCode.KeyS, () => file.save())
       editor.addCommand(api.KeyMod.Alt | api.KeyCode.KeyZ, () => toggleWrap())
-      editor.addCommand(api.KeyMod.CtrlCmd | api.KeyCode.KeyL, () => {
-        void editor.getAction('editor.action.gotoLine')?.run()
-      }, 'editorTextFocus')
+      // Go to line and Reference selection answer to the keys chosen in the shortcut sheet, so the
+      // editor reads the key presses itself instead of binding fixed keys.
+      // (Ctrl+L stays taken from the editor's own select-line, as before.)
+      editor.addCommand(api.KeyMod.CtrlCmd | api.KeyCode.KeyL, () => {}, 'editorTextFocus')
+      const keyWatch = editor.onKeyDown((event) => {
+        const press = event.browserEvent
+        const action = pressesShortcut(press, 'goToLine', chosenShortcutKeys())
+          ? 'editor.action.gotoLine'
+          : pressesShortcut(press, 'referenceSelection', chosenShortcutKeys()) ? 'reference-selection-in-chat' : null
+        if (!action) return
+        event.preventDefault()
+        event.stopPropagation()
+        void editor.getAction(action)?.run()
+      })
+      cleanups.push(() => keyWatch.dispose())
       editor.onDidBlurEditorText(() => {
         if (autoSave() && !file.problem) file.save()
       })

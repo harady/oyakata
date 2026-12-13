@@ -57,6 +57,8 @@ export interface TerminalLink {
   sessionId: string
   /** The folder a relative path is read from. */
   cwd?: string
+  /** The line (and column) a file's name was followed by, to open an editor there. */
+  position?: { line: number; column?: number }
 }
 
 /** Asks for a link's menu at a point: { link, x, y } in the event's detail. */

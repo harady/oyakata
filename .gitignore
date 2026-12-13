@@ -14,6 +14,8 @@ coverage/
 
 # Private, per-machine instructions for Claude Code. Never commit.
 CLAUDE.local.md
+# Worktrees that coding agents create for their own branches
+.claude/worktrees/
 
 # The app icons, made by `pnpm icons` from apps/desktop/branding/ and kept in git
 !apps/desktop/build/
