@@ -1,7 +1,8 @@
 // End-to-end check of Oyakata on a phone: the page is closed until Settings → Phone opens it; it
 // is served on this computer only; a phone pairs once with the code in a QR code and lists the
 // sessions as they are in the app, following each change; requests without its token, or through
-// Tailscale from anyone but the computer's owner, are refused; a phone removed is let in no more.
+// Tailscale from anyone but the computer's owner, are refused; a phone that asked to be told is
+// sent a sealed note when an agent needs the person; a phone removed is let in no more.
 // Drives a build of the app with Playwright.
 //
 //   pnpm build && node e2e/mobile.e2e.mjs
@@ -11,7 +12,7 @@
 // with no bridge to the app, which opens the page over HTTP, as a phone's browser does.
 
 import { _electron as electron } from 'playwright-core'
-import { get } from 'node:http'
+import { createServer, get } from 'node:http'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -116,6 +117,45 @@ const until = async (fn, timeout = 10_000) => {
   for (const end = Date.now() + timeout; Date.now() < end; await new Promise((r) => setTimeout(r, 150))) if (await fn().catch(() => false)) return true
   return false
 }
+// A stand-in for a phone browser's push service: it keeps what it is sent, and answers as told.
+const pushed = []
+let pushAnswer = 201
+const pushService = createServer((req, res) => {
+  const chunks = []
+  req.on('data', (c) => chunks.push(c))
+  req.on('end', () => {
+    pushed.push({ url: req.url, headers: req.headers, body: new Uint8Array(Buffer.concat(chunks)) })
+    res.writeHead(pushAnswer).end()
+  })
+})
+await new Promise((done) => pushService.listen(0, '127.0.0.1', done))
+const b64u = (bytes) => Buffer.from(bytes).toString('base64url')
+// The browser's own keys, as a subscription has them.
+const browserKeys = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])
+const browserPublic = new Uint8Array(await crypto.subtle.exportKey('raw', browserKeys.publicKey))
+const authSecret = crypto.getRandomValues(new Uint8Array(16))
+const subscription = {
+  endpoint: `http://127.0.0.1:${pushService.address().port}/push/phone-1`,
+  expirationTime: null,
+  keys: { p256dh: b64u(browserPublic), auth: b64u(authSecret) },
+}
+/** What the browser does with a note: opens it with its own key (RFC 8291). */
+async function browserOpens(body) {
+  const text = new TextEncoder()
+  const salt = body.slice(0, 16)
+  const idlen = body[20]
+  const sender = await crypto.subtle.importKey('raw', body.slice(21, 21 + idlen), { name: 'ECDH', namedCurve: 'P-256' }, false, [])
+  const ecdh = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: sender }, browserKeys.privateKey, 256))
+  const hkdf = async (s, ikm, info, n) =>
+    new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: s, info }, await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']), n * 8))
+  const ikm = await hkdf(authSecret, ecdh, new Uint8Array([...text.encode('WebPush: info\0'), ...browserPublic, ...body.slice(21, 21 + idlen)]), 32)
+  const cek = await hkdf(salt, ikm, text.encode('Content-Encoding: aes128gcm\0'), 16)
+  const nonce = await hkdf(salt, ikm, text.encode('Content-Encoding: nonce\0'), 12)
+  const key = await crypto.subtle.importKey('raw', cek, 'AES-GCM', false, ['decrypt'])
+  const plain = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: nonce }, key, body.slice(21 + idlen)))
+  return JSON.parse(new TextDecoder().decode(plain.slice(0, -1)))
+}
+
 /** A request as a phone (or anyone) sends it: its status, or 0 when nothing answers. */
 const ask = async (path, init = {}) => {
   try {
@@ -135,6 +175,8 @@ const app = await electron.launch({
     OYAKATA_HIDDEN: '1',
     OYAKATA_LANGUAGE: 'en',
     OYAKATA_MOBILE_PORT: String(port),
+    // A push service on this computer, over HTTP (see pushService below).
+    OYAKATA_TEST_PUSH: '1',
     OYAKATA_FOLD_AFTER_MS: '1500',
     CLAUDE_CONFIG_DIR: claudeHome,
     OYAKATA_TEST_TAILSCALE: JSON.stringify({ installed: true, running: true, host: 'desk.example.ts.net', ownerLogin: 'owner@example.com', httpsReady: true }),
@@ -319,6 +361,46 @@ try {
   await page.waitForTimeout(500)
   check('a chat is followed with the phone’s token', followed.status === 200 && !chatEnded)
 
+  // Told on the phone: it subscribes with the computer's key, and an agent that needs the person
+  // sends it a note sealed for its browser alone.
+  const asJson = (body) => ({ method: 'POST', ...withToken({ 'content-type': 'application/json' }), body: JSON.stringify(body) })
+  const pushKey = JSON.parse((await ask('/api/push', withToken())).body).key
+  check('the page is given the computer’s push key', Buffer.from(pushKey ?? '', 'base64url').length === 65, pushKey)
+  check('the push key needs the phone’s token', (await ask('/api/push')).status === 401)
+  check('something not a subscription is refused', (await ask('/api/push', asJson({ subscription: { ...subscription, endpoint: 'http://push.example.net/x' } }))).status === 400)
+  check('the phone subscribes', (await ask('/api/push', asJson({ subscription }))).status === 200)
+  const devicesFile = () => JSON.parse(readFileSync(join(userData, 'mobile-devices.json'), 'utf8'))
+  check('the subscription is kept with the phone', devicesFile()[0]?.push?.[0]?.endpoint === subscription.endpoint)
+  // The computer shows another session (one it shows, the person sees there), and a note on the
+  // same session waits a few seconds after the last (the prompt answered above).
+  await page.locator('.sidebar .session', { hasText: 'Docs' }).click()
+  await page.waitForTimeout(5500)
+  await ask('/api/act', asJson({ session: build.id, act: { kind: 'message', text: 'write pushed.txt' } }))
+  check('an agent that needs the person sends the phone a note', await until(async () => pushed.length >= 1, 20_000), String(pushed.length))
+  const note = pushed[0]
+  if (note) {
+    check('sealed as Web Push says', note.headers['content-encoding'] === 'aes128gcm' && note.url === '/push/phone-1')
+    check('named with the computer’s key', String(note.headers.authorization).startsWith('vapid t=') && String(note.headers.authorization).endsWith(`, k=${pushKey}`))
+    const opened = await browserOpens(note.body).catch((e) => ({ error: String(e) }))
+    check('the browser opens it, and it says which session', opened.session === build.id && /Build/.test(opened.title ?? ''), JSON.stringify(opened))
+  }
+
+  // A subscription its push service says is gone is forgotten.
+  const approvals = async () => {
+    const res = await fetch(`${base}/api/events`, { ...withToken(), signal: AbortSignal.timeout(2000) })
+    const reader = res.body.getReader()
+    const first = new TextDecoder().decode((await reader.read()).value)
+    await reader.cancel().catch(() => {})
+    return JSON.parse(first.split('\n')[0]).approvals ?? []
+  }
+  for (const a of await approvals()) await ask('/api/answer', asJson({ id: a.id, answer: { behavior: 'deny' } }))
+  pushAnswer = 410
+  await page.waitForTimeout(5500)
+  await ask('/api/act', asJson({ session: build.id, act: { kind: 'message', text: 'write gone.txt' } }))
+  check('a subscription gone at its push service is forgotten', await until(async () => pushed.length >= 2 && !devicesFile()[0]?.push, 20_000), String(pushed.length))
+  for (const a of await approvals()) await ask('/api/answer', asJson({ id: a.id, answer: { behavior: 'deny' } }))
+  check('the phone may turn it off itself, too', (await ask('/api/push', asJson({ subscription: { endpoint: subscription.endpoint }, off: true }))).status === 200)
+
   // Removed on the computer, the phone is let in no more.
   await page.getByRole('button', { name: 'Settings' }).click()
   await modal.locator('.settings-nav').getByRole('button', { name: 'Phone' }).click()
@@ -332,6 +414,7 @@ try {
   check('closed, nothing answers on its port', await until(async () => (await ask('/')).status === 0))
 } finally {
   await app.close().catch(() => {})
+  pushService.close()
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

@@ -22,6 +22,8 @@ The agents are their vendors' own CLIs, run as you installed and signed in to th
 
 It is off until you turn it on in **Settings → Phone**. When it is on, Oyakata serves the page from this computer only, and your phone reaches it through Tailscale, in your own tailnet; nothing passes through a server of ours. The phone's browser needs HTTPS, so Tailscale's HTTPS certificates must be on, and this computer's name then appears in public certificate logs.
 
+A phone can also ask to be told when an agent needs you while its page is closed. Oyakata then sends each note to the push service of the phone's browser (Google's for Chrome, Mozilla's for Firefox, Apple's for Safari, Microsoft's for Edge), which delivers it. The note (the session's name, the agent and the folder's name) is encrypted for that browser alone, so the push service cannot read it, but it sees that a note was sent, when, and from this computer's internet address. Oyakata sends to those services only. To stop, turn notifications off on the phone or remove the phone in Settings.
+
 ## What stays on your computer
 
 Your sessions, workbenches, settings and logs stay in Oyakata's data folder (`%APPDATA%\Oyakata` on Windows). Uninstalling the app keeps the folder; delete it to remove them.

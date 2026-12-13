@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fromBase64Url, toBase64Url } from './relay.ts'
-import { encryptPushPayload, newVapidKeys, parsePushSubscription, pushRequest, pushSubscriptionGone, vapidAuthorization, PUSH_PAYLOAD_MAX } from './webPush.ts'
+import { encryptPushPayload, newVapidKeys, parsePushSubscription, pushRequest, pushServiceKnown, pushSubscriptionGone, vapidAuthorization, PUSH_PAYLOAD_MAX } from './webPush.ts'
 
 const b64 = (s: string) => fromBase64Url(s)!
 const text = new TextEncoder()
@@ -73,6 +73,28 @@ test('only a real subscription is taken', () => {
   assert.equal(parsePushSubscription({ ...subscription, keys: { p256dh: example.uaPublic.slice(0, 40), auth: example.authSecret } }), null)
   assert.equal(parsePushSubscription({ ...subscription, keys: { p256dh: example.uaPublic, auth: 'AAAA' } }), null)
   assert.equal(parsePushSubscription({ endpoint: subscription.endpoint }), null)
+})
+
+test('only the browsers’ own push services are sent to', () => {
+  for (const ok of [
+    'https://fcm.googleapis.com/fcm/send/abc:def',
+    'https://updates.push.services.mozilla.com/wpush/v2/abc',
+    'https://web.push.apple.com/QAbc',
+    'https://wns2-par02p.notify.windows.com/w/?token=abc',
+  ])
+    assert.ok(pushServiceKnown(ok), ok)
+  for (const no of [
+    'http://fcm.googleapis.com/fcm/send/abc',
+    'https://fcm.googleapis.com:8443/fcm/send/abc',
+    'https://user@fcm.googleapis.com/fcm/send/abc',
+    'https://fcm.googleapis.com.example.net/x',
+    'https://127.0.0.1/push',
+    'https://192.168.1.10/push',
+    'https://localhost/push',
+    'https://push.example.net/x',
+    'not an address',
+  ])
+    assert.ok(!pushServiceKnown(no), no)
 })
 
 test('the computer names itself with a token the push service can check', async () => {

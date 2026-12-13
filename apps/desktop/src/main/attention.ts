@@ -47,6 +47,8 @@ let hooks: {
   /** Whether the person can see the session now (shown, with the window in front). */
   looking: (sessionId: string) => boolean
   notify: (note: AttentionNote) => void
+  /** The phones that asked are told too (see mobilePush in mobile.ts). */
+  push?: (note: AttentionNote) => void
   sound: () => void
   /** The marks changed: the window is told, and the state written. */
   changed: () => void
@@ -141,15 +143,15 @@ function notifyOf(sessionId: string, session: SessionFacts, reason: Attention): 
   const now = Date.now()
   if (now - (lastNotified.get(sessionId) ?? 0) < NOTIFY_AGAIN_AFTER_MS) return
   lastNotified.set(sessionId, now)
-  if (delivery === 'sound') {
-    hooks.sound()
-    return
-  }
   const ja = hooks.language() === 'ja'
   const agent = vendorById(session.vendor).label
   const what = reason === 'finished' ? (ja ? `${agent} が終わりました` : `${agent} finished`) : ja ? `${agent} が返事を待っています` : `${agent} needs you`
   const folder = basename(session.cwd) || session.cwd
-  hooks.notify({ sessionId, title: `${session.title} - ${what}`, body: ja ? `${folder} で` : `In ${folder}` })
+  const note = { sessionId, title: `${session.title} - ${what}`, body: ja ? `${folder} で` : `In ${folder}` }
+  // The phones that asked are told too, whichever way the computer says it.
+  hooks.push?.(note)
+  if (delivery === 'sound') hooks.sound()
+  else hooks.notify(note)
 }
 
 /** The person marked a session read or unread. A session put away is never unread. */
