@@ -52,6 +52,7 @@ import { FileEditor } from './fileEditor'
 import { ScheduledPage } from './scheduled'
 import { matchAppShortcut } from './shortcutChoices'
 import { SignInBar } from './signIn'
+import { UsageLimitBar } from './usageLimit'
 import { WorktreeSetupBar } from './worktreeSetupBar'
 import { ClockIcon, PinIcon, TabStatus } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
@@ -955,6 +956,7 @@ export function Pane(props: {
           {!isDraft && !gone && (
             <SignInBar key={`sign-in:${session.id}`} session={session} status={props.status} onSignIn={() => props.onSignIn(session)} onContinue={() => terminals.continueAfterSignIn(session)} />
           )}
+          {!isDraft && !gone && <UsageLimitBar key={`limit:${session.id}`} session={session} />}
           {/* The terminal stays attached while the chat is shown: it is the same running agent. */}
           {!gone && (!isDraft || chat) && (
             <div
