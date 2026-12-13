@@ -52,7 +52,7 @@ test('names from the command are cleaned like every other name', () => {
   assert.deepEqual(parseCliArgs(['session', 'rename', 'a\u0007b\tc']), { kind: 'session-rename', name: 'a b c' })
   assert.equal((parseCliArgs(['session', 'rename', 'x'.repeat(250)]) as { name: string }).name.length, NAME_MAX)
   assert.equal(cleanName(' \u0000 '), '')
-  assert.equal(cleanName('親方・開発 サブ2'), '親方・開発 サブ2')
+  assert.equal(cleanName('担当・調査 A2'), '担当・調査 A2')
 })
 
 /** Two workbenches; the session is shown in the second one only. */
