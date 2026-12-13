@@ -6,8 +6,8 @@
 //
 // The situation: 20 stand-in agent sessions in one pane, one of them a very long conversation shown
 // as a chat. Measured: the time to start, the memory of all the app's processes (its session host
-// among them), the CPU while nothing happens, the time to open the long conversation, and how soon
-// a key typed in the chat's box shows. Also measures opening 3,000 conversations' history,
+// among them), the CPU while nothing happens, the time to open the long conversation, how soon
+// a key typed in the chat's box shows, and the frames while the wheel scrolls back through it. Also measures opening 3,000 conversations' history,
 // main-process responsiveness during that load, starting a session and switching to a loaded tab.
 // Regular times take the fastest run, responsiveness the worst stall, and memory and CPU the
 // middle. A time fails only past its limit, as times swing with other work (see METRICS); run it alone. Runs
@@ -56,6 +56,7 @@ const METRICS = {
   historyStallMs: { label: 'Longest main-process stall while opening History', unit: 'ms', limit: 150, noise: 16, compared: false },
   newSessionMs: { label: 'Time from opening New session to its terminal starting', unit: 'ms', limit: 4_000, noise: 150, compared: false },
   switchTabMs: { label: 'Time to switch to a loaded conversation tab', unit: 'ms', limit: 500, noise: 32, compared: false },
+  scrollFrameMs: { label: 'A frame while scrolling back through the long conversation (90th percentile)', unit: 'ms', limit: 100, noise: 8, compared: false },
 }
 /** Heavier than the baseline by more than this share fails (or, for a time, is warned of). */
 const WORSE = 0.2
@@ -306,6 +307,34 @@ async function measureOnce({ work, claudeConfig, codexHome }) {
     // The middle one: a single slow key (a garbage collection) says little, the usual wait says how it feels.
     const keyMs = times.length ? median(times) : Infinity
 
+    // The wheel turned back through the long conversation: the time of each frame.
+    const list = page.locator('.chat .chat-list')
+    const listBox = await list.boundingBox()
+    await page.mouse.move(listBox.x + listBox.width / 2, listBox.y + listBox.height / 2)
+    await page.evaluate(() => {
+      window.__scrollFrames = []
+      let last = performance.now()
+      const tick = (now) => {
+        window.__scrollFrames.push(now - last)
+        last = now
+        if (!window.__stopScroll) requestAnimationFrame(tick)
+      }
+      window.__stopScroll = false
+      requestAnimationFrame(tick)
+    })
+    for (let i = 0; i < 80; i++) {
+      await page.mouse.wheel(0, -240)
+      await page.waitForTimeout(16)
+    }
+    const scrollFrames = await page.evaluate(() => {
+      window.__stopScroll = true
+      return window.__scrollFrames.slice(1).sort((a, b) => a - b)
+    })
+    const scrollFrameMs = scrollFrames.length ? scrollFrames[Math.floor(scrollFrames.length * 0.9)] : Infinity
+    // Back to the end, as it is measured from there on.
+    await page.mouse.wheel(0, 10_000_000)
+    await page.locator('.chat').getByText('END-OF-LONG').waitFor({ timeout: 30_000 })
+
     // Dragging the border between the long conversation and the terminal: the time of each frame.
     const border = page.locator('.divider-row').first()
     const box2 = await border.boundingBox()
@@ -338,7 +367,7 @@ async function measureOnce({ work, claudeConfig, codexHome }) {
     const switchTabMs = await measureTabSwitch(page, pane)
     const history = await measureHistory(app, page)
     const newSessionMs = await measureNewSession(page, pane)
-    return { startMs, memoryMb, idleCpu, openLongMs, keyMs, resizeFrameMs, ...history, newSessionMs, switchTabMs }
+    return { startMs, memoryMb, idleCpu, openLongMs, keyMs, scrollFrameMs, resizeFrameMs, ...history, newSessionMs, switchTabMs }
   } finally {
     await app?.close()
     rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
@@ -348,7 +377,7 @@ async function measureOnce({ work, claudeConfig, codexHome }) {
 const baseline = existsSync(baselineFile) ? JSON.parse(readFileSync(baselineFile, 'utf8')) : null
 // Times take the fastest run: other work on the computer only ever makes them slower. Memory and
 // CPU take the middle one.
-const TIMES = new Set(['startMs', 'openLongMs', 'keyMs', 'resizeFrameMs', 'historyOpenMs', 'newSessionMs', 'switchTabMs'])
+const TIMES = new Set(['startMs', 'openLongMs', 'keyMs', 'scrollFrameMs', 'resizeFrameMs', 'historyOpenMs', 'newSessionMs', 'switchTabMs'])
 const summarize = (runs) => Object.fromEntries(Object.keys(METRICS).map((key) => {
   const values = runs.map((r) => r[key])
   const value = key === 'historyStallMs' ? Math.max(...values) : TIMES.has(key) ? Math.min(...values) : median(values)

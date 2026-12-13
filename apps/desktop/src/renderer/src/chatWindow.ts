@@ -27,7 +27,11 @@ function selectedIn(el: HTMLElement): boolean {
 }
 /** Scrolled up this close to the top of what is read of a long conversation, what came before is read. */
 const EARLIER_AT_PX = 300
-/** Scrolled into a part of a long conversation not read, it is read once the scrolling rests this long. */
+/**
+ * Scrolled into a part of a long conversation not read, the part under the view is read this long
+ * after, and again as the view goes on: waiting for the scrolling to rest left it blank for as
+ * long as the scrollbar was dragged.
+ */
 const UNREAD_WAIT_MS = 150
 /** The most room the parts not read take: a browser lays out no taller page than about 16 million pixels. */
 const UNREAD_MAX_PX = 8_000_000
@@ -219,7 +223,7 @@ export function useChatWindow(props: {
   const unreadBelow = unread?.below ?? 0
   /**
    * Scrolled into a part not read (`y` px into the room it takes above the items, or below them):
-   * the turn there is read, once the scrolling rests, and the view is put where it was in it.
+   * the turn there is read (see readWanted), and the view is put where it was in it.
    */
   const goToUnread = (where: 'above' | 'below', y: number) => {
     if (!unread || !outline) return
@@ -232,15 +236,21 @@ export function useChatWindow(props: {
     setAtEnd(false)
     reading.current = []
     landing.current = { at, inset: Math.max(0, (estimated - tops[turn]!) * scale) }
-    if (goingTimer.current) clearTimeout(goingTimer.current)
-    goingTimer.current = setTimeout(() => {
-      goingTimer.current = null
-      if (landing.current?.at !== at) return
-      const c = conversationFor(session)
-      void readPart(c, at)
-      // Read meanwhile (what came after the items reached it): nothing to go to.
-      if (c.partAt !== at) landing.current = null
-    }, UNREAD_WAIT_MS)
+    goingTimer.current ??= setTimeout(readWanted, UNREAD_WAIT_MS)
+  }
+  /** Reads the part the view is in now. One at a time: a read overtaken by the next is thrown away. */
+  const readWanted = () => {
+    goingTimer.current = null
+    const want = landing.current
+    if (!want) return
+    const c = conversationFor(session)
+    if (c.view.reading === 'part') {
+      goingTimer.current = setTimeout(readWanted, UNREAD_WAIT_MS)
+      return
+    }
+    void readPart(c, want.at)
+    // Read meanwhile (what came after the items reached it): nothing to go to.
+    if (c.partAt !== want.at) landing.current = null
   }
   /** In a part not read, and none of what is read in view: that part is gone to (see goToUnread). */
   const inUnread = (el: HTMLElement): boolean => {
@@ -255,6 +265,12 @@ export function useChatWindow(props: {
     }
     return false
   }
+  // A part read while the scrollbar is held: the rooms take their own heights again, so that the
+  // part sits where it was estimated to (keepHeight then gives the difference to the room below).
+  useLayoutEffect(() => {
+    if (!held.current) return
+    for (const room of [beforeRef.current, afterRef.current]) if (room) room.style.flexBasis = ''
+  }, [landed])
   // Gone to a part (see goToUnread): the view where it was scrolled to in it, once the turn is drawn.
   useLayoutEffect(() => {
     const want = landing.current
