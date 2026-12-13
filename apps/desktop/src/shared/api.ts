@@ -532,6 +532,10 @@ export interface OyakataApi {
   setKeepAwake(mode: KeepAwakeMode): void
   keepAwakeStatus(): Promise<KeepAwakeStatus>
   onKeepAwakeStatus(listener: (status: KeepAwakeStatus) => void): () => void
+  /** Whether the system opens Oyakata at login (it keeps the setting); null where it cannot (Linux, a development build). */
+  openAtLogin(): Promise<boolean | null>
+  /** Sets it; the answer is what the system has after. */
+  setOpenAtLogin(on: boolean): Promise<boolean | null>
   loadState(): Promise<unknown>
   rememberModel(vendor: VendorId, model: string): void
   /** Whether the guide to a first session is shown: the first run with this data folder, until seen. */

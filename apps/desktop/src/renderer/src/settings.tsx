@@ -133,6 +133,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'browser-cookies': ['Clear browser cookies', 'Built-in browser'],
     'usage-visibility': ['Subscription usage', 'Status bar', ...USAGE_VENDORS.map((vendor) => vendorById(vendor).label)],
     notifications: 'Notifications',
+    ...(window.oyakata.platform === 'win32' || window.oyakata.platform === 'darwin' ? { 'open-at-login': ['Open at login', 'Startup'] } : {}),
     'keep-awake': 'Keep computer awake',
     'agent-priority': ['Run agents at low priority', 'Priority'],
     ...(window.oyakata.platform === 'win32' ? { 'keep-processors-free': ['Keep processors free for using the computer', 'CPU'] } : {}),
@@ -475,6 +476,7 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
           ? t('Not sent for the session you are viewing while Oyakata is in the foreground. Unread sessions are shown in bold and counted on the Dock.')
           : t('Not sent for the session you are viewing while Oyakata is in the foreground. Unread sessions are shown in bold and counted on the taskbar.')}
       </p>
+      <OpenAtLoginSetting />
       <KeepAwakeSetting settings={props.settings} update={props.update} />
       <label className="setting" {...settingTarget('agent-priority')}>
         <span className="setting-name">{t('Run agents at low priority')}</span>
@@ -502,6 +504,43 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
       <BrowserSettings settings={props.settings} update={props.update} />
       <UpdateSettings settings={props.settings} update={props.update} />
       <UsageDataSetting enabled={props.shareUsageCounts !== false} update={props.update} />
+    </>
+  )
+}
+
+/**
+ * Open at login. The system keeps it (see main/openAtLogin.ts), so the row reads it from there:
+ * turned off in the system's list of startup apps, it shows off here too. Windows and macOS only.
+ */
+function OpenAtLoginSetting() {
+  const platform = window.oyakata.platform
+  // undefined: not read yet; null: this build cannot (a development build).
+  const [on, setOn] = useState<boolean | null | undefined>(undefined)
+  useEffect(() => {
+    let live = true
+    void window.oyakata.openAtLogin().then((value) => live && setOn(value))
+    return () => {
+      live = false
+    }
+  }, [])
+  if (platform !== 'win32' && platform !== 'darwin') return null
+  const change = (next: boolean) => {
+    setOn(next)
+    void window.oyakata.setOpenAtLogin(next).then(setOn)
+  }
+  return (
+    <>
+      <label className="setting" {...settingTarget('open-at-login')}>
+        <span className="setting-name">{t('Open at login')}</span>
+        <input type="checkbox" checked={on === true} disabled={on == null} onChange={(e) => change(e.target.checked)} />
+      </label>
+      <p className="hint setting-note">
+        {on === null
+          ? t('Development builds do not open at login.')
+          : platform === 'darwin'
+            ? t('When you log in, Oyakata starts in the menu bar without a window, so your phone and scheduled tasks reach it after a restart.')
+            : t('When you sign in to Windows, Oyakata starts by its icon at the bottom right without a window, so your phone and scheduled tasks reach it after a restart.')}
+      </p>
     </>
   )
 }

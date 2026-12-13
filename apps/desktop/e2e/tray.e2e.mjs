@@ -1,6 +1,7 @@
 // End-to-end check of closing the window: the app runs on by its icon in the notification
 // area (the menu bar on macOS), with its sessions; the first close says where it went; the
-// icon opens the window again, or quits completely. Drives a build of the app with Playwright.
+// icon opens the window again, or quits completely; opened at login, the app starts there with no
+// window. Drives a build of the app with Playwright.
 //
 //   pnpm build && node e2e/tray.e2e.mjs
 //
@@ -241,6 +242,70 @@ process.stdin.resume()
     check('and the same session goes on there', await until(async () => /AFTER-FOLD\s[\s\S]*PS /.test(await text())), (await text()).slice(-200))
   } finally {
     await foldApp.close().catch(() => {})
+    await sleep(800)
+  }
+}
+
+// Open at login (Settings > General): off until turned on, and kept by the system (by a test run,
+// in memory). Opened at login (the system's entry gives an argument for it), the app starts by its
+// icon with no window; being opened at login again meanwhile shows nothing, and the icon opens the
+// window it had, with its workbench.
+{
+  const loginData = tempFolder()
+  mkdirSync(join(loginData, 'work'))
+  writeFileSync(
+    join(loginData, 'state.json'),
+    JSON.stringify({
+      version: 2,
+      chosenPermissions: true,
+      sessions: [{ id: 's_one', vendor: 'shell', cwd: join(loginData, 'work'), title: 'One', createdAt: 1 }],
+      workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_0', sessionId: 's_one' } }],
+      activeWorkbenchId: 'wb_main',
+    }),
+  )
+  const loginEnv = { ...env, OYAKATA_USER_DATA: loginData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' }
+  let loginApp = await electron.launch({ executablePath: electronPath, args: [appDir, ...rootArgs], env: loginEnv })
+  try {
+    const page = await loginApp.firstWindow({ timeout: 20_000 })
+    await page.getByRole('button', { name: 'Settings' }).click()
+    const modal = page.locator('.modal.settings')
+    await modal.waitFor()
+    const box = modal.getByRole('checkbox', { name: 'Open at login' })
+    check('Settings > General offers Open at login, off', (await box.count()) === 1 && !(await box.isChecked()))
+    const hint = await modal.locator('[data-setting="open-at-login"] + .hint').innerText()
+    check('saying how the app starts then', /starts .* without a window, so your phone and scheduled tasks reach it after a restart/.test(hint), hint)
+    const systemHas = () => page.evaluate(() => window.oyakata.openAtLogin())
+    await box.check()
+    check('turned on, the system has it', await until(async () => (await systemHas()) === true), String(await systemHas()))
+    await box.uncheck()
+    check('turned off, the system no longer has it', await until(async () => (await systemHas()) === false), String(await systemHas()))
+
+    // Quit as the person would, so the window's place and workbench are kept for the next start.
+    const firstProc = loginApp.process()
+    await loginApp.evaluate(() => globalThis.oyakataTestTray.quit())
+    await until(() => firstProc.exitCode !== null, 20_000)
+    await loginApp.close().catch(() => {})
+
+    loginApp = await electron.launch({ executablePath: electronPath, args: [appDir, ...rootArgs, '--opened-at-login'], env: loginEnv })
+    const proc = loginApp.process()
+    const shown = () => loginApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.isVisible()))
+    await until(() => loginApp.evaluate(() => Boolean(globalThis.oyakataTestTray)), 20_000)
+    await sleep(2000)
+    check('opened at login, the app starts by its icon with no window', JSON.stringify(await shown()) === '[]' && proc.exitCode === null, JSON.stringify(await shown()))
+
+    const again = spawn(electronPath, [appDir, ...rootArgs, '--opened-at-login'], { env: loginEnv, stdio: 'ignore' })
+    await until(() => again.exitCode !== null, 20_000)
+    await sleep(1000)
+    check('opened at login again meanwhile, it still shows nothing', JSON.stringify(await shown()) === '[]', JSON.stringify(await shown()))
+
+    const opened = loginApp.waitForEvent('window')
+    await loginApp.evaluate(() => globalThis.oyakataTestTray.open())
+    const win = await opened
+    check('the icon opens the window', await until(async () => JSON.stringify(await shown()) === '[true]'), JSON.stringify(await shown()))
+    const terminal = () => win.locator('.pane .xterm-rows').first().innerText().catch(() => '')
+    check('with the workbench it had, its session started', await until(async () => /\S/.test(await terminal()), 20_000), (await terminal()).slice(-200))
+  } finally {
+    await loginApp.close().catch(() => {})
     await sleep(800)
   }
 }

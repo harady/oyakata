@@ -51,6 +51,8 @@ const api: OyakataApi = {
     ipcRenderer.on('awake:status', handler)
     return () => ipcRenderer.removeListener('awake:status', handler)
   },
+  openAtLogin: () => ipcRenderer.invoke('login:open'),
+  setOpenAtLogin: (on) => ipcRenderer.invoke('login:set-open', on),
   loadState: () => ipcRenderer.invoke('state:load'),
   rememberModel: (vendor, model) => ipcRenderer.send('settings:remember-model', vendor, model),
   firstRun: () => ipcRenderer.invoke('first-run:get'),
