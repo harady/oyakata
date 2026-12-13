@@ -11,6 +11,8 @@ It cannot read them. The phone and the computer agree on keys of their own and s
 
 It keeps nothing but a hash of each computer's secret.
 
+It also serves the phone's page, so a phone needs only to scan the QR code: the page opens from the relay, and the key and the pairing code stay in the part of the address after `#`, which a browser never sends.
+
 It runs on Cloudflare Workers, with one Durable Object for each computer. It uses the WebSocket Hibernation API, so a connection that is quiet costs no running time, and the computer's ping every 30 seconds is answered without waking the object.
 
 ## What it allows
@@ -37,6 +39,14 @@ class_name = "RelayRoom"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RelayRoom"]
+
+# The phone's page: the desktop app's built renderer (`pnpm build` in apps/desktop). The relay serves
+# only the page and its own files from it, as the computer does at home.
+[assets]
+directory = "<path to this repository>/apps/desktop/out/renderer"
+binding = "ASSETS"
+run_worker_first = true
+html_handling = "none"
 ```
 
 Then, from that folder:
@@ -45,6 +55,8 @@ Then, from that folder:
 npx wrangler secret put RELAY_INVITES   # one invitation a line; give each computer one
 npx wrangler deploy
 ```
+
+Build the page first (`pnpm build`), and deploy again after each update of the app, so the page matches the computers that use it.
 
 An invitation is any long random text, for example the output of `openssl rand -base64 32`. Put it, with the relay's address, in the computer's relay settings. Never commit an invitation, and remove its line to turn a computer away.
 
