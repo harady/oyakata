@@ -8,6 +8,10 @@ body { -webkit-text-size-adjust: 100%; }
 .phone-link.on { color: var(--done); }
 .phone-note { padding: 24px 16px; color: var(--muted); line-height: 1.6; }
 .phone-note .warn { color: var(--ask); }
+.phone-push { padding: 16px; font-size: 13px; color: var(--muted); }
+.phone-push label { display: flex; align-items: center; gap: 10px; }
+.phone-push input { width: 18px; height: 18px; flex: none; }
+.phone-push .warn { color: var(--ask); margin: 8px 0 0; }
 .phone-sessions { list-style: none; margin: 0; padding: 0; }
 .phone-session { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 16px; border: 0; border-bottom: 1px solid var(--line); background: var(--panel); color: inherit; font: inherit; text-align: left; }
 .ps-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }

@@ -67,7 +67,7 @@ import { watchClaudeNames } from './claudeNames'
 import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage } from './usage'
 import { startScheduledTasks } from './scheduledTasks'
-import { initMobile, mobileApproval, mobileStatus, startMobile } from './mobile'
+import { initMobile, mobileApproval, mobilePush, mobileStatus, startMobile } from './mobile'
 import { initRelay, relayStatus, setRelay } from './relay'
 import { keepWindowsAway, windowsToOpen } from './windowPlace'
 import { OPENED_AT_LOGIN_ARG, openedAtLogin } from './openAtLogin'
@@ -608,6 +608,7 @@ app.whenReady().then(async () => {
       return (terminal !== undefined && inFront(terminal.win)) || openWindows().some((w) => workbenchShowsSession(w, id) && inFront(w.win))
     },
     notify: showNotification,
+    push: mobilePush,
     sound: () => {
       if (hiddenWindow) {
         const tested = globalThis as { oyakataTestNotificationSounds?: number }

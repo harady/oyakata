@@ -3,7 +3,9 @@
 // a pairing code (`#pair=…` in the address, from the QR code in Settings → Phone), it keeps the
 // token it gets for it and sends it with every request; it never uses cookies.
 
-import { installPhoneBridge, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent } from './bridge'
+import { installPhoneBridge, phoneFetch, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent } from './bridge'
+import { forgetRelay, RelayLink, relayInviteFromPage } from './relayLink'
+import { onNoteTapped, pushState, refreshPush, turnPushOff, turnPushOn, type PushState } from './pagePush'
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { STATUS_SHORT_LABEL, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
@@ -17,6 +19,10 @@ import './mobile.css'
 // Before anything asks the app for something.
 installPhoneBridge()
 
+// Opened from a relay (the QR code for using the phone away from home): everything goes through it.
+const fromRelay = relayInviteFromPage()
+if (fromRelay) setPhoneRelay(new RelayLink(fromRelay.invite))
+
 const TOKEN_KEY = 'oyakata-phone-token'
 
 function savedToken(): string | null {
@@ -29,10 +35,10 @@ function saveToken(token: string | null): void {
 
 /** Trades the pairing code in the address for this phone's token, and takes the code out of the address. */
 async function pairFromAddress(): Promise<string | null> {
-  const code = /(?:^|[#&])pair=([A-Za-z0-9_-]+)/.exec(location.hash)?.[1]
+  const code = fromRelay ? fromRelay.code : /(?:^|[#&])pair=([A-Za-z0-9_-]+)/.exec(location.hash)?.[1]
   if (!code) return null
-  history.replaceState(null, '', location.pathname)
-  const res = await fetch('/api/pair', {
+  if (!fromRelay) history.replaceState(null, '', location.pathname)
+  const res = await phoneFetch('/api/pair', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ code, name: phoneName() }),
@@ -71,9 +77,10 @@ function App() {
       while (!stopped) {
         abort = new AbortController()
         try {
-          const res = await fetch('/api/events', { headers: { authorization: `Bearer ${token}` }, signal: abort.signal })
+          const res = await phoneFetch('/api/events', { headers: { authorization: `Bearer ${token}` }, signal: abort.signal })
           if (res.status === 401) {
             saveToken(null)
+            forgetRelay()
             setPhase({ kind: 'unpaired' })
             return
           }
@@ -115,6 +122,7 @@ function App() {
       }
       if (!token) return setPhase({ kind: 'unpaired' })
       setPhoneToken(token)
+      void refreshPush(token)
       setPhase({ kind: 'live', snapshot: null, connected: false })
       await follow(token)
     })()
@@ -134,6 +142,23 @@ function App() {
     history.pushState({ chat: id }, '')
     setOpen(id)
   }
+
+  // Opened at a session (`#session=…`, from a tapped note), or told so by a note tapped while open.
+  useEffect(() => {
+    const fromAddress = () => {
+      const id = /(?:^|[#&])session=([A-Za-z0-9_-]{1,80})/.exec(location.hash)?.[1]
+      if (!id) return
+      history.replaceState(null, '', location.pathname)
+      show(id)
+    }
+    fromAddress()
+    window.addEventListener('hashchange', fromAddress)
+    const stop = onNoteTapped(show)
+    return () => {
+      window.removeEventListener('hashchange', fromAddress)
+      stop()
+    }
+  }, [])
 
   const sessions = phase.kind === 'live' ? (phase.snapshot?.sessions ?? []) : []
   const opened = open ? sessions.find((s) => s.id === open) : undefined
@@ -158,6 +183,39 @@ function App() {
         </div>
       )}
       {phase.kind === 'live' && phase.snapshot && <SessionList sessions={sessions} onOpen={show} />}
+      {phase.kind === 'live' && phase.snapshot && <PushToggle />}
+    </div>
+  )
+}
+
+/** Notes on this phone while the page is closed (see pagePush.ts): on or off, as the person chooses. */
+function PushToggle() {
+  const [state, setState] = useState<PushState | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    void pushState().then(setState)
+  }, [])
+  // A browser that cannot (an iPhone's, until the page is added to the home screen) shows nothing.
+  if (state === null || state === 'unsupported') return null
+  const change = async (on: boolean) => {
+    const token = savedToken()
+    if (!token) return
+    setBusy(true)
+    try {
+      setState(on ? await turnPushOn(token) : await turnPushOff(token))
+    } catch {
+      setState(await pushState())
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="phone-push">
+      <label>
+        <input type="checkbox" checked={state === 'on'} disabled={busy || state === 'blocked'} onChange={(e) => void change(e.currentTarget.checked)} />
+        {t('Notify this phone when an agent finishes or needs you')}
+      </label>
+      {state === 'blocked' && <p className="warn">{t('Notifications are blocked for this page. Allow them in the browser’s settings for this site.')}</p>}
     </div>
   )
 }

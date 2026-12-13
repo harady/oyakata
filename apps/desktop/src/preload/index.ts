@@ -265,6 +265,7 @@ const api: OyakataApi = {
   comparisonBranches: (folder) => ipcRenderer.invoke('changes:branches', folder),
   comparisonCommits: (folder) => ipcRenderer.invoke('changes:commits', folder),
   changesPublishState: (folder) => ipcRenderer.invoke('changes:publish-state', folder),
+  githubRepositoryOf: (folder) => ipcRenderer.invoke('changes:github-repository', folder),
   commitStagedChanges: (folder, revision, message) => ipcRenderer.invoke('changes:commit', folder, revision, message),
   pushChangesBranch: (folder, revision) => ipcRenderer.invoke('changes:push', folder, revision),
   previewChangesPullRequest: (folder, revision) => ipcRenderer.invoke('changes:preview-pr', folder, revision),

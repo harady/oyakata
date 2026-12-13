@@ -105,6 +105,12 @@ export async function changesPublishState(folder: unknown): Promise<ChangesPubli
   }
 }
 
+/** `owner/name` of the checkout's origin when that is on GitHub, whatever is checked out. */
+export async function githubRepositoryOf(folder: unknown): Promise<string | null> {
+  const repo = folderOk(folder) ? await repoOf(folder) : null
+  return (repo && (await originOf(repo))?.github) ?? null
+}
+
 async function inCheckout<T>(folder: unknown, work: (repo: Repo) => Promise<T>): Promise<T | { ok: false; error: string }> {
   const repo = folderOk(folder) ? await repoOf(folder) : null
   if (!repo) return failed('There is no Git checkout for this session.')

@@ -4,13 +4,37 @@
 // tailnet, with HTTPS). Three locks: only Tailscale reaches it; every request
 // carries the token a phone got when it was paired; and a request that came
 // through Tailscale must be from the person this computer belongs to.
+//
+// A phone may also ask to be told when an agent needs the person while its page is closed (Web
+// Push, see webPush.ts in @oyakata/core): its browser's subscription is kept with the phone, and
+// goes when the phone is removed.
 
 import { execFileHidden } from '../shared/hiddenChild'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { dirname, extname, join, normalize, relative } from 'node:path'
-import { MOBILE_PAIR_MS, mobileDeviceName, parseMobileAct, parseMobileAnswer, parseMobileStart, phoneHostAllowed, tailscaleCallerAllowed, type ApprovalAnswer, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileSnapshot, type MobileStart } from '@oyakata/core'
+import {
+  MOBILE_PAIR_MS,
+  mobileDeviceName,
+  newVapidKeys,
+  parseMobileAct,
+  parseMobileAnswer,
+  parseMobileStart,
+  parsePushSubscription,
+  phoneHostAllowed,
+  pushRequest,
+  pushServiceKnown,
+  pushSubscriptionGone,
+  tailscaleCallerAllowed,
+  type ApprovalAnswer,
+  type ApprovalRequest,
+  type ChatEntry,
+  type MobileAct,
+  type MobileSnapshot,
+  type MobileStart,
+  type PushSubscriptionInfo,
+} from '@oyakata/core'
 import type { MobileDevice, MobilePairing, MobileStatus, TailscaleState } from '../shared/api'
 import { readJsonKeepingUnreadable, renameSyncInTime } from './fileInPlace'
 
@@ -20,7 +44,12 @@ interface Device {
   tokenHash: string
   createdAt: number
   lastSeenAt?: number
+  /** Where to tell this phone that an agent needs the person: one for each address its page was opened at (at home, through the relay). */
+  push?: PushSubscriptionInfo[]
 }
+
+/** The most subscriptions a phone keeps; a new one beyond them takes the place of the oldest. */
+const PUSH_PER_DEVICE = 4
 
 let server: Server | null = null
 let listening = { port: 0, error: '' }
@@ -54,6 +83,14 @@ const streams = new Set<{ res: ServerResponse; deviceId: string }>()
 let pairing: { codeHash: string; expiresAt: number; tries: number } | null = null
 let devicesFile = ''
 let devices: Device[] = []
+/** The computer's own key for naming itself to push services (made the first time a phone asks). */
+let pushKeysFile = ''
+let pushKeys: { publicKey: string; privateKey: string } | null = null
+/**
+ * A test run may give a push service on this computer, over HTTP (OYAKATA_TEST_PUSH). Anywhere
+ * else, a subscription is only HTTPS.
+ */
+const testPush = process.env.OYAKATA_TEST_PUSH === '1'
 /** Where the phone's page is (the built renderer). */
 let pageDir = ''
 
@@ -66,8 +103,18 @@ function loadDevices(): void {
     devices = Array.isArray(raw)
       ? raw.flatMap((d): Device[] => {
           const x = d as Partial<Device>
+          const push = Array.isArray(x.push) ? x.push.flatMap((p) => subscriptionOf(p) ?? []).slice(-PUSH_PER_DEVICE) : []
           return typeof x.id === 'string' && typeof x.tokenHash === 'string' && typeof x.createdAt === 'number'
-            ? [{ id: x.id, name: mobileDeviceName(x.name), tokenHash: x.tokenHash, createdAt: x.createdAt, ...(typeof x.lastSeenAt === 'number' ? { lastSeenAt: x.lastSeenAt } : {}) }]
+            ? [
+                {
+                  id: x.id,
+                  name: mobileDeviceName(x.name),
+                  tokenHash: x.tokenHash,
+                  createdAt: x.createdAt,
+                  ...(typeof x.lastSeenAt === 'number' ? { lastSeenAt: x.lastSeenAt } : {}),
+                  ...(push.length ? { push } : {}),
+                },
+              ]
             : []
         })
       : []
@@ -84,6 +131,42 @@ function saveDevices(): void {
   } catch {
     // The phones stay paired for this run; the next start asks for pairing again.
   }
+}
+
+/** A browser's subscription as it came, checked (see parsePushSubscription), at a known push service; a test run's local one too. */
+function subscriptionOf(raw: unknown): PushSubscriptionInfo | null {
+  const endpoint = (raw as { endpoint?: unknown } | null)?.endpoint
+  if (testPush && typeof endpoint === 'string' && endpoint.startsWith('http://127.0.0.1:')) {
+    const checked = parsePushSubscription({ ...(raw as object), endpoint: `https://${endpoint.slice(7)}` })
+    return checked && { ...checked, endpoint }
+  }
+  const checked = parsePushSubscription(raw)
+  return checked && pushServiceKnown(checked.endpoint) ? checked : null
+}
+
+function loadPushKeys(): { publicKey: string; privateKey: string } | null {
+  try {
+    const raw = readJsonKeepingUnreadable(pushKeysFile) as { publicKey?: unknown; privateKey?: unknown } | null
+    return typeof raw?.publicKey === 'string' && typeof raw.privateKey === 'string' ? { publicKey: raw.publicKey, privateKey: raw.privateKey } : null
+  } catch {
+    return null
+  }
+}
+
+/** The computer's push key: the one kept, or a new one, kept for next time. */
+async function pushKeysNow(): Promise<{ publicKey: string; privateKey: string }> {
+  pushKeys ??= loadPushKeys()
+  if (pushKeys) return pushKeys
+  const made = await newVapidKeys()
+  pushKeys ??= made
+  try {
+    mkdirSync(dirname(pushKeysFile), { recursive: true })
+    writeFileSync(`${pushKeysFile}.tmp`, JSON.stringify(pushKeys, null, 2), { encoding: 'utf8', mode: 0o600 })
+    renameSyncInTime(`${pushKeysFile}.tmp`, pushKeysFile)
+  } catch {
+    // Kept for this run; the phones subscribe again with the next one.
+  }
+  return pushKeys
 }
 
 /** The device a request's token belongs to, or null. Compared as hashes, in constant time. */
@@ -226,9 +309,9 @@ const TYPES: Record<string, string> = {
 /** The page's own files only: never anything outside its folder, nor the app's own page. */
 function pageFile(url: string): string | null {
   const path = url === '/' ? 'mobile.html' : url.replace(/^\/+/, '')
-  // The page, its own files, and what makes it an app on the phone's home screen (its manifest
-  // and icons); nothing else.
-  if (path !== 'mobile.html' && path !== 'mobile.webmanifest' && !path.startsWith('assets/') && !path.startsWith('icons/')) return null
+  // The page, its own files, what makes it an app on the phone's home screen (its manifest
+  // and icons), and its service worker (the notes, see mobile-sw.js); nothing else.
+  if (path !== 'mobile.html' && path !== 'mobile.webmanifest' && path !== 'mobile-sw.js' && !path.startsWith('assets/') && !path.startsWith('icons/')) return null
   const full = normalize(join(pageDir, path))
   const inside = relative(pageDir, full)
   return !inside.startsWith('..') && existsSync(full) ? full : null
@@ -281,7 +364,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (!file) return send(res, 404, { error: 'Not found' })
     res.writeHead(200, {
       'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
-      'cache-control': file.endsWith('.html') ? 'no-cache' : 'public, max-age=31536000, immutable',
+      // The page and its service worker are looked at again each time; the rest is named by its contents.
+      'cache-control': file.endsWith('.html') || file.endsWith('mobile-sw.js') ? 'no-cache' : 'public, max-age=31536000, immutable',
       // The page runs only its own scripts, and talks only to this server.
       'content-security-policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
       'x-content-type-options': 'nosniff',
@@ -318,6 +402,23 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     saveDevices()
   }
   if (req.method === 'GET' && url === '/api/sessions') return send(res, 200, snapshotOf())
+  // The key the page subscribes with, so only this computer can send to it.
+  if (req.method === 'GET' && url === '/api/push') return send(res, 200, { key: (await pushKeysNow()).publicKey })
+  if (req.method === 'POST' && url === '/api/push') {
+    const body = (await readBody(req)) as { subscription?: unknown; off?: unknown } | null
+    if (body?.off === true) {
+      // This address's subscription ends (the page turned it off); the others stay.
+      const endpoint = (body.subscription as { endpoint?: unknown } | null)?.endpoint
+      device.push = (device.push ?? []).filter((p) => p.endpoint !== endpoint)
+    } else {
+      const subscription = subscriptionOf(body?.subscription)
+      if (!subscription) return send(res, 400, { error: 'Not a subscription.' })
+      device.push = [...(device.push ?? []).filter((p) => p.endpoint !== subscription.endpoint), subscription].slice(-PUSH_PER_DEVICE)
+    }
+    if (!device.push.length) delete device.push
+    saveDevices()
+    return send(res, 200, { ok: true })
+  }
   if (req.method === 'GET' && url === '/api/chat' && hooks) {
     // A session's chat: what it has so far (or since `from`), then each line as it comes, one JSON object a line.
     const query = new URL(req.url ?? '/', 'http://phone').searchParams
@@ -409,6 +510,8 @@ export function initMobile(options: {
 }): void {
   testTailscale = options.testTailscale ? { state: options.testTailscale, serving: false } : null
   devicesFile = join(options.userData, 'mobile-devices.json')
+  pushKeysFile = join(options.userData, 'mobile-push.json')
+  pushKeys = null
   pageDir = options.pageDir
   onDevicesChanged = options.onDevices
   snapshotOf = options.snapshot
@@ -478,6 +581,41 @@ export function mobileChanged(): void {
     lastSent = line
     for (const { res } of streams) res.write(line)
   }, 300)
+}
+
+/** Who sends the phones' notifications, for the push services (a way to reach whoever runs the sender). */
+const PUSH_SUBJECT = 'https://github.com/harady/oyakata'
+
+/**
+ * Tells each phone that asked to be told (see /api/push) that a session needs the person. A newer
+ * note on the same session takes the place of one not yet delivered. A subscription its push
+ * service says is gone is forgotten. Nothing is waited for, and a phone that cannot be reached is
+ * left alone.
+ */
+export function mobilePush(note: { sessionId: string; title: string; body: string }): void {
+  const to = devices.flatMap((d) => (d.push ?? []).map((subscription) => ({ device: d, subscription })))
+  if (!to.length) return
+  const message = JSON.stringify({ session: note.sessionId, title: note.title, body: note.body, at: Date.now() })
+  const topic = createHash('sha256').update(note.sessionId).digest('base64url').slice(0, 32)
+  void (async () => {
+    const keys = await pushKeysNow()
+    let gone = false
+    await Promise.all(
+      to.map(async ({ device, subscription }) => {
+        try {
+          const { headers, body } = await pushRequest(subscription, message, keys, { subject: PUSH_SUBJECT, topic })
+          const res = await fetch(subscription.endpoint, { method: 'POST', headers, body, signal: AbortSignal.timeout(15_000) })
+          if (!pushSubscriptionGone(res.status)) return
+          device.push = (device.push ?? []).filter((p) => p.endpoint !== subscription.endpoint)
+          if (!device.push.length) delete device.push
+          gone = true
+        } catch {
+          // Not reached now; told again with the next note.
+        }
+      }),
+    )
+    if (gone) saveDevices()
+  })()
 }
 
 /** A new pairing code (any older one stops working), for a QR code the phone reads. */
