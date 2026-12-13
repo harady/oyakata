@@ -28,6 +28,8 @@ import { DRAFT_ATTACHMENT_MAX_BYTES, type CodexFollowUpEdit, type CodexSideReply
 import * as approvals from './approvals'
 import { SecretCard } from './secretCard'
 import { useSecretRequest } from './secrets'
+import { BrowserAccessCard } from './browserAccessCard'
+import { useBrowserAccess } from './browserAccess'
 import { AttachmentList, type PendingAttachment } from './attachments'
 import { ApprovalCard, PlanCard, QuestionCard, TaskPanel, TerminalModelChoice, useTerminalSelector } from './chatCards'
 import { CHAT_DRAFT_EVENT, draftCaret, draftText, isDraftQueueing, saveDraftText, setDraftCaret, setDraftQueueing, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
@@ -162,6 +164,7 @@ export function Composer(props: {
   const stoppedError = running ? undefined : chatTerminal().exitError(session.id)
   const approval = approvals.useApproval(session.id, status === 'needs-approval')
   const secretRequest = useSecretRequest(session.id)
+  const browserAccess = useBrowserAccess(session.id)
   const plan = approval?.plan === undefined ? props.plan : undefined
   const checklist = props.todos ?? []
   const showChecklist = checklist.length > 0 && (session.vendor === 'codex' || checklist.some((todo) => todo.status !== 'completed'))
@@ -774,6 +777,7 @@ export function Composer(props: {
   return (
     <div className="composer" onFocusCapture={(e) => { keyboardInCard.current = !!(e.target as HTMLElement).closest('.approval, .question-card') }}>
       {secretRequest && <SecretCard key={secretRequest.id} request={secretRequest} label={label} />}
+      {browserAccess && <BrowserAccessCard key={browserAccess.id} request={browserAccess} label={label} />}
       {approval?.questions?.length ? (
         <QuestionCard
           key={approval.id}

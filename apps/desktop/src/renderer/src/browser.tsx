@@ -220,6 +220,11 @@ function BrowserPageSizeDialog(props: {
   )
 }
 
+/** The id of the page a tab shows, once it is ready (for the main process, which works an agent's tab). */
+export function guestIdOf(pageId: string): number | undefined {
+  return navs.get(pageId)?.guestId
+}
+
 function useNav(pageId: string): PageNav {
   return useSyncExternalStore(listeners.subscribe, () => navs.get(pageId) ?? NO_NAV)
 }

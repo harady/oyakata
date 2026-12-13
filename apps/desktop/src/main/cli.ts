@@ -30,6 +30,7 @@ import {
   type SecretCommand,
   type SessionSendRequest,
   type WindowCliRequest,
+  type BrowserCommand,
 } from '@oyakata/core'
 import { installWindowsLauncher } from '../shared/windowsLauncher'
 import { runAsk } from './ask'
@@ -106,6 +107,8 @@ export function handleCli(
   inventory: (request: CliInventoryRequest, home: string | undefined, from: string | undefined) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
   /** `oyakata secret request`: held until the person answers the card (see secrets.ts). */
   secret: (sessionId: string, request: SecretCommand) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
+  /** `oyakata browser …`: works the session's one browser tab (see agentBrowser.ts). */
+  browser: (sessionId: string, request: BrowserCommand) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
 ): Promise<CliReply> {
   const body = (payload ?? {}) as { session?: unknown; args?: unknown; cwd?: unknown }
   if (!sessionId || !isSession(sessionId)) return Promise.resolve({ ok: false, message: 'oyakata: this session is not running in the app' })
@@ -130,6 +133,7 @@ export function handleCli(
     )
   }
   if (read.kind === 'secret-request') return secret(sessionId, read)
+  if (read.kind === 'browser') return browser(sessionId, read)
   if (read.kind === 'debug-profile') return Promise.resolve(profile(read.seconds))
   if (read.kind === 'schedule') {
     if (read.action !== 'add') return scheduleCommand(sessionId, read, agentEnded(sessionId))

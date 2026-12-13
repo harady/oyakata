@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { StatePatch, AgentInfo, ApprovalRequest, SecretRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
+import type { StatePatch, AgentInfo, ApprovalRequest, SecretRequest, BrowserAccessRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
 import type { AgentEvent, BrowserDownload, BrowserShortcut, KeepAwakeStatus, OyakataApi, StatusSource, TerminalSize, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
@@ -366,6 +366,24 @@ const api: OyakataApi = {
     ipcRenderer.on('secret:cleared', handler)
     return () => ipcRenderer.removeListener('secret:cleared', handler)
   },
+  pendingBrowserAccess: () => ipcRenderer.invoke('browser-access:pending'),
+  answerBrowserAccess: (id, allow) => ipcRenderer.invoke('browser-access:answer', id, allow),
+  onBrowserAccessRequest: (listener) => {
+    const handler = (_e: IpcRendererEvent, request: BrowserAccessRequest) => listener(request)
+    ipcRenderer.on('browser-access:request', handler)
+    return () => ipcRenderer.removeListener('browser-access:request', handler)
+  },
+  onBrowserAccessCleared: (listener) => {
+    const handler = (_e: IpcRendererEvent, id: string, sessionId: string) => listener(id, sessionId)
+    ipcRenderer.on('browser-access:cleared', handler)
+    return () => ipcRenderer.removeListener('browser-access:cleared', handler)
+  },
+  onAgentBrowserOpen: (listener) => {
+    const handler = (_e: IpcRendererEvent, id: string, sessionId: string, url: string) => listener(id, sessionId, url)
+    ipcRenderer.on('agentbrowser:open', handler)
+    return () => ipcRenderer.removeListener('agentbrowser:open', handler)
+  },
+  answerAgentBrowserOpen: (id, guestId) => ipcRenderer.send('agentbrowser:opened', id, guestId),
   spawn: (req) => ipcRenderer.invoke('pty:spawn', req),
   adoptable: (sessionId) => ipcRenderer.invoke('host:adoptable', sessionId),
   keepOnlySessions: (sessionIds) => ipcRenderer.send('host:keep-only', sessionIds),

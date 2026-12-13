@@ -8,6 +8,7 @@ import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
 import { pendingApprovals, releaseSession } from './approvals'
 import { releaseSecrets } from './secrets'
+import { releaseBrowser } from './agentBrowser'
 import { agentsWorkingChanged, appState, isWorkingStatus, noteWorking, savedSettings, sessionById } from './appState'
 import { delegated, noteStatus } from './attention'
 import { refreshChatFolders } from './chatWatch'
@@ -405,6 +406,7 @@ export function createSessionRuntime() {
         }
         ptys.delete(req.sessionId)
         releaseSecrets(req.sessionId)
+        releaseBrowser(req.sessionId)
         forgetSession(req.sessionId)
         exitedSessions.add(req.sessionId)
         for (const { win, pageId } of openWindows()) {
@@ -489,6 +491,7 @@ export function killSession(sessionId: string): void {
   // Its exit, once ptys no longer holds it, cleans up nothing (see runTerminal): forgotten here.
   ptys.delete(sessionId)
   releaseSecrets(sessionId)
+  releaseBrowser(sessionId)
   // One a host left running runs, that no window took up: ended there.
   endFound(sessionId)
   forgetSession(sessionId)
