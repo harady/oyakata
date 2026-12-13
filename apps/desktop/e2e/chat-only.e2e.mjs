@@ -740,12 +740,33 @@ try {
   await page.locator('.tab.file-tab', { hasText: 'Preview of Sizes-' }).click({ button: 'middle' })
   check('closing the preview tab leaves the chat alone', await until(async () => (await page.locator('.tab.file-tab').count()) === 0 && (await page.locator('.pane').count()) === 1), String(await page.locator('.pane').count()))
   await turnEnded()
+  // The reply being written must not go away and come back as its turn ends: the chat jumped.
+  await page.evaluate(() => {
+    const seen = (window.__turnEnd = { reverted: false, shrank: 0, started: false, top: 0 })
+    const tick = () => {
+      const list = document.querySelector('.chat-list')
+      const last = [...(list?.querySelectorAll('.md') ?? [])].at(-1)?.textContent ?? ''
+      if (last.startsWith('Got')) seen.started = true
+      else if (seen.started) seen.reverted = true
+      if (seen.started && list) {
+        seen.shrank = Math.max(seen.shrank, seen.top - list.scrollHeight)
+        seen.top = Math.max(seen.top, list.scrollHeight)
+      }
+      seen.frame = requestAnimationFrame(tick)
+    }
+    tick()
+  })
   await box.fill('after the figure')
   await box.press('Enter')
   const afterShown = await until(async () => (await page.evaluate(() => [...document.querySelectorAll('.chat-user-text')].at(-1)?.textContent)) === 'after the figure')
   if (!afterShown) await shotTasks('chat-after-figure.png')
   const afterState = await page.evaluate(() => JSON.stringify({ users: [...document.querySelectorAll('.chat-user-text')].slice(-3).map((el) => el.textContent), composer: (document.querySelector('.composer')?.textContent ?? '').slice(0, 200), streaming: document.querySelectorAll('.chat-streaming').length, stop: document.querySelectorAll('.composer .stop').length, tail: [...(document.querySelector('.chat-list')?.children ?? [])].slice(-5).map((el) => el.className) }))
   check('a message sent after the figure still shows', afterShown, afterState)
+  await turnEnded()
+  await new Promise((r) => setTimeout(r, 1500))
+  const turnEnd = await page.evaluate(() => (cancelAnimationFrame(window.__turnEnd.frame), window.__turnEnd))
+  check('the reply does not go and come back as its turn ends', turnEnd.started && !turnEnd.reverted, JSON.stringify(turnEnd))
+  check('and the chat does not get shorter', turnEnd.shrank <= 2, JSON.stringify(turnEnd))
   // The chat is longer now: a figure is not squeezed to its border by what is added below it.
   check('the figure keeps its height as the chat grows', ((await visual.boundingBox())?.height ?? 0) >= visualHeight, String((await visual.boundingBox())?.height))
   await turnEnded()

@@ -95,7 +95,8 @@ export function ChatView(props: {
   const chatOnly = runsChatOnly(session)
   const showTerminal = chatOnly || chatTerminal().remote ? undefined : props.onShowTerminal
   const streaming = useStreamingReply(session.id)
-  const streamingText = useMemo(() => streamingReplyText(streaming, items), [streaming, items])
+  // Kept past the turn's end only for this conversation: one cleared has none of it.
+  const streamingText = useMemo(() => (streaming.ended && !items.length ? [] : streamingReplyText(streaming, items)), [streaming, items])
   // Interruptions the app caused with Send now are not shown; the messages they brought in
   // are marked as sent now. The user's own Esc still shows as an interruption.
   const steerTimes = useSteerTimes(session.id)
@@ -306,7 +307,8 @@ export function ChatView(props: {
         ))}
         {streamingText.map((text, i) => (
           <div key={`streaming:${i}`} className="chat-streaming">
-            <MessageText text={text} />
+            {/* The same height as the message it turns into, the copy row too. */}
+            <MessageText text={text} copy={!chatTerminal().remote} />
           </div>
         ))}
         {/* Full access chosen as the turn ran: the app allowed what it asked from then on. */}
@@ -314,15 +316,20 @@ export function ChatView(props: {
         {compactionError && (
           <p className="chat-empty" role="alert">{t('Could not compact the conversation: {error}', { error: t(compactionError) })}</p>
         )}
-        {showWorking && (
-          <WorkingRow
-            items={items}
-            asking={status === 'needs-approval'}
-            compacting={compacting}
-            compactingSince={streaming.compactingSince}
-            compactFromHistory={session.vendor !== 'codex' || !chatOnly}
-            resting={streaming.resting}
-          />
+        {/* The working line's room is kept when the turn ends, so the chat does not move as it goes. */}
+        {!showEmpty && (
+          <div className="chat-tail">
+            {showWorking && (
+              <WorkingRow
+                items={items}
+                asking={status === 'needs-approval'}
+                compacting={compacting}
+                compactingSince={streaming.compactingSince}
+                compactFromHistory={session.vendor !== 'codex' || !chatOnly}
+                resting={streaming.resting}
+              />
+            )}
+          </div>
         )}
       </div>
       {!atEnd && (
