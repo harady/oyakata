@@ -35,13 +35,13 @@ async function phonePage(request: Request, env: RelayEnv): Promise<Response> {
   const url = new URL(request.url)
   if (!env.ASSETS || (request.method !== 'GET' && request.method !== 'HEAD')) return new Response('Not found', { status: 404 })
   const path = url.pathname === '/' ? '/mobile.html' : url.pathname
-  const allowed = path === '/mobile.html' || path === '/mobile.webmanifest' || /^\/(assets|icons)\/[^/]+$/.test(path)
+  const allowed = path === '/mobile.html' || path === '/mobile.webmanifest' || path === '/mobile-sw.js' || /^\/(assets|icons)\/[^/]+$/.test(path)
   if (!allowed) return new Response('Not found', { status: 404 })
   const file = await env.ASSETS.fetch(new Request(new URL(path, url), request))
   const headers = new Headers(file.headers)
   for (const [name, value] of Object.entries(PHONE_PAGE_HEADERS)) headers.set(name, value)
-  // The page is looked at again each time, so it always loads the files of the latest build; those are named by their contents.
-  headers.set('cache-control', path.endsWith('.html') ? 'no-cache' : 'public, max-age=31536000, immutable')
+  // The page and its service worker are looked at again each time, so they always load the files of the latest build; those are named by their contents.
+  headers.set('cache-control', path.endsWith('.html') || path === '/mobile-sw.js' ? 'no-cache' : 'public, max-age=31536000, immutable')
   return new Response(file.body, { status: file.status, statusText: file.statusText, headers })
 }
 

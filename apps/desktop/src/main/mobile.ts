@@ -309,9 +309,9 @@ const TYPES: Record<string, string> = {
 /** The page's own files only: never anything outside its folder, nor the app's own page. */
 function pageFile(url: string): string | null {
   const path = url === '/' ? 'mobile.html' : url.replace(/^\/+/, '')
-  // The page, its own files, and what makes it an app on the phone's home screen (its manifest
-  // and icons); nothing else.
-  if (path !== 'mobile.html' && path !== 'mobile.webmanifest' && !path.startsWith('assets/') && !path.startsWith('icons/')) return null
+  // The page, its own files, what makes it an app on the phone's home screen (its manifest
+  // and icons), and its service worker (the notes, see mobile-sw.js); nothing else.
+  if (path !== 'mobile.html' && path !== 'mobile.webmanifest' && path !== 'mobile-sw.js' && !path.startsWith('assets/') && !path.startsWith('icons/')) return null
   const full = normalize(join(pageDir, path))
   const inside = relative(pageDir, full)
   return !inside.startsWith('..') && existsSync(full) ? full : null
@@ -364,7 +364,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (!file) return send(res, 404, { error: 'Not found' })
     res.writeHead(200, {
       'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
-      'cache-control': file.endsWith('.html') ? 'no-cache' : 'public, max-age=31536000, immutable',
+      // The page and its service worker are looked at again each time; the rest is named by its contents.
+      'cache-control': file.endsWith('.html') || file.endsWith('mobile-sw.js') ? 'no-cache' : 'public, max-age=31536000, immutable',
       // The page runs only its own scripts, and talks only to this server.
       'content-security-policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
       'x-content-type-options': 'nosniff',

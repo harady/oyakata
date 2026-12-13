@@ -389,6 +389,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Pairing code': 'ペアリングコード',
   Connected: '接続済み',
   'Reconnecting…': '再接続中…',
+  'Notify this phone when an agent finishes or needs you': 'エージェントが終わったときや返事を待つときに、このスマートフォンに通知する',
+  'Notifications are blocked for this page. Allow them in the browser’s settings for this site.': 'このページの通知はブロックされています。ブラウザーのこのサイトの設定で許可してください。',
   'First message': '最初のメッセージ',
   'Starting…': '開始中…',
   'It could not be started.': '始められませんでした。',

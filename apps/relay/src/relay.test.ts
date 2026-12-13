@@ -130,6 +130,10 @@ test('the phone\'s page and its own files are served, and nothing else of the bu
   const script = await handleRelayRequest(new Request('https://relay.example.dev/assets/mobile-abc.js'), e, rt)
   assert.match(script.headers.get('cache-control') ?? '', /immutable/)
   assert.match(script.headers.get('content-security-policy') ?? '', /frame-ancestors 'none'/)
+  // The service worker (the notes) is looked at again each time, so a new build takes its place.
+  const worker = await handleRelayRequest(new Request('https://relay.example.dev/mobile-sw.js'), e, rt)
+  assert.equal(worker.status, 200)
+  assert.equal(worker.headers.get('cache-control'), 'no-cache')
   for (const path of ['/index.html', '/assets/a/b.js', '/other']) {
     assert.equal((await handleRelayRequest(new Request(`https://relay.example.dev${path}`), e, rt)).status, 404, path)
   }
