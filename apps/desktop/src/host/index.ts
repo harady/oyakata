@@ -280,7 +280,10 @@ function send(message: FromHost): void {
   if (client && !client.destroyed) client.write(messageLine(message))
 }
 
-/** Stops every terminal with all it started, removes the info file if it is still this host's, and ends. */
+/**
+ * Stops every terminal with all it started, removes the info file if it is still this host's and
+ * the socket it listens on (on Windows a pipe, which goes by itself), and ends.
+ */
 function end(code: number): void {
   killTreesSync([...terminals.values()].map((r) => r.p.pid))
   terminals.clear()
@@ -290,6 +293,7 @@ function end(code: number): void {
   } catch {
     // Not there, or not readable: nothing of ours to remove.
   }
+  if (process.platform !== 'win32' && server.listening) rmSync(pipe, { force: true })
   process.exit(code)
 }
 
