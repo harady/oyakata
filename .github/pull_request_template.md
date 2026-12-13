@@ -2,7 +2,7 @@
 
 ## Problem
 
-<!-- What is wrong or missing, and who meets it. Link the issue: Fixes #123. -->
+<!-- What is wrong or missing, and who meets it. Link the issue: Fixes #123. If you are not a maintainer, the link is required unless this is a small fix for an obvious bug. Without it, we ask you to talk it over in an issue before we review; a feature without an agreed issue is closed. -->
 
 ## Change
 
@@ -11,3 +11,7 @@
 ## How it was checked
 
 <!-- The checks you ran (pnpm typecheck, pnpm test, pnpm build, and the end-to-end checks for the part you changed) and what you saw. For a change on screen, add screenshots of before and after. -->
+
+## Agent review
+
+<!-- A few lines summing up the review by the coding agent you used: does it work on Windows, macOS and Linux, does it make the app heavier, how does it look on screen, is it safe? If you used no agent, check these yourself. -->

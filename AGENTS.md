@@ -34,7 +34,7 @@ If a task needs context that is private, keep it out of the repository and descr
 ## Pull requests
 
 - One problem per pull request, on a branch of its own with an English name.
-- Write the title and description in English. The description has three parts, as in [the template](.github/pull_request_template.md): **Problem**, **Change** and **How it was checked**. Keep it short: what changed and why, and the checks you ran with what you saw.
+- Write the title and description in English. The description has three parts plus an agent review, as in [the template](.github/pull_request_template.md): **Problem**, **Change** and **How it was checked**. Keep it short: what changed and why, and the checks you ran with what you saw. Add a few lines under the template's **Agent review**, as [CONTRIBUTING.md](CONTRIBUTING.md) says.
 - The rules for commits hold for the description and every comment too: no private information, as listed above.
 
 ## Checking your changes without disturbing the user
