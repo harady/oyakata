@@ -492,12 +492,25 @@ try {
   check('Git folder names are shown with their original characters', await until(async () => (await firstPath.innerText()) === '資料/'))
   await box.press('Tab')
   check('the inserted folder name retains those characters', await until(async () => (await box.inputValue()) === 'Read @資料 '))
+  // Watched from before the message goes: the newest words of a reply are drawn faint for a moment.
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.evaluate(() => {
+    window.__replyFaded = false
+    const watch = setInterval(() => {
+      if (![0, 1, 2, 3, 4].some((i) => CSS.highlights.get(`reply-fade-${i}`)?.size)) return
+      window.__replyFaded = true
+      clearInterval(watch)
+    }, 5)
+  })
   await box.fill('hello')
   await box.press('Enter')
   check('the first pieces are visible before the rest of the reply arrives', await until(async () => {
     const partial = await page.locator('.chat-streaming').innerText()
     return partial.includes('Got it') && !partial.includes('This reply came in pieces.')
   }))
+  check('the words of a reply being written come in faint, then are fully drawn', await until(async () => page.evaluate(() =>
+    window.__replyFaded && [0, 1, 2, 3, 4].every((i) => !CSS.highlights.get(`reply-fade-${i}`)?.size))))
+  await page.emulateMedia({ reducedMotion: null })
   writeFileSync(finishHello, '')
   check('then from the conversation file, once', await until(async () => (await page.locator('.chat-list').innerText()).includes('This reply came in pieces.') && (await page.locator('.chat-streaming').count()) === 0))
   check('the message shows as the user’s', (await page.locator('.chat-user', { hasText: 'hello' }).count()) === 1)
