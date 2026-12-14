@@ -205,9 +205,9 @@ function imageData(path: string): string | null {
 export function streamSend(sessionId: string, text: string, attachments: readonly ChatAttachment[]): boolean {
   const s = sessions.get(sessionId)
   if (!s) return false
-  const images = attachments.filter((a) => a.image).map((a) => imageData(a.path))
+  const images = attachments.map((a) => (a.image ? imageData(a.path) : null))
   // An image that could not be read is named instead, so the agent can still try to open it.
-  const named = attachments.filter((a, i) => !a.image || images[i] === null).map((a) => a.path)
+  const named = attachments.filter((_, i) => images[i] === null).map((a) => a.path)
   const body = chatInput([...named, text].filter((x) => x.trim()).join('\n')) ?? ''
   const shown = images.filter((x): x is string => x !== null)
   if (!body && !shown.length) return false
