@@ -1,8 +1,9 @@
 import type { CliReply, SessionStatus } from '@oyakata/core'
 import type { AgentEvent, StatusSource, TerminalSize } from './api'
+import { TerminalInputModes } from './terminalModes.ts'
 
 /** What arrives on the pipe, read into messages (see pipeMessages.ts). */
-export { MessageReader } from './pipeMessages'
+export { MessageReader } from './pipeMessages.ts'
 
 // What the app and its session host say to each other.
 //
@@ -190,10 +191,15 @@ export class OutputTail {
   private pending: string[] = []
   private pendingLength = 0
   private cut = false
+  private readonly modes = new TerminalInputModes()
+  private readonly max: number
 
-  constructor(private readonly max = HOST_REPLAY_CHARS) {}
+  constructor(max = HOST_REPLAY_CHARS) {
+    this.max = max
+  }
 
   add(piece: string): void {
+    this.modes.see(piece)
     this.pending.push(piece)
     this.pendingLength += piece.length
     if (this.pendingLength < OUTPUT_BLOCK) return
@@ -213,6 +219,15 @@ export class OutputTail {
     if (!this.cut) return all
     const line = all.indexOf('\n')
     return line < 0 ? '' : all.slice(line + 1)
+  }
+
+  /**
+   * What a terminal is drawn again from: the text, and once its start is gone, the input modes the
+   * program set in it (bracketed paste and the like), which a terminal drawn from the rest alone
+   * would not be in.
+   */
+  again(): string {
+    return this.cut ? this.text() + this.modes.switches() : this.text()
   }
 }
 

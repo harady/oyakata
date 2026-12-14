@@ -562,7 +562,7 @@ function inProcess(spawn: HostSpawn): Terminal {
     replay: () => {
       if (ended) return false
       queueMicrotask(() => {
-        if (!ended) output.emit({ data: kept.text(), again: true, size })
+        if (!ended) output.emit({ data: kept.again(), again: true, size })
       })
       return true
     },
