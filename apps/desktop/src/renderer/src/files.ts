@@ -34,6 +34,9 @@ export interface ShownImage {
   url: string
   /** An image in the chat (pasted, or a tool gave it) rather than a file the chat names. */
   inChat?: true
+  /** For an image in the chat, the file a tool read it from, and when (see chatImagePath). */
+  source?: string
+  readAt?: number
   /** The chat it was opened from, which marks on it can be sent to. */
   sessionId?: string
   /** The chat's images in the order shown, when there are several: the viewer steps through them. */
@@ -79,9 +82,17 @@ export async function openFigureInTab(document: string, title: string, origin: C
 /** Images the app shows itself; other files open in the program the system picks. */
 const VIEWABLE_IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i
 
+/** The file a tool read an image of the chat from, and when, as its element names them. */
+function readFrom(el: HTMLElement): Pick<ShownImage, 'source' | 'readAt'> {
+  const source = el.dataset.viewerSource
+  if (!source) return {}
+  const at = Number(el.dataset.viewerReadAt)
+  return Number.isFinite(at) && el.dataset.viewerReadAt ? { source, readAt: at } : { source }
+}
+
 /** Shows an image of the chat itself over the app, as a file the chat names is shown. */
 export function showChatImage(url: string, name: string, from?: Element | null): void {
-  const detail: ShownImage = { path: name, url, inChat: true }
+  const detail: ShownImage = { path: name, url, inChat: true, ...(from instanceof HTMLElement ? readFrom(from) : {}) }
   const sessionId = from?.closest<HTMLElement>('.chat')?.dataset.sessionId
   if (sessionId) detail.sessionId = sessionId
   // The other images of the same conversation (marked data-viewer-image), to step to with the arrow keys.
@@ -89,7 +100,7 @@ export function showChatImage(url: string, name: string, from?: Element | null):
   const images: ShownImage[] = []
   for (const el of marked) {
     const u = el.dataset.viewerUrl
-    if (u && !images.some((i) => i.url === u)) images.push({ path: el.dataset.viewerName ?? '', url: u, inChat: true })
+    if (u && !images.some((i) => i.url === u)) images.push({ path: el.dataset.viewerName ?? '', url: u, inChat: true, ...readFrom(el) })
   }
   const at = images.findIndex((i) => i.url === url)
   if (images.length > 1 && at >= 0) detail.group = { images, at }

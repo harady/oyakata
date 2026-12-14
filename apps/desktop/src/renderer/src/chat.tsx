@@ -30,7 +30,7 @@ import { onFirstMessage, waitingFirstMessage } from './firstMessages'
 import { currentLanguage, t } from './i18n'
 import { useSteerTimes } from './steers'
 import { nextNoted, useCompacting, useCompactionAskedSince } from './compacting'
-import { ATTACH_EVENT, useFileDrop } from './attachments'
+import { ATTACH_EVENT, useFileDrop, type DraggedChatImage } from './attachments'
 import { useSessionAttachments } from './draftAttachments'
 import { ChatTasks } from './chatTasks'
 import { ChatFind, type ChatFindMatch, type ChatFindOutside } from './chatFind'
@@ -182,8 +182,15 @@ export function ChatView(props: {
 
   // Files and images waiting in the message box, added by dropping them anywhere on the chat
   // or pasting them into the box.
-  const { attachments, loading: attachmentsLoading, error: attachmentsError, tooLarge: attachmentsTooLarge, addFiles, addPaths, remove, discard } = useSessionAttachments(session.id, !chatTerminal().remote)
-  const { dropping, handlers: dropHandlers } = useFileDrop(addFiles)
+  const { attachments, loading: attachmentsLoading, error: attachmentsError, tooLarge: attachmentsTooLarge, addFiles, addPaths, addNamedImages, remove, discard } = useSessionAttachments(session.id, !chatTerminal().remote)
+  // An image of a conversation (this one's or another's) dropped on the box goes as its path: the
+  // picture is in that conversation already, and the agent opens the file only when it needs to.
+  const takeChatImage = (dragged: DraggedChatImage) => {
+    void window.oyakata.chatImagePath(dragged.image, dragged.source, dragged.readAt).catch(() => null).then((path) => {
+      if (path) addNamedImages([path])
+    })
+  }
+  const { dropping, takingImage, handlers: dropHandlers } = useFileDrop(addFiles, true, chatTerminal().remote ? undefined : takeChatImage)
   // A file attached from a file's menu (the file tree, a path a terminal printed).
   useEffect(() => {
     const onAttach = (e: Event) => {
@@ -271,7 +278,7 @@ export function ChatView(props: {
     <ChatFindTarget.Provider value={searchMatch?.itemId}>
     <div
       ref={chatRef}
-      className={`chat${dropping ? ' dropping' : ''}`}
+      className={`chat${dropping ? ' dropping' : ''}${takingImage ? ' taking-image' : ''}`}
       // Esc here stops this session's agent, and a key that shows this session puts the keyboard in its box.
       data-session-id={session.id}
       {...dropHandlers}

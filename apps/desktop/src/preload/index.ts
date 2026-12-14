@@ -206,6 +206,7 @@ const api: OyakataApi = {
   openMedia: (path, cwd) => ipcRenderer.invoke('media:open', path, cwd),
   closeMedia: (url) => ipcRenderer.send('media:close', url),
   openChatImage: (address) => ipcRenderer.invoke('chat-image:open', address),
+  chatImagePath: (image, source, readAt) => ipcRenderer.invoke('chat-image:path', image, source, readAt),
   grokImageNamed: (conversation, name) => ipcRenderer.invoke('chat-image:grok-named', conversation, name),
   editors: () => ipcRenderer.invoke('editors:list'),
   imageFile: (path, cwd) => ipcRenderer.invoke('file:image', path, cwd),

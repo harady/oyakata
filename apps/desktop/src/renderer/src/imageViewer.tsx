@@ -3,12 +3,14 @@
 // between fitted and zoomed, and when the chat has several images the left and right keys
 // (or the arrows) step through them, sliding sideways unless the system asks for less motion.
 // Esc or a click outside closes it; the image can also be opened in the program the system
-// picks. The keyboard stays inside while it is open (Tab goes round its buttons) and goes back
-// to what opened it when it closes.
+// picks, or (an image of the chat) dragged by its handle to a message box, which names its path.
+// The keyboard stays inside while it is open (Tab goes round its buttons) and goes back to what
+// opened it when it closes.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import { ATTACH_EVENT, chatTakesFiles } from './attachments'
+import { ATTACH_EVENT, chatTakesFiles, dragChatImage } from './attachments'
 import { addToChatDraft } from './chatDraft'
+import { chatTerminal } from './chatTerminal'
 import { SHOW_IMAGE_EVENT, type ShownImage } from './files'
 import { t } from './i18n'
 import { marksMessage, renderMarked, type ImageMark } from './imageMarks'
@@ -38,6 +40,8 @@ export function ImageViewer() {
   /** A mark being drawn by a drag, in the image's pixels. */
   const [drawing, setDrawing] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
   const [sendFailed, setSendFailed] = useState(false)
+  /** The image is being dragged to a message box: the viewer lets the drop through to what is under it. */
+  const [handing, setHanding] = useState(false)
   const canvas = useRef<HTMLDivElement>(null)
   const dialog = useRef<HTMLElement>(null)
   const body = useRef<HTMLDivElement>(null)
@@ -243,7 +247,7 @@ export function ImageViewer() {
   const percent = natural ? Math.round(view.s * 100) : 100
   const atFit = natural !== null && view.s <= fitScale() * 1.001
   return (
-    <div className="image-viewer-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+    <div className={`image-viewer-backdrop${handing ? ' handing' : ''}`} onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <section ref={dialog} className="image-viewer" role="dialog" aria-modal="true" aria-label={name} onKeyDown={keepTabInside}>
         <button ref={closeButton} className="image-viewer-close" aria-label={t('Close')} title={t('Close')} onClick={close}>
           ×
@@ -406,6 +410,24 @@ export function ImageViewer() {
             >
               {percent}%
             </button>
+            {image.inChat && !chatTerminal().remote && (
+              <button
+                className="image-viewer-drag"
+                draggable
+                title={t('Drag into a message box: the agent gets its path, not the picture again')}
+                onDragStart={(e) => {
+                  dragChatImage(e, image.source ? { image: image.url, source: image.source, ...(image.readAt !== undefined ? { readAt: image.readAt } : {}) } : { image: image.url })
+                  // Changed after the drag has begun: changing the page as it begins would end it.
+                  setTimeout(() => setHanding(true))
+                }}
+                onDragEnd={(e) => {
+                  setHanding(false)
+                  if (e.dataTransfer.dropEffect !== 'none') close()
+                }}
+              >
+                {t('Drag into a message')}
+              </button>
+            )}
             {/* A pasted image has no file of its own to open; one a tool gave has (the app keeps it). */}
             {(!image.inChat || image.url.startsWith('oyakata-image:')) && (
               <button

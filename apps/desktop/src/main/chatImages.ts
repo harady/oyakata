@@ -14,8 +14,8 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, realpathSync, statSync, unlinkSync, utimesSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
-import { basename, dirname, join, relative, sep } from 'node:path'
-import type { ChatEntry } from '@oyakata/core'
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
+import { isImageFile, type ChatEntry } from '@oyakata/core'
 import { codexHome, grokHome } from './vendorHome.ts'
 
 export const CHAT_IMAGE_SCHEME = 'oyakata-image'
@@ -258,6 +258,39 @@ export async function serveChatImage(url: string, origin: string | null = null):
 /** The file behind an address of ours, to open in another program; null for anything else. */
 export function chatImageFile(address: unknown): string | null {
   return typeof address === 'string' && address.startsWith(`${CHAT_IMAGE_SCHEME}://`) ? fileOf(address) : null
+}
+
+/**
+ * Where an image of the chat is, for an agent to be given its path rather than the picture (the
+ * picture is in that conversation already). That is the file a tool read it from (`source`) while
+ * the file still holds that picture: not changed since `readAt`, when the tool's result was
+ * recorded (the agent may have sent the picture smaller, so the two need not be the same bytes),
+ * or holding the very same bytes. Otherwise it is the file behind its address. A picture given as
+ * a data URL (one the user pasted) is written to the app's folder first, as one a tool gave is.
+ * Null when there is none.
+ */
+export async function chatImagePath(image: unknown, source?: unknown, readAt?: unknown): Promise<string | null> {
+  if (typeof image !== 'string') return null
+  const address = DATA_URL.test(image) ? chatImageAddress(image) : image
+  const file = chatImageFile(address)
+  if (!file) return null
+  await writing.get(basename(file))
+  if (!existsSync(file)) return null
+  // The app's copy is named by its picture: a source with the same picture is that file unchanged.
+  const name = basename(file)
+  if (address!.startsWith(`${CHAT_IMAGE_SCHEME}://chat/`) && typeof source === 'string' && isAbsolute(source) && isImageFile(source)) {
+    try {
+      const info = statSync(source)
+      if (info.isFile() && typeof readAt === 'number' && info.mtimeMs <= readAt) return source
+      if (info.isFile() && info.size * 4 / 3 <= MAX_BASE64) {
+        const hash = createHash('sha256').update((await readFile(source)).toString('base64')).digest('hex')
+        if (name.startsWith(hash + '.')) return source
+      }
+    } catch {
+      // Gone or not readable: the copy is sent.
+    }
+  }
+  return file
 }
 
 /** Removes the files not shown for a month, then the oldest beyond the total. */
