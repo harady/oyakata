@@ -571,7 +571,7 @@ export function Pane(props: {
   })
   const newButton = (
     <button className="tab-new" title={t('New session in this pane. Right-click for more options.')}
-      aria-label={t('New session in this pane')} aria-haspopup="menu" aria-expanded={paneMenu?.tab === null}
+      aria-label={t('New session in this pane')}
       onClick={props.onNewHere} {...paneMenuEvents(null)}>
       ＋
     </button>
