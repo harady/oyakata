@@ -149,6 +149,7 @@ import {
   type Workbench,
   type SessionStatus,
   type VendorId,
+  yourTurnItems,
 } from '@oyakata/core'
 import { insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
 import * as terminals from './terminalPool'
@@ -160,6 +161,7 @@ import { useAppShortcuts } from './appMenu'
 import { setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
 import { FileContentPalette, JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
+import { YourTurn } from './yourTurn'
 import { ConversationVisits } from './conversationVisits'
 import { BrowserLayer, guestIdOf } from './browser'
 import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
@@ -265,9 +267,11 @@ export function App() {
   }, [completeEditorJump, editorJump, state])
   const [showSettings, setShowSettings] = useState(false)
   const [codexWorktreeSession, setCodexWorktreeSession] = useState<Session | null>(null)
-  const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | 'contents' | 'activity' | 'resources' | null>(null)
+  const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | 'contents' | 'activity' | 'resources' | 'turn' | null>(null)
   const [paletteQuery, setPaletteQuery] = useState('')
   const closePalette = () => { setPaletteQuery(''); setOverlay(null) }
+  // Answered from "Your turn" and not yet seen at work: left out of it, and of its count.
+  const [answered, setAnswered] = useState<ReadonlyMap<string, number>>(new Map())
   useEffect(() => {
     if (overlay === 'jump') window.oyakata.countFeature('jump')
     else if (overlay === 'files' || overlay === 'contents') window.oyakata.countFeature('search')
@@ -1268,6 +1272,7 @@ export function App() {
     pageNotes: pageNotesSending,
     onEvenPanes: () => changeLayout((l) => evenLayout(l)),
   }
+  const turns = yourTurnItems(state, paneProps.statusOf).filter((item) => answered.get(item.session.id) !== item.since)
 
   showSessionRef.current = (id, highlight = false) => {
     // Archived since it was notified: brought back to the list first, as clicking it in the archive does.
@@ -1614,6 +1619,8 @@ export function App() {
           }}
           onNew={(cwd) => openNew({ cwd })}
           onScheduled={openScheduled}
+          turns={turns.length}
+          onYourTurn={() => setOverlay('turn')}
           shownSessionIds={new Set(panesOf(wb.layout).flatMap((p) => (p.sessionId ? [p.sessionId] : [])))}
           focusedSessionId={findPane(wb.layout, focusedId)?.sessionId ?? null}
           selectedScheduledTask={panesOf(wb.layout).some((p) => p.sessionId === SCHEDULED_TAB) ? scheduledChosen : null}
@@ -1786,6 +1793,8 @@ export function App() {
           currentFolder={shownSession && !shownSession.draft ? shownSession.cwd : undefined}
           initialQuery={paletteQuery}
           activityOnly={overlay === 'activity'}
+          turns={turns.length}
+          onYourTurn={() => setOverlay('turn')}
           pullRequestNumberOf={(session) => pullRequestOf(session)?.number}
           openTabs={panesOf(wb.layout).flatMap((pane) => tabsOf(pane).flatMap((id) => {
             const file = isFileTab(id) ? fileTabPath(id) : isHtmlPreviewTab(id) ? htmlPreviewPath(id) : null
@@ -1802,6 +1811,7 @@ export function App() {
           onClose={closePalette}
         />
       )}
+      {overlay === 'turn' && <YourTurn items={turns} onSent={(item) => setAnswered((all) => new Map(all).set(item.session.id, item.since))} onOpen={(item) => { setOverlay(null); jumpTo(item) }} onClose={() => setOverlay(null)} />}
       {overlay === 'files' && sideFolder && <QuickOpen folder={sideFolder} initialQuery={paletteQuery}
         onOpen={(path) => openFileTab(path, true)} onClose={closePalette} />}
       {overlay === 'contents' && sideFolder && <FileContentPalette key={sideFolder} folder={sideFolder} onClose={closePalette}

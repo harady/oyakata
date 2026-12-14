@@ -1740,3 +1740,24 @@ button.check-name:hover { text-decoration: underline; }
 .mcp-actions { grid-column: 2; display: flex; gap: 4px; justify-self: end; }
 .mcp-add { margin-top: 8px; }
 .mcp-add input, .mcp-add textarea { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); min-width: 0; }
+
+/* "Your turn": the sessions waiting for the person, answered one after another (see yourTurn.tsx). */
+.side-turn { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; margin-bottom: 6px; border: 1px solid var(--ask); border-radius: 8px; background: var(--panel); padding: 6px 10px; font-weight: 600; text-align: left; }
+.side-turn:hover { background: var(--off-soft); }
+.turn-count { min-width: 18px; border-radius: 9px; background: var(--ask); color: var(--on-accent); padding: 0 5px; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.palette-turn { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; margin: 0 10px 8px; }
+.palette.your-turn { width: min(720px, calc(100vw - 32px)); max-height: 76vh; }
+.turn-list { list-style: none; margin: 0; padding: 4px 10px 10px; overflow-y: auto; }
+.turn-list > li { border: 1px solid transparent; border-radius: 10px; }
+.turn-list > li.open { border-color: var(--line); margin-bottom: 4px; }
+.turn-row { display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 4px; }
+.turn-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; border: 0; border-radius: 8px; background: none; padding: 5px 6px; text-align: left; }
+.turn-pick:hover { background: var(--off-soft); }
+.turn-title { flex-shrink: 0; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.turn-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+.turn-answer { display: flex; flex-direction: column; gap: 8px; padding: 0 10px 10px; }
+.turn-last { margin: 0; max-height: 160px; overflow: auto; font: inherit; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
+.turn-note { margin: 0; font-size: 13px; }
+.turn-write { display: flex; align-items: flex-end; gap: 8px; }
+.turn-write textarea { flex: 1; min-width: 0; resize: vertical; border: 1px solid var(--line); border-radius: 8px; background: var(--field); color: var(--ink); padding: 6px 10px; font: inherit; font-size: 13px; }
+.turn-write textarea:focus { border-color: var(--focus); outline: 0; }

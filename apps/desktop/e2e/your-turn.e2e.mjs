@@ -1,0 +1,179 @@
+// End-to-end check of "Your turn": the sessions waiting for the person, counted at the top of the
+// sidebar and answered one after another in one box.
+//
+//   pnpm build && node e2e/your-turn.e2e.mjs
+//
+// Runs hidden like layout.e2e.mjs. The Claude Code sessions run a stand-in that posts the app's
+// hooks when a file next to it says so, and writes down what is typed to it.
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
+
+const RECENT = Date.now() - 3_600_000
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const repo = resolve(appDir, '../..')
+const shotsDir = join(repo, '.scratch', 'e2e')
+const userData = tempFolder()
+mkdirSync(join(userData, 'claude-home', 'projects', 'stand-in'), { recursive: true })
+mkdirSync(join(userData, 'codex-home'), { recursive: true })
+mkdirSync(shotsDir, { recursive: true })
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+
+// The conversation the first session's hooks name: what "Your turn" shows the end of.
+const conversations = { s_main: '11111111-1111-4111-8111-111111111111', s_first: '22222222-2222-4222-8222-222222222222', s_second: '33333333-3333-4333-8333-333333333333' }
+writeFileSync(
+  join(userData, 'claude-home', 'projects', 'stand-in', `${conversations.s_first}.jsonl`),
+  [
+    { type: 'user', message: { role: 'user', content: 'Which name should the helper have?' } },
+    { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Two names fit. Which one should I use?' }] } },
+  ].map((line) => JSON.stringify(line)).join('\n') + '\n',
+)
+
+const agent = join(userData, 'stand-in-claude.mjs')
+writeFileSync(
+  agent,
+  `import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+const args = process.argv.slice(2)
+if (args[0] === 'auth' || args.includes('--version')) {
+  console.log(args[0] === 'auth' ? '{"loggedIn":true}' : '2.1.0 (Claude Code)')
+  process.exit(0)
+}
+const arg = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
+const settings = arg('--settings') ? JSON.parse(readFileSync(arg('--settings'), 'utf8')) : {}
+const post = async (name, extra = {}) => {
+  const url = settings.hooks?.[name]?.[0]?.hooks?.[0]?.url
+  if (!url) return ''
+  const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: ${JSON.stringify(conversations)}[process.env.OYAKATA_SESSION_ID], ...extra }) }).catch(() => null)
+  return res ? res.text() : ''
+}
+const cue = process.env.OYAKATA_E2E_CUE_DIR + '/' + process.env.OYAKATA_SESSION_ID
+process.stdout.write('stand-in agent ready\\r\\n')
+setInterval(() => {
+  if (!existsSync(cue)) return
+  const what = readFileSync(cue, 'utf8').trim()
+  rmSync(cue)
+  if (what === 'turn') {
+    void post('UserPromptSubmit')
+    setTimeout(() => void post('Stop'), 300)
+  }
+  if (what === 'ask') {
+    void post('UserPromptSubmit')
+    setTimeout(async () => {
+      writeFileSync(cue + '.decision', await post('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'pnpm build' } }))
+    }, 300)
+  }
+}, 150)
+process.stdin.setRawMode?.(true)
+process.stdin.on('data', (d) => appendFileSync(cue + '.typed', d))
+`,
+)
+const cueDir = join(userData, 'cues')
+mkdirSync(cueDir, { recursive: true })
+const cue = (sessionId, what) => writeFileSync(join(cueDir, sessionId), what)
+const read = (name) => (existsSync(join(cueDir, name)) ? readFileSync(join(cueDir, name), 'utf8') : '')
+
+const claude = (id, title, at) => ({ id, vendor: 'claude', cwd: repo, title, createdAt: at, lastActiveAt: RECENT + at })
+writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    sessions: [claude('s_main', 'Main work', 1), claude('s_first', 'First to wait', 2), claude('s_second', 'Second to wait', 3)],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_main', tabs: ['s_main', 's_first', 's_second'] } }],
+    activeWorkbenchId: 'wb_main',
+    settings: { commands: { claude: `node '${agent}'` } },
+  }),
+)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const until = async (page, fn, timeout = 8000) => {
+  for (const end = Date.now() + timeout; Date.now() < end; await page.waitForTimeout(200)) if (await fn()) return true
+  return false
+}
+
+const app = await electron.launch({
+  executablePath: electronPath,
+  args: [appDir],
+  env: {
+    ...process.env,
+    OYAKATA_USER_DATA: userData,
+    OYAKATA_HIDDEN: '1',
+    OYAKATA_LANGUAGE: 'en',
+    CLAUDE_CONFIG_DIR: join(userData, 'claude-home'),
+    CODEX_HOME: join(userData, 'codex-home'),
+    OYAKATA_E2E_CUE_DIR: cueDir.replace(/\\/g, '/'),
+  },
+})
+const shot = async (name) => {
+  const b64 = await app.evaluate(async ({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((r) => setTimeout(r, 400))
+    return (await wc.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
+}
+
+try {
+  const page = await app.firstWindow()
+  await page.waitForSelector('.pane .xterm')
+  const tab = (title) => page.locator('.pane .tab', { hasText: title })
+  // Each starts when first shown; then back to the first, so the others are out of sight.
+  for (const title of ['First to wait', 'Second to wait', 'Main work']) {
+    await tab(title).click()
+    await page.waitForTimeout(1500)
+  }
+  const turn = page.locator('.sidebar .side-turn')
+  check('nothing waits, so there is no "Your turn"', (await turn.count()) === 0)
+
+  cue('s_first', 'turn')
+  check('a finished turn out of sight is counted', await until(page, async () => (await turn.count()) === 1 && (await turn.innerText()).includes('1')))
+  cue('s_second', 'ask')
+  check('and so is a request for approval', await until(page, async () => (await turn.innerText()).includes('2')), await turn.innerText())
+
+  await turn.click()
+  const box = page.getByRole('dialog', { name: 'Your turn' })
+  const titles = () => box.locator('.turn-title').allInnerTexts()
+  check('the longest waiting comes first', await until(page, async () => (await titles()).join() === 'First to wait,Second to wait'), (await titles()).join())
+  check('the first is open with the end of its last answer', await until(page, async () => (await box.locator('.turn-last').innerText()).includes('Which one should I use?')))
+  await shot('your-turn-1-reply.png')
+
+  const reply = box.getByRole('textbox', { name: 'Reply to First to wait' })
+  await reply.fill('Use the first name')
+  await reply.press('Enter')
+  check('the reply is typed to that session', await until(page, async () => read('s_first.typed').includes('Use the first name')), JSON.stringify(read('s_first.typed')))
+  check('and the next one opens', await until(page, async () => (await titles()).join() === 'Second to wait'), (await titles()).join())
+  const allow = box.locator('.approval').getByRole('button', { name: 'Yes', exact: true })
+  check('with its request and the buttons to answer it', await until(page, async () => (await allow.count()) === 1))
+  await shot('your-turn-2-approval.png')
+  await allow.click()
+  check('allowing it reaches the agent', await until(page, async () => read('s_second.decision').includes('"allow"')), read('s_second.decision'))
+  check('nothing is left', await until(page, async () => (await box.innerText()).includes('Nothing is waiting for you.')), await box.innerText())
+  await page.keyboard.press('Escape')
+  check('and the sidebar stops offering it', await until(page, async () => (await turn.count()) === 0))
+
+  // From the jump palette too.
+  cue('s_first', 'turn')
+  await until(page, async () => (await turn.count()) === 1)
+  await page.keyboard.press(command('Control+j'))
+  const palette = page.getByRole('dialog', { name: 'Jump to a session' })
+  await palette.locator('.palette-turn').waitFor()
+  await page.keyboard.press(command('Control+Enter'))
+  check('Ctrl+Enter in the jump palette opens it', await until(page, async () => (await box.count()) === 1 && (await palette.count()) === 0))
+  await box.locator('.turn-row').getByRole('button', { name: 'Open', exact: true }).click()
+  check('"Open" shows the session in its pane', await until(page, async () => (await box.count()) === 0 && (await tab('First to wait').getAttribute('class')).includes('on')))
+} finally {
+  await app.close().catch(() => {})
+}
+
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)

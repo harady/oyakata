@@ -46,7 +46,7 @@ import { t } from './i18n'
  * A window over the app. It takes the keyboard while open, so keys never reach the
  * terminal behind it (Esc there would stop the agent), and gives it back when closed.
  */
-function Overlay(props: { label: string; className: string; onClose: () => void; onEscape?: (event: globalThis.KeyboardEvent) => void; restoreFocus?: RefObject<boolean>; children: ReactNode }) {
+export function Overlay(props: { label: string; className: string; onClose: () => void; onEscape?: (event: globalThis.KeyboardEvent) => void; restoreFocus?: RefObject<boolean>; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
   const { restoreFocus } = props
   const onEscape = useRef(props.onEscape ?? props.onClose)
@@ -422,6 +422,9 @@ export function JumpPalette(props: {
   currentFolder?: string
   initialQuery?: string
   activityOnly?: boolean
+  /** How many sessions wait for the person, and the way to answer them in turn. */
+  turns?: number
+  onYourTurn?: () => void
   pullRequestNumberOf?: (session: Session) => number | undefined
   openTabs?: readonly { id: string; paneId: string; title: string; detail: string }[]
   onOpenTab?: (paneId: string, id: string) => void
@@ -611,6 +614,9 @@ export function JumpPalette(props: {
     if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && projects.size > 0) {
       e.preventDefault()
       setFilterOpen(true)
+    } else if (e.key === 'Enter' && commandKey(e) && !!props.turns && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+      e.preventDefault()
+      props.onYourTurn?.()
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
       if (count) setIndex((at + (e.key === 'ArrowDown' ? 1 : count - 1)) % count)
@@ -775,6 +781,12 @@ export function JumpPalette(props: {
           onClick={() => { setShowMore(!showMore); setIndex(0); input.current?.focus() }}
         >
           {t(showMore ? 'Show less' : 'Show more')}
+        </button>
+      )}
+      {/* Under the rows: above them it would move them under a resting pointer, which picks one. */}
+      {!!props.turns && !typed && !activity && (
+        <button type="button" className="mini palette-turn" onClick={() => props.onYourTurn?.()}>
+          {t('Your turn')} <span className="turn-count">{props.turns}</span> <kbd>{platform === 'darwin' ? '⌘+Enter' : 'Ctrl+Enter'}</kbd>
         </button>
       )}
     </Overlay>

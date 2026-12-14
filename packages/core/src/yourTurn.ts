@@ -1,0 +1,26 @@
+// "Your turn": the sessions waiting for the person, to answer one after another. One is waiting
+// while its agent asks for approval or asks a question, and when its turn has ended and nobody has
+// looked at it since (the unread mark). The one that has waited longest comes first.
+
+import { jumpItems, type JumpItem } from './jumpPalette.ts'
+import type { AppState } from './index.ts'
+import type { SessionStatus } from './status.ts'
+
+export interface TurnItem extends JumpItem {
+  /** When it last changed to what it is doing now, as near as the app keeps it. */
+  since: number
+}
+
+/** Whether a session with this status, read or not, waits for the person. */
+export function isPersonsTurn(status: SessionStatus, unread: boolean): boolean {
+  if (status === 'needs-approval') return true
+  return unread && (status === 'waiting' || status === 'quiet')
+}
+
+/** The sessions waiting for the person, the longest waiting first. Plain shells are never listed. */
+export function yourTurnItems(state: AppState, statusOf: (sessionId: string) => SessionStatus): TurnItem[] {
+  return jumpItems(state, statusOf, '', null)
+    .filter((item) => item.session.vendor !== 'shell' && isPersonsTurn(item.status, !!item.session.unread))
+    .map((item) => ({ ...item, since: item.session.lastActiveAt ?? item.session.createdAt }))
+    .sort((a, b) => a.since - b.since)
+}

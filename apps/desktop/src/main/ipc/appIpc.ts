@@ -12,7 +12,8 @@ import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
 import { answerSecret, pendingSecrets } from '../secrets'
 import { answerBrowserAccess, pendingBrowserAccess } from '../agentBrowser'
-import { appState, keepState, savedSettings, statePath } from '../appState'
+import { appState, keepState, savedSettings, sessionById, statePath } from '../appState'
+import { lastAnswer } from '../sessionRead'
 import { saveAttachment } from '../attachments'
 import { clearUnread, setUnread } from '../attention'
 import { chatImageFile, grokImageNamed } from '../chatImages'
@@ -551,6 +552,10 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('claude:aiTitle', (_e, vendorSessionId: unknown) => claudeAiTitle(vendorSessionId))
   ipcMain.handle('codex:names', () => currentCodexNames())
   ipcMain.handle('approval:pending', () => pendingApprovals())
+  ipcMain.handle('session:lastAnswer', async (_e, id: unknown) => {
+    const session = typeof id === 'string' ? sessionById(id) : undefined
+    return (session && (await lastAnswer(session))) ?? ''
+  })
   // The value of a secret goes by this channel and no other: to the file, never to a reply or a log.
   ipcMain.handle('secret:pending', () => pendingSecrets())
   ipcMain.handle('secret:answer', (_e, id: unknown, value: unknown) => answerSecret(id, value))

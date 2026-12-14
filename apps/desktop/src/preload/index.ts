@@ -348,6 +348,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('chat:entries', handler)
   },
   pendingApprovals: () => ipcRenderer.invoke('approval:pending'),
+  lastAnswer: (sessionId) => ipcRenderer.invoke('session:lastAnswer', sessionId),
   answerApproval: (id, answer) => ipcRenderer.invoke('approval:answer', id, answer),
   releaseApprovals: (sessionId) => ipcRenderer.send('approval:release', sessionId),
   approvalAnswered: (sessionId) => ipcRenderer.send('agent:approval-answered', sessionId),
