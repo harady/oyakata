@@ -99,6 +99,10 @@ export function useChatWindow(props: {
   // the pointer behind, put elsewhere, or as the browser drops a move after each change of height.
   const heldHeight = useRef(0)
   const held = useRef<(() => void) | null>(null)
+  // Held, in a long conversation read in part: the row kept on the screen, and how far down
+  // the view it starts (see pin). Without it, only empty room shows until the button is let go: the
+  // thumb moves on before a part asked for comes.
+  const pinned = useRef<{ key: string; offset: number } | null>(null)
   const [letGoes, setLetGoes] = useState(0)
   useEffect(() => () => held.current?.(), [])
   const followLatest = () => {
@@ -266,19 +270,25 @@ export function useChatWindow(props: {
     }
     return false
   }
-  // A part read while the scrollbar is held: the rooms take their own heights again, so that the
-  // part sits where it was estimated to (keepHeight then gives the difference to the room below).
+  const landedBlock = (key: string) => blocks.findIndex((b) => blockKey(b) === key || (b.kind === 'turn-steps' && b.blocks.some((x) => blockKey(x) === key)))
+  // A part read while the scrollbar is held: it is shown in the view, wherever the thumb has got to
+  // since it was asked for.
   useLayoutEffect(() => {
     if (!held.current) return
     for (const room of [beforeRef.current, afterRef.current]) if (room) room.style.flexBasis = ''
+    const found = landed?.key ? landedBlock(landed.key) : -1
+    // A line that shows nothing of its own names no row: the part is read around it, so its middle.
+    const index = found < 0 ? Math.floor(blocks.length / 2) : found
+    if (!blocks[index]) return
+    pinned.current = { key: blockKey(blocks[index]!), offset: 0 }
+    if (index < start || index >= end) setRange(windowAround(index))
   }, [landed])
   // Gone to a part (see goToUnread): the view where it was scrolled to in it, once the turn is drawn.
   useLayoutEffect(() => {
     const want = landing.current
     const el = listRef.current
     if (!want || !el || !loaded || landed?.at !== want.at || held.current) return
-    const key = landed.key
-    const index = key ? blocks.findIndex((b) => blockKey(b) === key || (b.kind === 'turn-steps' && b.blocks.some((x) => blockKey(x) === key))) : -1
+    const index = landed.key ? landedBlock(landed.key) : -1
     if (index < 0) {
       landing.current = null
       return
@@ -310,6 +320,58 @@ export function useChatWindow(props: {
       off -= next - was
     }
   }
+  // Moves the rooms so that the pinned row is where it was on the screen, however far the view has
+  // been scrolled since, the list as tall as before.
+  const pin = (el: HTMLElement) => {
+    const room = beforeRef.current
+    if (!pinned.current || !room) return
+    // The pinned row gone with the items it was among (another part took their place): the first
+    // drawn takes over. One still among them is about to be drawn (see the effect on `landed`).
+    if (onPage[0] && !blocks.some((b) => blockKey(b) === pinned.current!.key)) pinned.current = { key: blockKey(onPage[0]), offset: 0 }
+    const at = pinned.current
+    const index = onPage.findIndex((b) => blockKey(b) === at.key)
+    const block = index < 0 ? undefined : blockElement(index)
+    if (!block) return
+    const off = block.offsetTop - el.scrollTop - at.offset
+    if (Math.abs(off) < 1) return
+    room.style.flexBasis = `${Math.max(0, room.offsetHeight - off)}px`
+    keepHeight(el)
+  }
+  // The first row on the screen as the view stood at `top`, to pin there.
+  const rowOnScreen = (el: HTMLElement, top: number) => {
+    for (let i = 0; i < onPage.length; i++) {
+      const row = blockElement(i)
+      if (!row || row.offsetTop >= top + el.clientHeight) return null
+      if (row.offsetTop + row.offsetHeight > top) return { key: blockKey(onPage[i]!), offset: row.offsetTop - top }
+    }
+    return null
+  }
+  // The scrollbar held, and moved to `el.scrollTop`: the rows for that place are shown in the view,
+  // pinned there. Those of a part not read come a moment later (see the effect on `landed`); the
+  // rows on the screen (as it stood at `from`) stay until then.
+  const scrub = (el: HTMLElement, from: number) => {
+    stick.current = false
+    setAtEnd(false)
+    const top = el.scrollTop
+    const belowStart = el.scrollHeight - unreadBelow
+    const where = unreadAbove > 0 && top < unreadAbove ? 'above' : unreadBelow > 0 && top > belowStart ? 'below' : null
+    if (where) {
+      // With none on the screen (the view left the rows before they could be pinned): the first drawn.
+      pinned.current ??= rowOnScreen(el, from) ?? (onPage[0] ? { key: blockKey(onPage[0]), offset: 0 } : null)
+      pin(el)
+      goToUnread(where, where === 'above' ? top : top - belowStart)
+      return
+    }
+    if (landing.current) {
+      dropPart(conversationFor(session), landing.current.at)
+      landing.current = null
+    }
+    const index = Math.min(blocks.length - 1, rowAtHeight(tops, top - unreadAbove))
+    if (index < 0) return
+    pinned.current = { key: blockKey(blocks[index]!), offset: 0 }
+    flushSync(() => setRange(windowAround(index)))
+    keepViewNow.current()
+  }
   // When the conversation changes: the newest in view while following the end; else the block
   // being read where it was.
   const keepView = () => {
@@ -318,6 +380,13 @@ export function useChatWindow(props: {
     measureRows(el)
     if (held.current) {
       keepHeight(el)
+      // The pinned row not drawn yet: its rows first, not those where the view is estimated to be.
+      const at = pinned.current ? blocks.findIndex((b) => blockKey(b) === pinned.current!.key) : -1
+      if (at >= 0 && (at < start || at >= end)) {
+        setRange(windowAround(at))
+        return
+      }
+      pin(el)
       fitWindow(el)
       return
     }
@@ -363,12 +432,13 @@ export function useChatWindow(props: {
   useEffect(() => {
     const el = listRef.current
     // Going to a part not read (see goToUnread): not what is next to the items.
-    if (!el || !loaded || readingFile || landing.current) return
+    // Held, the thumb says where to read (see scrub): reading next to the items would only be in its way.
+    if (!el || !loaded || readingFile || landing.current || held.current) return
     const unfilled = el.scrollHeight - unreadAbove - unreadBelow <= el.clientHeight + EARLIER_AT_PX
     // By where the view is, not by which rows are drawn: only those near it are (see fitWindow).
     if (earlier && (el.scrollTop < unreadAbove + EARLIER_AT_PX || unfilled)) void readEarlier(conversationFor(session))
     else if (later && (el.scrollHeight - unreadBelow - el.scrollTop - el.clientHeight < EARLIER_AT_PX || unfilled)) void readLater(conversationFor(session))
-  }, [session, loaded, earlier, later, readingFile, start, end, blocks, unreadAbove, unreadBelow])
+  }, [session, loaded, earlier, later, readingFile, start, end, blocks, unreadAbove, unreadBelow, letGoes])
   // Shown again: back where it was read, when it was not following the end. Once the whole
   // conversation is in (a long one comes oldest first): looked for in part of it, the block read
   // was not there, and the view stayed days back.
@@ -531,7 +601,21 @@ export function useChatWindow(props: {
     if (!loaded || el.scrollTop === lastTop.current) return
     const near = el.scrollHeight - el.scrollTop - el.clientHeight < 60
     const movedUp = el.scrollTop < lastTop.current - 1
+    const from = lastTop.current
     lastTop.current = el.scrollTop
+    // Held in a long conversation read in part: the thumb says where, and the rows stay on the screen.
+    if (held.current && (unreadAbove > 0 || unreadBelow > 0)) {
+      if (!near) {
+        scrub(el, from)
+        return
+      }
+      // Dragged to the end: the rows there, not those pinned on the way.
+      if (pinned.current) {
+        pinned.current = null
+        for (const room of [beforeRef.current, afterRef.current]) if (room) room.style.flexBasis = ''
+        keepHeight(el)
+      }
+    }
     // Far into a part not read (the scrollbar dragged there): that part, not the one next to what is read.
     if (inUnread(el)) return
     // Back to what is read before the part scrolled to came: it is not gone to.
@@ -570,6 +654,7 @@ export function useChatWindow(props: {
   const letGo = useRef(() => {})
   letGo.current = () => {
     const el = listRef.current
+    pinned.current = null
     if (el && loaded && !stick.current) readAtScroll(el)
     for (const room of [beforeRef.current, afterRef.current]) if (room) room.style.flexBasis = ''
     keepViewNow.current()

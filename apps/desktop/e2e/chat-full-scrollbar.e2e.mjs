@@ -195,22 +195,24 @@ try {
   // staying under the pointer, and on its turn there once let go.
   const box = await list.boundingBox()
   const x = box.x + box.width - 6
-  // Still being dragged, not only once it rests: rows come into view under it on the way.
+  // Still being dragged, far at every move: at each frame painted, rows are on the screen (those
+  // shown stay until the ones for where the thumb has got to are read), not empty room.
   await page.mouse.move(x, box.y + box.height - 24)
   await page.mouse.down()
   await page.mouse.move(x, box.y + box.height * 0.6, { steps: 8 })
+  await page.waitForTimeout(1000)
   let withRows = 0
   for (let i = 0; i < 40; i++) {
-    await page.mouse.move(x, box.y + box.height * (0.6 - (i % 20) / 200))
-    await page.waitForTimeout(50)
-    withRows += await list.evaluate((el) => {
+    await page.mouse.move(x, box.y + box.height * (i % 2 ? 0.55 - i / 100 : 0.2 + i / 100))
+    withRows += await list.evaluate(async (el) => {
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r)))
       const view = el.getBoundingClientRect()
       return [...el.children].some((c) => !c.classList.contains('chat-history-space') && c.getBoundingClientRect().bottom > view.top && c.getBoundingClientRect().top < view.bottom)
     })
   }
   await page.mouse.up()
   console.log(`dragged on without resting: rows in view ${withRows} times of 40`)
-  assert.ok(withRows > 0, 'rows are read while the thumb is still being dragged')
+  assert.equal(withRows, 40, 'rows stay on the screen while the thumb is still being dragged')
   await page.getByRole('button', { name: 'Jump to the latest' }).click()
   await list.getByText(`Answer ${TURNS - 1},`).waitFor({ timeout: 30_000 })
   await page.waitForTimeout(1000)
