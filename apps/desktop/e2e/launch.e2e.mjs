@@ -398,8 +398,7 @@ try {
   check('and leaves nothing behind', saved().sessions.length === 1 && (await page.locator('.pane .tab').count()) === 1)
 
   // A pane's ＋ opens the page as a new tab there, in that pane's folder. A first message starts it.
-  await page.locator('.pane').first().getByRole('button', { name: 'New tab', exact: true }).click()
-  await page.getByRole('menuitem', { name: 'New session' }).click()
+  await page.locator('.pane').first().getByRole('button', { name: 'New session in this pane' }).click()
   await page.locator('.new-page').waitFor()
   check('the pane’s ＋ uses the pane’s folder', (await page.locator('.new-page [aria-label="Folder"] [aria-checked="true"] .pi-label').innerText()) === 'oyakata')
   await page.locator('.new-page').getByRole('radio', { name: /Shell/ }).click()
