@@ -168,6 +168,8 @@ export function Sidebar(props: {
   const [readingChild, setReadingChild] = useState<{ sessionId: string; child: AgentChild } | null>(null)
   const [listView, setListView] = useState<ListView>(loadListView)
   const [foldedChildren, setFoldedChildren] = useState<ReadonlySet<string>>(() => new Set())
+  // Sessions whose finished subagents are shown one by one; folded at first, and not kept.
+  const [openDoneChildren, setOpenDoneChildren] = useState<ReadonlySet<string>>(() => new Set())
   const [sleepingSessions, setSleepingSessions] = useState<ReadonlySet<string>>(() => new Set())
   const [selectedWorktreeRows, setSelectedWorktreeRows] = useState<readonly string[]>([])
   const worktreeSelectionAnchor = useRef<string | null>(null)
@@ -903,6 +905,20 @@ export function Sidebar(props: {
                         const shownInWorkbenches = props.state.workbenches.filter((w) => sessionsInLayout(w.layout).includes(s.id))
                         const children = terminals.childrenOf(s.id)
                         const childrenOpen = !foldedChildren.has(s.id)
+                        // Two or more finished ones take one line, so they do not push the next sessions down.
+                        const finished = children.filter((c) => c.done)
+                        const foldsDone = finished.length > 1
+                        const doneOpen = foldsDone && openDoneChildren.has(s.id)
+                        const childRow = (c: AgentChild) => (
+                          <li key={c.id} className="subagent" title={c.type ? t(c.done ? 'A subagent ({type}) has finished' : 'A subagent ({type}) is working', { type: c.type }) : t(c.done ? 'A subagent has finished' : 'A subagent is working')}>
+                            <span className="subagent-mark" aria-hidden="true">↳</span>
+                            <button type="button" className="subagent-open" aria-label={t('Read what {name} did', { name: c.description || c.type || t('Subagent') })}
+                              onClick={() => setReadingChild({ sessionId: s.id, child: c })}>
+                              <span className="subagent-title">{c.description || c.type || t('Subagent')}</span>
+                            </button>
+                            <StatusBadge status={c.done ? 'quiet' : 'working'} short />
+                          </li>
+                        )
                         const workItem = githubWorkItem(s.worktree?.githubLink)
                         if (renaming === s.id) {
                           return (
@@ -1025,16 +1041,23 @@ export function Sidebar(props: {
                               ×
                             </button>
                           </li>
-                          {childrenOpen && children.map((c) => (
-                            <li key={c.id} className="subagent" title={c.type ? t(c.done ? 'A subagent ({type}) has finished' : 'A subagent ({type}) is working', { type: c.type }) : t(c.done ? 'A subagent has finished' : 'A subagent is working')}>
+                          {childrenOpen && (foldsDone ? children.filter((c) => !c.done) : children).map(childRow)}
+                          {childrenOpen && foldsDone && (
+                            <li className="subagent">
                               <span className="subagent-mark" aria-hidden="true">↳</span>
-                              <button type="button" className="subagent-open" aria-label={t('Read what {name} did', { name: c.description || c.type || t('Subagent') })}
-                                onClick={() => setReadingChild({ sessionId: s.id, child: c })}>
-                                <span className="subagent-title">{c.description || c.type || t('Subagent')}</span>
+                              <button type="button" className="subagent-open" aria-expanded={doneOpen}
+                                onClick={() => setOpenDoneChildren((previous) => {
+                                  const next = new Set(previous)
+                                  if (next.has(s.id)) next.delete(s.id)
+                                  else next.add(s.id)
+                                  return next
+                                })}>
+                                <span className="subagent-title">{t('{count} done', { count: finished.length })}</span>
+                                <span aria-hidden="true">{doneOpen ? '▾' : '▸'}</span>
                               </button>
-                              <StatusBadge status={c.done ? 'quiet' : 'working'} short />
                             </li>
-                          ))}
+                          )}
+                          {childrenOpen && doneOpen && finished.map(childRow)}
                           </Fragment>
                         )
                       })}

@@ -71,6 +71,11 @@ setInterval(() => {
     setTimeout(() => void hook('Stop'), 500)
   }
   if (what === 'subagent-done') void hook('SubagentStop', { agent_id: 'a1', agent_type: 'general-purpose' })
+  // A second one that starts and finishes.
+  if (what === 'subagent-second') {
+    void hook('SubagentStart', { agent_id: 'a2', agent_type: 'general-purpose', transcript_path: ${JSON.stringify(join(userData, 'conv', 'stand-in.jsonl'))} })
+    setTimeout(() => void hook('SubagentStop', { agent_id: 'a2', agent_type: 'general-purpose' }), 500)
+  }
   // A turn that goes on (until the agent is stopped).
   if (what === 'busy') void hook('UserPromptSubmit')
   if (what === 'done') void hook('Stop')
@@ -426,6 +431,16 @@ try {
   cue('s_other', 'subagent-done')
   check('once it stops, its row stays and says it is done', await until(page, async () => (await child.count()) === 1 && (await child.innerText()).includes('Done')), await page.locator('.sidebar .sessions').innerText())
   check('a finished subagent has a button to read what it did', await child.getByRole('button', { name: /Read what/ }).count() === 1)
+  writeFileSync(join(userData, 'conv', 'stand-in', 'subagents', 'agent-a2.meta.json'), JSON.stringify({ agentType: 'general-purpose', description: 'Count the files', finished: false }))
+  cue('s_other', 'subagent-second')
+  const doneFold = page.locator('.sidebar li.subagent button[aria-expanded]', { hasText: '2 done' })
+  const finishedRows = page.locator('.sidebar li.subagent', { hasText: /Survey the docs|Count the files/ })
+  check('two finished subagents take one line', await until(page, async () => (await doneFold.count()) === 1 && (await finishedRows.count()) === 0), await page.locator('.sidebar .sessions').innerText())
+  await shot('attention-3b-subagents-done.png')
+  await doneFold.click()
+  check('opening the line shows each, to read what it did', await finishedRows.getByRole('button', { name: /Read what/ }).count() === 2 && await doneFold.getAttribute('aria-expanded') === 'true')
+  await doneFold.click()
+  check('and it folds them again', await finishedRows.count() === 0)
 
   // Archiving a working session asks, and it is not continued at the next start.
   await tab('Other work').click()

@@ -576,6 +576,7 @@ export const ja: Readonly<Record<string, string>> = {
   'A subagent is working': 'サブエージェントが作業中',
   'A subagent ({type}) has finished': 'サブエージェント（{type}）が終わりました',
   'A subagent has finished': 'サブエージェントが終わりました',
+  '{count} done': '{count} 個が完了',
   'Read what {name} did': '{name} がしたことを読む',
   'Still working: this is what it has done so far.': '作業中です。ここまでにしたことを出しています。',
   'Nothing to show yet.': 'まだ出せるものがありません。',
