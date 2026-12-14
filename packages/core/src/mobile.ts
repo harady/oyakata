@@ -28,6 +28,8 @@ export interface MobileSession {
   folder: string
   status: SessionStatus
   unread: boolean
+  /** When it last changed to what it is doing now, as near as the app keeps it. */
+  since: number
   /** Whether it has a chat the phone can show (the others are only listed). */
   hasChat: boolean
   /** The agent's own conversation, once it has one (its chat is read from it). */
@@ -141,6 +143,7 @@ export function mobileSnapshot(state: AppState, statusOf: (sessionId: string) =>
         folder: folderName(s.cwd),
         status: statusOf(s.id),
         unread: Boolean(s.unread),
+        since: s.lastActiveAt ?? s.createdAt,
         hasChat: hasChatView(s.vendor),
         ...(s.vendorSessionId ? { vendorSessionId: s.vendorSessionId } : {}),
       }),

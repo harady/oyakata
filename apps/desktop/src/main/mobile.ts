@@ -66,6 +66,8 @@ export interface MobileHooks {
   answerApproval(id: string, answer: ApprovalAnswer): boolean
   /** The sessions a phone shows as a chat now (an approval that waits for a chat waits for these too). */
   chatsShown(deviceId: string, sessionIds: string[]): void
+  /** The answer a session's conversation ends with; empty when there is none to read. */
+  lastAnswer(sessionId: string): Promise<string>
 }
 let hooks: MobileHooks | null = null
 /** Numbers the chats followed, so each has a key of its own. */
@@ -402,6 +404,11 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     saveDevices()
   }
   if (req.method === 'GET' && url === '/api/sessions') return send(res, 200, snapshotOf())
+  if (req.method === 'GET' && url === '/api/last' && hooks) {
+    const sessionId = new URL(req.url ?? '/', 'http://phone').searchParams.get('session') ?? ''
+    // Only its end is shown (see turnAnswer.tsx), so only its end is sent.
+    return send(res, 200, { text: /^[A-Za-z0-9_-]{1,80}$/.test(sessionId) ? (await hooks.lastAnswer(sessionId)).slice(-4000) : '' })
+  }
   // The key the page subscribes with, so only this computer can send to it.
   if (req.method === 'GET' && url === '/api/push') return send(res, 200, { key: (await pushKeysNow()).publicKey })
   if (req.method === 'POST' && url === '/api/push') {
