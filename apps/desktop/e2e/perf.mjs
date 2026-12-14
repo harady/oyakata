@@ -228,9 +228,19 @@ async function measureHistory(app, page) {
 }
 
 async function measureNewSession(page, pane) {
-  const add = pane.getByRole('button', { name: 'New session in this pane' })
+  // The comparison drives the previous release with this file too: in 0.1.3 the plus is called
+  // "New tab" and opens a menu, so the menu is opened before the clock starts and both builds are
+  // timed from the click that asks for the page.
+  const plus = pane.getByRole('button', { name: 'New session in this pane' })
+  const menuPlus = pane.getByRole('button', { name: 'New tab', exact: true })
   const start = pane.getByRole('button', { name: 'Start in the terminal' })
-  await add.waitFor()
+  await plus.or(menuPlus).waitFor()
+  let add = plus
+  if (await menuPlus.count()) {
+    await menuPlus.click({ force: true })
+    add = page.getByRole('menuitem', { name: 'New session' })
+    await add.waitFor()
+  }
   const started = performance.now()
   await add.click({ force: true })
   await start.click()
