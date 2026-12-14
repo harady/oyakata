@@ -232,6 +232,43 @@ try {
   assert.ok(Math.abs(leftAt - heldAt) < 0.05, 'let go, the view stays there')
   assert.ok(Math.abs(question / TURNS - leftAt) < 0.1, `the turns there: question ${question}`)
 
+  // Parts that come late, as on a slow computer: the thumb rests, or is let go, before the part for
+  // its place is in. The one asked for on the way is not where the view is left.
+  await app.evaluate(({ ipcMain }) => {
+    const real = ipcMain._invokeHandlers.get('chat:part')
+    ipcMain.removeHandler('chat:part')
+    ipcMain.handle('chat:part', async (...args) => {
+      await new Promise((r) => setTimeout(r, globalThis.partDelay ?? 0))
+      return real(...args)
+    })
+  })
+  for (const { delay, rest } of [{ delay: 600, rest: 3000 }, { delay: 1500, rest: 100 }]) {
+    await app.evaluate((_, ms) => { globalThis.partDelay = ms }, delay)
+    await page.getByRole('button', { name: 'Jump to the latest' }).click()
+    await list.getByText(`Answer ${TURNS - 1},`).waitFor({ timeout: 30_000 })
+    await page.waitForTimeout(1000)
+    await page.mouse.move(x, box.y + box.height - 24)
+    await page.mouse.down()
+    // A step at a time, so that a part is asked for on the way.
+    for (let i = 1; i <= 8; i++) {
+      await page.mouse.move(x, box.y + box.height - 24 - (box.height / 2 - 24) * (i / 8))
+      await page.waitForTimeout(60)
+    }
+    await page.waitForTimeout(rest)
+    await page.mouse.up()
+    await page.waitForTimeout(delay * 2 + 1500)
+    const after = await geometry()
+    const there = await topQuestion()
+    const lateAt = after.top / (after.height - after.view)
+    console.log(`parts ${delay} ms late, let go after ${rest} ms: the scrollbar at ${Math.round(lateAt * 100)}%, question ${there} at the top`)
+    assert.ok(Math.abs(lateAt - 0.5) < 0.05, 'the view stays where the thumb was let go')
+    assert.ok(Math.abs(there / TURNS - lateAt) < 0.1, `the turns there: question ${there}`)
+  }
+  await app.evaluate(() => { globalThis.partDelay = 0 })
+  await page.getByRole('button', { name: 'Jump to the latest' }).click()
+  await list.getByText(`Answer ${TURNS - 1},`).waitFor({ timeout: 30_000 })
+  await page.waitForTimeout(1000)
+
   const at30 = await dragTo(0.3)
   await shot('chat-full-scrollbar-2-dragged.png')
 
