@@ -52,5 +52,5 @@ packages/
 ## Platforms
 
 - Windows.
-- Linux, experimental: an AppImage for x86_64.
-- macOS, preview: a dmg for Apple silicon and one for Intel, tested much less than Windows.
+- Linux, experimental: a .deb, an .rpm and an AppImage for x86_64.
+- macOS is coming in a later version.
