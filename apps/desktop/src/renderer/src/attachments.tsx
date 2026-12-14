@@ -106,6 +106,9 @@ export interface DraggedChatImage {
   readAt?: number
 }
 
+/** Told (on the window) when a message box has taken an image of the chat dropped on it. */
+export const CHAT_IMAGE_TAKEN_EVENT = 'oyakata:chat-image-taken'
+
 /** Starts dragging an image of the chat, to drop on a message box. */
 export function dragChatImage(e: DragEvent<HTMLElement>, image: DraggedChatImage): void {
   e.dataTransfer.setData(CHAT_IMAGE_DRAG, JSON.stringify(image))
@@ -165,6 +168,7 @@ export function useFileDrop(onFiles: (files: File[]) => void, enabled = true, on
           if (!image) return
           e.preventDefault()
           onChatImage!(image)
+          window.dispatchEvent(new Event(CHAT_IMAGE_TAKEN_EVENT))
           return
         }
         if (!hasFiles(e)) return

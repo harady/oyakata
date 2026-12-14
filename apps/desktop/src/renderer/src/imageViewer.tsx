@@ -8,7 +8,7 @@
 // opened it when it closes.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import { ATTACH_EVENT, chatTakesFiles, dragChatImage } from './attachments'
+import { ATTACH_EVENT, CHAT_IMAGE_TAKEN_EVENT, chatTakesFiles, dragChatImage } from './attachments'
 import { addToChatDraft } from './chatDraft'
 import { chatTerminal } from './chatTerminal'
 import { SHOW_IMAGE_EVENT, type ShownImage } from './files'
@@ -42,6 +42,8 @@ export function ImageViewer() {
   const [sendFailed, setSendFailed] = useState(false)
   /** The image is being dragged to a message box: the viewer lets the drop through to what is under it. */
   const [handing, setHanding] = useState(false)
+  /** A message box took the image being dragged: the viewer closes when the drag ends. */
+  const taken = useRef(false)
   const canvas = useRef<HTMLDivElement>(null)
   const dialog = useRef<HTMLElement>(null)
   const body = useRef<HTMLDivElement>(null)
@@ -114,6 +116,14 @@ export function ImageViewer() {
   const close = useCallback(() => {
     setImages([])
     setLeaving(null)
+  }, [])
+
+  useEffect(() => {
+    const onTaken = () => {
+      taken.current = true
+    }
+    window.addEventListener(CHAT_IMAGE_TAKEN_EVENT, onTaken)
+    return () => window.removeEventListener(CHAT_IMAGE_TAKEN_EVENT, onTaken)
   }, [])
 
   useEffect(() => {
@@ -416,13 +426,14 @@ export function ImageViewer() {
                 draggable
                 title={t('Drag into a message box: the agent gets its path, not the picture again')}
                 onDragStart={(e) => {
+                  taken.current = false
                   dragChatImage(e, image.source ? { image: image.url, source: image.source, ...(image.readAt !== undefined ? { readAt: image.readAt } : {}) } : { image: image.url })
                   // Changed after the drag has begun: changing the page as it begins would end it.
                   setTimeout(() => setHanding(true))
                 }}
-                onDragEnd={(e) => {
+                onDragEnd={() => {
                   setHanding(false)
-                  if (e.dataTransfer.dropEffect !== 'none') close()
+                  if (taken.current) close()
                 }}
               >
                 {t('Drag into a message')}

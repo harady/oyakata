@@ -230,7 +230,8 @@ try {
   await page.waitForSelector(`${chatOf('s_other')} .composer textarea`, { timeout: 40_000 })
   const named = (id) => page.locator(`${chatOf(id)} .composer-attachments li.named`)
 
-  check('an image a tool gave can be dragged', (await page.locator(`${chatOf('s_read')} .row-image[draggable="true"]`).count()) === 3)
+  const draggable = page.locator(`${chatOf('s_read')} .row-image[draggable="true"]`)
+  check('an image a tool gave can be dragged', await until(async () => (await draggable.count()) === 3), String(await draggable.count()))
   check('an image the user sent can be dragged', (await page.locator(`${chatOf('s_read')} .chat-image[draggable="true"]`).count()) === 1)
 
   // A drag is made from the page: the image's own dragstart fills the data, the place dropped on takes it.
@@ -242,10 +243,7 @@ try {
       source.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: data }))
       target.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: data }))
       const taken = !target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }))
-      if (end) {
-        data.dropEffect = taken ? 'copy' : 'none'
-        source.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: data }))
-      }
+      if (end) source.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: data }))
       return taken
     }, { from, to, end })
 
@@ -281,11 +279,7 @@ try {
   await drag('.image-viewer-drag', `${chatOf('s_other')} .composer textarea`, false)
   check('while it is dragged, the viewer lets drops through', await until(() => page.locator('.image-viewer-backdrop.handing').evaluate((el) => getComputedStyle(el).pointerEvents === 'none').catch(() => false), 5_000))
   check('it is attached to the box it was dropped on', await until(async () => (await named('s_other').count()) === 2))
-  await page.evaluate(() => {
-    const data = new DataTransfer()
-    data.dropEffect = 'copy'
-    document.querySelector('.image-viewer-drag').dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: data }))
-  })
+  await page.evaluate(() => document.querySelector('.image-viewer-drag').dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: new DataTransfer() })))
   check('and the viewer closes once it is dropped', await until(async () => (await viewer.count()) === 0, 5_000))
 
   const send = async (id, words) => {
