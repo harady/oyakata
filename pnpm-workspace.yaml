@@ -15,6 +15,14 @@ overrides:
   # monaco-editor 0.57 bundles dompurify 3.4.15, which has known high-severity advisories fixed in
   # 3.5.0 (mermaid already uses 3.5.0). Remove this once monaco-editor itself depends on >= 3.5.0.
   dompurify: 3.5.0
+  # The rest lift packages that other packages bring in past versions with published advisories.
+  # Each line only replaces the affected versions; drop it once the parents ask for a fixed one.
+  # tar, cross-spawn and minimatch are used by the packaging tools only, not by the app.
+  'tar@<8.0.2': ^8.0.2
+  'cross-spawn@>=7.0.0 <7.1.1': ^7.1.1
+  'minimatch@>=7.0.0 <11.0.8': ^11.0.8
+  # remark-math still asks for katex 0.16; the app already ships this version.
+  'katex@<0.18.2': 0.18.10
 
 patchedDependencies:
   # node-pty on Windows, patched in two places:
