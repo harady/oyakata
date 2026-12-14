@@ -230,8 +230,11 @@ try {
   await page.waitForSelector(`${chatOf('s_other')} .composer textarea`, { timeout: 40_000 })
   const named = (id) => page.locator(`${chatOf(id)} .composer-attachments li.named`)
 
+  // The run's row shows the three images; each call's own row (folded inside it) shows its one.
+  const thumbs = page.locator(`${chatOf('s_read')} .chat-tool-run > summary .row-image`)
   const draggable = page.locator(`${chatOf('s_read')} .row-image[draggable="true"]`)
-  check('an image a tool gave can be dragged', await until(async () => (await draggable.count()) === 3), String(await draggable.count()))
+  const every = page.locator(`${chatOf('s_read')} .row-image`)
+  check('every image a tool gave can be dragged', await until(async () => (await thumbs.count()) === 3 && (await draggable.count()) === (await every.count())), `${await thumbs.count()} ${await draggable.count()} ${await every.count()}`)
   check('an image the user sent can be dragged', (await page.locator(`${chatOf('s_read')} .chat-image[draggable="true"]`).count()) === 1)
 
   // A drag is made from the page: the image's own dragstart fills the data, the place dropped on takes it.
