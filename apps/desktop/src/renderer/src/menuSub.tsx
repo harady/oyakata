@@ -20,10 +20,18 @@ export function MenuSub(props: { label: string; hint?: string; /** Stays open wh
     setOpen(true)
   }
   useLayoutEffect(() => {
-    if (!open || !list.current) return
-    const { top, height } = list.current.getBoundingClientRect()
-    // Measured as it is (with the lift it has now), so the list settles in one step.
-    setLift((now) => Math.max(0, now + top + height + 8 - window.innerHeight))
+    const el = list.current
+    if (!open || !el) return
+    // Measured as it is (with the lift it has now), so the list settles in one step; and again
+    // whenever its size changes, as a list that fills in or is narrowed does.
+    const place = () => {
+      const { top, height } = el.getBoundingClientRect()
+      setLift((now) => Math.max(0, now + top + height + 8 - window.innerHeight))
+    }
+    place()
+    const watch = new ResizeObserver(place)
+    watch.observe(el)
+    return () => watch.disconnect()
   }, [open])
   return (
     <div className="submenu-anchor" ref={anchor} onMouseLeave={() => { if (props.stay && anchor.current?.contains(document.activeElement)) return; setOpen(false); setLift(0) }}>

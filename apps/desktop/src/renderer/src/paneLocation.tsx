@@ -182,7 +182,7 @@ function ChipMenu(props: { open: Open; folder: string; onClose: () => void }) {
       <MenuList>
         {switching && (
           <MenuSub label={t('Switch branch')} hint={t('Asks the agent')} stay>
-            <BranchList folder={props.folder} current={switching.current} onPick={(name) => { onClose(); switching.ask(name) }} />
+            <BranchList folder={props.folder} current={switching.current} onPick={(name) => { onClose(); if (name !== switching.current) switching.ask(name) }} />
           </MenuSub>
         )}
         {open.entries.map((entry, i) => entry === 'sep'

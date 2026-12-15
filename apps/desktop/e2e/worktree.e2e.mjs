@@ -484,7 +484,7 @@ try {
   check('a click on the folder offers to show it, copy its path and open it in a terminal pane',
     ['Copy path', 'Open in terminal pane'].every((label) => folderItems.includes(label)) && folderItems.length >= 3, folderItems.join(' | '))
   check('and, with origin on GitHub, to open the repository there', folderItems.includes('Open repository on GitHub'), folderItems.join(' | '))
-  check('in the order of the reference, with a rule between its groups', folderItems.indexOf('Open repository on GitHub') === 1 &&
+  check('to look at first, then copy and add, then the terminal, with a rule between', folderItems.indexOf('Open repository on GitHub') === 1 &&
     folderItems.indexOf('Copy path') === 2 && folderItems.at(-1) === 'Open in terminal pane' && (await chipMenu.locator('[role="separator"]').count()) >= 1, folderItems.join(' | '))
   git(handed, 'config', '--unset', 'remote.origin.pushurl')
   const [menuBox, chipBox] = [await chipMenu.boundingBox(), await location.locator('.loc-folder').boundingBox()]
@@ -495,6 +495,9 @@ try {
   await chipMenu.waitFor()
   check('the branch offers its name to copy', (await chipItems()).includes('Copy branch name'), (await chipItems()).join(' | '))
   check('and to switch branch, first', (await chipItems())[0] === 'Switch branch', (await chipItems()).join(' | '))
+  // Many branches: a list that fills in after it opens must still end inside the window.
+  const manyBranches = Array.from({ length: 20 }, (_, i) => `topic-${i + 1}`)
+  for (const name of manyBranches) git(handed, 'branch', name)
   await chipMenu.getByRole('menuitem', { name: /Switch branch/ }).click()
   const branchSearch = chipMenu.getByPlaceholder('Search branches…')
   await branchSearch.waitFor()
@@ -509,17 +512,36 @@ try {
     })
     ;(await import('node:fs')).writeFileSync(process.env.LOC_SHOT, Buffer.from(png, 'base64'))
   }
+  const withinWindow = () => page.evaluate(() => {
+    const list = document.querySelector('.loc-menu .options-menu.submenu')
+    return list ? Math.round(list.getBoundingClientRect().bottom) <= window.innerHeight && list.getBoundingClientRect().top >= 0 : false
+  })
+  check('with many branches, the list stays inside the window once it has loaded',
+    await until(page, async () => (await branchNames()).length > 20 && (await withinWindow())), `${(await branchNames()).length} branches`)
+  await branchSearch.fill('topic')
+  check('and after a search that keeps most of them', await until(page, async () => (await branchNames()).length === 20 && (await withinWindow())))
   await branchSearch.fill('no-such-branch-here')
   check('a search that matches none says so', await chipMenu.getByText('No matching branches').isVisible())
-  await branchSearch.fill('handed')
-  check('a search narrows the list', (await branchNames()).length >= 1 && (await branchNames()).every((n) => n.includes('handed')), (await branchNames()).join(' | '))
+  await branchSearch.fill('worktree-handed')
+  check('a search narrows the list', (await branchNames()).length === 1 && (await branchNames())[0] === 'worktree-handed', (await branchNames()).join(' | '))
+  const screenText = () => page.evaluate(() => [...document.querySelectorAll('.pane textarea')].map((e) => e.value).join('') + (document.querySelector('.pane .xterm-rows')?.textContent ?? ''))
+  // The branch already checked out needs no request.
+  await branchSearch.press('Enter')
+  check('picking the branch already checked out closes the menu and asks nothing',
+    await until(page, async () => (await chipMenu.count()) === 0) && !(await screenText()).includes('Switch to the branch'), await screenText())
+  await location.locator('.loc-branch').click()
+  await chipMenu.waitFor()
+  await chipMenu.getByRole('menuitem', { name: /Switch branch/ }).click()
+  await branchSearch.fill('topic-7')
+  check('the search finds a branch by name', await until(page, async () => (await branchNames()).join('|') === 'topic-7'), (await branchNames()).join(' | '))
   // Picking one asks the agent: the request is put in its message box (or the terminal), not sent.
   await branchSearch.press('Enter')
   check('picking a branch closes the menu', await until(page, async () => (await chipMenu.count()) === 0))
-  const asked = 'Switch to the branch "worktree-handed".'
-  check('and puts the request to the agent where the person reads it before sending it',
-    await until(page, async () => (await page.locator('.pane textarea').evaluateAll((all) => all.map((e) => e.value))).some((v) => v.includes('Switch to the branch "worktree-handed".')) ||
-      (await page.locator('.pane .terminal, .pane .xterm').count()) > 0), asked)
+  const asked = 'Switch to the branch "topic-7".'
+  // In the message box of a chat, or what the terminal shows (without line breaks) otherwise.
+  const hasAsked = async () => (await screenText()).replace(/\s/g, '').includes(asked.replace(/\s/g, ''))
+  check('and puts the request to the agent where the person reads it before sending it', await until(page, hasAsked), await screenText())
+  for (const name of manyBranches) git(handed, 'branch', '-D', name)
   await location.locator('.loc-branch').click()
   await chipMenu.waitFor()
   await location.locator('.loc-branch').click()
