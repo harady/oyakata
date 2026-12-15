@@ -133,6 +133,9 @@ try {
   await until(async () => (await chatStatus()) === 'Done')
   await page.waitForTimeout(1500)
   check('the end of a turn another agent asked for does not notify', (await notes()) === 0, String(await notes()))
+  // Unread, so bold in the list; but not the person's turn, so not in "Your turn".
+  const turn = page.locator('.sidebar .side-turn')
+  check('it is unread but not in "Your turn"', (await page.locator('.sidebar .session.unread', { hasText: 'Chat' }).count()) === 1 && (await turn.count()) === 0)
 
   const held = await send('please hold')
   check('another turn starts for the agent, and goes on', held.ok && (await until(async () => sent().includes('please hold') && (await chatStatus()) === 'Working')), JSON.stringify(held))
@@ -144,6 +147,7 @@ try {
   check('the person’s message joins the turn', await until(() => sent().includes('turn/steer') && sent().includes('and this from me')))
   await show('Away')
   check('its end then notifies', await until(async () => (await notes()) === 1), `${await notes()} ${await chatStatus()}`)
+  check('and it is in "Your turn", the turn being the person\'s now', await until(async () => (await turn.count()) === 1 && (await turn.innerText()).includes('1')), String(await turn.count()))
 
   // A picture with no words, added by the person, makes the turn theirs too. Move past the
   // notification cooldown in the app's clock before asking for the next turn.

@@ -1,6 +1,7 @@
 // "Your turn": the sessions waiting for the person, to answer one after another. One is waiting
 // while its agent asks for approval or asks a question, and when its turn has ended and nobody has
-// looked at it since (the unread mark). The one that has waited longest comes first.
+// looked at it since (the unread mark), unless the turn was one another agent asked for (its end is
+// news for the agents; see delegatedTurns.ts). The one that has waited longest comes first.
 
 import { jumpItems, type JumpItem } from './jumpPalette.ts'
 import type { AppState } from './index.ts'
@@ -12,21 +13,24 @@ export interface TurnItem extends JumpItem {
   since: number
 }
 
-/** Whether a session with this status, read or not, waits for the person. */
-export function isPersonsTurn(status: SessionStatus, unread: boolean): boolean {
+/**
+ * Whether a session with this status, read or not, waits for the person. A question waits whoever
+ * asked for the turn; a finished turn only if it was theirs (`forAgent`: another agent's).
+ */
+export function isPersonsTurn(status: SessionStatus, unread: boolean, forAgent = false): boolean {
   if (status === 'needs-approval') return true
-  return unread && (status === 'waiting' || status === 'quiet')
+  return unread && !forAgent && (status === 'waiting' || status === 'quiet')
 }
 
 /** Of the sessions a phone is shown, those waiting for the person, the longest waiting first. */
 export function phoneTurns(sessions: readonly MobileSession[]): MobileSession[] {
-  return sessions.filter((s) => s.vendor !== 'shell' && isPersonsTurn(s.status, s.unread)).sort((a, b) => a.since - b.since)
+  return sessions.filter((s) => s.vendor !== 'shell' && isPersonsTurn(s.status, s.unread, s.forAgent === true)).sort((a, b) => a.since - b.since)
 }
 
 /** The sessions waiting for the person, the longest waiting first. Plain shells are never listed. */
 export function yourTurnItems(state: AppState, statusOf: (sessionId: string) => SessionStatus): TurnItem[] {
   return jumpItems(state, statusOf, '', null)
-    .filter((item) => item.session.vendor !== 'shell' && isPersonsTurn(item.status, !!item.session.unread))
+    .filter((item) => item.session.vendor !== 'shell' && isPersonsTurn(item.status, !!item.session.unread, !!item.session.unreadForAgent))
     .map((item) => ({ ...item, since: item.session.lastActiveAt ?? item.session.createdAt }))
     .sort((a, b) => a.since - b.since)
 }
