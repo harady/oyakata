@@ -350,8 +350,8 @@ test('a connection that drops is tried again, and one taken by this computer els
   servers.push(flaky.server)
   writeFileSync(join(userData, 'relay.json'), JSON.stringify({ url: flaky.url, invite: 'the-invitation' }))
   setRelay(true)
-  await until(() => relayStatus().state === 'connected', 'connected on the second try')
-  assert.equal(tries, 2)
+  // The first is connected too, for the moment before it is closed: that one is not waited for.
+  await until(() => tries === 2 && relayStatus().state === 'connected', 'connected on the second try')
   // The same computer connected again from somewhere else: taking it back would only go on and on.
   sides[0]!.close(4000)
   await until(() => relayStatus().state === 'error', 'let go for good')
