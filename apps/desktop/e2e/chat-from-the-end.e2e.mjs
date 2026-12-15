@@ -17,8 +17,12 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 
-/** The most of the main thread's own CPU time between two looks 10 ms apart. */
-const HELD_MAX_MS = 100
+/**
+ * The most of the main thread's own CPU time between two looks 10 ms apart. Windows counts it in
+ * steps of 15.6 ms, and handing on 8 MB takes 5 to 7 of them on a slow computer; the whole
+ * conversation, about three times as much, would still go past this.
+ */
+const HELD_MAX_MS = 150
 /** The end of a conversation the page is given at first (END_BYTES in chatRead.ts). */
 const END_BYTES = 8 * 1024 * 1024
 
