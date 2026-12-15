@@ -59,7 +59,8 @@ syncBuiltinESMExports()
     run.stdout.on('data', read)
     run.stderr.on('data', read)
     run.on('error', fail)
-    run.on('exit', (code) => (code === 0 ? done(out) : fail(new Error(`exit ${code}: ${out}`))))
+    // Not at 'exit': what it printed last, as why it failed, may not have been read by then.
+    run.on('close', (code) => (code === 0 ? done(out) : fail(new Error(`exit ${code}: ${out}`))))
   })
 }
 
@@ -133,6 +134,19 @@ appendFileSync(process.argv[2], '-')
     await Promise.all(Array.from({ length: 6 }, () => through(folder, ['node', work, log], { OYAKATA_HEAVY_MAX: '1' })))
     // One at a time: each starts and ends before the next starts.
     assert.equal(readFileSync(log, 'utf8'), '+-'.repeat(6))
+  } finally {
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+test('a left-over ticket that cannot be cleared does not end the run', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'oyakata-turn-'))
+  try {
+    // A folder in its place: removing it as a file fails on every system. No process has this ID.
+    mkdirSync(join(folder, 'oyakata-command-turns', '999999999.json'), { recursive: true })
+    const work = join(folder, 'work.mjs')
+    writeFileSync(work, "console.log('ran')\n")
+    assert.match(await through(folder, ['node', work], { OYAKATA_HEAVY_MAX: '1' }), /^ran$/m)
   } finally {
     rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }

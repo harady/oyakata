@@ -193,7 +193,11 @@ function tickets() {
       // One that cannot be read is counted as running while its process is there, never left out.
       t ??= { pid: Number.parseInt(name, 10), since: Date.now(), first: false, running: true, label: name }
       if (!alive(t.pid) || Date.now() - t.since > OLDEST_MS) {
-        rmSync(file, { force: true })
+        // Windows refuses when another run clears the same one at the same moment. It is not
+        // counted either way, and whoever looks next clears what is left.
+        try {
+          rmSync(file, { force: true })
+        } catch {}
         continue
       }
       // A ticket that names no kind is an older copy's: a run of the checks, all of them by its label.
