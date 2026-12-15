@@ -899,6 +899,13 @@ try {
     await box.inputValue() === 'update the running reply' && !existsSync(midTurnPrompt))
   await box.press('Enter')
   check('by default Enter gives the draft to Claude Code during the same reply', await until(() => existsSync(midTurnPrompt)))
+  // Given to Claude Code but not read yet: not one the app still holds, which shows as queued.
+  const handedState = queuedUpdate.locator('.chat-sent-state')
+  const handedLabel = () => handedState.innerText().catch(() => 'not shown')
+  check('a message given to Claude Code shows as waiting to be read until it reads it',
+    await until(async () => (await handedLabel()) === 'Waiting to be read'), await handedLabel())
+  check('and says when it is read', (await handedState.getAttribute('title').catch(() => null)) === 'Handed to Claude Code. It reads this when its current step ends.',
+    await handedState.getAttribute('title').catch(() => 'no title'))
   await page.locator('.composer .stop').click()
   check('Stop interrupts it, and what it had written goes', await until(async () => (await page.locator('.chat-streaming').count()) === 0))
   check('the interruption shows', await until(async () => (await page.locator('.chat-list').innerText()).includes('Interrupted')))
