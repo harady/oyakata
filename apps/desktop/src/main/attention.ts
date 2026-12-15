@@ -98,6 +98,7 @@ export function noteState(state: unknown): void {
     }
     if (wasArchived && x.archived !== true && x.unread === true && !unread.has(id)) {
       unread.add(id)
+      if (x.unreadForAgent === true) forAgent.add(id)
       changed = true
     }
   }
@@ -137,15 +138,16 @@ export function noteStatus(sessionId: string, before: SessionStatus, after: Sess
   const forAgentTurn = delegated.statusChanged(sessionId, before, after)
   const session = sessions.get(sessionId)
   if (reason && session && !session.draft && !session.archived && !hooks.looking(sessionId)) {
-    // What the person has not looked at yet stays as it was, unless this turn is theirs: a turn another
-    // agent asked for must not take a turn of the person's off their list.
-    const forOthers = forAgentTurn && reason === 'finished'
+    // Whose turn it is, not whether it ended: what the person has not looked at yet stays as it was,
+    // unless the turn is theirs. A turn another agent asked for must not take a turn of the person's
+    // off their list, and what it asks of them on the way (a question) is listed whatever the mark says.
     if (!unread.has(sessionId)) {
       unread.add(sessionId)
-      if (forOthers) forAgent.add(sessionId)
+      if (forAgentTurn) forAgent.add(sessionId)
       changed = true
-    } else if (!forOthers && forAgent.delete(sessionId)) changed = true
-    if (!forOthers) notifyOf(sessionId, session, reason)
+    } else if (!forAgentTurn && forAgent.delete(sessionId)) changed = true
+    // Its end is news for the agents; what it asks of the person is not.
+    if (!(forAgentTurn && reason === 'finished')) notifyOf(sessionId, session, reason)
   }
   if (changed) hooks.changed()
 }

@@ -125,6 +125,10 @@ test('the mark of a turn another agent asked for goes with the unread mark, and 
   // Marked unread by the person, or read by them, it is theirs again.
   assert.equal(setSessionUnread(marked, 'a', true).sessions[0]!.unreadForAgent, undefined)
   assert.equal(setSessionUnread(marked, 'a', false).sessions[0]!.unreadForAgent, undefined)
+  // Put away, it has no mark; the undo puts back what it had.
+  const away = archiveSession(marked, 'a')
+  assert.deepEqual([away.sessions[0]!.unread, away.sessions[0]!.unreadForAgent], [undefined, undefined])
+  assert.equal(setSessionUnread(unarchiveSession(away, 'a'), 'a', true, true).sessions[0]!.unreadForAgent, true)
 })
 
 test('an archived session notes when, and its worktree becomes eligible for cleanup a month after that or its last use', () => {
