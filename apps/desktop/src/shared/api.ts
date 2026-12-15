@@ -284,7 +284,8 @@ export interface DraftAttachment extends ChatAttachment {
   size: number
 }
 
-export type DraftAttachmentSource = { path: string } | { data: Uint8Array; mime: string }
+/** `named`: an image the agent gets by its path, not as a picture (one of the chat's, in the conversation already). */
+export type DraftAttachmentSource = { path: string; named?: boolean } | { data: Uint8Array; mime: string }
 
 export interface PreparedDraftAttachment {
   id: string
@@ -656,6 +657,13 @@ export interface OyakataApi {
   editors(): Promise<{ id: string; label: string }[]>
   /** Opens an image a tool gave (its `oyakata-image:` address) in the program the system picks; resolves to why it could not, or ''. */
   openChatImage(address: string): Promise<string>
+  /**
+   * Where an image of the chat (its `oyakata-image:` address, or a pasted one's data URL) is, to
+   * name it in a message instead of sending the picture again: `source`, the file a tool read it
+   * from, while that file still holds the same picture (not changed since `readAt`, when the tool's
+   * result was recorded); else the app's copy. Null when there is none.
+   */
+  chatImagePath(image: string, source?: string, readAt?: number): Promise<string | null>
   /** The address of an image a Grok Build reply names (`images/<name>`) in its conversation; null when it holds none of that name. */
   grokImageNamed(conversation: string, name: string): Promise<string | null>
   /** An image the chat names, as a data URL to show in the app; null when it cannot be shown (missing, too large). */

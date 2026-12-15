@@ -94,25 +94,83 @@ export function chatTakesFiles(sessionId: string): boolean {
 }
 
 /**
- * Dropping files on an area: whether something is being dragged over it, and the handlers
- * to put on it. Only files count; dragged text is left to the box.
+ * The kind of data an image of the chat carries when dragged (see dragChatImage): JSON of
+ * DraggedChatImage. A message box takes it as the image's path, not the picture.
  */
-export function useFileDrop(onFiles: (files: File[]) => void, enabled = true) {
+export const CHAT_IMAGE_DRAG = 'application/x-oyakata-chat-image'
+
+/** An image of the chat being dragged: its address (or a pasted one's data URL), and the file a tool read it from, and when. */
+export interface DraggedChatImage {
+  image: string
+  source?: string
+  readAt?: number
+}
+
+/** Told (on the window) when a message box has taken an image of the chat dropped on it. */
+export const CHAT_IMAGE_TAKEN_EVENT = 'oyakata:chat-image-taken'
+
+/** Starts dragging an image of the chat, to drop on a message box. */
+export function dragChatImage(e: DragEvent<HTMLElement>, image: DraggedChatImage): void {
+  e.dataTransfer.setData(CHAT_IMAGE_DRAG, JSON.stringify(image))
+  e.dataTransfer.effectAllowed = 'copy'
+}
+
+function draggedChatImage(e: DragEvent<HTMLElement>): DraggedChatImage | null {
+  try {
+    const data: unknown = JSON.parse(e.dataTransfer.getData(CHAT_IMAGE_DRAG))
+    const { image, source, readAt } = (data ?? {}) as Record<string, unknown>
+    if (typeof image !== 'string') return null
+    return { image, ...(typeof source === 'string' ? { source, ...(typeof readAt === 'number' ? { readAt } : {}) } : {}) }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Dropping files on an area: whether something is being dragged over it, and the handlers
+ * to put on it. Only files count; dragged text is left to the box. With `onChatImage`, an image
+ * of the chat dragged from a conversation is taken too, over the message box only (so letting
+ * go of it where it was picked up does nothing): `takingImage` while one is over it.
+ */
+export function useFileDrop(onFiles: (files: File[]) => void, enabled = true, onChatImage?: (image: DraggedChatImage) => void) {
   const [dropping, setDropping] = useState(false)
+  const [takingImage, setTakingImage] = useState(false)
   const hasFiles = (e: DragEvent<HTMLElement>) => enabled && e.dataTransfer.types.includes('Files')
+  const hasImage = (e: DragEvent<HTMLElement>) => enabled && !!onChatImage && e.dataTransfer.types.includes(CHAT_IMAGE_DRAG)
+  const overBox = (e: DragEvent<HTMLElement>) => e.target instanceof Element && e.target.closest('.composer') !== null
   return {
     dropping,
+    takingImage,
     handlers: {
       onDragOver: (e: DragEvent<HTMLElement>) => {
+        if (hasImage(e)) {
+          const over = overBox(e)
+          setTakingImage(over)
+          if (!over) return
+          e.preventDefault()
+          e.dataTransfer.dropEffect = 'copy'
+          return
+        }
         if (!hasFiles(e)) return
         e.preventDefault()
         e.dataTransfer.dropEffect = 'copy'
         setDropping(true)
       },
       onDragLeave: (e: DragEvent<HTMLElement>) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false)
+        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return
+        setDropping(false)
+        setTakingImage(false)
       },
       onDrop: (e: DragEvent<HTMLElement>) => {
+        if (hasImage(e)) {
+          setTakingImage(false)
+          const image = overBox(e) ? draggedChatImage(e) : null
+          if (!image) return
+          e.preventDefault()
+          onChatImage!(image)
+          window.dispatchEvent(new Event(CHAT_IMAGE_TAKEN_EVENT))
+          return
+        }
         if (!hasFiles(e)) return
         e.preventDefault()
         setDropping(false)
@@ -120,6 +178,11 @@ export function useFileDrop(onFiles: (files: File[]) => void, enabled = true) {
       },
     },
   }
+}
+
+/** An attachment the agent gets by its path though it is an image (an image of the chat, see addNamedImages). */
+export function namedImage(a: PendingAttachment): boolean {
+  return !a.image && isImageFile(a.name)
 }
 
 /**
@@ -132,10 +195,13 @@ export function AttachmentList(props: { attachments: readonly PendingAttachment[
     <ul className="composer-attachments" aria-label={t('Attached files')}>
       {props.attachments.map((a) => {
         const warning = props.warning?.(a)
-        const title = a.temporary ? t('This file will only be kept while the app is open.') : a.path
+        const named = namedImage(a)
+        const where = a.temporary ? t('This file will only be kept while the app is open.') : a.path
+        const title = named ? `${t('Sent as its path, not as the picture')}\n${where}` : where
         return (
-          <li key={a.id} className={(a.preview ? 'attachment thumb' : 'attachment pill') + (warning ? ' warn' : '')} title={warning ? `${warning}\n${title}` : title}>
+          <li key={a.id} className={(a.preview ? 'attachment thumb' : 'attachment pill') + (named ? ' named' : '') + (warning ? ' warn' : '')} title={warning ? `${warning}\n${title}` : title}>
             {a.preview ? <img src={a.preview} alt={a.name} /> : <span className="attachment-name">{a.name}</span>}
+            {named && <span className="attachment-named" aria-hidden="true">{t('Path')}</span>}
             <button type="button" className="attachment-remove" aria-label={t('Remove {name}', { name: a.name })} title={t('Remove {name}', { name: a.name })} onClick={() => props.onRemove(a.id)}>
               ×
             </button>

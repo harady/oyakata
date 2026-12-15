@@ -75,6 +75,14 @@ test("an image in a tool's result (a screenshot, an image file read) is kept wit
   assert.deepEqual(tool.images, ['data:image/png;base64,iVBORw0KGgo='])
   // A kind that is not shown still says it was there.
   assert.equal(tool.result, '[image]')
+  assert.equal(tool.imagesAt, undefined)
+  // When it was recorded is kept: a file read before then and not changed since still holds the picture.
+  const [timed] = read(
+    { type: 'assistant', uuid: 'a1', message: { content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: '/w/shot.png' } }] } },
+    { type: 'user', uuid: 'u1', timestamp: '2026-12-15T01:02:03.000Z', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: [image('image/png', 'iVBORw0KGgo=')] }] } },
+  )
+  assert.ok(timed?.kind === 'tool')
+  assert.equal(timed.imagesAt, Date.parse('2026-12-15T01:02:03.000Z'))
 })
 
 test('a figure the agent shows is kept with its call, as a row of its own, and a too-long or empty one is not', () => {
@@ -486,6 +494,11 @@ test('attachments: Claude Code gets each image in its own paste, other files and
   assert.deepEqual(chatPastes('claude', '', [shot]), ['C:\\tmp\\shot.png'])
   assert.deepEqual(chatPastes('codex', 'Look', [shot, notes]), ['C:\\tmp\\shot.png\nC:\\work\\notes.md\nLook'])
   assert.deepEqual(chatPastes('claude', '  ', []), [])
+  // An image sent by its path stays text in Claude Code, which takes a line that is only an image's path as the image.
+  const named = { path: 'C:\\chat\\seen.png', image: false }
+  assert.deepEqual(chatPastes('claude', 'Look', [named]), ['`C:\\chat\\seen.png`\nLook'])
+  assert.deepEqual(chatPastes('claude', '', [named, shot]), ['C:\\tmp\\shot.png', '`C:\\chat\\seen.png`'])
+  assert.deepEqual(chatPastes('codex', 'Look', [named]), ['C:\\chat\\seen.png\nLook'])
   assert.equal(isImageFile('Screenshot 2026-11-29.PNG'), true)
   assert.equal(isImageFile('photo.jpeg'), true)
   assert.equal(isImageFile('diagram.svg'), false)

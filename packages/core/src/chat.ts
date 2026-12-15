@@ -63,6 +63,11 @@ export interface ChatTool {
   /** Images its result holds: one made (image generation), a screenshot, an image file read. */
   images?: string[]
   /**
+   * When the result with its images was recorded (ms), when known: a file the call read its image
+   * from, not changed since, still holds that picture (the agent may have sent it smaller).
+   */
+  imagesAt?: number
+  /**
    * Kept short (see shedToolDetail): a long result left out (''), and none of its edits' lines.
    * The rest is read again from the conversation's file when it is opened.
    */
@@ -182,6 +187,8 @@ export interface ChatToolResult {
   images?: string[]
   /** For each image, the file the agent saved it to, when it says (Codex's generated images); '' when none. */
   imageFiles?: string[]
+  /** When it was recorded (ms), for one with images (see ChatTool's imagesAt). */
+  at?: number
 }
 /**
  * An item shown already, written again as it changed: a reply that grew, a tool call that ended.
@@ -483,6 +490,7 @@ function userBlocks(uuid: string, content: readonly Block[]): ChatEntry[] {
 /**
  * Interruptions and the user's messages keep the time they were recorded, so the app can
  * tell an interruption it caused (Send now) and the message it brought in from the user's own.
+ * A tool result with images keeps it too (see ChatTool's imagesAt).
  */
 function stamped(entries: ChatEntry[], line: Record<string, unknown>): ChatEntry[] {
   const at = Date.parse(str(line.timestamp))
@@ -490,6 +498,7 @@ function stamped(entries: ChatEntry[], line: Record<string, unknown>): ChatEntry
   const after = line.type === 'user' ? (typeof line.parentUuid === 'string' && line.parentUuid ? line.parentUuid : line.parentUuid === null ? null : undefined) : undefined
   return entries.map((e) => {
     if (e.kind === 'user') return { ...e, ...(Number.isNaN(at) ? {} : { at }), ...(after !== undefined ? { after } : {}) }
+    if (e.kind === 'tool-result' && e.images?.length && !Number.isNaN(at)) return { ...e, at }
     return e.kind === 'notice' && e.text === 'Interrupted' && !Number.isNaN(at) ? { ...e, at } : e
   })
 }
@@ -805,7 +814,7 @@ export function reduceChat(items: readonly ChatItem[], entries: readonly ChatEnt
         const edits = e.patch && tool.edits?.length === 1 ? [{ ...tool.edits[0]!, ...e.patch }] : tool.edits
         // Questions are answered by their result.
         const asks = tool.asks && !e.isError ? answerAsks(tool.asks, e.text) : tool.asks
-        next[at] = { ...tool, result: e.text, isError: e.isError, ...(edits ? { edits } : {}), ...(e.images?.length ? { images: e.images } : {}), ...(asks ? { asks } : {}) }
+        next[at] = { ...tool, result: e.text, isError: e.isError, ...(edits ? { edits } : {}), ...(e.images?.length ? { images: e.images, ...(e.at !== undefined ? { imagesAt: e.at } : {}) } : {}), ...(asks ? { asks } : {}) }
       }
       continue
     }
@@ -975,10 +984,14 @@ export function terminalDropPastes(vendor: string, attachments: readonly ChatAtt
  * paste first. Codex keeps a pasted path as text and opens an image from its
  * path itself, so for Codex, as for any other file, the paths go at the top
  * of the message for the agent to read. Empty when there is nothing to send.
+ *
+ * Claude Code turns every line of a paste that is an image's path, alone or
+ * quoted, into an attached image. An image sent by its path (`image: false`)
+ * is put in backticks, which it leaves as text.
  */
 export function chatPastes(vendor: string, text: string, attachments: readonly ChatAttachment[]): string[] {
   const separate = vendor === 'claude' ? attachments.filter((a) => a.image) : []
-  const listed = attachments.filter((a) => !separate.includes(a)).map((a) => a.path)
+  const listed = attachments.filter((a) => !separate.includes(a)).map((a) => (vendor === 'claude' && isImageFile(a.path) ? `\`${a.path}\`` : a.path))
   const body = chatInput([...listed, text].filter((s) => s.trim()).join('\n'))
   const pastes = separate.map((a) => a.path)
   if (body) pastes.push(body)

@@ -16,6 +16,8 @@ interface Snapshot {
 interface Addition {
   source: () => Promise<DraftAttachmentSource | 'too-large' | null>
   size?: number
+  /** An image the agent gets by its path (see addNamedImages). */
+  named?: boolean
 }
 
 const empty: Snapshot = { files: [], loading: false, error: false, tooLarge: false }
@@ -84,7 +86,7 @@ class AttachmentDraft {
     this.update({ tooLarge: false })
     this.additions = this.additions.then(async () => {
       await this.start()
-      for (const { source: getSource, size } of additions) {
+      for (const { source: getSource, size, named } of additions) {
         if (this.closed) break
         const source = await getSource()
         if (source === 'too-large') {
@@ -98,7 +100,7 @@ class AttachmentDraft {
         const path = 'path' in source ? source.path : undefined
         if (path && this.state.files.some((file) => file.path === path)) continue
         const record = await window.oyakata.addDraftAttachment(this.sessionId, source)
-        const file = record ? await this.pending(record, path) : path ? { ...await pickedAttachment(path), temporary: true, size } : null
+        const file = record ? await this.pending(record, path) : path ? { ...await pickedAttachment(path), temporary: true, size, ...(named ? { image: false } : {}) } : null
         if (file) {
           const files = this.state.files.filter((existing) => !record || existing.draft?.id !== record.id)
           this.update({ files: [...files, file] })
@@ -120,6 +122,12 @@ class AttachmentDraft {
   })))
 
   addPaths = (paths: readonly string[]) => this.addSources(paths.map((path) => ({ source: async () => ({ path }) })))
+
+  /**
+   * Images of the chat (dragged from a conversation): each is named in the message by its path
+   * for the agent to open when it needs to, not sent as a picture again.
+   */
+  addNamedImages = (paths: readonly string[]) => this.addSources(paths.map((path) => ({ named: true, source: async () => ({ path, named: true }) })))
 
   remove = (id: number) => this.discard(this.state.files.filter((file) => file.id === id))
 
@@ -191,6 +199,7 @@ export function useSessionAttachments(sessionId: string, desktop: boolean) {
     tooLarge: state.tooLarge,
     addFiles: draft?.addFiles ?? (() => {}),
     addPaths: draft?.addPaths ?? (() => {}),
+    addNamedImages: draft?.addNamedImages ?? (() => {}),
     remove: draft?.remove ?? (() => {}),
     discard: draft?.discard ?? (() => {}),
   }

@@ -16,7 +16,7 @@ import { appState, keepState, savedSettings, sessionById, statePath } from '../a
 import { lastAnswer } from '../sessionRead'
 import { saveAttachment } from '../attachments'
 import { clearUnread, setUnread } from '../attention'
-import { chatImageFile, grokImageNamed } from '../chatImages'
+import { chatImageFile, chatImagePath, grokImageNamed } from '../chatImages'
 import { readCodexInfo } from '../chatWatch'
 import { codexServerPermissions } from '../codexAppServerSessions'
 import { claudeAiTitle } from '../claudeAiTitle'
@@ -397,6 +397,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('chat-image:grok-named', (_e, conversation: unknown, name: unknown) =>
     typeof conversation === 'string' && typeof name === 'string' ? grokImageNamed(conversation, name) : null,
   )
+  // An image of the chat dragged into a message box: the file to name in the message (see chatImagePath).
+  ipcMain.handle('chat-image:path', (_e, image: unknown, source: unknown, readAt: unknown) => chatImagePath(image, source, readAt))
   ipcMain.handle('chat-image:open', async (_e, address: unknown) => {
     const file = chatImageFile(address)
     return file ? openLocalPath(file, { path: file, how: 'opened' }) : 'Not an image of the chat'

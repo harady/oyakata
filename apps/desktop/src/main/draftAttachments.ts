@@ -13,8 +13,9 @@ import { readBoundedFile } from './readBoundedFile'
 const MAX_DRAFT = 64 * 1024 * 1024
 const MAX_FILES = 32
 const KEEP_MS = 7 * 24 * 60 * 60 * 1000
-const FILE_ID = /^(?:pasted-)?[0-9a-f-]{36}$/
-const TEMP_ID = /^(?:pasted-)?[0-9a-f-]{36}\.tmp$/
+// `named-`: an image the agent is given by its path, not as a picture (one of the chat's, already in the conversation).
+const FILE_ID = /^(?:pasted-|named-)?[0-9a-f-]{36}$/
+const TEMP_ID = /^(?:pasted-|named-)?[0-9a-f-]{36}\.tmp$/
 const SESSION_KEY = /^[0-9a-f]{64}$/
 
 async function directories(path: string): Promise<string[]> {
@@ -27,7 +28,7 @@ async function savedFile(dir: string, id: string) {
   if (!file) return null
   const path = join(dir, id, file.name)
   const info = await stat(path).catch(() => null)
-  return info && { id, path, name: file.name, image: isImageFile(file.name), size: info.size, savedAt: info.mtimeMs }
+  return info && { id, path, name: file.name, image: isImageFile(file.name) && !id.startsWith('named-'), size: info.size, savedAt: info.mtimeMs }
 }
 
 export class DraftAttachments {
@@ -78,7 +79,7 @@ export class DraftAttachments {
       const files = await this.files(dir, Date.now())
       const room = Math.min(DRAFT_ATTACHMENT_MAX_BYTES, MAX_DRAFT - files.reduce((total, file) => total + file.size, 0))
       if (files.length >= MAX_FILES) return null
-      const { path, data, mime } = source as Record<string, unknown>
+      const { path, data, mime, named } = source as Record<string, unknown>
       let name: string
       let id: string = randomUUID()
       let content: Uint8Array
@@ -89,6 +90,7 @@ export class DraftAttachments {
         if (!bytes) return null
         name = basename(path)
         content = bytes
+        if (named === true) id = 'named-' + id
       } else {
         const extension = mime === 'text/plain' ? 'txt' : pastedImageExtension(mime)
         if (!extension || !(data instanceof Uint8Array) || !data.byteLength || data.byteLength > room) return null
@@ -104,7 +106,7 @@ export class DraftAttachments {
       } finally {
         await rm(temporary, { recursive: true, force: true }).catch(() => {})
       }
-      return { id, path: join(dir, id, name), name, image: isImageFile(name), size: content.byteLength }
+      return { id, path: join(dir, id, name), name, image: isImageFile(name) && !id.startsWith('named-'), size: content.byteLength }
     }).catch(() => null)
   }
 

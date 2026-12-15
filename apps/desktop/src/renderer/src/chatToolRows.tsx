@@ -1,12 +1,14 @@
 // The rows of a chat for the agent's work: its tool calls, alone or as a run, the images they gave,
 // its questions and plans, what it thought on the way, and the files a turn changed.
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react'
 import { summarizeToolRun, type ChangedFile, type ChatAsk, type ChatTool, type ChatToolRun } from '@oyakata/core'
+import { dragChatImage } from './attachments'
 import { ChatLocation, useWholeWhenOpen } from './chatContexts'
 import { DiffView } from './chatDiff'
 import { runSentence, SAFE_CHAT_IMAGE, shortPath } from './chatFormat'
 import { MessageText, showPathMenu } from './chatMarkdown'
 import { useRememberedOpen } from './chatOpenRows'
+import { chatTerminal } from './chatTerminal'
 import { openFigureInTab, openFile, showChatImage } from './files'
 import { t } from './i18n'
 
@@ -25,19 +27,40 @@ const ROW_IMAGES = 4
 const THUMB_HEIGHT = 25
 const THUMB_MAX_WIDTH = 80
 
+/** Tools whose one image is the image file they read (its path is their one line). */
+const IMAGE_READING_TOOLS = new Set(['Read', 'View image'])
+
+/**
+ * An image of the chat, dragged to a message box (this chat's or another's), goes there as its
+ * path: with the file a tool read it from and when, which is named instead of the app's copy while
+ * it still holds the same picture. Not on a phone, which has no files to name.
+ */
+function chatImageDrag(image: string, read?: { source: string; at?: number } | null) {
+  if (chatTerminal().remote) return {}
+  return {
+    draggable: true,
+    onDragStart: (e: DragEvent<HTMLElement>) => dragChatImage(e, read ? { image, source: read.source, ...(read.at !== undefined ? { readAt: read.at } : {}) } : { image }),
+  }
+}
+
 /**
  * Images a tool gave (an image made, a screenshot, an image file read), small at the end of its
  * row, seen without opening it. Clicked, one opens over the app; "+N" opens the row, where each
- * call shows its own.
+ * call shows its own. Dragged, one goes to a message box as its path.
  */
 export function RowImages(props: { tools: readonly ChatTool[] }) {
-  const images = props.tools.flatMap((tool) => tool.images ?? []).filter((src) => SAFE_CHAT_IMAGE.test(src))
+  const images = props.tools.flatMap((tool) => {
+    const own = (tool.images ?? []).filter((src) => SAFE_CHAT_IMAGE.test(src))
+    const source = own.length === 1 && IMAGE_READING_TOOLS.has(tool.name) ? toolFile(tool) : null
+    const read = source ? { source, ...(tool.imagesAt !== undefined ? { at: tool.imagesAt } : {}) } : null
+    return own.map((src) => ({ src, read }))
+  })
   if (!images.length) return null
   const shown = images.length > ROW_IMAGES ? images.slice(0, ROW_IMAGES - 1) : images
   return (
     <span className="row-images">
-      {shown.map((src, i) => (
-        <Thumb key={`${i}:${src}`} src={src} name={t('Image {n}', { n: i + 1 })} />
+      {shown.map(({ src, read }, i) => (
+        <Thumb key={`${i}:${src}`} src={src} read={read} name={t('Image {n}', { n: i + 1 })} />
       ))}
       {images.length > shown.length && <span className="row-images-more">+{images.length - shown.length}</span>}
     </span>
@@ -81,7 +104,7 @@ function loadThumb(src: string): Promise<ImageBitmap | null> {
   return loading
 }
 
-function Thumb(props: { src: string; name: string }) {
+function Thumb(props: { src: string; name: string; read?: { source: string; at?: number } | null }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [bitmap, setBitmap] = useState(() => thumbsReady.get(props.src))
   useEffect(() => {
@@ -109,6 +132,8 @@ function Thumb(props: { src: string; name: string }) {
       title={t('Click to enlarge')}
       data-viewer-url={props.src}
       data-viewer-name={props.name}
+      {...(props.read ? { 'data-viewer-source': props.read.source, ...(props.read.at !== undefined ? { 'data-viewer-read-at': String(props.read.at) } : {}) } : {})}
+      {...chatImageDrag(props.src, props.read)}
       onClick={(e) => {
         // In a row's heading: the row stays as it is.
         e.preventDefault()
@@ -121,11 +146,11 @@ function Thumb(props: { src: string; name: string }) {
   )
 }
 
-/** One image the user attached, shown large above their message; opened over the app when clicked. */
+/** One image the user attached, shown large above their message; opened over the app when clicked, and dragged to a message box as its path. */
 export function ChatImage(props: { src: string; name: string }) {
   if (!SAFE_CHAT_IMAGE.test(props.src)) return null
   return (
-    <button type="button" className="chat-image" title={t('Click to enlarge')} data-viewer-url={props.src} data-viewer-name={props.name} onClick={(e) => showChatImage(props.src, props.name, e.currentTarget)}>
+    <button type="button" className="chat-image" title={t('Click to enlarge')} data-viewer-url={props.src} data-viewer-name={props.name} {...chatImageDrag(props.src)} onClick={(e) => showChatImage(props.src, props.name, e.currentTarget)}>
       <img src={props.src} alt={props.name} decoding="async" draggable={false} />
     </button>
   )
