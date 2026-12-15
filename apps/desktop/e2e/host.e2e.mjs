@@ -20,7 +20,7 @@ import { existsSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmSync
 import { basename, dirname, join, resolve } from 'node:path'
 import { constants, getPriority } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { tempFolder, rootArgs } from './testData.mjs'
+import { giveCue, rootArgs, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
@@ -790,7 +790,7 @@ process.stdin.resume()
     }),
   )
   const extra = { OYAKATA_E2E_CUE_DIR: cues.replace(/\\/g, '/'), CLAUDE_CONFIG_DIR: join(oldData, 'claude-home') }
-  const cue = (what) => writeFileSync(join(cues, 's_agent'), what)
+  const cue = (what) => giveCue(join(cues, 's_agent'), what)
   const rowText = (page) => page.locator('.sidebar .session', { hasText: 'Agent' }).innerText()
   const ready = (page) => until(async () => /stand-in agent ready/.test(await inPane(page, 0).text()), 20_000)
   let oldHost = 0

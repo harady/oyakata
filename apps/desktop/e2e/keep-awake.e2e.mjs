@@ -13,7 +13,7 @@ import { createRequire } from 'node:module'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { tempFolder } from './testData.mjs'
+import { giveCue, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -59,7 +59,7 @@ process.stdin.resume()
 const cueDir = join(userData, 'cues')
 mkdirSync(cueDir, { recursive: true })
 mkdirSync(join(userData, 'claude-home'), { recursive: true })
-const cue = (what) => writeFileSync(join(cueDir, 's_agent'), what)
+const cue = (what) => giveCue(join(cueDir, 's_agent'), what)
 
 const writeState = (settings) =>
   writeFileSync(

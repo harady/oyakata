@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { advanceMainTime } from './testClock.mjs'
-import { rootArgs, tempFolder } from './testData.mjs'
+import { giveCue, rootArgs, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
@@ -122,7 +122,7 @@ setInterval(() => {
 }, 100)
 `,
 )
-const cue = (who, what) => writeFileSync(out(who, 'cue'), what)
+const cue = (who, what) => giveCue(out(who, 'cue'), what)
 
 const work = join(userData, 'work')
 mkdirSync(work, { recursive: true })

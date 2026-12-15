@@ -15,7 +15,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { tempFolder } from './testData.mjs'
+import { giveCue, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
@@ -24,7 +24,7 @@ const work = join(userData, 'work')
 mkdirSync(work, { recursive: true })
 const out = (who, what) => join(userData, `${who}.${what}.txt`)
 const read = (who, what) => (existsSync(out(who, what)) ? readFileSync(out(who, what), 'utf8').replace(/\r\n?/g, '\n') : '')
-const cue = (who, what) => writeFileSync(out(who, 'cue'), what)
+const cue = (who, what) => giveCue(out(who, 'cue'), what)
 const RESTED_LONG_MS = 4000
 
 // Claude Code, a stand-in: draws its input box, tells its turns through the hooks and its size

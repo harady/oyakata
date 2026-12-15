@@ -15,7 +15,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { questionsOf } from './dialogs.mjs'
-import { tempFolder, rootArgs } from './testData.mjs'
+import { giveCue, rootArgs, tempFolder } from './testData.mjs'
 
 if (process.platform === 'linux') {
   // Linux quits on closing, as before (the icon often has no place to show there).
@@ -189,7 +189,7 @@ process.stdin.resume()
       settings: { commands: { claude: `node '${standIn}'` } },
     }),
   )
-  const cue = (what) => writeFileSync(join(cues, 's_agent'), what)
+  const cue = (what) => giveCue(join(cues, 's_agent'), what)
   const foldApp = await electron.launch({
     executablePath: electronPath,
     args: [appDir],

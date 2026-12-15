@@ -14,7 +14,7 @@ import { createRequire } from 'node:module'
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { tempFolder } from './testData.mjs'
+import { giveCue, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -89,7 +89,7 @@ const check = (name, ok, detail = '') => {
   if (!ok) failed++
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
 }
-const cue = (what) => writeFileSync(join(cueDir, 's_agent'), what)
+const cue = (what) => giveCue(join(cueDir, 's_agent'), what)
 const working = () => {
   try {
     return JSON.parse(readFileSync(join(userData, 'working-sessions.json'), 'utf8'))

@@ -16,7 +16,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { advanceMainTime, advancePageTime } from './testClock.mjs'
-import { tempFolder } from './testData.mjs'
+import { giveCue, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
@@ -291,7 +291,7 @@ setInterval(() => {
 }, 100)
 `,
 )
-const cue = (who, what) => writeFileSync(out(who, 'cue'), what)
+const cue = (who, what) => giveCue(out(who, 'cue'), what)
 /** A cue is one file the stand-in reads every 100 ms: one written over another unread is lost. Given again until what it should bring about is seen. */
 const cueUntil = async (who, what, seen, timeout = 30_000) => {
   for (const end = Date.now() + timeout; Date.now() < end; ) {

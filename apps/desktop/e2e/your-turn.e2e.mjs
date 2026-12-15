@@ -11,7 +11,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { tempFolder } from './testData.mjs'
+import { giveCue, tempFolder } from './testData.mjs'
 import { command } from './commandKey.mjs'
 
 const RECENT = Date.now() - 3_600_000
@@ -75,7 +75,7 @@ process.stdin.on('data', (d) => appendFileSync(cue + '.typed', d))
 )
 const cueDir = join(userData, 'cues')
 mkdirSync(cueDir, { recursive: true })
-const cue = (sessionId, what) => writeFileSync(join(cueDir, sessionId), what)
+const cue = (sessionId, what) => giveCue(join(cueDir, sessionId), what)
 const read = (name) => (existsSync(join(cueDir, name)) ? readFileSync(join(cueDir, name), 'utf8') : '')
 
 const claude = (id, title, at) => ({ id, vendor: 'claude', cwd: repo, title, createdAt: at, lastActiveAt: RECENT + at })
