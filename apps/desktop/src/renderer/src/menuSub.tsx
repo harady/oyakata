@@ -7,7 +7,7 @@ import { MenuItem, MenuList } from './agents'
 /** The list's width, and the gap between it and the menu. */
 const SIDE_ROOM = 230
 
-export function MenuSub(props: { label: string; children: ReactNode }) {
+export function MenuSub(props: { label: string; hint?: string; /** Stays open while its list has the keyboard, wherever the pointer is. */ stay?: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(false)
   // Opens to the left when there is no room on the right.
   const [flip, setFlip] = useState(false)
@@ -26,9 +26,10 @@ export function MenuSub(props: { label: string; children: ReactNode }) {
     setLift((now) => Math.max(0, now + top + height + 8 - window.innerHeight))
   }, [open])
   return (
-    <div className="submenu-anchor" ref={anchor} onMouseLeave={() => { setOpen(false); setLift(0) }}>
+    <div className="submenu-anchor" ref={anchor} onMouseLeave={() => { if (props.stay && anchor.current?.contains(document.activeElement)) return; setOpen(false); setLift(0) }}>
       <MenuItem
         label={props.label}
+        hint={props.hint}
         arrow
         expanded={open}
         // A click that follows the pointer resting on it must not shut it; the key (no pointer) toggles.

@@ -1022,6 +1022,8 @@ export function App() {
     sessionsById,
     folders,
     onNewHere: (paneId: string) => openNew({ paneId }),
+    onNewLike: (paneId: string, s: Session) => openNew({ paneId, cwd: s.cwd || undefined, vendor: s.vendor }),
+    onAskAgent: (s: Session, message: string) => draftForAgent(s, message),
     onNewTabSearch: (paneId: string, mode: NewTabSearch, query: string) => {
       if (mode === 'browser') {
         const url = browserAddressOrSearch(query)

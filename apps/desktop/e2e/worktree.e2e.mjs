@@ -108,6 +108,7 @@ writeFileSync(
       { id: 's_plain', vendor: 'shell', cwd: plain, title: 'Plain folder', createdAt: 1, lastActiveAt: RECENT + 101 },
       { id: 's_repo', vendor: 'shell', cwd: repo, title: 'In the repository', createdAt: 2, lastActiveAt: RECENT + 102 },
       { id: 's_claude', vendor: 'claude', cwd: handed, title: 'Handed work', createdAt: 3, lastActiveAt: RECENT + 90, vendorSessionId: ID, worktree: { root: repo, path: handed, branch: 'worktree-handed' } },
+      { id: 's_local', vendor: 'claude', cwd: repo, title: 'Local agent', createdAt: 5, lastActiveAt: RECENT + 80, vendorSessionId: ID },
       { id: 's_handed_shell', vendor: 'shell', cwd: handed, title: 'Worktree shell', createdAt: 4, worktree: { root: repo, path: handed, branch: 'worktree-handed' } },
     ],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_repo', tabs: ['s_plain', 's_repo', 's_claude'] } }],
@@ -480,9 +481,11 @@ try {
   await location.locator('.loc-folder').click()
   await chipMenu.waitFor()
   const folderItems = await chipItems()
-  check('a click on the folder offers to show it, copy its path and open a terminal there',
-    ['Copy path', 'Open terminal here'].every((label) => folderItems.includes(label)) && folderItems.length >= 3, folderItems.join(' | '))
+  check('a click on the folder offers to show it, copy its path and open it in a terminal pane',
+    ['Copy path', 'Open in terminal pane'].every((label) => folderItems.includes(label)) && folderItems.length >= 3, folderItems.join(' | '))
   check('and, with origin on GitHub, to open the repository there', folderItems.includes('Open repository on GitHub'), folderItems.join(' | '))
+  check('in the order of the reference, with a rule between its groups', folderItems.indexOf('Open repository on GitHub') === 1 &&
+    folderItems.indexOf('Copy path') === 2 && folderItems.at(-1) === 'Open in terminal pane' && (await chipMenu.locator('[role="separator"]').count()) >= 1, folderItems.join(' | '))
   git(handed, 'config', '--unset', 'remote.origin.pushurl')
   const [menuBox, chipBox] = [await chipMenu.boundingBox(), await location.locator('.loc-folder').boundingBox()]
   check('the menu stands above the chip', menuBox.y + menuBox.height <= chipBox.y, JSON.stringify([menuBox, chipBox]))
@@ -491,10 +494,57 @@ try {
   await location.locator('.loc-branch').click()
   await chipMenu.waitFor()
   check('the branch offers its name to copy', (await chipItems()).includes('Copy branch name'), (await chipItems()).join(' | '))
+  check('and to switch branch, first', (await chipItems())[0] === 'Switch branch', (await chipItems()).join(' | '))
+  await chipMenu.getByRole('menuitem', { name: /Switch branch/ }).click()
+  const branchSearch = chipMenu.getByPlaceholder('Search branches…')
+  await branchSearch.waitFor()
+  const branchNames = () => chipMenu.locator('.menu-scroll .mi-label').allInnerTexts()
+  check('the list of branches names the one checked out, with a box to narrow it', await until(page, async () => (await branchNames()).includes('worktree-handed')), (await branchNames()).join(' | '))
+  if (process.env.LOC_SHOT) {
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const wc = BrowserWindow.getAllWindows()[0].webContents
+      wc.invalidate()
+      await new Promise((r) => setTimeout(r, 400))
+      return (await wc.capturePage()).toPNG().toString('base64')
+    })
+    ;(await import('node:fs')).writeFileSync(process.env.LOC_SHOT, Buffer.from(png, 'base64'))
+  }
+  await branchSearch.fill('no-such-branch-here')
+  check('a search that matches none says so', await chipMenu.getByText('No matching branches').isVisible())
+  await branchSearch.fill('handed')
+  check('a search narrows the list', (await branchNames()).length >= 1 && (await branchNames()).every((n) => n.includes('handed')), (await branchNames()).join(' | '))
+  // Picking one asks the agent: the request is put in its message box (or the terminal), not sent.
+  await branchSearch.press('Enter')
+  check('picking a branch closes the menu', await until(page, async () => (await chipMenu.count()) === 0))
+  const asked = 'Switch to the branch "worktree-handed".'
+  check('and puts the request to the agent where the person reads it before sending it',
+    await until(page, async () => (await page.locator('.pane textarea').evaluateAll((all) => all.map((e) => e.value))).some((v) => v.includes('Switch to the branch "worktree-handed".')) ||
+      (await page.locator('.pane .terminal, .pane .xterm').count()) > 0), asked)
+  await location.locator('.loc-branch').click()
+  await chipMenu.waitFor()
   await location.locator('.loc-branch').click()
   // Long enough for a menu that wrongly opened again to have asked for origin and shown.
   await page.waitForTimeout(1000)
   check('a second click closes it', (await chipMenu.count()) === 0)
+  // A session on the repository's own folder says Local, and offers a new session beside it.
+  await page.locator('.sidebar').getByText('Local agent', { exact: true }).first().click()
+  const localChip = page.locator('.pane .pane-location button.loc-kind')
+  await localChip.waitFor({ timeout: GIT_CHAIN_MS })
+  check('the Local label is a button', (await localChip.innerText()) === 'Local')
+  const sessionsBefore = saved().sessions.length
+  await localChip.click()
+  await chipMenu.waitFor()
+  check('and offers one new session', (await chipItems()).join('|') === 'New session in this folder', (await chipItems()).join(' | '))
+  await chipMenu.getByRole('menuitemradio', { name: 'New session in this folder' }).click()
+  await page.locator('.new-page').waitFor({ timeout: 5000 })
+  check('which opens the New session page in the same folder, with the same agent',
+    await until(page, async () => saved().sessions.some((s) => s.draft && s.cwd === repo && s.vendor === 'claude')),
+    JSON.stringify(saved().sessions.map((s) => [s.id, s.draft, s.cwd, s.vendor])))
+  check('and no other session was made', saved().sessions.length === sessionsBefore + 1)
+  // Back to the worktree's agent, as the checks that follow expect.
+  await page.locator('.sidebar').getByText('Handed work', { exact: true }).first().click()
+  await page.locator('.pane .tab', { hasText: 'Handed work' }).waitFor()
+  await page.keyboard.press('Escape')
   const handedRunning = () => page.evaluate(() => window.oyakata.adoptable('s_claude'))
   check('the agent is running before trying to sleep its worktree', await until(page, handedRunning))
   await page.getByRole('button', { name: 'Close tab Handed work' }).click()

@@ -1026,6 +1026,8 @@ button.p-branch:hover { text-decoration: underline; }
 .pane-location > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pane-location .loc-kind { flex-shrink: 0; }
 .pane-location > .loc-chip { border: 0; background: none; color: inherit; font: inherit; padding: 1px 4px; margin: 0 -4px; border-radius: 5px; cursor: pointer; }
+.loc-menu .menu-search { box-sizing: border-box; width: calc(100% - 8px); margin: 2px 4px 4px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); font: inherit; }
+.loc-menu .menu-scroll { max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; }
 .pane-location > .loc-chip:hover, .pane-location > .loc-chip[aria-expanded='true'] { background: var(--off-soft); color: var(--ink); }
 .options-chip { border: 1px solid transparent; background: transparent; color: var(--muted); border-radius: 6px; padding: 1px 8px; font-size: 12px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .options-chip:hover, .options-chip[aria-expanded='true'] { background: var(--off-soft); border-color: var(--line); color: var(--ink); }

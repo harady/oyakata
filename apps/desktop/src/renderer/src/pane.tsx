@@ -73,6 +73,10 @@ type PaneProps = {
   onOpenSession: (id: string) => void
   folders: string[]
   onNewHere: (paneId: string) => void
+  /** A new session in this session's folder, with its agent. */
+  onNewLike: (paneId: string, session: Session) => void
+  /** Puts a request in the session's message box for its agent; why it could not be, or null. */
+  onAskAgent: (session: Session, message: string) => string | null
   onNewTabSearch: (paneId: string, mode: NewTabSearch, query: string) => void
   onNewShellDraft: (paneId: string) => void
   defaultSessionView: SessionView
@@ -217,6 +221,8 @@ export function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onSplit={(side) => props.onSplit(node.id, side)}
         onClose={() => props.onClose(node.id)}
         onNewHere={() => props.onNewHere(node.id)}
+        onNewLike={(session) => props.onNewLike(node.id, session)}
+        onAskAgent={props.onAskAgent}
         onNewTabSearch={(mode, query) => props.onNewTabSearch(node.id, mode, query)}
         onNewShellDraft={() => props.onNewShellDraft(node.id)}
         draft={props}
@@ -393,6 +399,8 @@ export function Pane(props: {
   onClose: () => void
   /** The ＋: the New session page in this pane (a new tab when it holds sessions). */
   onNewHere: () => void
+  onNewLike: (session: Session) => void
+  onAskAgent: (session: Session, message: string) => string | null
   onNewTabSearch: (mode: NewTabSearch, query: string) => void
   onNewShellDraft: () => void
   draft: DraftActions
@@ -1033,6 +1041,8 @@ export function Pane(props: {
           {!isDraft && !gone && session.vendor !== 'shell' && (
             <footer className="pane-foot">
               <PaneLocation sessionId={session.id} folder={session.cwd} busy={props.status === 'working'} focused={props.focused}
+                onNewSession={() => props.onNewLike(session)}
+                onAskAgent={(message) => props.onAskAgent(session, message)}
                 onOpenShell={canOpenShell ? () => props.onOpenShell(session.id) : undefined} />
               {hasLaunchOptions(session.vendor) && (
                 <SessionOptionsChips
