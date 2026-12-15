@@ -14,7 +14,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { tempFolder } from './testData.mjs'
+import { closeApp, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -96,6 +96,8 @@ const launch = async () => {
   await page.waitForSelector('.pane', { timeout: 40000 })
   return { app, page }
 }
+// With a limit: this check once waited here until the runner ended it, with nothing to tell why.
+const closed = async (start) => check(`the app closes by itself (${start})`, await closeApp(app, start))
 const shot = async (app, name) => {
   const png = await app.evaluate(async ({ BrowserWindow }) => {
     const contents = BrowserWindow.getAllWindows()[0].webContents
@@ -127,7 +129,7 @@ try {
   check('the folder is kept as trusted', await until(() => saved().settings?.trustedFolders?.includes(strange)), JSON.stringify(saved().settings))
   check('Claude Code’s own record is left alone', !existsSync(join(claudeConfig, '.claude.json')))
 } finally {
-  await app.close().catch(() => {})
+  await closed('asked and trusted')
 }
 
 // The same folder on the next start: kept, so no question.
@@ -138,7 +140,7 @@ try {
   check('a trusted folder starts without asking', started.ok, started.detail)
   check('and shows no card', (await page.getByRole('alertdialog', { name: 'Trust this folder?' }).count()) === 0)
 } finally {
-  await app.close().catch(() => {})
+  await closed('trusted before')
 }
 
 // A folder Claude Code's own record trusts (or one it is inside): no question either.
@@ -151,7 +153,7 @@ try {
   check('a folder Claude Code trusts starts without asking', started.ok, started.detail)
   check('and shows no card', (await page.getByRole('alertdialog', { name: 'Trust this folder?' }).count()) === 0)
 } finally {
-  await app.close().catch(() => {})
+  await closed('trusted by Claude Code')
 }
 
 // A first message typed on the New session page waits while the folder's question is open, and
@@ -173,7 +175,7 @@ try {
   await card.getByRole('button', { name: 'Trust this folder' }).click()
   check('trusted, the first message reaches the agent', await until(() => existsSync(inputLog) && readFileSync(inputLog, 'utf8').includes('the first words')))
 } finally {
-  await app.close().catch(() => {})
+  await closed('a first message')
 }
 
 // Trusted, but the agent cannot start: said at once, with why, and the message is kept.
@@ -194,7 +196,7 @@ try {
   check('a start that fails after trusting says the message was not delivered', await until(() => page.getByText('Not delivered?').isVisible()))
   check('and says why it did not start', await until(() => page.locator('.composer-error').isVisible()))
 } finally {
-  await app.close().catch(() => {})
+  await closed('no agent')
 }
 
 console.log(failed ? `${failed} FAILED` : 'all passed')
