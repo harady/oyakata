@@ -13,14 +13,14 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { tempFolder } from './testData.mjs'
+import { giveCue, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const userData = tempFolder('host-restart-')
 const out = (who, what) => join(userData, `${who}.${what}.txt`)
 const read = (who, what) => (existsSync(out(who, what)) ? readFileSync(out(who, what), 'utf8').replace(/\r\n?/g, '\n') : '')
-const cue = (who, what) => writeFileSync(out(who, 'cue'), what)
+const cue = (who, what) => giveCue(out(who, 'cue'), what)
 // Room on the computer, so the turns to start and to go on are given as soon as they may be.
 const roomFile = join(userData, 'room.json')
 writeFileSync(roomFile, JSON.stringify({ freeMB: 20_000, totalMB: 60_000, busy: 0.1 }))

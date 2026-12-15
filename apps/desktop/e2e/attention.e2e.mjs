@@ -17,7 +17,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { questionsOf } from './dialogs.mjs'
 import { advanceMainTime } from './testClock.mjs'
-import { tempFolder } from './testData.mjs'
+import { giveCue, tempFolder } from './testData.mjs'
 import { command } from './commandKey.mjs'
 
 // The sessions here were used a moment ago: one quiet for a week goes behind the sidebar's "Show more".
@@ -86,7 +86,7 @@ process.stdin.on('data', (d) => appendFileSync(cue + '.typed', d))
 )
 const cueDir = join(userData, 'cues')
 mkdirSync(cueDir, { recursive: true })
-const cue = (sessionId, what) => writeFileSync(join(cueDir, sessionId), what)
+const cue = (sessionId, what) => giveCue(join(cueDir, sessionId), what)
 const branchFolder = join(userData, 'branch-worktree')
 mkdirSync(branchFolder, { recursive: true })
 

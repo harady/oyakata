@@ -21,7 +21,7 @@ import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:net'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { parsePs, PS_ARGS } from './processList.mjs'
@@ -417,6 +417,24 @@ export function tempFolder(label = '') {
     process.env.TMP = own
   }
   return folder
+}
+
+/**
+ * Leaves a word in a file for a stand-in that looks for the file, reads it and removes it. Put in
+ * place whole: written there, it could be read before the word is in it, and the cue be lost.
+ */
+export function giveCue(file, what) {
+  const aside = `${file}.new`
+  writeFileSync(aside, what)
+  // Windows refuses for the moment the stand-in has the cue before it open.
+  for (let tries = 0; ; tries++) {
+    try {
+      return renameSync(aside, file)
+    } catch (err) {
+      if (tries >= 100 || !['EPERM', 'EACCES', 'EBUSY'].includes(err.code)) throw err
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
+    }
+  }
 }
 
 /**
