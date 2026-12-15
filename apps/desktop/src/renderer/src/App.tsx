@@ -1829,10 +1829,10 @@ export function App() {
           <button type="button" className="mini" onClick={() => {
             const { sessions, at } = archiveUndo
             setArchiveUndo(null)
-            update((state) => sessions.reduce((s, { id, pinned, unread }) => {
+            update((state) => sessions.reduce((s, { id, pinned, unread, unreadForAgent }) => {
               if (!s.sessions.some((session) => session.id === id && session.archived && session.archivedAt === at)) return s
               const restored = unarchiveSession(s, id)
-              return setSessionUnread(setSessionPinned(restored, id, !!pinned), id, !!unread)
+              return setSessionUnread(setSessionPinned(restored, id, !!pinned), id, !!unread, !!unreadForAgent)
             }, state))
           }}>{t('Undo')}</button>
         </div>

@@ -116,6 +116,21 @@ test('the marks kept apart from the state decide which sessions are unread and w
   assert.equal(withAttentionMarks(next, { unread: ['b'], lastActive: { a: 10 } }), next)
 })
 
+test('the mark of a turn another agent asked for goes with the unread mark, and is dropped when it goes', () => {
+  const base = stateWith(session('a', 1), session('b', 2))
+  const marked = withAttentionMarks(base, { unread: ['a', 'b'], forAgent: ['a', 'b'], lastActive: {} })
+  assert.deepEqual(marked.sessions.map((s) => [s.id, s.unread === true, s.unreadForAgent === true]), [['a', true, true], ['b', true, true]])
+  const read = withAttentionMarks(marked, { unread: ['b'], forAgent: ['a', 'b'], lastActive: {} })
+  assert.deepEqual(read.sessions.map((s) => [s.id, s.unread === true, s.unreadForAgent === true]), [['a', false, false], ['b', true, true]])
+  // Marked unread by the person, or read by them, it is theirs again.
+  assert.equal(setSessionUnread(marked, 'a', true).sessions[0]!.unreadForAgent, undefined)
+  assert.equal(setSessionUnread(marked, 'a', false).sessions[0]!.unreadForAgent, undefined)
+  // Put away, it has no mark; the undo puts back what it had.
+  const away = archiveSession(marked, 'a')
+  assert.deepEqual([away.sessions[0]!.unread, away.sessions[0]!.unreadForAgent], [undefined, undefined])
+  assert.equal(setSessionUnread(unarchiveSession(away, 'a'), 'a', true, true).sessions[0]!.unreadForAgent, true)
+})
+
 test('an archived session notes when, and its worktree becomes eligible for cleanup a month after that or its last use', () => {
   const DAY = 24 * 60 * 60 * 1000
   const tree = (name: string, existing = false) => ({ root: '/r', path: `/r/.claude/worktrees/${name}`, branch: `worktree-${name}`, ...(existing ? { existing: true as const } : {}) })

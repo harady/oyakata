@@ -18,7 +18,7 @@ function updateSession(state: AppState, id: string, fn: (s: Session) => Session)
 }
 
 /** Sets or clears a flag that is stored only when on. */
-function withFlag<K extends 'pinned' | 'unread' | 'archived'>(s: Session, key: K, on: boolean): Session {
+function withFlag<K extends 'pinned' | 'unread' | 'unreadForAgent' | 'archived'>(s: Session, key: K, on: boolean): Session {
   if (Boolean(s[key]) === on) return s
   const next: Session = { ...s }
   if (on) next[key] = true
@@ -31,9 +31,12 @@ export function setSessionPinned(state: AppState, id: string, pinned: boolean): 
   return updateSession(state, id, (s) => withFlag(s, 'pinned', pinned))
 }
 
-/** Marks a session unread (shown in bold, counted on the taskbar) or read. */
-export function setSessionUnread(state: AppState, id: string, unread: boolean): AppState {
-  return updateSession(state, id, (s) => (s.archived && unread ? s : withFlag(s, 'unread', unread)))
+/**
+ * Marks a session unread (shown in bold, counted on the taskbar) or read. Unread, it is the person's
+ * turn unless `forAgent` says the turn was another agent's (see delegatedTurns.ts).
+ */
+export function setSessionUnread(state: AppState, id: string, unread: boolean, forAgent = false): AppState {
+  return updateSession(state, id, (s) => (s.archived && unread ? s : withFlag(withFlag(s, 'unread', unread), 'unreadForAgent', unread && forAgent)))
 }
 
 /**
@@ -42,7 +45,7 @@ export function setSessionUnread(state: AppState, id: string, unread: boolean): 
  */
 export function archiveSession(state: AppState, id: string, now = Date.now()): AppState {
   const next = updateSession(state, id, (s) => {
-    const put = withFlag(withFlag(withFlag(s, 'archived', true), 'pinned', false), 'unread', false)
+    const put = withFlag(withFlag(withFlag(withFlag(s, 'archived', true), 'pinned', false), 'unread', false), 'unreadForAgent', false)
     return put === s ? s : { ...put, archivedAt: now }
   })
   if (next === state) return state
@@ -107,6 +110,8 @@ export function unreadCount(state: AppState): number {
 /** Which sessions are unread, and when each was last active, as the app keeps them apart from the state. */
 export interface AttentionMarks {
   unread: readonly string[]
+  /** Of the unread, those that finished a turn another agent asked for. */
+  forAgent?: readonly string[]
   lastActive: Readonly<Record<string, number>>
 }
 
@@ -117,9 +122,11 @@ export interface AttentionMarks {
  */
 export function withAttentionMarks(state: AppState, marks: AttentionMarks): AppState {
   const unread = new Set(marks.unread)
+  const forAgent = new Set(marks.forAgent)
   let changed = false
   const sessions = state.sessions.map((s) => {
     let next = withFlag(s, 'unread', unread.has(s.id) && !s.archived)
+    next = withFlag(next, 'unreadForAgent', next.unread === true && forAgent.has(s.id))
     const at = marks.lastActive[s.id]
     if (typeof at === 'number' && Number.isFinite(at) && at !== next.lastActiveAt) next = { ...next, lastActiveAt: at }
     if (next !== s) changed = true

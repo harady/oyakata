@@ -53,13 +53,17 @@ if (process.argv.includes('app-server')) process.stdin.setEncoding('utf8').on('d
     const m = JSON.parse(rest.slice(0, i))
     rest = rest.slice(i + 1)
     appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify(m) + '\\n')
+    // The person's answer to a request for approval: the turn goes on, then ends.
+    if (m.id === 'ask-1' && !m.method) { setTimeout(done, 800); continue }
     if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in' } })
     else if (m.method === 'thread/start' || m.method === 'thread/resume') out({ id: m.id, result: { thread: { id: '${THREAD}', cwd: m.params.cwd }, model: 'stand-in' } })
     else if (m.method === 'turn/start') {
       turn = 'turn-' + ++n
       out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
       out({ method: 'turn/started', params: { threadId: '${THREAD}', turn: { id: turn, status: 'inProgress' } } })
-      if (!JSON.stringify(m.params.input).includes('hold')) setTimeout(done, 800)
+      const words = JSON.stringify(m.params.input)
+      if (words.includes('needs-a-yes')) setTimeout(() => out({ method: 'item/commandExecution/requestApproval', id: 'ask-1', params: { threadId: '${THREAD}', turnId: turn, itemId: 'cmd', command: 'echo asked', reason: 'Check the asked command' } }), 600)
+      else if (!words.includes('hold')) setTimeout(done, 800)
     } else if (m.method === 'turn/steer') {
       out({ id: m.id, result: {} })
       // Long enough for the check to look away before the turn ends.
@@ -133,6 +137,9 @@ try {
   await until(async () => (await chatStatus()) === 'Done')
   await page.waitForTimeout(1500)
   check('the end of a turn another agent asked for does not notify', (await notes()) === 0, String(await notes()))
+  // Unread, so bold in the list; but not the person's turn, so not in "Your turn".
+  const turn = page.locator('.sidebar .side-turn')
+  check('it is unread but not in "Your turn"', (await page.locator('.sidebar .session.unread', { hasText: 'Chat' }).count()) === 1 && (await turn.count()) === 0)
 
   const held = await send('please hold')
   check('another turn starts for the agent, and goes on', held.ok && (await until(async () => sent().includes('please hold') && (await chatStatus()) === 'Working')), JSON.stringify(held))
@@ -144,6 +151,7 @@ try {
   check('the person’s message joins the turn', await until(() => sent().includes('turn/steer') && sent().includes('and this from me')))
   await show('Away')
   check('its end then notifies', await until(async () => (await notes()) === 1), `${await notes()} ${await chatStatus()}`)
+  check('and it is in "Your turn", the turn being the person\'s now', await until(async () => (await turn.count()) === 1 && (await turn.innerText()).includes('1')), String(await turn.count()))
 
   // A picture with no words, added by the person, makes the turn theirs too. Move past the
   // notification cooldown in the app's clock before asking for the next turn.
@@ -169,6 +177,25 @@ try {
   })
   check('the person’s follow-up joins the turn', queued && (await until(() => sent().includes('queued by me'))), String(queued))
   check('its end then notifies as well', await until(async () => (await notes()) === 3), `${await notes()} ${await chatStatus()}`)
+
+  // A turn another agent asked for stays theirs when it asks the person for approval on the way: the
+  // request is listed, and once the person has allowed it the end of the turn is not.
+  await show('Main')
+  await show('Away')
+  await advanceMainTime(app, 61_000)
+  check('the person has seen it, so nothing is listed', await until(async () => (await turn.count()) === 0), String(await turn.count()))
+  const asked = await send('needs-a-yes please')
+  check('a fifth turn starts and asks for approval', asked.ok && (await until(async () => (await chatStatus()) === 'Needs you')), `${JSON.stringify(asked)} ${await chatStatus()}`)
+  check('the request is in "Your turn"', await until(async () => (await turn.count()) === 1 && (await turn.innerText()).includes('1')), String(await turn.count()))
+  await turn.click()
+  const turnBox = page.getByRole('dialog', { name: 'Your turn' })
+  await turnBox.locator('.approval').getByRole('button', { name: 'Yes', exact: true }).click()
+  check('allowing it reaches the agent', await until(() => sent().includes('"id":"ask-1"') && sent().includes('accept')), '')
+  await page.keyboard.press('Escape')
+  await until(async () => (await chatStatus()) === 'Done')
+  await page.waitForTimeout(1500)
+  check('the end of that turn is not listed', (await turn.count()) === 0, String(await turn.count()))
+  check('but is still unread', (await page.locator('.sidebar .session.unread', { hasText: 'Chat' }).count()) === 1)
 } finally {
   await app.close().catch(() => {})
 }

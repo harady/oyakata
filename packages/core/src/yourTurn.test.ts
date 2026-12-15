@@ -14,6 +14,9 @@ test('a question waits whether read or not; a finished turn only until it is loo
   assert.equal(isPersonsTurn('waiting', true), true)
   assert.equal(isPersonsTurn('quiet', true), true)
   assert.equal(isPersonsTurn('waiting', false), false)
+  // A turn another agent asked for is not the person's; a question is, whoever asked.
+  assert.equal(isPersonsTurn('waiting', true, true), false)
+  assert.equal(isPersonsTurn('needs-approval', true, true), true)
   for (const status of ['working', 'background', 'running', 'exited', 'not-started'] as const) assert.equal(isPersonsTurn(status, true), false)
 })
 
@@ -36,4 +39,16 @@ test('a phone lists the same ones, in the same order', () => {
   const state = stateOf([session('late', { unread: true, lastActiveAt: 30 }), session('early', { lastActiveAt: 10 }), session('shell', { vendor: 'shell', unread: true }), session('read')])
   const snapshot = mobileSnapshot(state, (id) => statuses[id] ?? 'not-started', 'en')
   assert.deepEqual(phoneTurns(snapshot.sessions).map((s) => [s.id, s.since]), [['early', 10], ['late', 30]])
+})
+
+test('a turn another agent asked for is left out, here and on a phone', () => {
+  const statuses: Record<string, SessionStatus> = { mine: 'waiting', theirs: 'waiting', asking: 'needs-approval' }
+  const state = stateOf([
+    session('mine', { unread: true, lastActiveAt: 10 }),
+    session('theirs', { unread: true, unreadForAgent: true, lastActiveAt: 5 }),
+    session('asking', { unread: true, unreadForAgent: true, lastActiveAt: 20 }),
+  ])
+  const statusOf = (id: string) => statuses[id] ?? 'not-started'
+  assert.deepEqual(yourTurnItems(state, statusOf).map((i) => i.session.id), ['mine', 'asking'])
+  assert.deepEqual(phoneTurns(mobileSnapshot(state, statusOf, 'en').sessions).map((s) => s.id), ['mine', 'asking'])
 })

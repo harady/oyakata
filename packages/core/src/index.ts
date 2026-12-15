@@ -72,6 +72,8 @@ export interface Session {
   foldedAt?: number
   /** It finished or asked for the user while they were not looking: bold, and counted on the taskbar. */
   unread?: true
+  /** With `unread`: what it finished was a turn another agent asked for (see delegatedTurns.ts), not one of the person's. */
+  unreadForAgent?: true
   /** Put away: not listed with the others and in no workbench, kept to come back to. */
   archived?: true
   /** When it was archived (ms since 1970), used to find older worktrees for cleanup. */
@@ -900,7 +902,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = (s.sessions as Session[]).filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, foldedAt, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, chosenPermission, ...rest } = x as Session & {
+    const { vendorSessionId, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, foldedAt, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, chosenPermission, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -923,7 +925,10 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
       if (typeof archivedAt === 'number' && Number.isFinite(archivedAt) && archivedAt > 0) out.archivedAt = archivedAt
     } else {
       if (pinned === true) out.pinned = true
-      if (unread === true) out.unread = true
+      if (unread === true) {
+        out.unread = true
+        if (unreadForAgent === true) out.unreadForAgent = true
+      }
     }
     if (typeof lastActiveAt === 'number' && Number.isFinite(lastActiveAt) && lastActiveAt > 0) out.lastActiveAt = lastActiveAt
     if (typeof foldedAt === 'number' && Number.isFinite(foldedAt) && foldedAt > 0) out.foldedAt = foldedAt

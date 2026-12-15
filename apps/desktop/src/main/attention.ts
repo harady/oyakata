@@ -36,6 +36,8 @@ const NOTIFY_AGAIN_AFTER_MS = 5000
 const sessions = new Map<string, SessionFacts>()
 let settings: AppSettings | undefined
 const unread = new Set<string>()
+/** Of the unread, the sessions whose last finished turn was for another agent (the person's "Your turn" leaves them out). */
+const forAgent = new Set<string>()
 const lastActive = new Map<string, number>()
 const lastNotified = new Map<string, number>()
 /** Sessions at work for another agent (see sessionMail.ts, which says so). */
@@ -83,13 +85,20 @@ export function noteState(state: unknown): void {
       draft: x.draft === true,
     })
     if (!known) {
-      if (x.unread === true) unread.add(id)
+      if (x.unread === true) {
+        unread.add(id)
+        if (x.unreadForAgent === true) forAgent.add(id)
+      }
       if (typeof x.lastActiveAt === 'number' && Number.isFinite(x.lastActiveAt)) lastActive.set(id, x.lastActiveAt)
     }
     // Archive clears the mark. Undo can put back the mark the session had before archiving.
-    if (x.archived === true && unread.delete(id)) changed = true
+    if (x.archived === true && unread.delete(id)) {
+      forAgent.delete(id)
+      changed = true
+    }
     if (wasArchived && x.archived !== true && x.unread === true && !unread.has(id)) {
       unread.add(id)
+      if (x.unreadForAgent === true) forAgent.add(id)
       changed = true
     }
   }
@@ -99,6 +108,7 @@ export function noteState(state: unknown): void {
     lastNotified.delete(id)
     lastActive.delete(id)
     delegated.forget(id)
+    forAgent.delete(id)
     if (unread.delete(id)) changed = true
   }
   known = true
@@ -113,7 +123,7 @@ export function withAttention<T>(state: T): T {
 }
 
 export function attentionMarks(): AttentionMarks {
-  return { unread: [...unread], lastActive: Object.fromEntries(lastActive) }
+  return { unread: [...unread], forAgent: [...forAgent], lastActive: Object.fromEntries(lastActive) }
 }
 
 /** A session's status changed where it runs. */
@@ -125,14 +135,19 @@ export function noteStatus(sessionId: string, before: SessionStatus, after: Sess
     changed = true
   }
   const reason = attentionFrom(before, after)
-  const forAgent = delegated.statusChanged(sessionId, before, after)
+  const forAgentTurn = delegated.statusChanged(sessionId, before, after)
   const session = sessions.get(sessionId)
   if (reason && session && !session.draft && !session.archived && !hooks.looking(sessionId)) {
+    // Whose turn it is, not whether it ended: what the person has not looked at yet stays as it was,
+    // unless the turn is theirs. A turn another agent asked for must not take a turn of the person's
+    // off their list, and what it asks of them on the way (a question) is listed whatever the mark says.
     if (!unread.has(sessionId)) {
       unread.add(sessionId)
+      if (forAgentTurn) forAgent.add(sessionId)
       changed = true
-    }
-    if (!(forAgent && reason === 'finished')) notifyOf(sessionId, session, reason)
+    } else if (!forAgentTurn && forAgent.delete(sessionId)) changed = true
+    // Its end is news for the agents; what it asks of the person is not.
+    if (!(forAgentTurn && reason === 'finished')) notifyOf(sessionId, session, reason)
   }
   if (changed) hooks.changed()
 }
@@ -157,7 +172,9 @@ function notifyOf(sessionId: string, session: SessionFacts, reason: Attention): 
 /** The person marked a session read or unread. A session put away is never unread. */
 export function setUnread(sessionId: string, on: boolean): void {
   if (on && (sessions.get(sessionId)?.archived ?? false)) return
-  if (on ? unread.has(sessionId) : !unread.has(sessionId)) return
+  // Marked by the person: theirs, whatever the turn was.
+  if (on ? unread.has(sessionId) && !forAgent.has(sessionId) : !unread.has(sessionId)) return
+  forAgent.delete(sessionId)
   if (on) unread.add(sessionId)
   else unread.delete(sessionId)
   hooks?.changed()
@@ -167,12 +184,16 @@ export function setUnread(sessionId: string, on: boolean): void {
 export function clearUnread(): void {
   if (!unread.size) return
   unread.clear()
+  forAgent.clear()
   hooks?.changed()
 }
 
 /** The person can see these sessions now: they are read. */
 export function seen(sessionIds: readonly string[]): void {
   let changed = false
-  for (const id of sessionIds) if (unread.delete(id)) changed = true
+  for (const id of sessionIds) {
+    forAgent.delete(id)
+    if (unread.delete(id)) changed = true
+  }
   if (changed) hooks?.changed()
 }
