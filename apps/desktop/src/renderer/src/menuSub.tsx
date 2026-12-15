@@ -7,7 +7,7 @@ import { MenuItem, MenuList } from './agents'
 /** The list's width, and the gap between it and the menu. */
 const SIDE_ROOM = 230
 
-export function MenuSub(props: { label: string; children: ReactNode }) {
+export function MenuSub(props: { label: string; hint?: string; /** Stays open while its list has the keyboard, wherever the pointer is. */ stay?: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(false)
   // Opens to the left when there is no room on the right.
   const [flip, setFlip] = useState(false)
@@ -20,15 +20,24 @@ export function MenuSub(props: { label: string; children: ReactNode }) {
     setOpen(true)
   }
   useLayoutEffect(() => {
-    if (!open || !list.current) return
-    const { top, height } = list.current.getBoundingClientRect()
-    // Measured as it is (with the lift it has now), so the list settles in one step.
-    setLift((now) => Math.max(0, now + top + height + 8 - window.innerHeight))
+    const el = list.current
+    if (!open || !el) return
+    // Measured as it is (with the lift it has now), so the list settles in one step; and again
+    // whenever its size changes, as a list that fills in or is narrowed does.
+    const place = () => {
+      const { top, height } = el.getBoundingClientRect()
+      setLift((now) => Math.max(0, now + top + height + 8 - window.innerHeight))
+    }
+    place()
+    const watch = new ResizeObserver(place)
+    watch.observe(el)
+    return () => watch.disconnect()
   }, [open])
   return (
-    <div className="submenu-anchor" ref={anchor} onMouseLeave={() => { setOpen(false); setLift(0) }}>
+    <div className="submenu-anchor" ref={anchor} onMouseLeave={() => { if (props.stay && anchor.current?.contains(document.activeElement)) return; setOpen(false); setLift(0) }}>
       <MenuItem
         label={props.label}
+        hint={props.hint}
         arrow
         expanded={open}
         // A click that follows the pointer resting on it must not shut it; the key (no pointer) toggles.

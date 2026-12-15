@@ -1,13 +1,15 @@
 // Where a pane's agent works, at the lower left: the folder, whether it is the repository's main
 // folder or one of its worktrees, and the branch checked out there. A click on the folder, a
-// worktree or the branch opens what can be done with it; nothing here switches branches. The
-// branch is read when useGitHead reads it, and again when the pane gets the focus.
+// worktree, local or the branch opens what can be done with it; nothing here switches branches itself:
+// the agent is asked to, in its message box.
+// The branch is read when useGitHead reads it, and again when the pane gets the focus.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { folderName } from '@oyakata/core'
 import type { SessionWorktree } from '@oyakata/core'
 import { BranchIcon } from './agentMark'
 import { MenuItem, MenuList, menuKeys } from './agents'
+import { MenuSub } from './menuSub'
 import { openFileWith } from './files'
 import { headDetail, headLabel, useGitHead } from './gitHead'
 import { t } from './i18n'
@@ -18,11 +20,33 @@ import { revealLabel } from './terminalSearch'
 export const ADD_FOLDER_EVENT = 'oyakata:add-working-folder'
 export type AddFolderRequest = { sessionId: string; offer: (run: () => void) => void }
 
-type Chip = 'folder' | 'worktree' | 'branch'
+type Chip = 'folder' | 'worktree' | 'local' | 'branch'
 type Action = { label: string; run: () => void }
-type Open = { chip: Chip; from: HTMLElement; actions: Action[] }
+/** A line of a menu, or a rule between its groups. */
+type Entry = Action | 'sep'
+type Open = {
+  chip: Chip
+  from: HTMLElement
+  entries: Entry[]
+  /** The branch menu's list of branches to ask the agent to switch to, with the one checked out now. */
+  switching?: { current: string | undefined; ask: (branch: string) => void }
+}
 
-export function PaneLocation(props: { sessionId: string; folder: string; busy: boolean; focused: boolean; onOpenShell?: () => void }) {
+/** Groups of lines, with a rule between those that have any. */
+const grouped = (groups: Action[][]): Entry[] =>
+  groups.filter((g) => g.length > 0).flatMap((g, i): Entry[] => (i > 0 ? ['sep', ...g] : g))
+
+export function PaneLocation(props: {
+  sessionId: string
+  folder: string
+  busy: boolean
+  focused: boolean
+  onOpenShell?: () => void
+  /** A new session in this folder, with this agent. */
+  onNewSession?: () => void
+  /** Puts a request in the session's message box for its agent; why it could not be, or null. */
+  onAskAgent?: (message: string) => string | null
+}) {
   const { folder, focused } = props
   const { head, readHead } = useGitHead(folder, props.busy)
   useEffect(() => {
@@ -59,29 +83,48 @@ export function PaneLocation(props: { sessionId: string; folder: string; busy: b
   const show = async (chip: Chip, from: HTMLElement) => {
     if (open?.chip === chip) return close()
     const mine = ++asked.current
-    const actions: Action[] = []
+    let entries: Entry[] = []
+    let switching: Open['switching']
     if (chip === 'folder') {
-      actions.push(...folderActions(tree ? tree.root : folder))
+      // Look at it, then copy and add, then the terminal; a rule between each.
+      const reveal = folderActions(tree ? tree.root : folder)
       const repo = await github()
-      if (repo) actions.unshift({ label: t('Open repository on GitHub'), run: () => void window.open(`https://github.com/${repo}`) })
+      const add: Action[] = []
       window.dispatchEvent(new CustomEvent<AddFolderRequest>(ADD_FOLDER_EVENT, {
-        detail: { sessionId: props.sessionId, offer: (run) => actions.push({ label: t('Add working folder…'), run }) },
+        detail: { sessionId: props.sessionId, offer: (run) => add.push({ label: t('Add working folder…'), run }) },
       }))
-      if (props.onOpenShell) actions.push({ label: t('Open terminal here'), run: props.onOpenShell })
+      entries = grouped([
+        [reveal[0]!, ...(repo ? [{ label: t('Open repository on GitHub'), run: () => void window.open(`https://github.com/${repo}`) }] : [])],
+        [reveal[1]!, ...add],
+        props.onOpenShell ? [{ label: t('Open in terminal pane'), run: props.onOpenShell }] : [],
+      ])
     } else if (chip === 'worktree' && tree) {
-      actions.push(...folderActions(tree.path))
+      entries = folderActions(tree.path)
+    } else if (chip === 'local') {
+      if (props.onNewSession) entries = [{ label: t('New session in this folder'), run: props.onNewSession }]
     } else if (chip === 'branch' && head) {
       const name = headLabel(head)
-      actions.push({ label: t('Copy branch name'), run: () => window.oyakata.copyText(name) })
+      entries = [{ label: t('Copy branch name'), run: () => window.oyakata.copyText(name) }]
       // A detached head has no page of its own to open.
       const branch = 'branch' in head ? head.branch : undefined
       const repo = branch ? await github() : undefined
       if (repo && branch) {
         const path = branch.split('/').map(encodeURIComponent).join('/')
-        actions.push({ label: t('Open on GitHub'), run: () => void window.open(`https://github.com/${repo}/tree/${path}`) })
+        entries.push({ label: t('Open on GitHub'), run: () => void window.open(`https://github.com/${repo}/tree/${path}`) })
+      }
+      // Oyakata switches nothing itself: the agent is asked to, in its message box, to be read and sent.
+      const ask = props.onAskAgent
+      if (ask) {
+        switching = {
+          current: branch,
+          ask: (target) => {
+            const why = ask(`Switch to the branch "${target}".`)
+            if (why) window.alert(why)
+          },
+        }
       }
     }
-    if (mine === asked.current && from.isConnected) setOpen({ chip, from, actions })
+    if (mine === asked.current && from.isConnected) setOpen({ chip, from, entries, switching })
   }
 
   const chip = (kind: Chip, className: string, title: string | undefined, children: ReactNode) => (
@@ -103,16 +146,16 @@ export function PaneLocation(props: { sessionId: string; folder: string; busy: b
         {chip('folder', 'loc-folder', folder, folderName(tree ? tree.root : folder))}
         {tree !== undefined && (tree
           ? chip('worktree', 'loc-kind', tree.path, `${t('Worktree')} ${folderName(tree.path)}`)
-          : <span className="loc-kind">{t('Local')}</span>)}
+          : chip('local', 'loc-kind', undefined, t('Local')))}
         {head && chip('branch', 'loc-branch', headDetail(head), <><BranchIcon size={11} /> {headLabel(head)}</>)}
       </div>
-      {open && <ChipMenu open={open} onClose={close} />}
+      {open && <ChipMenu open={open} folder={folder} onClose={close} />}
     </>
   )
 }
 
 /** The menu of one chip, standing above it. */
-function ChipMenu(props: { open: Open; onClose: () => void }) {
+function ChipMenu(props: { open: Open; folder: string; onClose: () => void }) {
   const { open, onClose } = props
   const ref = useRef<HTMLDivElement>(null)
   const at = open.from.getBoundingClientRect()
@@ -125,6 +168,7 @@ function ChipMenu(props: { open: Open; onClose: () => void }) {
   useLayoutEffect(() => {
     ref.current?.querySelector<HTMLElement>('.menu-item')?.focus()
   }, [open])
+  const { switching } = open
   return (
     <div
       ref={ref}
@@ -136,10 +180,60 @@ function ChipMenu(props: { open: Open; onClose: () => void }) {
       onKeyDown={(e) => menuKeys(e.nativeEvent)}
     >
       <MenuList>
-        {open.actions.map(({ label, run }) => (
-          <MenuItem key={label} label={label} onPick={() => { onClose(); run() }} />
-        ))}
+        {switching && (
+          <MenuSub label={t('Switch branch')} hint={t('Asks the agent')} stay>
+            <BranchList folder={props.folder} current={switching.current} onPick={(name) => { onClose(); if (name !== switching.current) switching.ask(name) }} />
+          </MenuSub>
+        )}
+        {open.entries.map((entry, i) => entry === 'sep'
+          ? <div key={`sep${i}`} className="menu-sep" role="separator" />
+          : <MenuItem key={entry.label} label={entry.label} onPick={() => { onClose(); entry.run() }} />)}
       </MenuList>
     </div>
+  )
+}
+
+/** The repository's branches, newest first, with a box to narrow them. */
+function BranchList(props: { folder: string; current: string | undefined; onPick: (branch: string) => void }) {
+  const [names, setNames] = useState<string[]>()
+  const [query, setQuery] = useState('')
+  useEffect(() => {
+    let live = true
+    void window.oyakata.comparisonBranches(props.folder).then((found) => live && setNames(found), () => live && setNames([]))
+    return () => {
+      live = false
+    }
+  }, [props.folder])
+  const shown = (names ?? []).filter((n) => n.toLowerCase().includes(query.trim().toLowerCase()))
+  const list = useRef<HTMLDivElement>(null)
+  return (
+    <>
+      <input
+        className="menu-search"
+        type="text"
+        autoFocus
+        spellCheck={false}
+        placeholder={t('Search branches…')}
+        aria-label={t('Search branches…')}
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+          if (e.key === 'ArrowDown') {
+            e.preventDefault()
+            list.current?.querySelector<HTMLElement>('.menu-item')?.focus()
+          } else if (e.key === 'Enter' && shown[0]) {
+            e.preventDefault()
+            props.onPick(shown[0])
+          }
+        }}
+      />
+      <div ref={list} className="menu-scroll">
+        {shown.map((name) => (
+          <MenuItem key={name} label={name} checked={name === props.current} onPick={() => props.onPick(name)} />
+        ))}
+        {names && shown.length === 0 && <p className="menu-note">{t('No matching branches')}</p>}
+      </div>
+    </>
   )
 }
