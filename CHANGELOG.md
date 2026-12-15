@@ -4,7 +4,21 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
-## [0.1.0] - Unreleased
+## [0.1.5] - 2026-12-16
+
+### Added
+- An image in a chat can be dragged onto a message box, in the same session or another. It is attached as the path of its file, marked **Path**, so the picture does not take up the conversation twice.
+- The chips at the lower left of a pane can start a new session in the same folder, or pick another branch and ask the agent to switch to it.
+
+### Changed
+- Two or more finished subagents of a session take one line in the sidebar, **2 done**. Click it to open them.
+- A message already handed to the agent reads **Waiting to be read**, and **Queued** is kept for messages Oyakata still holds, which you can edit, move or cancel.
+- **Your turn** leaves out turns another agent asked for, on the computer and on the phone. A question or an approval is still listed, whoever asked.
+
+### Fixed
+- In a Claude Code session that is chat-only, an image that could not be read was left out without a word when another kind of file was attached before it.
+
+## [0.1.4] - 2026-12-16
 
 The first release of Oyakata, a desktop app to arrange your coding agents by job. Windows first, with an experimental Linux build; macOS is planned.
 
