@@ -1258,6 +1258,8 @@ export const ja: Readonly<Record<string, string>> = {
   '{n} lines': '{n} 行',
   '{n} runs': '{n} 回',
   Queued: 'キュー待ち',
+  'Waiting to be read': '未読',
+  'Handed to {agent}. It reads this when its current step ends.': '{agent} に渡しました。今の手順が終わったところで読まれます',
   'Sending…': '送信中…',
   // A new worktree's setup command.
   'The setup command failed.': '準備のコマンドが失敗しました。',
