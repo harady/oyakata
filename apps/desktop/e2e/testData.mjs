@@ -432,8 +432,10 @@ export async function closeApp(app, label = 'app', limitMs = 30_000) {
   const result = await Promise.race([closing, new Promise((resolveLimit) => (timer = setTimeout(() => resolveLimit(gaveUp), limitMs)))])
   clearTimeout(timer)
   if (result !== gaveUp) return true
-  const pid = app.process().pid
-  const lines = [`closeApp(${label}): the app did not close within ${limitMs} ms; pid ${pid}`]
+  const { pid, exitCode, signalCode } = app.process()
+  // Ended itself, it is something it started that keeps its output open.
+  const main = exitCode === null && signalCode === null ? 'still running' : `ended (${exitCode ?? signalCode})`
+  const lines = [`closeApp(${label}): the app did not close within ${limitMs} ms; pid ${pid}, ${main}`]
   try {
     lines.push(`windows left: ${app.windows().map((page) => (page.isClosed() ? '(closed)' : page.url().slice(0, 80))).join(' | ') || 'none'}`)
   } catch (error) {
