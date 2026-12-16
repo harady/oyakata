@@ -10,6 +10,7 @@
 // goes when the phone is removed.
 
 import { execFileHidden } from '../shared/hiddenChild'
+import type { PhoneChangesAnswer } from './phoneChanges'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
@@ -20,6 +21,7 @@ import {
   newVapidKeys,
   parseMobileAct,
   parseMobileAnswer,
+  parseMobileFileAsk,
   parseMobileStart,
   parsePushSubscription,
   phoneHostAllowed,
@@ -31,6 +33,7 @@ import {
   type ApprovalRequest,
   type ChatEntry,
   type MobileAct,
+  type MobileFileAsk,
   type MobileSnapshot,
   type MobileStart,
   type PushSubscriptionInfo,
@@ -68,6 +71,8 @@ export interface MobileHooks {
   chatsShown(deviceId: string, sessionIds: string[]): void
   /** The answer a session's conversation ends with; empty when there is none to read. */
   lastAnswer(sessionId: string): Promise<string>
+  /** What a session's folder has changed, or the diff of one file of it, to read (see phoneChanges.ts). */
+  changes(sessionId: string, file?: MobileFileAsk): Promise<PhoneChangesAnswer>
 }
 let hooks: MobileHooks | null = null
 /** Numbers the chats followed, so each has a key of its own. */
@@ -408,6 +413,13 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const sessionId = new URL(req.url ?? '/', 'http://phone').searchParams.get('session') ?? ''
     // Only its end is shown (see turnAnswer.tsx), so only its end is sent.
     return send(res, 200, { text: /^[A-Za-z0-9_-]{1,80}$/.test(sessionId) ? (await hooks.lastAnswer(sessionId)).slice(-4000) : '' })
+  }
+  if (req.method === 'GET' && url === '/api/changes' && hooks) {
+    const query = new URL(req.url ?? '/', 'http://phone').searchParams
+    const sessionId = query.get('session') ?? ''
+    const file = parseMobileFileAsk(query)
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId) || file === null) return send(res, 400, { error: 'Not something a phone can ask.' })
+    return send(res, 200, await hooks.changes(sessionId, file))
   }
   // The key the page subscribes with, so only this computer can send to it.
   if (req.method === 'GET' && url === '/api/push') return send(res, 200, { key: (await pushKeysNow()).publicKey })
