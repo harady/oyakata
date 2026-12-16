@@ -38,6 +38,16 @@ export function phoneTurns(sessions: readonly MobileSession[]): MobileSession[] 
   return sessions.filter((s) => s.vendor !== 'shell' && isPersonsTurn(s.status, s.unread, s.forAgent === true)).sort((a, b) => a.since - b.since)
 }
 
+/**
+ * Whether a phone may mark this session as read: a finished turn that waits for the person, and the
+ * one the phone was looking at (`since`). An answer that came since is news it has not shown, and an
+ * approval or a question waits until it is answered.
+ */
+export function phoneMayMarkRead(sessions: readonly MobileSession[], sessionId: string, since: number): boolean {
+  const turn = phoneTurns(sessions).find((s) => s.id === sessionId)
+  return !!turn && turn.status !== 'needs-approval' && turn.since === since
+}
+
 /** The sessions waiting for the person, the longest waiting first. Plain shells are never listed. */
 export function yourTurnItems(state: AppState, statusOf: (sessionId: string) => SessionStatus): TurnItem[] {
   return jumpItems(state, statusOf, '', null)

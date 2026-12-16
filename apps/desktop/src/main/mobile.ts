@@ -77,6 +77,8 @@ export interface MobileHooks {
   unwatchChat(key: string): void
   /** Does in a session's terminal what the phone asked (see MobileAct); whether it was done. */
   act(sessionId: string, act: MobileAct): Promise<boolean>
+  /** Takes a finished turn off "Your turn", as Mark as read does on the computer; false when it is not the one the phone saw (`since`). */
+  markRead(sessionId: string, since: number): boolean
   /** Starts a new session as a phone asked (see MobileStart); the id of the session, or why not. */
   startSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string }>
   pendingApprovals(): ApprovalRequest[]
@@ -578,6 +580,11 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     // Sent: the photos are the message's now. Not sent, they are kept, so sending again is the same message.
     if (done && asked.kind === 'message') for (const id of asked.photos ?? []) photos.delete(id)
     return send(res, 200, { ok: done })
+  }
+  if (req.method === 'POST' && url === '/api/read' && hooks) {
+    const body = (await readBody(req)) as { session?: unknown; since?: unknown } | null
+    if (typeof body?.session !== 'string' || typeof body.since !== 'number') return send(res, 400, { error: 'Not something a phone can ask.' })
+    return send(res, 200, { ok: hooks.markRead(body.session, body.since) })
   }
   if (req.method === 'POST' && url === '/api/new' && hooks) {
     const start = parseMobileStart(await readBody(req, 256 * 1024))

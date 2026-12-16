@@ -48,8 +48,12 @@ body { -webkit-text-size-adjust: 100%; }
 /* "Your turn" on the phone (see turnAnswer.tsx and styles.css): above the list, sized for a finger. */
 .phone-heading { margin: 0; padding: 14px 16px 4px; font-size: 13px; font-weight: 700; color: var(--muted); display: flex; align-items: center; gap: 8px; }
 .phone-turns .turn-list { padding: 4px 8px; overflow: visible; }
-.phone-turns .turn-title { max-width: 60%; }
-.phone-turns .turn-pick { color: inherit; font: inherit; }
+/* The title over where and when, as in the list below: beside two buttons there is no room for one line. */
+.phone-turns .turn-title { max-width: 100%; }
+.phone-turns .turn-pick { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; color: inherit; font: inherit; }
+.phone-turns .turn-pick > :first-child { grid-row: 1 / 3; }
+.phone-turns .turn-row .mini { min-height: 36px; padding: 0 10px; }
+.phone-turns .turn-list > li > .warn { margin: 0; padding: 0 10px 8px; font-size: 13px; color: var(--ask); }
 .phone-turns .turn-write textarea { font-size: 16px; }
 
 /* An offer above the list (install the page): one tap, or put away. */

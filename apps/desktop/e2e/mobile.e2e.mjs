@@ -605,6 +605,9 @@ try {
     })
     writeFileSync(join(shotsDir, 'mobile-5-phone-your-turn.png'), Buffer.from(png, 'base64'))
   }
+  const readButton = turns.getByRole('button', { name: 'Mark as read' })
+  check('a request cannot be marked as read', (await readButton.count()) === 0)
+  check('nor does the computer take it from a phone', JSON.parse((await ask('/api/read', asJson({ session: build.id, since: JSON.parse((await ask('/api/sessions', withToken())).body).sessions.find((s) => s.id === build.id).since }))).body).ok === false)
   await asked.getByRole('button', { name: 'Yes', exact: true }).click()
   // Allowed, the agent finishes its turn, unseen: it waits again, with the way to reply.
   const box = turns.getByRole('textbox', { name: 'Reply to Build' })
@@ -615,7 +618,18 @@ try {
     const res = await ask(`/api/last?session=${build.id}`, withToken())
     return res.body.includes('Echo: thank you')
   }, 20_000))
-  // Its turn ended again: looked at on the computer, its note goes from the phone.
+  // Its turn ended again: marked as read without opening it, with a reply begun.
+  check('its turn ended again, it waits again and can be marked as read', await until(async () => (await readButton.count()) === 1 && (await turns.locator('.turn-last').innerText()).includes('Echo: thank you'), 20_000))
+  await box.fill('for later')
+  const computerUnread = page.locator('.sidebar .session.unread', { hasText: 'Build' })
+  const unreadBefore = await computerUnread.count()
+  await phone.waitForTimeout(600)
+  await readButton.click()
+  check('marked as read, it leaves the list, and no chat opens', await until(async () => (await turns.count()) === 0) && (await phone.locator('.phone-chat').count()) === 0)
+  check('it is read on the computer too', unreadBefore === 1 && await until(async () => (await computerUnread.count()) === 0), String(unreadBefore))
+  await page.evaluate((id) => window.oyakata.setUnread(id, true), build.id)
+  check('marked as unread on the computer, it is back with the reply begun', await until(async () => (await box.inputValue({ timeout: 500 })) === 'for later') && await readButton.isEnabled())
+  // Looked at on the computer, its note goes from the phone.
   await phone.evaluate(() => window.notesShown.push({ data: { session: 's_build', shownAt: 1 }, close() { window.notesShown = window.notesShown.filter((n) => n !== this) } }))
   await page.locator('.sidebar .session', { hasText: 'Build' }).first().click()
   check('looked at on the computer, its note goes from the phone', await until(async () => !(await notesShown()).includes('s_build')), await notesShown())

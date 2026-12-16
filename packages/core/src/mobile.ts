@@ -131,7 +131,7 @@ export interface MobileSnapshot {
  * of different versions as a rule when a relay serves the page: add a name here with each new thing
  * a page asks for, and have the page offer it only where phoneFeatures has it.
  */
-export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped'] as const
+export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read'] as const
 export type PhoneFeature = (typeof PHONE_FEATURES)[number]
 
 /**
