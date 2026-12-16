@@ -1,6 +1,7 @@
-// When the installed app first looks for an update: not while it starts, not once it is asked to
-// quit, and with the settings chosen meanwhile. electron, electron-updater and the timers are
-// stand-ins: nothing is fetched or installed.
+// When the installed app looks for an update: not while it starts, not once it is asked to quit, and
+// with the settings chosen meanwhile; then by the hour, sooner after a check that came to nothing,
+// and once the computer wakes. And what Latest takes from GitHub. electron, electron-updater and the
+// timers are stand-ins: nothing is fetched or installed.
 
 import { strict as assert } from 'node:assert'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -15,6 +16,9 @@ const appFolder = mkdtempSync(join(tmpdir(), 'oyakata-updater-start-'))
 writeFileSync(join(appFolder, 'package.json'), '{}')
 
 const quitAsked: (() => void)[] = []
+const woken: (() => void)[] = []
+/** What GitHub answers, by address; anything else is not there. */
+const github = new Map<string, string>()
 const updater = {
   loads: 0,
   checks: 0,
@@ -22,31 +26,39 @@ const updater = {
   autoInstallOnAppQuit: false,
   httpExecutor: {} as { addTimeOutHandler?: unknown },
   on: () => {},
-  setFeedURL: () => {},
+  feed: {} as Record<string, unknown>,
+  setFeedURL: (feed: Record<string, unknown>) => {
+    updater.feed = feed
+  },
+  failing: false,
   checkForUpdates: async () => {
     updater.checks++
+    if (updater.failing) throw new Error('net::ERR_INTERNET_DISCONNECTED')
     return { isUpdateAvailable: false }
   },
 }
 Object.assign(globalThis, {
-  standInApp: { isPackaged: true, getAppPath: () => appFolder, on: (_name: string, listener: () => void) => quitAsked.push(listener) },
+  standInApp: { isPackaged: true, getAppPath: () => appFolder, getVersion: () => '0.1.7', on: (_name: string, listener: () => void) => quitAsked.push(listener) },
+  standInNet: { fetch: async (url: string) => new Response(github.get(url) ?? null, { status: github.has(url) ? 200 : 404 }) },
+  standInPower: { on: (_name: string, listener: () => void) => woken.push(listener) },
   standInUpdater: updater,
 })
 loadAsBuilt({
-  electron: 'export const app = globalThis.standInApp',
+  electron: 'export const app = globalThis.standInApp, net = globalThis.standInNet, powerMonitor = globalThis.standInPower',
   'electron-updater': 'globalThis.standInUpdater.loads++; export default { autoUpdater: globalThis.standInUpdater }',
 })
 
 // A test run of the app never installs, which would hide what the setting does.
 delete process.env.OYAKATA_HIDDEN
 delete process.env.OYAKATA_UPDATE_URL
+delete process.env.OYAKATA_UPDATE_GITHUB_URL
 
 // The real wait, kept from before the timers are replaced.
 const realTimeout = setTimeout
 const pause = (ms: number): Promise<void> => new Promise((done) => realTimeout(done, ms))
 
+const MINUTE = 60_000
 const waiting = new Set<Timer>()
-const every: number[] = []
 const timer = (run: () => void, ms: number): Timer => {
   const made: Timer = { run, ms, unref: () => made }
   return made
@@ -55,10 +67,12 @@ const timer = (run: () => void, ms: number): Timer => {
 /** The module afresh each time (its state is its own), with the timers it sets held here. */
 async function withUpdater(name: string, check: (module: typeof import('./main/updater.ts')) => Promise<void>): Promise<void> {
   const module = (await import(`./main/updater.ts?${name}`)) as typeof import('./main/updater.ts')
-  const real = { setTimeout, clearTimeout, setInterval }
+  const real = { setTimeout, clearTimeout }
   waiting.clear()
   quitAsked.length = 0
-  every.length = 0
+  woken.length = 0
+  github.clear()
+  Object.assign(updater, { loads: 0, checks: 0, feed: {}, failing: false })
   Object.assign(globalThis, {
     setTimeout: (run: () => void, ms: number) => {
       const made = timer(run, ms)
@@ -66,10 +80,6 @@ async function withUpdater(name: string, check: (module: typeof import('./main/u
       return made
     },
     clearTimeout: (set: Timer | undefined) => set && waiting.delete(set),
-    setInterval: (run: () => void, ms: number) => {
-      every.push(ms)
-      return timer(run, ms)
-    },
   })
   try {
     await check(module)
@@ -80,16 +90,18 @@ async function withUpdater(name: string, check: (module: typeof import('./main/u
 }
 
 const only = (): Timer => {
-  assert.equal(waiting.size, 1, 'one first check is waiting')
+  assert.equal(waiting.size, 1, 'one check is waiting')
   return [...waiting][0]!
 }
-/** Runs the waiting first check and waits, in real time, for it to have asked. */
-async function elapse(): Promise<void> {
+/** Runs the waiting check, waits, in real time, for its end, and gives how long until the next. */
+async function elapse(module: typeof import('./main/updater.ts')): Promise<number> {
   const due = only()
   waiting.delete(due)
-  const before = updater.checks
   due.run()
-  for (let i = 0; i < 500 && updater.checks === before; i++) await pause(10)
+  for (let i = 0; i < 500 && module.updateStatus().kind === 'checking'; i++) await pause(10)
+  // The next one is set as the check ends, after what it found is told.
+  await pause(0)
+  return only().ms
 }
 
 test('the first check waits, is put off by a quit, and takes the setting chosen meanwhile', async () => {
@@ -97,7 +109,6 @@ test('the first check waits, is put off by a quit, and takes the setting chosen 
     module.startUpdater(() => {}, undefined, true)
     assert.equal(updater.loads, 0, 'electron-updater is not loaded while the app starts')
     assert.equal(only().ms, 5_000)
-    assert.deepEqual(every, [4 * 60 * 60 * 1000])
 
     const first = only()
     for (const listener of quitAsked) listener()
@@ -107,7 +118,7 @@ test('the first check waits, is put off by a quit, and takes the setting chosen 
     module.setInstallOnQuit(false)
     assert.equal(updater.loads, 0, 'changing the setting does not load it')
 
-    await elapse()
+    assert.equal(await elapse(module), 240 * MINUTE, 'Stable is looked at every four hours')
     assert.equal(updater.loads, 1)
     assert.equal(typeof updater.httpExecutor.addTimeOutHandler, 'function', 'a silent server is given up on')
     assert.equal(updater.checks, 1)
@@ -115,8 +126,9 @@ test('the first check waits, is put off by a quit, and takes the setting chosen 
 
     module.setInstallOnQuit(true)
     assert.equal(updater.autoInstallOnAppQuit, true)
+    const next = only()
     for (const listener of quitAsked) listener()
-    assert.equal(waiting.size, 0, 'once checked, a quit sets no other check')
+    assert.equal(only(), next, 'once checked, a quit sets no other check')
   })
 })
 
@@ -126,6 +138,51 @@ test('an app that is going cancels the first check', async () => {
     only()
     module.stopUpdater()
     assert.equal(waiting.size, 0)
+  })
+})
+
+test('a check that failed is tried again soon, then by the hour, and once the computer wakes', async () => {
+  await withUpdater('failing', async (module) => {
+    module.startUpdater(() => {}, undefined, true)
+    const first = only()
+    for (const listener of woken) listener()
+    assert.equal(only(), first, 'waking before the first check leaves it as it is')
+
+    updater.failing = true
+    const waits = []
+    for (let i = 0; i < 4; i++) waits.push((await elapse(module)) / MINUTE)
+    assert.deepEqual(waits, [10, 30, 60, 60])
+    assert.equal(module.updateStatus().kind, 'failed')
+
+    for (const listener of woken) listener()
+    assert.equal(only().ms, 30_000, 'the network is given time to come back')
+    updater.failing = false
+    assert.equal(await elapse(module), 240 * MINUTE, 'once it worked, back to every four hours')
+    assert.equal(module.updateStatus().kind, 'up-to-date')
+  })
+})
+
+test('Latest passes over a version whose files are not there yet', async () => {
+  await withUpdater('latest', async (module) => {
+    const releases = 'https://github.com/harady/oyakata/releases'
+    const feedOf = (...versions: string[]): string => versions.map((v) => `<link rel="alternate" type="text/html" href="${releases}/tag/v${v}"/>`).join('\n')
+    module.startUpdater(() => {}, undefined, true, 'latest')
+
+    github.set(`${releases}.atom`, feedOf('0.1.8', '0.1.7'))
+    assert.equal(await elapse(module), 10 * MINUTE)
+    assert.deepEqual(module.updateStatus(), { kind: 'preparing', version: '0.1.8' })
+    assert.equal(updater.checks, 0, 'nothing to install yet')
+
+    github.set(`${releases}.atom`, feedOf('0.1.9', '0.1.8', '0.1.7'))
+    for (const name of ['latest.yml', 'latest-arm64.yml', 'latest-mac.yml', 'latest-linux.yml', 'latest-linux-arm64.yml']) github.set(`${releases}/download/v0.1.8/${name}`, 'version: 0.1.8')
+    assert.equal(await elapse(module), 60 * MINUTE, 'Latest is looked at every hour')
+    assert.equal(updater.checks, 1)
+    assert.equal(updater.feed.url, `${releases}/download/v0.1.8/`)
+
+    github.set(`${releases}.atom`, feedOf('0.1.7', '0.1.6'))
+    await elapse(module)
+    assert.equal(module.updateStatus().kind, 'up-to-date')
+    assert.equal(updater.checks, 1, 'and nothing older is ever asked for')
   })
 })
 

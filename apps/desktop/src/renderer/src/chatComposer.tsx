@@ -45,6 +45,7 @@ import { GoalRow, useCodexGoal, type GoalActions } from './chatGoal'
 import { isCompacting, useCompacting } from './compacting'
 import { PhotoButton, PickerList, PlusMenu, usePicker } from './composerPicker'
 import { draftFiles, sendWithAttachments } from './draftAttachments'
+import { useHalfPane } from './halfPane'
 import { t } from './i18n'
 import { ADD_FOLDER_EVENT, type AddFolderRequest } from './paneLocation'
 import { dropPromptSuggestion, usePromptSuggestion } from './promptSuggestions'
@@ -153,6 +154,7 @@ export function Composer(props: {
   }
   const [failed, setFailed] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
+  useHalfPane(ref)
   const keepPasteInline = useRef(false)
   // From a phone there is no Restart to press: a message starts a session that is not running.
   const startsIt = chatTerminal().remote === true && phoneCan('start-stopped') && (status === 'not-started' || status === 'exited')

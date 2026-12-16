@@ -319,8 +319,7 @@ button { cursor: pointer; }
 .divider:hover::after { background: var(--accent); }
 body.resizing-col, body.resizing-col * { cursor: col-resize !important; user-select: none; }
 body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-select: none; }
-/* A container, so what is in a pane can be sized by the pane's height (cqh: the message box). */
-.pane { container: pane / size; position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
+.pane { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
 .pane.focused { border-color: var(--pane-focus); box-shadow: 0 0 0 1px var(--pane-focus); }
 .pane-arrival { position: absolute; inset: 0; z-index: 7; border-radius: inherit; border: 2px solid var(--accent); pointer-events: none; animation: pane-arrival 1s ease-out both; }
 @keyframes pane-arrival { from, 25% { opacity: 1; } to { opacity: 0; } }
@@ -1029,8 +1028,8 @@ button.p-branch:hover { text-decoration: underline; }
 .composer-box { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); padding: 6px 6px 6px 10px; }
 .composer-box:focus-within { border-color: var(--focus); }
 .composer-box textarea { flex: 1; border: 0; outline: 0; background: transparent; resize: none; font: inherit; line-height: 1.5; max-height: 200px; padding: 2px 0; field-sizing: content; min-height: 1.5em; }
-/* In a pane it grows with a long message to half the pane's height (no less than on a phone, which has no panes). */
-.pane .composer-box textarea { max-height: max(200px, 50cqh); }
+/* In a pane it grows with a long message to half the pane's height (see halfPane.ts; no less than on a phone, which has no panes). */
+.pane .composer-box textarea { max-height: max(200px, var(--half-pane, 0px)); }
 .composer-box .send { border-radius: 8px; padding: 2px 10px; font-size: 14px; }
 .composer-box .send:disabled, .composer-box textarea:disabled { opacity: .45; cursor: default; }
 .composer-box .send.stop { font-size: 11px; }
