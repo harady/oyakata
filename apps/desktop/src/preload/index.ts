@@ -134,6 +134,10 @@ const api: OyakataApi = {
     ipcRenderer.on('pty:worktree-slept', handler)
     return () => ipcRenderer.removeListener('pty:worktree-slept', handler)
   },
+  onPutBack: (listener) => {
+    ipcRenderer.on('window:put-back', listener)
+    return () => ipcRenderer.removeListener('window:put-back', listener)
+  },
   onWorkbenchesElsewhere: (listener) => {
     const handler = (_e: IpcRendererEvent, ids: string[]) => listener(ids)
     ipcRenderer.on('window:elsewhere', handler)

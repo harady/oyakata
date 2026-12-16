@@ -139,6 +139,9 @@ type PaneProps = {
   onActivate: (paneId: string, sessionId: string) => void
   onPinTab: (paneId: string, id: string, pinned: boolean) => void
   onCloseTab: (paneId: string, sessionId: string) => void
+  /** Moves a session's tab to a window of its own; in such a window, back to where it was. */
+  onMoveToWindow: (sessionId: string) => void
+  onMoveBack?: (sessionId: string) => void
   onOpenShell: (paneId: string, sessionId: string, side?: 'right' | 'bottom', windowsShell?: WindowsShellPreset) => void
   /** The terminal being searched, and how many times Ctrl+F asked (to give the box the keyboard again). */
   search: { sessionId: string; n: number } | null
@@ -215,6 +218,8 @@ export function LayoutView(props: PaneProps & { node: LayoutNode }) {
         onTabDrop={(index) => props.onTabDrop(node.id, index)}
         onActivate={(sessionId) => props.onActivate(node.id, sessionId)}
         onCloseTab={(sessionId) => props.onCloseTab(node.id, sessionId)}
+        onMoveToWindow={props.onMoveToWindow}
+        onMoveBack={props.onMoveBack}
         onOpenShell={(sessionId, side, windowsShell) => props.onOpenShell(node.id, sessionId, side, windowsShell)}
         searchRequest={session && props.search?.sessionId === session.id ? props.search.n : 0}
         onCloseSearch={props.onCloseSearch}
@@ -392,6 +397,8 @@ export function Pane(props: {
   onTabDrop: (index: number) => void
   onActivate: (sessionId: string) => void
   onCloseTab: (sessionId: string) => void
+  onMoveToWindow: (sessionId: string) => void
+  onMoveBack?: (sessionId: string) => void
   onOpenShell: (sessionId: string, side?: 'right' | 'bottom', windowsShell?: WindowsShellPreset) => void
   /** Above 0 while the shown session's terminal is being searched; each Ctrl+F counts one up. */
   searchRequest: number
@@ -856,6 +863,8 @@ export function Pane(props: {
           onResetTerminal={!menuSession.draft && (menuSession.view ?? 'terminal') === 'terminal' && terminals.canResetTerminal(menuSession.id) ? () => terminals.resetTerminal(menuSession.id) : undefined}
           onRename={menuSession.draft ? undefined : () => setRenaming(menuSession.id)}
           onOpenTerminalWindow={menuSession.id === shownId && terminals.canOpenTerminalWindow(menuSession.id) ? () => terminals.openTerminalWindow(menuSession) : undefined}
+          onMoveToWindow={menuSession.draft || props.onMoveBack || terminals.terminalInWindow(menuSession.id) ? undefined : () => props.onMoveToWindow(menuSession.id)}
+          onMoveBack={props.onMoveBack && !terminals.terminalInWindow(menuSession.id) ? () => props.onMoveBack?.(menuSession.id) : undefined}
           onOpenShell={menuSession.draft || !menuSession.cwd ? undefined : (side) => props.onOpenShell(menuSession.id, side)}
           pinned={props.pinnedTabs.includes(menuSession.id)}
           onTogglePin={() => props.onPinTab(menuSession.id, !props.pinnedTabs.includes(menuSession.id))}

@@ -570,6 +570,8 @@ export interface OyakataApi {
   onStatePatched(listener: (patch: StatePatch, n: number) => void): () => void
   /** Shows a workbench in a window of its own (the window showing it already, if one does). */
   openWindow(workbenchId: string): void
+  /** This window closes: the tab it was made for goes back first (see core's tabWindow.ts). */
+  onPutBack(listener: () => void): () => void
   /** The workbenches other windows show (each window shows one, and no two the same). */
   workbenchesElsewhere(): Promise<string[]>
   /** Every running session's status (each told as it changes with onAgentStatus). */

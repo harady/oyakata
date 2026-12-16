@@ -3,7 +3,7 @@
 import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage, nativeTheme, Notification } from 'electron'
 import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { isWorkbenchColor, problemReportDraft, problemReportUrl, themeSetting, WINDOW_DEFAULT_SIZE, WINDOW_MIN_SIZE, type WindowPlace, WORKBENCH_COLOR_HEX } from '@oyakata/core'
+import { type AppState, goesBackWhenClosed, isWorkbenchColor, problemReportDraft, problemReportUrl, themeSetting, WINDOW_DEFAULT_SIZE, WINDOW_MIN_SIZE, type WindowPlace, type Workbench, WORKBENCH_COLOR_HEX } from '@oyakata/core'
 import { TERMINAL_WINDOW_PREFIX } from '../shared/api'
 import { aboutFacts, showAbout } from './about'
 import { logsFolder } from './appLog'
@@ -317,6 +317,13 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
             if (!w.isDestroyed() && !quitState.agreed) w.close()
           })
         }
+      } else if (!me.puttingBack && goesBackWhenClosed(workbenchOf(me.workbenchId))) {
+        // A tab moved to this window goes back where it was; without its workbench, the window closes.
+        e.preventDefault()
+        me.puttingBack = true
+        w.hide()
+        page.send('window:put-back')
+        setTimeout(() => !w.isDestroyed() && w.close(), PUT_BACK_MS)
       }
       return
     }
@@ -418,6 +425,7 @@ function tellWorkbenchesShown(): void {
   const told = new Map<number, string>()
   for (const w of windows) {
     const shown = w.workbenchId && Array.isArray(workbenches) ? workbenches.find((b) => b?.id === w.workbenchId) : undefined
+    if (shown) w.ofTab = !!shown.from
     markWindowIcon(w.win, shown?.color)
     const name = w.workbenchId && Array.isArray(workbenches) ? workbenches.find((b) => b?.id === w.workbenchId)?.name : undefined
     const title = typeof name === 'string' && name ? `${name} - ${baseWindowTitle}` : baseWindowTitle
@@ -449,6 +457,11 @@ export function settleWindows(): void {
   for (const w of openWindows()) {
     if (w.workbenchId && ids.includes(w.workbenchId) && !taken.has(w.workbenchId)) {
       taken.add(w.workbenchId)
+      continue
+    }
+    // Its tab went back to the window it came from.
+    if (w.ofTab && openWindows().length > 1) {
+      setImmediate(() => !w.win.isDestroyed() && w.win.close())
       continue
     }
     const free = ids.find((id) => !taken.has(id) && !openWindows().some((o) => o !== w && o.workbenchId === id))
@@ -569,8 +582,27 @@ export function showWindow(which?: BrowserWindow): void {
   w.focus()
 }
 
+function workbenchOf(id: string | null): Workbench | undefined {
+  const workbenches = (appState() as AppState | null)?.workbenches
+  return id && Array.isArray(workbenches) ? workbenches.find((b) => b?.id === id) : undefined
+}
+
+const wantedWindows = new Set<string>()
+export function openWantedWindows(): void {
+  for (const id of wantedWindows) {
+    if (!workbenchOf(id)) continue
+    wantedWindows.delete(id)
+    openWorkbenchWindow(id)
+  }
+}
+
+/** How long the page of a window that closes has to put its tab back. */
+const PUT_BACK_MS = 2000
+
 /** A workbench in a window of its own: the window showing it already comes to the front, or a new one opens. */
 export function openWorkbenchWindow(workbenchId: string): void {
+  // Made by a change that is still on its way here: opened as it comes (see openWantedWindows).
+  if (!workbenchOf(workbenchId)) return void wantedWindows.add(workbenchId)
   const showing = openWindows().find((w) => w.workbenchId === workbenchId)
   if (showing) return showWindow(showing.win)
   createWindow(workbenchId)
