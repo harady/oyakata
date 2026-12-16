@@ -31,6 +31,8 @@ const argsLog = join(userData, 'args.log')
 const sentLog = join(userData, 'sent.log')
 const historyFile = join(userData, 'history.json')
 const SESSION = '0a0b0c0d-2222-7222-8333-944455566677'
+// The ID the agent gives a copy of it: a UUID, as only such an ID is kept.
+const COPY = '0a0b0c0d-3333-7333-8333-944455566677'
 // Grok Build keeps the images it makes in its own folder; this one stands in for it.
 const grokHome = join(userData, 'grok-home')
 const madeFolder = join(grokHome, 'sessions', 'C%3A%5Cwork', '0a0b0c0d-3333-7333-8444-055566677788', 'images')
@@ -77,6 +79,7 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
       out({ id: m.id, result: { sessionId: '${SESSION}' } })
       update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Summarize the conversation so far' }, { name: 'context', description: 'Show the context used' }, { name: '/review', description: 'Review the changes' }] })
     }
+    else if (m.method === 'session/fork') out({ id: m.id, result: { sessionId: '${COPY}' } })
     else if (m.method === 'session/set_mode' || m.method === 'session/set_config_option') out({ id: m.id, result: {} })
     else if (m.method === 'session/load') {
       for (const h of history) update({ sessionUpdate: h.role === 'user' ? 'user_message_chunk' : 'agent_message_chunk', content: { type: 'text', text: h.text } })
@@ -200,6 +203,16 @@ try {
   await page.waitForTimeout(400)
   const text = await list.innerText()
   check('each once', text.split('This reply came in chunks.').length === 2 && text.split('hello').length === 3, text.slice(-300))
+  // /fork copies the conversation into a new tab: the agent copies its session, and the copy is loaded.
+  await box.fill('/fork')
+  await box.press('Enter')
+  check('/fork asks the agent to copy its session', await until(() => sent().some((m) => m.method === 'session/fork' && m.params.sessionId === SESSION)))
+  check('and loads the copy it made', await until(() => sent().some((m) => m.method === 'session/load' && m.params.sessionId === COPY)))
+  check('the box is emptied and the copy has a tab of its own', (await box.inputValue()) === '' && (await page.getByText('Antigravity chat only (fork)').count()) >= 1)
+  const copied = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.title.endsWith('(fork)'))
+  check('the copy keeps its own ID, with nothing left to fork from', await until(() => copied()?.vendorSessionId === COPY && !copied()?.forkOf), JSON.stringify(copied()))
+  // Back to the chat it was copied from, where the rest of the checks go on.
+  await page.getByText('Antigravity chat only', { exact: true }).first().click()
   // A command the app knows from another agent that this one does not list is not sent as words to the model.
   const promptsBefore = sent().filter((m) => m.method === 'session/prompt').length
   await box.fill('/rewind')
@@ -425,7 +438,7 @@ try {
   const before = readFileSync(argsLog, 'utf8').trim().split('\n').length
   await draft.getByRole('textbox').fill('hello again')
   await draft.getByRole('button', { name: /Start chat/ }).click()
-  const started = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id !== 's_agy' && s.vendor === 'antigravity' && !s.draft)
+  const started = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id !== 's_agy' && s.vendor === 'antigravity' && !s.draft && !s.title.endsWith('(fork)'))
   check('started as a chat, it runs over ACP with no terminal', await until(() => started()?.chatOnly === true && readFileSync(argsLog, 'utf8').trim().split('\n').length > before), JSON.stringify(started()))
   check('and its first message goes as a prompt', await until(() => sent().filter((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'hello again')).length === 1))
   await idle(page)

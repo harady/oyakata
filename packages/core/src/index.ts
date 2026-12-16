@@ -222,7 +222,7 @@ import { parsePageNotes, type PageNote } from './pageNotes.ts'
 export { newId } from './ids.ts'
 import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
-import { acpAgentArgs, acpStartLaunch, usesAcp } from './acpAgents.ts'
+import { acpAgentArgs, acpForksChat, acpStartLaunch, usesAcp } from './acpAgents.ts'
 import { cleanLaunchOptions, handOffPermission, type LaunchOptions } from './launch.ts'
 import { newSessionViewFields, parseSettings, windowsShellPreset, withoutForbiddenPermission, type AppSettings, type WindowsShellPreset } from './settings.ts'
 import {
@@ -509,10 +509,10 @@ export function continueInTerminal(state: AppState, fromSessionId: string, id: s
   return from?.chatOnly ? copyConversationToTab(state, from, id) : null
 }
 
-/** Copies a Codex conversation into a chat tab using the same working folder. */
+/** Copies a Codex or Antigravity conversation into a chat tab using the same working folder. */
 export function forkCodexChat(state: AppState, fromSessionId: string, title: string, id: string = newId('s'), beforeTurn?: string): { state: AppState; session: Session } | null {
   const from = state.sessions.find((s) => s.id === fromSessionId)
-  if (!from || from.vendor !== 'codex' || !from.chatOnly || from.draft || from.archived) return null
+  if (!from || (from.vendor !== 'codex' && !acpForksChat(from.vendor)) || !from.chatOnly || from.draft || from.archived) return null
   if (beforeTurn !== undefined && !isValidVendorSessionId(beforeTurn)) return null
   return copyConversationToTab(state, from, id, title, beforeTurn)
 }
@@ -975,7 +975,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     if (s.chosenPermissions !== true && !out.chosenPermission && cleanLaunch?.permission) out.chosenPermission = cleanLaunch.permission
     if (view === 'chat' && hasChatView(out.vendor)) out.view = 'chat'
     if (chatOnly === true && (hasChatView(out.vendor) || acpAgentArgs(out.vendor))) out.chatOnly = true
-    if (hasChatView(out.vendor) && !out.vendorSessionId && isValidVendorSessionId(forkOf)) {
+    if ((hasChatView(out.vendor) || acpForksChat(out.vendor)) && !out.vendorSessionId && isValidVendorSessionId(forkOf)) {
       out.forkOf = forkOf
       if ((out.vendor === 'claude' || out.chatOnly) && isValidVendorSessionId(forkAt)) out.forkAt = forkAt
     }

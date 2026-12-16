@@ -48,6 +48,14 @@ export function acpSessionMode(vendor: VendorId, permission?: string): string | 
   return null
 }
 
+/**
+ * Whether an agent's chat can be copied into a new one (ACP `session/fork`): Antigravity says it
+ * can in its hello; Grok Build does not.
+ */
+export function acpForksChat(vendor: VendorId): boolean {
+  return vendor === 'antigravity'
+}
+
 /** Whether a session runs over ACP: an agent that offers it, started as a chat with no terminal. */
 export function usesAcp(session: { vendor: VendorId; chatOnly?: true }): boolean {
   return session.chatOnly === true && acpAgentArgs(session.vendor) !== null
