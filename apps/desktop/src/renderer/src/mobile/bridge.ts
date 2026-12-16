@@ -2,8 +2,9 @@
 // a session's terminal (see chatTerminal.ts) goes to the app over HTTP, with the phone's token.
 // Only what the chat needs is here; anything else does nothing and gives nothing.
 
-import type { ApprovalAnswer, ApprovalRequest, ChatEntry, MobileAct, MobileStart, SessionStatus } from '@oyakata/core'
+import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileStart, type SessionStatus } from '@oyakata/core'
 import { setChatTerminal } from '../chatTerminal'
+import { shrinkPhoto, toBase64 } from './photo'
 import type { RelayLink } from './relayLink'
 
 let token = ''
@@ -39,6 +40,22 @@ async function post(path: string, body: unknown): Promise<{ ok?: boolean } | nul
 /** Sends a reply to a session's agent; whether the computer could. */
 export async function sendPhoneMessage(sessionId: string, text: string): Promise<boolean> {
   return (await post('/api/act', { session: sessionId, act: { kind: 'message', text } }))?.ok === true
+}
+
+/**
+ * Sends a photo to the computer, shrunk to fit (see photo.ts): the id the app gives it, to name it by in
+ * a message (the page's own "saved file": it never has a path). Null when it could not be sent.
+ */
+export async function sendPhoto(data: Uint8Array, mime: string): Promise<string | null> {
+  const fit = await shrinkPhoto(data, mime, MOBILE_PHOTO_BYTES)
+  if (!fit) return null
+  try {
+    const res = await phoneFetch('/api/photo', { method: 'POST', headers: headers(true), body: JSON.stringify({ mime: fit.mime, data: toBase64(fit.data) }) })
+    const body = res.ok ? ((await res.json()) as { ok?: boolean; id?: string }) : null
+    return body?.ok && typeof body.id === 'string' ? body.id : null
+  } catch {
+    return null
+  }
 }
 
 /** Asks the app to start a session (see MobileStart): its id, or why it could not. */
@@ -145,10 +162,17 @@ function act(sessionId: string, what: MobileAct): void {
 
 setChatTerminal({
   remote: true,
-  sendMessage: (sessionId, text) => {
-    if (!text.trim()) return false
-    act(sessionId, { kind: 'message', text })
-    return true
+  // A photo's "path" here is the id sendPhoto gave it.
+  sendMessage: (sessionId, text, _vendor, attachments = []) => {
+    const photos = attachments.filter((a) => a.image).map((a) => a.path)
+    if (!text.trim() && !photos.length) return false
+    // Words alone are sent and forgotten; with photos the answer is waited for (one the app no longer
+    // has is not sent without it), so the box keeps what it holds when it was not sent.
+    if (!photos.length) {
+      act(sessionId, { kind: 'message', text })
+      return true
+    }
+    return post('/api/act', { session: sessionId, act: { kind: 'message', text, photos } }).then((answer) => answer?.ok === true)
   },
   statusOf: (sessionId) => statuses.get(sessionId) ?? 'not-started',
   sendEscape: (sessionId) => act(sessionId, { kind: 'escape' }),
@@ -198,7 +222,8 @@ const known: Record<string, unknown> = {
   // Nothing on this phone is attached, opened or looked up on the computer.
   pickFiles: async () => [],
   pathForFile: () => '',
-  saveAttachment: async () => null,
+  // A picture added on the phone goes to the computer, shrunk, and is named by its id there.
+  saveAttachment: (data: Uint8Array, mime: string) => sendPhoto(data, mime),
   draftAttachments: async () => [],
   addDraftAttachment: async () => null,
   removeDraftAttachments: async () => false,

@@ -215,6 +215,37 @@ export function PickerList(props: { picker: Picker }) {
 }
 
 /** The ＋ at the left of the message box: attach files, or start the `/` or `@` picker. */
+/**
+ * On a phone: a button to take a photo or choose one from the library (the page's own file chooser, which
+ * offers the camera). What is chosen goes to `onPick`, to be sent to the computer by the message box.
+ */
+export function PhotoButton(props: { disabled: boolean; onPick: (files: File[]) => void }) {
+  const input = useRef<HTMLInputElement>(null)
+  return (
+    <div className="plus">
+      <button type="button" className="plus-button photo-button" disabled={props.disabled} aria-label={t('Add a photo')} title={t('Add a photo')} onClick={() => input.current?.click()}>
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+          <path d="M4 8h3l1.5-2h7L17 8h3v11H4z" />
+          <circle cx="12" cy="13" r="3.4" />
+        </svg>
+      </button>
+      <input
+        ref={input}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        aria-label={t('Add a photo')}
+        onChange={(e) => {
+          const files = Array.from(e.target.files ?? [])
+          e.target.value = ''
+          if (files.length) props.onPick(files)
+        }}
+      />
+    </div>
+  )
+}
+
 export function PlusMenu(props: {
   disabled: boolean
   includeFolders: boolean

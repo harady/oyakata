@@ -30,7 +30,7 @@ import { onFirstMessage, waitingFirstMessage } from './firstMessages'
 import { currentLanguage, t } from './i18n'
 import { useSteerTimes } from './steers'
 import { nextNoted, useCompacting, useCompactionAskedSince } from './compacting'
-import { ATTACH_EVENT, useFileDrop, type DraggedChatImage } from './attachments'
+import { ATTACH_EVENT, useAttachments, useFileDrop, type DraggedChatImage } from './attachments'
 import { useSessionAttachments } from './draftAttachments'
 import { ChatTasks } from './chatTasks'
 import { ChatFind, type ChatFindMatch, type ChatFindOutside } from './chatFind'
@@ -182,7 +182,14 @@ export function ChatView(props: {
 
   // Files and images waiting in the message box, added by dropping them anywhere on the chat
   // or pasting them into the box.
-  const { attachments, loading: attachmentsLoading, error: attachmentsError, tooLarge: attachmentsTooLarge, addFiles, addPaths, addNamedImages, remove, discard } = useSessionAttachments(session.id, !chatTerminal().remote)
+  // On a phone, the photos added are kept here (each sent to the computer as it is added, and named by the
+  // id it gives); on the computer, with the session's draft (see draftAttachments.ts).
+  const remote = chatTerminal().remote
+  const onComputer = useSessionAttachments(session.id, !remote)
+  const onPhone = useAttachments()
+  const { attachments, loading: attachmentsLoading, error: attachmentsError, tooLarge: attachmentsTooLarge, addFiles, addPaths, addNamedImages, remove, discard } = remote
+    ? { ...onComputer, attachments: onPhone.attachments, loading: onPhone.loading, addFiles: onPhone.addFiles, remove: onPhone.remove, discard: (files: readonly { id: number }[]) => files.forEach((f) => onPhone.remove(f.id)) }
+    : onComputer
   // An image of a conversation (this one's or another's) dropped on the box goes as its path: the
   // picture is in that conversation already, and the agent opens the file only when it needs to.
   const takeChatImage = (dragged: DraggedChatImage) => {

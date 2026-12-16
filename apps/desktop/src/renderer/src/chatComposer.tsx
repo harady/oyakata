@@ -12,6 +12,7 @@ import {
   pictureGoesByPath,
   runsChatOnly,
   CHAT_IMAGE_MAX_BYTES,
+  MOBILE_MAX_PHOTOS,
   sendWhileWorking,
   takesMessagesInTurn,
   usesCodexAppServer,
@@ -39,7 +40,7 @@ import { chatTerminal, OPEN_CHIP_EVENT } from './chatTerminal'
 import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
 import { GoalRow, useCodexGoal, type GoalActions } from './chatGoal'
 import { isCompacting, useCompacting } from './compacting'
-import { PickerList, PlusMenu, usePicker } from './composerPicker'
+import { PhotoButton, PickerList, PlusMenu, usePicker } from './composerPicker'
 import { draftFiles, sendWithAttachments } from './draftAttachments'
 import { t } from './i18n'
 import { ADD_FOLDER_EVENT, type AddFolderRequest } from './paneLocation'
@@ -1020,6 +1021,13 @@ export function Composer(props: {
               : t('{count} pictures are over {size} MB, so {agent} gets their file paths, not the pictures.', { count: big.length, size: pictureMb, agent: label })}</div>
           )
         })()}
+        {chatTerminal().remote && (session.vendor === 'claude' || session.vendor === 'codex') && (
+          // The agents that take a picture (the others are not offered one from a phone).
+          <PhotoButton
+            disabled={!running || attachments.length >= MOBILE_MAX_PHOTOS}
+            onPick={(files) => props.onAddFiles(files.slice(0, MOBILE_MAX_PHOTOS - attachments.length))}
+          />
+        )}
         {!chatTerminal().remote && (
         <PlusMenu
           includeFolders={picker.includeFolders}

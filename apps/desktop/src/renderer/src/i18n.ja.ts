@@ -1476,6 +1476,7 @@ export const ja: Readonly<Record<string, string>> = {
   'List MCP tools': 'MCP のツール一覧',
   Add: '追加',
   'Add files or photos…': 'ファイルや写真を追加…',
+  'Add a photo': '写真を付ける',
   'Add working folder…': '作業フォルダを追加…',
   'Choose a local folder with a path the command can read.': 'コマンドで読み取れるパスのローカルフォルダを選んでください。',
   'Mention a file': 'ファイルをメンション',
