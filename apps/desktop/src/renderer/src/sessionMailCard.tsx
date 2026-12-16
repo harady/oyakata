@@ -18,21 +18,22 @@ export function mailPreview(body: string): { shown: string; cut: boolean } {
 /**
  * A message that came from another session: its own card, headed by who sent it, so it is never
  * taken for the words of the person at the keyboard. The name opens the sender's session when it is
- * still there. A long message is cut, with a button to open the rest.
+ * still there. A long message is cut, with a button to open the rest. The message that hands a task
+ * over from another agent (see handoffPrompt) is shown the same way, headed by that agent.
  */
-export function SessionMailCard(props: { mail: SessionMailParts; onOpenSender?: () => void }) {
-  const { mail } = props
+export function SessionMailCard(props: { mail: Pick<SessionMailParts, 'from' | 'vendor' | 'body'>; onOpenSender?: () => void; handoff?: boolean }) {
+  const { mail, handoff } = props
   const [open, setOpen] = useState(false)
   const { shown, cut } = mailPreview(mail.body)
   const name = props.onOpenSender
     ? <button type="button" className="chat-mail-from link" onClick={props.onOpenSender}>{mail.from}</button>
     : <span className="chat-mail-from">{mail.from}</span>
   return (
-    <section className="chat-mail" aria-label={t('Message from {name}', { name: mail.from })}>
+    <section className="chat-mail" aria-label={handoff ? t('Handoff from {name}', { name: mail.from }) : t('Message from {name}', { name: mail.from })}>
       <header className="chat-mail-head">
         {mail.vendor && <AgentMark vendor={mail.vendor} size={14} />}
         {name}
-        <span className="chat-mail-label">{t('sent a message')}</span>
+        <span className="chat-mail-label">{handoff ? t('handed over a task') : t('sent a message')}</span>
       </header>
       <div className="chat-mail-text" dir="auto">{open || !cut ? mail.body : `${shown}…`}</div>
       {cut && (

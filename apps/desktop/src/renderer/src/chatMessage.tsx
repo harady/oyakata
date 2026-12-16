@@ -1,7 +1,7 @@
 // One message of a chat's conversation: what the user sent (with what was pasted, and the offer to
 // rewind to it), what the agent answered, and what a command printed.
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { parseSessionMail, type ChatItem, type Session } from '@oyakata/core'
+import { parseHandoff, parseSessionMail, type ChatItem, type Session } from '@oyakata/core'
 import { ChatFindTarget, Rewind, SentNow, UndoClear, type RewindRequest } from './chatContexts'
 import { compactNumber } from './chatFormat'
 import { CopyTextButton, MessageText } from './chatMarkdown'
@@ -189,6 +189,14 @@ export function ChatMessage(props: { item: ChatItem }) {
         return (
           <div className="chat-mail-row" data-chat-find-current={findCurrent ? '' : undefined}>
             <SessionMailCard mail={mail} onOpenSender={openerFor(mail.from) ?? undefined} />
+          </div>
+        )
+      }
+      const handoff = item.images.length === 0 ? parseHandoff(item.text) : null
+      if (handoff) {
+        return (
+          <div className="chat-mail-row" data-chat-find-current={findCurrent ? '' : undefined}>
+            <SessionMailCard mail={handoff} handoff />
           </div>
         )
       }

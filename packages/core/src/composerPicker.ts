@@ -23,7 +23,7 @@ export interface CommandItem {
  * sent next would go into it, so the pane switches to the terminal.
  */
 const NOT_OFFERED_SCREENS: Readonly<Record<string, readonly string[]>> = {
-  claude: ['login', 'logout', 'agents', 'bashes', 'ide', 'install-github-app', 'privacy-settings', 'upgrade', 'bug', 'feedback'],
+  claude: ['login', 'logout', 'agents', 'bashes', 'ide', 'install-github-app', 'privacy-settings', 'upgrade', 'bug', 'feedback', 'buddy'],
   codex: ['login', 'logout'],
 }
 

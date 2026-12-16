@@ -5,6 +5,7 @@ import { applyPick, builtInCommands, enterPicksCommand, groupCommands, messageOp
 test('a command that opens the agent’s own screen is known, offered in the picker or not', () => {
   assert.equal(opensOwnScreen('claude', 'model'), true)
   assert.equal(opensOwnScreen('claude', 'login'), true)
+  assert.equal(opensOwnScreen('claude', 'buddy'), true)
   assert.equal(opensOwnScreen('codex', 'login'), true)
   assert.equal(opensOwnScreen('claude', 'compact'), false)
   assert.equal(opensOwnScreen('shell', 'login'), false)

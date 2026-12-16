@@ -161,6 +161,34 @@ const BOX_RULE = /^\s*─{8,}(?:\s+[^─❯>\s][^❯>]*?)?\s*─*\s*$/
 const PROMPT = /^\s*[❯>](?!\s*\d+\.)/
 /** The top rule of a box too tall for the screen: a short run of "─" and an up arrow, then a hint. */
 const SCROLLED_RULE = /^\s*─{3,}\s+↑/
+/**
+ * Where Claude Code's input box is on the screen: the rows of its top and bottom rules, and how many
+ * columns it takes (`cols` where it goes all the way across). Null where no box can be found.
+ *
+ * Something can be drawn beside it, on the same rows: its buddy sits there in fullscreen where a
+ * terminal is wide enough (Claude Code 2.1.348; at 80 columns it is a line above the box). The box
+ * then stops short of the right edge, and read to the edge the picture would count as words in it.
+ *
+ * `rows` are the screen's rows one by one, each with one character for each column.
+ */
+export function claudeBoxRows(rows: readonly string[], cols: number): { top: number; under: number; width: number } | null {
+  const under = rows.findLastIndex((row) => row.startsWith('────────'))
+  // A rule that goes on in the next row was drawn in a wider terminal: the screen is about to be drawn anew.
+  if (under < 0 || rows[under + 1]?.startsWith('─')) return null
+  const rule = /^─+/.exec(rows[under]!)![0].length
+  const width = rule > cols - 3 ? cols : rule
+  // Where the box stops short, both its rules end at the same column, with a gap after the box all
+  // the way down: a rule with words in it, or a line of an answer, has no such box above it.
+  const touched = (row: string) => row.slice(width, width + 2).trim() !== ''
+  for (let top = under - 1; top >= 0 && !touched(rows[top + 1]!); top--) {
+    const row = rows[top]!
+    if (!row.startsWith('────────') && !SCROLLED_RULE.test(row)) continue
+    if (touched(row) || (width < cols && row[width - 1] !== '─')) return null
+    return SCROLLED_RULE.test(row) || PROMPT.test(rows[top + 1]!) ? { top, under, width } : null
+  }
+  return null
+}
+
 const RULE_THEN_PROMPT = /^(\s*─{8,}[^❯>]*?)(\s*[❯>].*)$/
 
 /**
@@ -181,10 +209,11 @@ function inputBoxShown(bottom: readonly string[]): boolean {
 }
 /**
  * The hint a selector shows on its last lines, its keys parted by "·": Claude Code's
- * "Enter to select · Esc to close", Codex's "enter continue · esc back". Only keys that
- * answer or leave a selector count: "esc to interrupt" is a turn being worked on.
+ * "Enter to select · Esc to close" ("enter to hatch · …" where its buddy is picked), Codex's
+ * "enter continue · esc back". Only keys that answer or leave a selector count: "esc to
+ * interrupt" is a turn being worked on.
  */
-const SELECTOR_KEY = /\b(?:esc|enter)\b(?:\s+to)?\s+(?:cancel|close|go back|back|exit|select|confirm|save|continue)\b/i
+const SELECTOR_KEY = /\b(?:esc|enter)\b(?:\s+to)?\s+(?:cancel|close|go back|back|exit|select|confirm|save|continue|hatch|skip)\b/i
 
 /**
  * A screen that waits with no list to pick from, and takes in what is typed: "Press Enter to
