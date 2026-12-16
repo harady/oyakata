@@ -542,8 +542,9 @@ export function Composer(props: {
     if (named) {
       sending.current = true
       try {
-        const offered = await window.oyakata.composerCommands(session.vendor, session.cwd, session.id).catch(() => null)
-        if (offered && !offered.some((c) => c.name === named)) {
+        // Only a list the agent said counts: before it has, or where the page cannot ask, it is not "none".
+        const offered = await window.oyakata.acpCommandNames(session.id).catch(() => null)
+        if (offered && !offered.includes(named)) {
           setMissingCommand(named)
           return false
         }

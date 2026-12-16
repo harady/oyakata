@@ -71,6 +71,8 @@ interface AcpSession {
   watchers: Map<string, Watcher>
   /** The slash commands the agent said it takes (see acpCommands); until it says, none. */
   commands: CommandItem[]
+  /** Whether the agent has said its commands yet: an empty list before is not "none". */
+  commandsSaid?: true
   onQueued?: (pending: boolean) => void
   flush: ReturnType<typeof setTimeout> | null
 }
@@ -103,6 +105,12 @@ function withImageAddresses(update: AcpUpdate): AcpUpdate {
 
 export function isAcpSession(sessionId: string): boolean {
   return sessions.has(sessionId)
+}
+
+/** The names of the commands an ACP session said it takes; null until it has said (or when it is not running). */
+export function acpCommandNames(sessionId: string): string[] | null {
+  const s = sessions.get(sessionId)
+  return s?.commandsSaid ? s.commands.map((c) => c.name) : null
 }
 
 /** The slash commands a running ACP session said it takes, for the chat box's list. */
@@ -260,6 +268,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
             } else if (event.update.type === 'title') {
               on.onInfo({ title: event.update.title })
             } else if (event.update.type === 'commands') {
+              s.commandsSaid = true
               s.commands = event.update.commands.map((c) => ({ name: c.name, description: c.description, kind: 'command' as const }))
               on.onCommands(s.commands)
             } else {

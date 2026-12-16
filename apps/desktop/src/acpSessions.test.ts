@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ChatAttachment, ChatEntry } from '@oyakata/core'
-import { acpCancel, acpEnded, acpSend, acpStarted, acpWatch } from './main/acpSessions.ts'
+import { acpCancel, acpCommandNames, acpEnded, acpSend, acpStarted, acpWatch } from './main/acpSessions.ts'
 import type { Terminal } from './main/sessionHost.ts'
 
 function fakeTerminal() {
@@ -183,3 +183,15 @@ for (const takes of [false, true]) {
     acpEnded(id, terminal)
   })
 }
+
+test('the commands an agent takes are known only once it has said them', () => {
+  const { terminal, sent } = fakeTerminal()
+  const feed = acpStarted('s_names', terminal, { cwd: '/repo', version: '0.1.0' }, { onSession: () => {}, onStatus: () => {}, onInfo: () => {}, onCommands: () => {}, onFailed: () => {} })
+  assert.equal(acpCommandNames('s_names'), null)
+  feed(rpc({ id: sent().find((m) => m.method === 'initialize')!.id, result: { protocolVersion: 1 } }))
+  feed(rpc({ id: sent().find((m) => m.method === 'session/new')!.id, result: { sessionId: 'acp-5' } }))
+  assert.equal(acpCommandNames('s_names'), null)
+  feed(rpc({ method: 'session/update', params: { sessionId: 'acp-5', update: { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Summarize' }] } } }))
+  assert.deepEqual(acpCommandNames('s_names'), ['compact'])
+  assert.equal(acpCommandNames('s_nobody'), null)
+})

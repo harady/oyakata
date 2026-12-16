@@ -212,6 +212,7 @@ const known: Record<string, unknown> = {
   fileExists: async () => false,
   editors: async () => [],
   composerCommands: async () => [],
+  acpCommandNames: async () => null,
   composerFiles: async () => [],
   findFileContents: async () => ({ matches: [], partial: false }),
   watchFolder: async () => undefined,
