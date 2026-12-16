@@ -6,7 +6,7 @@ Releases are not signed yet. This policy applies from the first signed release.
 
 ## What is signed
 
-Only Oyakata's own Windows installer and app, built from the source in this repository. The [release workflow](../.github/workflows/release.yml) builds them on GitHub Actions from a version tag, and only that build is sent for signing. Programs Oyakata runs but does not build, such as the agent CLIs and git, are not signed by this project.
+Only Oyakata's own Windows installer and app, built from the source in this repository. The [release workflow](../.github/workflows/release.yml) builds them on GitHub Actions from a commit on the main branch, and only that build is sent for signing. Programs Oyakata runs but does not build, such as the agent CLIs and git, are not signed by this project.
 
 ## Who does what
 

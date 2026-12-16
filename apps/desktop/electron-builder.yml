@@ -1,7 +1,7 @@
 # Installer and update files for the desktop app (electron-builder).
 # Build locally with `pnpm dist` (Windows), `pnpm dist:mac` (on a Mac) or `pnpm dist:linux` (on
 # Linux). They write to apps/desktop/dist and publish nothing.
-# Releases are built by .github/workflows/release.yml when a `v*` tag is pushed.
+# Releases are built by .github/workflows/release.yml, run by hand with the version and the commit.
 appId: io.github.harady.oyakata
 productName: Oyakata
 # The package is named @oyakata/desktop in the workspace; installed, it is plain "oyakata"
