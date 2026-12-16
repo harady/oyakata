@@ -146,10 +146,12 @@ export const PHONE_SAYS: Required<Pick<MobileSnapshot, 'can' | 'way'>> = { can: 
 
 /**
  * What the app that sent a snapshot does for a page. One from before it said so is told by what it
- * is known to have had: `hasChanges`, whether it answers for a session's changes (asked when needed).
+ * is known to have had: `asked`, which of these it answers for (asked when needed). 0.1.7 answers for
+ * neither, 0.1.8 for changes, 0.1.9 for both.
  */
-export function phoneFeatures(snapshot: Pick<MobileSnapshot, 'can' | 'computer'>, hasChanges = false): ReadonlySet<PhoneFeature> {
-  const can = Array.isArray(snapshot.can) ? snapshot.can : snapshot.computer ? ['photos', 'changes', 'composer', 'chat-parts'] : hasChanges ? ['photos', 'changes'] : []
+export function phoneFeatures(snapshot: Pick<MobileSnapshot, 'can' | 'computer'>, asked: { changes: boolean; composer: boolean } = { changes: false, composer: false }): ReadonlySet<PhoneFeature> {
+  const known = snapshot.computer ? { changes: true, composer: true } : asked
+  const can = Array.isArray(snapshot.can) ? snapshot.can : [...(known.changes ? ['photos', 'changes'] : []), ...(known.composer ? ['composer', 'chat-parts'] : [])]
   return new Set(PHONE_FEATURES.filter((f) => can.includes(f)))
 }
 

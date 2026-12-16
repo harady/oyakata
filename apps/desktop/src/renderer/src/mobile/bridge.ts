@@ -143,21 +143,24 @@ export async function readFromComputer(path: string): Promise<unknown> {
 let features: ReadonlySet<PhoneFeature> = new Set()
 export const phoneHas = (feature: PhoneFeature): boolean => features.has(feature)
 
-/** What an app too old to say answered when asked for changes (see phoneFeatures). */
-let hasChanges = false
+/** What an app too old to say answered when asked for each (see phoneFeatures). */
+let asked = { changes: false, composer: false }
 
 /**
  * Takes what the app says it can do. One too old to say is asked, with the first snapshot of a
  * connection (`first`); resolves to true when the answer changed what there is to offer.
  */
 export async function setPhoneFeatures(snapshot: MobileSnapshot, first: boolean): Promise<boolean> {
-  features = phoneFeatures(snapshot, hasChanges)
+  features = phoneFeatures(snapshot, asked)
   if (snapshot.can || snapshot.computer || !first) return false
-  // It refuses a question without a session, or does not know of changes at all.
-  const status = await phoneFetch('/api/changes', { headers: headers() }).then((res) => res.status, () => 0)
-  if (!status || hasChanges === (status === 400)) return false
-  hasChanges = status === 400
-  features = phoneFeatures(snapshot, hasChanges)
+  // It refuses a question without a session, or does not know of such a thing at all.
+  const status = (path: string) => phoneFetch(path, { headers: headers() }).then((res) => res.status, () => 0)
+  const [changes, composer] = await Promise.all([status('/api/changes'), status('/api/composer')])
+  if (!changes || !composer) return false
+  const now = { changes: changes === 400, composer: composer === 400 }
+  if (now.changes === asked.changes && now.composer === asked.composer) return false
+  asked = now
+  features = phoneFeatures(snapshot, asked)
   return true
 }
 

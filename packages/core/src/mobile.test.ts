@@ -47,8 +47,9 @@ test('a page offers only what the app on the computer does, also one too old to 
   assert.deepEqual(of(PHONE_SAYS), [...PHONE_FEATURES])
   assert.deepEqual(of({ can: ['photos', 'something newer'] }), ['photos'])
   assert.deepEqual(of({}), [])
-  assert.deepEqual(of({}, true), ['photos', 'changes'])
-  assert.deepEqual(of({ computer: { name: 'desk', version: '0.1.9' } }), ['photos', 'changes', 'composer', 'chat-parts'])
+  assert.deepEqual(of({}, { changes: true, composer: false }), ['photos', 'changes'], '0.1.8')
+  assert.deepEqual(of({}, { changes: true, composer: true }), ['photos', 'changes', 'composer', 'chat-parts'], '0.1.9')
+  assert.deepEqual(of({ computer: { name: 'desk', version: '0.1.10' } }), ['photos', 'changes', 'composer', 'chat-parts'])
 })
 
 test('a page and an app too far apart say which of them is too old', () => {
