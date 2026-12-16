@@ -304,8 +304,8 @@ const known: Record<string, unknown> = {
   fileExists: async () => false,
   editors: async () => [],
   // Asked of the computer (it knows the session's folder), once when the box first needs the list.
-  composerCommands: async (_vendor, _cwd, sessionId) => (sessionId ? ((await composerList(sessionId, 'commands')) as CommandItem[]) : []),
-  composerFiles: async (_cwd, sessionId) => (sessionId ? ((await composerList(sessionId, 'files')) as string[]) : []),
+  composerCommands: async (_vendor: string, _cwd: string, sessionId?: string) => (sessionId ? ((await composerList(sessionId, 'commands')) as CommandItem[]) : []),
+  composerFiles: async (_cwd: string, sessionId?: string) => (sessionId ? ((await composerList(sessionId, 'files')) as string[]) : []),
   findFileContents: async () => ({ matches: [], partial: false }),
   watchFolder: async () => undefined,
   unwatchFolder: () => undefined,
