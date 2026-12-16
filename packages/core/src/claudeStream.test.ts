@@ -739,3 +739,15 @@ test('a picture over the limit goes by its path only where the chat puts picture
   assert.equal(pictureGoesByPath({ vendor: 'claude' }, big), false)
   assert.equal(pictureGoesByPath({ vendor: 'codex', chatOnly: true }, big), false)
 })
+
+test('an Antigravity chat forks into a named chat of its own, and a Grok Build chat does not', () => {
+  const source = '0140f63e-375c-4363-ab0a-9f192e0a26f5'
+  const chat: Session = { id: 's_agy', vendor: 'antigravity', cwd: '/work', title: 'Work', createdAt: 0, chatOnly: true, view: 'chat', vendorSessionId: source }
+  const state: AppState = { version: 2, sessions: [chat], workbenches: [{ id: 'w', name: 'W', layout: pane(chat.id) }], activeWorkbenchId: 'w' }
+  const fork = forkCodexChat(state, chat.id, 'Work (fork)', 's_agy_fork')!
+  assert.equal(fork.session.forkOf, source)
+  assert.equal(fork.session.vendor, 'antigravity')
+  assert.equal(parseState(fork.state)?.sessions[1]?.forkOf, source)
+  const grok: AppState = { ...state, sessions: [{ ...chat, vendor: 'grok' }] }
+  assert.equal(forkCodexChat(grok, chat.id, 'x', 's_g'), null)
+})

@@ -285,10 +285,12 @@ export function createSessionRuntime() {
         p.kill()
         return { ok: false, error: 'Stopped before it started' }
       }
+      const fork = req.stream?.fork
+      if (fork !== undefined && (!isValidVendorSessionId(fork) || req.stream?.resume)) return { ok: false, error: 'Invalid conversation to fork' }
       const chosen = req.stream?.resume ? acpLoadMode(req.vendor, req.stream?.options?.permission) : null
       const mode = chosen?.mode ?? acpSessionMode(req.vendor, req.stream?.options?.permission)
       const config = acpSessionConfig(req.vendor, req.stream?.options)
-      runTerminal(req, p, 'hooks', null, { cwd: req.cwd, ...(req.stream?.resume ? { resume: req.stream.resume } : {}), ...(mode ? { mode } : {}), ...(chosen && !chosen.required ? { modeOptional: true } : {}), ...(config.length ? { config } : {}), version: app.getVersion() })
+      runTerminal(req, p, 'hooks', null, { cwd: req.cwd, ...(req.stream?.resume ? { resume: req.stream.resume } : {}), ...(fork ? { fork } : {}), ...(mode ? { mode } : {}), ...(chosen && !chosen.required ? { modeOptional: true } : {}), ...(config.length ? { config } : {}), version: app.getVersion() })
       return { ok: true, statusSource: 'hooks' }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }

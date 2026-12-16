@@ -1543,6 +1543,7 @@ export const ja: Readonly<Record<string, string>> = {
   No: 'いいえ',
   Interrupted: '中断',
   'Session compacted': 'セッションを圧縮しました',
+  'Context used · {percent}% ({used} of {size} tokens)': 'コンテキストの使用量 · {percent}%（{size} トークン中 {used}）',
   'Session compacted · compacted from {tokens} tokens': 'セッションを圧縮しました・{tokens} トークンから圧縮',
   'Context cleared': 'コンテキストをクリアしました',
   'Compacting the session': 'セッションを圧縮中',
