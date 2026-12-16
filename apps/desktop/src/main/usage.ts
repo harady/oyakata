@@ -187,7 +187,8 @@ const ask = usageAsker(
 /**
  * The readings for the bar, asking first the vendors whose turn it is (usageSources.ts; `force` is a
  * press of refresh). `commands` says how each CLI is started, and a vendor without a command is
- * not asked. `accounts` are the folders of the agents' accounts beside the usual ones. A fixture file can stand in for live readings
+ * not asked. `accounts` are the folders of the agents' accounts beside the usual ones. A fixture
+ * file can stand in for live readings
  * (`OYAKATA_USAGE_FIXTURE`, for the screen checks).
  */
 export async function readUsage(
