@@ -37,6 +37,7 @@ import {
 import { ChipMenu, MenuItem, MenuList, SessionOptionsChips, useAgentCheck, useAgentUpdate } from './agents'
 import { AgentMark, BranchIcon } from './agentMark'
 import { AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
+import { useHalfPane } from './halfPane'
 import { t } from './i18n'
 import { useSendWithModifierEnter } from './sendKeyChoice'
 import type { WorktreeList } from '../../shared/api'
@@ -201,6 +202,7 @@ export function NewSessionPage(props: {
   const [failed, setFailed] = useState<string | null>(null)
   const failure = failed ?? attempt?.error
 
+  useHalfPane(ref, !attempt?.creating)
   useEffect(() => {
     if (!attempt?.creating) ref.current?.focus()
   }, [attempt?.creating])
