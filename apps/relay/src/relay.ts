@@ -40,8 +40,9 @@ async function phonePage(request: Request, env: RelayEnv): Promise<Response> {
   const file = await env.ASSETS.fetch(new Request(new URL(path, url), request))
   const headers = new Headers(file.headers)
   for (const [name, value] of Object.entries(PHONE_PAGE_HEADERS)) headers.set(name, value)
-  // The page and its service worker are looked at again each time, so they always load the files of the latest build; those are named by their contents.
-  headers.set('cache-control', path.endsWith('.html') || path === '/mobile-sw.js' ? 'no-cache' : 'public, max-age=31536000, immutable')
+  // Only the files under assets/ are named by their contents. The page, its service worker, its manifest and
+  // its icons keep their names, so they are looked at again each time and the latest build takes their place.
+  headers.set('cache-control', path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache')
   return new Response(file.body, { status: file.status, statusText: file.statusText, headers })
 }
 

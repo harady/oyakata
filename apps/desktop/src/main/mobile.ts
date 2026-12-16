@@ -81,9 +81,17 @@ export interface MobileHooks {
   chatsShown(deviceId: string, sessionIds: string[]): void
   /** The answer a session's conversation ends with; empty when there is none to read. */
   lastAnswer(sessionId: string): Promise<string>
+  /**
+   * What the message box offers for a session: its commands and skills, or the files of its folder.
+   * The folder is the session's own, read here: a phone never says one.
+   */
+  composerList(sessionId: string, kind: 'commands' | 'files'): Promise<unknown[]>
   /** What a session's folder has changed, or the diff of one file of it, to read (see phoneChanges.ts). */
   changes(sessionId: string, file?: MobileFileAsk): Promise<PhoneChangesAnswer>
 }
+/** The most a phone is sent of one list: about 1 MB of paths, a few seconds on a mobile network. */
+const COMPOSER_FILES_MOST = 20_000
+const COMPOSER_COMMANDS_MOST = 2_000
 let hooks: MobileHooks | null = null
 /** Numbers the chats followed, so each has a key of its own. */
 let chatStreams = 0
@@ -400,8 +408,9 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (!file) return send(res, 404, { error: 'Not found' })
     res.writeHead(200, {
       'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
-      // The page and its service worker are looked at again each time; the rest is named by its contents.
-      'cache-control': file.endsWith('.html') || file.endsWith('mobile-sw.js') ? 'no-cache' : 'public, max-age=31536000, immutable',
+      // Only the files under assets/ are named by their contents; the page, its service worker, its manifest
+      // and its icons keep their names, so they are looked at again each time.
+      'cache-control': url.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
       // The page runs only its own scripts, and talks only to this server.
       'content-security-policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
       'x-content-type-options': 'nosniff',
@@ -442,6 +451,14 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const sessionId = new URL(req.url ?? '/', 'http://phone').searchParams.get('session') ?? ''
     // Only its end is shown (see turnAnswer.tsx), so only its end is sent.
     return send(res, 200, { text: /^[A-Za-z0-9_-]{1,80}$/.test(sessionId) ? (await hooks.lastAnswer(sessionId)).slice(-4000) : '' })
+  }
+  // What a "/" or an "@" in a message box offers (the page filters it as the person types).
+  if (req.method === 'GET' && url === '/api/composer' && hooks) {
+    const query = new URL(req.url ?? '/', 'http://phone').searchParams
+    const sessionId = query.get('session') ?? ''
+    const kind = query.get('kind')
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId) || (kind !== 'commands' && kind !== 'files')) return send(res, 400, { error: 'Not a list.' })
+    return send(res, 200, { items: (await hooks.composerList(sessionId, kind)).slice(0, kind === 'files' ? COMPOSER_FILES_MOST : COMPOSER_COMMANDS_MOST) })
   }
   if (req.method === 'GET' && url === '/api/changes' && hooks) {
     const query = new URL(req.url ?? '/', 'http://phone').searchParams
