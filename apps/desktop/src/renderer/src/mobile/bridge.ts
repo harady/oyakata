@@ -4,6 +4,7 @@
 
 import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileStart, type SessionStatus } from '@oyakata/core'
 import { setChatTerminal } from '../chatTerminal'
+import { phonePhoto } from './phonePhoto'
 import { shrinkPhoto, toBase64 } from './photo'
 import type { RelayLink } from './relayLink'
 
@@ -164,6 +165,7 @@ function act(sessionId: string, what: MobileAct): void {
 
 setChatTerminal({
   remote: true,
+  addPhoto: (file) => phonePhoto(file, sendPhoto),
   // A photo's "path" here is the id sendPhoto gave it.
   sendMessage: (sessionId, text, _vendor, attachments = []) => {
     const photos = attachments.filter((a) => a.image).map((a) => a.path)

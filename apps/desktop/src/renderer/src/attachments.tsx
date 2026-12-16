@@ -85,6 +85,8 @@ export function useAttachments(initial: readonly PendingAttachment[] = [], make:
     failed,
     addFiles: (files: readonly File[]) => add(Promise.all(files.map(make)), files.length),
     remove: (id: number) => setAttachments((now) => now.filter((a) => a.id !== id)),
+    /** Forgets that a file was left out (once the message is sent, or the box is cleared). */
+    clearFailed: () => setFailed(false),
   }
 }
 

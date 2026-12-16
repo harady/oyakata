@@ -32,7 +32,6 @@ import { currentLanguage, t } from './i18n'
 import { useSteerTimes } from './steers'
 import { nextNoted, useCompacting, useCompactionAskedSince } from './compacting'
 import { ATTACH_EVENT, useAttachments, useFileDrop, type DraggedChatImage } from './attachments'
-import { phonePhoto } from './mobile/phonePhoto'
 import { useSessionAttachments } from './draftAttachments'
 import { ChatTasks } from './chatTasks'
 import { ChatFind, type ChatFindMatch, type ChatFindOutside } from './chatFind'
@@ -188,7 +187,7 @@ export function ChatView(props: {
   // id it gives); on the computer, with the session's draft (see draftAttachments.ts).
   const remote = chatTerminal().remote
   const onComputer = useSessionAttachments(session.id, !remote)
-  const onPhone = useAttachments([], phonePhoto)
+  const onPhone = useAttachments([], (file) => chatTerminal().addPhoto?.(file) ?? Promise.resolve(null))
   // Only the agents that take a picture are sent one from a phone, at most MOBILE_MAX_PHOTOS in a message,
   // whether added with the button or pasted.
   const [photoLimit, setPhotoLimit] = useState(false)
@@ -200,7 +199,7 @@ export function ChatView(props: {
   }
   const photoNote = remote ? (photoLimit ? 'Up to 4 photos go in one message.' : onPhone.failed ? 'A photo could not be sent to the computer. Try again.' : undefined) : undefined
   const { attachments, loading: attachmentsLoading, error: attachmentsError, tooLarge: attachmentsTooLarge, addFiles, addPaths, addNamedImages, remove, discard } = remote
-    ? { ...onComputer, attachments: onPhone.attachments, loading: onPhone.loading, addFiles: addPhotos, remove: onPhone.remove, discard: (files: readonly { id: number }[]) => { setPhotoLimit(false); files.forEach((f) => onPhone.remove(f.id)) } }
+    ? { ...onComputer, attachments: onPhone.attachments, loading: onPhone.loading, addFiles: addPhotos, remove: onPhone.remove, discard: (files: readonly { id: number }[]) => { setPhotoLimit(false); onPhone.clearFailed(); files.forEach((f) => onPhone.remove(f.id)) } }
     : onComputer
   // An image of a conversation (this one's or another's) dropped on the box goes as its path: the
   // picture is in that conversation already, and the agent opens the file only when it needs to.
