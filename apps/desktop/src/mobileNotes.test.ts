@@ -1,0 +1,73 @@
+// The phone page's service worker (renderer/public/mobile-sw.js), run with a stand-in for a browser's.
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { runInNewContext } from 'node:vm'
+import { phoneNoteStands } from '@oyakata/core'
+
+interface Note { title: string; body: string; data: { session: string }; close: () => void }
+
+function browser(options: { words?: string; unreadable?: boolean; inFront?: boolean } = {}) {
+  let shown: Note[] = []
+  const handlers = new Map<string, (event: unknown) => void>()
+  const self = {
+    addEventListener: (name: string, handler: (event: unknown) => void) => handlers.set(name, handler),
+    clients: { matchAll: async () => (options.inFront ? [{ visibilityState: 'visible', focused: true }] : []) },
+    registration: {
+      getNotifications: async () => [...shown],
+      showNotification: async (title: string, o: { body: string; data: { session: string }; tag: string }) => {
+        const note: Note = { title, body: o.body, data: o.data, close: () => (shown = shown.filter((n) => n !== note)) }
+        shown = [...shown.filter((n) => n.data.session !== o.data.session), note]
+      },
+    },
+  }
+  const caches = {
+    open: async () => {
+      if (options.unreadable) throw new Error('no storage')
+      return { match: async () => (options.words === undefined ? undefined : { json: async () => JSON.parse(options.words!) }) }
+    },
+  }
+  runInNewContext(readFileSync(fileURLToPath(new URL('./renderer/public/mobile-sw.js', import.meta.url)), 'utf8'), { self, caches })
+  const push = async (note: unknown) => {
+    let work: Promise<unknown> = Promise.resolve()
+    handlers.get('push')!({ data: { json: () => note }, waitUntil: (p: Promise<unknown>) => (work = p) })
+    await work
+  }
+  return { push, shown: () => shown.map((n) => `${n.title} | ${n.body}`) }
+}
+
+test('a note takes away those of sessions looked at or answered since', async () => {
+  const phone = browser()
+  await phone.push({ session: 'a', title: 'Docs', body: 'In docs' })
+  await phone.push({ session: 'b', title: 'Web', body: 'In web' })
+  await phone.push({ session: 'c', title: 'Api', body: 'In api', clear: ['a', 'gone'] })
+  assert.deepEqual(phone.shown(), ['Web | In web', 'Api | In api'])
+})
+
+test('with the page in front nothing is shown, and what is done with still goes', async () => {
+  const options = { inFront: false }
+  const phone = browser(options)
+  await phone.push({ session: 'a', title: 'Docs', body: 'In docs' })
+  options.inFront = true
+  await phone.push({ session: 'b', title: 'Web', body: 'In web', clear: ['a'] })
+  assert.deepEqual(phone.shown(), [])
+})
+
+test('a phone that hides what notes are about shows only that an agent waits', async () => {
+  const note = { session: 'a', title: 'Secret plan - Claude needs you', body: 'In secret' }
+  for (const options of [{ words: '{"body":"An agent is waiting for you."}' }, { unreadable: true }]) {
+    const phone = browser(options)
+    await phone.push(note)
+    assert.equal(phone.shown().length, 1)
+    assert.ok(phone.shown()[0]!.startsWith('Oyakata | ') && !/secret/i.test(phone.shown()[0]!))
+  }
+})
+
+test('a note stands until someone looked at the session or answered it', () => {
+  assert.equal(phoneNoteStands({ status: 'needs-approval', unread: true }), true)
+  assert.equal(phoneNoteStands({ status: 'waiting', unread: true }), true)
+  assert.equal(phoneNoteStands({ status: 'waiting', unread: false }), false)
+  assert.equal(phoneNoteStands({ status: 'working', unread: true }), false)
+  assert.equal(phoneNoteStands(undefined), false)
+})

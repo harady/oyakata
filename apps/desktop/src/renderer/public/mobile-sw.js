@@ -1,9 +1,20 @@
 // The phone page's service worker (see src/renderer/src/mobile/pagePush.ts): it shows the notes the
 // computer sends while the page is closed (Web Push, see src/main/mobile.ts), and opens the page at
-// the session a note is about when it is tapped. It keeps nothing and asks the computer nothing.
+// the session a note is about when it is tapped. It asks the computer nothing, and reads one thing the
+// page keeps for it: the words to show in place of a note's own, when this phone is to hide them.
 
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()))
+
+/** What to show instead of what a note says, or null to show it (see keepNoteWords in pagePush.ts). Not readable: shown as hidden. */
+async function wordsInstead() {
+  try {
+    const kept = await (await caches.open('oyakata-phone-notes')).match('/note-words')
+    return kept ? await kept.json() : null
+  } catch {
+    return { body: '' }
+  }
+}
 
 self.addEventListener('push', (event) => {
   let note = {}
@@ -15,11 +26,15 @@ self.addEventListener('push', (event) => {
   const session = typeof note.session === 'string' ? note.session : ''
   event.waitUntil(
     (async () => {
+      // Notes of sessions looked at or answered since, elsewhere.
+      const clear = Array.isArray(note.clear) ? note.clear : []
+      if (clear.length) for (const n of await self.registration.getNotifications()) if (clear.includes(n.data && n.data.session)) n.close()
       // The page is in front: it shows the session already.
       const pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
       if (pages.some((p) => p.visibilityState === 'visible' && p.focused)) return
-      await self.registration.showNotification(typeof note.title === 'string' && note.title ? note.title : 'Oyakata', {
-        body: typeof note.body === 'string' ? note.body : '',
+      const instead = await wordsInstead()
+      await self.registration.showNotification(!instead && typeof note.title === 'string' && note.title ? note.title : 'Oyakata', {
+        body: instead ? String(instead.body || '') : typeof note.body === 'string' ? note.body : '',
         // One note a session: a newer one takes its place.
         tag: session ? `session:${session}` : 'oyakata',
         renotify: true,

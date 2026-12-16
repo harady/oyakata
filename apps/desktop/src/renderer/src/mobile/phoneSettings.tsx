@@ -6,7 +6,7 @@ import { t } from '../i18n'
 import { loadItem, saveItem } from '../storage'
 import { installApp, installWay, onInstallChanged } from './pageInstall'
 import { ownPhoneName, tellPhoneName } from './phoneName'
-import { pushState, turnPushOff, turnPushOn, type PushState } from './pagePush'
+import { notesSayWhat, pushState, setNotesSayWhat, turnPushOff, turnPushOn, type PushState } from './pagePush'
 
 const TOKEN_KEY = 'oyakata-phone-token'
 const OFFERED_KEY = 'oyakata-phone-push-offered'
@@ -61,6 +61,7 @@ export function PhoneSettings(props: { computer?: { name: string; version: strin
   const { state, busy, change } = usePush()
   const [, setSeen] = useState(0)
   const [leaving, setLeaving] = useState(false)
+  const [sayWhat, setSayWhat] = useState(notesSayWhat)
   useEffect(() => onInstallChanged(() => setSeen((n) => n + 1)), [])
   const way = installWay()
   // The computer's name for this phone; null until it says (or from an app too old to).
@@ -91,6 +92,12 @@ export function PhoneSettings(props: { computer?: { name: string; version: strin
           <label>
             <input type="checkbox" checked={state === 'on'} disabled={busy || state === null || state === 'blocked'} onChange={(e) => void change(e.currentTarget.checked)} />
             {t('Notify this phone when an agent finishes or needs you')}
+          </label>
+        )}
+        {state === 'on' && (
+          <label>
+            <input type="checkbox" checked={sayWhat} onChange={(e) => void setNotesSayWhat(e.currentTarget.checked).catch(() => undefined).finally(() => setSayWhat(notesSayWhat()))} />
+            {t('Show what it is about')}
           </label>
         )}
         {state === 'blocked' && <p className="warn">{t('Notifications are blocked for this page. Allow them in the browser’s settings for this site.')}</p>}

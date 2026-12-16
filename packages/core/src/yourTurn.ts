@@ -22,6 +22,11 @@ export function isPersonsTurn(status: SessionStatus, unread: boolean, forAgent =
   return unread && !forAgent && (status === 'waiting' || status === 'quiet')
 }
 
+/** Whether a note a phone was sent of a session still says something: nobody has looked at it yet, nor answered it. */
+export function phoneNoteStands(session: Pick<MobileSession, 'status' | 'unread'> | undefined): boolean {
+  return !!session && session.unread && session.status !== 'working'
+}
+
 /** Of the sessions a phone is shown, those waiting for the person, the longest waiting first. */
 export function phoneTurns(sessions: readonly MobileSession[]): MobileSession[] {
   return sessions.filter((s) => s.vendor !== 'shell' && isPersonsTurn(s.status, s.unread, s.forAgent === true)).sort((a, b) => a.since - b.since)

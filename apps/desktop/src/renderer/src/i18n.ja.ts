@@ -406,6 +406,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Pairing code': 'ペアリングコード',
   Connected: '接続済み',
   'Reconnecting…': '再接続中…',
+  'Show what it is about': '内容を表示',
+  'An agent is waiting for you.': '返事を待っています',
   'Oyakata on the computer is too old for this page. Update it there.': 'PC の Oyakata が古いため、このページから使えません。PC の Oyakata をアップデートしてください。',
   'This page is too old for Oyakata on the computer. Reload it.': 'このページが古いため、PC の Oyakata とつながりません。ページを再読み込みしてください。',
   'Oyakata on the computer is older than this page. Update it there to use all that the page can do.': 'PC の Oyakata がこのページより古い版です。アップデートすると、このページのすべての機能を使えます。',
