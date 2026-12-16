@@ -15,12 +15,12 @@ export const PROMPT_SETTLE_MS = 300
 export const FIRST_MESSAGE_TIMEOUT_MS = 90_000
 
 /**
- * Whether a session ended and will take no message. A chat started again still says exited until
- * its new process says otherwise (it is starting), and one whose folder the person is asked to
+ * Whether a session ended and will take no message. One started again still says exited until
+ * its new process says otherwise (it is starting), and a chat whose folder the person is asked to
  * trust has only not started yet.
  */
 function endedForGood(sessionId: string, e: Entry | undefined): boolean {
-  return e?.status === 'exited' && !(e.stream && (e.starting || untrusted.has(sessionId)))
+  return e?.status === 'exited' && !(e.starting || (e.stream && untrusted.has(sessionId)))
 }
 
 /**
@@ -33,6 +33,9 @@ function endedForGood(sessionId: string, e: Entry | undefined): boolean {
  * enough for its timers to come only once a minute) does not count the time it was late towards
  * giving up. It changes nothing else: told apart or not, a sleep and a hidden window both still
  * send the message once the agent is ready.
+ *
+ * `mostMs`: given up after this long whatever it waits for (a folder to trust, a sign-in): someone
+ * away from the computer is told that it did not go, and it must not go after that.
  */
 export function sendWhenReady(
   sessionId: string,
@@ -40,7 +43,9 @@ export function sendWhenReady(
   onDone?: (sent: boolean) => void,
   files: { vendor: string; attachments: readonly ChatAttachment[] } = { vendor: '', attachments: [] },
   turnCome?: () => boolean,
+  mostMs = Infinity,
 ): void {
+  const giveUpAt = Date.now() + mostMs
   const old = firstMessages.get(sessionId)
   if (old) clearInterval(old.timer)
   // The stream mode takes a message as soon as its process runs: there is no screen to wait for.
@@ -59,7 +64,7 @@ export function sendWhenReady(
       // Waiting for its worktree's setup, or for the person to trust its folder: the time to get
       // ready has not begun.
       if (isHeld(sessionId) || (e && untrusted.has(sessionId))) since = now
-      if (!running && now - since < FIRST_MESSAGE_TIMEOUT_MS && !endedForGood(sessionId, e)) return
+      if (!running && now - since < FIRST_MESSAGE_TIMEOUT_MS && now < giveUpAt && !endedForGood(sessionId, e)) return
       clearInterval(timer)
       firstMessageDone(sessionId)
       void Promise.resolve(running && sendMessage(sessionId, text, files.vendor, files.attachments)).then((sent) => onDone?.(sent))
@@ -93,7 +98,7 @@ export function sendWhenReady(
       // A go-on for a tab not shown yet likewise: nothing is drawn there to be ready, so it is not
       // given up, and counts from when the tab is shown.
       if (isHeld(sessionId) || (e && untrusted.has(sessionId)) || (turnCome && !d?.opened)) m.since = now
-      if (now - m.since > FIRST_MESSAGE_TIMEOUT_MS || endedForGood(sessionId, e)) {
+      if (now - m.since > FIRST_MESSAGE_TIMEOUT_MS || now > giveUpAt || endedForGood(sessionId, e)) {
         d?.term.write(`\r\n\x1b[33m[${t('Oyakata could not send the first message: the agent did not get ready. Once it is ready, type the message here')}]\x1b[0m\r\n`)
         finish(false)
         return

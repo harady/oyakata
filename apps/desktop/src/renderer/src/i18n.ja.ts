@@ -406,6 +406,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Pairing code': 'ペアリングコード',
   Connected: '接続済み',
   'Reconnecting…': '再接続中…',
+  '{agent} is not running. Your message starts it again.': '{agent} は動いていません。メッセージを送ると、もう一度始まります。',
   'This phone is offline.': 'スマートフォンがオフラインです。',
   'The computer is not connected. Check that it is awake and Oyakata is open.': 'PC につながっていません。PC がスリープしていないか、Oyakata が開いているかをご確認ください。',
   'Last updated {ago}': '最終更新：{ago}',

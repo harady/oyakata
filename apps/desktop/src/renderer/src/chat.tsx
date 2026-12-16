@@ -27,7 +27,7 @@ import {
 import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
 import { useFadeIn } from './streamingFade'
 import { chatTerminal } from './chatTerminal'
-import { onFirstMessage, waitingFirstMessage } from './firstMessages'
+import { onFirstMessage, unsentFirstMessage, waitingFirstMessage } from './firstMessages'
 import { currentLanguage, t } from './i18n'
 import { useSteerTimes } from './steers'
 import { nextNoted, useCompacting, useCompactionAskedSince } from './compacting'
@@ -166,6 +166,11 @@ export function ChatView(props: {
   // sendWhenReady): shown at once, as any message sent from the box is, until the conversation
   // has it.
   const firstWaiting = useSyncExternalStore(onFirstMessage, () => waitingFirstMessage(session.id) !== null)
+  // One that did not go is back in the message box (on a phone), not waiting above it.
+  const firstUnsent = useSyncExternalStore(onFirstMessage, () => unsentFirstMessage(session.id))
+  useEffect(() => {
+    if (firstUnsent !== null) setSent((list) => list.filter((m) => m.text.trim() !== firstUnsent))
+  }, [firstUnsent])
   // Once the agent has not been busy for a few seconds, a message still not in the conversation
   // is not waiting any more. One that seems not to have arrived stays, said so, to be put back in
   // the box; the others (a command that records nothing) go. Not while the first message still

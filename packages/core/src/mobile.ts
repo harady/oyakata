@@ -37,16 +37,19 @@ export interface MobileSession {
   hasChat: boolean
   /** The agent's own conversation, once it has one (its chat is read from it). */
   vendorSessionId?: string
+  /** When a message a phone started it with last did not go (its agent ended, or was not ready in time); it will not go later. */
+  unsentAt?: number
 }
 
 /**
  * What a phone asks the app to do in a session's terminal, as the chat view does on the computer:
  * send a message, type keys (answering a question or a plan), or stop the turn (Esc).
  * A message may carry photos the phone sent before (see /api/photo), by the ids it was given; the app
- * turns them into `attachments`, files of its own, and never takes a path from a phone.
+ * turns them into `attachments`, files of its own, and never takes a path from a phone. `start`, which
+ * only the app itself says: the session is not running, so it is started for the message.
  */
 export type MobileAct =
-  | { kind: 'message'; text: string; photos?: string[]; attachments?: ChatAttachment[] }
+  | { kind: 'message'; text: string; photos?: string[]; attachments?: ChatAttachment[]; start?: true }
   | { kind: 'keys'; steps: KeyStep[] }
   | { kind: 'escape' }
 

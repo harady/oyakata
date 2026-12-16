@@ -595,6 +595,8 @@ export interface OyakataApi {
    * typeMail); 'unsure' for one typed into Claude Code's input box as it works, never seen sent.
    */
   phoneActDone(n: number, ok: boolean | 'unsure', why?: MailNotNow): void
+  /** The message a phone started a session with did not go: its agent ended, or was not ready in time. */
+  phoneMessageNotSent(sessionId: string): void
   /** Scheduled tasks' runs this window is to start (see startScheduledRun in the main process), taken once. */
   scheduledStarts(): Promise<{ n: number; task: ScheduledTask }[]>
   /** One of them started (or why not). */

@@ -12,18 +12,33 @@ export interface WaitingMessage {
 }
 
 const waiting = new Map<string, WaitingMessage>()
+/** First messages given up on, on the phone's page: back in the message box, with a word that they were not sent. */
+const unsent = new Map<string, string>()
 const listeners = createListeners()
 const tell = listeners.tell
 
 /** A session's first message is on its way to the agent. */
 export function firstMessageWaiting(sessionId: string, message: WaitingMessage): void {
   waiting.set(sessionId, message)
+  unsent.delete(sessionId)
   tell()
 }
 
 /** It reached the agent, or never will (given up): no longer waiting. */
 export function firstMessageDone(sessionId: string): void {
   if (waiting.delete(sessionId)) tell()
+}
+
+/** It did not go: no longer waiting, and the chat says so until the next one is sent. */
+export function firstMessageNotSent(sessionId: string, text: string): void {
+  waiting.delete(sessionId)
+  unsent.set(sessionId, text)
+  tell()
+}
+
+/** The first message of a session that did not go (firstMessageNotSent); null when there is none. */
+export function unsentFirstMessage(sessionId: string): string | null {
+  return unsent.get(sessionId) ?? null
 }
 
 /** The first message waiting for a session's agent; null when none waits. */
