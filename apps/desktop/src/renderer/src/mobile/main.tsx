@@ -312,7 +312,7 @@ function InstallOffer() {
   const way = installWay()
   if (way === 'none' || installDismissed()) return null
   return (
-    <aside className="phone-offer">
+    <aside className="phone-offer phone-install-offer">
       <p>{way === 'share' ? t('To install Oyakata as an app, tap Share, then Add to Home Screen.') : t('Keep Oyakata on this phone as an app.')}</p>
       {way === 'prompt' && <button type="button" className="phone-offer-yes" onClick={() => void installApp()}>{t('Install app')}</button>}
       <button type="button" className="phone-offer-no" onClick={dismissInstall}>{t('Not now')}</button>
