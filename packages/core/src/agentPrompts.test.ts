@@ -255,6 +255,8 @@ test("Claude Code's input box is found with its buddy drawn beside it, and all a
   assert.deepEqual(claudeBoxRows(['', '─'.repeat(80) + ' docs-review ', '❯ ', wide], 100), { top: 1, under: 3, width: 100 })
   // No box: a menu's frame, rules of two widths, words that run on past the rule, one rule, none.
   assert.equal(claudeBoxRows([wide, '❯ 1. Default', wide], 100), null)
+  // Rules drawn in a terminal a little wider than it is now go on in the next row.
+  for (const rest of ['─', '────', '─'.repeat(12)]) assert.equal(claudeBoxRows(['', wide, rest, '❯ ', wide, rest, '  [model]'], 100), null, rest)
   assert.equal(claudeBoxRows(['─'.repeat(40), '❯ ', line], 100), null)
   assert.equal(claudeBoxRows([top, '❯ ' + 'word '.repeat(19), under], 100), null)
   assert.equal(claudeBoxRows(['● OK', line, '  an answer'], 100), null)

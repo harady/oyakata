@@ -173,7 +173,8 @@ const SCROLLED_RULE = /^\s*─{3,}\s+↑/
  */
 export function claudeBoxRows(rows: readonly string[], cols: number): { top: number; under: number; width: number } | null {
   const under = rows.findLastIndex((row) => row.startsWith('────────'))
-  if (under < 0) return null
+  // A rule that goes on in the next row was drawn in a wider terminal: the screen is about to be drawn anew.
+  if (under < 0 || rows[under + 1]?.startsWith('─')) return null
   const rule = /^─+/.exec(rows[under]!)![0].length
   const width = rule > cols - 3 ? cols : rule
   // Where the box stops short, both its rules end at the same column, with a gap after the box all
@@ -181,7 +182,7 @@ export function claudeBoxRows(rows: readonly string[], cols: number): { top: num
   const touched = (row: string) => row.slice(width, width + 2).trim() !== ''
   for (let top = under - 1; top >= 0 && !touched(rows[top + 1]!); top--) {
     const row = rows[top]!
-    if (!row.startsWith('───')) continue
+    if (!row.startsWith('────────') && !SCROLLED_RULE.test(row)) continue
     if (touched(row) || (width < cols && row[width - 1] !== '─')) return null
     return SCROLLED_RULE.test(row) || PROMPT.test(rows[top + 1]!) ? { top, under, width } : null
   }
