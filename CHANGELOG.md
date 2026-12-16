@@ -4,6 +4,31 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-12-17
+
+### Added
+- **Mark as read** beside **Open** takes a finished turn off "Your turn" without opening its session.
+- A message from the phone starts a session that is not running, continuing its conversation. A session started on the phone shows its first message at once.
+- The phone's page has settings behind a gear: notifications, installing the page as an app, the phone's name, the computer it is connected to, and unpairing. A line above the list offers notifications until it is answered.
+- A phone can keep its notifications from saying which session they are about. Those already dealt with are taken away.
+- Paired phones are listed by their model where the browser tells it, can be renamed, and show which are connected.
+- An Antigravity chat can be copied into a new tab with `/fork` or **Fork conversation** in the session's menu.
+- Grok Build and Antigravity chats say when `/compact` is done, and how much of the context is used after `/context`.
+
+### Changed
+- Updating to this version restarts the background process that keeps terminals running: agent sessions resume from their conversations, but anything else running in a plain terminal ends.
+- A permission mode picked in a running session is remembered for that folder and agent, and offered for the next new session there. Plan mode is not.
+- On the Latest channel, Oyakata looks for a new version every hour. On both channels it also looks after the computer wakes, and sooner again after a check that failed.
+- The phone's page offers only what the version on the computer can do, and says when that version is older.
+
+### Fixed
+- On Windows, a large picture or a video opened over the app could not be closed with its button, which was under the window's own buttons.
+- A turn that started by itself when work left running by another agent's request ended was listed in "Your turn" and notified.
+- On the Latest channel, a check made while a new version was still being built failed. The newest version that is ready is now found, and the settings say which one is being prepared.
+- Typing in the message box, and conversations that grow, took more of the processor since 0.1.8.
+- A long branch name at the lower left of a pane was cut off in the middle of a letter. It now ends with an ellipsis.
+- Through a relay, a phone could stay blank after the page had been replaced, as it remembered that a file was not there.
+
 ## [0.1.9] - 2026-12-16
 
 ### Added
