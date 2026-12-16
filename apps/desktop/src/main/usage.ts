@@ -8,7 +8,8 @@
 //   line carries (a model's week) and reads while no session is running.
 // - Codex: `codex app-server` is started for a moment and asked
 //   `account/rateLimits/read`. It only reads.
-// - Antigravity: its CLI reports quota to the foreground workbench.
+// - Antigravity: a chat of it that is open and at rest is asked, else its CLI, for the foreground
+//   workbench (agyUsage.ts).
 // - Grok Build: its billing (cli-chat-proxy.grok.com/v1/billing), asked with the token Grok Build
 //   saved (~/.grok/auth.json). The token goes only there.
 // - Claude Code's plan: named as `claude auth status --text` names it.
@@ -22,7 +23,7 @@ import { net } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { accountSignInAnswer, claudePlanText, signInAnswer } from './agentCheck'
-import { agySaidSignedOut, askAgy } from './agyUsage'
+import { agySaidSignedOut, askAgy, askAgyChat } from './agyUsage'
 import { askClaude } from './claudeUsage'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 import { isTestRun, runHidden } from './hiddenRun'
@@ -172,7 +173,7 @@ const ask = usageAsker(
     },
     antigravity: {
       read: async (command, inFront) => {
-        const reading = await askAgy(command, inFront)
+        const reading = (await askAgyChat()) ?? (await askAgy(command, inFront))
         return reading?.state === 'unavailable' ? stale('antigravity', 'The last reading could not be taken.') : reading
       },
       waitsForPress: agySaidSignedOut,

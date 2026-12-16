@@ -261,6 +261,12 @@ export function claudePlanName(subscriptionType: unknown, rateLimitTier: unknown
   return known[type] ?? subscriptionType
 }
 
+/** A group of Antigravity's models as the bar names it ("Claude and GPT models" is "Claude/GPT"); null for a name not usable. */
+function agyGroupName(name: string): string | null {
+  const short = name.replace(/\s+models?$/i, '').replace(/\s+and\s+/gi, '/').trim()
+  return short && short.length <= 60 ? short : null
+}
+
 /** Quota from the CLI's print-mode /usage envelope. Ignore unrelated output and unmetered buckets. */
 export function parseAgyUsage(output: string, readAt: number): VendorUsage {
   const base = { vendor: 'antigravity' as const, windows: [], readAt }
@@ -279,8 +285,8 @@ export function parseAgyUsage(output: string, readAt: number): VendorUsage {
     const windows: UsageWindow[] = []
     for (const group of groups) {
       if (typeof group?.name !== 'string' || !Array.isArray(group.buckets)) continue
-      const name = group.name.replace(/\s+models?$/i, '').replace(/\s+and\s+/gi, '/').trim()
-      if (!name || name.length > 60) continue
+      const name = agyGroupName(group.name)
+      if (!name) continue
       for (const bucket of group.buckets) {
         const left = finite(bucket?.remaining_fraction)
         if (bucket?.disabled === true || left === null || left < 0 || left > 1) continue
@@ -295,6 +301,38 @@ export function parseAgyUsage(output: string, readAt: number): VendorUsage {
   }
   const signedOut = /not (logged|signed) in|unauthenticated|(?:log|sign)[ -]?in (?:first|required)|please (?:log|sign) in/i.test(output)
   return { ...base, state: signedOut ? 'signed-out' : 'unavailable' }
+}
+
+/**
+ * Quota from the words an Antigravity chat answers `/usage` with: under "### Quota", a line in bold
+ * for each group of models and, below it, one for each of its limits ("Weekly Limit Remaining: 99%
+ * (resets 2026-12-23 16:02 JST)", in this computer's own time). The limits' names come from its
+ * servers, so one that is not known gives null, as an answer with no quota does: the CLI's own
+ * report (parseAgyUsage), which says what each limit is, is asked for then.
+ */
+export function parseAgyUsageText(text: string, readAt: number): VendorUsage | null {
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+  const start = lines.findIndex((line) => /^#+ *Quota$/i.test(line))
+  if (start < 0) return null
+  const windows: UsageWindow[] = []
+  let group: string | null = null
+  for (const line of lines.slice(start + 1)) {
+    if (line.startsWith('#')) break
+    const named = /^[-*] \*\*(.+)\*\*$/.exec(line)
+    if (named) {
+      group = agyGroupName(named[1]!)
+      continue
+    }
+    const limit = /^[-*] (Weekly|Five Hour|5[- ]Hour) Limit Remaining: (\d{1,3}(?:\.\d+)?)%(?: \(resets (\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)[^)]*\))?$/i.exec(line)
+    if (!group || !limit) return null
+    const label = `${group} · ${/^weekly$/i.test(limit[1]!) ? 'Week' : '5h'}`
+    if (windows.some((window) => window.label === label)) continue
+    const [year, month, day, hour, minute] = limit.slice(3).map(Number)
+    // A limit not used yet says it resets in 1970: no time is known.
+    const resetsAt = year && year > 2000 ? new Date(year, month! - 1, day, hour, minute).getTime() : null
+    windows.push({ label, usedPercent: clampPercent(100 - Number(limit[2])), resetsAt })
+  }
+  return windows.length ? { vendor: 'antigravity', state: 'ok', windows, readAt } : null
 }
 
 /** A sum of money as Grok's billing gives it, `{ val: "12.5" }` or a number. */
