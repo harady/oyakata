@@ -6,10 +6,10 @@
 import { installPhoneBridge, phoneFetch, phoneHas, phoneLink, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
 import { pause, tryNow } from './linkWatch'
 import { forgetRelay, RelayLink, relayInviteFromPage, RelayUnreached } from './relayLink'
-import { onNoteTapped, refreshPush, turnPushOff } from './pagePush'
+import { closeNotes, onNoteTapped, refreshPush, tidyNotes, turnPushOff } from './pagePush'
 import { PhoneSettings, PushOffer } from './phoneSettings'
 import { ownPhoneName, tellPhoneName } from './phoneName'
-import { StrictMode, useEffect, useState } from 'react'
+import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { PHONE_FEATURES, phoneMismatch, phoneTurns, STATUS_SHORT_LABEL, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
 import { AgentMark, STATUS_ICON } from '../agentMark'
@@ -128,6 +128,8 @@ function App() {
             void setPhoneFeatures(snapshot, first).then((more) => more && setPhase((p) => ({ ...p })))
             first = false
             setPhoneStatuses(snapshot.sessions)
+            latest.current = { sessions: snapshot.sessions, at: Date.now() }
+            tidyNotes(snapshot.sessions, Date.now())
             saveJson(SEEN_KEY, { at: Date.now(), snapshot } satisfies Seen)
             setPhase({ kind: 'live', snapshot, connected: true })
           })
@@ -170,6 +172,21 @@ function App() {
       abort?.abort()
     }
   }, [])
+
+  // The sessions as the computer last said them, since the page was opened.
+  const latest = useRef<{ sessions: readonly MobileSession[]; at: number } | null>(null)
+  useEffect(() => {
+    // Back in front: notes came meanwhile.
+    const back = () => {
+      if (!document.hidden && latest.current) tidyNotes(latest.current.sessions, latest.current.at, true)
+    }
+    document.addEventListener('visibilitychange', back)
+    return () => document.removeEventListener('visibilitychange', back)
+  }, [])
+  // A chat opened here: its note has been taken up.
+  useEffect(() => {
+    if (open) void closeNotes((id) => id === open)
+  }, [open])
 
   // The phone's back (a swipe, or its button) goes back to the list.
   useEffect(() => {

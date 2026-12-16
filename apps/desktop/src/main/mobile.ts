@@ -27,6 +27,7 @@ import {
   parseMobileStart,
   parsePushSubscription,
   phoneHostAllowed,
+  phoneNotesDone,
   pushRequest,
   pushServiceKnown,
   pushSubscriptionGone,
@@ -113,6 +114,9 @@ let devicesFile = ''
 let devices: Device[] = []
 /** The computer's own key for naming itself to push services (made the first time a phone asks). */
 let pushKeysFile = ''
+/** The sessions the phones were last told of, the latest last (see mobilePush). */
+const noted = new Set<string>()
+const NOTED_KEPT = 30
 let pushKeys: { publicKey: string; privateKey: string } | null = null
 /**
  * A test run may give a push service on this computer, over HTTP (OYAKATA_TEST_PUSH). Anywhere
@@ -717,7 +721,14 @@ const PUSH_SUBJECT = 'https://github.com/harady/oyakata'
 export function mobilePush(note: { sessionId: string; title: string; body: string }): void {
   const to = devices.flatMap((d) => (d.push ?? []).map((subscription) => ({ device: d, subscription })))
   if (!to.length) return
-  const message = JSON.stringify({ session: note.sessionId, title: note.title, body: note.body, at: Date.now() })
+  // With it, the sessions told of before that someone has looked at or answered since: their notes go.
+  // Not told by themselves: a push that shows nothing has a price (an iPhone ends the subscription
+  // after three, and Chrome shows words of its own).
+  const clear = phoneNotesDone(noted, snapshotOf().sessions, note.sessionId)
+  noted.delete(note.sessionId)
+  noted.add(note.sessionId)
+  for (const id of [...noted].slice(0, Math.max(0, noted.size - NOTED_KEPT))) noted.delete(id)
+  const message = JSON.stringify({ session: note.sessionId, title: note.title, body: note.body, at: Date.now(), ...(clear.length ? { clear } : {}) })
   const topic = createHash('sha256').update(note.sessionId).digest('base64url').slice(0, 32)
   void (async () => {
     const keys = await pushKeysNow()

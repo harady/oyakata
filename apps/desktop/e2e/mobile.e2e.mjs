@@ -550,6 +550,34 @@ try {
   // Offered once above the list (and put away above); it stays in the settings behind the gear.
   await phone.locator('.phone-gear').click()
   check('the settings offer to notify this phone', await until(async () => (await phone.locator('.phone-push input[type=checkbox]').count()) === 1))
+  // As in a browser with notes on (Electron has no Web Push), with three notes shown.
+  const notesShown = () => phone.evaluate(() => window.notesShown.map((n) => n.data.session).join())
+  await phone.evaluate(() => {
+    window.PushManager ??= class {}
+    Object.defineProperty(Notification, 'permission', { get: () => 'granted', configurable: true })
+    Object.defineProperty(ServiceWorkerRegistration.prototype, 'pushManager', { get: () => ({ getSubscription: async () => ({}) }), configurable: true })
+    const note = (session, shownAt) => ({ data: { session, shownAt }, close() { window.notesShown = window.notesShown.filter((n) => n !== this) } })
+    window.notesShown = [note('s_docs', 1), note('s_docs', Date.now() + 3_600_000), note('s_build', 1)]
+    ServiceWorkerRegistration.prototype.getNotifications = async () => window.notesShown
+  })
+  await phone.goBack()
+  await phone.locator('.phone-gear').click()
+  const about = phone.getByRole('checkbox', { name: 'Show what it is about' })
+  check('with notes on, they say what they are about until told not to', await until(() => about.isChecked()))
+  {
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
+      w.webContents.invalidate()
+      await new Promise((r) => setTimeout(r, 300))
+      return (await w.webContents.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shotsDir, 'mobile-6-phone-settings.png'), Buffer.from(png, 'base64'))
+  }
+  const words = () => phone.evaluate(async () => (await (await (await caches.open('oyakata-phone-notes')).match('/note-words'))?.json())?.body)
+  await about.click()
+  check('told not to, the service worker has other words to show', await until(async () => (await words()) === 'An agent is waiting for you.') && !(await about.isChecked()), String(await words()))
+  await about.click()
+  check('and none once told to again', await until(async () => (await words()) === undefined && await about.isChecked()))
   check('and say which computer this is', (await phone.locator('.phone-computer').innerText()).includes('Oyakata'))
   await phone.goBack().catch(() => {})
   await until(async () => (await phone.locator('.phone-sessions').count()) === 1)
@@ -564,6 +592,7 @@ try {
   await ask('/api/act', asJson({ session: build.id, act: { kind: 'message', text: 'write queue.txt' } }))
   const turns = phone.locator('.phone-turns')
   check('a session waiting for the person is in "Your turn" on the phone', await until(async () => (await turns.locator('.turn-title').allInnerTexts()).join() === 'Build', 20_000))
+  check('a note of a session that waits stays, one of a session that does not goes, and one newer than what the page knows stays', await until(async () => (await notesShown()) === 's_docs,s_build'), await notesShown())
   await phone.evaluate(() => (location.hash = 'session=s_build'))
   const asked = turns.locator('.approval')
   check('a note tapped for it stays on the list, open with its request', await until(async () => (await asked.count()) === 1) && (await phone.locator('.phone-chat').count()) === 0)
@@ -586,6 +615,10 @@ try {
     const res = await ask(`/api/last?session=${build.id}`, withToken())
     return res.body.includes('Echo: thank you')
   }, 20_000))
+  // Its turn ended again: looked at on the computer, its note goes from the phone.
+  await phone.evaluate(() => window.notesShown.push({ data: { session: 's_build', shownAt: 1 }, close() { window.notesShown = window.notesShown.filter((n) => n !== this) } }))
+  await page.locator('.sidebar .session', { hasText: 'Build' }).first().click()
+  check('looked at on the computer, its note goes from the phone', await until(async () => !(await notesShown()).includes('s_build')), await notesShown())
 
   // Removed on the computer, the phone is let in no more.
   await page.getByRole('button', { name: 'Settings' }).click()
