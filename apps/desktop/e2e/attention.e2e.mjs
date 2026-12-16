@@ -299,6 +299,8 @@ try {
     return page.locator('.session-menu')
   }
   let menu = await openMenu('A shell')
+  // The editors found here are asked for when a menu first opens, and come into it a moment later.
+  await menu.getByRole('menuitem', { name: 'Open in', exact: true }).waitFor({ timeout: 4000 }).catch(() => {})
   check('a session’s menu offers rename, read, pin, "Show more", open in, pull requests, GitHub issues, archive and remove', /^Rename…,Mark as unread,Pin to the top,Move to “Show more”,Open in split view,(File Explorer|Finder|File manager),Open in,Pull requests…,GitHub issues…,Archive,Remove…$/.test((await menu.locator('.mi-label').allInnerTexts()).join(',')), (await menu.locator('.mi-label').allInnerTexts()).join(','))
   await menu.locator('.menu-item', { hasText: 'Pin to the top' }).click()
   const order = async () => page.locator('.sidebar .sessions .s-title').allInnerTexts()

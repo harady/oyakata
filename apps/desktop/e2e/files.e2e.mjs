@@ -134,6 +134,8 @@ try {
   await row('src/main.ts').click({ button: 'right' })
   const menu = page.locator('.link-menu')
   check('right-click gives the file’s menu', await menu.waitFor({ timeout: 3000 }).then(() => true, () => false))
+  // The editors found here are asked for when a menu first opens, and come into it a moment later.
+  await menu.locator('.menu-item', { hasText: 'Open in VS Code' }).waitFor({ timeout: 4000 }).catch(() => {})
   check('with Open in VS Code, the file manager and Copy path', (await menu.locator('.menu-item').allTextContents()).join('|').includes('Open in VS Code') && (await menu.locator('.menu-item').allTextContents()).join('|').includes('Copy path'))
   await menu.locator('.menu-item', { hasText: 'Copy relative path' }).click()
   check('Copy relative path copies it from the session’s folder', (await app.evaluate(() => globalThis.oyakataTestClipboard)) === join('src', 'main.ts'), await app.evaluate(() => globalThis.oyakataTestClipboard))
