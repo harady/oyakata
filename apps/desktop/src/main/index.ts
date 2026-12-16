@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, protocol, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, powerMonitor, protocol, session, shell } from 'electron'
 // First of the app's own: every handler set up after it hears only the app's page.
 import './ipcGuard'
 // It counts the window's calls to every handler set up after it.
@@ -26,6 +26,7 @@ import {
   type MobileSnapshot,
   type MailNotNow,
   type AppState,
+  type Session,
   conversationIdFromHook,
   devDataFolderName,
   installsUpdatesOnQuit,
@@ -62,19 +63,22 @@ import { startKeepAwake } from './keepAwake'
 import { delegated, noteStatus, startAttention } from './attention'
 import { handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
+import { terminalReadCommand } from './terminalRead'
 import { mailCompacting, mailNotTaken, mailStatusChanged, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { watchClaudeNames } from './claudeNames'
 import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage } from './usage'
 import { startScheduledTasks } from './scheduledTasks'
 import { initMobile, mobileApproval, mobilePush, mobileStatus, startMobile } from './mobile'
-import { initRelay, relayStatus, setRelay } from './relay'
+import { initRelay, relayAfterSleep, relayStatus, setRelay } from './relay'
 import { keepWindowsAway, windowsToOpen } from './windowPlace'
 import { OPENED_AT_LOGIN_ARG, openedAtLogin } from './openAtLogin'
 import { startTray } from './tray'
 import { startUpdater } from './updater'
 import {
+  foundTerminalOutput,
   hostHookKeys,
+  hostReads,
   initSessionHost,
   prepareSessionHost,
   foundTerminal,
@@ -390,6 +394,15 @@ app.whenReady().then(async () => {
   // is found again, or one is started now, so the first session need not wait. Settings files left
   // behind (by a crash, say) point at a port that no longer exists; those of the sessions a host
   // left running are their own still.
+  // Where a session runs, for the commands that list terminals or read one.
+  const runningSession = (session: Session) => {
+    const id = session.id
+    if (!runsHere(id)) return undefined
+    const terminal = ptys.has(id)
+      ? chatKind(id) === null
+      : !session.chatOnly
+    return { folder: sessionFolders.get(id) ?? session.cwd, terminal }
+  }
   // What comes to the endpoint for the agents' hooks, the session host's or the app's own.
   const hookHandlers: HookHandlers = {
     event: (event: AgentEvent) => {
@@ -437,16 +450,10 @@ app.whenReady().then(async () => {
         sessionsCommand,
         sessionStarted,
         (seconds) => startProfile(seconds, logsFolder(), () => BrowserWindow.getAllWindows().map((w) => w.webContents)),
-        (request, home, from) => inventoryCommand(request, parseState(appState()), home, from, (session) => {
-          const id = session.id
-          if (!runsHere(id)) return undefined
-          const terminal = ptys.has(id)
-            ? chatKind(id) === null
-            : !session.chatOnly
-          return { folder: sessionFolders.get(id) ?? session.cwd, terminal }
-        }),
+        (request, home, from) => inventoryCommand(request, parseState(appState()), home, from, runningSession),
         holdSecret,
         browserCommand,
+        (request) => terminalReadCommand(request, parseState(appState()), runningSession, (id) => ptys.get(id)?.recent() ?? foundTerminalOutput(id), hostReads),
       ),
   }
   startSessionMail(
@@ -672,6 +679,7 @@ app.whenReady().then(async () => {
     mobilePort: () => (mobileStatus().open ? mobileStatus().port : 0),
     onChange: () => send('relay:status', relayStatus()),
   })
+  powerMonitor.on('resume', relayAfterSleep)
   if (savedSettings().mobile) {
     void startMobile(mobilePort()).then((status) => {
       if (status.open && savedSettings().mobileRelay === true) setRelay(true)

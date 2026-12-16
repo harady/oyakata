@@ -3,16 +3,17 @@
 // a pairing code (`#pair=…` in the address, from the QR code in Settings → Phone), it keeps the
 // token it gets for it and sends it with every request; it never uses cookies.
 
-import { installPhoneBridge, phoneFetch, sendPhoneMessage, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent } from './bridge'
-import { forgetRelay, RelayLink, relayInviteFromPage } from './relayLink'
+import { installPhoneBridge, phoneFetch, phoneLink, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
+import { pause, tryNow } from './linkWatch'
+import { forgetRelay, RelayLink, relayInviteFromPage, RelayUnreached } from './relayLink'
 import { onNoteTapped, pushState, refreshPush, turnPushOff, turnPushOn, type PushState } from './pagePush'
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { phoneTurns, STATUS_SHORT_LABEL, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
 import { AgentMark, STATUS_ICON } from '../agentMark'
 import { ChatView } from '../chat'
-import { setLanguage, t } from '../i18n'
-import { loadItem, saveItem } from '../storage'
+import { setLanguage, systemLanguage, t } from '../i18n'
+import { loadItem, loadJson, saveItem, saveJson } from '../storage'
 import { TurnAnswer } from '../turnAnswer'
 import { agoText } from '../usage'
 import '../styles.css'
@@ -26,6 +27,18 @@ const fromRelay = relayInviteFromPage()
 if (fromRelay) setPhoneRelay(new RelayLink(fromRelay.invite))
 
 const TOKEN_KEY = 'oyakata-phone-token'
+/** The sessions as last seen, shown until the computer answers (and while it does not). */
+const SEEN_KEY = 'oyakata-phone-seen'
+
+interface Seen {
+  at: number
+  snapshot: MobileSnapshot
+}
+
+function lastSeen(): Seen | null {
+  const kept = loadJson(SEEN_KEY) as Partial<Seen> | null | undefined
+  return kept && typeof kept.at === 'number' && Array.isArray(kept.snapshot?.sessions) && Array.isArray(kept.snapshot.start?.agents) && Array.isArray(kept.snapshot.start.folders) ? (kept as Seen) : null
+}
 
 function savedToken(): string | null {
   return loadItem(TOKEN_KEY)
@@ -40,6 +53,8 @@ async function pairFromAddress(): Promise<string | null> {
   const code = fromRelay ? fromRelay.code : /(?:^|[#&])pair=([A-Za-z0-9_-]+)/.exec(location.hash)?.[1]
   if (!code) return null
   if (!fromRelay) history.replaceState(null, '', location.pathname)
+  // Perhaps another computer than before: nothing of that one is shown for this one.
+  saveItem(SEEN_KEY, null)
   const res = await phoneFetch('/api/pair', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -59,7 +74,7 @@ function phoneName(): string {
   return [device, browser].filter(Boolean).join(' ')
 }
 
-type Phase = { kind: 'pairing' } | { kind: 'unpaired'; error?: string } | { kind: 'live'; snapshot: MobileSnapshot | null; connected: boolean }
+type Phase = { kind: 'pairing' } | { kind: 'unpaired'; error?: string } | { kind: 'live'; snapshot: MobileSnapshot | null; connected: boolean; /** The relay has no such computer connected: it sleeps, or the app is closed. */ noComputer?: boolean }
 
 function App() {
   const [phase, setPhase] = useState<Phase>({ kind: 'pairing' })
@@ -80,43 +95,39 @@ function App() {
     // approvals as they open and are answered. Reconnects after a break; a token the app no
     // longer knows (the phone was removed) unpairs.
     const follow = async (token: string) => {
-      let wait = 1000
+      let wait = RETRY_FIRST_MS
+      let noComputer = false
       while (!stopped) {
         abort = new AbortController()
         try {
           const res = await phoneFetch('/api/events', { headers: { authorization: `Bearer ${token}` }, signal: abort.signal })
           if (res.status === 401) {
             saveToken(null)
+            saveItem(SEEN_KEY, null)
             forgetRelay()
             setPhase({ kind: 'unpaired' })
             return
           }
           if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
-          wait = 1000
-          const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
-          let buffer = ''
-          for (;;) {
-            const { value, done } = await reader.read()
-            if (done) break
-            buffer += value
-            let at: number
-            while ((at = buffer.indexOf('\n')) >= 0) {
-              const line = buffer.slice(0, at)
-              buffer = buffer.slice(at + 1)
-              const message = JSON.parse(line) as { kind: string; snapshot?: MobileSnapshot }
-              if (message.kind === 'snapshot' && message.snapshot) {
-                setLanguage(message.snapshot.language)
-                setPhoneStatuses(message.snapshot.sessions)
-                setPhase({ kind: 'live', snapshot: message.snapshot, connected: true })
-              } else takeApprovalEvent(message as Record<string, unknown>)
-            }
-          }
-        } catch {
+          wait = RETRY_FIRST_MS
+          // The computer answers again: the chats waiting to try again need not wait.
+          tryNow()
+          await readLines(res, (message) => {
+            if (message.kind !== 'snapshot' || !message.snapshot) return takeApprovalEvent(message)
+            const snapshot = message.snapshot as MobileSnapshot
+            setLanguage(snapshot.language)
+            setPhoneStatuses(snapshot.sessions)
+            saveJson(SEEN_KEY, { at: Date.now(), snapshot } satisfies Seen)
+            setPhase({ kind: 'live', snapshot, connected: true })
+          })
+          noComputer = false
+        } catch (e) {
           if (stopped) return
+          noComputer = e instanceof RelayUnreached && e.noComputer
         }
-        setPhase((p) => (p.kind === 'live' ? { ...p, connected: false } : { kind: 'live', snapshot: null, connected: false }))
-        await new Promise((r) => setTimeout(r, wait))
-        wait = Math.min(wait * 2, 15_000)
+        setPhase((p) => ({ kind: 'live', snapshot: p.kind === 'live' ? p.snapshot : null, connected: false, noComputer }))
+        await pause(wait)
+        wait = Math.min(wait * 2, RETRY_MOST_MS)
       }
     }
     void (async () => {
@@ -130,7 +141,14 @@ function App() {
       if (!token) return setPhase({ kind: 'unpaired' })
       setPhoneToken(token)
       void refreshPush(token)
-      setPhase({ kind: 'live', snapshot: null, connected: false })
+      // What was there last time, until the computer answers.
+      const seen = lastSeen()
+      if (seen) {
+        setLanguage(seen.snapshot.language)
+        setPhoneStatuses(seen.snapshot.sessions)
+      }
+      setPhase({ kind: 'live', snapshot: seen?.snapshot ?? null, connected: false })
+      watchPhoneLink()
       await follow(token)
     })()
     return () => {
@@ -182,10 +200,11 @@ function App() {
   }, [noted, listed])
   const opened = open ? sessions.find((s) => s.id === open) : undefined
   const link = phase.kind === 'live' && <span className={`phone-link ${phase.connected ? 'on' : ''}`}>{phase.connected ? t('Connected') : t('Reconnecting…')}</span>
+  const lost = (linkShown: boolean) => phase.kind === 'live' && !phase.connected && <LinkLost noComputer={phase.noComputer === true} shown={phase.snapshot !== null} linkShown={linkShown} />
   if (starting && phase.kind === 'live' && phase.snapshot) {
-    return <NewSession choices={phase.snapshot.start} link={link} onBack={() => setStarting(false)} onStarted={(id) => { setStarting(false); show(id) }} />
+    return <NewSession choices={phase.snapshot.start} link={<>{link}{lost(true)}</>} onBack={() => setStarting(false)} onStarted={(id) => { setStarting(false); show(id) }} />
   }
-  if (opened) return <ChatScreen session={opened} link={link} onBack={() => history.back()} />
+  if (opened) return <ChatScreen session={opened} lost={lost(false)} onBack={() => history.back()} />
 
   return (
     <div className="phone">
@@ -193,6 +212,7 @@ function App() {
         <span className="phone-title">Oyakata</span>
         {link}
         {phase.kind === 'live' && phase.snapshot && <button className="phone-new" onClick={() => setStarting(true)}>{t('New session')}</button>}
+        {lost(true)}
       </header>
       {phase.kind === 'pairing' && <p className="phone-note">{t('Pairing…')}</p>}
       {phase.kind === 'unpaired' && (
@@ -217,6 +237,34 @@ function App() {
       {phase.kind === 'live' && phase.snapshot && <SessionList sessions={sessions} onOpen={show} />}
       {phase.kind === 'live' && phase.snapshot && <PushToggle />}
     </div>
+  )
+}
+
+/**
+ * Why nothing new comes, and how old what is shown is. Not at once: a connection that comes back
+ * within a moment, as when the page is opened, says nothing. Where the page's head already says it
+ * reconnects (`linkShown`), that is not said twice.
+ */
+function LinkLost(props: { noComputer: boolean; shown: boolean; linkShown: boolean }) {
+  const [now, setNow] = useState(0)
+  useEffect(() => {
+    const first = setTimeout(() => setNow(Date.now()), 1_500)
+    const later = setInterval(() => setNow(Date.now()), 30_000)
+    return () => {
+      clearTimeout(first)
+      clearInterval(later)
+    }
+  }, [])
+  if (!now) return null
+  const at = phoneLink.lastHeard() || (lastSeen()?.at ?? 0)
+  const why = !navigator.onLine ? t('This phone is offline.') : props.noComputer ? t('The computer is not connected. Check that it is awake and Oyakata is open.') : props.linkShown ? '' : t('Reconnecting…')
+  const old = props.shown && at > 0 && now - at >= 60_000
+  if (!why && !old) return null
+  return (
+    <p className="phone-lost" role="status">
+      {why}
+      {old && <span>{t('Last updated {ago}', { ago: agoText(at, now) })}</span>}
+    </p>
   )
 }
 
@@ -371,7 +419,7 @@ function NewSession(props: { choices: MobileStartChoices; link: React.ReactNode;
 }
 
 /** A session's chat, as on the computer: read it, answer, approve. A session with no chat says so. */
-function ChatScreen(props: { session: MobileSession; link: React.ReactNode; onBack: () => void }) {
+function ChatScreen(props: { session: MobileSession; lost: React.ReactNode; onBack: () => void }) {
   const s = props.session
   // What the chat view reads of a session: the conversation it follows is looked up by the app.
   const session = { id: s.id, vendor: s.vendor, title: s.title, cwd: '', createdAt: 0, ...(s.vendorSessionId ? { vendorSessionId: s.vendorSessionId } : {}) } as Session
@@ -383,6 +431,7 @@ function ChatScreen(props: { session: MobileSession; link: React.ReactNode; onBa
         </button>
         <span className="phone-chat-title">{s.title}</span>
         <StatusBadge status={s.status} />
+        {props.lost}
       </header>
       {s.hasChat && s.vendorSessionId ? (
         <div className="phone-chat-body">
@@ -394,6 +443,9 @@ function ChatScreen(props: { session: MobileSession; link: React.ReactNode; onBa
     </div>
   )
 }
+
+// The phone's language until the computer's is known.
+setLanguage(systemLanguage().startsWith('ja') ? 'ja' : 'en')
 
 // The phone's own light or dark.
 const dark = matchMedia('(prefers-color-scheme: dark)')

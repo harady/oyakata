@@ -132,7 +132,7 @@ try {
   const toldJa = await until(async () => (await tray()).told.length === 1) && (await tray()).told[0]
   check(
     'and in Japanese',
-    toldJa?.title === '親方' && (toldJa.content === '親方は右下で動き続けています。止めるときは右クリック → 完全に終了' || (process.platform === 'darwin' && toldJa.content.includes('メニューバー'))),
+    toldJa?.title === 'Oyakata' && (toldJa.content === 'Oyakata は右下で動き続けています。止めるときは右クリック → 完全に終了' || (process.platform === 'darwin' && toldJa.content.includes('メニューバー'))),
     JSON.stringify(toldJa),
   )
 } finally {

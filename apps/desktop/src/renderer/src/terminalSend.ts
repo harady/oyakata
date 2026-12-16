@@ -16,9 +16,18 @@ export const goOnWords = (cause: GoOnCause = 'app') =>
   cause === 'host'
     ? t("Oyakata's session host was restarted while you were working, so your work stopped partway. Please continue from where you left off.")
     : t('Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.')
+/**
+ * The Japanese requests as they were worded before the app was called by its name in them. A
+ * conversation written then still holds them, and a box can still hold one a run of the app typed
+ * before it was updated, so they are known as the request to go on too.
+ */
+const FORMER_GO_ON_WORDS = [
+  '親方が再起動したため、作業が途中で止まりました。止まったところから続けてください。',
+  '親方のセッションホストを再起動したため、作業が途中で止まりました。止まったところから続けてください。',
+]
 /** Whether words are one of the requests to go on, whatever cut the session off. */
 export const isGoOnWords = (text: string, same: (a: string, b: string) => boolean = (a, b) => a === b) =>
-  same(text, goOnWords('app')) || same(text, goOnWords('host'))
+  same(text, goOnWords('app')) || same(text, goOnWords('host')) || FORMER_GO_ON_WORDS.some((former) => same(text, former))
 /** Delay between the pasted message and Enter, so the agent has taken in the paste first. */
 export const SUBMIT_AFTER_MS = 120
 /** More time before Enter after a paste of several lines. */

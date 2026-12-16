@@ -266,7 +266,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     else if (m.method === 'account/rateLimits/read') send({ id: m.id, result: { rateLimits: { limitId: 'codex', primary: { usedPercent: 27, windowDurationMins: 10080, resetsAt: Math.floor(Date.now() / 1000) + 5 * 86400 }, secondary: null } } })
     else if (m.method === 'thread/start' || m.method === 'thread/resume') {
       record({ id: threadId, cwd: m.params.cwd, originator: 'codex_cli_rs', cli_version: '0.173.0' }, 'session_meta')
-      send({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'gpt-sample' } })
+      send({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'gpt-sample', sandbox: { type: 'workspaceWrite' }, approvalPolicy: 'on-request' } })
     } else if (m.method === 'turn/start') {
       turn = randomUUID()
       const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')

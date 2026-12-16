@@ -596,10 +596,10 @@ function closeToTray(w: BrowserWindow): void {
   foldLater()
   if (existsSync(trayToldFile())) return
   tellFromTray(
-    say(productName, '親方'),
+    say(productName, 'Oyakata'),
     process.platform === 'darwin'
-      ? say(`${productName} keeps running in the menu bar. To stop it, click its icon → Quit completely.`, '親方はメニューバーで動き続けています。止めるときはアイコン → 完全に終了')
-      : say(`${productName} keeps running at the bottom right. To stop it, right-click its icon → Quit completely.`, '親方は右下で動き続けています。止めるときは右クリック → 完全に終了'),
+      ? say(`${productName} keeps running in the menu bar. To stop it, click its icon → Quit completely.`, 'Oyakata はメニューバーで動き続けています。止めるときはアイコン → 完全に終了')
+      : say(`${productName} keeps running at the bottom right. To stop it, right-click its icon → Quit completely.`, 'Oyakata は右下で動き続けています。止めるときは右クリック → 完全に終了'),
   )
   try {
     writeFileSync(trayToldFile(), '')

@@ -19,7 +19,7 @@ import { ASK_HELP, parseAsk, type AskRequest } from './ask.ts'
 import { parseSecretCommand, type SecretCommand } from './secretRequest.ts'
 import { parseBrowserCommand, type BrowserCommand } from './browserCommand.ts'
 import { OYAKATA_GUIDE } from './agentGuide.ts'
-import { SESSION_SEND_HELP, parseSessionRead,parseSessionSend, parseSessionWatch, type SessionListRequest, type SessionReadRequest, type SessionSendRequest, type SessionWatchRequest } from './sessionSend.ts'
+import { parseTerminalRead, TERMINAL_READ_DEFAULT_LINES, TERMINAL_READ_MAX_LINES, type TerminalReadRequest, SESSION_SEND_HELP, parseSessionRead,parseSessionSend, parseSessionWatch, type SessionListRequest, type SessionReadRequest, type SessionSendRequest, type SessionWatchRequest } from './sessionSend.ts'
 import { parseSessionCompact, type SessionCompactRequest } from './sessionCompact.ts'
 import { parseScheduleCommand, SCHEDULE_HELP, type ScheduleRequest } from './scheduleCommand.ts'
 
@@ -166,6 +166,7 @@ export type CliRequest =
   | SessionListRequest
   | SessionSendRequest
   | SessionReadRequest
+  | TerminalReadRequest
   | SessionWatchRequest
   | SessionCompactRequest
   | DebugProfileRequest
@@ -188,7 +189,7 @@ export const DEBUG_PROFILE_SECONDS = 60
 export const DEBUG_PROFILE_MAX_SECONDS = 300
 
 /** The requests the app's main process answers itself; the others go to the window. */
-export type MainCliRequest = AskRequest | SecretCommand | BrowserCommand | SessionRenameOtherRequest | SessionListRequest | SessionSendRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | DebugProfileRequest | CliWorktreeRequest | CliInventoryRequest | CliFileRequest | ScheduleRequest
+export type MainCliRequest = AskRequest | SecretCommand | BrowserCommand | SessionRenameOtherRequest | SessionListRequest | SessionSendRequest | SessionReadRequest | TerminalReadRequest | SessionWatchRequest | SessionCompactRequest | DebugProfileRequest | CliWorktreeRequest | CliInventoryRequest | CliFileRequest | ScheduleRequest
 /** The requests the window answers, as it holds the state they change. */
 export type WindowCliRequest = Exclude<CliRequest, MainCliRequest>
 
@@ -247,6 +248,9 @@ export const CLI_HELP = [
   '                            Show one checkout in the same repository',
   '  repo list [--json]         List local Git repositories used in the app',
   '  terminal list [--json]     List running terminal sessions',
+  '  terminal read <name> [--lines <n>]',
+  '                            Print the latest lines of a session\'s terminal, as it shows them: the',
+  `                            commands run there and their output (default ${TERMINAL_READ_DEFAULT_LINES}, at most ${TERMINAL_READ_MAX_LINES})`,
   '  agent installed [--json]   List installed agents available to session new',
   '  reference list [--worktree <current|active|path:PATH|branch:NAME>] [--json]',
   '                            List saved GitHub links for a checkout in this repository',
@@ -276,6 +280,7 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   if (target === 'worktree' && action === 'ps') return parseInventory('worktree ps', rest, 'worktrees')
   if (target === 'repo' && action === 'list') return parseInventory('repo list', rest, 'repos')
   if (target === 'terminal' && action === 'list') return parseInventory('terminal list', rest, 'terminals')
+  if (target === 'terminal' && action === 'read') return parseTerminalRead(rest)
   if (target === 'agent' && action === 'installed') return parseInventory('agent installed', rest, 'agents')
   if (target === 'reference' && action === 'list') return parseReferenceList(rest)
   if (target === 'worktree') return parseWorktree(action, rest)

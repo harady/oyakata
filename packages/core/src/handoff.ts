@@ -9,6 +9,7 @@
 // to the project.
 
 import type { ChatItem } from './chat.ts'
+import { allVendors, type VendorId } from './index.ts'
 
 /** Longest first message, in characters. Terminals and agent TUIs take a paste this size well. */
 export const HANDOFF_LIMIT = 20_000
@@ -65,7 +66,7 @@ export interface HandoffInput {
  */
 export function handoffPrompt(input: HandoffInput, limit = HANDOFF_LIMIT): string {
   const head = [
-    `I am handing you a task that was started with ${input.from} in this folder (${input.cwd}). Below is that conversation so far, oldest first, with each tool call on one line.`,
+    handoffLead(input.from, input.cwd),
     'Continue from where it stopped: look at the current state of the files first (earlier steps may already be done), then carry on with the latest request. Do not redo finished work. If something is unclear, ask me.',
     input.transcriptPath ? `The full conversation is in ${input.transcriptPath} (JSON Lines, read only) if you need more detail.` : '',
   ]
@@ -97,4 +98,35 @@ export function handoffPrompt(input: HandoffInput, limit = HANDOFF_LIMIT): strin
     ...tail,
   ]
   return `${head}\n\n${open}\n${body.join('\n')}\n${close}`
+}
+
+/** The first sentence of a handoff: who the task was started with and where. */
+const handoffLead = (from: string, cwd: string): string =>
+  `I am handing you a task that was started with ${from} in this folder (${cwd}). Below is that conversation so far, oldest first, with each tool call on one line.`
+
+/** A handoff as the receiving session's chat shows it: where it came from, and the words themselves. */
+export interface HandoffParts {
+  /** The agent the task was started with, by its label (such as "Claude"). */
+  from: string
+  /** That agent as a vendor id, when its label is one the app knows (for its icon). */
+  vendor?: VendorId
+  /** The session's folder. */
+  cwd: string
+  /** The whole message, as it was sent. */
+  body: string
+}
+
+const HANDOFF_LEAD = /^I am handing you a task that was started with (.+?) in this folder \(([\s\S]*?)\)\. Below is that conversation so far, oldest first, with each tool call on one line\.\n/
+
+/**
+ * The reverse of {@link handoffPrompt}: what a first message says, when it is a handoff. Null for
+ * anything else, so a person's own words are never taken for one. The wording has not changed since
+ * the first handoffs, so a conversation written before the chat folded them is read the same way.
+ */
+export function parseHandoff(text: string): HandoffParts | null {
+  const match = HANDOFF_LEAD.exec(text)
+  if (!match || !text.includes('\n--- Conversation ---\n')) return null
+  const from = match[1]!
+  const vendor = allVendors().find((v) => v.label === from)?.id
+  return { from, ...(vendor ? { vendor } : {}), cwd: match[2]!, body: text }
 }
