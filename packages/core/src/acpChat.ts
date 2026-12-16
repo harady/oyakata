@@ -9,7 +9,7 @@
 // with their results, its plan as a task list, and notices.
 
 import type { AcpUpdate } from './acp.ts'
-import { todoSummary, type ChatEntry, type ChatItem, type ChatTodo, type ChatTool } from './chat.ts'
+import { compactionNotice, isCompactCommand, isContextCommand, todoSummary, type ChatEntry, type ChatItem, type ChatTodo, type ChatTool } from './chat.ts'
 
 export interface AcpChat {
   items: ChatItem[]
@@ -107,8 +107,22 @@ export function acpChatChanges(sent: readonly ChatItem[], items: readonly ChatIt
   return changes
 }
 
-export function acpChatTurnEnded(chat: AcpChat, end: 'Stop' | 'Interrupt' | 'StopFailure', error?: string): AcpChat {
+/**
+ * What the turn asked and the context then used (see the usage update), for a turn that ended
+ * well: /compact says it compacted, and /context says how much is used, as these agents answer in
+ * no words of their own.
+ */
+export interface AcpTurnAsk {
+  text: string
+  context?: { used: number; size: number; percent: number }
+}
+
+export function acpChatTurnEnded(chat: AcpChat, end: 'Stop' | 'Interrupt' | 'StopFailure', error?: string, asked?: AcpTurnAsk): AcpChat {
   const n = chat.n + 1
+  if (end === 'Stop' && asked && isCompactCommand(asked.text)) return { items: [...chat.items, compactionNotice(`acp-compact-${n}`)], open: null, n }
+  if (end === 'Stop' && asked?.context && isContextCommand(asked.text)) {
+    return { items: [...chat.items, { kind: 'notice', id: `acp-context-${n}`, text: 'Context used', contextUsed: asked.context }], open: null, n }
+  }
   if (end === 'Interrupt') return { items: [...chat.items, { kind: 'notice', id: `acp-notice-${n}`, text: 'Interrupted', at: Date.now() }], open: null, n }
   if (end === 'StopFailure') return { items: [...chat.items, { kind: 'command-output', id: `acp-error-${n}`, text: error ?? 'The turn failed', isError: true }], open: null, n }
   return { ...chat, open: null }

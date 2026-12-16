@@ -223,6 +223,11 @@ export function ChatMessage(props: { item: ChatItem }) {
         const from = item.compaction.fromTokens
         return <p className="chat-compaction">{from ? t('Session compacted · compacted from {tokens} tokens', { tokens: compactNumber(from) }) : t(item.text)}</p>
       }
+      // How much of its context an agent had used (/context), where it does not say so itself.
+      if (item.contextUsed) {
+        const { used, size, percent } = item.contextUsed
+        return <p className="chat-compaction">{t('Context used · {percent}% ({used} of {size} tokens)', { percent: String(percent), used: compactNumber(used), size: compactNumber(size) })}</p>
+      }
       // Where it was cleared (/clear): one grey line, as where it was compacted.
       if (item.cleared) return <p className="chat-compaction">{t('Context cleared')}</p>
       return <p className="chat-notice">— {t(item.text, item.from ? { name: item.from } : undefined)} —</p>

@@ -106,3 +106,21 @@ test('the images a tool gave are kept on its call, once it has ended', () => {
   assert.deepEqual(tool.images, ['oyakata-image://chat/x.jpeg'])
   assert.equal(tool.result, 'a picture')
 })
+
+test('a /compact that ended well says the conversation was compacted; one stopped or failed says nothing of the kind', () => {
+  const chat = acpChatUserMessage(NEW_ACP_CHAT, '/compact', [], 1)
+  const done = acpChatTurnEnded(chat, 'Stop', undefined, { text: '/compact' }).items.at(-1)
+  assert.equal(done?.kind, 'notice')
+  assert.ok(done?.kind === 'notice' && done.compaction)
+  assert.ok(!acpChatTurnEnded(chat, 'Interrupt', undefined, { text: '/compact' }).items.some((i) => i.kind === 'notice' && i.compaction))
+  assert.ok(!acpChatTurnEnded(chat, 'StopFailure', 'x', { text: '/compact' }).items.some((i) => i.kind === 'notice' && i.compaction))
+  assert.ok(!acpChatTurnEnded(chat, 'Stop', undefined, { text: 'compact the code' }).items.some((i) => i.kind === 'notice'))
+})
+
+test('a /context that ended well says how much of the context is used, when the agent said', () => {
+  const chat = acpChatUserMessage(NEW_ACP_CHAT, '/context', [], 1)
+  const context = { used: 31000, size: 256000, percent: 12 }
+  const done = acpChatTurnEnded(chat, 'Stop', undefined, { text: '/context', context }).items.at(-1)
+  assert.ok(done?.kind === 'notice' && done.contextUsed?.percent === 12)
+  assert.ok(!acpChatTurnEnded(chat, 'Stop', undefined, { text: '/context' }).items.some((i) => i.kind === 'notice'))
+})

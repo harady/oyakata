@@ -199,6 +199,16 @@ try {
   check('each once', text.split('This reply came in chunks.').length === 2 && text.split('hello').length === 3, text.slice(-300))
   check('the context ring shows how full it is', await until(async () => (await page.locator('.context-chip').innerText()).includes('26%')), await page.locator('.context-chip').innerText().catch(() => 'none'))
 
+  // /compact and /context are answered in no words, so the chat says they were done.
+  await box.fill('/compact')
+  await box.press('Enter')
+  check('a /compact that ended says the conversation was compacted', await until(async () => (await page.locator('.chat-compaction', { hasText: 'Session compacted' }).count()) === 1))
+  await idle(page)
+  await box.fill('/context')
+  await box.press('Enter')
+  check('a /context says how much of the context is used', await until(async () => (await page.locator('.chat-compaction', { hasText: 'Context used' }).innerText().catch(() => '')).includes('26%')), await page.locator('.chat-compaction').allInnerTexts().catch(() => 'none'))
+  await idle(page)
+
   await box.fill('run')
   await box.press('Enter')
   const allow = page.locator('.composer .approval').filter({ hasText: 'wants to use' })
