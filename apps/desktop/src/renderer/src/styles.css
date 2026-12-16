@@ -1057,8 +1057,8 @@ button.p-branch:hover { text-decoration: underline; }
 /* The folder and branch take the room the chips leave, and their own line in a narrow pane. */
 .pane-location { flex: 1 1 140px; min-width: 0; display: flex; align-items: center; gap: 10px; padding-left: 4px; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; }
 .pane-location > .loc-chip { border: 0; background: none; color: inherit; font: inherit; padding: 1px 4px; margin: 0 -4px; border-radius: 5px; cursor: pointer; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* Short of room, the worktree's name gives way first (the branch often says the same), then the branch; a folder's name only when it is long. */
-.pane-location > .loc-folder { flex-shrink: 0; max-width: 45%; }
+/* Short of room, the worktree's name gives way first (the branch often says the same), then the branch; a folder's name keeps 45% of the row, and takes more while there is room. */
+.pane-location > .loc-folder { flex: 1 0 45%; max-width: max-content; }
 .pane-location > .loc-kind { flex-shrink: 0; }
 .pane-location > .loc-tree { flex-shrink: 6; min-width: calc(4ch + 8px); }
 /* A branch with no room for even a few letters is its mark alone: the name wraps below, out of sight. */
