@@ -392,8 +392,9 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (!file) return send(res, 404, { error: 'Not found' })
     res.writeHead(200, {
       'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
-      // The page and its service worker are looked at again each time; the rest is named by its contents.
-      'cache-control': file.endsWith('.html') || file.endsWith('mobile-sw.js') ? 'no-cache' : 'public, max-age=31536000, immutable',
+      // Only the files under assets/ are named by their contents; the page, its service worker, its manifest
+      // and its icons keep their names, so they are looked at again each time.
+      'cache-control': url.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
       // The page runs only its own scripts, and talks only to this server.
       'content-security-policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
       'x-content-type-options': 'nosniff',
