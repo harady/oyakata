@@ -505,6 +505,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Unpin tab': 'タブのピン留めを解除',
   'Close this pinned tab?': 'ピン留めしたタブを閉じますか？',
   'Close tab': 'タブを閉じる',
+  'Move to new window': '新しいウィンドウに移動',
+  'Move back to main window': 'メインウィンドウに戻す',
   'Close other tabs': 'ほかのタブを閉じる',
   'Fast mode': '高速モード',
   'Faster replies on models that support it': '対応するモデルで、返事を速くする',
