@@ -87,3 +87,22 @@ test('Claude counts from the last try, only in front, even when a try leaves not
   assert.ok(b.ask('claude', 'claude', 'onPress', front))
   assert.equal(b.asked.length, 2)
 })
+
+test('each account of an agent is asked, timed and kept on its own', async (t) => {
+  let now = 1_000_000
+  t.mock.method(Date, 'now', () => now)
+  const asked: (string | undefined)[] = []
+  const kept: VendorUsage[] = []
+  const reader = { read: async (_command: string, _inFront: () => boolean, account?: string): Promise<VendorUsage | null> => (asked.push(account), { vendor: 'codex', state: 'ok', windows: [], readAt: now }) }
+  const ask = usageAsker({ antigravity: reader, claude: reader, codex: reader, grok: reader }, (_vendor, account) => kept.findLast((r) => r.account === account)?.readAt, (r) => kept.push(r))
+  await Promise.all([ask('codex', 'codex', 'onItsOwn', front), ask('codex', 'codex', 'onItsOwn', front, '/work')])
+  assert.deepEqual(asked, [undefined, '/work'])
+  assert.deepEqual(kept.map((r) => r.account), [undefined, '/work'])
+  now += 2 * MINUTE
+  // A turn of one account asks for that one only.
+  await ask('codex', 'codex', 'afterTurn', front, '/work')
+  now += 4 * MINUTE
+  assert.equal(ask('codex', 'codex', 'onItsOwn', front, '/work'), undefined)
+  await ask('codex', 'codex', 'onItsOwn', front)
+  assert.deepEqual(asked, [undefined, '/work', '/work', undefined])
+})

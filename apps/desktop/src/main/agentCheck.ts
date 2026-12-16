@@ -113,7 +113,7 @@ export async function checkAgent(vendor: VendorId, command: string, force = fals
     cache.delete(key)
     if (vendor === 'codex') codexLists.delete(codexListKey(command || vendorById('codex').command, account))
   }
-  if (force && vendor === 'claude' && !account) planNames.delete(command)
+  if (force && vendor === 'claude') planNames.delete(planKey(command, account))
   // Not for a list of the agents (`light`), which shows no models.
   const renewing = vendor === 'antigravity' && !light && cache.renew(key, MODELS_OLD_MS, () => runProbe(vendor, command, true), tellsOfModels)
   let result = cache.get(key)
@@ -154,22 +154,29 @@ export async function signInAnswer(vendor: VendorId, command: string): Promise<s
   return (await (cache.get(key) ?? probeAndKeep(vendor, command, key))).output
 }
 
-/** What Claude Code calls the plan, by command. Only the name is kept: the rest of the answer names the account. */
+/** The same for an account beside the usual one, asked again each time: it is signed in to in a terminal, which tells nobody. */
+export async function accountSignInAnswer(vendor: VendorId, command: string, account: string): Promise<string> {
+  return (await probeAndKeep(vendor, command, `${vendor}\n${command}\n${account}`, account)).output
+}
+
+/** What Claude Code calls the plan, by command and account. Only the name is kept: the rest of the answer names the account. */
 const planNames = new Map<string, Promise<string | undefined>>()
+const planKey = (command: string, account?: string) => (account ? `${command}\n${account}` : command)
 
 /**
  * The plan's name in Claude Code's own words (`claude auth status --text`), so a plan that is renamed
  * shows its new name as soon as the CLI says it; undefined when the answer has no such line.
  */
-export function claudePlanText(command: string): Promise<string | undefined> {
-  let result = planNames.get(command)
+export function claudePlanText(command: string, account?: string): Promise<string | undefined> {
+  const key = planKey(command, account)
+  let result = planNames.get(key)
   if (!result) {
-    result = runAgentCommand(`${command} auth status --text`).then(({ output, timedOut }) => {
+    result = runAgentCommand(`${command} auth status --text`, false, undefined, accountEnv('claude', account)).then(({ output, timedOut }) => {
       // One that did not finish is asked again next time.
-      if (timedOut) planNames.delete(command)
+      if (timedOut) planNames.delete(key)
       return timedOut ? undefined : parseClaudePlanText(output)
     })
-    planNames.set(command, result)
+    planNames.set(key, result)
   }
   return result
 }

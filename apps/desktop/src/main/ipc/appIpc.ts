@@ -6,7 +6,7 @@ import { mkdir, stat } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { freemem, homedir, totalmem } from 'node:os'
 import { join } from 'node:path'
-import { allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId } from '@oyakata/core'
+import { ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId } from '@oyakata/core'
 import type { AgentEvent, AppInfo, SpawnReply, SpawnRequest } from '../../shared/api'
 import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
@@ -60,7 +60,7 @@ import { readUsage } from '../usage'
 import { addViewer, chatsShownChanged, inFront, readWorkbench } from '../viewers'
 import { badge, copyToClipboard, foldLater, foldState, openWorkbenchWindow, pagesUp, runMenuAction, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, trayWords } from '../windowManager'
 import { gitHead, missingFolders } from '../worktrees'
-import { registerAgentCheckIpc } from './agentCheckIpc'
+import { accountFolder, registerAgentCheckIpc } from './agentCheckIpc'
 import { registerBrowserIpc } from './browserIpc'
 import { registerChangesIpc } from './changesIpc'
 import { registerChatIpc } from './chatIpc'
@@ -455,7 +455,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     typeof vendorSessionId === 'string' ? claudeMessageName(vendorSessionId) : null,
   )
 
-  ipcMain.handle('usage:read', (e, commands: unknown, force: unknown, refreshAgy: unknown) => {
+  ipcMain.handle('usage:read', (e, commands: unknown, force: unknown, refreshAgy: unknown, accounts: unknown) => {
     const clean: Partial<Record<VendorId, string>> = {}
     if (commands && typeof commands === 'object') {
       for (const [vendor, command] of Object.entries(commands)) {
@@ -463,8 +463,14 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
         if (c) clean[vendor as VendorId] = c
       }
     }
+    const folders: Partial<Record<VendorId, string[]>> = {}
+    if (accounts && typeof accounts === 'object') {
+      for (const [vendor, list] of Object.entries(accounts)) {
+        if (Array.isArray(list)) folders[vendor as VendorId] = list.slice(0, ACCOUNTS_MAX).flatMap((f) => accountFolder(vendor as VendorId, f) ?? [])
+      }
+    }
     const window = appWindows.get(e.sender.id)
-    return readUsage(clean, force === true, () => !!window && inFront(window.win), refreshAgy === true)
+    return readUsage(clean, force === true, () => !!window && inFront(window.win), refreshAgy === true, folders)
   })
 
   registerAgentCheckIpc(ipcMain)

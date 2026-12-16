@@ -3,7 +3,7 @@
 // claudeUsage.ts). Claude Code's sessions also report their usage (status line), which is read for
 // free, so asking is for what no session has said lately.
 
-import type { VendorUsage } from '@oyakata/core'
+import { usageKey, type VendorUsage } from '@oyakata/core'
 
 export type AskedVendor = 'antigravity' | 'claude' | 'codex' | 'grok'
 
@@ -44,41 +44,43 @@ export const USAGE_SOURCES: Record<AskedVendor, UsageSource> = {
 
 export interface UsageReader {
   /** One reading, or null when there is nothing to keep. It does not reject. */
-  read(command: string, inFront: () => boolean): Promise<VendorUsage | null>
+  read(command: string, inFront: () => boolean, account?: string): Promise<VendorUsage | null>
   /** True when only a press of refresh should ask again (a CLI that said it is signed out). */
   waitsForPress?(command: string): boolean
 }
 
 /**
  * Asks by the table. A vendor has one reading under way at a time, which later askers share, and
- * what it answers is kept once. Returns undefined when it is not time to ask.
+ * what it answers is kept once. Returns undefined when it is not time to ask. Each `account` (the
+ * folder of one beside the usual, see core's accounts.ts) is asked, timed and kept on its own.
  */
 export function usageAsker(
   readers: Record<AskedVendor, UsageReader>,
-  readAt: (vendor: AskedVendor) => number | undefined,
+  readAt: (vendor: AskedVendor, account?: string) => number | undefined,
   keep: (reading: VendorUsage) => void,
-): (vendor: AskedVendor, command: string, reason: AskReason, inFront: () => boolean) => Promise<void> | undefined {
-  const running = new Map<AskedVendor, Promise<void>>()
-  const tries = new Map<AskedVendor, { command: string; at: number }>()
-  return (vendor, command, reason, inFront) => {
+): (vendor: AskedVendor, command: string, reason: AskReason, inFront: () => boolean, account?: string) => Promise<void> | undefined {
+  const running = new Map<string, Promise<void>>()
+  const tries = new Map<string, { command: string; at: number }>()
+  return (vendor, command, reason, inFront, account) => {
+    const key = usageKey(vendor, account)
     const source = USAGE_SOURCES[vendor]
     const gap = source[reason]
     if (gap === undefined || (source.frontOnly && !inFront())) return
-    const tried = tries.get(vendor)
-    const last = source.since === 'reading' ? readAt(vendor) : tried?.command === command ? tried.at : undefined
+    const tried = tries.get(key)
+    const last = source.since === 'reading' ? readAt(vendor, account) : tried?.command === command ? tried.at : undefined
     if (last !== undefined && Date.now() - last < gap) return
-    const under = running.get(vendor)
+    const under = running.get(key)
     if (under) return under
     const reader = readers[vendor]
     if (reason !== 'onPress' && reader.waitsForPress?.(command)) return
-    tries.set(vendor, { command, at: Date.now() })
+    tries.set(key, { command, at: Date.now() })
     const run = reader
-      .read(command, inFront)
+      .read(command, inFront, account)
       .then((reading) => {
-        if (reading) keep(reading)
+        if (reading) keep(account ? { ...reading, account } : reading)
       })
-      .finally(() => running.delete(vendor))
-    running.set(vendor, run)
+      .finally(() => running.delete(key))
+    running.set(key, run)
     return run
   }
 }

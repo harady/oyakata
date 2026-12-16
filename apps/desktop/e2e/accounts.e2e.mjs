@@ -1,6 +1,6 @@
 // End-to-end check of more than one account of the same agent: an account (a name and a folder) is
 // added in the settings, chosen on the New session page, and its sign-in and sessions run with that
-// folder; the usual account's sessions and usage stay as they are. Drives a build of the app with
+// folder; each account's usage is on the bar on its own. Drives a build of the app with
 // Playwright, with stand-ins for the agents: no real account is used.
 //
 //   pnpm build && node e2e/accounts.e2e.mjs
@@ -56,6 +56,17 @@ if (told === 'models') process.exit(0)
 if (told === 'auth status') { console.log(JSON.stringify({ loggedIn: existsSync(signedIn) })); process.exit(0) }
 if (told === 'login status') { console.log(existsSync(signedIn) ? 'Logged in using ChatGPT' : 'Not logged in'); process.exit(0) }
 if (told.startsWith('auth') || told === 'login') { writeFileSync(signedIn, ''); console.log('signed in'); process.exit(0) }
+if (args[0] === 'app-server') {
+  // Codex's usage, as its folder's account has it.
+  const { createInterface } = await import('node:readline')
+  const used = existsSync(join(home, 'used')) ? Number(readFileSync(join(home, 'used'), 'utf8')) : 0
+  const results = existsSync(signedIn) ? { 1: {}, 2: { account: { type: 'chatgpt', planType: 'plus' } }, 3: { rateLimits: { primary: { usedPercent: used, windowDurationMins: 10080 } } } } : { 1: {}, 2: { account: null, requiresOpenaiAuth: true } }
+  createInterface({ input: process.stdin }).on('line', (line) => {
+    const { id } = JSON.parse(line)
+    if (id) console.log(JSON.stringify(results[id] ? { id, result: results[id] } : { id, error: { code: -1, message: 'sign in' } }))
+  }).on('close', () => process.exit(0))
+  await new Promise(() => {})
+}
 if (told === 'terminal' && ${JSON.stringify(name)} === 'claude') {
   const settings = JSON.parse(readFileSync(args[args.indexOf('--settings') + 1], 'utf8'))
   const script = /'([^']+)'/.exec(settings.statusLine?.command ?? '')?.[1]
@@ -76,6 +87,7 @@ const commands = { claude: standIn('claude', 'CLAUDE_CONFIG_DIR', claudeUsual), 
 writeFileSync(join(claudeUsual, 'signed-in'), '')
 writeFileSync(join(codexUsual, 'signed-in'), '')
 writeFileSync(join(claudeUsual, 'used'), '21')
+writeFileSync(join(codexUsual, 'used'), '12')
 
 // A conversation had with the second account before, outside the app.
 const past = '22222222-2222-4222-8222-222222222222'
@@ -157,9 +169,14 @@ try {
   const started = () => saved().sessions.find((s) => s.id !== 's_usual' && s.vendor === 'claude')
   check('and keeps it', await until(() => started()?.account?.folder === claudeSecond), JSON.stringify(started()))
   check('its name is at the foot of its pane', await until(async () => (await page.locator('.pane-account:visible').innerText().catch(() => '')) === 'Second'))
+  const bar = page.locator('footer.usage-bar')
+  const part = async (vendor, account) => (await bar.locator(`.usage-vendor[data-vendor="${vendor}"]${account ? `[data-account="${account}"]` : ':not([data-account])'}`).innerText().catch(() => '')).replace(/\s+/g, ' ').trim()
+  check('its usage is on the bar, with its name', await until(async () => /^Claude Second .*87%/.test(await part('claude', 'Second'))), await bar.innerText())
+  check("beside the usual account's", /^Claude 5h 21% Week 21%$/.test(await part('claude')), await bar.innerText())
+  const kept = () => JSON.parse(usage()).map((r) => `${r.vendor} ${r.account ?? ''} ${r.windows[0]?.usedPercent ?? r.state}`)
+  check('and each is kept on its own, the usual first', kept().indexOf('claude  21') >= 0 && kept().indexOf(`claude ${claudeSecond} 87`) > kept().indexOf('claude  21'), usage())
+  check("Codex's other account says it is not signed in, and the usual one its usage", await until(async () => /^Codex Other Not signed in$/.test(await part('codex', 'Other')) && /^Codex Week 12%$/.test(await part('codex'))), await bar.innerText())
   await captureWindow(app, join(shots, 'accounts-session.png'))
-  await new Promise((r) => setTimeout(r, 2000))
-  check("its usage is not written over the usual account's", !/\b87\b/.test(usage()), usage())
 
   const history = await page.evaluate(() => window.oyakata.pastConversations(50, true, ['claude']))
   check("the other account's past conversations are listed, as its own", history.conversations.some((c) => c.id === past && c.accountFolder === claudeSecond), JSON.stringify(history))
@@ -172,7 +189,25 @@ try {
   await chip.click()
   await page.locator('.menu-item', { hasText: 'Other' }).click()
   await newPage.locator('textarea').first().press('Enter')
+  // Signed in by its own CLI, as a person does in a terminal.
+  writeFileSync(join(codexSecond, 'signed-in'), '')
+  writeFileSync(join(codexSecond, 'used'), '43')
+  await new Promise((r) => setTimeout(r, 10_000))
+  await bar.locator('.usage-summary').click()
+  const panel = page.getByRole('dialog', { name: 'Usage' })
+  await panel.getByRole('button', { name: 'Refresh' }).click()
+  check('once signed in, a refresh reads its usage', await until(async () => /^Codex Other Week 43%$/.test(await part('codex', 'Other'))), await bar.innerText())
+  check('the list has a card for each account', (await panel.locator('.usage-card-head').allInnerTexts()).filter((text) => /Second|Other/.test(text)).length === 2)
+  await captureWindow(app, join(shots, 'accounts-usage.png'))
+  await page.keyboard.press('Escape')
   check("a Codex session runs with its account's folder", await until(() => ranWith('codex', 'terminal', codexSecond), 40_000), JSON.stringify(ran().slice(-4)))
+
+  // Taken off the list, it leaves the bar; what it said is kept while a session still has it.
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await modal.getByRole('button', { name: 'Agents', exact: true }).click()
+  for (const name of ['Second', 'Other']) await modal.getByRole('button', { name: `Remove ${name}` }).click()
+  await page.keyboard.press('Escape')
+  check('an account taken off the list leaves the bar', await until(async () => (await bar.locator('.usage-vendor[data-account]').count()) === 0 && /21%/.test(await part('claude'))), await bar.innerText())
 } catch (error) {
   failed++
   console.error(error)

@@ -22,6 +22,7 @@ import {
   parseVendorUsage,
   pickClaudeStatusLine,
   orderVendorsByUse,
+  usageKey,
   usageLevel,
   windowLabel,
 } from './usage.ts'
@@ -133,6 +134,10 @@ test('levels, reset times and ages read as short words', () => {
 test('readings saved to disk load back; malformed ones are dropped', () => {
   const u = parseClaudeStatusLineUsage({ rate_limits: { five_hour: { used_percentage: 5, resets_at: 1 } } }, NOW)!
   assert.deepEqual(parseVendorUsage(JSON.parse(JSON.stringify(u))), u)
+  const other = { ...u, account: '/home/me/.claude-work' }
+  assert.deepEqual(parseVendorUsage(JSON.parse(JSON.stringify(other))), other, "another account's stays its own")
+  assert.notEqual(usageKey('claude', other.account), usageKey('claude'))
+  assert.equal(usageKey('claude', 'C:\\Work\\'), usageKey('claude', 'c:/work'), 'one folder, however it is written')
   assert.equal(parseVendorUsage({ vendor: 'claude', state: 'odd', windows: [], readAt: 1 }), null)
   assert.equal(parseVendorUsage({ vendor: 'claude', state: 'ok', windows: [] }), null)
   assert.deepEqual(parseVendorUsage({ vendor: 'claude', state: 'ok', windows: [{ label: 'x' }, 3], readAt: 1 })?.windows, [])

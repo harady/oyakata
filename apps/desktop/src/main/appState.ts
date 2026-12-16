@@ -95,10 +95,10 @@ function noteAccounts(state: unknown): void {
   })
 }
 
-/** Whether a session runs with an account of its own: its usage is not the usual account's. */
-export function hasOwnAccount(sessionId: string): boolean {
+/** The folder of the account a session runs with, whose usage it says; undefined for the usual one. */
+export function sessionAccountFolder(sessionId: string): string | undefined {
   const sessions = (appState() as { sessions?: unknown } | null)?.sessions
-  return Array.isArray(sessions) && sessions.some((s) => s?.id === sessionId && !!s.account)
+  return Array.isArray(sessions) ? cleanAccount(sessions.find((s) => s?.id === sessionId)?.account)?.folder : undefined
 }
 
 /** A change to the state: kept with the marks, written a moment later. */
