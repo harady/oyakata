@@ -31,6 +31,7 @@ import {
   childrenAfter,
   describeChild,
   accountEnv,
+  type ChatAttachment,
 } from '@oyakata/core'
 import { TERMINAL_WINDOW_PREFIX } from '../../shared/api'
 import { t } from './i18n'
@@ -43,7 +44,7 @@ import { entries, currentPool, poolElement, settingsSource, sessionsSource, know
 import type { Drawing, Entry } from './terminalTypes'
 import { notStarted, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus, statusOf, onStatus } from './terminalStatus'
 import { wasInterrupted, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
-import { sendWhenReady } from './terminalFirstMessage'
+import { FIRST_MESSAGE_TIMEOUT_MS, sendWhenReady } from './terminalFirstMessage'
 import { sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
 import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo } from './terminalStores'
 import { clearHoveredFor } from './terminalLinks'
@@ -264,7 +265,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
   // Its turn was cut short when the app went away (or the session host was restarted): ask it to go
   // on once it is ready, and its turn has come (see goOnNow). Set up before it starts, so its first
   // output counts towards being ready.
-  const cut = plan.resumed ? await wasInterrupted(session.id) : null
+  const cut = plan.resumed && !startedToSend.has(session.id) ? await wasInterrupted(session.id) : null
   if (cut) {
     goOnSince.set(session.id, Date.now())
     sendWhenReady(session.id, goOnWords(cut), undefined, undefined, () => goOnNow(session.id))
@@ -339,11 +340,12 @@ export function cancelCodexSideQuestion(sessionId: string, id: string): void {
  * an ID now; or Codex through its app-server, its conversation continued or one it names.
  */
 async function startStream(session: Session, e: Entry): Promise<void> {
+  const toSend = startedToSend.has(session.id)
   // Codex and agents over ACP name their conversation; it is continued once they have.
   const codex = usesCodexAppServer(session)
   const named = codex || usesAcp(session)
   const conversation = isValidVendorSessionId(session.vendorSessionId) ? session.vendorSessionId : undefined
-  const fork = codex && !conversation && isValidVendorSessionId(session.forkOf) ? session.forkOf : undefined
+  const fork = named && !conversation && isValidVendorSessionId(session.forkOf) ? session.forkOf : undefined
   const beforeTurn = fork ? session.forkAt : undefined
   const options = startLaunchOptions(session)
   const plan = named
@@ -370,7 +372,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     refusedForFolder.delete(session.id)
     // Its turn was cut short when the app went away (or the session host was restarted): asked to go
     // on when its turn has come, as a terminal's is.
-    const cut = plan.resumed ? await wasInterrupted(session.id) : null
+    const cut = plan.resumed && !toSend ? await wasInterrupted(session.id) : null
     if (cut) {
       e.goingOn = cut
       goOnSince.set(session.id, Date.now())
@@ -574,6 +576,27 @@ export function openHiddenDrawing(session: Session, e: Entry): Drawing {
   openTerminal(d)
   if (d.host.parentElement === currentPool() && !parked.has(session.id)) parkDrawing(session.id, false)
   return d
+}
+
+/** Sessions being started for a message of the person's: that is what comes next, not a word to go on with a turn cut short. */
+const startedToSend = new Set<string>()
+
+/** Sends a phone's message once the agent it was started for is ready; one that does not go in time is not sent later, and the phone is told. */
+export function sendForPhone(sessionId: string, text: string, files: { vendor: string; attachments: readonly ChatAttachment[] }, onDone?: () => void): void {
+  const done = (sent: boolean) => {
+    onDone?.()
+    if (!sent) window.oyakata.phoneMessageNotSent(sessionId)
+  }
+  sendWhenReady(sessionId, text, done, files, undefined, FIRST_MESSAGE_TIMEOUT_MS)
+}
+
+/** Starts a session that is not running, unseen, and sends it `text` once its agent is ready. */
+export function startToSend(session: Session, text: string, attachments: readonly ChatAttachment[]): void {
+  startedToSend.add(session.id)
+  const e = ensure(session)
+  if (e.status === 'exited' && !e.starting) restart(session)
+  else startHidden(session)
+  sendForPhone(session.id, text, { vendor: session.vendor, attachments }, () => startedToSend.delete(session.id))
 }
 
 /** The pause between two sessions started in turn, so a window opened on many is not slowed. */

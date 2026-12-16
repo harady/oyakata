@@ -2,6 +2,7 @@
 // command picker and the cards for what the agent asks.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type MutableRefObject } from 'react'
 import {
+  acpForksChat,
   keysForPlatform,
   appendChatQuote,
   codexGoalCommand,
@@ -12,9 +13,11 @@ import {
   pictureGoesByPath,
   runsChatOnly,
   CHAT_IMAGE_MAX_BYTES,
+  knownCommandIn,
   MOBILE_MAX_PHOTOS,
   sendWhileWorking,
   takesMessagesInTurn,
+  usesAcp,
   usesCodexAppServer,
   vendorById,
   vendorProgram,
@@ -36,7 +39,7 @@ import { AttachmentList, type PendingAttachment } from './attachments'
 import { ApprovalCard, PlanCard, QuestionCard, TaskPanel, TerminalModelChoice, useTerminalSelector } from './chatCards'
 import { CHAT_DRAFT_EVENT, draftCaret, draftText, isDraftQueueing, saveDraftText, setDraftCaret, setDraftQueueing, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
 import { CopyTextButton, MessageText } from './chatMarkdown'
-import { chatTerminal, OPEN_CHIP_EVENT } from './chatTerminal'
+import { chatTerminal, FORK_CHAT_EVENT, OPEN_CHIP_EVENT, phoneCan } from './chatTerminal'
 import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
 import { GoalRow, useCodexGoal, type GoalActions } from './chatGoal'
 import { isCompacting, useCompacting } from './compacting'
@@ -53,6 +56,7 @@ import { changeHeld, heldOf, type HeldMessage } from './heldMessages'
 import { QueuedMessageRows } from './queuedMessageRows'
 import { recordSteer } from './steers'
 import { useFollowUps } from './followUpsChoice'
+import { onFirstMessage, unsentFirstMessage, waitingFirstMessage } from './firstMessages'
 import { useSendWithModifierEnter } from './sendKeyChoice'
 
 export const RUNNING: readonly SessionStatus[] = ['running', 'working', 'needs-approval', 'waiting', 'background', 'quiet']
@@ -152,7 +156,10 @@ export function Composer(props: {
   const ref = useRef<HTMLTextAreaElement>(null)
   useHalfPane(ref)
   const keepPasteInline = useRef(false)
-  const running = RUNNING.includes(status)
+  // From a phone there is no Restart to press: a message starts a session that is not running.
+  const startsIt = chatTerminal().remote === true && phoneCan('start-stopped') && (status === 'not-started' || status === 'exited')
+  const running = RUNNING.includes(status) || startsIt
+  const firstUnsent = useSyncExternalStore(onFirstMessage, () => unsentFirstMessage(session.id) !== null)
   const label = vendorById(session.vendor).label
   // An agent that said in its hello that it takes no images (see acpPromptImages).
   const noImages = useAgentInfo(session.id)?.images === false
@@ -212,6 +219,9 @@ export function Composer(props: {
   const [sideText, setSideText] = useState('')
   const [sideReply, setSideReply] = useState<CodexSideReply>()
   const [sideError, setSideError] = useState<string>()
+  /** The command typed that this agent has not got: it was not sent, and the words stay in the box. */
+  const [missingCommand, setMissingCommand] = useState<string>()
+  useEffect(() => setMissingCommand(undefined), [text])
   const [sidePending, setSidePending] = useState(false)
   const sideRequest = useRef<string | null>(null)
   const cancelSide = useCallback(() => {
@@ -511,6 +521,7 @@ export function Composer(props: {
     // Looked at again now: a screen may have opened since the last look.
     if (sending.current || isDraftQueueing(session.id) || !hasMessage) return false
     setSideError(undefined)
+    setMissingCommand(undefined)
     if (mcpDraft) {
       setMcpOpen(true)
       setText('')
@@ -533,6 +544,31 @@ export function Composer(props: {
     if (claudeSideDraft && !props.onShowTerminal) {
       setSideError('Claude Code side chat is available in the terminal.')
       return false
+    }
+    // /fork: Antigravity copies the conversation in a session of its own; the app opens it in a new tab.
+    // A phone has no tabs to open it in.
+    if (!chatTerminal().remote && !attachments.length && acpForksChat(session.vendor) && usesAcp(session) && session.vendorSessionId && text.trim() === '/fork') {
+      window.dispatchEvent(new CustomEvent(FORK_CHAT_EVENT, { detail: { sessionId: session.id } }))
+      setText('')
+      setFailed(false)
+      return false
+    }
+    // A chat run over ACP sends what the agent does not list as a command to the model as words, which
+    // answers that it cannot, and spends its allowance doing so: a command the app knows from another
+    // agent that this one has not got is not sent.
+    const named = !attachments.length && usesAcp(session) ? knownCommandIn(text) : null
+    if (named) {
+      sending.current = true
+      try {
+        // Only a list the agent said counts: before it has, or where the page cannot ask, it is not "none".
+        const offered = await window.oyakata.acpCommandNames(session.id).catch(() => null)
+        if (offered && !offered.includes(named)) {
+          setMissingCommand(named)
+          return false
+        }
+      } finally {
+        sending.current = false
+      }
     }
     if (!anyway && lookForSelector()) return false
     if (props.attachmentsLoading) {
@@ -879,7 +915,8 @@ export function Composer(props: {
           {stoppedError && <pre className="composer-error">{t(stoppedError)}</pre>}
         </div>
       )}
-      {failed && running && <div className="composer-note ask">{t('The message could not be sent. Try again in a moment.')}</div>}
+      {startsIt && !waitingFirstMessage(session.id) && <div className="composer-note" role="status">{t('{agent} is not running. Your message starts it again.', { agent: label })}</div>}
+      {((failed && running) || firstUnsent) && <div className="composer-note ask">{t('The message could not be sent. Try again in a moment.')}</div>}
       {goal && <GoalRow goal={goal} actions={goalActions} editing={editingGoal} onEditing={setEditingGoal} disabled={!running} />}
       {goalError && <div className="composer-note ask" role="alert">{t(goalError)}</div>}
       {(plan || showChecklist) && <TaskPanel plan={plan} todos={showChecklist ? checklist : []} latest={!!plan || session.vendor === 'codex'} />}
@@ -938,6 +975,7 @@ export function Composer(props: {
       {props.photoNote && <div className="composer-note ask" role="status">{t(props.photoNote)}</div>}
       {props.attachmentsError && <div className="composer-note ask" role="status">{t('Some draft attachments could not be saved or removed.')}</div>}
       {sideError && <div className="composer-note ask" role="alert">{t(sideError)}</div>}
+      {missingCommand && <div className="composer-note ask" role="alert">{t('{agent} has no /{name}, so the message was not sent.', { agent: label, name: missingCommand })}</div>}
       {mcpOpen && <McpPanel sessionId={session.id} folder={session.cwd} onClose={() => setMcpOpen(false)} />}
       {sideOpen && (
         <section className="side-question" aria-label={t('Side chat')} onKeyDown={(event) => {
@@ -1026,7 +1064,7 @@ export function Composer(props: {
               : t('{count} pictures are over {size} MB, so {agent} gets their file paths, not the pictures.', { count: big.length, size: pictureMb, agent: label })}</div>
           )
         })()}
-        {chatTerminal().remote && (session.vendor === 'claude' || session.vendor === 'codex') && (
+        {chatTerminal().remote && phoneCan('photos') && (session.vendor === 'claude' || session.vendor === 'codex') && (
           // The agents that take a picture (the others are not offered one from a phone).
           <PhotoButton
             disabled={!running || attachments.length >= MOBILE_MAX_PHOTOS}

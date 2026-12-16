@@ -1,0 +1,226 @@
+// End-to-end check of writing from a phone to a session that is not running: one in no pane, so not
+// started since the app opened, and one whose agent ended. There is no Restart to press on a phone:
+// the page says so, and the message starts the session and reaches its agent. A session started on
+// the phone shows its first message at once. Drives a build of the app with Playwright.
+//
+//   pnpm build && node e2e/mobile-starts-session.e2e.mjs
+//
+// Runs hidden like layout.e2e.mjs, with a stand-in for Claude Code; the phone is a window of the
+// phone's size with no bridge to the app, which opens the page over HTTP.
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const repo = resolve(appDir, '../..')
+const userData = tempFolder()
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const shotsDir = join(repo, '.scratch', 'e2e')
+mkdirSync(shotsDir, { recursive: true })
+const work = join(userData, 'web')
+mkdirSync(work)
+const port = 20000 + Math.floor(Math.random() * 20000)
+const claudeHome = join(userData, 'claude-home')
+mkdirSync(join(claudeHome, 'projects', 'e2e-project'), { recursive: true })
+const conversation = 'd1b2b3b4-c5c6-4d7d-8e8e-f9f9f9f9f9f9'
+const at = new Date().toISOString()
+writeFileSync(
+  join(claudeHome, 'projects', 'e2e-project', `${conversation}.jsonl`),
+  [
+    { type: 'user', uuid: 'u1', timestamp: at, cwd: work, message: { role: 'user', content: 'Earlier' } },
+    { type: 'assistant', uuid: 'a1', timestamp: at, cwd: work, message: { content: [{ type: 'text', text: 'Said earlier' }], stop_reason: 'end_turn' } },
+  ].map((l) => JSON.stringify(l)).join('\n') + '\n',
+)
+
+// A stand-in for Claude Code: it writes its record of the conversation as Claude Code does, says
+// each message back, takes a while to start, and ends when told to quit.
+const agent = join(userData, 'stand-in-claude.mjs')
+writeFileSync(
+  agent,
+  `import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
+const args = process.argv.slice(2)
+if (args[0] === 'auth' || args.includes('--version')) {
+  console.log(args[0] === 'auth' ? '{"loggedIn":true}' : '2.1.0 (Claude Code)')
+  process.exit(0)
+}
+const arg = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
+const id = arg('--resume') ?? arg('--session-id') ?? randomUUID()
+const hooks = arg('--settings') ? JSON.parse(readFileSync(arg('--settings'), 'utf8')).hooks ?? {} : {}
+const post = (name, body = {}) => {
+  const url = hooks[name]?.[0]?.hooks?.[0]?.url
+  return url ? fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: id, ...body }) }) : Promise.resolve(null)
+}
+const file = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'e2e-project', id + '.jsonl')
+let n = Date.now()
+const line = (o) => appendFileSync(file, JSON.stringify({ uuid: 'x' + ++n, timestamp: new Date().toISOString(), ...o }) + '\\n')
+const say = (text) => line({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
+// One that cannot start: it ends at once.
+if (existsSync(join(process.env.CLAUDE_CONFIG_DIR, 'cannot-start'))) process.exit(1)
+if (!existsSync(file)) writeFileSync(file, '')
+await new Promise((r) => setTimeout(r, 2500))
+process.stdout.write('\\x1b[?2004h' + 'stand-in agent ready\\r\\n')
+void post('SessionStart')
+process.stdin.setRawMode?.(true)
+let buf = ''
+process.stdin.on('data', (d) => {
+  buf += d.toString()
+  let at
+  while ((at = buf.search(/\\r/)) >= 0) {
+    const text = buf.slice(0, at).replace(/\\x1b\\[20[01]~/g, '').trim()
+    buf = buf.slice(at + 1)
+    if (!text) continue
+    if (text === 'quit') process.exit(0)
+    void (async () => {
+      await post('UserPromptSubmit', { prompt: text })
+      line({ type: 'user', message: { role: 'user', content: text } })
+      say('Echo: ' + text)
+      await post('Stop')
+    })()
+  }
+})
+`,
+)
+writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    chosenPermissions: true,
+    sessions: [{ id: 's_build', vendor: 'claude', cwd: work, title: 'Build', createdAt: 1, lastActiveAt: Date.now() - 60_000, vendorSessionId: conversation, view: 'chat' }],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }],
+    activeWorkbenchId: 'wb_main',
+    // New sessions in a terminal, as the stand-in runs.
+    settings: { mobile: true, defaultSessionView: 'terminal', commands: { claude: `node '${agent}'` }, trustedFolders: [work] },
+  }),
+)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const until = async (fn, timeout = 10_000) => {
+  for (const end = Date.now() + timeout; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) if (await fn().catch(() => false)) return true
+  return false
+}
+
+const app = await electron.launch({
+  executablePath: electronPath,
+  args: [appDir],
+  env: {
+    ...process.env,
+    OYAKATA_USER_DATA: userData,
+    OYAKATA_HIDDEN: '1',
+    OYAKATA_LANGUAGE: 'en',
+    OYAKATA_MOBILE_PORT: String(port),
+    CLAUDE_CONFIG_DIR: claudeHome,
+    OYAKATA_TEST_TAILSCALE: JSON.stringify({ installed: true, running: true, host: 'desk.example.ts.net', ownerLogin: 'owner@example.com', httpsReady: true }),
+  },
+})
+const shot = async (name) => {
+  const png = await app.evaluate(async ({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
+    w.webContents.invalidate()
+    await new Promise((r) => setTimeout(r, 300))
+    return (await w.webContents.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, name), Buffer.from(png, 'base64'))
+}
+try {
+  const page = await app.firstWindow()
+  await page.waitForSelector('.sidebar')
+  // The page may open a moment after the window.
+  let code = ''
+  await until(async () => !!(code = (await page.evaluate(() => window.oyakata.mobilePair()))?.code ?? ''))
+  const opened = app.waitForEvent('window')
+  await app.evaluate(({ BrowserWindow }, url) => {
+    const w = new BrowserWindow({ width: 390, height: 844, x: -32000, y: -32000, show: false, skipTaskbar: true, focusable: false, webPreferences: { backgroundThrottling: false } })
+    w.once('ready-to-show', () => w.showInactive())
+    void w.loadURL(url)
+  }, `http://127.0.0.1:${port}/#pair=${code}`)
+  const phone = await opened
+  const errors = []
+  phone.on('pageerror', (e) => errors.push(e.message))
+  const row = phone.locator('.phone-session', { hasText: 'Build' })
+  await row.waitFor()
+  const status = () => row.locator('.status').innerText()
+  check('a session in no pane is not started', (await status()).includes('Not started'), await status())
+
+  await row.click()
+  const chat = phone.locator('.phone-chat .chat')
+  const box = phone.locator('.phone-chat textarea')
+  check('its chat says a message starts it', await until(async () => (await phone.locator('.composer-note').innerText()).includes('Your message starts it again')) && (await box.isEnabled()))
+  await shot('mobile-starts-session-1-stopped.png')
+  await box.fill('first words')
+  await box.press('Enter')
+  check('the message shows as waiting at once', await until(async () => (await chat.innerText()).includes('first words'), 3_000))
+  check('and reaches the agent once it runs', await until(async () => (await chat.innerText()).includes('Echo: first words'), 40_000), (await chat.innerText()).replace(/\s+/g, ' ').slice(-200))
+  check('once', (await chat.innerText()).split('Echo: first words').length === 2)
+  check('in its own conversation', (await chat.innerText()).includes('Said earlier'))
+
+  // Its agent ends.
+  await box.fill('quit')
+  await box.press('Enter')
+  check('its agent ended, the chat says a message starts it', await until(async () => (await phone.locator('.composer-note').innerText()).includes('Your message starts it again'), 20_000), (await phone.locator('.phone-chat').innerText()).replace(/\s+/g, ' '))
+  await box.fill('second words')
+  await box.press('Enter')
+  await box.fill('third words')
+  await box.press('Enter')
+  check('a message starts it again', await until(async () => (await chat.innerText()).includes('Echo: second words'), 40_000), (await chat.innerText()).replace(/\s+/g, ' ').slice(-200))
+  check('and one sent while it starts comes after', await until(async () => (await chat.innerText()).includes('Echo: third words'), 20_000))
+  const order = await chat.innerText()
+  check('not before', order.indexOf('Echo: second words') < order.indexOf('Echo: third words'), order.replace(/\s+/g, ' ').slice(-200))
+  await phone.goBack()
+
+  // A session started on the phone: its first message is there while the agent starts.
+  await phone.locator('.phone-new').click()
+  await phone.locator('.phone-new-form select').first().selectOption('claude')
+  await phone.locator('.phone-new-form textarea').fill('hello there')
+  await phone.locator('.phone-start').click()
+  check('a session started on the phone opens its chat', await until(async () => (await phone.locator('.phone-chat .chat').count()) === 1, 20_000), (await phone.locator('.phone').innerText()).replace(/\s+/g, ' '))
+  const now = (await chat.innerText()).replace(/\s+/g, ' ')
+  check('with the first message in it, before the agent has it', now.includes('hello there') && !now.includes('Echo') && !now.includes('No messages yet'), now.slice(0, 200))
+  await shot('mobile-starts-session-2-starting.png')
+  check('then its answer', await until(async () => (await chat.innerText()).includes('Echo: hello there'), 40_000))
+  check('and nothing left waiting', await until(async () => (await phone.locator('.chat-sent-card').count()) === 0))
+  await phone.goBack()
+
+  // An agent that ends as it starts: what was written is back in the box, and the chat says it did not go.
+  const note = async () => (await phone.locator('.composer-note').allInnerTexts()).join(' / ')
+  const cannotStart = join(claudeHome, 'cannot-start')
+  await row.click()
+  await until(async () => (await chat.innerText()).includes('Echo: third words'))
+  await box.fill('quit')
+  await box.press('Enter')
+  await until(async () => (await note()).includes('Your message starts it again'), 20_000)
+  writeFileSync(cannotStart, '')
+  await box.fill('words not lost')
+  await box.press('Enter')
+  check('a message whose agent does not start is back in the box', await until(async () => (await box.inputValue()) === 'words not lost', 30_000), await box.inputValue())
+  check('which says it was not sent', await until(async () => (await note()).includes('could not be sent')), await note())
+  check('and shows it nowhere else', await until(async () => (await phone.locator('.chat-sent-card', { hasText: 'words not lost' }).count()) === 0))
+  await shot('mobile-starts-session-3-not-sent.png')
+  rmSync(cannotStart)
+  await box.press('Enter')
+  check('sent again, it goes', await until(async () => (await chat.innerText()).includes('Echo: words not lost'), 40_000))
+  check('once, and nothing says otherwise', (await chat.innerText()).split('Echo: words not lost').length === 2 && !(await note()).includes('could not be sent'))
+  await phone.goBack()
+
+  writeFileSync(cannotStart, '')
+  await phone.locator('.phone-new').click()
+  await phone.locator('.phone-new-form select').first().selectOption('claude')
+  await phone.locator('.phone-new-form textarea').fill('a new one')
+  await phone.locator('.phone-start').click()
+  check('nor is the first message of a new session', await until(async () => (await box.inputValue()) === 'a new one' && (await note()).includes('could not be sent'), 40_000), (await phone.locator('.phone').innerText()).replace(/\s+/g, ' '))
+  check('nothing on the page failed', errors.length === 0, errors.join(' / '))
+} finally {
+  await app.close().catch(() => {})
+}
+
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)

@@ -77,7 +77,8 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
     window.oyakata.setUnread(session.id, true)
     if (task.worktree && worktree) setUpWorktree(stateRef, update, session.id, worktree, task.cwd)
     terminals.startHidden(session)
-    terminals.sendWhenReady(session.id, task.prompt, undefined, { vendor: task.vendor, attachments: [] })
+    if (task.id === PHONE_START_TASK_ID) terminals.sendForPhone(session.id, task.prompt, { vendor: task.vendor, attachments: [] })
+    else terminals.sendWhenReady(session.id, task.prompt, undefined, { vendor: task.vendor, attachments: [] })
     if (!document.hasFocus() && task.id !== PHONE_START_TASK_ID) {
       window.oyakata.notify({ sessionId: session.id, title: t('Scheduled: {name}', { name: task.name }), body: t('Started in {folder}', { folder: folderName(cwd) }) })
     }

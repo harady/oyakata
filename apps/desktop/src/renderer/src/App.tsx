@@ -157,7 +157,7 @@ import {
 } from '@oyakata/core'
 import { insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
 import * as terminals from './terminalPool'
-import { setChatTerminal } from './chatTerminal'
+import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
 import { CodexWorktreeDialog } from './codexWorktree'
 import { OPEN_CHIP_EVENT, setSkippingAllowed } from './agents'
 import { askAside } from './sideQuestion'
@@ -224,6 +224,19 @@ export function App() {
   const canUndoArchive = archiveUndo && state?.sessions.some((session) =>
     session.archived && session.archivedAt === archiveUndo.at && archiveUndo.sessions.some((before) => before.id === session.id),
   )
+  // `/fork` in a chat (see FORK_CHAT_EVENT): the conversation is copied into a new tab.
+  useEffect(() => {
+    const onFork = (e: Event) => {
+      const id = (e as CustomEvent<{ sessionId?: string }>).detail?.sessionId
+      if (!id) return
+      setState((s) => {
+        const from = s?.sessions.find((x) => x.id === id)
+        return s && from ? forkCodexChat(s, id, t('{title} (fork)', { title: from.title }))?.state ?? s : s
+      })
+    }
+    window.addEventListener(FORK_CHAT_EVENT, onFork)
+    return () => window.removeEventListener(FORK_CHAT_EVENT, onFork)
+  }, [])
   const [statuses, setStatuses] = useState<Record<string, SessionStatus>>({})
   const [worktreeAttempts, setWorktreeAttempts] = useState<ReadonlyMap<string, DraftWorktreeAttempt>>(() => new Map())
   const [worktreeDraft, setWorktreeDraft] = useState<{ id: string; name: string }>()
@@ -1687,6 +1700,7 @@ export function App() {
           update={update}
           onNewWorkbench={newWorkbench}
           onSwitchWorkbench={switchWorkbench}
+          onSettings={() => setShowSettings(true)}
         />
         <main className="layout-root">
           <EditorJumpContext.Provider value={{

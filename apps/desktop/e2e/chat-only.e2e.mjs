@@ -424,6 +424,15 @@ const until = async (fn, ms = 15000) => {
   }
   return false
 }
+/** A copied conversation's records, once the copy is whole: the stand-in says it was started first, then writes them one by one, up to `lastUuid`. */
+const copiedRecords = async (id, lastUuid) => {
+  let records = []
+  await until(() => {
+    records = readFileSync(join(claudeConfig, 'projects', 'e2e-project', id + '.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+    return records.some((r) => r.uuid === lastUuid)
+  })
+  return records
+}
 const launches = () => (existsSync(argsLog) ? readFileSync(argsLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
 
 const launch = () => electron.launch({
@@ -1072,8 +1081,7 @@ try {
   check('a message whose turn wrote a file offers to restore the code too', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|') === 'Restore code and conversation|Restore conversation|Restore code|Continue in a new chat|Never mind', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|'))
   check('and says which files change, and what is not put back', (await rewindMenu.innerText()).includes('note.txt') && (await rewindMenu.innerText()).includes('not put back'), await rewindMenu.innerText())
   await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-rewind-code.png') })
-  const copyFile = join(claudeConfig, 'projects', 'e2e-project', copyId + '.jsonl')
-  const copyRecords = readFileSync(copyFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+  const copyRecords = await copiedRecords(copyId, before)
   const writeRecord = copyRecords.filter((r) => r.type === 'user' && JSON.stringify(r.message?.content ?? '') === JSON.stringify([{ type: 'text', text: 'write' }])).at(-1)
   const launchesBefore = launches().length
   await rewindMenu.getByRole('menuitem', { name: 'Restore code and conversation' }).click()
@@ -1091,8 +1099,10 @@ try {
   const forkSource = refork()?.[refork().indexOf('--session-id') + 1]
   const savedSource = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_chat')?.vendorSessionId
   check('the chat holds the conversation the last rewind made', await until(() => savedSource() === forkSource), JSON.stringify([savedSource(), forkSource]))
-  const forkRecords = readFileSync(join(claudeConfig, 'projects', 'e2e-project', forkSource + '.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+  const forkRecords = await copiedRecords(forkSource, writeRecord?.parentUuid)
   const oldTyped = page.locator('.chat-user').last()
+  // The message before "write", once the chat has read the whole copy too.
+  check('the chat shows the whole copy', await until(async () => (await oldTyped.locator('.chat-user-text').first().innerText()).trim() === 'plan'))
   const oldText = (await oldTyped.locator('.chat-user-text').first().innerText()).trim()
   const oldMessage = forkRecords.find((r) => r.type === 'user' && JSON.stringify(r.message?.content ?? '').includes(oldText))
   await oldTyped.hover()

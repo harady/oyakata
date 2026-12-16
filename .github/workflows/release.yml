@@ -1,14 +1,21 @@
 # Builds the Windows installers (x64 and Arm) and the Linux AppImage, .deb and .rpm, and adds them to a draft
-# GitHub Release when a version tag (v0.0.2, ...) is pushed. The tag must match
-# apps/desktop/package.json "version".
+# GitHub Release. It is run by hand, from main, with the version and the commit that was tested:
+#
+#   gh workflow run release.yml --ref main -f version=0.1.9 -f commit=<40 characters>
+#
+# The commit must be on main and have that version in apps/desktop/package.json. Do not push a tag:
+# GitHub makes it, at that commit, when the draft is published. A tag pushed first stands at the
+# top of the releases feed with nothing to download until the files are built, and copies that
+# check for updates meanwhile fail (scripts/release-draft.mjs). What builds is the commit; how it
+# is built is this file as main has it.
 #
 # The macOS files are built here only when the repository has the signing certificate and the
 # notarization credentials (the secrets MAC_CERTS, a base64 .p12 of the "Developer ID Application"
 # certificate, and MAC_CERTS_PASSWORD, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID): an
 # unsigned app cannot update itself on macOS. Keep them in the environment "release", limited to
-# version tags and main (a private repository on the free plan has no environment secrets: there
-# they are the repository's, and nothing limits them). Without them, a Mac that has the
-# certificate adds the macOS files to the same draft with
+# main (a private repository on the free plan has no environment secrets: there they are the
+# repository's, and nothing limits them). Without them, a Mac that has the
+# certificate adds the macOS files to the same draft, from the same commit, with
 # `APPLE_KEYCHAIN_PROFILE=<profile> GH_TOKEN=<token> pnpm --filter @oyakata/desktop release:mac:signed`, with
 # OYAKATA_POSTHOG_PROJECT_TOKEN set too if its copies are to send usage counts. Then the draft is
 # published by hand as a pre-release (`gh release edit v<version> --draft=false --prerelease`):
@@ -16,18 +23,26 @@
 # mark is taken off the same release, its files unchanged
 # (`gh release edit v<version> --prerelease=false --latest`), and copies on Stable update too.
 #
-# Run by hand (Actions > Release > Run workflow), it only builds, for the systems chosen, and
-# keeps the files as the run's artifacts: a way to check the macOS and Linux builds.
+# Run with no version, it only builds, for the systems chosen, and keeps the files as the run's
+# artifacts: a way to check the macOS and Linux builds, from any branch.
 name: Release
 
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
     inputs:
+      version:
+        description: 'Version to release, such as 0.1.9. Empty: only build'
+        default: ''
+      commit:
+        description: 'The commit to release, on main, in full (40 characters)'
+        default: ''
       systems:
-        description: 'Systems to build (windows, windows-arm64, macos, linux; comma-separated)'
+        description: 'Only building: the systems (windows, windows-arm64, macos, linux; comma-separated)'
         default: 'macos,linux'
+
+# One run at a time for a version: two would add their files to the same draft.
+concurrency:
+  group: release-${{ inputs.version || github.run_id }}
 
 permissions:
   contents: write
@@ -35,18 +50,32 @@ permissions:
   actions: read
 
 jobs:
-  # The draft is made here, before anything is built. Left to the build, the files uploaded at the
-  # same moment can each make a draft of their own, and the release comes out in two halves.
+  # What was asked for is checked and the draft made here, before anything is built. Left to the
+  # build, the files uploaded at the same moment can each make a draft of their own, and the release
+  # comes out in two halves. Run again after a failed build, the draft already there is used.
+  #
+  # `publish` is the one answer to "is this a release?": whatever is only for a release, or only
+  # for a build to look at, goes by it.
   draft:
     runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.asked.outputs.publish }}
+      version: ${{ steps.asked.outputs.version }}
+      tag: ${{ steps.asked.outputs.tag }}
+      commit: ${{ steps.asked.outputs.commit }}
     steps:
-      - if: github.event_name == 'push'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - id: asked
+        # Passed through the environment, never written into the script, so the text typed in can
+        # never run as a command. The script checks its form.
         env:
+          VERSION: ${{ inputs.version }}
+          COMMIT: ${{ inputs.commit }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-        # Run again after a failed build, the draft already there is used.
-        run: gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --draft --title "${TAG#v}" --notes ""
+        run: node scripts/release-draft.mjs
   build:
     needs: draft
     strategy:
@@ -66,12 +95,12 @@ jobs:
             runner: windows-latest
           - system: macos
             runner: macos-latest
-            script: release:mac:signed # on a tag only with the certificate (see the top)
+            script: release:mac:signed # in a release only with the certificate (see the top)
           - system: linux
             runner: ubuntu-latest
             script: release:linux
     runs-on: ${{ matrix.runner }}
-    # Where the signing secrets are kept, limited to version tags and main (see the top).
+    # Where the signing secrets are kept, limited to main (see the top).
     environment: release
     # A signed Windows build waits for each signing to be approved by hand.
     timeout-minutes: 330
@@ -82,17 +111,17 @@ jobs:
         # Passed through the environment, never written into the script, so the text typed in
         # can never run as a command.
         env:
-          SYSTEMS: ${{ github.event.inputs.systems }}
-          EVENT: ${{ github.event_name }}
+          SYSTEMS: ${{ inputs.systems }}
+          PUBLISH: ${{ needs.draft.outputs.publish }}
           SYSTEM: ${{ matrix.system }}
           MAC_CERTS_SET: ${{ secrets.MAC_CERTS != '' }}
         run: |
           # Without the certificate, a release's macOS files come from the Mac that signs them
           # (see the top).
-          if [ "$EVENT" = push ] && [ "$SYSTEM" = macos ] && [ "$MAC_CERTS_SET" != true ]; then
+          if [ "$PUBLISH" = true ] && [ "$SYSTEM" = macos ] && [ "$MAC_CERTS_SET" != true ]; then
             echo "No macOS signing certificate here: the macOS files are added from a Mac."
             echo "run=false" >> "$GITHUB_OUTPUT"
-          elif [ "$EVENT" = workflow_dispatch ] && [[ ",${SYSTEMS// /}," != *",$SYSTEM,"* ]]; then
+          elif [ "$PUBLISH" != true ] && [[ ",${SYSTEMS// /}," != *",$SYSTEM,"* ]]; then
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
             echo "run=true" >> "$GITHUB_OUTPUT"
@@ -102,6 +131,7 @@ jobs:
         # The token is not kept in .git/config: the build reaches GitHub through GH_TOKEN, not git.
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          ref: ${{ needs.draft.outputs.commit || github.sha }}
           persist-credentials: false
       - if: steps.chosen.outputs.run == 'true'
         uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
@@ -112,12 +142,16 @@ jobs:
           cache: pnpm
       - if: steps.chosen.outputs.run == 'true'
         run: pnpm install --frozen-lockfile
-      - name: Check the tag matches the app version
-        if: steps.chosen.outputs.run == 'true' && github.event_name == 'push'
+      - name: Check this is the commit and the version to release
+        if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish == 'true'
         shell: bash
+        env:
+          COMMIT: ${{ needs.draft.outputs.commit }}
+          VERSION: ${{ needs.draft.outputs.version }}
         run: |
+          commit=$(git rev-parse HEAD)
           version=$(node -p "require('./apps/desktop/package.json').version")
-          test "v$version" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME does not match version $version"; exit 1; }
+          test "$commit $version" = "$COMMIT $VERSION" || { echo "This is $version at $commit, not $VERSION at $COMMIT"; exit 1; }
       - if: steps.chosen.outputs.run == 'true'
         run: pnpm typecheck
       - if: steps.chosen.outputs.run == 'true'
@@ -151,10 +185,11 @@ jobs:
       # (and the NSIS uninstaller, caught as it is built: scripts/signpathUninstaller.cjs) are
       # signed, put back, and the installer is made again from them (--prepackaged). Then the
       # installer is signed, its update files are made again for it (scripts/signedInstaller.mjs),
-      # and the three files are added to the draft.
+      # and the three files are added to the draft. SignPath notes the commit the run was started
+      # from, main's newest, which can be newer than the one built.
       - name: Sign Windows through SignPath?
         id: signpath
-        if: steps.chosen.outputs.run == 'true' && github.event_name == 'push' && matrix.system == 'windows'
+        if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish == 'true' && matrix.system == 'windows'
         shell: bash
         env:
           TOKEN_SET: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
@@ -290,7 +325,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.draft.outputs.tag }}
           VERSION: ${{ steps.signpath.outputs.version }}
           PUBLISHER: ${{ steps.signpath.outputs.publisher }}
         run: |
@@ -306,20 +341,20 @@ jobs:
           gh release upload $env:TAG "dist/$name" "dist/$name.blockmap" dist/latest.yml --clobber
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build and publish
-        if: steps.chosen.outputs.run == 'true' && github.event_name == 'push' && steps.signpath.outputs.on != 'true' && (matrix.system == 'windows' || matrix.system == 'linux')
+        if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish == 'true' && steps.signpath.outputs.on != 'true' && (matrix.system == 'windows' || matrix.system == 'linux')
         run: pnpm --filter @oyakata/desktop ${{ matrix.script }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Where a release sends its usage counts (docs/telemetry.md). A public ingestion token,
           # built into the app. With no such secret it is empty, and the app sends nothing. The
-          # builds made by hand below are not given it, so trying one out sends nothing either.
+          # builds made only to look at, below, are not given it, so trying one out sends nothing.
           OYAKATA_POSTHOG_PROJECT_TOKEN: ${{ secrets.OYAKATA_POSTHOG_PROJECT_TOKEN }}
       # Signed with the certificate, which electron-builder puts in a keychain of its own for the
       # build, and notarized with the Apple ID. scripts/notary-check.cjs stops the build first if a
       # notarization credential is missing, and forceCodeSigning if the certificate cannot be used:
       # never released unsigned or un-notarized. Both architectures, dmg and zip, and latest-mac.yml.
       - name: Build, sign, notarize and publish macOS
-        if: steps.chosen.outputs.run == 'true' && github.event_name == 'push' && matrix.system == 'macos'
+        if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish == 'true' && matrix.system == 'macos'
         run: pnpm --filter @oyakata/desktop ${{ matrix.script }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -330,23 +365,23 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       # Named apart from the x64 installer, which keeps its name, and listed in latest-arm64.yml
-      # rather than latest.yml. Run by hand, it only builds, as below.
+      # rather than latest.yml. Outside a release it only builds, as below.
       - name: Build and publish Windows on Arm
         if: steps.chosen.outputs.run == 'true' && matrix.system == 'windows-arm64'
         working-directory: apps/desktop
         env:
-          GH_TOKEN: ${{ github.event_name == 'push' && secrets.GITHUB_TOKEN || '' }}
-          OYAKATA_POSTHOG_PROJECT_TOKEN: ${{ github.event_name == 'push' && secrets.OYAKATA_POSTHOG_PROJECT_TOKEN || '' }}
-          PUBLISH: ${{ github.event_name == 'push' && 'always' || 'never' }}
+          GH_TOKEN: ${{ needs.draft.outputs.publish == 'true' && secrets.GITHUB_TOKEN || '' }}
+          OYAKATA_POSTHOG_PROJECT_TOKEN: ${{ needs.draft.outputs.publish == 'true' && secrets.OYAKATA_POSTHOG_PROJECT_TOKEN || '' }}
+          PUBLISH: ${{ needs.draft.outputs.publish == 'true' && 'always' || 'never' }}
         run: |
           pnpm exec electron-vite build
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           pnpm exec electron-builder --win --arm64 --publish $env:PUBLISH '-c.win.artifactName=Oyakata-Setup-${version}-arm64.${ext}' '-c.publish.channel=latest-arm64'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build only
-        if: steps.chosen.outputs.run == 'true' && github.event_name == 'workflow_dispatch' && matrix.system != 'windows-arm64'
+        if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish != 'true' && matrix.system != 'windows-arm64'
         run: pnpm --filter @oyakata/desktop ${{ matrix.script == 'release' && 'dist' || (matrix.system == 'macos' && 'dist:mac' || 'dist:linux') }}
-      - if: steps.chosen.outputs.run == 'true' && github.event_name == 'workflow_dispatch'
+      - if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish != 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: oyakata-${{ matrix.system }}

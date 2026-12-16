@@ -14,6 +14,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { waitInPage } from './waitInPage.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
@@ -94,7 +95,7 @@ try {
   const opened = await page.locator('.new-page').waitFor({ timeout: 15000 }).then(() => true, () => false)
   check('a data folder never used opens the New session page by itself', opened)
   check('one page, not one per pane', (await page.locator('.new-page').count()) === 1, String(await page.locator('.new-page').count()))
-  const marked = await page.waitForFunction(() => window.oyakata.firstRun().then((first) => !first), null, { timeout: 5000 }).then(() => true, () => false)
+  const marked = await waitInPage(page, async () => !(await window.oyakata.firstRun()), null, 5000).then(() => true, () => false)
   check('opened, it is not the first run any more', marked)
   check('which is kept apart from the state', existsSync(join(fresh, 'first-run.json')))
   await checkGuidance(page, 'en')
@@ -174,7 +175,7 @@ try {
   const next = page.locator('.new-page .agent-next')
   check('one ready needs no next step', (await next.count()) === 0)
   await agents.getByRole('radio', { name: /Codex/ }).click()
-  check('a signed-out agent offers a sign-in action', await next.getByRole('button', { name: 'Sign in', exact: true }).isVisible())
+  check('a signed-out agent offers a sign-in action', await next.getByRole('button', { name: 'Sign in', exact: true }).waitFor({ timeout: 5000 }).then(() => true, () => false))
   check('one signed out says how to sign in, in a terminal', (await next.innerText()).includes('Run codex login in a terminal to sign in.'), await next.innerText())
   check('with the vendor\'s own page', (await next.getByRole('link', { name: 'Setup guide' }).getAttribute('href')) === 'https://learn.chatgpt.com/docs/codex/cli')
   await agents.getByRole('radio', { name: /Antigravity/ }).click()

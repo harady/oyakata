@@ -282,6 +282,11 @@ export function acpLoadSessionLine(id: RpcId, sessionId: string, cwd: string): s
   return request(id, 'session/load', { sessionId, cwd, mcpServers: [] })
 }
 
+/** Copies a session the agent keeps into a new one of its own (the answer holds the new session's ID). */
+export function acpForkSessionLine(id: RpcId, sessionId: string, cwd: string): string {
+  return request(id, 'session/fork', { sessionId, cwd, mcpServers: [] })
+}
+
 /** A message from the user, with images (data URLs) before the text. */
 export function acpPromptLine(id: RpcId, sessionId: string, text: string, images: readonly string[] = []): string {
   const prompt: Record<string, unknown>[] = []

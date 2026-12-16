@@ -1,6 +1,6 @@
 # Settings
 
-Open the settings with **⚙ Settings** in the top bar, **Ctrl+,** (Cmd+, on macOS) or **☰ → File → Settings…**. Every change is saved the moment you make it: there is no Save button, and nothing to edit by hand. The search box at the top finds a setting by its name, its group, or a word that belongs with it, and takes you to it.
+Open the settings with **⚙ Settings** at the foot of the sidebar, **Ctrl+,** (Cmd+, on macOS) or **☰ → File → Settings…**. Every change is saved the moment you make it: there is no Save button, and nothing to edit by hand. The search box at the top finds a setting by its name, its group, or a word that belongs with it, and takes you to it.
 
 Names are as the screen shows them in English; with Japanese chosen, the screen shows the Japanese names. "Default" is the value you get until you change it.
 

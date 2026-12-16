@@ -13,6 +13,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 import { command } from './commandKey.mjs'
+import { waitInPage } from './waitInPage.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -130,7 +131,7 @@ try {
   await page.getByRole('button', { name: 'Menu', exact: true }).click()
   const menuGroups = await page.locator('.app-menu-pop[aria-label="Menu"] > .app-menu-item > span:first-child').allInnerTexts()
   check('the menu has File, Edit, View, Window and Help', menuGroups.join(',') === 'File,Edit,View,Window,Help', menuGroups.join(','))
-  await page.waitForFunction(async () => (await window.oyakata.sessionResources()).processes.some((row) => row.id === 's_shell'))
+  await waitInPage(page, async () => (await window.oyakata.sessionResources()).processes.some((row) => row.id === 's_shell'))
   await page.getByRole('menuitem', { name: 'View', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Resource manager…' }).click()
   const resources = page.getByRole('dialog', { name: 'Resource manager' })
@@ -189,6 +190,47 @@ try {
   const groups = await modal.locator('.settings-nav button').allInnerTexts()
   check('settings groups are listed in order', groups.join(',') === 'General,New sessions,Agents,Phone,Terminal', groups.join(','))
   check('General opens first', (await modal.locator('.settings-nav [aria-current=page]').innerText()) === 'General')
+  // The dialog grows with the window, up to what is comfortable to read, in the middle of it. A row has
+  // its name and description on the left and its control at the right end, or under them when there is no room.
+  const windowSize = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize())
+  const laidOut = () => page.evaluate(() => {
+    const host = document.querySelector('.settings-page')
+    const wrong = []
+    let rows = 0
+    for (const row of host.querySelectorAll('.setting')) {
+      if (!row.getClientRects().length) continue
+      rows++
+      const box = row.getBoundingClientRect()
+      const about = row.querySelector(':scope > .setting-about').getBoundingClientRect()
+      const control = row.querySelector(':scope > .setting-control')?.getBoundingClientRect()
+      const said = row.querySelector('.setting-name').textContent
+      if (about.bottom > box.bottom) wrong.push(`${said}: below its line`)
+      if (!control) continue
+      const beside = control.left >= about.right
+      if (control.right > box.right + 1) wrong.push(`${said}: too wide`)
+      else if (beside ? Math.abs(control.right - box.right) > 1 : control.top < about.bottom || Math.abs(control.left - box.left) > 1) wrong.push(`${said}: out of place`)
+    }
+    return { rows, wrong, sideways: host.scrollWidth - host.clientWidth }
+  })
+  for (const [width, height, expected] of [[800, 500, [760, 425]], [1280, 800, [1000, 680]], [1920, 1080, [1000, 860]]]) {
+    await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), [width, height])
+    await page.waitForFunction((w) => Math.abs(innerWidth - w) < 40, width)
+    const at = await modal.evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      return { width: box.width, height: box.height, left: box.left, right: innerWidth - box.right, top: box.top, bottom: innerHeight - box.bottom, window: [innerWidth, innerHeight] }
+    })
+    const fits = [Math.min(1000, Math.max(at.window[0] * 0.9, Math.min(760, at.window[0] - 32))), Math.min(860, at.window[1] * 0.85)]
+    check(`at ${width} × ${height} the settings take their share of the window, in the middle`,
+      Math.abs(at.width - fits[0]) < 1 && Math.abs(at.height - fits[1]) < 1 && Math.abs(fits[0] - expected[0]) < 20 && Math.abs(fits[1] - expected[1]) < 20 &&
+      Math.abs(at.left - at.right) < 1 && Math.abs(at.top - at.bottom) < 1, JSON.stringify(at))
+    for (const group of groups) {
+      await modal.locator('.settings-nav').getByRole('button', { name: group, exact: true }).click()
+      const layout = await laidOut()
+      check(`and each row of ${group} has its control at the end, or under its name`, layout.rows > 0 && !layout.wrong.length && layout.sideways <= 0, JSON.stringify(layout))
+    }
+  }
+  await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), windowSize)
+  await modal.locator('.settings-nav').getByRole('button', { name: 'General', exact: true }).click()
   const search = modal.getByRole('searchbox', { name: 'Search settings' })
   await search.fill('privacy')
   await modal.getByRole('button', { name: 'Share usage counts General' }).click()
@@ -274,7 +316,7 @@ try {
   // An unconfigured profile uses the running turn. All three explicit choices are saved.
   const followUps = modal.getByRole('radiogroup', { name: 'Messages sent while an agent works' })
   check('messages join the running turn by default', (await followUps.getByRole('radio', { checked: true }).innerText()) === 'Into the turn' && saved().settings?.followUps === undefined)
-  const followUpSetting = followUps.locator('..')
+  const followUpSetting = modal.locator('[data-setting="follow-ups"]')
   await followUpSetting.scrollIntoViewIfNeeded()
   const bounds = await followUpSetting.boundingBox()
   await shot('settings-follow-ups-default.png', { x: Math.round(bounds.x), y: Math.round(bounds.y), width: Math.round(bounds.width), height: Math.round(bounds.height) })

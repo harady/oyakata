@@ -110,6 +110,8 @@ export interface ChatNotice {
    * it held before when it said (0 when not).
    */
   compaction?: { fromTokens: number }
+  /** How much of its context the agent had used here (/context), for an agent that does not report it in words. */
+  contextUsed?: { used: number; size: number; percent: number }
   /** The conversation was cleared here (/clear): it starts anew, with nothing of the one before. */
   cleared?: true
   /** What the agent recorded here of its goal (/goal): set, checked and not met yet, met, or cleared. */
@@ -144,6 +146,11 @@ function withCleared(entries: ChatEntry[], uuid: string): ChatEntry[] {
 /** Where an agent compacted its conversation: what came before is a summary to it now. */
 export function compactionNotice(id: string, fromTokens = 0): ChatNotice {
   return { kind: 'notice', id, text: 'Session compacted', compaction: { fromTokens: Number.isFinite(fromTokens) && fromTokens > 0 ? Math.round(fromTokens) : 0 } }
+}
+
+/** Whether a message the user sent is /context. */
+export function isContextCommand(text: string): boolean {
+  return /^\/context(\s|$)/.test(text.trim())
 }
 
 /** Whether a message the user sent is /compact (with or without words for the summary). */
@@ -783,6 +790,27 @@ export function shedToolDetail(tool: ChatTool): ChatTool {
     ...(editLines && tool.edits ? { edits: tool.edits.map((e) => ({ ...e, lines: [] })) } : {}),
     cut: true,
   }
+}
+
+/**
+ * Entries as a phone is sent them: each call whose result is among them is one entry with its
+ * result in it, kept short (shedToolDetail), and read again in full when the phone opens it. A call
+ * still running, and a result whose call is not among these, stay as they are.
+ */
+export function shedEntryDetail(entries: readonly ChatEntry[]): ChatEntry[] {
+  const calls = new Map<string, ChatTool>()
+  for (const e of entries) if (e.kind === 'tool') calls.set(e.id, e)
+  const short = new Map<string, ChatTool>()
+  for (const e of entries) {
+    const call = e.kind === 'tool-result' ? calls.get(e.toolId) : undefined
+    const done = call && reduceChat([call], [e])[0]
+    const kept = done?.kind === 'tool' ? shedToolDetail(done) : undefined
+    if (kept?.cut) short.set(kept.id, kept)
+  }
+  return entries.flatMap<ChatEntry>((e) => {
+    if (e.kind === 'tool') return [short.get(e.id) ?? e]
+    return e.kind === 'tool-result' && short.has(e.toolId) ? [] : [e]
+  })
 }
 
 /** Adds entries to the conversation: new items are appended, results fill in their tool call. */

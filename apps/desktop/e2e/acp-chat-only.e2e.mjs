@@ -31,6 +31,8 @@ const argsLog = join(userData, 'args.log')
 const sentLog = join(userData, 'sent.log')
 const historyFile = join(userData, 'history.json')
 const SESSION = '0a0b0c0d-2222-7222-8333-944455566677'
+// The ID the agent gives a copy of it: a UUID, as only such an ID is kept.
+const COPY = '0a0b0c0d-3333-7333-8333-944455566677'
 // Grok Build keeps the images it makes in its own folder; this one stands in for it.
 const grokHome = join(userData, 'grok-home')
 const madeFolder = join(grokHome, 'sessions', 'C%3A%5Cwork', '0a0b0c0d-3333-7333-8444-055566677788', 'images')
@@ -75,8 +77,9 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
     if (m.method === 'initialize') out({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } })
     else if (m.method === 'session/new') {
       out({ id: m.id, result: { sessionId: '${SESSION}' } })
-      update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Summarize the conversation so far' }, { name: '/review', description: 'Review the changes' }] })
+      update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Summarize the conversation so far' }, { name: 'context', description: 'Show the context used' }, { name: '/review', description: 'Review the changes' }] })
     }
+    else if (m.method === 'session/fork') out({ id: m.id, result: { sessionId: '${COPY}' } })
     else if (m.method === 'session/set_mode' || m.method === 'session/set_config_option') out({ id: m.id, result: {} })
     else if (m.method === 'session/load') {
       for (const h of history) update({ sessionUpdate: h.role === 'user' ? 'user_message_chunk' : 'agent_message_chunk', content: { type: 'text', text: h.text } })
@@ -102,6 +105,9 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
         update({ sessionUpdate: 'tool_call', toolCallId: 'call_made', status: 'pending', kind: 'other', title: 'image_gen' })
         update({ sessionUpdate: 'tool_call_update', toolCallId: 'call_made', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: '{"path":"made"}' } }], rawOutput: { type: 'ImageGen', path: ${JSON.stringify(madeImage)}, filename: '1.jpg' } })
         await reply(m.id, 'Drew it.')
+      } else if (text === '/compact' || text === '/context') {
+        // Both are done without a word, as Grok and Antigravity do.
+        out({ id: m.id, result: { stopReason: 'end_turn' } })
       } else if (text === 'refuse') {
         out({ id: m.id, error: { code: -32603, message: 'Internal error', data: 'API error (status 403 Forbidden): permission-denied' } })
       } else if (text.startsWith('slow ')) {
@@ -197,7 +203,41 @@ try {
   await page.waitForTimeout(400)
   const text = await list.innerText()
   check('each once', text.split('This reply came in chunks.').length === 2 && text.split('hello').length === 3, text.slice(-300))
+  // /fork copies the conversation into a new tab: the agent copies its session, and the copy is loaded.
+  await box.fill('/fork')
+  await box.press('Enter')
+  check('/fork asks the agent to copy its session', await until(() => sent().some((m) => m.method === 'session/fork' && m.params.sessionId === SESSION)))
+  check('and loads the copy it made', await until(() => sent().some((m) => m.method === 'session/load' && m.params.sessionId === COPY)))
+  check('the box is emptied and the copy has a tab of its own', (await box.inputValue()) === '' && (await page.getByText('Antigravity chat only (fork)').count()) >= 1)
+  const copied = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.title.endsWith('(fork)'))
+  check('the copy keeps its own ID, with nothing left to fork from', await until(() => copied()?.vendorSessionId === COPY && !copied()?.forkOf), JSON.stringify(copied()))
+  // Back to the chat it was copied from, where the rest of the checks go on.
+  await page.getByText('Antigravity chat only', { exact: true }).first().click()
+  // A command the app knows from another agent that this one does not list is not sent as words to the model.
+  const promptsBefore = sent().filter((m) => m.method === 'session/prompt').length
+  await box.fill('/rewind')
+  await box.press('Enter')
+  check('a command this agent has not got is not sent, and says so', await until(async () => (await page.locator('.composer-note', { hasText: 'has no /rewind' }).count()) === 1))
+  check('its words stay in the box', (await box.inputValue()) === '/rewind' && sent().filter((m) => m.method === 'session/prompt').length === promptsBefore)
+  await box.fill('/compact')
+  await box.press('Enter')
+  check('a command the agent lists still goes as a prompt', await until(() => sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === '/compact'))))
+  await idle(page)
+  await box.fill('')
   check('the context ring shows how full it is', await until(async () => (await page.locator('.context-chip').innerText()).includes('26%')), await page.locator('.context-chip').innerText().catch(() => 'none'))
+
+  // /compact and /context are answered in no words, so the chat says they were done.
+  // The /compact above has already left its line.
+  const compactedLines = page.locator('.chat-compaction', { hasText: 'Session compacted' })
+  check('the first /compact left its line', await until(async () => (await compactedLines.count()) === 1))
+  await box.fill('/compact')
+  await box.press('Enter')
+  check('a /compact that ended says the conversation was compacted', await until(async () => (await compactedLines.count()) === 2))
+  await idle(page)
+  await box.fill('/context')
+  await box.press('Enter')
+  check('a /context says how much of the context is used', await until(async () => (await page.locator('.chat-compaction', { hasText: 'Context used' }).innerText().catch(() => '')).includes('26%')), await page.locator('.chat-compaction').allInnerTexts().catch(() => 'none'))
+  await idle(page)
 
   await box.fill('run')
   await box.press('Enter')
@@ -275,6 +315,9 @@ try {
   check('and is not sent to the agent yet', !sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'dropme')))
   await queuedCards.filter({ hasText: 'dropme' }).locator('button[aria-label="Cancel queued message"]').click()
   check('cancelling it takes it away', await until(async () => (await queuedCards.filter({ hasText: 'dropme' }).count()) === 0))
+  check('and puts its words back in the box', await until(async () => (await box.inputValue()) === 'dropme'), await box.inputValue())
+  // The cursor goes to their end a frame later: words filled in just then would be added to them.
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
   await box.fill('later')
   await box.press('Enter')
   await box.fill('next draft')
@@ -298,8 +341,8 @@ try {
     const first = transcript.indexOf('Got it: next.')
     return first >= 0 && transcript.indexOf('Got it: later.') > first
   }))
-  const queuedPrompts = sent().filter((m) => m.method === 'session/prompt').flatMap((m) => m.params.prompt.map((p) => p.text))
-    .filter((text) => ['dropme', 'next draft', 'next', 'later'].includes(text))
+  const allPrompts = sent().filter((m) => m.method === 'session/prompt').flatMap((m) => m.params.prompt.map((p) => p.text))
+  const queuedPrompts = allPrompts.slice(allPrompts.indexOf('slow edit') + 1)
   check('only the saved texts go, once each in the chosen order', JSON.stringify(queuedPrompts) === JSON.stringify(['next', 'later']), JSON.stringify(queuedPrompts))
   check('Send now hides the interruption and marks the message as sent now',
     (await list.locator('.chat-notice', { hasText: 'Interrupted' }).count()) === 1 &&
@@ -395,7 +438,7 @@ try {
   const before = readFileSync(argsLog, 'utf8').trim().split('\n').length
   await draft.getByRole('textbox').fill('hello again')
   await draft.getByRole('button', { name: /Start chat/ }).click()
-  const started = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id !== 's_agy' && s.vendor === 'antigravity' && !s.draft)
+  const started = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id !== 's_agy' && s.vendor === 'antigravity' && !s.draft && !s.title.endsWith('(fork)'))
   check('started as a chat, it runs over ACP with no terminal', await until(() => started()?.chatOnly === true && readFileSync(argsLog, 'utf8').trim().split('\n').length > before), JSON.stringify(started()))
   check('and its first message goes as a prompt', await until(() => sent().filter((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'hello again')).length === 1))
   await idle(page)

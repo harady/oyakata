@@ -12,7 +12,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { tempFolder } from './testData.mjs'
+import { closeApp, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -331,13 +331,13 @@ try {
   await vendorChoice('Claude').click()
   await page.keyboard.press('Escape')
   check('the empty bar can restore a hidden vendor', (await claudePart.count()) === 1 && (await codexPart.count()) === 0 && (await menu.count()) === 0)
-  await app.close()
+  await closeApp(app)
   app = await launch()
   const reopened = await app.firstWindow()
   const reopenedBar = reopened.getByRole('contentinfo', { name: 'Subscription usage' })
   await reopenedBar.locator('.usage-vendor[data-vendor="claude"]').waitFor()
   check('usage visibility is kept after restarting the app', (await reopenedBar.locator('.usage-vendor').count()) === 1)
-  await app.close()
+  await closeApp(app)
 
   app = await launch('')
   const signedOut = await app.firstWindow()
@@ -363,7 +363,7 @@ try {
   check('it is asked without saving a session, from the data folder', claudeCalls.length === 1 && claudeCalls[0].args.join(' ') === '-p /usage --no-session-persistence --setting-sources project,local' &&
     realpathSync(claudeCalls[0].cwd) === realpathSync(userData), JSON.stringify(claudeCalls))
   check('and the plan stays beside what it read', claudeSaved()?.plan === 'Orbit', usageFile())
-  await app.close()
+  await closeApp(app)
 
   writeFileSync(join(agyHome, 'antigravity-oauth-token'), '')
   app = await launch('')
@@ -391,6 +391,10 @@ try {
   check('both invocations are low priority with updates disabled', calls.every((call) => call.autoUpdate === 'true' && call.priority > 0))
   check('the installed version is checked and quota uses print mode', calls[0]?.args.join(' ') === '--version' &&
     calls[1]?.args.join(' ') === '-p /usage --output-format json --print-timeout 20s')
+
+  // The press may have asked Codex too. Pressing again shares that reading and waits for it: one that
+  // ended after the clock is moved below would count as new there.
+  await live.evaluate((command) => window.oyakata.readUsage({ codex: command }, true), `node "${fakeCodex}"`)
 
   const fakeAgyCommand = `node "${fakeAgy}"`
   const callCount = () => readFileSync(agyRan, 'utf8').trim().split('\n').length
@@ -423,7 +427,7 @@ try {
   check('an old Codex reading is asked for again, once for two askers', codexRuns() === codexBefore + 1, `${codexBefore} -> ${codexRuns()}`)
   const savedUsage = JSON.parse(readFileSync(join(userData, 'usage.json'), 'utf8'))
   check('the last Antigravity reading is saved like the others', savedUsage.some((r) => r.vendor === 'antigravity' && r.state === 'ok'), JSON.stringify(savedUsage.map((r) => r.vendor)))
-  await app.close()
+  await closeApp(app)
 
   app = await launch('', '1.1.10')
   const old = await app.firstWindow()
@@ -443,15 +447,19 @@ try {
     const now = Date.now.bind(Date)
     Date.now = () => now() + 16 * 60_000
   })
-  await old.evaluate((command) => window.oyakata.readUsage({ antigravity: command }, false, true), fakeAgyCommand)
   // Two hidden shells start one after the other, the version check and then the quota. On a busy
   // computer each takes seconds, and the app gives the check alone 12 seconds (agyUsage.ts).
   const askedAt = Date.now()
-  for (let i = 0; i < 300 && callCount() < 6; i++) await old.waitForTimeout(100)
+  for (let i = 0; i < 300 && callCount() < 6; i++) {
+    // Asked again now and then: an ask while the check above is still under way only shares it, and
+    // one that did start a new check is not followed by another for five minutes.
+    if (i % 10 === 0) await old.evaluate((command) => window.oyakata.readUsage({ antigravity: command }, false, true), fakeAgyCommand)
+    await old.waitForTimeout(100)
+  }
   const afterUpdate = readFileSync(agyRan, 'utf8').trim().split('\n').slice(4).map((line) => JSON.parse(line).args[0])
   check('a CLI updated in place without a restart is checked again and asked for quota', afterUpdate.join(',') === '--version,-p',
     `${afterUpdate.join(',')} in ${((Date.now() - askedAt) / 1000).toFixed(1)} s`)
-  await app.close()
+  await closeApp(app)
 
   // The first check of Grok Build gives no answer (a computer too busy to run it). It is not taken
   // as what Grok Build is: looking at usage checks it again, and it comes back to the bar.
@@ -479,7 +487,7 @@ else {
   await busyBar.locator('.usage-summary').click()
   check('looking at usage checks it again, and it is on the bar', await busyGrok.waitFor({ timeout: 15_000 }).then(() => true, () => false))
 } finally {
-  await app.close().catch(() => {})
+  await closeApp(app).catch(() => {})
 }
 
 console.log(failed ? `${failed} failed` : 'all passed')

@@ -8,6 +8,7 @@ import { relayInviteUrl, updateSettings, type AppSettings, type AppState } from 
 import qrcode from 'qrcode-generator'
 import type { MobileDevice, MobilePairing, MobileStatus, RelayStatus, TailscaleState } from '../../shared/api'
 import { t } from './i18n'
+import { SettingRow, SwitchRow } from './settingRow'
 
 type Update = (fn: (s: AppState) => AppState) => void
 
@@ -21,6 +22,13 @@ export function PhoneGroup(props: { settings: AppSettings | undefined; update: U
   const [pairing, setPairing] = useState<MobilePairing | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  // The phone whose name is being typed.
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null)
+  // Who is connected, and when each was last seen, stay true while this page is open.
+  useEffect(() => {
+    const timer = setInterval(() => void window.oyakata.mobileDevices().then(setDevices), 10_000)
+    return () => clearInterval(timer)
+  }, [])
 
   const look = useCallback(() => {
     void window.oyakata.mobileStatus().then(setStatus)
@@ -71,85 +79,61 @@ export function PhoneGroup(props: { settings: AppSettings | undefined; update: U
 
   return (
     <>
+      <h2>{t('Phone')}</h2>
       <p className="hint">{t('See your sessions on your phone, from its browser. Kept on its home screen, it opens like an app.')}</p>
-      <div className="setting" data-setting="phone" tabIndex={-1}>
-        <span className="setting-name">{t('Phone')}</span>
-        <div className="mobile-step">
-          <label className="check">
-            <input type="checkbox" checked={on} disabled={busy} onChange={(e) => void toggle(e.target.checked)} />
-            {t('Open Oyakata on the phone')}
-          </label>
-          <p className="hint setting-note">{t('Served on this computer only; the phone reaches it through Tailscale, in your own tailnet. When off, nothing is served.')}</p>
-          {on && status?.error && (
-            <p className="hint setting-note warn" role="alert">
-              {status.error}
-            </p>
-          )}
-        </div>
-      </div>
+      <SwitchRow data-setting="phone" tabIndex={-1} name={t('Open Oyakata on the phone')}
+        state={on && status?.error && <p className="hint setting-note warn" role="alert">{status.error}</p>}
+        note={t('Served on this computer only; the phone reaches it through Tailscale, in your own tailnet. When off, nothing is served.')}
+        checked={on} disabled={busy} onChange={(next) => void toggle(next)} />
       {on && status?.open && (
         <>
-          <div className="setting">
-            <span className="setting-name">{t('Tailscale')}</span>
-            <div className="mobile-step">
-              <TailscaleStep tailscale={tailscale} busy={busy} onServe={(next) => void serve(next)} />
-              {error && (
-                <p className="hint setting-note warn" role="alert">
-                  {error}
-                </p>
-              )}
-            </div>
-          </div>
+          <TailscaleRow tailscale={tailscale} busy={busy} error={error} onServe={(next) => void serve(next)} />
           {relay?.configured && (
-            <div className="setting" data-setting="phone-relay">
-              <span className="setting-name">{t('Relay')}</span>
-              <div className="mobile-step">
-                <label className="check">
-                  <input type="checkbox" checked={relayOn} onChange={(e) => void chooseRelay(e.target.checked)} />
-                  {t('Reach it through the relay too')}
-                </label>
-                <p className="hint setting-note">
-                  {t('The phone reaches this computer from anywhere, through the relay set up on it. What passes is encrypted between the phone and this computer; the relay cannot read it.')}
-                </p>
-                {relayOn && <RelayLine relay={relay} />}
-              </div>
-            </div>
+            <SwitchRow data-setting="phone-relay" name={t('Relay')} says={t('Reach it through the relay too')}
+              state={relayOn && <RelayLine relay={relay} />}
+              note={t('The phone reaches this computer from anywhere, through the relay set up on it. What passes is encrypted between the phone and this computer; the relay cannot read it.')}
+              checked={relayOn} onChange={(next) => void chooseRelay(next)} />
           )}
-          <div className="setting">
-            <span className="setting-name">{t('Pair a phone')}</span>
-            <div className="mobile-step">
-              {pairing && pairingUrl ? (
-                <PairingCode url={pairingUrl} expiresAt={pairing.expiresAt} onExpired={() => setPairing(null)} />
-              ) : (
-                <>
-                  <button disabled={!canPair} onClick={() => void pair()}>
-                    {t('Show a pairing code')}
-                  </button>
-                  <p className="hint setting-note">
-                    {invite
-                      ? t('A QR code to scan with the phone’s camera, once, within 10 minutes. It opens the page through the relay.')
-                      : tailscale?.url
-                        ? t('A QR code to scan with the phone’s camera, once, within 10 minutes.')
-                        : relayOn
-                          ? t('Connect to the relay or serve it over Tailscale first.')
-                          : t('Serve it over Tailscale first.')}
-                  </p>
-                </>
-              )}
-            </div>
-          </div>
-          <div className="setting">
-            <span className="setting-name">{t('Paired phones')}</span>
-            {devices.length === 0 ? (
-              <p className="hint">{t('None yet.')}</p>
-            ) : (
+          {pairing && pairingUrl ? (
+            <SettingRow name={t('Pair a phone')} below={<PairingCode url={pairingUrl} expiresAt={pairing.expiresAt} onExpired={() => setPairing(null)} />} />
+          ) : (
+            <SettingRow name={t('Pair a phone')}
+              note={invite
+                ? t('A QR code to scan with the phone’s camera, once, within 10 minutes. It opens the page through the relay.')
+                : tailscale?.url
+                  ? t('A QR code to scan with the phone’s camera, once, within 10 minutes.')
+                  : relayOn
+                    ? t('Connect to the relay or serve it over Tailscale first.')
+                    : t('Serve it over Tailscale first.')}>
+              <button disabled={!canPair} onClick={() => void pair()}>
+                {t('Show a pairing code')}
+              </button>
+            </SettingRow>
+          )}
+          <SettingRow name={t('Paired phones')} note={devices.length === 0 ? t('None yet.') : undefined}
+            below={devices.length > 0 ? (
               <ul className="mobile-devices">
                 {devices.map((d) => (
                   <li key={d.id}>
-                    <span className="md-name">{d.name}</span>
+                    {renaming?.id === d.id ? (
+                      <input className="md-rename" autoFocus value={renaming.name} aria-label={t('Name of this phone')} maxLength={60}
+                        onChange={(e) => setRenaming({ id: d.id, name: e.currentTarget.value })}
+                        onBlur={() => {
+                          // Only a name that was changed is kept as typed: one left as it was still follows the phone's own.
+                          const typed = renaming.name.trim()
+                          if (typed && typed !== d.name) void window.oyakata.renameMobileDevice(d.id, typed)
+                          setRenaming(null)
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.nativeEvent.isComposing) return
+                          if (e.key === 'Enter') e.currentTarget.blur()
+                        }} />
+                    ) : (
+                      <button type="button" className="md-name" title={t('Rename')} onClick={() => setRenaming({ id: d.id, name: d.name })}>{d.name}</button>
+                    )}
                     <span className="hint md-when">
                       {t('Paired {date}', { date: new Date(d.createdAt).toLocaleDateString() })}
-                      {d.lastSeenAt ? ` · ${t('last seen {date}', { date: new Date(d.lastSeenAt).toLocaleString() })}` : ''}
+                      {d.connected ? ` · ${t('Connected')}` : d.lastSeenAt ? ` · ${t('last seen {date}', { date: new Date(d.lastSeenAt).toLocaleString() })}` : ''}
                     </span>
                     <button className="link" onClick={() => void window.oyakata.removeMobileDevice(d.id)}>
                       {t('Remove')}
@@ -157,8 +141,8 @@ export function PhoneGroup(props: { settings: AppSettings | undefined; update: U
                   </li>
                 ))}
               </ul>
-            )}
-          </div>
+            ) : undefined} />
+          {devices.length > 0 && <p className="hint setting-note">{t('Each browser a phone pairs with is listed on its own.')}</p>}
         </>
       )}
     </>
@@ -193,37 +177,24 @@ function RelayLine(props: { relay: RelayStatus }) {
 }
 
 /** Where Tailscale stands, and the one thing to do next. */
-function TailscaleStep(props: { tailscale: TailscaleState | null; busy: boolean; onServe: (on: boolean) => void }) {
+function TailscaleRow(props: { tailscale: TailscaleState | null; busy: boolean; error: string; onServe: (on: boolean) => void }) {
   const ts = props.tailscale
-  if (!ts) return <p className="hint setting-note">{t('Checking…')}</p>
-  if (!ts.installed) return <p className="hint setting-note">{t('Tailscale is not installed. Install it on this computer and on the phone, signed in with the same account.')}</p>
-  if (!ts.running) return <p className="hint setting-note">{t('Tailscale is not running on this computer. Start it and sign in.')}</p>
-  if (!ts.httpsReady) {
-    return (
-      <p className="hint setting-note">
-        {t('Turn on HTTPS certificates in Tailscale’s admin console (DNS, HTTPS Certificates): the phone’s browser needs HTTPS. This computer’s name then appears in public certificate logs.')}
-      </p>
-    )
-  }
-  if (ts.url) {
-    return (
-      <>
-        <p className="hint setting-note">
-          {t('Served in your tailnet at')} <code className="mobile-url">{ts.url}</code>
-        </p>
-        <button disabled={props.busy} onClick={() => props.onServe(false)}>
-          {t('Stop serving')}
-        </button>
-      </>
-    )
-  }
+  const ready = ts?.installed && ts.running && ts.httpsReady
+  const note = !ts ? t('Checking…')
+    : !ts.installed ? t('Tailscale is not installed. Install it on this computer and on the phone, signed in with the same account.')
+      : !ts.running ? t('Tailscale is not running on this computer. Start it and sign in.')
+        : !ts.httpsReady ? t('Turn on HTTPS certificates in Tailscale’s admin console (DNS, HTTPS Certificates): the phone’s browser needs HTTPS. This computer’s name then appears in public certificate logs.')
+          : ts.url ? <>{t('Served in your tailnet at')} <code className="mobile-url">{ts.url}</code></>
+            : t('Only the devices in your tailnet reach it, never the internet.')
   return (
-    <>
-      <button disabled={props.busy} onClick={() => props.onServe(true)}>
-        {t('Serve over Tailscale')}
-      </button>
-      <p className="hint setting-note">{t('Only the devices in your tailnet reach it, never the internet.')}</p>
-    </>
+    <SettingRow name={t('Tailscale')} note={note}
+      state={props.error && <p className="hint setting-note warn" role="alert">{props.error}</p>}>
+      {ready && (
+        <button disabled={props.busy} onClick={() => props.onServe(!ts.url)}>
+          {ts.url ? t('Stop serving') : t('Serve over Tailscale')}
+        </button>
+      )}
+    </SettingRow>
   )
 }
 

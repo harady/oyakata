@@ -4,6 +4,21 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-16
+
+### Added
+- The phone's message box offers commands and skills at `/` and files at `@`, as the computer's does.
+- The phone's page can be kept on the home screen as an app, and offers it.
+
+### Changed
+- The settings are larger in a large window, and every row has the same shape: the name and what it does on the left, the control on the right.
+- **Settings** is at the foot of the sidebar instead of in the top bar. The menu and Ctrl+, open it as before.
+
+### Fixed
+- Opening a long conversation on the phone sent all of it and flickered for seconds. The phone now gets its latest part and shows it at once; scrolling up brings the part before.
+- On Windows, closing a terminal could end an unrelated program that had been given the process number of the shell that ran in it.
+- A command the agent does not have, such as `/rewind` in a Grok Build or Antigravity chat, was sent to the model as plain text. It now stays in the box, and a line above says the agent has no such command.
+
 ## [0.1.8] - 2026-12-16
 
 ### Added

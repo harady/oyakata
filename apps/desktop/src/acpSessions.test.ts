@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ChatAttachment, ChatEntry } from '@oyakata/core'
-import { acpAskAside, acpCancel, acpEnded, acpSend, acpStarted, acpWatch } from './main/acpSessions.ts'
+import { acpAskAside, acpCancel, acpCommandNames, acpEnded, acpSend, acpStarted, acpWatch } from './main/acpSessions.ts'
 import type { Terminal } from './main/sessionHost.ts'
 
 function fakeTerminal() {
@@ -184,6 +184,18 @@ for (const takes of [false, true]) {
   })
 }
 
+test('the commands an agent takes are known only once it has said them', () => {
+  const { terminal, sent } = fakeTerminal()
+  const feed = acpStarted('s_names', terminal, { cwd: '/repo', version: '0.1.0' }, { onSession: () => {}, onStatus: () => {}, onInfo: () => {}, onCommands: () => {}, onFailed: () => {} })
+  assert.equal(acpCommandNames('s_names'), null)
+  feed(rpc({ id: sent().find((m) => m.method === 'initialize')!.id, result: { protocolVersion: 1 } }))
+  feed(rpc({ id: sent().find((m) => m.method === 'session/new')!.id, result: { sessionId: 'acp-5' } }))
+  assert.equal(acpCommandNames('s_names'), null)
+  feed(rpc({ method: 'session/update', params: { sessionId: 'acp-5', update: { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Summarize' }] } } }))
+  assert.deepEqual(acpCommandNames('s_names'), ['compact'])
+  assert.equal(acpCommandNames('s_nobody'), null)
+})
+
 /** A chat open and at rest, whose agent takes `/usage`, with what it wrote, showed and said of its status. */
 function openChat(id: string) {
   const { terminal, sent } = fakeTerminal()
@@ -306,4 +318,19 @@ test('a mode that only undoes a remembered one is let be when the agent refuses 
   const r = readBackWithMode('s_mode_optional', true)
   assert.deepEqual(r.failures, [])
   assert.deepEqual(r.opened, ['acp-9'])
+})
+
+test('a chat that forks asks the agent to copy the session, then loads the copy and opens it', () => {
+  const { terminal, sent } = fakeTerminal()
+  const opened: string[] = []
+  const feed = acpStarted('s_fork', terminal, { cwd: '/repo', fork: 'acp-1', version: '0.1.0' }, { onSession: (id) => opened.push(id), onStatus: () => {}, onInfo: () => {}, onCommands: () => {}, onFailed: (m) => assert.fail(m) })
+  feed(rpc({ id: sent().find((m) => m.method === 'initialize')!.id, result: { protocolVersion: 1 } }))
+  const fork = sent().find((m) => m.method === 'session/fork')!
+  assert.equal((fork.params as { sessionId: string }).sessionId, 'acp-1')
+  assert.ok(!sent().some((m) => m.method === 'session/new' || m.method === 'session/load'))
+  feed(rpc({ id: fork.id, result: { sessionId: 'acp-copy' } }))
+  const load = sent().find((m) => m.method === 'session/load')!
+  assert.equal((load.params as { sessionId: string }).sessionId, 'acp-copy')
+  feed(rpc({ id: load.id, result: {} }))
+  assert.deepEqual(opened, ['acp-copy'])
 })
