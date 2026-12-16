@@ -8,7 +8,7 @@
 //
 // Runs hidden like mobile.e2e.mjs. The phone reaches the app through a server of this check, which
 // stands in for the other versions: it takes out of the answers what they did not say, and does not
-// know the addresses they did not have (0.1.7 and 0.1.8, the first two a relay's page has met).
+// know the addresses they did not have (0.1.7 to 0.1.9, the first a relay's page has met).
 
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
@@ -42,6 +42,8 @@ writeFileSync(
   join(claudeHome, 'projects', 'e2e-project', `${conversation}.jsonl`),
   [
     { type: 'user', uuid: 'u1', message: { role: 'user', content: 'Hello' } },
+    { type: 'assistant', uuid: 'c1', message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'list everything' } }] } },
+    { type: 'user', uuid: 'r1', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: Array.from({ length: 2000 }, (_, i) => `row ${i}.`).join('\n') }] } },
     { type: 'assistant', uuid: 'a1', message: { content: [{ type: 'text', text: 'Said earlier' }] } },
   ].map((l) => JSON.stringify(l)).join('\n') + '\n',
 )
@@ -78,6 +80,7 @@ const APPS = {
   'this one': { unknown: [], says: (s) => s },
   '0.1.7': { unknown: SINCE_017, says: unsaid },
   '0.1.8': { unknown: SINCE_017.slice(2), says: unsaid },
+  '0.1.9': { unknown: ['/api/device', '/api/unpair'], says: unsaid },
   'a much later one': { unknown: [], says: (s) => ({ ...s, way: { now: 9, oldestPage: 9 } }) },
 }
 let current = APPS['0.1.7']
@@ -150,6 +153,17 @@ try {
   const changes = phone.locator('.phone-changes')
   const note = async () => (await phone.locator('.composer-note').allInnerTexts()).join(' / ')
 
+  // What the box's lists have to offer, and the long result of a call, which is sent once its row is opened.
+  const files = () => phone.evaluate(() => window.oyakata.composerFiles('', 's_web').then((list) => list.length))
+  const row = chat.locator('details.chat-tool', { hasText: 'list everything' }).first()
+  const openRow = async () => {
+    // With what it is folded into.
+    await row.evaluate((el) => {
+      for (let at = el; at; at = at.parentElement?.closest('details')) if (!at.open) at.querySelector('summary').click()
+    })
+    return row.innerText()
+  }
+
   // 0.1.7.
   await phone.locator('.phone-session', { hasText: 'Web' }).click()
   check('with an older app, the conversation is there', await until(async () => (await chat.innerText()).includes('Said earlier')))
@@ -157,7 +171,7 @@ try {
   check('no photo is offered', (await photo.count()) === 0)
   check('nor the changes', (await changes.count()) === 0)
   check('nor to write to a session that is not running', !(await box.isEnabled()) && (await box.getAttribute('placeholder')).includes('is not running') && !(await note()).includes('Your message'), await box.getAttribute('placeholder'))
-  check('the app is not asked for what it does not know', !asked.some((p) => ['/api/photo', '/api/composer', '/api/chat-detail'].includes(p)), [...new Set(asked)].join(' '))
+  check('beyond finding that out, the app is not asked for what it does not know', !asked.some((p) => ['/api/photo', '/api/chat-detail'].includes(p)), [...new Set(asked)].join(' '))
   await shot('mobile-versions-1-older.png')
   await phone.goBack()
   await phone.locator('.phone-gear').click()
@@ -171,6 +185,16 @@ try {
   check('updated, it offers what there is then: the changes', await until(async () => (await changes.count()) === 1))
   check('and photos', (await photo.count()) === 1)
   check('but not yet to write to a session that is not running', !(await box.isEnabled()))
+
+  check('a long result says what it takes to see it', await until(async () => (await openRow()).includes('Update Oyakata on the computer')), (await openRow()).slice(0, 120))
+  check('nor a list to pick from, which it does not have', (await files()) === 0)
+
+  // Updated to 0.1.9, which has the lists and a conversation's parts, and does not say so either.
+  become('0.1.9')
+  check('updated again, a message can name a file from the list', await until(async () => (await files()) > 0))
+  check('and a long result opens in full', await until(async () => (await openRow()).includes('row 99.')), (await openRow()).slice(0, 120))
+  check('still not to write to a session that is not running', !(await box.isEnabled()))
+  check('what it had is still there', (await photo.count()) === 1 && (await changes.count()) === 1)
 
   // Updated to this version, with the chat open.
   become('this one')
