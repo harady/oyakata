@@ -13,7 +13,7 @@
 //
 // For both processors, whichever this computer has: the Arm app is packed on an x64 one.
 
-import { copyFileSync, existsSync, readFileSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -34,4 +34,13 @@ for (const folder of ['win32-x64', 'win32-arm64']) {
   // Taken away first: pnpm links the file to the one in its store, which other projects use too.
   rmSync(to, { force: true })
   copyFileSync(from, to)
+}
+
+// Said among the library's scripts too, which the mark of the session host's code covers (see
+// apps/desktop/src/shared/hostFingerprint.ts): a host left running with the old part is replaced.
+// In words, as a part that is signed differs from release to release, and every update would then
+// replace the host. On Windows alone (the Windows app is packed there), as no other system's changes.
+if (process.platform === 'win32') {
+  const { version } = JSON.parse(readFileSync(join(fixed, 'package.json'), 'utf8'))
+  writeFileSync(join(used, 'lib', 'windowsPart.js'), `// prebuilds/win32-*/conpty.node are those of node-pty ${version}.\n`)
 }

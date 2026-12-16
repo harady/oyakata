@@ -5,11 +5,11 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-import { ptyPartsMark } from './shared/hostFingerprint.ts'
+import { basename, dirname, join } from 'node:path'
+import { ptyScriptsMark } from './shared/hostFingerprint.ts'
 
 const require = createRequire(import.meta.url)
 const folder = (name: string) => dirname(require.resolve(`${name}/package.json`))
@@ -19,22 +19,16 @@ test('the terminal library has the fixed Windows part, for both processors', () 
     assert.ok(readFileSync(join(folder('node-pty'), part)).equals(readFileSync(join(folder('node-pty-windows-part'), part))), `${part}: run pnpm install`)
 })
 
-test('a compiled part replaced changes the mark of the session host’s code, so a host left running is not used on with the old one', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'oyakata-pty-parts-'))
+test('on Windows the mark of the session host’s code tells the fixed part, so a host left running is not used on with the old one', { skip: process.platform !== 'win32' }, () => {
+  const lib = join(folder('node-pty'), 'lib')
+  const { version } = JSON.parse(readFileSync(join(folder('node-pty-windows-part'), 'package.json'), 'utf8')) as { version: string }
+  assert.ok(readFileSync(join(lib, 'windowsPart.js'), 'utf8').includes(`node-pty ${version}.`), 'run pnpm install')
+  const without = mkdtempSync(join(tmpdir(), 'oyakata-pty-lib-'))
   try {
-    const own = join(dir, 'prebuilds', `${process.platform}-${process.arch}`)
-    mkdirSync(own, { recursive: true })
-    writeFileSync(join(own, 'conpty.node'), 'one')
-    const before = ptyPartsMark(dir)
-    // What the host's copy leaves out (see hostFiles.ts) is not in the mark: its own would differ.
-    writeFileSync(join(own, 'conpty.pdb'), 'symbols')
-    mkdirSync(join(dir, 'prebuilds', 'another-system'))
-    writeFileSync(join(dir, 'prebuilds', 'another-system', 'pty.node'), 'other')
-    assert.equal(ptyPartsMark(dir), before)
-    writeFileSync(join(own, 'conpty.node'), 'two')
-    assert.notEqual(ptyPartsMark(dir), before)
+    cpSync(lib, without, { recursive: true, filter: (file) => basename(file) !== 'windowsPart.js' })
+    assert.notEqual(ptyScriptsMark(lib), ptyScriptsMark(without))
   } finally {
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(without, { recursive: true, force: true })
   }
 })
 
