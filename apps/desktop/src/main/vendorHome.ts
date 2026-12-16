@@ -15,9 +15,14 @@ export const codexHome = (): string => process.env.CODEX_HOME || join(homedir(),
 /** Grok's folder (`GROK_HOME`, else `~/.grok`). */
 export const grokHome = (): string => process.env.GROK_HOME || join(homedir(), '.grok')
 
-/** The folders of the accounts added in the app (see core's accounts.ts). */
-export type AccountHomes = Record<AccountVendor, string[]>
-let accounts: AccountHomes = { claude: [], codex: [] }
+/**
+ * The folders of the accounts added in the app (see core's accounts.ts), and the account each
+ * session's conversation is of, by the conversation's ID.
+ */
+export interface AccountHomes extends Record<AccountVendor, string[]> {
+  conversations: Record<string, string>
+}
+let accounts: AccountHomes = { claude: [], codex: [], conversations: {} }
 const listeners: (() => void)[] = []
 
 export const accountHomes = (): AccountHomes => accounts
@@ -49,3 +54,13 @@ export const claudeHomes = (): string[] => withAccounts(claudeHome(), accounts.c
 
 /** The same for Codex. */
 export const codexHomes = (): string[] => withAccounts(codexHome(), accounts.codex)
+
+/**
+ * The same folders, for one conversation: its own session's account first. One account's folder can
+ * be a copy of another's, so a conversation's file can be in both, and only its account's goes on.
+ */
+export function homesOfConversation(vendor: AccountVendor, conversationId: string): string[] {
+  const homes = vendor === 'codex' ? codexHomes() : claudeHomes()
+  const own = accounts.conversations[conversationId]
+  return own ? [own, ...homes.filter((f) => !sameAccountFolder(f, own))] : homes
+}

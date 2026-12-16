@@ -112,6 +112,7 @@ test('each saved setting is in the document, or listed here as not on the settin
     compactIdleClaude: 'Compact idle Claude conversations',
     claudePromptSuggestions: 'Suggest the next message in Claude Code chats',
     commands: 'the command it starts with',
+    accounts: 'Accounts',
     agentEnv: 'Environment variables',
     hiddenAgents: 'Show on the New session page',
     customAgents: 'Add your own',
@@ -121,6 +122,7 @@ test('each saved setting is in the document, or listed here as not on the settin
   }
   /** Saved, but not chosen on the settings page. */
   const elsewhere = [
+    'lastAccounts', // remembered from the New session page, per agent
     'recentModels', // remembered from the model menu
     'rememberedPermissions', // remembered from the permission chip, per folder
     'rememberedWorktrees', // remembered when a session starts, per folder

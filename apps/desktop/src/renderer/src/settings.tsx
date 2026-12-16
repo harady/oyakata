@@ -91,6 +91,7 @@ import {
   cleanAccounts,
   hasAccounts,
   setVendorAccounts,
+  sameAccountFolder,
   vendorAbilities,
   vendorAccounts,
   type AccountVendor,
@@ -1332,7 +1333,9 @@ function AccountRows(props: { vendor: AccountVendor; settings: AppSettings | und
     const inHome = window.oyakata.platform === 'win32' ? path.slice(1).replace(/\//g, '\\') : path.slice(1)
     const full = /^~[\\/]/.test(path) ? `${await window.oyakata.homeFolder()}${inHome}` : path
     const account = cleanAccount({ name, folder: full })
-    if (!account || cleanAccounts([...accounts, account]).length === accounts.length) return setRefused(true)
+    // The usual account's own folder is not another account.
+    const usualFolder = `${await window.oyakata.homeFolder()}/${vendorAbilities(vendor)?.home.dir.join('/')}`
+    if (!account || sameAccountFolder(account.folder, usualFolder) || cleanAccounts([...accounts, account]).length === accounts.length) return setRefused(true)
     save([...accounts, account])
     setName('')
     setFolder('')

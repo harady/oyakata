@@ -16,7 +16,7 @@ import { join } from 'node:path'
 import { claudeTokensSinceCompaction, codexRolloutInfo, isValidVendorSessionId, parseClaudeTranscriptLine, parseCodexRolloutLine, type AgentInfo, type ChatEntry } from '@oyakata/core'
 import type { ChatPart } from '../shared/api'
 import { withImageAddresses } from './chatImages.ts'
-import { claudeHomes, codexHomes } from './vendorHome.ts'
+import { homesOfConversation } from './vendorHome.ts'
 
 export type ChatVendor = 'claude' | 'codex'
 
@@ -66,11 +66,11 @@ export const readingAt = (r: Reading): number => r.offset - r.partial.length
  * with every character other than a letter or a digit made a dash.
  */
 function claudeProjectFiles(cwd: string, vendorSessionId: string): string[] {
-  return claudeHomes().map((home) => join(home, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${vendorSessionId}.jsonl`))
+  return homesOfConversation('claude', vendorSessionId).map((home) => join(home, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${vendorSessionId}.jsonl`))
 }
 
 function findClaudeTranscript(vendorSessionId: string): string | null {
-  for (const home of claudeHomes()) {
+  for (const home of homesOfConversation('claude', vendorSessionId)) {
     const projects = join(home, 'projects')
     let folders: string[]
     try {
@@ -95,7 +95,7 @@ function list(dir: string): string[] {
 }
 
 function findCodexRollout(vendorSessionId: string): string | null {
-  for (const home of codexHomes()) {
+  for (const home of homesOfConversation('codex', vendorSessionId)) {
     const found = findCodexRolloutIn(join(home, 'sessions'), vendorSessionId)
     if (found) return found
   }

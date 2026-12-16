@@ -79,19 +79,20 @@ function noteCustomAgents(state: unknown): void {
   setCustomAgents(validCustomAgents(settings?.customAgents))
 }
 
-onAccountHomes(() => Object.values(accountHomes()).flat().forEach(makeAccountFolder))
+onAccountHomes(() => [...accountHomes().claude, ...accountHomes().codex].forEach(makeAccountFolder))
 
 /** The folders of the agents' accounts, where this process looks for their conversations too. */
 function noteAccounts(state: unknown): void {
   const { settings, sessions } = (state ?? {}) as { settings?: unknown; sessions?: unknown }
   const list = Array.isArray(sessions) ? (sessions as Partial<Session>[]) : []
-  setAccountHomes(accountFolders({
-    settings: parseSettings({ accounts: (settings as { accounts?: unknown } | null | undefined)?.accounts }),
-    sessions: list.flatMap((s) => {
-      const account = s && typeof s === 'object' && s.vendor ? cleanAccount(s.account) : undefined
-      return account ? [{ vendor: s.vendor!, account }] : []
-    }),
-  }))
+  const own = list.flatMap((s) => {
+    const account = s && typeof s === 'object' && s.vendor ? cleanAccount(s.account) : undefined
+    return account ? [{ vendor: s.vendor!, account, conversation: s.vendorSessionId }] : []
+  })
+  setAccountHomes({
+    ...accountFolders({ settings: parseSettings({ accounts: (settings as { accounts?: unknown } | null | undefined)?.accounts }), sessions: own }),
+    conversations: Object.fromEntries(own.flatMap((s) => (typeof s.conversation === 'string' ? [[s.conversation, s.account.folder]] : []))),
+  })
 }
 
 /** Whether a session runs with an account of its own: its usage is not the usual account's. */

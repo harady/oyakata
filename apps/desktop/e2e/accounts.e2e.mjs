@@ -125,6 +125,8 @@ try {
   }
   const claudeAccounts = await addAccount('claude', 'Second', 'not-a-full-path')
   check('a folder that is not a full path is refused, and said so', await until(async () => (await claudeAccounts.getByRole('alert').count()) === 1))
+  await addAccount('claude', 'Second', '~/.claude')
+  check("so is the usual account's own folder", await until(async () => (await claudeAccounts.getByRole('alert').count()) === 1) && (await claudeAccounts.locator('li').count()) === 0)
   await addAccount('claude', 'Second', claudeSecond)
   check('an account is listed with whether it is signed in', await until(async () => /Second[\s\S]*Not signed in/.test(await claudeAccounts.locator('li').innerText().catch(() => ''))), await claudeAccounts.innerText())
   const codexAccounts = await addAccount('codex', 'Other', codexSecond)
