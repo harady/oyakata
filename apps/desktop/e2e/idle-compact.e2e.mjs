@@ -8,7 +8,8 @@
 //
 // Runs hidden like layout.e2e.mjs. Stand-ins for Claude Code tell their turns through the app's real
 // hooks and their size through its real status line; "resting long" is seconds here
-// (OYAKATA_IDLE_COMPACT_MS), not the 55 minutes it is.
+// (OYAKATA_IDLE_COMPACT_MS), not the 55 minutes it is. Where nothing is to happen, it waits twice
+// as long as the same thing took where it did happen, on this computer and in this run.
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
@@ -25,12 +26,17 @@ mkdirSync(work, { recursive: true })
 const out = (who, what) => join(userData, `${who}.${what}.txt`)
 const read = (who, what) => (existsSync(out(who, what)) ? readFileSync(out(who, what), 'utf8').replace(/\r\n?/g, '\n') : '')
 const cue = (who, what) => giveCue(out(who, 'cue'), what)
-const RESTED_LONG_MS = 4000
+const RESTED_LONG_MS = 1500
+/**
+ * How long the compaction a message waits for takes: longer than the app waits to try a message into a
+ * turn again (MID_TURN_AGAIN_MS in sessionMail.ts, 10 seconds). Shorter, one typed into a compaction
+ * would not be seen here.
+ */
+const COMPACT_MS = 12_500
 
 // Claude Code, a stand-in: draws its input box, tells its turns through the hooks and its size
-// through the status line, and writes down what is pasted and sent. /compact is a turn of 15 seconds
-// (longer than the app waits to try a message into a turn again), ending with its size made small;
-// "#over" is written when it ends.
+// through the status line, and writes down what is pasted and sent. /compact is a turn of a while,
+// ending with its size made small; "#over" is written when it ends.
 const standIn = join(userData, 'stand-in.mjs')
 writeFileSync(
   standIn,
@@ -61,7 +67,13 @@ const size = (used) =>
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ session_id: 'stand-in-' + who, model: { id: 'claude-opus-5-5', display_name: 'Opus 5.5' }, context_window: { context_window_size: 1000000, current_usage: { input_tokens: used, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }, used_percentage: Math.round(used / 10000) } }),
-  }).catch(() => {})
+  }).then(() => note('size ' + used), () => {})
+/** Writes down what the app has been told, once it has answered. */
+const note = (what) => appendFileSync(out('told'), what + '\\n')
+// A short turn: what rests starts to rest afresh when it ends.
+const turn = () => hook('UserPromptSubmit').then(() => new Promise((r) => setTimeout(r, 300))).then(() => hook('Stop'))
+// Compacting while it waits, as Claude Code does by itself: no turn, and no Stop after it.
+const compactsIdle = () => hook('PreCompact', { trigger: 'auto' }).then(() => hook('PostCompact', { trigger: 'auto' })).then(() => note('compacted'))
 const box = () => {
   const width = process.stdout.columns || 80
   const rule = '\\u2500'.repeat(width)
@@ -96,19 +108,16 @@ process.stdin.on('data', (d) => {
       appendFileSync(out('paste'), '#over\\n====\\n')
       void size(20000)
       void hook('PostCompact').then(() => hook('Stop'))
-    }, 15000)
-  } else void hook('UserPromptSubmit').then(() => setTimeout(() => void hook('Stop'), 300))
+    }, sent === '/compact' ? 1000 : ${COMPACT_MS})
+  } else void turn()
 })
 setInterval(() => {
   const cue = out('cue')
   if (!existsSync(cue)) return
   const what = readFileSync(cue, 'utf8').trim()
   rmSync(cue)
-  if (what.startsWith('size:')) void size(Number(what.slice(5)))
-  // A short turn: what rests starts to rest afresh.
-  if (what === 'turn') void hook('UserPromptSubmit').then(() => setTimeout(() => void hook('Stop'), 300))
-  // Compacting while it waits, as Claude Code does by itself: no turn, and no Stop after it.
-  if (what === 'compacts-idle') void hook('PreCompact', { trigger: 'auto' }).then(() => hook('PostCompact', { trigger: 'auto' }))
+  // One after the other: "size 300000, turn", say.
+  void what.split(', ').reduce((before, one) => before.then(() => (one.startsWith('size ') ? size(Number(one.slice(5))) : one === 'turn' ? turn() : compactsIdle())), Promise.resolve())
 }, 100)
 `,
 )
@@ -140,7 +149,7 @@ const check = (name, ok, detail = '') => {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const until = async (fn, timeout = 15_000) => {
-  for (const end = Date.now() + timeout; Date.now() < end; await sleep(200)) if (await fn()) return true
+  for (const end = Date.now() + timeout; Date.now() < end; await sleep(50)) if (await fn()) return true
   return false
 }
 /** `oyakata <args>`, run in a session (at its own address). */
@@ -165,44 +174,63 @@ try {
   const rests = async (title) => !['Not started', 'Working', null].includes(await statusOf(title))
   check('they rest', await until(async () => (await rests('Big')) && (await rests('Small')) && (await rests('Lead')), 20_000), String(await statusOf('Big')))
 
-  // On by default: a large one at rest is compacted once it has rested long; a small one is not.
-  cue('s_big', 'size:300000')
-  cue('s_small', 'size:50000')
-  await sleep(300)
-  cue('s_big', 'turn')
-  cue('s_small', 'turn')
+  // On by default: a large one at rest is compacted once it has rested long; a small one is not, nor
+  // one that compacted by itself while it waited, though the size it last said is still the large one.
+  cue('s_small', 'size 50000, turn')
+  cue('s_other', 'turn, size 400000, compacts-idle')
+  const begun = Date.now()
+  cue('s_big', 'size 300000, turn')
   check('a large conversation resting long is compacted, with /compact alone', await until(() => entered('s_big').includes('/compact'), RESTED_LONG_MS + 15_000), JSON.stringify(entered('s_big')))
-  check('a small one is not', !entered('s_small').length, JSON.stringify(entered('s_small')))
+  const longEnough = 2 * (Date.now() - begun)
   check('the compaction ends', await until(() => pastes('s_big').includes('#over'), 25_000))
-  await sleep(RESTED_LONG_MS * 2 + 2000)
+  await sleep(longEnough)
+  check('a small one is not', !entered('s_small').length, JSON.stringify(entered('s_small')))
   check('not again: it is small now', entered('s_big').length === 1, JSON.stringify(entered('s_big')))
+  check('after compacting by itself, the app does not compact it again', read('s_other', 'told').includes('compacted') && !entered('s_other').length, JSON.stringify([read('s_other', 'told'), entered('s_other')]))
 
-  // Turned off in Settings > Agents: a large one resting long is left as it is.
+  // Turned off in Settings > Agents: a large one resting long is left as it is (looked at below, once
+  // it has rested long).
   await page.getByRole('button', { name: 'Settings' }).click()
   const modal = page.locator('.modal')
   await modal.getByRole('button', { name: 'Agents', exact: true }).click()
   const setting = modal.getByRole('checkbox', { name: 'Compact idle Claude conversations' })
   check('the setting is on at first', await setting.isChecked())
   await setting.uncheck()
-  await page.waitForTimeout(600)
-  check('turning it off is saved', JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).settings?.compactIdleClaude === false)
+  check('turning it off is saved', await until(() => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).settings?.compactIdleClaude === false, 5_000))
   await page.keyboard.press('Escape')
-  cue('s_small', 'size:400000')
-  await sleep(300)
-  cue('s_small', 'turn')
-  await sleep(RESTED_LONG_MS * 2 + 2000)
-  check('turned off, nothing is compacted', !entered('s_small').some((p) => p.startsWith('/compact')), JSON.stringify(entered('s_small')))
+  cue('s_small', 'size 400000, turn')
+  const turnedOff = Date.now()
 
   // send --compact (the setting has no say in it): a large conversation at rest is compacted first,
   // the message typed in once that is over, never into it.
-  cue('s_lead', 'size:300000')
-  await sleep(1000)
+  cue('s_lead', 'size 300000')
+  await until(() => read('s_lead', 'told').includes('size 300000'))
   const first = await as('s_other', 'session', 'send', '--compact', '--to', 'Lead', '--message', 'the next task')
   check(
     'a large one at rest: compacted first',
     first.ok && first.message === 'Held for "Lead": compacting its conversation first; typed in once that is over; this session is told when it is',
     JSON.stringify(first),
   )
+  // While that goes on: the one that rested long with the setting off.
+  await sleep(turnedOff + longEnough - Date.now())
+  check('turned off, nothing is compacted', read('s_small', 'told').includes('size 400000') && !entered('s_small').length, JSON.stringify([read('s_small', 'told'), entered('s_small')]))
+
+  // A compaction the agent begins by itself while it waits ends with no Stop: it still rests, and
+  // a message for it goes straight in.
+  await until(async () => rests('Small'), 20_000)
+  cue('s_small', 'compacts-idle')
+  await until(() => read('s_small', 'told').includes('compacted'))
+  await sleep(700)
+  check('compacting by itself while it waits, it is not shown as working', await rests('Small'), String(await statusOf('Small')))
+  const after = await as('s_other', 'session', 'send', '--to', 'Small', '--message', 'after the idle compaction')
+  check('and a message goes straight in', after.ok && after.message === 'Sent to "Small"', JSON.stringify(after))
+
+  // A small one is sent to as usual: the first, compacted since.
+  const small = await as('s_other', 'session', 'send', '--compact', '--to', 'Big', '--message', 'one more')
+  check('a small one: sent as usual', small.ok && small.message === 'Sent to "Big"', JSON.stringify(small))
+  check('no compaction for it', entered('s_big').filter((p) => p.startsWith('/compact')).length === 1 && entered('s_big').at(-1).includes('one more'), JSON.stringify(entered('s_big').map((p) => p.slice(0, 40))))
+
+  // Back to the large one, whose compaction went on meanwhile.
   check(
     'as /compact, saying who asked, then the message',
     await until(() => entered('s_lead').length >= 2, 30_000) &&
@@ -213,36 +241,6 @@ try {
   const lead = pastes('s_lead')
   check('the message went in after the compaction was over', lead.indexOf('#over') >= 0 && lead.findIndex((p) => p.includes('the next task')) > lead.indexOf('#over'), JSON.stringify(lead.map((p) => p.slice(0, 40))))
   check('its sender is told it went in', await until(() => read('s_other', 'paste').includes('your message to the session "Lead"'), 30_000), read('s_other', 'paste').slice(-300))
-
-  // A compaction the agent begins by itself while it waits ends with no Stop: it still rests, and
-  // a message for it goes straight in.
-  await until(async () => rests('Small'), 20_000)
-  cue('s_small', 'compacts-idle')
-  await sleep(1500)
-  check('compacting by itself while it waits, it is not shown as working', await rests('Small'), String(await statusOf('Small')))
-  const after = await as('s_other', 'session', 'send', '--to', 'Small', '--message', 'after the idle compaction')
-  check('and a message goes straight in', after.ok && after.message === 'Sent to "Small"', JSON.stringify(after))
-
-  // One it began by itself while it waited is not followed by the app's own /compact, though the
-  // size it last said is still the large one.
-  await page.getByRole('button', { name: 'Settings' }).click()
-  await modal.getByRole('button', { name: 'Agents', exact: true }).click()
-  await setting.check()
-  await page.keyboard.press('Escape')
-  const compactions = () => entered('s_other').filter((p) => p.startsWith('/compact')).length
-  cue('s_other', 'turn')
-  await sleep(1500)
-  cue('s_other', 'size:400000')
-  await sleep(300)
-  cue('s_other', 'compacts-idle')
-  await sleep(RESTED_LONG_MS * 2 + 2000)
-  check('after compacting by itself, the app does not compact it again', compactions() === 0, JSON.stringify(entered('s_other').map((p) => p.slice(0, 40))))
-
-  // A small one is sent to as usual.
-  await sleep(1500)
-  const small = await as('s_other', 'session', 'send', '--compact', '--to', 'Lead', '--message', 'one more')
-  check('a small one: sent as usual', small.ok && small.message === 'Sent to "Lead"', JSON.stringify(small))
-  check('no compaction for it', entered('s_lead').filter((p) => p.startsWith('/compact')).length === 1, JSON.stringify(entered('s_lead').map((p) => p.slice(0, 40))))
 } finally {
   await app.close().catch(() => {})
 }
