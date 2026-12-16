@@ -110,6 +110,9 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
         out({ id: m.id, result: { stopReason: 'end_turn' } })
       } else if (text === 'refuse') {
         out({ id: m.id, error: { code: -32603, message: 'Internal error', data: 'API error (status 403 Forbidden): permission-denied' } })
+      } else if (m.params.prompt[0]?.text?.startsWith('Answer only the following side question')) {
+        update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Aside: ' + text } })
+        out({ id: m.id, result: { stopReason: 'end_turn' } })
       } else if (text.startsWith('slow ')) {
         update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Thinking about ' + text } })
         const promptId = m.id
@@ -213,6 +216,14 @@ try {
   check('the copy keeps its own ID, with nothing left to fork from', await until(() => copied()?.vendorSessionId === COPY && !copied()?.forkOf), JSON.stringify(copied()))
   // Back to the chat it was copied from, where the rest of the checks go on.
   await page.getByText('Antigravity chat only', { exact: true }).first().click()
+  // /btw asks a side question in a copy of the conversation, in plan mode, and the chat does not show it.
+  await box.fill('/btw what is this about?')
+  await box.press('Enter')
+  const side = page.getByRole('region', { name: 'Side chat' })
+  check('/btw shows the answer beside the chat', await until(async () => (await side.innerText().catch(() => '')).includes('Aside: what is this about?')), await side.innerText().catch(() => 'none'))
+  check('it was asked of a copy, put in plan mode', sent().some((m) => m.method === 'session/set_mode' && m.params.sessionId === COPY && m.params.modeId === 'plan') && sent().some((m) => m.method === 'session/prompt' && m.params.sessionId === COPY))
+  check('and the chat does not show it', !(await list.innerText()).includes('what is this about?'))
+  await side.getByRole('button', { name: 'Close side chat' }).click()
   // A command the app knows from another agent that this one does not list is not sent as words to the model.
   const promptsBefore = sent().filter((m) => m.method === 'session/prompt').length
   await box.fill('/rewind')

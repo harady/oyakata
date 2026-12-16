@@ -208,8 +208,9 @@ export function Composer(props: {
   // Claude Code answers a side question in a copy of the conversation when it runs as a chat; with a
   // terminal it answers on its own screen.
   const claudeChatSide = session.vendor === 'claude' && runsChatOnly(session) && !!askCodexSideQuestion
-  const localSide = (session.vendor === 'codex' && !!askCodexSideQuestion) || claudeChatSide
-  const codexSideDraft = localSide && (claudeChatSide ? /^\/btw(?:\s+([\s\S]*))?$/ : /^\/(?:side|btw)(?:\s+([\s\S]*))?$/).exec(text.trim())
+  const acpSide = usesAcp(session) && acpForksChat(session.vendor) && !!askCodexSideQuestion && !!session.vendorSessionId
+  const localSide = (session.vendor === 'codex' && !!askCodexSideQuestion) || claudeChatSide || acpSide
+  const codexSideDraft = localSide && (claudeChatSide || acpSide ? /^\/btw(?:\s+([\s\S]*))?$/ : /^\/(?:side|btw)(?:\s+([\s\S]*))?$/).exec(text.trim())
   const claudeSideDraft = session.vendor === 'claude' && !claudeChatSide && /^\/btw(?:\s|$)/.test(text.trim())
   // /mcp in a Claude chat with no terminal shows how its MCP servers stand, over the box; with a terminal
   // the agent opens its own screen.

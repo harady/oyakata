@@ -75,6 +75,9 @@ import { registerStreamIpc } from './streamIpc'
 import { registerUpdateIpc } from './updateIpc'
 import { registerWorktreeIpc } from './worktreeIpc'
 
+/** Oyakata's own: a question answered in a copy of the chat, over the box. */
+const BTW_COMMAND = { name: 'btw', description: 'Ask a side question without interrupting the chat', kind: 'command' as const }
+
 /** Oyakata's own: copies the chat into a new tab (see FORK_CHAT_EVENT). */
 const FORK_COMMAND = { name: 'fork', description: 'Copy this conversation to a new chat', kind: 'command' as const }
 
@@ -463,7 +466,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   // takes, then those on disk), and a folder's files.
   ipcMain.handle('composer:commands', (_e, vendor: unknown, cwd: unknown, sessionId: unknown) =>
     typeof vendor === 'string' && typeof cwd === 'string'
-      ? [...(typeof sessionId === 'string' ? [...streamCommands(sessionId), ...acpCommands(sessionId), ...(sessionById(sessionId) && acpForksChat(sessionById(sessionId)!.vendor) ? [FORK_COMMAND] : [])] : []), ...discoveredCommands(vendor, cwd, typeof sessionId === 'string' ? sessionById(sessionId)?.account?.folder : undefined)]
+      ? [...(typeof sessionId === 'string' ? [...streamCommands(sessionId), ...acpCommands(sessionId), ...(sessionById(sessionId) && acpForksChat(sessionById(sessionId)!.vendor) ? [FORK_COMMAND, BTW_COMMAND] : [])] : []), ...discoveredCommands(vendor, cwd, typeof sessionId === 'string' ? sessionById(sessionId)?.account?.folder : undefined)]
       : [],
   )
   ipcMain.handle('composer:acp-command-names', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? acpCommandNames(sessionId) : null))

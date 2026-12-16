@@ -426,6 +426,14 @@ export interface CodexSideQuestion {
   question: string
 }
 
+/** A side question to an Antigravity chat (see acpSideQuestion.ts). */
+export interface AcpSideQuestion {
+  id: string
+  sessionId: string
+  conversationId: string
+  question: string
+}
+
 export interface ClaudeSideQuestion {
   id: string
   sessionId: string
@@ -1018,6 +1026,7 @@ export interface OyakataApi {
   codexSideQuestion(req: CodexSideQuestion): Promise<CodexSideReply>
   cancelCodexSideQuestion(sessionId: string, id: string): void
   claudeSideQuestion(req: ClaudeSideQuestion): Promise<CodexSideReply>
+  acpSideQuestion(req: AcpSideQuestion): Promise<CodexSideReply>
   codexPlanMode(sessionId: string, toggle?: boolean): Promise<{ enabled: boolean; error?: string }>
   codexFollowUps(sessionId: string): Promise<CodexFollowUp[]>
   editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): Promise<boolean>
