@@ -63,6 +63,8 @@ export class RelayLink {
   private socket: WebSocket | null = null
   private channel: RelayChannel | null = null
   private connecting: Promise<void> | null = null
+  /** Ends the connection being made, if one is. */
+  private giveUp: (() => void) | null = null
   private nextId = 1
   private readonly pending = new Map<number, Pending>()
 
@@ -85,6 +87,10 @@ export class RelayLink {
     socket.binaryType = 'arraybuffer'
     this.socket = socket
     await new Promise<void>((resolve, reject) => {
+      this.giveUp = () => {
+        clearTimeout(timer)
+        reject(new RelayUnreached('The computer did not answer'))
+      }
       const timer = setTimeout(() => {
         reject(new RelayUnreached('The computer did not answer'))
         socket.close()
@@ -102,6 +108,9 @@ export class RelayLink {
           socket.close()
           return reject(new Error('This is not the computer the phone was paired with'))
         }
+        // Given up while the keys were made.
+        if (this.socket !== socket) return
+        this.giveUp = null
         this.channel = channel
         socket.onmessage = (m) => void this.receive(channel, m.data)
         socket.onclose = () => this.drop(socket)
@@ -112,9 +121,10 @@ export class RelayLink {
 
   /** Lets go of a connection found gone (see linkWatch.ts), without waiting for its close; the next request opens a new one. */
   lose(): void {
+    // One still being made too: begun while there was no network, it would be waited for to its end.
+    this.giveUp?.()
     const socket = this.socket
-    // One still being made has its own time limit.
-    if (!socket || !this.channel) return
+    if (!socket) return
     this.drop(socket)
     socket.close()
   }
