@@ -232,7 +232,8 @@ try {
   const inTerminal = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.vendor === 'antigravity' && !s.chatOnly)
   check('Continue in terminal asks the agent for a copy', await until(() => forks() === forksBefore + 1))
   check('and the terminal tab is that copy of the conversation', await until(() => inTerminal()?.vendorSessionId === COPY), JSON.stringify(inTerminal()))
-  await page.getByText('Antigravity chat only', { exact: true }).first().click()
+  // The terminal tab has the chat's title: the chat's own tab is the first.
+  await page.locator('.pane .tab').first().click()
   // A command the app knows from another agent that this one does not list is not sent as words to the model.
   const promptsBefore = sent().filter((m) => m.method === 'session/prompt').length
   await box.fill('/rewind')
