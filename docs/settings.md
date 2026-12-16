@@ -42,7 +42,7 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 | --- | --- | --- |
 | **Version** | Shows the version you run, and **Check for updates** (or **Restart to update** once one is downloaded). A development build does not update. | (Shows the version) |
 | **Update from** | Where updates come from: GitHub Releases, or a folder holding an installer you built yourself with its `latest.yml`, so you can try a version before it is released. A build made on this computer may come with its own folder, used until you choose another source. | GitHub Releases |
-| **Update channel** | Which versions from GitHub Releases to take. **Stable** takes a new version once it has been used for a day without problems; **Latest** takes each one as soon as it is out (published as a pre-release first; the same files become the stable release a day later). Shown only when updates come from GitHub Releases. | Stable |
+| **Update channel** | Which versions from GitHub Releases to take. **Stable (recommended)** takes each version a day after it is out, if no serious problem was found; **Latest** takes each new version as soon as it is out, when it may still have problems (published as a pre-release first; the same files become the stable release a day later if no serious problem was found). Shown only when updates come from GitHub Releases. | Stable |
 | **When you quit** | **Install a downloaded update** when Oyakata quits. Turned off, an update waits until you press **Restart to update**. | On |
 
 ### Privacy
