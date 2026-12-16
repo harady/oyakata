@@ -1,6 +1,6 @@
 import type { IpcMain } from 'electron'
 import { chatKind } from '../sessionKind'
-import { ending, ptys, terminalSizes, terminalWindows, viewers, windowOf } from '../mainContext'
+import { appWindows, ending, ptys, terminalSizes, terminalWindows, viewers, windowOf } from '../mainContext'
 
 /** What the terminals' ipc needs of index.ts: stopping a session, and letting a hidden worktree's terminals sleep. */
 export interface PtyIpcDeps {
@@ -39,6 +39,11 @@ export function registerPtyIpc(ipcMain: IpcMain, { hiddenWindow, killSession, sl
     const before = terminalSizes.get(sessionId)
     if ((before?.cols === size.cols && before.rows === size.rows) || !ptys.has(sessionId)) return
     terminalSizes.set(sessionId, size)
+    // The other pages drawing it, told before anything it prints at that size reaches them.
+    for (const pageId of viewers.get(sessionId)?.keys() ?? []) {
+      const w = pageId === e.sender.id ? undefined : appWindows.get(pageId)?.win
+      if (w && !w.isDestroyed()) w.webContents.send('pty:size', sessionId, size)
+    }
     // A test run keeps each size set (globalThis.oyakataTestTerminalSizes).
     if (hiddenWindow) {
       const test = globalThis as { oyakataTestTerminalSizes?: Record<string, string[]> }

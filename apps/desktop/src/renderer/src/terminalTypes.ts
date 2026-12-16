@@ -16,6 +16,8 @@ export interface Drawing {
   awaitingReplay: boolean
   replaying: boolean
   replayCompleted?: true
+  /** Being set to the size another window set (see followSize): not told back. */
+  following?: boolean
   linesBack: number
   detached?: { window: Window; button: HTMLButtonElement }
   /** A key that may have cleared the idle Claude Code composer, awaiting its next live draw. */

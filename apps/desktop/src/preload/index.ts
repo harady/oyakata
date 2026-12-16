@@ -419,6 +419,11 @@ const api: OyakataApi = {
     ipcRenderer.on('pty:data', handler)
     return () => ipcRenderer.removeListener('pty:data', handler)
   },
+  onTerminalSize: (listener) => {
+    const handler = (_e: IpcRendererEvent, id: string, size: TerminalSize) => listener(id, size)
+    ipcRenderer.on('pty:size', handler)
+    return () => ipcRenderer.removeListener('pty:size', handler)
+  },
   onExit: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string, code: number, error?: string, tail?: string) => listener(id, code, error, tail)
     ipcRenderer.on('pty:exit', handler)
