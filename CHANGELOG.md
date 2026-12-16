@@ -4,6 +4,15 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-16
+
+### Added
+- More than one account of the same agent, for Claude Code and Codex: add an account in Settings → Agents with a name and a folder of its own, and choose it on the New session page. The agent's CLI does its own sign-in and keeps it in that folder; Oyakata never reads, copies or swaps a sign-in. The usage bar, scheduled tasks and sessions started from the phone use the usual account.
+
+### Fixed
+- A background command that Claude Code had stopped, or that was refused a start, still counted as running, and its session stayed on **Working in background**.
+- A stop that was refused no longer counts the command as stopped.
+
 ## [0.1.5] - 2026-12-16
 
 ### Added
