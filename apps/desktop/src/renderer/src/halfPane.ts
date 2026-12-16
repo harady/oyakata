@@ -1,6 +1,6 @@
 // How tall the message box may grow: half of the pane it is in (--half-pane in styles.css).
-// Measured rather than written as a container's cqh: a pane that is a size container has its whole
-// content styled during layout, which each typed key and each line of an answer then pays for.
+// Measured rather than written as a container's cqh: with each pane a size container, a typed key
+// took longer to show and a growing conversation used more of the processor (see pnpm perf:compare).
 
 import { useLayoutEffect, type RefObject } from 'react'
 
