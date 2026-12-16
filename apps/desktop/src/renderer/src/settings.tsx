@@ -86,6 +86,15 @@ import {
   type SessionView,
   type TerminalColorTheme,
   type VendorId,
+  ACCOUNTS_MAX,
+  cleanAccount,
+  cleanAccounts,
+  hasAccounts,
+  setVendorAccounts,
+  vendorAbilities,
+  vendorAccounts,
+  type AccountVendor,
+  type VendorAccount,
 } from '@oyakata/core'
 import { LaunchOptionFields, SignInNote, useAgentCheck, useAgentUpdate } from './agents'
 import { CopyTextButton } from './chatMarkdown'
@@ -164,7 +173,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'github-budget': 'GitHub API budget',
   },
   agents: {
-    ...Object.fromEntries(VENDORS.map((v) => [`agent-${v.id}`, vendorProgram(v.id)])),
+    ...Object.fromEntries(VENDORS.map((v) => [`agent-${v.id}`, hasAccounts(v.id) ? [vendorProgram(v.id), 'Accounts'] : vendorProgram(v.id)])),
     'allow-skipping-permissions': ['Permissions', 'Allow agents to run without asking'],
     'agent-status-hooks': 'Agent status hooks',
     'follow-ups': ['Messages sent while an agent works', 'Queue', 'Steer', 'After the turn', 'Into the turn', 'Ctrl+Enter'],
@@ -1307,6 +1316,77 @@ function EnvField(props: { vendor: VendorId; settings: AppSettings | undefined; 
   )
 }
 
+/**
+ * The agent's accounts beside its usual one, each a folder where its CLI keeps the sign-in,
+ * settings and conversations. The app only names the folder: the person signs in with the CLI.
+ */
+function AccountRows(props: { vendor: AccountVendor; settings: AppSettings | undefined; update: Update }) {
+  const { vendor } = props
+  const accounts = vendorAccounts(props.settings, vendor)
+  const [name, setName] = useState('')
+  const [folder, setFolder] = useState('')
+  const save = (list: readonly VendorAccount[]) => props.update((s) => setVendorAccounts(s, vendor, list))
+  const usual = `~/${vendorAbilities(vendor)?.home.dir.join('/')}`
+  const add = async () => {
+    const path = folder.trim()
+    const inHome = window.oyakata.platform === 'win32' ? path.slice(1).replace(/\//g, '\\') : path.slice(1)
+    const full = /^~[\\/]/.test(path) ? `${await window.oyakata.homeFolder()}${inHome}` : path
+    const account = cleanAccount({ name, folder: full })
+    if (!account || cleanAccounts([...accounts, account]).length === accounts.length) return setRefused(true)
+    save([...accounts, account])
+    setName('')
+    setFolder('')
+  }
+  const [refused, setRefused] = useState(false)
+  useEffect(() => setRefused(false), [name, folder])
+  return (
+    <details className="agent-env agent-accounts" open={accounts.length > 0 || undefined}>
+      <summary>{t('Accounts')}</summary>
+      {accounts.length > 0 && (
+        <ul>
+          {accounts.map((a) => (
+            <AccountRow key={a.folder} vendor={vendor} account={a} settings={props.settings} onRemove={() => save(accounts.filter((x) => x !== a))} />
+          ))}
+        </ul>
+      )}
+      {accounts.length < ACCOUNTS_MAX && (
+        <div className="agent-add">
+          <input value={name} placeholder={t('Name')} aria-label={t('Account name')} spellCheck={false} maxLength={40} onChange={(e) => setName(e.target.value)} />
+          <input
+            value={folder}
+            placeholder={`${usual}-work`}
+            aria-label={t('Account folder')}
+            spellCheck={false}
+            onChange={(e) => setFolder(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && void add()}
+          />
+          <button type="button" className="mini" onClick={() => void add()} disabled={!name.trim() || !folder.trim()}>
+            {t('Add account')}
+          </button>
+        </div>
+      )}
+      {refused && <p className="hint" role="alert">{t('Use a name and a full folder path that no other account here has.')}</p>}
+      <p className="hint">{t('Each account has a folder of its own for its sign-in, settings and conversations. Choose one on the New session page, and sign in there with {agent} itself. Oyakata does not read or store the sign-in.', { agent: vendorProgram(vendor) })}</p>
+    </details>
+  )
+}
+
+function AccountRow(props: { vendor: VendorId; account: VendorAccount; settings: AppSettings | undefined; onRemove: () => void }) {
+  const { vendor, account } = props
+  const { check } = useAgentCheck(vendor, vendorCommand(props.settings, vendor), undefined, true, account.folder)
+  const signedIn = check?.installed === false ? undefined : check?.signIn
+  return (
+    <li>
+      <span>{account.name}</span> <code title={account.folder}>{account.folder}</code>
+      {signedIn === 'signed-in' && <span className="hint">{t('Signed in')}</span>}
+      {signedIn === 'signed-out' && <span className="hint">{t('Not signed in')}</span>}
+      <button type="button" className="mini" aria-label={t('Remove {name}', { name: account.name })} title={t('Its folder and conversations stay. Sessions started with it keep it.')} onClick={props.onRemove}>
+        {t('Remove')}
+      </button>
+    </li>
+  )
+}
+
 /** Whether the agent is in the new session list: one found here and not used can be left out. */
 function ShownInList(props: { vendor: VendorId; settings: AppSettings | undefined; update: Update }) {
   return (
@@ -1474,6 +1554,7 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
         </p>
       )}
       <ShownInList vendor={vendor} settings={props.settings} update={props.update} />
+      {hasAccounts(vendor) && <AccountRows vendor={vendor} settings={props.settings} update={props.update} />}
       <EnvField vendor={vendor} settings={props.settings} update={props.update} />
     </li>
   )

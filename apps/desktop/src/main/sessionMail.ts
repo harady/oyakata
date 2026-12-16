@@ -335,7 +335,7 @@ async function compactCommand(callerId: string, request: SessionCompactRequest, 
   const found = findSession(state, request.name)
   if ('error' in found) return { ok: false, message: found.error }
   const target = found.session
-  const [callerDefault, targetDefault] = await Promise.all([defaultPermission(caller.vendor, caller.cwd), defaultPermission(target.vendor, target.cwd)])
+  const [callerDefault, targetDefault] = await Promise.all([defaultPermission(caller.vendor, caller.cwd, caller.account?.folder), defaultPermission(target.vendor, target.cwd, target.account?.folder)])
   const refusal =
     sessionCompactRefusal(caller, target, p.status(target.id), p.agentEnded(target.id)) ??
     sessionSendPermission(caller, target, p.agentEnded(callerId) || p.status(callerId) === 'exited', { caller: callerDefault, target: targetDefault }) ??
@@ -440,7 +440,7 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
     const target = named.session
     // Not one put away: it is not listed, and a rename would not be seen.
     if (target.archived) return { ok: false, message: `oyakata: "${target.title}" is put away; open it first` }
-    const [askerDefault, targetDefault] = await Promise.all([defaultPermission(asker.vendor, asker.cwd), defaultPermission(target.vendor, target.cwd)])
+    const [askerDefault, targetDefault] = await Promise.all([defaultPermission(asker.vendor, asker.cwd, asker.account?.folder), defaultPermission(target.vendor, target.cwd, target.account?.folder)])
     const refusal =
       (target.id === callerId ? null : sessionSendPermission(asker, target, p.agentEnded(callerId) || p.status(callerId) === 'exited', { caller: askerDefault, target: targetDefault }, 'rename')) ??
       sessionNameTakenRefusal(state, target.id, request.name)
@@ -452,7 +452,7 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   if ('error' in found) return { ok: false, message: found.error }
   const target = found.session
   // Each one's agent runs in the default its settings set, when none is passed to it.
-  const [callerDefault, targetDefault] = await Promise.all([defaultPermission(caller.vendor, caller.cwd), defaultPermission(target.vendor, target.cwd)])
+  const [callerDefault, targetDefault] = await Promise.all([defaultPermission(caller.vendor, caller.cwd, caller.account?.folder), defaultPermission(target.vendor, target.cwd, target.account?.folder)])
   const refusal =
     sessionSendRefusal(caller, target, p.status(target.id), p.agentEnded(target.id)) ??
     sessionSendPermission(caller, target, p.agentEnded(callerId) || p.status(callerId) === 'exited', { caller: callerDefault, target: targetDefault }) ??

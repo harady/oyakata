@@ -16,6 +16,8 @@ const POLL_MS = 3000
 const MAX_FIRST_LINE = 4 * 1024 * 1024
 
 interface Watch {
+  /** The Codex folder the session writes in. */
+  home: string
   cwd: string
   startedAt: number
   taken: Set<string>
@@ -24,19 +26,15 @@ interface Watch {
 
 const watches = new Map<string, Watch>()
 
-function sessionsRoot(): string {
-  return join(codexHome(), 'sessions')
-}
-
 /** Local-date folders Codex may have written to since `since`. */
-function dayFolders(since: number): string[] {
+function dayFolders(home: string, since: number): string[] {
   const days = new Set<string>()
   // A calendar day at a time: steps of 24 hours can pass over a day the clocks make shorter.
   const d = new Date(since - 86_400_000)
   d.setHours(12, 0, 0, 0)
   const last = new Date(Date.now() + 86_400_000).setHours(23, 59, 59, 999)
   for (; d.getTime() <= last; d.setDate(d.getDate() + 1)) {
-    days.add(join(sessionsRoot(), String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')))
+    days.add(join(home, 'sessions', String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')))
   }
   return [...days].filter((d) => existsSync(d))
 }
@@ -64,9 +62,9 @@ function readFirstLine(file: string): string | null {
   }
 }
 
-function candidates(since: number): CodexSessionMeta[] {
+function candidates(home: string, since: number): CodexSessionMeta[] {
   const found: CodexSessionMeta[] = []
-  for (const dir of dayFolders(since)) {
+  for (const dir of dayFolders(home, since)) {
     for (const name of readdirSync(dir)) {
       if (!name.startsWith('rollout-') || !name.endsWith('.jsonl')) continue
       const file = join(dir, name)
@@ -88,11 +86,12 @@ const claimed = new Set<string>()
 
 export function watchCodexSession(
   sessionId: string,
-  launch: { cwd: string; startedAt: number; taken: string[] },
+  launch: { cwd: string; startedAt: number; taken: string[]; home?: string },
   onFound: (vendorSessionId: string) => void,
 ): void {
   stopWatchingCodexSession(sessionId)
   const watch: Watch = {
+    home: launch.home || codexHome(),
     cwd: launch.cwd,
     startedAt: launch.startedAt,
     taken: new Set(launch.taken),
@@ -100,7 +99,7 @@ export function watchCodexSession(
       let match: CodexSessionMeta | null = null
       try {
         const taken = new Set([...watch.taken, ...claimed])
-        match = pickCodexSession(candidates(watch.startedAt), watch, taken, process.platform)
+        match = pickCodexSession(candidates(watch.home, watch.startedAt), watch, taken, process.platform)
       } catch {
         return
       }

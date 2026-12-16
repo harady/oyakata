@@ -40,8 +40,8 @@ export { sendWhenReady } from './terminalFirstMessage'
 export { typeMail, mailNotTypedWhy } from './terminalMail'
 export { looksAfter, inputWithin } from './terminalState'
 export type { Appearance } from './terminalAppearance'
-import { dispose } from './terminalLifecycle'
-export { approvalAnswered, askCodexSideQuestion, cancelCodexSideQuestion, exitError, isStreamSession, refusedForMissingFolder, attach, canOpenTerminalWindow, openTerminalWindow, canResetTerminal, resetTerminal, startHidden, startInTurn, startAgainAfterHostRestart, prepareCommandShell, onSetupDone, runSetup, askSetup, allowSetup, holdForSetup, retrySetup, startWithoutSetup, detach, showSession, restart, restartAfterTurn, continueInChat, onStartOptions, onVendorSession, dispose, setFolderTrustSaver, needsFolderTrust, trustFolderAndStart } from './terminalLifecycle'
+import { dispose, startShellWithAccount } from './terminalLifecycle'
+export { approvalAnswered, askCodexSideQuestion, cancelCodexSideQuestion, exitError, isStreamSession, refusedForMissingFolder, attach, canOpenTerminalWindow, openTerminalWindow, canResetTerminal, resetTerminal, startHidden, startInTurn, startAgainAfterHostRestart, prepareCommandShell, startShellWithAccount, onSetupDone, runSetup, askSetup, allowSetup, holdForSetup, retrySetup, startWithoutSetup, detach, showSession, restart, restartAfterTurn, continueInChat, onStartOptions, onVendorSession, dispose, setFolderTrustSaver, needsFolderTrust, trustFolderAndStart } from './terminalLifecycle'
 
 /** Applies the theme, text, lines kept and cursor to every terminal, shown or parked. */
 export function setAppearance(next: Appearance): void {
@@ -139,6 +139,7 @@ export function signInHere(session: Session): void {
 export function signInBeside(session: Session, shellId: string, command: string): void {
   const signIn = signInCommand(session.vendor, command)
   if (!signIn) return
+  startShellWithAccount(shellId, session)
   watchSignIn(session, shellId)
   sendWhenReady(shellId, signIn)
 }

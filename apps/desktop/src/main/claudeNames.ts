@@ -6,38 +6,40 @@
 import { readdirSync, readFileSync, watch, type FSWatcher } from 'node:fs'
 import { join } from 'node:path'
 import { claudeNames, type ClaudeNames } from '@oyakata/core'
-import { claudeHome } from './vendorHome.ts'
+import { claudeHomes, onAccountHomes } from './vendorHome.ts'
 
 const SETTLE_MS = 400
 const RETRY_MS = 30_000
 
-let watcher: FSWatcher | null = null
+/** One for each account's folder, by the folder. */
+const watchers = new Map<string, FSWatcher>()
 let timer: ReturnType<typeof setTimeout> | null = null
 let retry: ReturnType<typeof setInterval> | null = null
 const NONE: ClaudeNames = { chosen: [], current: [] }
 let last: ClaudeNames = NONE
 let lastKey = JSON.stringify(NONE)
 
-function sessionsDir(): string {
-  return join(claudeHome(), 'sessions')
+function sessionsDirs(): string[] {
+  return claudeHomes().map((home) => join(home, 'sessions'))
 }
 
 function readNames(): ClaudeNames {
-  const dir = sessionsDir()
   const texts: string[] = []
-  try {
-    for (const f of readdirSync(dir)) {
-      if (!f.endsWith('.json')) continue
-      try {
-        texts.push(readFileSync(join(dir, f), 'utf8'))
-      } catch {
-        // Claude Code removes a file when its session ends.
+  for (const dir of sessionsDirs()) {
+    try {
+      for (const f of readdirSync(dir)) {
+        if (!f.endsWith('.json')) continue
+        try {
+          texts.push(readFileSync(join(dir, f), 'utf8'))
+        } catch {
+          // Claude Code removes a file when its session ends.
+        }
       }
+    } catch {
+      // Claude Code has not run with this account yet.
     }
-  } catch {
-    return NONE
   }
-  return claudeNames(texts)
+  return texts.length ? claudeNames(texts) : NONE
 }
 
 /** The names found so far, for a window that just opened. */
@@ -56,23 +58,31 @@ export function watchClaudeNames(onChange: (names: ClaudeNames) => void): void {
     lastKey = key
     onChange(names)
   }
+  /** Watches each folder not watched yet; whether all are. */
   const start = (): boolean => {
-    try {
-      // Claude Code rewrites these files every few seconds; read them once things settle.
-      watcher = watch(sessionsDir(), () => {
-        if (!timer) timer = setTimeout(refresh, SETTLE_MS)
-      })
-      // The folder was removed or became unreadable: start over and watch it again once it is back.
-      watcher.on('error', () => {
-        watcher?.close()
-        watcher = null
-        retryLater()
-      })
-      refresh()
-      return true
-    } catch {
-      return false
+    let all = true
+    let added = false
+    for (const dir of sessionsDirs()) {
+      if (watchers.has(dir)) continue
+      try {
+        // Claude Code rewrites these files every few seconds; read them once things settle.
+        const watcher = watch(dir, () => {
+          if (!timer) timer = setTimeout(refresh, SETTLE_MS)
+        })
+        watchers.set(dir, watcher)
+        added = true
+        // The folder was removed or became unreadable: start over and watch it again once it is back.
+        watcher.on('error', () => {
+          watcher.close()
+          if (watchers.get(dir) === watcher) watchers.delete(dir)
+          retryLater()
+        })
+      } catch {
+        all = false
+      }
     }
+    if (added) refresh()
+    return all
   }
   const retryLater = () => {
     if (retry) return
@@ -85,11 +95,14 @@ export function watchClaudeNames(onChange: (names: ClaudeNames) => void): void {
   }
   // Claude Code may not have run yet, so the folder may not exist.
   if (!start()) retryLater()
+  onAccountHomes(() => {
+    if (!start()) retryLater()
+  })
 }
 
 export function stopWatchingClaudeNames(): void {
-  watcher?.close()
-  watcher = null
+  for (const watcher of watchers.values()) watcher.close()
+  watchers.clear()
   if (timer) clearTimeout(timer)
   timer = null
   if (retry) clearInterval(retry)

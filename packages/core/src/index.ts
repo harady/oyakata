@@ -32,6 +32,8 @@ export interface Session {
   createdAt: number
   /** The vendor's own conversation ID, used to resume after a restart. */
   vendorSessionId?: string
+  /** The account of the agent it runs with (see accounts.ts); its conversation is kept in that account's folder. Unset: the usual one. */
+  account?: VendorAccount
   /** Model and effort the agent starts with. Unset means the vendor's own default. */
   launch?: LaunchOptions
   /** A Windows shell chosen for just this tab. Unset uses the shell in Settings. */
@@ -195,6 +197,7 @@ export * from './ask.ts'
 export * from './sessionSend.ts'
 export * from './delegatedTurns.ts'
 export * from './agentGuide.ts'
+export * from './accounts.ts'
 export * from './names.ts'
 export * from './hookPaths.ts'
 export * from './hostHeader.ts'
@@ -203,6 +206,7 @@ export * from './scheduleCommand.ts'
 export * from './scheduleAccess.ts'
 export * from './heldMail.ts'
 export * from './sessionCompact.ts'
+import { cleanAccount, hasAccounts, lastAccount, type VendorAccount } from './accounts.ts'
 import { cleanName, cleanNote } from './names.ts'
 import { parseDiffNotes, type DiffNote } from './diffNotes.ts'
 import { isWorkbenchColor, nextWorkbenchColor, withWorkbenchColors, type WorkbenchColor } from './workbenchColors.ts'
@@ -530,6 +534,7 @@ function copyConversationToTab(state: AppState, from: Session, id: string, chatT
     ...(forkAt ? { forkAt } : {}),
     ...(chatTitle === undefined ? {} : { chatOnly: true, view: 'chat' }),
     ...(from.launch ? { launch: from.launch } : {}),
+    ...(from.account ? { account: from.account } : {}),
     ...(from.chosenPermission ? { chosenPermission: from.chosenPermission } : {}),
     ...(from.worktree ? { worktree: from.worktree } : {}),
   }
@@ -629,6 +634,8 @@ export function openDraft(
   const session: Session = { id, vendor: input.vendor, cwd, title: NEW_SESSION_TITLE, createdAt: Date.now(), draft: true }
   const launch = input.vendor === 'shell' ? undefined : withoutForbiddenPermission(state.settings, cleanLaunchOptions(input.launch))
   if (launch) session.launch = launch
+  const account = lastAccount(state.settings, input.vendor)
+  if (account) session.account = account
   const withSession = { ...state, sessions: [...state.sessions, session] }
   const place = (l: LayoutNode): LayoutNode => {
     if (target) return setPaneSession(l, target.id, id)
@@ -641,14 +648,17 @@ export function openDraft(
   return { state: updateLayout(withSession, wb.id, place), session }
 }
 
-/** Changes what a draft will start with. Another agent starts from its own options (`launch`). */
-export function updateDraft(state: AppState, id: string, patch: { vendor?: VendorId; cwd?: string; launch?: LaunchOptions; useWorktree?: boolean }): AppState {
+/** Changes what a draft will start with. Another agent starts from its own options (`launch`) and the account last used; `account: null` is the usual account. */
+export function updateDraft(state: AppState, id: string, patch: { vendor?: VendorId; cwd?: string; launch?: LaunchOptions; useWorktree?: boolean; account?: VendorAccount | null }): AppState {
   return {
     ...state,
     sessions: state.sessions.map((s): Session => {
       if (s.id !== id || !s.draft) return s
       const next: Session = { ...s }
       if (patch.vendor) next.vendor = patch.vendor
+      const account = patch.account !== undefined ? patch.account : next.vendor === s.vendor ? s.account : lastAccount(state.settings, next.vendor)
+      if (account && hasAccounts(next.vendor)) next.account = account
+      else delete next.account
       if (patch.cwd !== undefined) next.cwd = patch.cwd
       if (patch.useWorktree === true) next.useWorktree = true
       else if (patch.useWorktree === false) delete next.useWorktree
@@ -902,7 +912,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = (s.sessions as Session[]).filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, foldedAt, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, chosenPermission, ...rest } = x as Session & {
+    const { vendorSessionId, account, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, foldedAt, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, chosenPermission, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -949,6 +959,8 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     if (typeof note === 'string' && cleanNote(note)) out.note = cleanNote(note)
     if (typeof chosenPermission === 'string' && /^[\w-]{1,40}$/.test(chosenPermission)) out.chosenPermission = chosenPermission
     if (isValidVendorSessionId(vendorSessionId)) out.vendorSessionId = vendorSessionId
+    const cleanedAccount = hasAccounts(out.vendor) ? cleanAccount(account) : undefined
+    if (cleanedAccount) out.account = cleanedAccount
     const cleanLaunch = cleanLaunchOptions(launch)
     if (cleanLaunch) out.launch = cleanLaunch
     // Saved before the chosen mode was kept apart: the one it starts with stands for it, as it did.

@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { mkdir, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { parseSettings, parseState, setCustomAgents, validCustomAgents, withoutDrafts, type AppSettings, type Session, type SessionStatus } from '@oyakata/core'
+import { accountFolders, cleanAccount, parseSettings, parseState, setCustomAgents, validCustomAgents, withoutDrafts, type AppSettings, type Session, type SessionStatus } from '@oyakata/core'
 import { attentionMarks, noteState, withAttention } from './attention'
 import { setSessionFolders } from './changes'
 import { readJsonKeepingUnreadable, renameInTime, renameSyncInTime, writeFileInPlaceSync } from './fileInPlace'
@@ -12,6 +12,7 @@ import { noteAgentsWorking } from './telemetry'
 import { send, statuses } from './mainContext'
 import { mobileChanged } from './mobile'
 import { noteCpuShare } from './sessionCpu'
+import { accountHomes, makeAccountFolder, onAccountHomes, setAccountHomes } from './vendorHome'
 
 // The app's state as the main process keeps it, read from its file and written back.
 
@@ -60,6 +61,7 @@ export function appState(): unknown {
     noteState(read)
     noteWorkingState(read)
     noteCustomAgents(read)
+    noteAccounts(read)
     noteCpuShare(read)
     stateNow = withAttention(read)
   }
@@ -77,12 +79,34 @@ function noteCustomAgents(state: unknown): void {
   setCustomAgents(validCustomAgents(settings?.customAgents))
 }
 
+onAccountHomes(() => Object.values(accountHomes()).flat().forEach(makeAccountFolder))
+
+/** The folders of the agents' accounts, where this process looks for their conversations too. */
+function noteAccounts(state: unknown): void {
+  const { settings, sessions } = (state ?? {}) as { settings?: unknown; sessions?: unknown }
+  const list = Array.isArray(sessions) ? (sessions as Partial<Session>[]) : []
+  setAccountHomes(accountFolders({
+    settings: parseSettings({ accounts: (settings as { accounts?: unknown } | null | undefined)?.accounts }),
+    sessions: list.flatMap((s) => {
+      const account = s && typeof s === 'object' && s.vendor ? cleanAccount(s.account) : undefined
+      return account ? [{ vendor: s.vendor!, account }] : []
+    }),
+  }))
+}
+
+/** Whether a session runs with an account of its own: its usage is not the usual account's. */
+export function hasOwnAccount(sessionId: string): boolean {
+  const sessions = (appState() as { sessions?: unknown } | null)?.sessions
+  return Array.isArray(sessions) && sessions.some((s) => s?.id === sessionId && !!s.account)
+}
+
 /** A change to the state: kept with the marks, written a moment later. */
 export function keepState(state: unknown): void {
   noteSessionFolders(state)
   noteState(state)
   noteWorkingState(state)
   noteCustomAgents(state)
+  noteAccounts(state)
   noteCpuShare(state)
   stateNow = withAttention(state)
   writeStateSoon()

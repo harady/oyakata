@@ -16,7 +16,7 @@ import { join } from 'node:path'
 import { claudeTokensSinceCompaction, codexRolloutInfo, isValidVendorSessionId, parseClaudeTranscriptLine, parseCodexRolloutLine, type AgentInfo, type ChatEntry } from '@oyakata/core'
 import type { ChatPart } from '../shared/api'
 import { withImageAddresses } from './chatImages.ts'
-import { claudeHome, codexHome } from './vendorHome.ts'
+import { claudeHomes, codexHomes } from './vendorHome.ts'
 
 export type ChatVendor = 'claude' | 'codex'
 
@@ -65,21 +65,23 @@ export const readingAt = (r: Reading): number => r.offset - r.partial.length
  * Where Claude Code keeps the conversations of a folder: under its projects, the folder's path
  * with every character other than a letter or a digit made a dash.
  */
-function claudeProjectFile(cwd: string, vendorSessionId: string): string {
-  return join(claudeHome(), 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${vendorSessionId}.jsonl`)
+function claudeProjectFiles(cwd: string, vendorSessionId: string): string[] {
+  return claudeHomes().map((home) => join(home, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${vendorSessionId}.jsonl`))
 }
 
 function findClaudeTranscript(vendorSessionId: string): string | null {
-  const projects = join(claudeHome(), 'projects')
-  let folders: string[]
-  try {
-    folders = readdirSync(projects)
-  } catch {
-    return null
-  }
-  for (const folder of folders) {
-    const path = join(projects, folder, `${vendorSessionId}.jsonl`)
-    if (existsSync(path)) return path
+  for (const home of claudeHomes()) {
+    const projects = join(home, 'projects')
+    let folders: string[]
+    try {
+      folders = readdirSync(projects)
+    } catch {
+      continue
+    }
+    for (const folder of folders) {
+      const path = join(projects, folder, `${vendorSessionId}.jsonl`)
+      if (existsSync(path)) return path
+    }
   }
   return null
 }
@@ -93,7 +95,14 @@ function list(dir: string): string[] {
 }
 
 function findCodexRollout(vendorSessionId: string): string | null {
-  const root = join(codexHome(), 'sessions')
+  for (const home of codexHomes()) {
+    const found = findCodexRolloutIn(join(home, 'sessions'), vendorSessionId)
+    if (found) return found
+  }
+  return null
+}
+
+function findCodexRolloutIn(root: string, vendorSessionId: string): string | null {
   const suffix = `-${vendorSessionId}.jsonl`
   // Newest day first: a session being watched is usually recent.
   for (const year of list(root))
@@ -359,8 +368,7 @@ export function readNew(r: Reading): { entries: ChatEntry[]; reset: boolean; mor
   // known from the session's folder: looked at on every poll (one file), so the message shows
   // at once; the search of every folder stays as slow as before.
   if (!r.path && r.vendor === 'claude' && r.folder) {
-    const expected = claudeProjectFile(r.folder, r.vendorSessionId)
-    if (existsSync(expected)) r.path = expected
+    r.path = claudeProjectFiles(r.folder, r.vendorSessionId).find((expected) => existsSync(expected)) ?? null
   }
   if (!r.path && Date.now() - r.lookedAt >= LOOK_MS) {
     r.lookedAt = Date.now()

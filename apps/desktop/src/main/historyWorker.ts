@@ -36,7 +36,7 @@ import {
 } from '@oyakata/core'
 import type { FileHandle } from 'node:fs/promises'
 import type { HistoryRequest, HistoryResponse, PastConversationList } from './history'
-import { claudeHome, codexHome, grokHome } from './vendorHome.ts'
+import { claudeHome, claudeHomes, codexHome, codexHomes, grokHome, setAccountHomes, type AccountHomes } from './vendorHome.ts'
 
 const DEFAULT_LIMIT = 32
 const HISTORY_MAX = 5000
@@ -70,6 +70,8 @@ interface Found {
   mtimeMs: number
   size: number
   revision: string
+  /** The folder of the account it was had with, when not the usual one. */
+  account?: string
   /** Antigravity: the conversation as its CLI lists it (its folder and title). */
   listed?: AntigravityListed
 }
@@ -107,20 +109,26 @@ async function inTurns<T, R>(items: readonly T[], n: number, fn: (item: T) => Pr
   return out
 }
 
+const accountOf = (home: string, usual: string): { account?: string } => (home === usual ? {} : { account: home })
+
 /** Every conversation file there is (named and timed only). */
 async function findAll(vendors: readonly HistoryVendor[]): Promise<Found[]> {
-  const all: { vendor: HistoryVendor; file: string; listed?: AntigravityListed }[] = []
+  const all: Pick<Found, 'vendor' | 'file' | 'listed' | 'account'>[] = []
   if (vendors.includes('claude')) {
     // One folder per working folder; reading top-level files skips subagents' conversations.
-    const paths = await inTurns(await dirs(join(claudeHome(), 'projects')), 16, (d) => files(d, (n) => UUID_FILE.test(n)))
-    for (const file of paths.flat()) all.push({ vendor: 'claude', file })
+    for (const home of claudeHomes()) {
+      const paths = await inTurns(await dirs(join(home, 'projects')), 16, (d) => files(d, (n) => UUID_FILE.test(n)))
+      for (const file of paths.flat()) all.push({ vendor: 'claude', file, ...accountOf(home, claudeHome()) })
+    }
   }
   if (vendors.includes('codex')) {
-    const years = await dirs(join(codexHome(), 'sessions'))
-    const months = (await inTurns(years, 8, dirs)).flat()
-    const days = (await inTurns(months, 8, dirs)).flat()
-    const paths = await inTurns(days, 16, (d) => files(d, (n) => n.startsWith('rollout-') && n.endsWith('.jsonl')))
-    for (const file of paths.flat()) all.push({ vendor: 'codex', file })
+    for (const home of codexHomes()) {
+      const years = await dirs(join(home, 'sessions'))
+      const months = (await inTurns(years, 8, dirs)).flat()
+      const days = (await inTurns(months, 8, dirs)).flat()
+      const paths = await inTurns(days, 16, (d) => files(d, (n) => n.startsWith('rollout-') && n.endsWith('.jsonl')))
+      for (const file of paths.flat()) all.push({ vendor: 'codex', file, ...accountOf(home, codexHome()) })
+    }
   }
   if (vendors.includes('grok')) {
     const paths = await inTurns(await dirs(join(grokHome(), 'sessions')), 16, dirs)
@@ -196,11 +204,8 @@ function remember<T>(entries: Map<string, T>, file: string, value: T, max: numbe
 }
 
 async function codexNames(): Promise<Map<string, string>> {
-  try {
-    return codexThreadNames(await readFile(join(codexHome(), 'session_index.jsonl'), 'utf8'))
-  } catch {
-    return new Map()
-  }
+  const texts = await Promise.all(codexHomes().map((home) => readFile(join(home, 'session_index.jsonl'), 'utf8').catch(() => '')))
+  return new Map(texts.flatMap((text) => [...codexThreadNames(text)]))
 }
 
 /** A conversation of Grok Build or Antigravity: its file's head (and Grok Build's summary beside it). */
@@ -233,6 +238,11 @@ async function readOther1(f: Found): Promise<PastConversation | null> {
 }
 
 async function readOne(f: Found, names: ReadonlyMap<string, string>): Promise<PastConversation | null> {
+  const c = await readFound(f, names)
+  return c && f.account ? { ...c, accountFolder: f.account } : c
+}
+
+async function readFound(f: Found, names: ReadonlyMap<string, string>): Promise<PastConversation | null> {
   if (f.vendor === 'grok' || f.vendor === 'antigravity') return readOther1(f)
   const had = read.get(f.file)
   if (had?.revision === f.revision) {
@@ -271,7 +281,7 @@ async function listPastConversations(limit: unknown, fresh: unknown, selection: 
   const n = typeof limit === 'number' && Number.isInteger(limit) && limit > 0 ? Math.min(limit, HISTORY_MAX) : DEFAULT_LIMIT
   const vendors = Array.isArray(selection) ? HISTORY_VENDORS.filter((vendor) => selection.includes(vendor)) : HISTORY_VENDORS
   if (!vendors.length) return { conversations: [], more: false }
-  const key = vendors.join(',')
+  const key = [...vendors, ...claudeHomes(), ...codexHomes()].join('\n')
   if (fresh !== true && last && key === last.key && last.limit >= n && Date.now() - last.at < FRESH_MS) {
     return { conversations: last.list.conversations.slice(0, n), more: last.list.more || last.list.conversations.length > n }
   }
@@ -314,16 +324,22 @@ async function pastConversationDetails(file: unknown, vendor: unknown): Promise<
   }
 }
 
+/** Claude Code's folders of conversations, one per working folder, of every account. */
+async function claudeProjects(): Promise<{ project: string; account?: string }[]> {
+  const all = await Promise.all(claudeHomes().map(async (home) => (await dirs(join(home, 'projects'))).map((project) => ({ project, ...accountOf(home, claudeHome()) }))))
+  return all.flat()
+}
+
 /** A CLI resume can name an older conversation that was never shown in the history list. */
 async function findPastClaudeConversation(id: string): Promise<PastConversation | null> {
   if (!UUID_FILE.test(id + '.jsonl')) return null
-  const projects = await dirs(join(claudeHome(), 'projects'))
-  const found = await inTurns(projects, 16, async (project) => {
+  const projects = await claudeProjects()
+  const found = await inTurns(projects, 16, async ({ project, account }) => {
     const file = join(project, id + '.jsonl')
     const metadata = await lstat(file).catch(() => null)
     if (!metadata?.isFile()) return null
     const { mtimeMs, size } = metadata
-    const c = await readOne({ vendor: 'claude', file, mtimeMs, size, revision: JSON.stringify([mtimeMs, size]) }, new Map())
+    const c = await readOne({ vendor: 'claude', file, mtimeMs, size, account, revision: JSON.stringify([mtimeMs, size]) }, new Map())
     return c && c.id.toLowerCase() === id && isAbsolute(c.cwd) && !isNetworkPath(c.cwd) && existsSync(c.cwd) ? { ...c, id } : null
   })
   return found.filter((c): c is PastConversation => c !== null).sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null
@@ -350,8 +366,8 @@ function launchSourceIn(line: string): string {
  */
 async function launchParentOf(vendorSessionId: unknown): Promise<string | null> {
   if (typeof vendorSessionId !== 'string' || !UUID_FILE.test(vendorSessionId + '.jsonl')) return null
-  const projects = await dirs(join(claudeHome(), 'projects'))
-  const files = await inTurns(projects, 16, async (project) => {
+  const projects = await claudeProjects()
+  const files = await inTurns(projects, 16, async ({ project }) => {
     const file = join(project, vendorSessionId + '.jsonl')
     return (await lstat(file).catch(() => null))?.isFile() ? file : null
   })
@@ -434,7 +450,8 @@ function forgetConversation(file: unknown): { forgotten: true } {
 // read while a larger list is in progress.
 let listQueue = Promise.resolve()
 const port = parentPort!
-port.on('message', ({ id, request }: { id: number; request: HistoryRequest }) => {
+port.on('message', ({ id, request, homes }: { id: number; request: HistoryRequest; homes: AccountHomes }) => {
+  setAccountHomes(homes)
   const respond = (result: HistoryResponse) => port.postMessage({ id, result })
   const fail = () => port.postMessage({ id })
   if (request.kind === 'details') {

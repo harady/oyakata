@@ -845,13 +845,13 @@ export interface OyakataApi {
    * settings are read again each time. `cwd` adds that folder's own settings. `light`: for a list
    * of the agents, running only the CLIs that may run unasked (see agentCheck.ts).
    */
-  checkAgent(vendor: VendorId, command: string, force?: boolean, cwd?: string, light?: boolean): Promise<AgentCheck>
+  checkAgent(vendor: VendorId, command: string, force?: boolean, cwd?: string, light?: boolean, account?: string): Promise<AgentCheck>
   /** The newer release of an agent's program than the installed one (its version), or null. */
   agentUpdate(vendor: VendorId): Promise<string | null>
   /** The person's home folder. */
   homeFolder(): Promise<string>
   /** The permission mode the agent starts in when none is passed to it, in that folder, as its settings set it. */
-  defaultPermission(vendor: VendorId, cwd: string): Promise<DefaultPermission>
+  defaultPermission(vendor: VendorId, cwd: string, account?: string): Promise<DefaultPermission>
   /** Of these commands, the ones whose program is here (by its first word), looked for all at once. */
   findAgents(commands: string[], force?: boolean): Promise<string[]>
   /** Whether Windows has a Linux distribution available to start as a shell. */

@@ -16,6 +16,7 @@ import { parseClaudeTranscriptLine, type ChatEntry } from './chat.ts'
 import { parseCodexRolloutLine } from './codexChat.ts'
 import { codexRolloutInfo } from './agentInfo.ts'
 import { defaultTitle, type AppState, type Session, type SessionView, type VendorId } from './index.ts'
+import { accountOfFolder } from './accounts.ts'
 import { newId } from './ids.ts'
 import { cleanName } from './names.ts'
 import { isValidVendorSessionId } from './resume.ts'
@@ -64,6 +65,8 @@ export interface PastConversation {
   scheduledTask?: string
   /** The ID of the conversation that started it, when its file says so. */
   parent?: string
+  /** The folder of the account it was had with, when not the usual one (see accounts.ts). */
+  accountFolder?: string
 }
 
 /** What the head of a conversation's file says. `done`: all of it was found (else more of the head may tell). */
@@ -530,7 +533,7 @@ export function sessionOfConversation(state: AppState, vendor: HistoryVendor, id
  */
 export function resumePastConversation(
   state: AppState,
-  c: Pick<PastConversation, 'vendor' | 'id' | 'cwd' | 'title'> & Partial<Pick<PastConversation, 'parent'>> & { worktree?: SessionWorktree },
+  c: Pick<PastConversation, 'vendor' | 'id' | 'cwd' | 'title'> & Partial<Pick<PastConversation, 'parent' | 'accountFolder'>> & { worktree?: SessionWorktree },
   id: string = newId('s'),
   view?: SessionView,
 ): { state: AppState; session: Session; existing: boolean } | null {
@@ -545,6 +548,7 @@ export function resumePastConversation(
     }
     return { state: back, session, existing: true }
   }
+  const account = accountOfFolder(state.settings, c.vendor, c.accountFolder)
   const session: Session = {
     id,
     vendor: c.vendor,
@@ -552,6 +556,7 @@ export function resumePastConversation(
     title: c.title.trim() || c.id.slice(0, 8),
     createdAt: Date.now(),
     vendorSessionId: c.id,
+    ...(account ? { account } : {}),
     ...(c.parent && c.parent !== c.id && isValidVendorSessionId(c.parent) ? { launchedFrom: c.parent } : {}),
     ...(c.vendor === 'codex' ? { titleTracksCodex: true } : {}),
     ...newSessionViewFields(state.settings, c.vendor, view),

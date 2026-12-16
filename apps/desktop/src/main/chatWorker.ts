@@ -9,9 +9,12 @@ import { imagesWritten, setChatImageFolder } from './chatImages'
 import { newReading, readConversation, readingAt, readNew, readNewer, readOlder, readPart, readToolDetail, type ChatVendor, type Reading } from './chatRead'
 import type { ChatRange } from './chatSearch'
 import { outlineConversation } from './chatOutline'
+import { setAccountHomes, type AccountHomes } from './vendorHome'
 
 export type ChatWorkerRequest =
   | { kind: 'images'; folder: string }
+  /** The accounts' folders, where conversations are looked for too. */
+  | { kind: 'homes'; homes: AccountHomes }
   | { kind: 'watch'; key: string; gen: number; vendor: ChatVendor; vendorSessionId: string; from: number; folder?: string; fromEnd?: boolean }
   | { kind: 'unwatch'; key: string }
   | { kind: 'folder'; key: string; folder: string }
@@ -118,6 +121,9 @@ parentPort?.on('message', (m: ChatWorkerRequest) => {
   switch (m.kind) {
     case 'images':
       setChatImageFolder(m.folder)
+      return
+    case 'homes':
+      setAccountHomes(m.homes)
       return
     case 'watch': {
       unwatch(m.key)

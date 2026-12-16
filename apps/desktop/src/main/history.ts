@@ -4,6 +4,7 @@ import { isAbsolute, join, relative, sep } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { foldersOfConversations, type HistoryVendor, type PastConversation, type PastConversationDetails, type PastTranscript } from '@oyakata/core'
 import { isLocalPath } from './pathChecks'
+import { accountHomes } from './vendorHome'
 
 export interface PastConversationList {
   conversations: PastConversation[]
@@ -75,7 +76,7 @@ async function ask(request: HistoryRequest): Promise<HistoryResponse | undefined
   try {
     const current = historyWorker()
     return await new Promise((resolve) => {
-      current.postMessage({ id, request })
+      current.postMessage({ id, request, homes: accountHomes() })
       pending.set(id, resolve)
     })
   } catch (err) {

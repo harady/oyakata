@@ -14,6 +14,7 @@ import type { ChatVendor } from './chatRead'
 import type { ChatRange } from './chatSearch'
 import type { ChatWorkerMessage, ChatWorkerRequest } from './chatWorker'
 import { StartsOverAndOver } from './startsOverAndOver'
+import { accountHomes, onAccountHomes } from './vendorHome'
 
 export { conversationFile, readClaudeCompacted, readCodexInfo, type ChatVendor } from './chatRead'
 
@@ -128,8 +129,10 @@ function chatWorker(): Worker | null {
   worker = current
   const images = chatImageFolder()
   if (images) current.postMessage({ kind: 'images', folder: images } satisfies ChatWorkerRequest)
+  current.postMessage({ kind: 'homes', homes: accountHomes() } satisfies ChatWorkerRequest)
   return current
 }
+onAccountHomes(() => worker?.postMessage({ kind: 'homes', homes: accountHomes() } satisfies ChatWorkerRequest))
 
 /** How long an answer of the worker is waited for: one stuck (not stopped) leaves its asker no answer. */
 const ASK_WAIT_MS = 30_000
