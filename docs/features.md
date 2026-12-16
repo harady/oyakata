@@ -41,6 +41,7 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 
 - Claude Code and Codex sessions run as a chat or in a terminal (a terminal one can also be shown as a chat, and either can continue in the other). The chat has Markdown tables and images (an image Codex made is shown above the answer, and a screenshot or image file a tool read as a thumbnail under its call), and Claude Code's permission prompts, questions and plan approvals, and Codex's permission prompts, can be answered there.
 - Grok Build and Antigravity sessions can be started as a chat too, one with no terminal.
+- In a Grok Build or Antigravity chat, a message that starts with a command the agent does not have (such as `/rewind`) is not sent, so no tokens are spent on it; a line above the box says so and the words stay to edit.
 - A reply being written appears smoothly: the newest words come in from faint to full ink (not when the system asks for less motion).
 - Beside a message you sent, the rewind menu can also **continue in a new chat** (Claude Code and Codex): the conversation up to before that message is copied into a new tab with the message back in its box, and the original chat is kept as it is. Both chats use the same files.
 - In a Grok Build or Antigravity chat, an image a tool made or read is shown as a thumbnail under its call, as in a Claude Code or Codex chat. A path such as `images/portrait.jpg` in a Grok Build reply opens the image it made.
