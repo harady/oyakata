@@ -19,6 +19,7 @@ import {
   MOBILE_PAIR_MS,
   MOBILE_PHOTO_BYTES,
   mobileDeviceName,
+  renamedMobileDevice,
   newVapidKeys,
   parseMobileAct,
   parseMobileAnswer,
@@ -46,6 +47,8 @@ import { pastedImageExtension, saveAttachment } from './attachments'
 interface Device {
   id: string
   name: string
+  /** The person typed this name: what the phone calls itself does not replace it. */
+  named?: true
   tokenHash: string
   createdAt: number
   lastSeenAt?: number
@@ -153,6 +156,7 @@ function loadDevices(): void {
                 {
                   id: x.id,
                   name: mobileDeviceName(x.name),
+                  ...(x.named === true ? { named: true as const } : {}),
                   tokenHash: x.tokenHash,
                   createdAt: x.createdAt,
                   ...(typeof x.lastSeenAt === 'number' ? { lastSeenAt: x.lastSeenAt } : {}),
@@ -467,6 +471,12 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId) || file === null) return send(res, 400, { error: 'Not something a phone can ask.' })
     return send(res, 200, await hooks.changes(sessionId, file))
   }
+  // What this phone is called: said by the page each time it opens, and typed by the person in its settings.
+  if (req.method === 'POST' && url === '/api/device') {
+    const body = (await readBody(req)) as { own?: unknown; given?: unknown } | null
+    rename(device, body ?? {})
+    return send(res, 200, { name: device.name })
+  }
   // The phone leaves of its own: as removed from the computer.
   if (req.method === 'POST' && url === '/api/unpair') {
     send(res, 200, { ok: true })
@@ -739,7 +749,24 @@ export function newPairing(): MobilePairing | null {
 }
 
 export function mobileDevices(): MobileDevice[] {
-  return devices.map((d) => ({ id: d.id, name: d.name, createdAt: d.createdAt, ...(d.lastSeenAt ? { lastSeenAt: d.lastSeenAt } : {}) }))
+  const open = new Set([...streams].map((s) => s.deviceId))
+  return devices.map((d) => ({ id: d.id, name: d.name, createdAt: d.createdAt, ...(d.lastSeenAt ? { lastSeenAt: d.lastSeenAt } : {}), ...(open.has(d.id) ? { connected: true as const } : {}) }))
+}
+
+function rename(device: Device, said: { own?: unknown; given?: unknown }): void {
+  const next = renamedMobileDevice(device, said)
+  if (!next) return
+  device.name = next.name
+  if (next.named) device.named = true
+  else delete device.named
+  saveDevices()
+  onDevicesChanged()
+}
+
+/** The name typed on the computer for a paired phone. */
+export function renameMobileDevice(id: string, name: string): void {
+  const device = devices.find((d) => d.id === id)
+  if (device && name.trim()) rename(device, { given: name })
 }
 
 /** Unpairs a phone: its token stops working at once, and its open stream ends. */

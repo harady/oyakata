@@ -95,6 +95,8 @@ export interface MobileDevice {
   name: string
   createdAt: number
   lastSeenAt?: number
+  /** Its page is open and connected now. */
+  connected?: boolean
 }
 
 /** Whether a vendor CLI is installed and signed in, the models it offers, and what it starts with by default. */
@@ -619,6 +621,7 @@ export interface OyakataApi {
   mobilePair(): Promise<MobilePairing | null>
   mobileDevices(): Promise<MobileDevice[]>
   removeMobileDevice(id: string): Promise<void>
+  renameMobileDevice(id: string, name: string): Promise<void>
   /** Called when a phone is paired or removed. */
   onMobileDevices(listener: () => void): () => void
   relayStatus(): Promise<RelayStatus>

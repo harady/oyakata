@@ -250,6 +250,39 @@ try {
     check('the computer lists the other phone only', await until(async () => (await modal.locator('.mobile-devices li').count()) === 1))
   }
   {
+    // A phone is named on either side, and the computer says which is connected.
+    const row = modal.locator('.mobile-devices li')
+    const listed = async () => (await row.locator('.md-name').innerText().catch(() => '')).trim()
+    check('the computer says the phone is connected', await until(async () => (await row.locator('.md-when').innerText()).includes('Connected'), 20_000))
+    await row.locator('button.md-name').click()
+    await row.locator('input.md-rename').fill('Given up')
+    await row.locator('input.md-rename').press('Escape')
+    // Escape closes the settings (as in every field there), and nothing typed is kept.
+    await modal.waitFor({ state: 'detached' })
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await modal.locator('.settings-nav').getByRole('button', { name: 'Phone' }).click()
+    check('Escape leaves the name as it was', await until(async () => !['', 'Given up'].includes(await listed())), await listed())
+    await row.locator('button.md-name').click()
+    await row.locator('input.md-rename').fill('Work phone')
+    await row.locator('.md-when').click()
+    check('a name typed on the computer is kept on leaving the box', await until(async () => (await listed()) === 'Work phone'))
+    await phone.locator('.phone-gear').click()
+    const own = phone.locator('.phone-rename input')
+    check('the page’s settings show that name', await until(async () => (await own.inputValue().catch(() => '')) === 'Work phone'))
+    await own.fill('Pocket')
+    await phone.locator('.phone-rename button').click()
+    check('a name typed on the phone shows on the computer', await until(async () => (await listed()) === 'Pocket', 20_000), await listed())
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
+      w.webContents.invalidate()
+      await new Promise((r) => setTimeout(r, 300))
+      return (await w.webContents.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shotsDir, 'mobile-phone-settings.png'), Buffer.from(png, 'base64'))
+    await phone.goBack().catch(() => {})
+    await until(async () => (await phone.locator('.phone-sessions').count()) === 1)
+  }
+  {
     const png = await app.evaluate(async ({ BrowserWindow }) => {
       const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
       w.webContents.invalidate()

@@ -1669,6 +1669,8 @@ button.p-branch:hover { text-decoration: underline; }
 .mobile-devices { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .mobile-devices li { display: flex; align-items: baseline; gap: 8px; }
 .md-when { font-size: 12px; }
+.md-name { border: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.md-name:hover { text-decoration: underline; }
 
 /* The app's browser: its pages are laid over their panes' places (below the resizers, drop
    targets, menus and dialogs, which stay above them) */

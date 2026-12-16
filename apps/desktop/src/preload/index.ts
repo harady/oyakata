@@ -109,6 +109,7 @@ const api: OyakataApi = {
   mobilePair: () => ipcRenderer.invoke('mobile:pair'),
   mobileDevices: () => ipcRenderer.invoke('mobile:devices'),
   removeMobileDevice: (id) => ipcRenderer.invoke('mobile:remove-device', id),
+  renameMobileDevice: (id, name) => ipcRenderer.invoke('mobile:rename-device', id, name),
   onMobileDevices: (listener) => {
     const handler = () => listener()
     ipcRenderer.on('mobile:devices-changed', handler)
