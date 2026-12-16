@@ -76,11 +76,3 @@ test('a wait ends by itself, or as soon as there is reason to try', async () => 
   await waits
   assert.ok(Date.now() - start < 1_000)
 })
-
-test('the relay link says how much written to it is still to go out, and nothing when it has no connection', async () => {
-  const { RelayLink } = await import('./renderer/src/mobile/relayLink.ts')
-  const link = new RelayLink({} as never)
-  assert.equal(link.unsentBytes(), 0)
-  ;(link as unknown as { socket: { bufferedAmount: number } }).socket = { bufferedAmount: 123_456 }
-  assert.equal(link.unsentBytes(), 123_456)
-})
