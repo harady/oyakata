@@ -459,7 +459,7 @@ try {
   const before = readFileSync(argsLog, 'utf8').trim().split('\n').length
   await draft.getByRole('textbox').fill('hello again')
   await draft.getByRole('button', { name: /Start chat/ }).click()
-  const started = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id !== 's_agy' && s.vendor === 'antigravity' && !s.draft && !s.title.endsWith('(fork)'))
+  const started = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id !== 's_agy' && s.vendor === 'antigravity' && !s.draft && s.vendorSessionId !== COPY)
   check('started as a chat, it runs over ACP with no terminal', await until(() => started()?.chatOnly === true && readFileSync(argsLog, 'utf8').trim().split('\n').length > before), JSON.stringify(started()))
   check('and its first message goes as a prompt', await until(() => sent().filter((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'hello again')).length === 1))
   await idle(page)
