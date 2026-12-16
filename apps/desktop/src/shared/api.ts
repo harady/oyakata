@@ -580,6 +580,9 @@ export interface OyakataApi {
   openWindow(workbenchId: string, at?: { x: number; y: number }): void
   /** Where the pointer is, when that is out of every window of the app (a tab was let go there); else null. */
   pointerOutside(): Promise<{ x: number; y: number } | null>
+  /** The tab of a window made for one is dragged (null: no more), so the other windows can take it. */
+  tabDragged(tab: { sessionId: string; workbenchId: string } | null): void
+  onTabDragged(listener: (tab: { sessionId: string; workbenchId: string } | null) => void): () => void
   /** This window closes: the tab it was made for goes back first (see core's tabWindow.ts). */
   onPutBack(listener: () => void): () => void
   /** The workbenches other windows show (each window shows one, and no two the same). */

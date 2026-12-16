@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import {
   activeWorkbench,
   defaultSessionView,
+  leaveTabWindow,
   moveTabBack,
   moveTabToWindow,
   handOffSession,
@@ -405,6 +406,9 @@ export function App() {
   }, [toShow, state])
   // A New session page whose tab or pane was closed leaves nothing behind.
   const update = useCallback((fn: (s: AppState) => AppState) => setState((s) => (s ? pruneDrafts(fn(s)) : s)), [])
+  // The tab of another window, made for it, is dragged: it can be dropped here as one of this window's.
+  useEffect(() => window.oyakata.onTabDragged((tab) =>
+    setDrag((now) => (tab ? { sessionId: tab.sessionId, fromPaneId: null, fromWorkbenchId: tab.workbenchId } : now?.fromWorkbenchId ? null : now))), [])
   // This window, made for a tab, closes: the tab goes back where it was.
   useEffect(() => window.oyakata.onPutBack(() => update((s) => moveTabBack(s, s.activeWorkbenchId))), [update])
   // Remember each session's vendor conversation so the next launch resumes it.
@@ -705,20 +709,34 @@ export function App() {
   const shownPages = webTabsIn(wb.layout).flatMap((id) => pagesById.get(webTabPage(id)) ?? [])
   const focusedId = activePane.id
   const changeLayout = (fn: (layout: LayoutNode) => LayoutNode) => update((s) => updateLayout(s, wb.id, fn))
+  /** Dropped here: a tab of another window leaves that one. */
+  const dropped = () => {
+    const from = drag?.fromWorkbenchId
+    if (drag && from) {
+      update((s) => leaveTabWindow(s, from, drag.sessionId))
+      window.oyakata.tabDragged(null)
+    }
+    setDrag(null)
+  }
   const dropAtEdge = (side: 'left' | 'right' | 'top' | 'bottom') => {
     if (!drag) return
     const placed = dropSessionAtEdge(wb.layout, drag.sessionId, side, drag.fromPaneId)
     if (placed.layout !== wb.layout) {
       changeLayout((l) => (l === wb.layout ? placed.layout : dropSessionAtEdge(l, drag.sessionId, side, drag.fromPaneId).layout))
       setFocusedPaneId(placed.paneId)
-    }
-    setDrag(null)
+      dropped()
+    } else setDrag(null)
   }
   const mayCloseTab = (paneId: string, id: string) =>
     !findPane(wb.layout, paneId)?.pinnedTabs?.includes(id) || confirm(t('Close this pinned tab?'))
-  const startTabDrag = (source: DragSource) => setDrag({
-    ...source, pinned: paneHolding(wb.layout, source.sessionId)?.pinnedTabs?.includes(source.sessionId),
-  })
+  const startTabDrag = (source: DragSource) => {
+    setDrag({ ...source, pinned: paneHolding(wb.layout, source.sessionId)?.pinnedTabs?.includes(source.sessionId) })
+    if (wb.from && source.fromPaneId && sessionsById.has(source.sessionId)) window.oyakata.tabDragged({ sessionId: source.sessionId, workbenchId: wb.id })
+  }
+  const endTabDrag = () => {
+    setDrag(null)
+    if (wb.from) window.oyakata.tabDragged(null)
+  }
   const closeFromLayout = (fn: (layout: LayoutNode) => LayoutNode) => {
     closeFileTabs(() => stateRef.current, wb.id, () => update((s) => forgetClosedPages(updateLayout(s, wb.id, fn))), fn)
   }
@@ -1144,11 +1162,11 @@ export function App() {
     drag,
     onFocus: setFocusedPaneId,
     onDragStart: startTabDrag,
-    onDragEnd: () => setDrag(null),
+    onDragEnd: endTabDrag,
     onDrop: (targetPaneId: string, side: DropSide) => {
       if (drag) changeLayout((l) => dropSession(l, drag.sessionId, targetPaneId, side, drag.fromPaneId))
       setFocusedPaneId(targetPaneId)
-      setDrag(null)
+      dropped()
     },
     onSplit: (paneId: string, side: 'right' | 'bottom') => {
       // Worked out from the layout on screen, so the new pane is known now and takes the focus
@@ -1180,7 +1198,7 @@ export function App() {
     onTabDrop: (paneId: string, index: number) => {
       if (drag) changeLayout((l) => moveTab(l, drag.sessionId, paneId, index))
       setFocusedPaneId(paneId)
-      setDrag(null)
+      dropped()
     },
     onOpenShell: (paneId: string, sessionId: string, side?: 'right' | 'bottom', windowsShell?: WindowsShellPreset) => {
       const id = newId('s')
@@ -1717,7 +1735,7 @@ export function App() {
           onPullRequestState={updatePullRequestState}
           onPullRequestChanged={changePullRequest}
           onDragStart={(id) => startTabDrag({ sessionId: id, fromPaneId: null })}
-          onDragEnd={() => setDrag(null)}
+          onDragEnd={endTabDrag}
           update={update}
           onNewWorkbench={newWorkbench}
           onSwitchWorkbench={switchWorkbench}

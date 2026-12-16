@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addSession, createInitialState, goesBackWhenClosed, moveTabBack, moveTabToWindow, panesOf, parseState, removeWorkbench, savedState, sessionsInLayout, setPaneSession, splitPane, tabsOf, updateLayout, type AppState } from './index.ts'
+import { addSession, createInitialState, goesBackWhenClosed, leaveTabWindow, moveTabBack, moveTabToWindow, panesOf, parseState, removeWorkbench, savedState, sessionsInLayout, setPaneSession, splitPane, tabsOf, updateLayout, type AppState } from './index.ts'
 
 /** Main, its first pane holding three sessions as tabs. */
 function three(): { state: AppState; ids: string[]; pane: string } {
@@ -69,4 +69,21 @@ test('a window made more of stays a workbench when closed, and one tab of it can
   assert.ok(held(back, main).includes(ids[0]!))
   assert.deepEqual(held(back, 'wb_tab'), [ids[1]])
   assert.equal(panesOf(tab(back)!.layout).flatMap(tabsOf).length, 1)
+})
+
+test('a tab another window took leaves its own, which goes away once empty', () => {
+  const { state, ids } = three()
+  const main = state.activeWorkbenchId
+  const out = moveTabToWindow(state, ids[0]!, 'wb_tab')
+  const left = leaveTabWindow(out, 'wb_tab', ids[0]!)
+  assert.deepEqual(left.workbenches.map((w) => w.id), [main])
+  assert.equal(left.activeWorkbenchId, main)
+  const split = updateLayout(out, 'wb_tab', (l) => splitPane(l, panesOf(l)[0]!.id, 'right', ids[1]).layout)
+  assert.deepEqual(held(leaveTabWindow(split, 'wb_tab', ids[0]!), 'wb_tab'), [ids[1]])
+  // Not one made by hand, nor the one this window shows, nor a tab it does not hold.
+  assert.equal(leaveTabWindow({ ...out, activeWorkbenchId: 'wb_tab' }, main, ids[1]!).workbenches.length, 2)
+  assert.deepEqual(held(leaveTabWindow({ ...out, activeWorkbenchId: 'wb_tab' }, main, ids[1]!), main), [ids[1], ids[2]])
+  const shown = { ...out, activeWorkbenchId: 'wb_tab' }
+  assert.equal(leaveTabWindow(shown, 'wb_tab', ids[0]!), shown)
+  assert.equal(leaveTabWindow(out, 'wb_tab', ids[2]!), out)
 })

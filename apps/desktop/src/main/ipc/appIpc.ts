@@ -59,7 +59,7 @@ import { setTrayWords } from '../tray'
 import { builtInUpdateFolder } from '../updater'
 import { readUsage } from '../usage'
 import { addViewer, chatsShownChanged, inFront, readWorkbench } from '../viewers'
-import { badge, copyToClipboard, foldLater, foldState, openWantedWindows, openWorkbenchWindow, pagesUp, pointerOutside, runMenuAction, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, trayWords } from '../windowManager'
+import { badge, copyToClipboard, foldLater, foldState, openWantedWindows, openWorkbenchWindow, pagesUp, pointerOutside, runMenuAction, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, tellTabDragged, trayWords } from '../windowManager'
 import { gitHead, missingFolders } from '../worktrees'
 import { accountFolder, registerAgentCheckIpc } from './agentCheckIpc'
 import { registerBrowserIpc } from './browserIpc'
@@ -125,7 +125,10 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     if (Object.keys(set).length) passed.set = set
     else delete passed.set
     // Only what the other windows have to take (a switch of workbench is this window's own).
-    if (Object.keys(passed).length) sendStatePatch(passed, from)
+    // A window whose tab another took closes (see settleWindows): told of it, its page would show some
+    // other workbench until then, and wake one that sleeps.
+    const going = openWindows().filter((w) => w !== from && w.ofTab && patch.workbenches?.remove?.includes(w.workbenchId ?? ''))
+    if (Object.keys(passed).length) sendStatePatch(passed, from, ...going)
     settleWindows()
     openWantedWindows()
   }
@@ -244,6 +247,10 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.on('window:open', (_e, workbenchId: unknown, at: unknown) => {
     const point = at && typeof at === 'object' ? (at as { x?: unknown; y?: unknown }) : null
     if (typeof workbenchId === 'string') openWorkbenchWindow(workbenchId, Number.isFinite(point?.x) && Number.isFinite(point?.y) ? { x: point!.x as number, y: point!.y as number } : undefined)
+  })
+  ipcMain.on('tab:dragged', (e, tab: unknown) => {
+    const { sessionId, workbenchId } = (tab && typeof tab === 'object' ? tab : {}) as { sessionId?: unknown; workbenchId?: unknown }
+    tellTabDragged(e.sender.id, typeof sessionId === 'string' && typeof workbenchId === 'string' ? { sessionId, workbenchId } : null)
   })
   ipcMain.handle('window:pointer-outside', () => pointerOutside())
   ipcMain.handle('window:elsewhere', (e) => shownElsewhere(windowOf(e.sender)))
