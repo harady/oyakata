@@ -44,7 +44,7 @@ import { entries, currentPool, poolElement, settingsSource, sessionsSource, know
 import type { Drawing, Entry } from './terminalTypes'
 import { notStarted, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus, statusOf, onStatus } from './terminalStatus'
 import { wasInterrupted, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
-import { sendWhenReady } from './terminalFirstMessage'
+import { FIRST_MESSAGE_TIMEOUT_MS, sendWhenReady } from './terminalFirstMessage'
 import { sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
 import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo } from './terminalStores'
 import { clearHoveredFor } from './terminalLinks'
@@ -581,13 +581,22 @@ export function openHiddenDrawing(session: Session, e: Entry): Drawing {
 /** Sessions being started for a message of the person's: that is what comes next, not a word to go on with a turn cut short. */
 const startedToSend = new Set<string>()
 
+/** Sends a phone's message once the agent it was started for is ready; one that does not go in time is not sent later, and the phone is told. */
+export function sendForPhone(sessionId: string, text: string, files: { vendor: string; attachments: readonly ChatAttachment[] }, onDone?: () => void): void {
+  const done = (sent: boolean) => {
+    onDone?.()
+    if (!sent) window.oyakata.phoneMessageNotSent(sessionId)
+  }
+  sendWhenReady(sessionId, text, done, files, undefined, FIRST_MESSAGE_TIMEOUT_MS)
+}
+
 /** Starts a session that is not running, unseen, and sends it `text` once its agent is ready. */
 export function startToSend(session: Session, text: string, attachments: readonly ChatAttachment[]): void {
   startedToSend.add(session.id)
   const e = ensure(session)
   if (e.status === 'exited' && !e.starting) restart(session)
   else startHidden(session)
-  sendWhenReady(session.id, text, () => startedToSend.delete(session.id), { vendor: session.vendor, attachments })
+  sendForPhone(session.id, text, { vendor: session.vendor, attachments }, () => startedToSend.delete(session.id))
 }
 
 /** The pause between two sessions started in turn, so a window opened on many is not slowed. */

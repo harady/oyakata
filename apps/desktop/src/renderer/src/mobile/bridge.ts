@@ -4,7 +4,8 @@
 
 import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileStart, type SessionStatus } from '@oyakata/core'
 import { setChatTerminal } from '../chatTerminal'
-import { firstMessageDone, firstMessageWaiting } from '../firstMessages'
+import { addToChatDraft } from '../chatDraft'
+import { firstMessageDone, firstMessageNotSent, firstMessageWaiting } from '../firstMessages'
 import { phonePhoto } from './phonePhoto'
 import { ANSWER_NOW_MS, LinkWatch, pause, tryNow } from './linkWatch'
 import { shrinkPhoto, toBase64 } from './photo'
@@ -162,21 +163,40 @@ export async function readLines(res: Response, take: (message: Record<string, un
 
 const statuses = new Map<string, SessionStatus>()
 
-export function setPhoneStatuses(list: readonly { id: string; status: SessionStatus }[]): void {
+/** When a message each session was started with last did not go, as the computer says (see MobileSession). */
+const unsentAt = new Map<string, number>()
+
+export function setPhoneStatuses(list: readonly { id: string; status: SessionStatus; unsentAt?: number }[]): void {
   statuses.clear()
-  for (const s of list) statuses.set(s.id, s.status)
+  for (const s of list) {
+    statuses.set(s.id, s.status)
+    if (s.unsentAt) unsentAt.set(s.id, s.unsentAt)
+  }
+  for (const id of [...starting.keys()]) giveBackUnsent(id)
   for (const id of starting.keys()) if (['working', 'needs-approval'].includes(statuses.get(id) ?? '')) started(id)
 }
 
 /** Sessions started for a message, until they are seen at work on it or their conversation has it: their chat shows it waiting, as on the computer. */
-const starting = new Map<string, { text: string; timer: ReturnType<typeof setTimeout> }>()
-/** The computer gives up on an agent that is not ready by then (see terminalFirstMessage.ts). */
-const START_MOST_MS = 90_000
+const starting = new Map<string, { text: string; timer: ReturnType<typeof setTimeout>; unsentBefore?: number }>()
+/** The computer gives up after 90 s and says so (see sendForPhone); past that, one from before it said so is not waited for. */
+const START_MOST_MS = 120_000
 
-function startingFor(sessionId: string, text: string, files = 0): void {
+/** `unsentBefore`: what the computer said of an earlier message (unsentAt), which is not about this one. */
+function startingFor(sessionId: string, text: string, files = 0, unsentBefore?: number): void {
   clearTimeout(starting.get(sessionId)?.timer)
-  starting.set(sessionId, { text: text.trim(), timer: setTimeout(() => started(sessionId), START_MOST_MS) })
+  starting.set(sessionId, { text: text.trim(), timer: setTimeout(() => started(sessionId), START_MOST_MS), unsentBefore })
   firstMessageWaiting(sessionId, { text, files })
+  giveBackUnsent(sessionId)
+}
+
+/** The computer says that the message a session was started for did not go: back in the message box, with a word that it was not sent. */
+function giveBackUnsent(sessionId: string): void {
+  const s = starting.get(sessionId)
+  if (!s || unsentAt.get(sessionId) === s.unsentBefore) return
+  clearTimeout(s.timer)
+  starting.delete(sessionId)
+  if (s.text) addToChatDraft(sessionId, s.text)
+  firstMessageNotSent(sessionId, s.text)
 }
 
 function started(sessionId: string): void {
@@ -320,7 +340,7 @@ setChatTerminal({
     if (!text.trim() && !photos.length) return false
     const status = statuses.get(sessionId) ?? 'not-started'
     const starts = !starting.has(sessionId) && (status === 'not-started' || status === 'exited')
-    if (starts) startingFor(sessionId, text, photos.length)
+    if (starts) startingFor(sessionId, text, photos.length, unsentAt.get(sessionId))
     // One that did not reach the computer is given back to the message box, with a word that it was not sent
     // (and its photos stay in it).
     const taken = await act(sessionId, { kind: 'message', text, ...(photos.length ? { photos } : {}) })

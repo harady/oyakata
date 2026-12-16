@@ -10,7 +10,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -60,6 +60,8 @@ const file = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'e2e-project', id +
 let n = Date.now()
 const line = (o) => appendFileSync(file, JSON.stringify({ uuid: 'x' + ++n, timestamp: new Date().toISOString(), ...o }) + '\\n')
 const say = (text) => line({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
+// One that cannot start: it ends at once.
+if (existsSync(join(process.env.CLAUDE_CONFIG_DIR, 'cannot-start'))) process.exit(1)
 if (!existsSync(file)) writeFileSync(file, '')
 await new Promise((r) => setTimeout(r, 2500))
 process.stdout.write('\\x1b[?2004h' + 'stand-in agent ready\\r\\n')
@@ -171,6 +173,8 @@ try {
   await box.press('Enter')
   check('a message starts it again', await until(async () => (await chat.innerText()).includes('Echo: second words'), 40_000), (await chat.innerText()).replace(/\s+/g, ' ').slice(-200))
   check('and one sent while it starts comes after', await until(async () => (await chat.innerText()).includes('Echo: third words'), 20_000))
+  const order = await chat.innerText()
+  check('not before', order.indexOf('Echo: second words') < order.indexOf('Echo: third words'), order.replace(/\s+/g, ' ').slice(-200))
   await phone.goBack()
 
   // A session started on the phone: its first message is there while the agent starts.
@@ -184,6 +188,35 @@ try {
   await shot('mobile-starts-session-2-starting.png')
   check('then its answer', await until(async () => (await chat.innerText()).includes('Echo: hello there'), 40_000))
   check('and nothing left waiting', await until(async () => (await phone.locator('.chat-sent-card').count()) === 0))
+  await phone.goBack()
+
+  // An agent that ends as it starts: what was written is back in the box, and the chat says it did not go.
+  const note = async () => (await phone.locator('.composer-note').allInnerTexts()).join(' / ')
+  const cannotStart = join(claudeHome, 'cannot-start')
+  await row.click()
+  await until(async () => (await chat.innerText()).includes('Echo: third words'))
+  await box.fill('quit')
+  await box.press('Enter')
+  await until(async () => (await note()).includes('Your message starts it again'), 20_000)
+  writeFileSync(cannotStart, '')
+  await box.fill('words not lost')
+  await box.press('Enter')
+  check('a message whose agent does not start is back in the box', await until(async () => (await box.inputValue()) === 'words not lost', 30_000), await box.inputValue())
+  check('which says it was not sent', await until(async () => (await note()).includes('could not be sent')), await note())
+  check('and shows it nowhere else', await until(async () => (await phone.locator('.chat-sent-card', { hasText: 'words not lost' }).count()) === 0))
+  await shot('mobile-starts-session-3-not-sent.png')
+  rmSync(cannotStart)
+  await box.press('Enter')
+  check('sent again, it goes', await until(async () => (await chat.innerText()).includes('Echo: words not lost'), 40_000))
+  check('once, and nothing says otherwise', (await chat.innerText()).split('Echo: words not lost').length === 2 && !(await note()).includes('could not be sent'))
+  await phone.goBack()
+
+  writeFileSync(cannotStart, '')
+  await phone.locator('.phone-new').click()
+  await phone.locator('.phone-new-form select').first().selectOption('claude')
+  await phone.locator('.phone-new-form textarea').fill('a new one')
+  await phone.locator('.phone-start').click()
+  check('nor is the first message of a new session', await until(async () => (await box.inputValue()) === 'a new one' && (await note()).includes('could not be sent'), 40_000), (await phone.locator('.phone').innerText()).replace(/\s+/g, ' '))
   check('nothing on the page failed', errors.length === 0, errors.join(' / '))
 } finally {
   await app.close().catch(() => {})

@@ -37,6 +37,8 @@ export interface MobileSession {
   hasChat: boolean
   /** The agent's own conversation, once it has one (its chat is read from it). */
   vendorSessionId?: string
+  /** When a message a phone started it with last did not go (its agent ended, or was not ready in time); it will not go later. */
+  unsentAt?: number
 }
 
 /**

@@ -13,7 +13,7 @@ import { createRoot } from 'react-dom/client'
 import { phoneTurns, STATUS_SHORT_LABEL, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
 import { AgentMark, STATUS_ICON } from '../agentMark'
 import { ChatView } from '../chat'
-import { waitingFirstMessage } from '../firstMessages'
+import { unsentFirstMessage, waitingFirstMessage } from '../firstMessages'
 import { setLanguage, systemLanguage, t } from '../i18n'
 import { loadItem, loadJson, saveItem, saveJson } from '../storage'
 import { TurnAnswer } from '../turnAnswer'
@@ -455,7 +455,7 @@ function ChatScreen(props: { session: MobileSession; lost: React.ReactNode; onBa
         {props.lost}
       </header>
       <PhoneChanges key={s.id} session={s} />
-      {s.hasChat && (s.vendorSessionId || waitingFirstMessage(s.id)) ? (
+      {s.hasChat && (s.vendorSessionId || waitingFirstMessage(s.id) || unsentFirstMessage(s.id) !== null) ? (
         <div className="phone-chat-body">
           <ChatView key={session.id} session={session} status={s.status} onShowTerminal={() => {}} />
         </div>

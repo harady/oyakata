@@ -119,6 +119,7 @@ import {
   hiddenWindow,
   closesToTray,
   PHONE_ACT_MS,
+  phoneUnsentAt,
   say,
   ui,
 } from './mainContext'
@@ -228,7 +229,9 @@ function phoneChatOf(sessionId: string): { vendor: 'claude' | 'codex'; vendorSes
 function phoneSnapshot(): MobileSnapshot {
   const state = parseState(appState())
   if (!state) return { sessions: [], language: ui.language, start: { folders: [], agents: [] } }
-  return { ...mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', ui.language), computer: { name: hostname(), version: app.getVersion() } }
+  const shown = mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', ui.language)
+  for (const s of shown.sessions) if (phoneUnsentAt.has(s.id)) s.unsentAt = phoneUnsentAt.get(s.id)
+  return { ...shown, computer: { name: hostname(), version: app.getVersion() } }
 }
 
 /**

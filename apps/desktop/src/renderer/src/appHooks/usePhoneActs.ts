@@ -42,14 +42,14 @@ export function usePhoneActs(stateRef: RefObject<AppState | null>) {
     for (let i = 0; i < 100 && !stateRef.current; i++) await wait(100)
     const session = stateRef.current?.sessions.find((s) => s.id === sessionId)
     if (!session) return false
-    if (act.kind === 'message' && act.start) {
-      if (!waitingFirstMessage(sessionId)) {
+    if (act.kind === 'message') {
+      if (act.start && !waitingFirstMessage(sessionId)) {
         if ((await window.oyakata.missingFolders([session.cwd])).length) return false
         // Taken now and kept until the agent is ready, which may be longer than the phone waits.
         terminals.startToSend(session, act.text, act.attachments ?? [])
         return true
       }
-      // Another message while it still starts for the one before: after it.
+      // Another message while the agent starts for the one before (its process may run already): after it.
       for (let i = 0; i < 150 && waitingFirstMessage(sessionId); i++) await wait(100)
       if (waitingFirstMessage(sessionId)) return false
     }
