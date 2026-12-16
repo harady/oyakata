@@ -621,10 +621,14 @@ test('a session started in Plan mode leaves the mode offered next as it was', ()
   const own = rememberStart({ ...before, settings: { ...before.settings, rememberedPermissions: { '/w/a': { claude: 'agent-own' } } } as AppSettings }, 'claude', '/w/a', { permission: 'plan' })
   assert.equal(offered(own, '/w/a').permission, undefined)
   assert.equal(offered(own).permission, 'acceptEdits')
-  // Plan mode an earlier version remembered for a folder is dropped on reading; chosen in the settings, it stays.
-  const old = { ...before, settings: { ...before.settings, rememberedPermissions: { '/w/a': { claude: 'plan', codex: 'read-only' } } } as AppSettings }
-  assert.equal(offered(old, '/w/a').permission, 'acceptEdits')
-  assert.deepEqual(parseSettings(JSON.parse(JSON.stringify(old.settings)))?.rememberedPermissions, { '/w/a': { codex: 'read-only' } })
+  // Plan mode an earlier version remembered for a folder stays there on reading: without it, a looser
+  // mode started with elsewhere since would be offered. A start in another mode replaces it.
+  const old = rememberStart({ ...before, settings: { ...before.settings, rememberedPermissions: { '/w/a': { claude: 'plan' } } } as AppSettings }, 'claude', '/w/b', { permission: 'bypassPermissions' })
+  assert.equal(offered(old).permission, 'bypassPermissions')
+  assert.equal(offered(old, '/w/a').permission, 'plan')
+  assert.equal(offered(rememberStart(old, 'claude', '/w/a', { permission: 'plan' }), '/w/a').permission, 'plan')
+  assert.equal(offered(rememberStart(old, 'claude', '/w/a', { permission: 'acceptEdits' }), '/w/a').permission, 'acceptEdits')
+  // Chosen in the settings, it stays too.
   const chosen = setNewSessionDefaults(createInitialState(), 'claude', { permission: 'plan' })
   assert.equal(offered(rememberStart(chosen, 'claude', '/w/a', { permission: 'plan' }), '/w/a').permission, 'plan')
 })

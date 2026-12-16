@@ -731,7 +731,9 @@ export function rememberPickedPermission(state: AppState, sessionId: string): Ap
  * folder, and the model, effort and mode for the agent's next one anywhere. A mode the folder already
  * had remembered stays that folder's: starting with it as offered changes neither the folder's nor
  * the general one, so a mode picked for one folder never reaches the others. Nor does Plan mode change
- * either: the next session is offered the mode that would have been offered without it.
+ * either: the next session is offered the mode that would have been offered without it. Plan mode that
+ * an earlier version remembered for a folder stays until a start in another mode: dropping it could
+ * bring a looser general default to the folder by an update alone.
  */
 export function rememberStart(state: AppState, vendor: VendorId, cwd: string, launch: LaunchOptions | undefined): AppState {
   const remembered = state.settings?.rememberedPermissions?.[permissionFolderKey(cwd)]?.[vendor]
@@ -1384,8 +1386,6 @@ export function parseSettings(raw: unknown): AppSettings {
       if (!value || typeof value !== 'object') continue
       const entry: Partial<Record<VendorId, string>> = {}
       for (const [vendor, permission] of Object.entries(value as Record<string, unknown>)) {
-        // Earlier versions remembered a start in Plan mode.
-        if (permission === PLAN_PERMISSION) continue
         if (isVendorId(vendor) && hasLaunchOptions(vendor) && typeof permission === 'string' && (permission === AGENT_OWN_PERMISSION || permissionChoices(vendor).some((c) => c.id === permission))) entry[vendor] = permission
       }
       if (Object.keys(entry).length) byFolder[folder] = entry
