@@ -65,7 +65,7 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
   - Any other model ID can be typed. Values must be plain IDs (letters, digits and `. _ - : / @ [ ]`) and are quoted for the shell; anything else is dropped, also when state is loaded.
   - Claude Code 2.1, Codex 0.172 and Grok 1.0 were checked to accept these flags.
 - Signed-out detection: the form shows, for the chosen agent, whether its CLI was found and is signed in, from read-only commands run in the same shell as the sessions: `claude auth status`, `codex login status` and `grok models` (which starts with "You are logged in with ..."). Antigravity has no such command, so only whether `agy` is found is checked. Anything unexpected is shown as "could not be checked", never as signed out. Results are kept until **Check again**.
-- **Settings** (top bar) has a first group, **Agents**: the command each vendor starts with, as typed in a terminal (empty means the default: `claude`, `codex`, `grok`, `agy`), with the same signed-in line. The Antigravity CLI is `agy` per its documentation; another program can also be called `agy` (the Antigravity editor's launcher), which is one reason the command can be changed.
+- **Settings** (then in the top bar, now at the foot of the sidebar) has a first group, **Agents**: the command each vendor starts with, as typed in a terminal (empty means the default: `claude`, `codex`, `grok`, `agy`), with the same signed-in line. The Antigravity CLI is `agy` per its documentation; another program can also be called `agy` (the Antigravity editor's launcher), which is one reason the command can be changed.
 - `pnpm e2e` also runs `e2e/launch.e2e.mjs`: the four agents are listed in Settings with their sign-in lines, a missing command is reported as not found and saved, Escape closes Settings, Claude Code offers its aliases, and a session started with `opus` and `high` shows `opus · high` and starts with `--model opus --effort high` (read back from a command that only prints its arguments, so no agent runs).
 
 ## Done (session options at the bottom right of each pane)
@@ -82,7 +82,7 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 
 ## Done (settings screen, req 10)
 
-- **Settings** in the top bar opens a screen laid out: three groups on the left, one shown at a time on the right. Every change is saved at once; there is no Save button and no JSON to edit.
+- **Settings** (then in the top bar, now at the foot of the sidebar) opens a screen laid out: three groups on the left, one shown at a time on the right. Every change is saved at once; there is no Save button and no JSON to edit.
   - **General**: Theme (Match the system, Light, Dark) and terminal text size (10 to 22 px). The theme covers the app, every terminal (shown or parked) and the window frame, scroll bars and native menus (Electron's `nativeTheme`). Dark uses the same neutral palette as light.
   - **New sessions**: the agent the New session page starts with, and each agent's default model, effort and permission mode. The page starts from them each time it opens; they can still be changed there per session.
   - **Agents**: the command each agent starts with and whether it is installed and signed in (moved here unchanged).

@@ -190,9 +190,6 @@ export function TopBar(props: {
       </span>
       <span className="topbar-spacer" />
       <SideToggle />
-      <button className="settings-btn" aria-label={t('Settings')} title={t('Settings')} onClick={() => setShowSettings(true)}>
-        ⚙ {t('Settings')}
-      </button>
       {showSettings && <SettingsDialog state={state} update={update} onClose={() => setShowSettings(false)} />}
       {window.oyakata.platform === 'linux' && <WindowButtons />}
     </header>
