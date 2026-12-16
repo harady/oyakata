@@ -228,6 +228,7 @@ try {
   const forks = () => sent().filter((m) => m.method === 'session/fork').length
   const forksBefore = forks()
   await page.locator('.tab', { hasText: 'Antigravity chat only' }).first().click({ button: 'right' })
+  console.log('tabs', await page.locator('.pane .tab').allInnerTexts(), 'menu', await page.locator('[role^=menuitem]').allInnerTexts())
   await page.getByRole('menuitem', { name: /Continue in terminal/ }).click()
   const inTerminal = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.vendor === 'antigravity' && !s.chatOnly)
   check('Continue in terminal asks the agent for a copy', await until(() => forks() === forksBefore + 1))
