@@ -27,13 +27,14 @@
 //
 // An error nothing caught in the app's main process fails the check that caused it, with the
 // error shown: a test run writes it to the file named by OYAKATA_E2E_UNCAUGHT instead of showing
-// the system's error box (see main/index.ts), and the check itself might not notice.
+// the system's error box (see main/index.ts), and the check itself might not notice. An app that
+// crashed is spoken of with the last it said (see appEnd.mjs).
 
 import { spawnSync } from 'node:child_process'
 import { appendFileSync, cpSync, existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { watchConsoleWindows } from './consoleWindows.mjs'
 import { CLEANUP_REPORT, endLeftovers, SWEEP_PARENT } from './testData.mjs'
 import { takeTurn, wrapHeavy } from './turn.mjs'
@@ -74,7 +75,7 @@ async function runCheck(name, place) {
   const cleanupFile = join(tmpdir(), `oyakata-e2e-cleanup-${process.pid}-${i}.log`)
   rmSync(uncaughtFile, { force: true })
   rmSync(cleanupFile, { force: true })
-  const run = spawnSync(process.execPath, [join(here, name)], {
+  const run = spawnSync(process.execPath, ['--import', pathToFileURL(join(here, 'appEnd.mjs')).href, join(here, name)], {
     stdio: 'inherit',
     cwd: join(here, '..'),
     ...(limitMinutes ? { timeout: limitMinutes * 60_000, killSignal: 'SIGKILL' } : {}),
