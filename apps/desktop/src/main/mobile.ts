@@ -442,6 +442,11 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId) || file === null) return send(res, 400, { error: 'Not something a phone can ask.' })
     return send(res, 200, await hooks.changes(sessionId, file))
   }
+  // The phone leaves of its own: as removed from the computer.
+  if (req.method === 'POST' && url === '/api/unpair') {
+    send(res, 200, { ok: true })
+    return removeMobileDevice(device.id)
+  }
   // The key the page subscribes with, so only this computer can send to it.
   if (req.method === 'GET' && url === '/api/push') return send(res, 200, { key: (await pushKeysNow()).publicKey })
   if (req.method === 'POST' && url === '/api/push') {

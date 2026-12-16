@@ -6,7 +6,8 @@
 import { installPhoneBridge, phoneFetch, phoneLink, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
 import { pause, tryNow } from './linkWatch'
 import { forgetRelay, RelayLink, relayInviteFromPage, RelayUnreached } from './relayLink'
-import { onNoteTapped, pushState, refreshPush, turnPushOff, turnPushOn, type PushState } from './pagePush'
+import { onNoteTapped, refreshPush, turnPushOff } from './pagePush'
+import { PhoneSettings, PushOffer } from './phoneSettings'
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { phoneTurns, STATUS_SHORT_LABEL, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
@@ -84,6 +85,10 @@ function App() {
   const [open, setOpen] = useState<string | null>(null)
   // The page to start a new session on, over the list.
   const [starting, setStarting] = useState(false)
+  // The settings page, over the list.
+  const [settings, setSettings] = useState(false)
+  // Whether the offer to be told of agents is still up (no second offer beside it).
+  const [offeringPush, setOfferingPush] = useState(true)
   // "Your turn": the session open in it (none: the first), and those answered and not yet seen at work.
   const [picked, setPicked] = useState<string | null>(null)
   const [answered, setAnswered] = useState<ReadonlyMap<string, number>>(new Map())
@@ -164,6 +169,7 @@ function App() {
     const back = () => {
       // With the changes open over a chat, back leaves those first (see phoneChanges.tsx).
       if (!phoneChangesShown()) setOpen(null)
+      setSettings(false)
     }
     window.addEventListener('popstate', back)
     return () => window.removeEventListener('popstate', back)
@@ -190,6 +196,19 @@ function App() {
     }
   }, [])
 
+  /** Leaves the computer: it forgets this phone, and this page forgets it. */
+  const unpair = async () => {
+    const token = savedToken()
+    if (token) {
+      await turnPushOff(token).catch(() => undefined)
+      await phoneFetch('/api/unpair', { method: 'POST', headers: { authorization: `Bearer ${token}` } }).catch(() => undefined)
+    }
+    saveToken(null)
+    saveItem(SEEN_KEY, null)
+    forgetRelay()
+    location.reload()
+  }
+
   const sessions = phase.kind === 'live' ? (phase.snapshot?.sessions ?? []) : []
   const turns = phoneTurns(sessions).filter((s) => answered.get(s.id) !== s.since)
 
@@ -209,6 +228,9 @@ function App() {
   if (starting && phase.kind === 'live' && phase.snapshot) {
     return <NewSession choices={phase.snapshot.start} link={<>{link}{lost(true)}</>} onBack={() => setStarting(false)} onStarted={(id) => { setStarting(false); show(id) }} />
   }
+  if (settings && phase.kind === 'live' && !opened) {
+    return <PhoneSettings computer={phase.snapshot?.computer} name={phoneName()} onBack={() => history.back()} onUnpair={unpair} />
+  }
   if (opened) return <ChatScreen session={opened} lost={lost(false)} onBack={() => history.back()} />
 
   return (
@@ -217,6 +239,9 @@ function App() {
         <span className="phone-title">Oyakata</span>
         {link}
         {phase.kind === 'live' && phase.snapshot && <button className="phone-new" onClick={() => setStarting(true)}>{t('New session')}</button>}
+        {phase.kind === 'live' && (
+          <button type="button" className="phone-gear" aria-label={t('Settings')} title={t('Settings')} onClick={() => { history.pushState({ settings: true }, ''); setSettings(true) }}>⚙</button>
+        )}
         {lost(true)}
       </header>
       {phase.kind === 'pairing' && <p className="phone-note">{t('Pairing…')}</p>}
@@ -226,7 +251,8 @@ function App() {
           <p>{t('This phone is not paired. On the computer, open Oyakata, Settings, Phone, and scan the pairing code shown there.')}</p>
         </div>
       )}
-      {phase.kind === 'live' && phase.snapshot && <InstallOffer />}
+      {phase.kind === 'live' && phase.snapshot && <PushOffer onShown={setOfferingPush} />}
+      {phase.kind === 'live' && phase.snapshot && !offeringPush && <InstallOffer />}
       {turns.length > 0 && (
         <PhoneTurns
           turns={turns}
@@ -241,7 +267,6 @@ function App() {
       )}
       {turns.length > 0 && <h2 className="phone-heading">{t('All sessions')}</h2>}
       {phase.kind === 'live' && phase.snapshot && <SessionList sessions={sessions} onOpen={show} />}
-      {phase.kind === 'live' && phase.snapshot && <PushToggle />}
     </div>
   )
 }
@@ -286,38 +311,6 @@ function InstallOffer() {
       {way === 'prompt' && <button type="button" className="phone-offer-yes" onClick={() => void installApp()}>{t('Install app')}</button>}
       <button type="button" className="phone-offer-no" onClick={dismissInstall}>{t('Not now')}</button>
     </aside>
-  )
-}
-
-/** Notes on this phone while the page is closed (see pagePush.ts): on or off, as the person chooses. */
-function PushToggle() {
-  const [state, setState] = useState<PushState | null>(null)
-  const [busy, setBusy] = useState(false)
-  useEffect(() => {
-    void pushState().then(setState)
-  }, [])
-  // A browser that cannot (an iPhone's, until the page is added to the home screen) shows nothing.
-  if (state === null || state === 'unsupported') return null
-  const change = async (on: boolean) => {
-    const token = savedToken()
-    if (!token) return
-    setBusy(true)
-    try {
-      setState(on ? await turnPushOn(token) : await turnPushOff(token))
-    } catch {
-      setState(await pushState())
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <div className="phone-push">
-      <label>
-        <input type="checkbox" checked={state === 'on'} disabled={busy || state === 'blocked'} onChange={(e) => void change(e.currentTarget.checked)} />
-        {t('Notify this phone when an agent finishes or needs you')}
-      </label>
-      {state === 'blocked' && <p className="warn">{t('Notifications are blocked for this page. Allow them in the browser’s settings for this site.')}</p>}
-    </div>
   )
 }
 

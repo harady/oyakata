@@ -481,7 +481,14 @@ try {
   const sw = await fetch(`${base}/mobile-sw.js`)
   check('the service worker is served, looked at again each time', sw.status === 200 && sw.headers.get('cache-control') === 'no-cache')
   check('the page registers it', await until(() => phone.evaluate(async () => !!(await navigator.serviceWorker.getRegistration('/'))?.active), 15_000))
-  check('the page offers to notify this phone', await until(async () => (await phone.locator('.phone-push input[type=checkbox]').count()) === 1))
+  // Offered once above the list; put away there, it is in the settings behind the gear.
+  const pushOffer = phone.locator('.phone-push-offer')
+  if (await until(async () => (await pushOffer.count()) === 1, 5_000)) await pushOffer.locator('.phone-offer-no').click()
+  await phone.locator('.phone-gear').click()
+  check('the settings offer to notify this phone', await until(async () => (await phone.locator('.phone-push input[type=checkbox]').count()) === 1))
+  check('and say which computer this is', (await phone.locator('.phone-computer').innerText()).includes('Oyakata'))
+  await phone.goBack().catch(() => {})
+  await until(async () => (await phone.locator('.phone-sessions').count()) === 1)
   // A session that does not wait for the person (the shell) opens as itself.
   await phone.evaluate(() => (location.hash = 'session=s_docs'))
   check('opened at a session (a tapped note), the page shows it', await until(async () => (await phone.locator('.phone-chat-title').innerText().catch(() => '')) === 'Docs renamed'))
