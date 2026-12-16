@@ -133,7 +133,11 @@ button { cursor: pointer; }
 .sidebar-resizer::after { content: ''; position: absolute; left: 2px; width: 2px; top: 0; bottom: 0; background: transparent; transition: background .1s; }
 .sidebar-resizer:hover::after, body.resizing-col .sidebar-resizer::after { background: var(--accent); }
 
-.sidebar { border-right: 1px solid var(--line); background: var(--side); padding: 10px; overflow: auto; }
+/* Its lists scroll; the way into the settings stays at its foot. */
+.sidebar { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--side); }
+.sidebar-list { flex: 1; min-height: 0; padding: 10px; overflow: auto; }
+.sidebar-foot { flex: none; padding: 5px 10px; border-top: 1px solid var(--line); }
+.sidebar-foot .side-nav { margin-top: 0; }
 .sidebar h2 { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 16px 0 6px; }
 .hint { color: var(--muted); margin: 0; }
 .primary { background: var(--accent); color: var(--on-accent); border: 0; border-radius: 6px; padding: 6px 12px; font-weight: 700; }
@@ -503,7 +507,6 @@ button.p-branch:hover { text-decoration: underline; }
 .agent-note code { font-family: Consolas, monospace; }
 
 /* Settings */
-.settings-btn { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 2px 10px; font-size: 12px; white-space: nowrap; }
 .modal-backdrop { position: fixed; inset: 0; background: var(--backdrop); display: flex; align-items: flex-start; justify-content: center; padding-top: 10vh; z-index: 100; }
 /* An image the chat names, shown over the app (imageViewer.tsx). */
 .image-viewer-backdrop { position: fixed; inset: 0; z-index: 110; display: flex; background: rgba(0, 0, 0, .82); }

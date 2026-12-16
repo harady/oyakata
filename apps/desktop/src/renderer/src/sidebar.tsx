@@ -44,6 +44,9 @@ import {
   type Session,
   type Workbench,
   type SessionStatus,
+  keysForPlatform,
+  SHORTCUTS,
+  shortcutKeysNow,
 } from '@oyakata/core'
 import * as terminals from './terminalPool'
 import { AgentMark, BranchIcon } from './agentMark'
@@ -95,7 +98,23 @@ function saveListView(view: ListView): void {
   saveJson(LIST_VIEW_KEY, view)
 }
 
-export function Sidebar(props: {
+/** The sidebar: its lists, which scroll, and the way into the settings, which stays at its foot. */
+export function Sidebar({ onSettings, ...lists }: Parameters<typeof SidebarLists>[0] & { onSettings: () => void }) {
+  const keys = shortcutKeysNow(SHORTCUTS.find((s) => s.id === 'settings')!, lists.state.settings?.shortcutKeys)
+  return (
+    <aside className="sidebar">
+      <SidebarLists {...lists} />
+      <div className="sidebar-foot">
+        <button className="side-nav" aria-label={t('Settings')} title={`${t('Settings')} (${keysForPlatform(keys)})`} onClick={onSettings}>
+          <span aria-hidden="true">⚙</span>
+          {t('Settings')}
+        </button>
+      </div>
+    </aside>
+  )
+}
+
+function SidebarLists(props: {
   state: AppState
   worktreeAttempts: ReadonlyMap<string, DraftWorktreeAttempt>
   onShowDraft: (id: string) => void
@@ -538,7 +557,7 @@ export function Sidebar(props: {
   }
 
   return (
-    <aside className="sidebar">
+    <div className="sidebar-list">
       {props.turns > 0 && (
         <button className="side-turn" onClick={props.onYourTurn}>
           {t('Your turn')}
@@ -1204,6 +1223,6 @@ export function Sidebar(props: {
         setIssues(null)
         issues.from?.focus()
       }} />}
-    </aside>
+    </div>
   )
 }
