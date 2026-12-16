@@ -22,6 +22,7 @@ import {
   sessionOfConversation,
   parseState,
   mobileSnapshot,
+  phoneMayMarkRead,
   mobileStartFolder,
   PHONE_SAYS,
   PHONE_START_TASK_ID,
@@ -62,7 +63,7 @@ import { startHookServer } from '../host/hookServer'
 import { startTelemetry } from './telemetry'
 import { proxyFromEnv } from './proxyFromEnv'
 import { startKeepAwake } from './keepAwake'
-import { delegated, noteStatus, startAttention } from './attention'
+import { delegated, noteStatus, setUnread, startAttention } from './attention'
 import { handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
 import { terminalReadCommand } from './terminalRead'
@@ -670,6 +671,11 @@ app.whenReady().then(async () => {
       act: (sessionId, act) => {
         const status = statuses.get(sessionId)?.status ?? 'not-started'
         return phoneAct(sessionId, act.kind === 'message' && (status === 'not-started' || status === 'exited') ? { ...act, start: true } : act)
+      },
+      markRead: (sessionId, since) => {
+        if (!phoneMayMarkRead(phoneSnapshot().sessions, sessionId, since)) return false
+        setUnread(sessionId, false)
+        return true
       },
       // As a scheduled run starts: a window's page makes the session with the new-session defaults (see useScheduledStarts).
       startSession: async (start) => {

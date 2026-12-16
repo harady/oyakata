@@ -98,6 +98,11 @@ export async function sendPhoneMessage(sessionId: string, text: string): Promise
   return (await post('/api/act', { session: sessionId, act: { kind: 'message', text } }))?.ok === true
 }
 
+/** Takes a finished turn off "Your turn"; false when the computer could not be told, or the session has answered anew since. */
+export async function markTurnRead(session: { id: string; since: number }): Promise<boolean> {
+  return (await post('/api/read', { session: session.id, since: session.since }))?.ok === true
+}
+
 /**
  * Sends a photo to the computer, shrunk to fit (see photo.ts): the id the app gives it, to name it by in
  * a message (it never has a path), and the small picture to show it by. Null when it could not be read

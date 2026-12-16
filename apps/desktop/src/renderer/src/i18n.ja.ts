@@ -696,6 +696,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Reply to {title}': '{title} への返事',
   'Write a reply ({key} sends)': '返事を書く（{key} で送信）',
   'It could not be sent. Open the session and send it there.': '送れませんでした。セッションを開いて送ってください。',
+  'It could not be marked as read.': '既読にできませんでした。',
   'Needs attention': '要対応',
   'Jump to a session…': 'セッションへ移動…',
   'Search sessions by title, agent, project or branch': 'タイトル・エージェント・プロジェクト・ブランチでセッションを検索',

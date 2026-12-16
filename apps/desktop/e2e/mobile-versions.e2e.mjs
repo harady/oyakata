@@ -76,11 +76,19 @@ const unsaid = (snapshot) => {
   const { can: _can, way: _way, computer: _computer, ...rest } = snapshot
   return rest
 }
+// Finished turns nobody has looked at, as long as they are not marked as read (here: the app has no such sessions).
+let finished = ['First', 'Second', 'Third, with a title longer than its row']
+let reads = []
+let readWorks = true
+let lastSaid = null
+const waiting = (snapshot) => ({ ...snapshot, sessions: [...snapshot.sessions, ...finished.map((title, i) => ({ ...snapshot.sessions[0], id: `s_${title}`, title, status: 'waiting', unread: true, since: title.length * 1000 + i }))] })
 const APPS = {
   'this one': { unknown: [], says: (s) => s },
   '0.1.7': { unknown: SINCE_017, says: unsaid },
   '0.1.8': { unknown: SINCE_017.slice(2), says: unsaid },
   '0.1.9': { unknown: ['/api/device', '/api/unpair'], says: unsaid },
+  '0.1.10, turns waiting': { unknown: ['/api/read'], says: (s) => waiting({ ...s, can: s.can.filter((c) => c !== 'mark-read') }) },
+  'this one, turns waiting': { unknown: [], says: (s) => waiting(s) },
   'a much later one': { unknown: [], says: (s) => ({ ...s, way: { now: 9, oldestPage: 9 } }) },
 }
 let current = APPS['0.1.7']
@@ -90,6 +98,19 @@ const proxy = createServer((req, res) => {
   const url = new URL(req.url, 'http://phone')
   asked.push(url.pathname)
   if (current.unknown.includes(url.pathname)) return res.writeHead(404, { 'content-type': 'application/json' }).end('{"error":"Not found"}')
+  if (url.pathname === '/api/read') {
+    let body = ''
+    req.on('data', (d) => { body += d })
+    req.on('end', () => {
+      const { session } = JSON.parse(body)
+      reads.push(session)
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: readWorks }))
+      if (!readWorks) return
+      finished = finished.filter((title) => `s_${title}` !== session)
+      for (const stream of open) stream.write(`${JSON.stringify({ ...lastSaid, snapshot: current.says(lastSaid.snapshot) })}\n`)
+    })
+    return
+  }
   const up = request({ host: '127.0.0.1', port, path: req.url, method: req.method, headers: req.headers }, (from) => {
     res.writeHead(from.statusCode, from.headers)
     if (url.pathname !== '/api/events') return from.pipe(res)
@@ -101,6 +122,7 @@ const proxy = createServer((req, res) => {
       rest += data
       for (let at; (at = rest.indexOf('\n')) >= 0; rest = rest.slice(at + 1)) {
         const line = JSON.parse(rest.slice(0, at))
+        if (line.kind === 'snapshot') lastSaid = line
         res.write(`${JSON.stringify(line.kind === 'snapshot' ? { ...line, snapshot: current.says(line.snapshot) } : line)}\n`)
       }
     })
@@ -205,6 +227,38 @@ try {
   await phone.locator('.phone-computer').waitFor()
   check('the settings say nothing of it any more', !(await phone.locator('.phone-computer').innerText()).includes('older'))
   await phone.goBack()
+
+  // Finished turns: an app that cannot mark them as read is not asked to.
+  const turnRows = phone.locator('.phone-turns .turn-list > li')
+  const readButtons = phone.locator('.phone-turns').getByRole('button', { name: 'Mark as read' })
+  become('0.1.10, turns waiting')
+  check('with an app that cannot mark a turn as read, that is not offered', await until(async () => (await turnRows.count()) === 3) && (await readButtons.count()) === 0)
+  become('this one, turns waiting')
+  check('updated, it is, on each finished turn', await until(async () => (await readButtons.count()) === 3))
+  await shot('mobile-versions-4-mark-read.png')
+  readWorks = false
+  await phone.waitForTimeout(600)
+  await readButtons.first().click()
+  check('one that could not be marked says so, and can be tried again', await until(async () => (await phone.locator('.phone-turns .warn').innerText()).includes('could not be marked')) && await readButtons.first().isEnabled() && (await turnRows.count()) === 3)
+  await shot('mobile-versions-5-mark-read-failed.png')
+  readWorks = true
+  reads = []
+  // Tapped twice in the same place: the second tap lands on the row that came up into it.
+  const taps = await phone.evaluate(async () => {
+    const button = () => [...document.querySelectorAll('.phone-turns .turn-list > li:first-child button')].find((b) => b.textContent === 'Mark as read')
+    const title = () => document.querySelector('.phone-turns .turn-title')?.textContent
+    const first = title()
+    button().click()
+    await new Promise((r) => setTimeout(r, 0))
+    button().click()
+    for (const end = Date.now() + 5000; title() === first && Date.now() < end; ) await new Promise((r) => setTimeout(r, 5))
+    button().click()
+    return [first, title()]
+  })
+  await phone.waitForTimeout(700)
+  check('tapped twice in a row, only the one tapped is marked as read', reads.length === 1 && reads[0] === `s_${taps[0]}` && taps[1] !== taps[0] && (await turnRows.count()) === 2, `${taps} / ${reads}`)
+  await readButtons.first().click()
+  check('a moment later the next one can be', await until(async () => (await turnRows.count()) === 1) && reads.length === 2, reads.join())
 
   // Too far apart.
   become('a much later one')

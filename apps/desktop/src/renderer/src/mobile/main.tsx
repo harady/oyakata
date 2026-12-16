@@ -3,13 +3,13 @@
 // a pairing code (`#pair=…` in the address, from the QR code in Settings → Phone), it keeps the
 // token it gets for it and sends it with every request; it never uses cookies.
 
-import { installPhoneBridge, phoneFetch, phoneHas, phoneLink, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
+import { installPhoneBridge, markTurnRead, phoneFetch, phoneHas, phoneLink, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
 import { pause, tryNow } from './linkWatch'
 import { forgetRelay, RelayLink, relayInviteFromPage, RelayUnreached } from './relayLink'
 import { closeNotes, onNoteTapped, refreshPush, tidyNotes, turnPushOff } from './pagePush'
 import { PhoneSettings, PushOffer } from './phoneSettings'
 import { ownPhoneName, tellPhoneName } from './phoneName'
-import { StrictMode, useEffect, useRef, useState } from 'react'
+import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { PHONE_FEATURES, phoneMismatch, phoneTurns, STATUS_SHORT_LABEL, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
 import { AgentMark, STATUS_ICON } from '../agentMark'
@@ -358,16 +358,37 @@ function StatusBadge(props: { status: MobileSession['status'] }) {
   )
 }
 
+/** Right after the rows of "Your turn" moved, a tap may be the second one on a row that has gone. */
+const ROWS_SETTLE_MS = 500
+const turnKey = (s: MobileSession) => `${s.id} ${s.since}`
+
 /** The sessions waiting for the person, one open at a time with the way to answer it (see turnAnswer.tsx). */
 function PhoneTurns(props: {
   turns: readonly MobileSession[]
   picked: string | null
-  onPick: (id: string) => void
+  onPick: (id: string | null) => void
   onOpen: (id: string) => void
   onSent: (session: MobileSession) => void
 }) {
   const open = props.turns.find((s) => s.id === props.picked) ?? props.turns[0]
   const now = Date.now()
+  // Finished turns being marked as read (until their row goes), or that could not be.
+  const [marks, setMarks] = useState<ReadonlyMap<string, 'sent' | 'failed'>>(new Map())
+  const movedAt = useRef(0)
+  const rows = props.turns.map(turnKey).join('\n')
+  useLayoutEffect(() => {
+    movedAt.current = Date.now()
+    setMarks((all) => (all.size ? new Map([...all].filter(([key]) => rows.split('\n').includes(key))) : all))
+  }, [rows])
+  const markRead = async (s: MobileSession) => {
+    // The next row has just come up under the finger: not what was meant.
+    if (Date.now() - movedAt.current < ROWS_SETTLE_MS) return
+    const key = turnKey(s)
+    setMarks((all) => new Map(all).set(key, 'sent'))
+    const ok = await markTurnRead(s)
+    if (ok && s.id === props.picked) props.onPick(null)
+    if (!ok) setMarks((all) => (all.has(key) ? new Map(all).set(key, 'failed') : all))
+  }
   return (
     <section className="phone-turns" aria-label={t('Your turn')}>
       <h2 className="phone-heading">{t('Your turn')} <span className="turn-count">{props.turns.length}</span></h2>
@@ -380,8 +401,13 @@ function PhoneTurns(props: {
                 <span className="turn-title">{s.title}</span>
                 <span className="turn-meta">{[s.folder, agoText(s.since, now)].join(' · ')}</span>
               </button>
+              {/* As on the computer (yourTurn.tsx): only a finished turn. A reply begun is kept. */}
+              {s.status !== 'needs-approval' && phoneHas('mark-read') && (
+                <button type="button" className="mini" disabled={marks.get(turnKey(s)) === 'sent'} onClick={() => void markRead(s)}>{t('Mark as read')}</button>
+              )}
               <button type="button" className="mini" onClick={() => props.onOpen(s.id)}>{t('Open')}</button>
             </div>
+            {marks.get(turnKey(s)) === 'failed' && <p className="warn" role="status">{t('It could not be marked as read.')}</p>}
             {s === open && (
               <TurnAnswer key={s.id} session={s} status={s.status} since={s.since} send={(text) => sendPhoneMessage(s.id, text)} onSent={() => props.onSent(s)} />
             )}
