@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import {
   activeWorkbench,
   defaultSessionView,
+  moveTabBack,
+  moveTabToWindow,
   handOffSession,
   shellBeside,
   setupLine,
@@ -403,6 +405,8 @@ export function App() {
   }, [toShow, state])
   // A New session page whose tab or pane was closed leaves nothing behind.
   const update = useCallback((fn: (s: AppState) => AppState) => setState((s) => (s ? pruneDrafts(fn(s)) : s)), [])
+  // This window, made for a tab, closes: the tab goes back where it was.
+  useEffect(() => window.oyakata.onPutBack(() => update((s) => moveTabBack(s, s.activeWorkbenchId))), [update])
   // Remember each session's vendor conversation so the next launch resumes it.
   const stateRef = useRef<AppState | null>(null)
   stateRef.current = state
@@ -1163,6 +1167,12 @@ export function App() {
     onCloseTab: (paneId: string, id: string) => {
       if (mayCloseTab(paneId, id)) closeFromLayout((l) => closeTab(l, paneId, id))
     },
+    onMoveToWindow: (sessionId: string) => {
+      const id = newId('wb')
+      update((s) => moveTabToWindow(s, sessionId, id))
+      window.oyakata.openWindow(id)
+    },
+    onMoveBack: wb.from && state.workbenches.length > 1 ? (sessionId: string) => update((s) => moveTabBack(s, wb.id, sessionId)) : undefined,
     onPinTab: (paneId: string, id: string, pinned: boolean) => {
       if (pinned && isFileTab(id)) keepFile(id)
       changeLayout((layout) => setTabPinned(layout, paneId, id, pinned))

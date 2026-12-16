@@ -134,6 +134,10 @@ const api: OyakataApi = {
     ipcRenderer.on('pty:worktree-slept', handler)
     return () => ipcRenderer.removeListener('pty:worktree-slept', handler)
   },
+  onPutBack: (listener) => {
+    ipcRenderer.on('window:put-back', listener)
+    return () => ipcRenderer.removeListener('window:put-back', listener)
+  },
   onWorkbenchesElsewhere: (listener) => {
     const handler = (_e: IpcRendererEvent, ids: string[]) => listener(ids)
     ipcRenderer.on('window:elsewhere', handler)
@@ -423,6 +427,7 @@ const api: OyakataApi = {
   codexSideQuestion: (req) => ipcRenderer.invoke('codex:side-question', req),
   cancelCodexSideQuestion: (sessionId, id) => ipcRenderer.send('codex:side-question:cancel', sessionId, id),
   claudeSideQuestion: (req) => ipcRenderer.invoke('claude:side-question', req),
+  acpSideQuestion: (req) => ipcRenderer.invoke('acp:side-question', req),
   codexPlanMode: (sessionId, toggle) => ipcRenderer.invoke('codex:plan-mode', sessionId, toggle),
   codexFollowUps: (sessionId) => ipcRenderer.invoke('codex:follow-ups', sessionId),
   codexTurnDiff: (sessionId) => ipcRenderer.invoke('codex:turn-diff', sessionId),

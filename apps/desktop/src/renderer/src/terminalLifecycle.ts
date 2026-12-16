@@ -324,6 +324,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
 
 export function askCodexSideQuestion(session: Session, id: string, question: string) {
   const model = infoOf(session.id)?.model ?? session.launch?.model
+  if (usesAcp(session)) return window.oyakata.acpSideQuestion({ id, sessionId: session.id, conversationId: session.vendorSessionId ?? '', question })
   if (session.vendor === 'claude') return window.oyakata.claudeSideQuestion({ id, sessionId: session.id, conversationId: session.vendorSessionId ?? '', ...(model ? { model } : {}), question })
   return window.oyakata.codexSideQuestion({
     id, sessionId: session.id, threadId: session.vendorSessionId ?? '',
@@ -457,6 +458,9 @@ export function canOpenTerminalWindow(id: string): boolean {
   if (!e || !d?.opened || e.stream || e.status === 'exited' || e.status === 'not-started') return false
   return !!d.detached || (!!d.host.parentElement && d.host.parentElement !== currentPool())
 }
+
+/** Whether a terminal is shown in an auxiliary window (Open terminal in new window), which belongs to this page. */
+export const terminalInWindow = (id: string): boolean => !!entries.get(id)?.drawing?.detached
 
 /** A terminal that is drawn and running: the one the Reset terminal entry applies to (a chat has none). */
 export function canResetTerminal(id: string): boolean {

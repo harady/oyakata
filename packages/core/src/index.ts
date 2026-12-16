@@ -119,6 +119,7 @@ export type SessionView = 'terminal' | 'chat'
 
 import type { SessionWorktree } from './worktrees.ts'
 import { cleanWorktree } from './worktrees.ts'
+import { parseTabOrigin, type TabOrigin } from './tabWindow.ts'
 export * from './about.ts'
 export * from './draftText.ts'
 export * from './secretRequest.ts'
@@ -214,6 +215,7 @@ export * from './scheduled.ts'
 export * from './scheduleCommand.ts'
 export * from './scheduleAccess.ts'
 export * from './heldMail.ts'
+export * from './tabWindow.ts'
 export * from './sessionCompact.ts'
 import { cleanAccount, hasAccounts, lastAccount, type VendorAccount } from './accounts.ts'
 import { cleanName, cleanNote } from './names.ts'
@@ -266,6 +268,8 @@ export interface Workbench {
    * restart too. Unset in state saved before: the first pane then, as always.
    */
   focusedPaneId?: string
+  /** Made for a tab moved to a window of its own: where that tab goes back to (see tabWindow.ts). */
+  from?: TabOrigin
 }
 
 export interface AppState {
@@ -996,7 +1000,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   })
   // Archived sessions are in no workbench (an older version that knew no archive may have put one back).
   const ids = new Set(sessions.filter((x) => !x.archived).map((x) => x.id))
-  const workbenches = withWorkbenchColors((s.workbenches as { id: string; name: string; layout: unknown; asleep?: unknown; usedAt?: unknown; recentLocalPages?: unknown; color?: unknown; focusedPaneId?: unknown }[]).map((w): Workbench => {
+  const workbenches = withWorkbenchColors((s.workbenches as { id: string; name: string; layout: unknown; asleep?: unknown; usedAt?: unknown; recentLocalPages?: unknown; color?: unknown; focusedPaneId?: unknown; from?: unknown }[]).map((w): Workbench => {
     const layout = keepKnownSessions((s.version === 1 ? migrateGrid(w.layout) : usableLayout(w.layout)) ?? gridLayout(2, 1), ids)
     const recentLocalPages = parseRecentLocalPages(w.recentLocalPages)
     return {
@@ -1009,6 +1013,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
       ...(recentLocalPages.length ? { recentLocalPages } : {}),
       // Only while that pane is still there.
       ...(typeof w.focusedPaneId === 'string' && findPane(layout, w.focusedPaneId) ? { focusedPaneId: w.focusedPaneId } : {}),
+      ...(parseTabOrigin(w.from) ? { from: parseTabOrigin(w.from) } : {}),
     }
   }))
   const activeWorkbenchId = workbenches.some((w) => w.id === s.activeWorkbenchId)

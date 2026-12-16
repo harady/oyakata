@@ -1,6 +1,6 @@
 import { app, type IpcMain } from 'electron'
 import { acpAgentArgs, acpForksChat, acpLiveConfigIds, acpLiveModes, type ChatAttachment, cleanCodexGoalChange, cleanCodexTurnOverrides, cleanStartingPoint, isPersonsPrompt, isValidOptionValue, parseState, vendorCommand, vendorEnv } from '@oyakata/core'
-import type { ClaudeSideQuestion, CodexSideQuestion } from '../../shared/api'
+import type { AcpSideQuestion, ClaudeSideQuestion, CodexSideQuestion } from '../../shared/api'
 import { copyAcpConversation } from '../acpCopy'
 import { acpCancel, acpSend, acpSetOptions } from '../acpSessions'
 import { appState } from '../appState'
@@ -8,6 +8,7 @@ import { delegated, goalChanged, reviewAsked } from '../attention'
 import { streamInterrupt, streamMcp, streamSend, streamSetOptions, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
 import { changeCodexGoal, codexFollowUps, codexGoalOf, codexPlanMode, codexServerInterrupt, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStopTask, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
 import { askClaudeSideQuestion, cancelClaudeSideQuestion } from '../claudeSideQuestion'
+import { askAcpSideQuestion, cancelAcpSideQuestion } from '../acpSideQuestion'
 import { askCodexSideQuestion, cancelCodexSideQuestion } from '../codexSideQuestion'
 import { movingCodex, unconfirmedCodex } from '../mainContext'
 import { isFullPath } from '../pathChecks'
@@ -114,10 +115,27 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
       event.sender.removeListener('destroyed', cancel)
     }
   })
+  ipcMain.handle('acp:side-question', async (event, req: AcpSideQuestion) => {
+    if (!req || [req.id, req.sessionId, req.conversationId, req.question].some(value => typeof value !== 'string') || !req.id || !req.sessionId) return { ok: false, error: 'not-ready' }
+    const state = parseState(appState())
+    const session = state?.sessions.find(s => s.id === req.sessionId)
+    const args = session && acpForksChat(session.vendor) ? acpAgentArgs(session.vendor) : null
+    if (!session || !args || session.draft || session.archived || !session.cwd || session.vendorSessionId !== req.conversationId) return { ok: false, error: 'not-ready' }
+    const command = vendorCommand(state?.settings, session.vendor)
+    const env = { ...process.env, ...vendorEnv(state?.settings, session.vendor, session.account) }
+    const cancel = () => cancelAcpSideQuestion(req.sessionId, req.id)
+    event.sender.once('destroyed', cancel)
+    try {
+      return await askAcpSideQuestion(req, { cwd: session.cwd, command, args, env, version: app.getVersion() })
+    } finally {
+      event.sender.removeListener('destroyed', cancel)
+    }
+  })
   ipcMain.on('codex:side-question:cancel', (_event, sessionId: unknown, id: unknown) => {
     if (typeof sessionId !== 'string' || typeof id !== 'string') return
     cancelCodexSideQuestion(sessionId, id)
     cancelClaudeSideQuestion(sessionId, id)
+    cancelAcpSideQuestion(sessionId, id)
   })
   ipcMain.handle('acp:copy-conversation', (_e, sessionId: unknown) => {
     const state = parseState(appState())

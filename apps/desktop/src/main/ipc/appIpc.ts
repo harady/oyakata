@@ -59,7 +59,7 @@ import { setTrayWords } from '../tray'
 import { builtInUpdateFolder } from '../updater'
 import { readUsage } from '../usage'
 import { addViewer, chatsShownChanged, inFront, readWorkbench } from '../viewers'
-import { badge, copyToClipboard, foldLater, foldState, openWorkbenchWindow, pagesUp, runMenuAction, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, trayWords } from '../windowManager'
+import { badge, copyToClipboard, foldLater, foldState, openWantedWindows, openWorkbenchWindow, pagesUp, runMenuAction, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, trayWords } from '../windowManager'
 import { gitHead, missingFolders } from '../worktrees'
 import { accountFolder, registerAgentCheckIpc } from './agentCheckIpc'
 import { registerBrowserIpc } from './browserIpc'
@@ -74,6 +74,9 @@ import { registerScheduledIpc } from './scheduledIpc'
 import { registerStreamIpc } from './streamIpc'
 import { registerUpdateIpc } from './updateIpc'
 import { registerWorktreeIpc } from './worktreeIpc'
+
+/** Oyakata's own: a question answered in a copy of the chat, over the box. */
+const BTW_COMMAND = { name: 'btw', description: 'Ask a side question without interrupting the chat', kind: 'command' as const }
 
 /** Oyakata's own: copies the chat into a new tab (see FORK_CHAT_EVENT). */
 const FORK_COMMAND = { name: 'fork', description: 'Copy this conversation to a new chat', kind: 'command' as const }
@@ -106,17 +109,25 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
       send('draft-attachments:changed', id, true)
     }
     from.applied = n
-    if (typeof own === 'string' && !showing) from.workbenchId = own
+    // Its tab put back, a window made for one closes (see settleWindows) rather than show another workbench.
+    const closes = !!from.ofTab && openWindows().length > 1 && !!patch.workbenches?.remove?.includes(from.workbenchId ?? '')
+    if (typeof own === 'string' && !showing && !closes) from.workbenchId = own
     from.win.webContents.send('state:applied', n)
     if (oldHistory) from.win.webContents.send('state:patched', { set: { settings: set.settings } }, n)
-    if (showing && from.workbenchId) showWorkbenchIn(from, from.workbenchId)
-    if (showing) showWindow(showing.win)
+    if (showing && from.workbenchId && !closes) showWorkbenchIn(from, from.workbenchId)
+    // Closed by its frame, it calls nothing to the front; its menu shows where the tab went.
+    if (closes && !from.puttingBack && !showing && typeof own === 'string') {
+      const other = openWindows().find((w) => w !== from && !w.ofTab) ?? openWindows().find((w) => w !== from)!
+      showWorkbenchIn(other, own)
+      showWindow(other.win)
+    } else if (showing && !from.puttingBack) showWindow(showing.win)
     const passed: StatePatch = { ...patch }
     if (Object.keys(set).length) passed.set = set
     else delete passed.set
     // Only what the other windows have to take (a switch of workbench is this window's own).
     if (Object.keys(passed).length) sendStatePatch(passed, from)
     settleWindows()
+    openWantedWindows()
   }
 
   registerFileIpc(ipcMain)
@@ -455,7 +466,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   // takes, then those on disk), and a folder's files.
   ipcMain.handle('composer:commands', (_e, vendor: unknown, cwd: unknown, sessionId: unknown) =>
     typeof vendor === 'string' && typeof cwd === 'string'
-      ? [...(typeof sessionId === 'string' ? [...streamCommands(sessionId), ...acpCommands(sessionId), ...(sessionById(sessionId) && acpForksChat(sessionById(sessionId)!.vendor) ? [FORK_COMMAND] : [])] : []), ...discoveredCommands(vendor, cwd, typeof sessionId === 'string' ? sessionById(sessionId)?.account?.folder : undefined)]
+      ? [...(typeof sessionId === 'string' ? [...streamCommands(sessionId), ...acpCommands(sessionId), ...(sessionById(sessionId) && acpForksChat(sessionById(sessionId)!.vendor) ? [FORK_COMMAND, BTW_COMMAND] : [])] : []), ...discoveredCommands(vendor, cwd, typeof sessionId === 'string' ? sessionById(sessionId)?.account?.folder : undefined)]
       : [],
   )
   ipcMain.handle('composer:acp-command-names', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? acpCommandNames(sessionId) : null))

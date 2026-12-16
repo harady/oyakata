@@ -426,6 +426,14 @@ export interface CodexSideQuestion {
   question: string
 }
 
+/** A side question to an Antigravity chat (see acpSideQuestion.ts). */
+export interface AcpSideQuestion {
+  id: string
+  sessionId: string
+  conversationId: string
+  question: string
+}
+
 export interface ClaudeSideQuestion {
   id: string
   sessionId: string
@@ -570,6 +578,8 @@ export interface OyakataApi {
   onStatePatched(listener: (patch: StatePatch, n: number) => void): () => void
   /** Shows a workbench in a window of its own (the window showing it already, if one does). */
   openWindow(workbenchId: string): void
+  /** This window closes: the tab it was made for goes back first (see core's tabWindow.ts). */
+  onPutBack(listener: () => void): () => void
   /** The workbenches other windows show (each window shows one, and no two the same). */
   workbenchesElsewhere(): Promise<string[]>
   /** Every running session's status (each told as it changes with onAgentStatus). */
@@ -1018,6 +1028,7 @@ export interface OyakataApi {
   codexSideQuestion(req: CodexSideQuestion): Promise<CodexSideReply>
   cancelCodexSideQuestion(sessionId: string, id: string): void
   claudeSideQuestion(req: ClaudeSideQuestion): Promise<CodexSideReply>
+  acpSideQuestion(req: AcpSideQuestion): Promise<CodexSideReply>
   codexPlanMode(sessionId: string, toggle?: boolean): Promise<{ enabled: boolean; error?: string }>
   codexFollowUps(sessionId: string): Promise<CodexFollowUp[]>
   editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): Promise<boolean>
