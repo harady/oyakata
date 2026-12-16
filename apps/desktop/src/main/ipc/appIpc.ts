@@ -39,7 +39,8 @@ import { registerHtmlPreview } from '../htmlPreview'
 import { registerMediaPreview } from '../mediaPreview'
 import { keepAwakeStatus, setKeepAwakeMode } from '../keepAwake'
 import { openAtLogin, setOpenAtLogin } from '../openAtLogin'
-import { type AppWindow, appWindows, closesToTray, ending, exitedSessions, hiddenWindow, isDevBuild, mobilePort, movingCodex, openWindows, phoneActs, ptys, send, sendStatePatch, starting, statuses, statusSources, stops, terminalWindows, ui, unconfirmedCodex, windowOf } from '../mainContext'
+import { type AppWindow, appWindows, closesToTray, ending, exitedSessions, hiddenWindow, isDevBuild, mobilePort, movingCodex, openWindows, phoneActs, phoneUnsentAt, ptys, send, sendStatePatch, starting, statuses, statusSources, stops, terminalWindows, ui, unconfirmedCodex, windowOf } from '../mainContext'
+import { mobileChanged } from '../mobile'
 import { openLocalPath, openUrl, revealPath } from '../outsideApp'
 import { scheduledDone, scheduledQueue } from '../pageActs'
 import { isFullPath, isLocalPath, previewProjectRoot, sessionPath } from '../pathChecks'
@@ -235,6 +236,11 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('window:elsewhere', (e) => shownElsewhere(windowOf(e.sender)))
   // A phone's acts this page is to do (see phoneAct), taken once; and each done.
   ipcMain.handle('phone:acts', (e) => phoneActs.take(e.sender.id))
+  ipcMain.on('phone:message-not-sent', (_e, sessionId: unknown) => {
+    if (typeof sessionId !== 'string') return
+    phoneUnsentAt.set(sessionId, Date.now())
+    mobileChanged()
+  })
   ipcMain.on('phone:act-done', (_e, n: unknown, ok: unknown, why: unknown) => {
     if (typeof n === 'number') phoneActs.answer(n, ok === true || ok === 'unsure' ? ok : false, isMailNotNow(why) ? why : undefined)
   })

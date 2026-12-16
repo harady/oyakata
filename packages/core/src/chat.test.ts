@@ -26,6 +26,7 @@ import {
   type ChatEntry,
   type ChatItem,
   type ChatTool,
+  shedEntryDetail,
   shedToolDetail,
 } from './index.ts'
 
@@ -630,6 +631,28 @@ test('an old call is kept short: a long result and its edit lines go, what its r
   const running: ChatTool = { kind: 'tool', id: 't4', name: 'Bash', summary: 'npm test' }
   assert.equal(shedToolDetail(running), running)
   assert.equal(shedToolDetail(short), short)
+})
+
+test('entries sent to a phone hold each finished call in one, kept short, and make the same rows', () => {
+  const entries: ChatEntry[] = [
+    { kind: 'tool-result', toolId: 'before', text: 'y'.repeat(5000), isError: false },
+    { kind: 'user', id: 'u', text: 'Go', images: [] },
+    { kind: 'tool', id: 'long', name: 'Read', summary: 'a.ts' },
+    { kind: 'tool', id: 'edit', name: 'Edit', summary: 'a.ts', edits: [{ path: 'a.ts', added: 1, removed: 0, lines: [{ kind: 'add', text: 'b', newNo: 1 }] }] },
+    { kind: 'tool-result', toolId: 'long', text: 'x'.repeat(5000), isError: true },
+    { kind: 'tool-result', toolId: 'edit', text: 'ok', isError: false, patch: { added: 3, removed: 2, lines: [{ kind: 'add', text: 'c', newNo: 9 }] } },
+    { kind: 'tool', id: 'small', name: 'Bash', summary: 'ls' },
+    { kind: 'tool-result', toolId: 'small', text: 'a.ts', isError: false },
+    { kind: 'tool', id: 'running', name: 'Bash', summary: 'npm test' },
+  ]
+  const sent = shedEntryDetail(entries)
+  assert.ok(!JSON.stringify(sent.slice(1)).includes('xxx'))
+  const items = reduceChat([], sent)
+  assert.deepEqual(items, reduceChat([], entries).map((i) => (i.kind === 'tool' ? shedToolDetail(i) : i)))
+  const edit = items.find((i) => i.id === 'edit') as ChatTool
+  assert.deepEqual(edit.edits, [{ path: 'a.ts', added: 3, removed: 2, lines: [] }])
+  // Its result coming later, a call sent running is filled in as before.
+  assert.equal((reduceChat(items, [{ kind: 'tool-result', toolId: 'running', text: 'passed', isError: false }]).at(-1) as ChatTool).result, 'passed')
 })
 
 test('a question put to the user keeps its questions, answered by its result', () => {
