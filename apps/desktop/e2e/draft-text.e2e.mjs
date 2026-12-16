@@ -81,10 +81,7 @@ try {
     await sidebar.getByRole('button', { name: 'Commit…', exact: true }).click()
     await dialog.getByText('notes.txt', { exact: true }).waitFor()
     await dialog.getByRole('button', { name: 'Write a draft' }).click()
-    await page.waitForFunction(() => {
-      const box = document.querySelector('[role="dialog"] textarea')
-      return box && box.value.startsWith('Draft by')
-    }, null, { timeout: 30_000 }).catch(() => {})
+    for (const end = Date.now() + 30_000; Date.now() < end && !(await message.inputValue()).startsWith('Draft by'); ) await page.waitForTimeout(50)
     const value = await message.inputValue()
     const alert = dialog.getByRole('alert')
     if (!value.startsWith('Draft by') && await alert.count()) console.log('the dialog said: ' + await alert.first().innerText())
