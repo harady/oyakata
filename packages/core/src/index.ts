@@ -226,7 +226,7 @@ import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
 import { acpAgentArgs, acpForksChat, acpStartLaunch, usesAcp } from './acpAgents.ts'
 import { cleanLaunchOptions, handOffPermission, type LaunchOptions } from './launch.ts'
-import { newSessionViewFields, parseSettings, windowsShellPreset, withoutForbiddenPermission, type AppSettings, type WindowsShellPreset } from './settings.ts'
+import { newSessionViewFields, parseSettings, permissionAfterFolderPick, permissionFolderKey, windowsShellPreset, withoutForbiddenPermission, type AppSettings, type WindowsShellPreset } from './settings.ts'
 import {
   gridLayout,
   keepKnownSessions,
@@ -636,7 +636,14 @@ export function openDraft(
   const reusable = (target ? tabsOf(target) : sessionsInLayout(wb.layout)).find((sid) => drafts.has(sid))
   if (reusable) {
     let next = updateLayout(state, wb.id, (l) => activateTab(l, paneHolding(l, reusable)!.id, reusable))
-    if (input.cwd) next = updateDraft(next, reusable, { cwd: input.cwd })
+    if (input.cwd) {
+      // A mode the page holds only because the folder left had it remembered does not go along;
+      // shown again for the same folder, the page keeps what was picked on it.
+      const draft = next.sessions.find((s) => s.id === reusable)!
+      const moves = permissionFolderKey(draft.cwd) !== permissionFolderKey(input.cwd)
+      const pick = moves ? permissionAfterFolderPick(state.settings, draft.vendor, draft.cwd, input.cwd, draft.launch?.permission) : null
+      next = updateDraft(next, reusable, { cwd: input.cwd, ...(pick ? { launch: { ...draft.launch, permission: pick.permission } } : {}) })
+    }
     return { state: next, session: next.sessions.find((s) => s.id === reusable)! }
   }
   const cwd = input.cwd ?? input.fallbackCwd ?? ''
