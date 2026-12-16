@@ -52,6 +52,16 @@ export async function startPhoneSession(start: MobileStart): Promise<{ ok: true;
   }
 }
 
+/** What the computer answers to a request that only reads; undefined when it did not answer. */
+export async function readFromComputer(path: string): Promise<unknown> {
+  try {
+    const res = await phoneFetch(path, { headers: headers() })
+    return res.ok ? await res.json() : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** Reads a stream of JSON lines, one object at a time, until it ends or is let go. */
 async function readLines(res: Response, take: (message: Record<string, unknown>) => void): Promise<void> {
   if (!res.body) return

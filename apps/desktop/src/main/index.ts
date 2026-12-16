@@ -73,6 +73,7 @@ import { initMobile, mobileApproval, mobilePush, mobileStatus, startMobile } fro
 import { initRelay, relayStatus, setRelay } from './relay'
 import { keepWindowsAway, windowsToOpen } from './windowPlace'
 import { OPENED_AT_LOGIN_ARG, openedAtLogin } from './openAtLogin'
+import { phoneChanges } from './phoneChanges'
 import { startTray } from './tray'
 import { startUpdater } from './updater'
 import {
@@ -657,6 +658,7 @@ app.whenReady().then(async () => {
         const session = sessionById(sessionId)
         return (session && (await lastAnswer(session))) ?? ''
       },
+      changes: (sessionId, file) => phoneChanges(sessionById(sessionId)?.cwd, file),
       answerApproval: (id, answer) => {
         const asked = pendingApprovals().find((r) => r.id === id)
         const ok = answerApproval(id, answer)
