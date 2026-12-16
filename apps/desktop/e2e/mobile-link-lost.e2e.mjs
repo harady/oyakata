@@ -172,7 +172,9 @@ try {
   await shot('mobile-link-lost-1-chat.png')
   relay.silence()
   await phone.evaluate(() => window.dispatchEvent(new Event('online')))
-  check('back on the network, it says so no more', (await until(async () => (await lost.count()) === 0, 15_000)) < Infinity)
+  // Not once the connection begun out of coverage has run out of time (10 s).
+  const found = await until(async () => (await lost.count()) === 0, 15_000)
+  check('back on the network, it connects at once and says so no more', found < 6_000, took(found))
   await phone.goBack()
 
   // Lost without a word and nobody touching it: noticed by itself.
