@@ -65,7 +65,7 @@ Double-click a workbench to rename it, or right-click it and choose **Rename…*
 
 Right-click a workbench that is not on screen in this window and choose **Open in new window** to see two workbenches side by side on screen, for example on two monitors. A workbench shown in another window is marked in the list, and clicking it goes to that window. The windows you leave open when you quit open again at the next start, each with its workbench.
 
-A single session can have a window too: right-click its tab and choose **Move to new window**. The session runs on as it is, and the window shows it on a workbench made for it, named after the session. **Move back to main window** in the same menu, or closing the window, puts the tab back in the pane it came from (or another pane of that workbench, if that one is gone). If you split that window, or open a file or a browser tab in it, it becomes a workbench like any other: closing the window leaves it in the list.
+A single session can have a window too: right-click its tab and choose **Move to new window**, or drag the tab out of the window. The session runs on as it is, and the window shows it on a workbench made for it, named after the session. **Move back to main window** in the same menu, or closing the window, puts the tab back in the pane it came from (or another pane of that workbench, if that one is gone). If you split that window, or open a file or a browser tab in it, it becomes a workbench like any other: closing the window leaves it in the list. So does closing it while the workbench the tab came from sleeps, which the tab would wake.
 
 ## Sleep
 

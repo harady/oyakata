@@ -1,6 +1,6 @@
 // End-to-end check of a session's tab moved to a window of its own: the window shows that session
 // alone, running on as it was; its menu, or closing the window, puts the tab back in the pane it came
-// from; the window is there again after a restart; split, it is a workbench like any other and stays.
+// from; a tab dragged out of the window does the same; the window is there again after a restart; split, it is a workbench like any other and stays.
 //
 //   pnpm build && node e2e/tab-window.e2e.mjs
 //
@@ -157,13 +157,64 @@ try {
   await closeFrame(await windowOf('Two'))
   check('closed then, the tab goes back all the same', await until(isBack(main)), `${app.windows().length} / ${await tabsIn(main)}`)
 
+  // Dragged out: the pointer is said by the test, as the real one belongs to whoever uses the computer.
+  const dropAt = async (page, title, where, dropEffect = 'none') => {
+    const w = await app.browserWindow(page)
+    await app.evaluate((_electron, at) => { globalThis.oyakataTestPointer = at }, await w.evaluate((win, by) => { const b = win.getBounds(); return { x: b.x + 200, y: by === null ? b.y + 200 : b.y - by } }, where))
+    await page.locator('.pane .tab', { hasText: title }).evaluate((tab, effect) => {
+      const data = new DataTransfer()
+      tab.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: data }))
+      const end = new DragEvent('dragend', { bubbles: true, dataTransfer: data })
+      Object.defineProperty(end.dataTransfer, 'dropEffect', { value: effect })
+      tab.dispatchEvent(end)
+    }, dropEffect)
+  }
+  await dropAt(main, 'Two', null)
+  await dropAt(main, 'Two', 8)
+  await dropAt(main, 'Two', 100, 'move')
+  await main.waitForTimeout(800)
+  check('a tab let go inside the window, just past its edge, or taken by a pane stays', app.windows().length === 1 && saved().workbenches.length === 1)
+  const dragged = app.waitForEvent('window', { timeout: 15_000 })
+  await dropAt(main, 'Two', 100)
+  second = await dragged
+  await second.waitForSelector('.pane .tab')
+  check('let go outside, it gets a window of its own', await until(async () => (await tabsIn(second)).join() === 'Two' && (await tabsIn(main)).join() === 'One,Three'))
+  await dropAt(second, 'Two', 100)
+  await second.waitForTimeout(800)
+  check('dragged out of that one, it stays', app.windows().length === 2)
+  await closeFrame(second)
+  check('and goes back as one moved from the menu does', await until(isBack(main)))
+
+  // Where it came from sleeps: closing its window does not wake that, and leaves it a workbench.
+  second = await moveOut(main, 'Two')
+  await main.getByRole('button', { name: 'New workbench' }).click()
+  await until(async () => saved().workbenches.length === 3)
+  await main.locator('.workbench-list li', { hasText: 'Main' }).locator('.workbench').click({ button: 'right' })
+  await main.locator('.workbench-menu').getByText('Sleep', { exact: true }).click()
+  const asleep = () => saved().workbenches.find((w) => w.id === 'wb_main')?.asleep
+  check('the workbench it came from sleeps', await until(async () => !!asleep()))
+  await closeFrame(second)
+  await until(async () => app.windows().length === 1)
+  await main.waitForTimeout(1500)
+  check('closing the window then does not wake it, and leaves the tab a workbench', !!asleep() && saved().workbenches.some((w) => w.name === 'Two') && saved().workbenches.length === 3, JSON.stringify(saved().workbenches.map((w) => [w.name, !!w.asleep])))
+  // Opened again in a window, once the other is awake, it goes back.
+  await main.getByRole('button', { name: 'Show more' }).first().click()
+  await main.locator('.workbench-list li', { hasText: 'Main' }).locator('.workbench').click()
+  await until(async () => !asleep() && (await tabsIn(main)).includes('One'))
+  const reopened = app.waitForEvent('window', { timeout: 15_000 })
+  await main.evaluate((id) => window.oyakata.openWindow(id), saved().workbenches.find((w) => w.name === 'Two').id)
+  second = await reopened
+  await second.waitForSelector('.pane .tab')
+  await closeFrame(second)
+  check('awake, closing its window puts the tab back again', await until(async () => app.windows().length === 1 && (await tabsIn(main)).sort().join() === 'One,Three,Two' && saved().workbenches.length === 2))
+
   // Made more of, it is a workbench like any other.
   second = await moveOut(main, 'Two')
   await second.locator('.pane').first().locator('button[aria-label="Pane options"]').click()
   await second.getByRole('menuitem', { name: 'Split right' }).click()
-  await until(async () => (await second.locator('.pane').count()) === 2 && saved().workbenches[1]?.layout.kind === 'split')
+  await until(async () => (await second.locator('.pane').count()) === 2 && saved().workbenches.at(-1)?.layout.kind === 'split')
   await closeFrame(second)
-  check('split, closing its window leaves it a workbench', await until(async () => app.windows().length === 1) && saved().workbenches.length === 2 && (await tabsIn(main)).join() === 'One,Three', `${saved().workbenches.length} / ${await tabsIn(main)}`)
+  check('split, closing its window leaves it a workbench', await until(async () => app.windows().length === 1) && saved().workbenches.length === 3 && (await tabsIn(main)).join() === 'One,Three', `${saved().workbenches.length} / ${await tabsIn(main)}`)
   check('nothing on the pages failed', errors.length === 0, errors.join(' / '))
 } finally {
   check('the app closes at the end', await closeApp(app, 'tab window end'))

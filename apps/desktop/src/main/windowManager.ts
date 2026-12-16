@@ -1,9 +1,9 @@
 // The app's windows: making them, showing them, folding the last one closed to its icon, the
 // workbench each shows, their icon and title, and the computer's notifications.
-import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage, nativeTheme, Notification } from 'electron'
+import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage, nativeTheme, Notification, screen } from 'electron'
 import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { type AppState, goesBackWhenClosed, isWorkbenchColor, problemReportDraft, problemReportUrl, themeSetting, WINDOW_DEFAULT_SIZE, WINDOW_MIN_SIZE, type WindowPlace, type Workbench, WORKBENCH_COLOR_HEX } from '@oyakata/core'
+import { type AppState, goesBackWhenClosed, isWorkbenchColor, outsideWindows, placeForDrop, problemReportDraft, problemReportUrl, themeSetting, WINDOW_DEFAULT_SIZE, WINDOW_MIN_SIZE, type WindowPlace, type Workbench, WORKBENCH_COLOR_HEX } from '@oyakata/core'
 import { TERMINAL_WINDOW_PREFIX } from '../shared/api'
 import { aboutFacts, showAbout } from './about'
 import { logsFolder } from './appLog'
@@ -317,7 +317,7 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
             if (!w.isDestroyed() && !quitState.agreed) w.close()
           })
         }
-      } else if (!me.puttingBack && goesBackWhenClosed(workbenchOf(me.workbenchId))) {
+      } else if (!me.puttingBack && goesBackWhenClosed(me.workbenchId, workbenchesNow())) {
         // A tab moved to this window goes back where it was; without its workbench, the window closes.
         e.preventDefault()
         me.puttingBack = true
@@ -582,30 +582,45 @@ export function showWindow(which?: BrowserWindow): void {
   w.focus()
 }
 
-function workbenchOf(id: string | null): Workbench | undefined {
+function workbenchesNow(): readonly Workbench[] {
   const workbenches = (appState() as AppState | null)?.workbenches
-  return id && Array.isArray(workbenches) ? workbenches.find((b) => b?.id === id) : undefined
+  return Array.isArray(workbenches) ? workbenches : []
 }
 
-const wantedWindows = new Set<string>()
+type Point = { x: number; y: number }
+
+const wantedWindows = new Map<string, Point | undefined>()
 export function openWantedWindows(): void {
-  for (const id of wantedWindows) {
-    if (!workbenchOf(id)) continue
+  for (const [id, at] of wantedWindows) {
+    if (!workbenchesNow().some((b) => b.id === id)) continue
     wantedWindows.delete(id)
-    openWorkbenchWindow(id)
+    openWorkbenchWindow(id, at)
   }
 }
 
 /** How long the page of a window that closes has to put its tab back. */
 const PUT_BACK_MS = 2000
 
-/** A workbench in a window of its own: the window showing it already comes to the front, or a new one opens. */
-export function openWorkbenchWindow(workbenchId: string): void {
+/**
+ * Where the pointer is, when no window of the app is there. Asked of the system, as the page's own
+ * coordinates are off between screens of different scales. Where the system does not say (Wayland),
+ * it is last known over a window, so a tab let go outside just stays.
+ */
+export function pointerOutside(): Point | null {
+  // A test run never looks at the real pointer.
+  const at = hiddenWindow ? (globalThis as { oyakataTestPointer?: Point }).oyakataTestPointer : screen.getCursorScreenPoint()
+  const shown = [...openWindows().map((w) => w.win), ...[...terminalWindows.values()].map((t) => t.win)].filter((w) => !w.isDestroyed() && w.isVisible() && !w.isMinimized())
+  return at && outsideWindows(at, shown.map((w) => w.getBounds())) ? at : null
+}
+
+/** A workbench in a window of its own: the window showing it already comes to the front, or a new one opens (about `at`, if given). */
+export function openWorkbenchWindow(workbenchId: string, at?: Point): void {
   // Made by a change that is still on its way here: opened as it comes (see openWantedWindows).
-  if (!workbenchOf(workbenchId)) return void wantedWindows.add(workbenchId)
+  if (!workbenchesNow().some((b) => b.id === workbenchId)) return void wantedWindows.set(workbenchId, at)
   const showing = openWindows().find((w) => w.workbenchId === workbenchId)
   if (showing) return showWindow(showing.win)
-  createWindow(workbenchId)
+  const size = at && (BrowserWindow.getFocusedWindow() ?? leadWindow())?.getNormalBounds()
+  createWindow(workbenchId, at && size ? { place: placeForDrop(at, size, screen.getAllDisplays().map((d) => d.workArea)) } : undefined)
 }
 
 /** The words of the icon and its first note, in the app's language. */
