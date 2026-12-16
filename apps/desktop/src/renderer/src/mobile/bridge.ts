@@ -44,15 +44,17 @@ export async function sendPhoneMessage(sessionId: string, text: string): Promise
 
 /**
  * Sends a photo to the computer, shrunk to fit (see photo.ts): the id the app gives it, to name it by in
- * a message (the page's own "saved file": it never has a path). Null when it could not be sent.
+ * a message (it never has a path), and the small picture to show it by. Null when it could not be read
+ * (a type the phone cannot draw) or sent.
  */
-export async function sendPhoto(data: Uint8Array, mime: string): Promise<string | null> {
+export async function sendPhoto(data: Uint8Array, mime: string): Promise<{ id: string; preview: string } | null> {
   const fit = await shrinkPhoto(data, mime, MOBILE_PHOTO_BYTES)
   if (!fit) return null
   try {
-    const res = await phoneFetch('/api/photo', { method: 'POST', headers: headers(true), body: JSON.stringify({ mime: fit.mime, data: toBase64(fit.data) }) })
+    const base64 = toBase64(fit.data)
+    const res = await phoneFetch('/api/photo', { method: 'POST', headers: headers(true), body: JSON.stringify({ mime: fit.mime, data: base64 }) })
     const body = res.ok ? ((await res.json()) as { ok?: boolean; id?: string }) : null
-    return body?.ok && typeof body.id === 'string' ? body.id : null
+    return body?.ok && typeof body.id === 'string' ? { id: body.id, preview: `data:${fit.mime};base64,${base64}` } : null
   } catch {
     return null
   }
@@ -222,8 +224,7 @@ const known: Record<string, unknown> = {
   // Nothing on this phone is attached, opened or looked up on the computer.
   pickFiles: async () => [],
   pathForFile: () => '',
-  // A picture added on the phone goes to the computer, shrunk, and is named by its id there.
-  saveAttachment: (data: Uint8Array, mime: string) => sendPhoto(data, mime),
+  saveAttachment: async () => null,
   draftAttachments: async () => [],
   addDraftAttachment: async () => null,
   removeDraftAttachments: async () => false,

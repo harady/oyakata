@@ -104,18 +104,17 @@ const photos = new Map<string, { path: string; at: number }>()
 const PHOTOS_KEPT = 32
 const PHOTO_KEPT_MS = 60 * 60_000
 
-/** Takes the photos a phone's message names, once each: the files the app saved, or null when one is gone. */
-function takePhotos(ids: readonly string[]): { path: string; image: true }[] | null {
+/** The photos a phone's message names: the files the app saved, or null when one is gone. They stay until the message is sent. */
+function findPhotos(ids: readonly string[]): { path: string; image: true }[] | null {
   const now = Date.now()
   for (const [id, p] of photos) if (now - p.at > PHOTO_KEPT_MS) photos.delete(id)
-  const taken: { path: string; image: true }[] = []
+  const found: { path: string; image: true }[] = []
   for (const id of ids) {
     const p = photos.get(id)
     if (!p) return null
-    taken.push({ path: p.path, image: true })
+    found.push({ path: p.path, image: true })
   }
-  for (const id of ids) photos.delete(id)
-  return taken
+  return found
 }
 
 const hash = (text: string) => createHash('sha256').update(text).digest()
@@ -500,11 +499,14 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     let act: MobileAct = asked
     if (asked.kind === 'message' && asked.photos?.length) {
       // The photos it names are the files the app saved; one that is gone (kept an hour) is not sent without it.
-      const attachments = takePhotos(asked.photos)
+      const attachments = findPhotos(asked.photos)
       if (!attachments) return send(res, 200, { ok: false, error: 'A photo is gone. Send it again.' })
       act = { kind: 'message', text: asked.text, attachments }
     }
-    return send(res, 200, { ok: await hooks.act(sessionId, act) })
+    const done = await hooks.act(sessionId, act)
+    // Sent: the photos are the message's now. Not sent, they are kept, so sending again is the same message.
+    if (done && asked.kind === 'message') for (const id of asked.photos ?? []) photos.delete(id)
+    return send(res, 200, { ok: done })
   }
   if (req.method === 'POST' && url === '/api/new' && hooks) {
     const start = parseMobileStart(await readBody(req, 256 * 1024))

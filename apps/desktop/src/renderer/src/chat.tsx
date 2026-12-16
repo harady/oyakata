@@ -22,6 +22,7 @@ import {
   type SessionStatus,
   streamingReplyText,
   runsChatOnly,
+  MOBILE_MAX_PHOTOS,
 } from '@oyakata/core'
 import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
 import { useFadeIn } from './streamingFade'
@@ -31,6 +32,7 @@ import { currentLanguage, t } from './i18n'
 import { useSteerTimes } from './steers'
 import { nextNoted, useCompacting, useCompactionAskedSince } from './compacting'
 import { ATTACH_EVENT, useAttachments, useFileDrop, type DraggedChatImage } from './attachments'
+import { phonePhoto } from './mobile/phonePhoto'
 import { useSessionAttachments } from './draftAttachments'
 import { ChatTasks } from './chatTasks'
 import { ChatFind, type ChatFindMatch, type ChatFindOutside } from './chatFind'
@@ -186,9 +188,19 @@ export function ChatView(props: {
   // id it gives); on the computer, with the session's draft (see draftAttachments.ts).
   const remote = chatTerminal().remote
   const onComputer = useSessionAttachments(session.id, !remote)
-  const onPhone = useAttachments()
+  const onPhone = useAttachments([], phonePhoto)
+  // Only the agents that take a picture are sent one from a phone, at most MOBILE_MAX_PHOTOS in a message,
+  // whether added with the button or pasted.
+  const [photoLimit, setPhotoLimit] = useState(false)
+  const addPhotos = (files: readonly File[]) => {
+    if (session.vendor !== 'claude' && session.vendor !== 'codex') return
+    const room = Math.max(0, MOBILE_MAX_PHOTOS - onPhone.attachments.length - onPhone.reading)
+    setPhotoLimit(files.length > room)
+    if (room) onPhone.addFiles(files.slice(0, room))
+  }
+  const photoNote = remote ? (photoLimit ? 'Up to 4 photos go in one message.' : onPhone.failed ? 'A photo could not be sent to the computer. Try again.' : undefined) : undefined
   const { attachments, loading: attachmentsLoading, error: attachmentsError, tooLarge: attachmentsTooLarge, addFiles, addPaths, addNamedImages, remove, discard } = remote
-    ? { ...onComputer, attachments: onPhone.attachments, loading: onPhone.loading, addFiles: onPhone.addFiles, remove: onPhone.remove, discard: (files: readonly { id: number }[]) => files.forEach((f) => onPhone.remove(f.id)) }
+    ? { ...onComputer, attachments: onPhone.attachments, loading: onPhone.loading, addFiles: addPhotos, remove: onPhone.remove, discard: (files: readonly { id: number }[]) => { setPhotoLimit(false); files.forEach((f) => onPhone.remove(f.id)) } }
     : onComputer
   // An image of a conversation (this one's or another's) dropped on the box goes as its path: the
   // picture is in that conversation already, and the agent opens the file only when it needs to.
@@ -391,6 +403,7 @@ export function ChatView(props: {
         onRemoveAttachment={remove}
         onDiscardAttachments={discard}
         attachmentsLoading={attachmentsLoading}
+        photoNote={photoNote}
         attachmentsError={attachmentsError}
         attachmentsTooLarge={attachmentsTooLarge}
         onShowTerminal={showTerminal}

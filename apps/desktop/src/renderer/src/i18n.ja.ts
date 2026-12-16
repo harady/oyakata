@@ -1477,6 +1477,8 @@ export const ja: Readonly<Record<string, string>> = {
   Add: '追加',
   'Add files or photos…': 'ファイルや写真を追加…',
   'Add a photo': '写真を付ける',
+  'Up to 4 photos go in one message.': '写真は 1 通に 4 枚までです。',
+  'A photo could not be sent to the computer. Try again.': '写真をパソコンに送れませんでした。もう一度お試しください。',
   'Add working folder…': '作業フォルダを追加…',
   'Choose a local folder with a path the command can read.': 'コマンドで読み取れるパスのローカルフォルダを選んでください。',
   'Mention a file': 'ファイルをメンション',

@@ -57,25 +57,33 @@ export function pickedAttachment(path: string): Promise<PendingAttachment> {
 }
 
 /** A message box's attachments, with ways to add files (dropped, pasted or chosen) and take them out. */
-export function useAttachments(initial: readonly PendingAttachment[] = []) {
+export function useAttachments(initial: readonly PendingAttachment[] = [], make: (file: File) => Promise<PendingAttachment | null> = pendingAttachment) {
   const [attachments, setAttachments] = useState<PendingAttachment[]>(() => [...initial])
   // Files still being read (a pasted image is saved first): what is sent waits for them.
   const [reading, setReading] = useState(0)
+  // Whether the last files added left one out (one that could not be made ready).
+  const [failed, setFailed] = useState(false)
   // A file already in the box is not added twice.
-  const add = (adding: Promise<readonly (PendingAttachment | null)[]>) => {
-    setReading((n) => n + 1)
+  const add = (adding: Promise<readonly (PendingAttachment | null)[]>, count = 1) => {
+    setReading((n) => n + count)
+    setFailed(false)
     void adding
       .then((added) => {
         const found = added.filter((a): a is PendingAttachment => a !== null)
+        if (found.length < added.length) setFailed(true)
         if (found.length) setAttachments((now) => [...now, ...found.filter((a) => !now.some((n) => n.path === a.path))])
       })
-      .finally(() => setReading((n) => n - 1))
+      .finally(() => setReading((n) => n - count))
   }
   return {
     attachments,
     /** True while dropped or pasted files are still being read; send once it turns false. */
     loading: reading > 0,
-    addFiles: (files: readonly File[]) => add(Promise.all(files.map(pendingAttachment))),
+    /** How many files are still being read. */
+    reading,
+    /** The last files added left one out. */
+    failed,
+    addFiles: (files: readonly File[]) => add(Promise.all(files.map(make)), files.length),
     remove: (id: number) => setAttachments((now) => now.filter((a) => a.id !== id)),
   }
 }

@@ -326,6 +326,18 @@ try {
     const act = (body) => ask('/api/act', asPhone({ session: buildId, act: body }))
     check('a path from a phone is not taken for a photo', (await act({ kind: 'message', text: 'x', photos: ['/etc/passwd'] })).status === 400)
     check('a photo the computer does not have is not sent without it', JSON.parse((await act({ kind: 'message', text: 'x', photos: ['nothingbythisname'] })).body).ok === false)
+    // A message that could not be sent keeps its photo, so sending it again is the same message.
+    const kept = JSON.parse((await photo({ mime: 'image/png', data: png.toString('base64') })).body).id
+    check('a message to a session that is not there is not sent', JSON.parse((await ask('/api/act', asPhone({ session: 'nosuchsession', act: { kind: 'message', text: 'again', photos: [kept] } }))).body).ok === false)
+    const again = JSON.parse((await act({ kind: 'message', text: 'again', photos: [kept] })).body)
+    check('and its photo is still there to send again', again.ok === true, JSON.stringify(again))
+    check('sent, the photo is the message’s: it is not sent twice', JSON.parse((await act({ kind: 'message', text: 'twice', photos: [kept] })).body).ok === false)
+    // What cannot be added says so, and at most four go in a message, however they are added.
+    await phone.locator('.phone-chat input[type=file]').setInputFiles({ name: 'photo.heic', mimeType: 'image/heic', buffer: Buffer.from('not a picture the page can draw') })
+    check('a photo the phone cannot read says it could not be sent', await until(async () => (await phone.locator('.phone-chat .composer-note').allInnerTexts()).some((t) => t.includes('could not be sent')), 20_000))
+    await phone.locator('.phone-chat input[type=file]').setInputFiles(Array.from({ length: 5 }, (_, i) => ({ name: `small${i}.png`, mimeType: 'image/png', buffer: Buffer.concat([png, Buffer.from([i])]) })))
+    check('at most four go in a message, and it says so', await until(async () => (await phone.locator('.phone-chat .composer-attachments .attachment').count()) === 4 && (await phone.locator('.phone-chat .composer-note').allInnerTexts()).some((t) => t.includes('Up to 4')), 20_000), String(await phone.locator('.phone-chat .composer-attachments .attachment').count()))
+    for (let i = 0; i < 4; i++) await phone.locator('.phone-chat .attachment-remove').first().click()
   }
   {
     const png = await app.evaluate(async ({ BrowserWindow }) => {

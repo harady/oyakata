@@ -207,6 +207,9 @@ try {
   check('and lists the sessions, sealed all the way', sessions.status === 200 && sessions.body.includes('"Docs"'), `${sessions.status} ${sessions.body.slice(0, 80)}`)
   check('nothing the relay saw holds them', !computer.all.concat(JSON.stringify(computer.headers)).some((t) => t.includes('Docs') || t.includes(token)))
   check('without its token, the phone gets nothing', (await phone.ask('GET', '/api/sessions')).status === 401)
+  // A photo as big as the phone may send (see MOBILE_PHOTO_BYTES) is one request, and goes through in one frame.
+  const photo = await phone.ask('POST', '/api/photo', { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, JSON.stringify({ mime: 'image/jpeg', data: Buffer.alloc(640 * 1024, 7).toString('base64') }))
+  check('a photo as big as the phone sends goes through the relay', photo.status === 200 && JSON.parse(photo.body || '{}').ok === true, `${photo.status} ${photo.body.slice(0, 80)}`)
   check('the computer lists the phone paired', await until(async () => (await modal.locator('.mobile-devices li').count()) === 1))
   check('and how many phones are through the relay', await until(async () => (await modal.locator('[data-relay-state="connected"]').innerText()).includes('Phones through it now: 1')))
   await shot(app, 'mobile-relay-2-paired.png')

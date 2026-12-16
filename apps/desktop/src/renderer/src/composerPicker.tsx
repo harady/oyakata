@@ -214,7 +214,6 @@ export function PickerList(props: { picker: Picker }) {
   )
 }
 
-/** The ＋ at the left of the message box: attach files, or start the `/` or `@` picker. */
 /**
  * On a phone: a button to take a photo or choose one from the library (the page's own file chooser, which
  * offers the camera). What is chosen goes to `onPick`, to be sent to the computer by the message box.
@@ -246,6 +245,7 @@ export function PhotoButton(props: { disabled: boolean; onPick: (files: File[]) 
   )
 }
 
+/** The ＋ at the left of the message box: attach files, or start the `/` or `@` picker. */
 export function PlusMenu(props: {
   disabled: boolean
   includeFolders: boolean
