@@ -128,8 +128,8 @@ function App() {
             void setPhoneFeatures(snapshot, first).then((more) => more && setPhase((p) => ({ ...p })))
             first = false
             setPhoneStatuses(snapshot.sessions)
-            latest.current = snapshot.sessions
-            tidyNotes(snapshot.sessions)
+            latest.current = { sessions: snapshot.sessions, at: Date.now() }
+            tidyNotes(snapshot.sessions, Date.now())
             saveJson(SEEN_KEY, { at: Date.now(), snapshot } satisfies Seen)
             setPhase({ kind: 'live', snapshot, connected: true })
           })
@@ -174,11 +174,11 @@ function App() {
   }, [])
 
   // The sessions as the computer last said them, since the page was opened.
-  const latest = useRef<readonly MobileSession[] | null>(null)
+  const latest = useRef<{ sessions: readonly MobileSession[]; at: number } | null>(null)
   useEffect(() => {
     // Back in front: notes came meanwhile.
     const back = () => {
-      if (!document.hidden && latest.current) tidyNotes(latest.current, true)
+      if (!document.hidden && latest.current) tidyNotes(latest.current.sessions, latest.current.at, true)
     }
     document.addEventListener('visibilitychange', back)
     return () => document.removeEventListener('visibilitychange', back)

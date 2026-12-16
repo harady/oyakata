@@ -38,7 +38,7 @@ self.addEventListener('push', (event) => {
         // One note a session: a newer one takes its place.
         tag: session ? `session:${session}` : 'oyakata',
         renotify: true,
-        data: { session },
+        data: { session, shownAt: Date.now() },
       })
     })(),
   )

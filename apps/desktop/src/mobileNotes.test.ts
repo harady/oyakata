@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
-import { phoneNoteStands } from '@oyakata/core'
+import { phoneNotesDone, phoneNoteStands } from '@oyakata/core'
 
 interface Note { title: string; body: string; data: { session: string }; close: () => void }
 
@@ -70,4 +70,10 @@ test('a note stands until someone looked at the session or answered it', () => {
   assert.equal(phoneNoteStands({ status: 'waiting', unread: false }), false)
   assert.equal(phoneNoteStands({ status: 'working', unread: true }), false)
   assert.equal(phoneNoteStands(undefined), false)
+  const sessions = [
+    { id: 'waits', status: 'waiting', unread: true },
+    { id: 'seen', status: 'waiting', unread: false },
+    { id: 'next', status: 'waiting', unread: false },
+  ] as const
+  assert.deepEqual(phoneNotesDone(['waits', 'seen', 'closed', 'next'], sessions, 'next'), ['seen', 'closed'])
 })

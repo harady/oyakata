@@ -106,13 +106,13 @@ export async function setNotesSayWhat(on: boolean): Promise<void> {
   saveItem(HIDDEN_KEY, on ? null : '1')
 }
 
-/** Takes away the notes shown on this phone of the sessions `done` says need none any more. */
-export async function closeNotes(done: (sessionId: string) => boolean): Promise<void> {
+/** Takes away the notes shown on this phone up to `before` of the sessions `done` says need none any more. */
+export async function closeNotes(done: (sessionId: string) => boolean, before = Date.now()): Promise<void> {
   if (!supported() || Notification.permission !== 'granted') return
   try {
     for (const note of await (await worker()).getNotifications()) {
-      const id = (note.data as { session?: unknown } | null)?.session
-      if (typeof id === 'string' && id && done(id)) note.close()
+      const { session, shownAt } = (note.data ?? {}) as { session?: unknown; shownAt?: number }
+      if (typeof session === 'string' && session && !((shownAt ?? 0) > before) && done(session)) note.close()
     }
   } catch {
     // They stay, to be swiped away.
@@ -120,13 +120,17 @@ export async function closeNotes(done: (sessionId: string) => boolean): Promise<
 }
 
 let standing: string | null = null
-/** Keeps the notes to what still waits, as the sessions change: looked at or answered elsewhere, theirs go. `again`: notes may have come since, though the sessions are the same. */
-export function tidyNotes(sessions: readonly MobileSession[], again = false): void {
+/**
+ * Keeps the notes to what still waits, as the sessions change: looked at or answered elsewhere, theirs
+ * go. `heardAt`: when the computer said these, as a note shown since tells of something newer.
+ * `again`: the page is back in front, and notes may have come though the sessions are the same.
+ */
+export function tidyNotes(sessions: readonly MobileSession[], heardAt: number, again = false): void {
   const stand = new Set(sessions.filter((s) => phoneNoteStands(s)).map((s) => s.id))
   const now = [...stand].sort().join(' ')
   if (now === standing && !again) return
   standing = now
-  void closeNotes((id) => !stand.has(id))
+  void closeNotes((id) => !stand.has(id), heardAt)
 }
 
 /** A tapped note asks to open a session (see mobile-sw.js): `open` is called with its id. */

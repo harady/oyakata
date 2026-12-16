@@ -27,7 +27,7 @@ import {
   parseMobileStart,
   parsePushSubscription,
   phoneHostAllowed,
-  phoneNoteStands,
+  phoneNotesDone,
   pushRequest,
   pushServiceKnown,
   pushSubscriptionGone,
@@ -724,8 +724,7 @@ export function mobilePush(note: { sessionId: string; title: string; body: strin
   // With it, the sessions told of before that someone has looked at or answered since: their notes go.
   // Not told by themselves: a push that shows nothing has a price (an iPhone ends the subscription
   // after three, and Chrome shows words of its own).
-  const sessions = new Map(snapshotOf().sessions.map((s) => [s.id, s]))
-  const clear = [...noted].filter((id) => id !== note.sessionId && !phoneNoteStands(sessions.get(id)))
+  const clear = phoneNotesDone(noted, snapshotOf().sessions, note.sessionId)
   noted.delete(note.sessionId)
   noted.add(note.sessionId)
   for (const id of [...noted].slice(0, Math.max(0, noted.size - NOTED_KEPT))) noted.delete(id)
