@@ -1,6 +1,6 @@
 import type { IpcMain } from 'electron'
 import { savedSettings } from '../appState'
-import { mobileDevices, mobileStatus, newPairing, removeMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState } from '../mobile'
+import { mobileDevices, mobileStatus, newPairing, removeMobileDevice, renameMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState } from '../mobile'
 import { relayStatus, setRelay } from '../relay'
 
 /** `mobilePort` gives the port the phone's page is served on (see index.ts). */
@@ -24,6 +24,9 @@ export function registerMobileIpc(ipcMain: IpcMain, mobilePort: () => number): v
   ipcMain.handle('mobile:devices', () => mobileDevices())
   ipcMain.handle('mobile:remove-device', (_e, id: unknown) => {
     if (typeof id === 'string') removeMobileDevice(id)
+  })
+  ipcMain.handle('mobile:rename-device', (_e, id: unknown, name: unknown) => {
+    if (typeof id === 'string' && typeof name === 'string') renameMobileDevice(id, name)
   })
   ipcMain.handle('relay:status', () => relayStatus())
   // The setting itself is saved by the page, as the phone's own is.

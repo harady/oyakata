@@ -22,6 +22,13 @@ export function PhoneGroup(props: { settings: AppSettings | undefined; update: U
   const [pairing, setPairing] = useState<MobilePairing | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  // The phone whose name is being typed.
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null)
+  // Who is connected, and when each was last seen, stay true while this page is open.
+  useEffect(() => {
+    const timer = setInterval(() => void window.oyakata.mobileDevices().then(setDevices), 10_000)
+    return () => clearInterval(timer)
+  }, [])
 
   const look = useCallback(() => {
     void window.oyakata.mobileStatus().then(setStatus)
@@ -108,10 +115,21 @@ export function PhoneGroup(props: { settings: AppSettings | undefined; update: U
               <ul className="mobile-devices">
                 {devices.map((d) => (
                   <li key={d.id}>
-                    <span className="md-name">{d.name}</span>
+                    {renaming?.id === d.id ? (
+                      <input className="md-rename" autoFocus value={renaming.name} aria-label={t('Name of this phone')} maxLength={60}
+                        onChange={(e) => setRenaming({ id: d.id, name: e.currentTarget.value })}
+                        onBlur={() => setRenaming(null)}
+                        onKeyDown={(e) => {
+                          if (e.nativeEvent.isComposing) return
+                          if (e.key === 'Escape') { e.stopPropagation(); setRenaming(null) }
+                          if (e.key === 'Enter') { void window.oyakata.renameMobileDevice(d.id, renaming.name); setRenaming(null) }
+                        }} />
+                    ) : (
+                      <button type="button" className="md-name" title={t('Rename')} onClick={() => setRenaming({ id: d.id, name: d.name })}>{d.name}</button>
+                    )}
                     <span className="hint md-when">
                       {t('Paired {date}', { date: new Date(d.createdAt).toLocaleDateString() })}
-                      {d.lastSeenAt ? ` · ${t('last seen {date}', { date: new Date(d.lastSeenAt).toLocaleString() })}` : ''}
+                      {d.connected ? ` · ${t('Connected')}` : d.lastSeenAt ? ` · ${t('last seen {date}', { date: new Date(d.lastSeenAt).toLocaleString() })}` : ''}
                     </span>
                     <button className="link" onClick={() => void window.oyakata.removeMobileDevice(d.id)}>
                       {t('Remove')}
@@ -120,6 +138,7 @@ export function PhoneGroup(props: { settings: AppSettings | undefined; update: U
                 ))}
               </ul>
             ) : undefined} />
+          {devices.length > 0 && <p className="hint setting-note">{t('Each browser a phone pairs with is listed on its own.')}</p>}
         </>
       )}
     </>

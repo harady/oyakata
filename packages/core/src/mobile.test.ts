@@ -5,6 +5,7 @@ import {
   archiveSession,
   createInitialState,
   mobileDeviceName,
+  renamedMobileDevice,
   parseMobileAct,
   parseMobileAnswer,
   mobileSnapshot,
@@ -121,4 +122,14 @@ test('a phone answers an approval only as the chat does', () => {
   assert.equal(parseMobileAnswer({ behavior: 'answer', selections: [{ indices: ['x'] }] }), null)
   assert.equal(parseMobileAnswer({ behavior: 'yes' }), null)
   assert.equal(parseMobileAnswer('allow'), null)
+})
+
+test('a phone is called what it says of itself, until the person names it', () => {
+  const phone = { name: 'Android Chrome' }
+  assert.deepEqual(renamedMobileDevice(phone, { own: 'Pixel 8 · Chrome' }), { name: 'Pixel 8 · Chrome' })
+  assert.equal(renamedMobileDevice(phone, { own: 'Android Chrome' }), null)
+  assert.deepEqual(renamedMobileDevice(phone, { own: 'Pixel 8 · Chrome', given: ' Work  phone ' }), { name: 'Work phone', named: true })
+  assert.equal(renamedMobileDevice({ name: 'Work phone', named: true }, { own: 'Pixel 8 · Chrome' }), null)
+  assert.deepEqual(renamedMobileDevice({ name: 'Work phone', named: true }, { own: 'Pixel 8 · Chrome', given: '' }), { name: 'Pixel 8 · Chrome' })
+  assert.equal(renamedMobileDevice(phone, {}), null)
 })
