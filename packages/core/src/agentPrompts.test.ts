@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { askAnswered, askAnswerKeys, claudeAsksAfterBox, claudeInputEmpty, claudePasting, claudeInputHolds, claudeInputTyped, codexInputEmpty, codexModelSwitchMenu, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, screenShape, selectorOpen } from './index.ts'
+import { askAnswered, askAnswerKeys, claudeAsksAfterBox, claudeBoxRows, claudeInputEmpty, claudePasting, claudeInputHolds, claudeInputTyped, codexInputEmpty, codexModelSwitchMenu, isFeedbackChoice, parseAskQuestions, parsePermissionRequest, screenChoices, screenShape, selectorOpen } from './index.ts'
 
 const color = { question: 'Which color?', options: [{ label: 'Red' }, { label: 'Blue' }], multiSelect: false }
 const toppings = { question: 'Which toppings?', options: [{ label: 'Egg' }, { label: 'Leek' }, { label: 'Pork' }], multiSelect: true }
@@ -230,6 +230,37 @@ test('an input box whose rules run the full width is read as well', () => {
   const wide = '─'.repeat(147)
   assert.equal(selectorOpen(['  Select model', '  Enter to confirm · Esc to exit', `${wide}❯ `, `${wide}  [model]`]), false)
 })
+
+test("Claude Code's input box is found with its buddy drawn beside it, and all across", () => {
+  // As Claude Code 2.1.348 draws them in fullscreen, 100 columns wide.
+  const line = '─'.repeat(86)
+  const beside = (row: string, picture: string) => row.padEnd(86) + picture.padEnd(14)
+  const above = ['● OK'.padEnd(100), beside('', '    .---.')]
+  const hint = beside('  ⏵⏵ auto mode on (shift+tab to cycle)', '    Parasol')
+  const top = beside(line, '  <( ✦   \\_//')
+  const under = beside(line, '    `-||-´')
+  const found = { top: 2, under: 4, width: 86 }
+  assert.deepEqual(claudeBoxRows([...above, top, beside('❯ ', '   (###\\___/'), under, hint], 100), found)
+  assert.deepEqual(claudeBoxRows([...above, top, beside('❯ fix the login', '   (###\\___/'), under, hint], 100), found)
+  // Words of several rows, wide characters as "x"s; the conversation's name in the top rule.
+  const rows = [beside('❯ first line', '   (###\\___/'), beside('  ' + 'x'.repeat(84), ''), beside('  third line', '')]
+  assert.deepEqual(claudeBoxRows([...above, top, ...rows, under, hint], 100), { ...found, under: 6 })
+  assert.deepEqual(claudeBoxRows([...above, beside('─'.repeat(70) + ' docs-review ───', '  <( ✦   \\_//'), rows[0]!, under, hint], 100), found)
+  // More words than the box has rows: its "❯" has scrolled off above the "↑" in its rule.
+  assert.deepEqual(claudeBoxRows([...above, beside('─── ↑ 3 more above ' + '─'.repeat(67), '  <( ✦   \\_//'), rows[2]!, under, hint], 100), found)
+  // Nothing beside it: the box takes every column, or all but the last ones.
+  const wide = '─'.repeat(100)
+  assert.deepEqual(claudeBoxRows(['', wide, '❯ ', wide, '  ⏵⏵ auto mode on'], 100), { top: 1, under: 3, width: 100 })
+  assert.deepEqual(claudeBoxRows(['', '─'.repeat(98), '❯ ', '─'.repeat(98)], 100), { top: 1, under: 3, width: 100 })
+  assert.deepEqual(claudeBoxRows(['', '─'.repeat(80) + ' docs-review ', '❯ ', wide], 100), { top: 1, under: 3, width: 100 })
+  // No box: a menu's frame, rules of two widths, words that run on past the rule, one rule, none.
+  assert.equal(claudeBoxRows([wide, '❯ 1. Default', wide], 100), null)
+  assert.equal(claudeBoxRows(['─'.repeat(40), '❯ ', line], 100), null)
+  assert.equal(claudeBoxRows([top, '❯ ' + 'word '.repeat(19), under], 100), null)
+  assert.equal(claudeBoxRows(['● OK', line, '  an answer'], 100), null)
+  assert.equal(claudeBoxRows([], 100), null)
+})
+
 const SCREENS = {
   idle: ['', ...inputBox('❯ Try "refactor <filepath>"')],
   model: [
@@ -283,6 +314,8 @@ const SCREENS = {
 
 test('a selector the agent opened in its terminal is found on real screens', () => {
   for (const name of ['model', 'config', 'permissions', 'chrome', 'codexTrust'] as const) assert.equal(selectorOpen(SCREENS[name]), true, name)
+  // Picking a buddy, before it has hatched and while it does (Claude Code 2.1.348).
+  for (const key of ['←/→ to choose · enter to hatch', 'enter to skip', '←/→ to choose · enter to close']) assert.equal(selectorOpen(['        ✻', `  ${key} · learn more: code.claude.com/docs/en/buddy`]), true, key)
   assert.equal(selectorOpen(SCREENS.idle), false)
   assert.equal(selectorOpen([]), false)
 })
