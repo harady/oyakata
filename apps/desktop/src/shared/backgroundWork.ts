@@ -29,6 +29,8 @@ export class TranscriptWork implements BackgroundWork {
   private readonly running = new Set<string>()
   /** The name each background task was given when it started, with the tool call that started it. */
   private readonly tasks = new Map<string, string>()
+  /** The stops the agent asked for, by tool call, with the task each names: they count once answered without an error. */
+  private readonly stops = new Map<string, string>()
 
   noted(event: AgentEvent): void {
     // A subagent's hooks name its own record; the session's is the one its own hooks name.
@@ -37,6 +39,7 @@ export class TranscriptWork implements BackgroundWork {
     this.path = event.transcriptPath
     this.running.clear()
     this.tasks.clear()
+    this.stops.clear()
     this.rest = ''
     this.offset = sizeOf(this.path)
   }
@@ -89,19 +92,37 @@ export class TranscriptWork implements BackgroundWork {
       }
     }
     // Its name: the answer to that tool call says which task it began.
-    if (line.includes('tool_result') && line.includes('ID: ')) this.named(line)
+    if (line.includes('tool_result')) this.answered(line)
     // Work stopped by the agent: Claude Code does not tell it, so what it asked for is what ends it.
     if (line.includes('TaskStop') || line.includes('KillShell')) this.stopped(line)
     // Work ended: the agent is told, naming the tool call.
     if (line.includes('<task-notification>')) for (const m of line.matchAll(NOTIFIED)) this.running.delete(m[1]!)
   }
 
-  private named(line: string): void {
+  private answered(line: string): void {
     try {
       const record = JSON.parse(line) as { type?: string; message?: { content?: unknown } }
       const content = record.type === 'user' && Array.isArray(record.message?.content) ? (record.message.content as Record<string, unknown>[]) : []
       for (const c of content) {
-        if (c?.type !== 'tool_result' || typeof c.tool_use_id !== 'string' || !this.running.has(c.tool_use_id)) continue
+        if (c?.type !== 'tool_result' || typeof c.tool_use_id !== 'string') continue
+        const use = c.tool_use_id
+        const stopped = this.stops.get(use)
+        if (stopped !== undefined) {
+          // A stop that was refused stopped nothing.
+          this.stops.delete(use)
+          const call = this.tasks.get(stopped)
+          if (call && c.is_error !== true) {
+            this.running.delete(call)
+            this.tasks.delete(stopped)
+          }
+          continue
+        }
+        if (!this.running.has(use)) continue
+        // Work that was refused a start is not running.
+        if (c.is_error === true) {
+          this.running.delete(use)
+          continue
+        }
         const text = typeof c.content === 'string' ? c.content : Array.isArray(c.content) ? c.content.map((p) => (p as { text?: unknown })?.text ?? '').join('') : ''
         const task = /\bID: ([\w-]+)/.exec(text)?.[1]
         if (task) this.tasks.set(task, c.tool_use_id)
@@ -119,11 +140,7 @@ export class TranscriptWork implements BackgroundWork {
         if (c?.type !== 'tool_use' || (c.name !== 'TaskStop' && c.name !== 'KillShell')) continue
         const input = c.input as { task_id?: unknown; shell_id?: unknown } | undefined
         const task = typeof input?.task_id === 'string' ? input.task_id : typeof input?.shell_id === 'string' ? input.shell_id : ''
-        const call = this.tasks.get(task)
-        if (call) {
-          this.running.delete(call)
-          this.tasks.delete(task)
-        }
+        if (task && typeof c.id === 'string') this.stops.set(c.id, task)
       }
     } catch {
       // Not a record of the conversation.
