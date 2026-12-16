@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addSession, applyCodexThreadNames, createInitialState, handOffSession, handoffPrompt, panesOf, activeWorkbench, tabsOf, type ChatItem } from './index.ts'
+import { addSession, applyCodexThreadNames, createInitialState, handOffSession, handoffPrompt, parseHandoff, panesOf, activeWorkbench, tabsOf, type ChatItem } from './index.ts'
 
 const items: ChatItem[] = [
   { kind: 'user', id: 'u1', text: 'Add dark mode to the settings page', images: [] },
@@ -86,4 +86,15 @@ test('a hand-off takes over the permission mode, never a looser one than the sou
   assert.equal(start('bypassPermissions')?.launch?.permission, 'full-access')
   // Nothing was chosen for the source: the new agent starts in its own default.
   assert.equal(start()?.chosenPermission, undefined)
+})
+
+test('a handoff message is read back, and nothing else is taken for one', () => {
+  const text = handoffPrompt({ from: 'Claude', items: [], cwd: '/work/app (copy)' })
+  assert.deepEqual(parseHandoff(text), { from: 'Claude', vendor: 'claude', cwd: '/work/app (copy)', body: text })
+  const other = handoffPrompt({ from: 'Some agent', items: [], cwd: '/work/app', transcriptPath: '/t.jsonl' })
+  assert.equal(parseHandoff(other)?.vendor, undefined)
+  assert.equal(parseHandoff(other)?.from, 'Some agent')
+  assert.equal(parseHandoff('Please continue.'), null)
+  assert.equal(parseHandoff(`pasted: ${text}`), null)
+  assert.equal(parseHandoff(text.replace('--- Conversation ---', '')), null)
 })

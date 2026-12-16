@@ -6,7 +6,7 @@
 // The first message, if any, is sent once the agent has started, with any files
 // dropped on the page or pasted into the box, as in the chat.
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import {
   keysForPlatform,
   commandKey,
@@ -204,12 +204,6 @@ export function NewSessionPage(props: {
   useEffect(() => {
     if (!attempt?.creating) ref.current?.focus()
   }, [attempt?.creating])
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, 200)}px`
-  }, [text, attempt?.creating])
 
   // A new worktree asked for, and whether the folder is in git still being found out: starting waits.
   const checking = Boolean(session.useWorktree) && repository === undefined
