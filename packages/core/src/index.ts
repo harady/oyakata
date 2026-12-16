@@ -81,6 +81,8 @@ export interface Session {
   unread?: true
   /** With `unread`: what it finished was a turn another agent asked for (see delegatedTurns.ts), not one of the person's. */
   unreadForAgent?: true
+  /** The last to speak to it was another agent, not a person (see delegatedTurns.ts). */
+  askedByAgent?: true
   /** Put away: not listed with the others and in no workbench, kept to come back to. */
   archived?: true
   /** When it was archived (ms since 1970), used to find older worktrees for cleanup. */
@@ -224,7 +226,7 @@ import { newId } from './ids.ts'
 import { isValidVendorSessionId } from './resume.ts'
 import { acpAgentArgs, acpForksChat, acpStartLaunch, usesAcp } from './acpAgents.ts'
 import { cleanLaunchOptions, handOffPermission, type LaunchOptions } from './launch.ts'
-import { newSessionViewFields, parseSettings, windowsShellPreset, withoutForbiddenPermission, type AppSettings, type WindowsShellPreset } from './settings.ts'
+import { newSessionViewFields, parseSettings, permissionAfterFolderPick, permissionFolderKey, windowsShellPreset, withoutForbiddenPermission, type AppSettings, type WindowsShellPreset } from './settings.ts'
 import {
   gridLayout,
   keepKnownSessions,
@@ -634,7 +636,14 @@ export function openDraft(
   const reusable = (target ? tabsOf(target) : sessionsInLayout(wb.layout)).find((sid) => drafts.has(sid))
   if (reusable) {
     let next = updateLayout(state, wb.id, (l) => activateTab(l, paneHolding(l, reusable)!.id, reusable))
-    if (input.cwd) next = updateDraft(next, reusable, { cwd: input.cwd })
+    if (input.cwd) {
+      // A mode the page holds only because the folder left had it remembered does not go along;
+      // shown again for the same folder, the page keeps what was picked on it.
+      const draft = next.sessions.find((s) => s.id === reusable)!
+      const moves = permissionFolderKey(draft.cwd) !== permissionFolderKey(input.cwd)
+      const pick = moves ? permissionAfterFolderPick(state.settings, draft.vendor, draft.cwd, input.cwd, draft.launch?.permission) : null
+      next = updateDraft(next, reusable, { cwd: input.cwd, ...(pick ? { launch: { ...draft.launch, permission: pick.permission } } : {}) })
+    }
     return { state: next, session: next.sessions.find((s) => s.id === reusable)! }
   }
   const cwd = input.cwd ?? input.fallbackCwd ?? ''
@@ -919,7 +928,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = (s.sessions as Session[]).filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, clearedAt, account, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, foldedAt, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, chosenPermission, ...rest } = x as Session & {
+    const { vendorSessionId, clearedAt, account, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, foldedAt, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, askedByAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, chosenPermission, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -937,6 +946,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
       cleanWorktree(worktreeOnBranch && typeof worktreeOnBranch === 'object' ? { ...worktreeOnBranch, keepsBranch: true } : undefined)
     if (cleanTree) out.worktree = cleanTree
     // Flags are kept only as they are written: true.
+    if (askedByAgent === true) out.askedByAgent = true
     if (archived === true) {
       out.archived = true
       if (typeof archivedAt === 'number' && Number.isFinite(archivedAt) && archivedAt > 0) out.archivedAt = archivedAt

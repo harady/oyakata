@@ -76,7 +76,9 @@ try {
   assert.ok(await left.isEnabled() && await right.isDisabled())
   await left.click()
   await page.waitForFunction(() => document.querySelector('.tab-row').scrollLeft === 0)
-  assert.ok(await left.isDisabled() && await right.isEnabled())
+  // The buttons follow the scrolling a moment later.
+  await header.locator('button[aria-label="Scroll tabs left"]:disabled').waitFor()
+  assert.ok(await right.isEnabled())
   assert.equal(await last.getAttribute('aria-selected'), 'true')
   await row.hover()
   await page.mouse.wheel(0, 100)

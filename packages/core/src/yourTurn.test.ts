@@ -2,8 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { AppState, Session } from './index.ts'
 import type { SessionStatus } from './status.ts'
-import { mobileSnapshot } from './mobile.ts'
-import { isPersonsTurn, phoneTurns, yourTurnItems } from './yourTurn.ts'
+import { mobileSnapshot, type MobileSession } from './mobile.ts'
+import { isPersonsTurn, phoneMayMarkRead, phoneTurns, yourTurnItems } from './yourTurn.ts'
 
 const session = (id: string, more: Partial<Session> = {}): Session => ({ id, vendor: 'claude', title: id, cwd: '/work/api', createdAt: 1, ...more }) as Session
 
@@ -51,4 +51,12 @@ test('a turn another agent asked for is left out, here and on a phone', () => {
   const statusOf = (id: string) => statuses[id] ?? 'not-started'
   assert.deepEqual(yourTurnItems(state, statusOf).map((i) => i.session.id), ['mine', 'asking'])
   assert.deepEqual(phoneTurns(mobileSnapshot(state, statusOf, 'en').sessions).map((s) => s.id), ['mine', 'asking'])
+})
+
+test('a phone marks only the finished turn it was shown as read', () => {
+  const row = (id: string, status: SessionStatus, more: Partial<MobileSession> = {}): MobileSession => ({ id, title: id, vendor: 'claude', agent: 'Claude', folder: 'app', status, unread: true, since: 10, hasChat: true, ...more })
+  const sessions = [row('done', 'waiting'), row('asks', 'needs-approval'), row('works', 'working'), row('read', 'waiting', { unread: false }), row('agents', 'waiting', { forAgent: true })]
+  assert.equal(phoneMayMarkRead(sessions, 'done', 10), true)
+  assert.equal(phoneMayMarkRead(sessions, 'done', 9), false, 'it has answered anew since')
+  for (const id of ['asks', 'works', 'read', 'agents', 'nothing']) assert.equal(phoneMayMarkRead(sessions, id, 10), false, id)
 })

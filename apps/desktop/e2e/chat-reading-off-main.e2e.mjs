@@ -19,6 +19,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'no
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { waitInPage } from './waitInPage.mjs'
 
 /** The most of the main thread's own CPU time between two looks 10 ms apart. */
 const HELD_MAX_MS = 100
@@ -97,10 +98,10 @@ try {
   await chat.getByText('The short one').waitFor({ timeout: 30_000 })
   // The first tab can show its text while the app is still starting the two agents.
   // Let both stand-ins start before the first read of the long tab.
-  await page.waitForFunction(async () => {
+  await waitInPage(page, async () => {
     const { processes } = await window.oyakata.sessionResources()
     return ['s-small', 's-big'].every(id => processes.some(row => row.id === id))
-  }, null, { polling: 250, timeout: 60_000 })
+  }, null, 60_000)
 
   // Opened: read to its end, past the long line and the line still being written.
   await watch()

@@ -449,6 +449,9 @@ export function useChatWindow(props: {
       if (Math.abs(el.scrollTop - want) > 1) {
         el.scrollTop = want
         lastTop.current = el.scrollTop
+        // The top of the list reached first (the rows above were estimated taller): they stay where
+        // they are now, not where they were, as what came before is added above.
+        if (want < 0) rememberView(noteReading(el))
       }
       // The rows drawn there were estimated: those still to draw around the view.
       fitWindow(el)

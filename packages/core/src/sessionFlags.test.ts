@@ -116,6 +116,13 @@ test('the marks kept apart from the state decide which sessions are unread and w
   assert.equal(withAttentionMarks(next, { unread: ['b'], lastActive: { a: 10 } }), next)
 })
 
+test('that another agent was the last to speak is kept over a restart, read or not', () => {
+  const marked = withAttentionMarks(stateWith(session('a', 1), session('b', 2)), { unread: [], askedByAgent: ['a'], lastActive: {} })
+  const again = parseState(JSON.parse(JSON.stringify(marked)))!
+  assert.deepEqual(again.sessions.map((s) => [s.id, s.askedByAgent]), [['a', true], ['b', undefined]])
+  assert.equal(withAttentionMarks(again, { unread: [], askedByAgent: [], lastActive: {} }).sessions[0]!.askedByAgent, undefined)
+})
+
 test('the mark of a turn another agent asked for goes with the unread mark, and is dropped when it goes', () => {
   const base = stateWith(session('a', 1), session('b', 2))
   const marked = withAttentionMarks(base, { unread: ['a', 'b'], forAgent: ['a', 'b'], lastActive: {} })

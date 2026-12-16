@@ -106,6 +106,7 @@ import {
   permissionAfterFolderPick,
   resolvedLanguage,
   setLaunchOptions,
+  rememberPickedPermission,
   setSessionView,
   type SessionView,
   terminalLook,
@@ -1264,7 +1265,11 @@ export function App() {
     }),
     recentModels: state.settings?.recentModels,
     onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => {
-      update((s) => setLaunchOptions(s, session.id, launch, permissionChosen))
+      update((s) => {
+        const applied = setLaunchOptions(s, session.id, launch, permissionChosen)
+        // Picked by a person here: the next new session in this folder offers it again.
+        return permissionChosen ? rememberPickedPermission(applied, session.id) : applied
+      })
       const next = setLaunchOptions(state, session.id, launch, permissionChosen).sessions.find((s) => s.id === session.id)!
       // A chat-only session takes a new model or permission mode as it runs; it is not started again.
       const live = restart && usesClaudeStream(session) ? claudeStreamLiveChange(session.launch, launch) : null

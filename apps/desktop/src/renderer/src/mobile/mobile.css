@@ -31,17 +31,50 @@ body { -webkit-text-size-adjust: 100%; }
 .phone-chat-title { flex: 1; min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .phone-chat-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .phone-chat-body .chat { flex: 1; min-height: 0; }
+/* A chat opened: nothing for a moment (most come within it), then that it is loading; once it is
+   all there, it comes in at once, as a whole. */
+.phone-chat-body .chat-empty.loading { animation: phone-appear 0.2s 0.4s both; }
+.phone-chat-body .chat-list:not(.opening) { animation: phone-appear 0.16s ease-out; }
+@keyframes phone-appear { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .phone-chat-body .chat-list:not(.opening) { animation: none; } }
 .phone-new { flex: none; border: 1px solid var(--line); background: var(--field); color: var(--ink); border-radius: 8px; padding: 6px 12px; font: inherit; font-size: 13px; }
 .phone-new-form { display: flex; flex-direction: column; gap: 14px; padding: 16px; }
 .phone-new-form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
 .phone-new-form select, .phone-new-form textarea { font: inherit; font-size: 16px; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
 .phone-new-form .warn { color: var(--ask); margin: 0; }
-.phone-start { border: 0; border-radius: 8px; background: var(--accent); color: #fff; font: inherit; font-weight: 700; padding: 12px; }
+.phone-start { border: 0; border-radius: 8px; background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 700; padding: 12px; }
 .phone-start:disabled { opacity: 0.5; }
 
 /* "Your turn" on the phone (see turnAnswer.tsx and styles.css): above the list, sized for a finger. */
 .phone-heading { margin: 0; padding: 14px 16px 4px; font-size: 13px; font-weight: 700; color: var(--muted); display: flex; align-items: center; gap: 8px; }
 .phone-turns .turn-list { padding: 4px 8px; overflow: visible; }
-.phone-turns .turn-title { max-width: 60%; }
-.phone-turns .turn-pick { color: inherit; font: inherit; }
+/* The title over where and when, as in the list below: beside two buttons there is no room for one line. */
+.phone-turns .turn-title { max-width: 100%; }
+.phone-turns .turn-pick { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; color: inherit; font: inherit; }
+.phone-turns .turn-pick > :first-child { grid-row: 1 / 3; }
+.phone-turns .turn-row .mini { min-height: 36px; padding: 0 10px; }
+.phone-turns .turn-list > li > .warn { margin: 0; padding: 0 10px 8px; font-size: 13px; color: var(--ask); }
 .phone-turns .turn-write textarea { font-size: 16px; }
+
+/* An offer above the list (install the page): one tap, or put away. */
+.phone-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-size: 13px; line-height: 1.5; }
+.phone-offer p { flex: 1 1 100%; margin: 0; }
+.phone-offer button { min-height: 40px; border-radius: 8px; padding: 0 14px; font: inherit; }
+.phone-offer-yes { border: 0; background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.phone-offer-no { border: 1px solid var(--line); background: var(--field); color: var(--ink); }
+
+/* The settings page, reached from the gear at the head of the list. */
+.phone-gear { flex: none; min-width: 40px; min-height: 36px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); color: var(--ink); font-size: 18px; line-height: 1; }
+.phone-setting { padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.phone-setting h2 { margin: 0 0 8px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.phone-setting p { margin: 0; line-height: 1.6; }
+.phone-setting.phone-push { font-size: 15px; color: var(--ink); }
+.phone-unpair { width: 100%; min-height: 44px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); color: var(--ask); font: inherit; }
+.phone-rename { display: flex; gap: 8px; }
+.phone-rename input { flex: 1; min-width: 0; font: inherit; font-size: 16px; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+
+
+/* "/" and "@" in the message box: five rows at most, each as tall as a finger. */
+.phone .picker { max-height: 244px; overscroll-behavior: contain; }
+.phone .picker li { min-height: 44px; justify-content: center; padding: 6px 12px; }
+.phone .picker li.picker-heading { min-height: 0; padding: 8px 12px 2px; }

@@ -145,9 +145,9 @@ export function PaneLocation(props: {
       <div className="pane-location">
         {chip('folder', 'loc-folder', folder, folderName(tree ? tree.root : folder))}
         {tree !== undefined && (tree
-          ? chip('worktree', 'loc-kind', tree.path, `${t('Worktree')} ${folderName(tree.path)}`)
+          ? chip('worktree', 'loc-tree', tree.path, `${t('Worktree')} ${folderName(tree.path)}`)
           : chip('local', 'loc-kind', undefined, t('Local')))}
-        {head && chip('branch', 'loc-branch', headDetail(head), <><BranchIcon size={11} /> {headLabel(head)}</>)}
+        {head && chip('branch', 'loc-branch', headDetail(head), <><BranchIcon size={11} /><span className="loc-name">{headLabel(head)}</span></>)}
       </div>
       {open && <ChipMenu open={open} folder={folder} onClose={close} />}
     </>

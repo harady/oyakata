@@ -12,6 +12,10 @@ import {
   newSessionDefaults,
   permissionAfterFolderPick,
   rememberPermission,
+  rememberPickedPermission,
+  rememberStart,
+  openDraft,
+  updateDraft,
   parseState,
   validBrowserProfiles,
   resolvedTheme,
@@ -47,6 +51,9 @@ import {
   parseEnvLines,
   setVendorEnv,
   vendorEnv,
+  type AppSettings,
+  type AppState,
+  type Session,
 } from './index.ts'
 
 test('merge choices survive reload per repository alongside existing preferences', () => {
@@ -538,6 +545,92 @@ test('starting with the agent\'s own default permission mode is not remembered f
   // Once remembered, the agent's default forgets it again.
   const once = rememberPermission(state, 'codex', '/w/app', 'read-only')
   assert.equal(rememberPermission(once, 'codex', '/w/app', 'workspace-write').settings?.rememberedPermissions, undefined)
+})
+
+test('a permission mode picked in a running session is offered again in its folder only, Plan mode never', () => {
+  const at = (cwd: string, permission: string | undefined, more: Partial<Session> = {}, settings?: AppSettings): AppState => ({
+    ...createInitialState(),
+    ...(settings ? { settings } : {}),
+    sessions: [{ id: 's1', vendor: 'codex', cwd, title: 'One', createdAt: 1, ...(permission ? { launch: { permission } } : {}), ...more }],
+  })
+  const offered = (state: AppState, cwd?: string, vendor: 'codex' | 'claude' = 'codex') => newSessionDefaults(parseSettings(JSON.parse(JSON.stringify(state.settings ?? {}))), vendor, cwd).permission
+  const full = rememberPickedPermission(at('C:\\work\\app', 'full-access'), 's1')
+  assert.equal(offered(full, 'c:/work/app'), 'full-access')
+  assert.equal(offered(full, 'C:\\work\\other'), undefined)
+  assert.equal(offered(full), undefined)
+  assert.equal(offered(full, 'C:\\work\\app', 'claude'), undefined)
+  // Plan mode leaves what was remembered.
+  const planned = at('/w/app', 'plan', { vendor: 'claude' }, { rememberedPermissions: { '/w/app': { claude: 'acceptEdits' } } })
+  assert.equal(rememberPickedPermission(planned, 's1'), planned)
+  // In a worktree: for the same folder of the repository too.
+  const worktree = { root: '/w/app', path: '/w/app/.claude/worktrees/a', branch: 'a' }
+  const inTree = rememberPickedPermission(at('/w/app/.claude/worktrees/a/web', 'full-access', { worktree }), 's1')
+  assert.equal(offered(inTree, '/w/app/web'), 'full-access')
+  assert.equal(offered(inTree, '/w/app/.claude/worktrees/a/web'), 'full-access')
+  assert.equal(offered(inTree, '/w/app'), undefined)
+  // Picked tighter than the settings' default, by name or as Default: never offered the looser one again.
+  const loose: AppSettings = { newSessionDefaults: { codex: { model: 'm', permission: 'full-access' } } }
+  assert.equal(offered(rememberPickedPermission(at('/w/app', 'workspace-write', {}, loose), 's1'), '/w/app'), 'workspace-write')
+  const own = rememberPickedPermission(at('/w/app', undefined, {}, loose), 's1')
+  assert.deepEqual(newSessionDefaults(own.settings, 'codex', '/w/app'), { model: 'm' })
+  assert.equal(offered(own, '/w/app'), undefined)
+  assert.equal(offered(own, '/w/other'), 'full-access')
+  // The agent's usual mode is kept by name: its own settings may start it in a looser one.
+  assert.equal(offered(rememberPickedPermission(at('/w/app', 'manual', { vendor: 'claude' }), 's1'), '/w/app', 'claude'), 'manual')
+})
+
+test('a mode picked in a session stays its folder\'s once the next one is started with it as offered', () => {
+  const session = (permission?: string): Session => ({ id: 's1', vendor: 'codex', cwd: '/w/a', title: 'One', createdAt: 1, ...(permission ? { launch: { permission } } : {}) })
+  const offered = (state: AppState, cwd?: string) => newSessionDefaults(state.settings, 'codex', cwd)
+  // Picked, then started as the page offers it: other folders and the general default stay.
+  const picked = rememberPickedPermission({ ...createInitialState(), sessions: [session('full-access')] }, 's1')
+  const started = rememberStart(picked, 'codex', '/w/a', { ...offered(picked, '/w/a'), model: 'm' })
+  assert.equal(offered(started, '/w/a').permission, 'full-access')
+  assert.deepEqual(offered(started, '/w/b'), { model: 'm' })
+  assert.deepEqual(offered(started), { model: 'm' })
+  // A page open for the folder and shown again for another one does not take the mode along.
+  const page = openDraft(started, { vendor: 'codex', cwd: '/w/a', launch: offered(started, '/w/a') }, 'd1')
+  assert.equal(page.session.launch?.permission, 'full-access')
+  const moved = openDraft(page.state, { vendor: 'codex', cwd: '/w/b' }, 'd2').session
+  assert.deepEqual([moved.id, moved.cwd, moved.launch], ['d1', '/w/b', { model: 'm' }])
+  // Shown again for its own folder (however written), it keeps the mode picked on it.
+  const repicked = updateDraft(page.state, 'd1', { launch: { permission: 'read-only' } })
+  for (const cwd of ['/w/a', '/w/a/']) assert.equal(openDraft(repicked, { vendor: 'codex', cwd }, 'd2').session.launch?.permission, 'read-only')
+  // Another mode picked on the page is the general default too, as before.
+  assert.equal(offered(rememberStart(started, 'codex', '/w/a', { permission: 'read-only' })).permission, 'read-only')
+  // Back to Default (or a tighter mode), started with it, then another folder started in full access: not offered here.
+  for (const mode of [undefined, 'workspace-write']) {
+    const back = rememberPickedPermission({ ...started, sessions: [session(mode)] }, 's1')
+    const again = rememberStart(back, 'codex', '/w/a', offered(back, '/w/a'))
+    const loose = rememberStart(again, 'codex', '/w/b', { permission: 'full-access' })
+    assert.equal(offered(loose).permission, 'full-access')
+    assert.equal(offered(loose, '/w/a').permission, mode)
+  }
+})
+
+test('a session started in Plan mode leaves the mode offered next as it was', () => {
+  const offered = (state: AppState, cwd?: string) => newSessionDefaults(parseSettings(JSON.parse(JSON.stringify(state.settings ?? {}))), 'claude', cwd)
+  // Nothing remembered: the next one is offered no mode, while the model is remembered as ever.
+  const fresh = rememberStart(createInitialState(), 'claude', '/w/a', { model: 'opus', permission: 'plan' })
+  assert.deepEqual([offered(fresh, '/w/a'), offered(fresh)], [{ model: 'opus' }, { model: 'opus' }])
+  // A mode started with before, in this folder and as the general default, is offered again.
+  const before = rememberStart(createInitialState(), 'claude', '/w/a', { permission: 'acceptEdits' })
+  const planned = rememberStart(before, 'claude', '/w/a', { model: 'opus', permission: 'plan' })
+  assert.deepEqual([offered(planned, '/w/a'), offered(planned)], [{ model: 'opus', permission: 'acceptEdits' }, { model: 'opus', permission: 'acceptEdits' }])
+  // Default picked in the folder stays too.
+  const own = rememberStart({ ...before, settings: { ...before.settings, rememberedPermissions: { '/w/a': { claude: 'agent-own' } } } as AppSettings }, 'claude', '/w/a', { permission: 'plan' })
+  assert.equal(offered(own, '/w/a').permission, undefined)
+  assert.equal(offered(own).permission, 'acceptEdits')
+  // Plan mode an earlier version remembered for a folder stays there on reading: without it, a looser
+  // mode started with elsewhere since would be offered. A start in another mode replaces it.
+  const old = rememberStart({ ...before, settings: { ...before.settings, rememberedPermissions: { '/w/a': { claude: 'plan' } } } as AppSettings }, 'claude', '/w/b', { permission: 'bypassPermissions' })
+  assert.equal(offered(old).permission, 'bypassPermissions')
+  assert.equal(offered(old, '/w/a').permission, 'plan')
+  assert.equal(offered(rememberStart(old, 'claude', '/w/a', { permission: 'plan' }), '/w/a').permission, 'plan')
+  assert.equal(offered(rememberStart(old, 'claude', '/w/a', { permission: 'acceptEdits' }), '/w/a').permission, 'acceptEdits')
+  // Chosen in the settings, it stays too.
+  const chosen = setNewSessionDefaults(createInitialState(), 'claude', { permission: 'plan' })
+  assert.equal(offered(rememberStart(chosen, 'claude', '/w/a', { permission: 'plan' }), '/w/a').permission, 'plan')
 })
 
 test('a strong mode remembered for the folder left does not follow to a folder with none', () => {

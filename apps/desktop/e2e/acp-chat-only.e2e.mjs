@@ -77,7 +77,7 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
     if (m.method === 'initialize') out({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } })
     else if (m.method === 'session/new') {
       out({ id: m.id, result: { sessionId: '${SESSION}' } })
-      update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Summarize the conversation so far' }, { name: '/review', description: 'Review the changes' }] })
+      update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Summarize the conversation so far' }, { name: 'context', description: 'Show the context used' }, { name: '/review', description: 'Review the changes' }] })
     }
     else if (m.method === 'session/fork') out({ id: m.id, result: { sessionId: '${COPY}' } })
     else if (m.method === 'session/set_mode' || m.method === 'session/set_config_option') out({ id: m.id, result: {} })
@@ -105,6 +105,9 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
         update({ sessionUpdate: 'tool_call', toolCallId: 'call_made', status: 'pending', kind: 'other', title: 'image_gen' })
         update({ sessionUpdate: 'tool_call_update', toolCallId: 'call_made', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: '{"path":"made"}' } }], rawOutput: { type: 'ImageGen', path: ${JSON.stringify(madeImage)}, filename: '1.jpg' } })
         await reply(m.id, 'Drew it.')
+      } else if (text === '/compact' || text === '/context') {
+        // Both are done without a word, as Grok and Antigravity do.
+        out({ id: m.id, result: { stopReason: 'end_turn' } })
       } else if (text === 'refuse') {
         out({ id: m.id, error: { code: -32603, message: 'Internal error', data: 'API error (status 403 Forbidden): permission-denied' } })
       } else if (text.startsWith('slow ')) {
@@ -223,6 +226,19 @@ try {
   await box.fill('')
   check('the context ring shows how full it is', await until(async () => (await page.locator('.context-chip').innerText()).includes('26%')), await page.locator('.context-chip').innerText().catch(() => 'none'))
 
+  // /compact and /context are answered in no words, so the chat says they were done.
+  // The /compact above has already left its line.
+  const compactedLines = page.locator('.chat-compaction', { hasText: 'Session compacted' })
+  check('the first /compact left its line', await until(async () => (await compactedLines.count()) === 1))
+  await box.fill('/compact')
+  await box.press('Enter')
+  check('a /compact that ended says the conversation was compacted', await until(async () => (await compactedLines.count()) === 2))
+  await idle(page)
+  await box.fill('/context')
+  await box.press('Enter')
+  check('a /context says how much of the context is used', await until(async () => (await page.locator('.chat-compaction', { hasText: 'Context used' }).innerText().catch(() => '')).includes('26%')), await page.locator('.chat-compaction').allInnerTexts().catch(() => 'none'))
+  await idle(page)
+
   await box.fill('run')
   await box.press('Enter')
   const allow = page.locator('.composer .approval').filter({ hasText: 'wants to use' })
@@ -299,6 +315,9 @@ try {
   check('and is not sent to the agent yet', !sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'dropme')))
   await queuedCards.filter({ hasText: 'dropme' }).locator('button[aria-label="Cancel queued message"]').click()
   check('cancelling it takes it away', await until(async () => (await queuedCards.filter({ hasText: 'dropme' }).count()) === 0))
+  check('and puts its words back in the box', await until(async () => (await box.inputValue()) === 'dropme'), await box.inputValue())
+  // The cursor goes to their end a frame later: words filled in just then would be added to them.
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
   await box.fill('later')
   await box.press('Enter')
   await box.fill('next draft')
@@ -322,8 +341,8 @@ try {
     const first = transcript.indexOf('Got it: next.')
     return first >= 0 && transcript.indexOf('Got it: later.') > first
   }))
-  const queuedPrompts = sent().filter((m) => m.method === 'session/prompt').flatMap((m) => m.params.prompt.map((p) => p.text))
-    .filter((text) => ['dropme', 'next draft', 'next', 'later'].includes(text))
+  const allPrompts = sent().filter((m) => m.method === 'session/prompt').flatMap((m) => m.params.prompt.map((p) => p.text))
+  const queuedPrompts = allPrompts.slice(allPrompts.indexOf('slow edit') + 1)
   check('only the saved texts go, once each in the chosen order', JSON.stringify(queuedPrompts) === JSON.stringify(['next', 'later']), JSON.stringify(queuedPrompts))
   check('Send now hides the interruption and marks the message as sent now',
     (await list.locator('.chat-notice', { hasText: 'Interrupted' }).count()) === 1 &&

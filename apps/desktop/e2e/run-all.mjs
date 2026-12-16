@@ -20,15 +20,21 @@
 // OYAKATA_E2E_CHECK_MINUTES=<n> ends a check that runs longer than n minutes and counts it as failed, so one that
 // hangs cannot hold the run (the nightly run on the test machine sets it; unset, a check may take as long as it likes).
 //
+// OYAKATA_E2E_AGAIN=<n> runs the checks that failed once more at the end, when they are at most n. One that passes
+// then does not fail the run; it is named as unsteady, and the pictures of the first time are kept in
+// `.scratch/e2e-first/`. More failures than that are taken for something broken, and not run again.
+// (.github/workflows/screen-checks.yml sets it, where nobody is there to look and try again.)
+//
 // An error nothing caught in the app's main process fails the check that caused it, with the
 // error shown: a test run writes it to the file named by OYAKATA_E2E_UNCAUGHT instead of showing
-// the system's error box (see main/index.ts), and the check itself might not notice.
+// the system's error box (see main/index.ts), and the check itself might not notice. An app that
+// crashed is spoken of with the last it said (see appEnd.mjs).
 
 import { spawnSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { appendFileSync, cpSync, existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { watchConsoleWindows } from './consoleWindows.mjs'
 import { CLEANUP_REPORT, endLeftovers, SWEEP_PARENT } from './testData.mjs'
 import { takeTurn, wrapHeavy } from './turn.mjs'
@@ -51,19 +57,25 @@ wrapHeavy(label)
 takeTurn(label, asked.length ? 'checks' : 'all')
 
 const limitMinutes = Number(process.env.OYAKATA_E2E_CHECK_MINUTES) || 0
-const failed = []
+const againAtMost = Number(process.env.OYAKATA_E2E_AGAIN) || 0
+let failed = []
+const unsteady = []
 const timings = []
 const windows = await watchConsoleWindows()
 const started = Date.now()
 let swept = endLeftovers() === 0
-for (const [i, name] of chosen.entries()) {
-  console.log(`\n=== ${name} (${i + 1} of ${chosen.length})`)
+let runs = 0
+
+/** Runs one check, and says whether it passed. */
+async function runCheck(name, place) {
+  const i = runs++
+  console.log(`\n=== ${name} (${place})`)
   const t0 = performance.now()
   const uncaughtFile = join(tmpdir(), `oyakata-e2e-uncaught-${process.pid}-${i}.log`)
   const cleanupFile = join(tmpdir(), `oyakata-e2e-cleanup-${process.pid}-${i}.log`)
   rmSync(uncaughtFile, { force: true })
   rmSync(cleanupFile, { force: true })
-  const run = spawnSync(process.execPath, [join(here, name)], {
+  const run = spawnSync(process.execPath, ['--import', pathToFileURL(join(here, 'appEnd.mjs')).href, join(here, name)], {
     stdio: 'inherit',
     cwd: join(here, '..'),
     ...(limitMinutes ? { timeout: limitMinutes * 60_000, killSignal: 'SIGKILL' } : {}),
@@ -89,10 +101,21 @@ for (const [i, name] of chosen.entries()) {
   const timedOut = run.error?.code === 'ETIMEDOUT'
   if (timedOut) console.log(`FAIL ${name} was still running after ${limitMinutes} minutes and was ended`)
   const ok = run.status === 0 && !shown.length && !uncaught && !timedOut
-  if (!ok) failed.push(name)
   const seconds = (performance.now() - t0) / 1000
   timings.push({ name, seconds, ok })
   console.log(`=== ${name}: ${ok ? 'passed' : `failed (exit ${run.status ?? run.signal})`} in ${Math.round(seconds)}s`)
+  return ok
+}
+
+for (const [i, name] of chosen.entries()) {
+  if (!(await runCheck(name, `${i + 1} of ${chosen.length}`))) failed.push(name)
+}
+if (failed.length && failed.length <= againAtMost) {
+  const shots = join(here, '../../..', '.scratch', 'e2e')
+  if (existsSync(shots)) cpSync(shots, join(shots, '..', 'e2e-first'), { recursive: true })
+  console.log(`\nOnce more: ${failed.join(', ')}`)
+  for (const name of failed) if (await runCheck(name, 'once more')) unsteady.push(name)
+  failed = failed.filter((name) => !unsteady.includes(name))
 }
 
 windows?.stop()
@@ -103,7 +126,13 @@ if (timings.length > 1) {
     console.log(`  ${seconds.toFixed(1).padStart(6)}s  ${ok ? 'passed' : 'failed'}  ${name}`)
   }
 }
-console.log(`\n${chosen.length - failed.length} of ${chosen.length} checks passed in ${minutes} min`)
+const result = `${chosen.length - failed.length} of ${chosen.length} checks passed in ${minutes} min`
+console.log(`\n${result}`)
+if (unsteady.length) console.log(`Unsteady, passed the second time:\n${unsteady.map((n) => `  ${n}`).join('\n')}`)
+if (process.env.GITHUB_STEP_SUMMARY) {
+  const lines = [...failed.map((n) => `- failed: \`${n}\``), ...unsteady.map((n) => `- unsteady, passed the second time: \`${n}\``)]
+  appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${[result, ...lines].join('\n')}\n`)
+}
 if (failed.length) {
   console.log(`Failed:\n${failed.map((n) => `  ${n}  (again: node e2e/${n})`).join('\n')}`)
   process.exit(1)

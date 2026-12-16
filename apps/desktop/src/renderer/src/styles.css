@@ -319,8 +319,7 @@ button { cursor: pointer; }
 .divider:hover::after { background: var(--accent); }
 body.resizing-col, body.resizing-col * { cursor: col-resize !important; user-select: none; }
 body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-select: none; }
-/* A container, so what is in a pane can be sized by the pane's height (cqh: the message box). */
-.pane { container: pane / size; position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
+.pane { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
 .pane.focused { border-color: var(--pane-focus); box-shadow: 0 0 0 1px var(--pane-focus); }
 .pane-arrival { position: absolute; inset: 0; z-index: 7; border-radius: inherit; border: 2px solid var(--accent); pointer-events: none; animation: pane-arrival 1s ease-out both; }
 @keyframes pane-arrival { from, 25% { opacity: 1; } to { opacity: 0; } }
@@ -520,10 +519,14 @@ button.p-branch:hover { text-decoration: underline; }
 .media-viewer-body video { max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; }
 .media-viewer-body audio { width: min(32rem, 100%); }
 .media-viewer .image-viewer-foot { grid-template-columns: 1fr auto; }
-/* No frame: the image floats on the dark, the close button sits in the window's top-right corner, and the rest is in one row along the bottom. */
-.image-viewer { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; color: #e8e8e8; font-size: 12px; }
-.image-viewer-close { position: absolute; top: 12px; right: 14px; z-index: 1; width: 32px; height: 32px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .12); color: #fff; font-size: 20px; line-height: 1; }
-.image-viewer-close:hover, .image-viewer-foot button:hover:not(:disabled) { background: rgba(255, 255, 255, .24); }
+/* No frame: the image floats on the dark, the close button sits at the top right, and the rest is in one row along the bottom.
+   All of it is below the title bar: there the window's own buttons, and the part that moves the window, take every press whatever
+   is drawn over them. Those buttons keep their size when the page is made smaller; the system says how high they are then. */
+.image-viewer { --title-bar: max(36px, env(titlebar-area-height, 0px)); position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; padding-top: var(--title-bar); color: #e8e8e8; font-size: 12px; }
+/* Solid, with an edge: an image zoomed in goes under it, and it is to be seen on a white one and on a black one. */
+.image-viewer-close { position: absolute; top: calc(var(--title-bar) + 12px); right: 14px; z-index: 1; width: 32px; height: 32px; border: 1px solid #8a8a8a; border-radius: 50%; background: #333; color: #fff; font-size: 20px; line-height: 1; }
+.image-viewer-close:hover { background: #555; }
+.image-viewer-foot button:hover:not(:disabled) { background: rgba(255, 255, 255, .24); }
 .image-viewer-foot { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 8px 16px 12px; }
 .image-viewer-foot button { border: 0; border-radius: 6px; background: rgba(255, 255, 255, .12); color: #fff; padding: 2px 9px; font-size: 12px; }
 .image-viewer-foot button:disabled { opacity: .35; }
@@ -553,7 +556,7 @@ button.p-branch:hover { text-decoration: underline; }
 .image-viewer-mark-row button, .image-viewer-marks-send button { border: 0; border-radius: 6px; background: rgba(255, 255, 255, .12); color: #fff; padding: 2px 9px; font-size: 12px; }
 .image-viewer-marks-send { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .image-viewer-foot button.on { background: rgba(255, 255, 255, .3); }
-.image-viewer-leaving { position: absolute; inset: 12px; width: calc(100% - 24px); height: calc(100% - 24px); object-fit: contain; pointer-events: none; }
+.image-viewer-leaving { position: absolute; inset: 4%; width: 92%; height: 92%; object-fit: contain; pointer-events: none; }
 /* Stepping to another image: the old one slides out, the next comes in from the same side. Not for those who ask for less motion. */
 @media (prefers-reduced-motion: no-preference) {
   .image-viewer-stage.from-right { animation: image-viewer-in-right 0.22s ease-out; }
@@ -1029,8 +1032,8 @@ button.p-branch:hover { text-decoration: underline; }
 .composer-box { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); padding: 6px 6px 6px 10px; }
 .composer-box:focus-within { border-color: var(--focus); }
 .composer-box textarea { flex: 1; border: 0; outline: 0; background: transparent; resize: none; font: inherit; line-height: 1.5; max-height: 200px; padding: 2px 0; field-sizing: content; min-height: 1.5em; }
-/* In a pane it grows with a long message to half the pane's height (no less than on a phone, which has no panes). */
-.pane .composer-box textarea { max-height: max(200px, 50cqh); }
+/* In a pane it grows with a long message to half the pane's height (see halfPane.ts; no less than on a phone, which has no panes). */
+.pane .composer-box textarea { max-height: max(200px, var(--half-pane, 0px)); }
 .composer-box .send { border-radius: 8px; padding: 2px 10px; font-size: 14px; }
 .composer-box .send:disabled, .composer-box textarea:disabled { opacity: .45; cursor: default; }
 .composer-box .send.stop { font-size: 11px; }
@@ -1057,9 +1060,15 @@ button.p-branch:hover { text-decoration: underline; }
 .chip-wrap { min-width: 0; }
 /* The folder and branch take the room the chips leave, and their own line in a narrow pane. */
 .pane-location { flex: 1 1 140px; min-width: 0; display: flex; align-items: center; gap: 10px; padding-left: 4px; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; }
-.pane-location > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.pane-location .loc-kind { flex-shrink: 0; }
-.pane-location > .loc-chip { border: 0; background: none; color: inherit; font: inherit; padding: 1px 4px; margin: 0 -4px; border-radius: 5px; cursor: pointer; }
+.pane-location > .loc-chip { border: 0; background: none; color: inherit; font: inherit; padding: 1px 4px; margin: 0 -4px; border-radius: 5px; cursor: pointer; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Short of room, the worktree's name gives way first (the branch often says the same), then the branch; a folder's name keeps 45% of the row, and takes more while there is room. */
+.pane-location > .loc-folder { flex: 1 0 45%; max-width: max-content; }
+.pane-location > .loc-kind { flex-shrink: 0; }
+.pane-location > .loc-tree { flex-shrink: 6; min-width: calc(4ch + 8px); }
+/* A branch with no room for even a few letters is its mark alone: the name wraps below, out of sight. */
+.pane-location > .loc-branch { display: flex; flex-wrap: wrap; column-gap: 4px; align-items: center; height: calc(1lh + 2px); min-width: 19px; }
+.pane-location > .loc-branch > svg { flex: none; height: 1lh; }
+.pane-location .loc-name { flex: 1 1 5ch; min-width: 0; max-width: max-content; overflow: hidden; text-overflow: ellipsis; text-align: start; }
 .loc-menu .menu-search { box-sizing: border-box; width: calc(100% - 8px); margin: 2px 4px 4px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); font: inherit; }
 .loc-menu .menu-scroll { max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; }
 .pane-location > .loc-chip:hover, .pane-location > .loc-chip[aria-expanded='true'] { background: var(--off-soft); color: var(--ink); }
@@ -1669,6 +1678,8 @@ button.p-branch:hover { text-decoration: underline; }
 .mobile-devices { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .mobile-devices li { display: flex; align-items: baseline; gap: 8px; }
 .md-when { font-size: 12px; }
+.md-name { border: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.md-name:hover { text-decoration: underline; }
 
 /* The app's browser: its pages are laid over their panes' places (below the resizers, drop
    targets, menus and dialogs, which stay above them) */

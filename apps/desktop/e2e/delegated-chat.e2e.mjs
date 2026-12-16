@@ -40,6 +40,10 @@ writeFileSync(
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
 let n = 0
 let turn = null
+const begin = () => {
+  turn = 'turn-' + ++n
+  out({ method: 'turn/started', params: { threadId: '${THREAD}', turn: { id: turn, status: 'inProgress' } } })
+}
 const done = () => {
   const id = turn
   turn = null
@@ -64,6 +68,8 @@ if (process.argv.includes('app-server')) process.stdin.setEncoding('utf8').on('d
       const words = JSON.stringify(m.params.input)
       if (words.includes('needs-a-yes')) setTimeout(() => out({ method: 'item/commandExecution/requestApproval', id: 'ask-1', params: { threadId: '${THREAD}', turnId: turn, itemId: 'cmd', command: 'echo asked', reason: 'Check the asked command' } }), 600)
       else if (!words.includes('hold')) setTimeout(done, 800)
+      // Something it left running ends later: a turn of its own, which no one's words started.
+      if (words.includes('a quick one')) setTimeout(() => { begin(); setTimeout(done, 2000) }, 4000)
     } else if (m.method === 'turn/steer') {
       out({ id: m.id, result: {} })
       // Long enough for the check to look away before the turn ends.
@@ -137,6 +143,10 @@ try {
   await until(async () => (await chatStatus()) === 'Done')
   await page.waitForTimeout(1500)
   check('the end of a turn another agent asked for does not notify', (await notes()) === 0, String(await notes()))
+  check('what it left running ends, and it works on by itself', await until(async () => (await chatStatus()) === 'Working'), String(await chatStatus()))
+  await until(async () => (await chatStatus()) === 'Done')
+  await page.waitForTimeout(1500)
+  check('the end of that turn does not notify either', (await notes()) === 0, String(await notes()))
   // Unread, so bold in the list; but not the person's turn, so not in "Your turn".
   const turn = page.locator('.sidebar .side-turn')
   check('it is unread but not in "Your turn"', (await page.locator('.sidebar .session.unread', { hasText: 'Chat' }).count()) === 1 && (await turn.count()) === 0)

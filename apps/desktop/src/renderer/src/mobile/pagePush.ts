@@ -4,6 +4,9 @@
 // The browser asks the person once; after that, each start of the page gives the computer the
 // subscription again, so a computer that forgot it (the phone paired again) has it back.
 
+import { phoneNoteStands, type MobileSession } from '@oyakata/core'
+import { t } from '../i18n'
+import { loadItem, saveItem } from '../storage'
 import { phoneFetch } from './bridge'
 
 export type PushState = 'unsupported' | 'blocked' | 'off' | 'on'
@@ -88,6 +91,46 @@ export async function refreshPush(token: string): Promise<void> {
   } catch {
     // Notes stay as they were; the person can turn them on again.
   }
+}
+
+const HIDDEN_KEY = 'oyakata-phone-notes-hidden'
+
+/** Whether notes here say what they are about: a lock screen is read by others too. */
+export const notesSayWhat = (): boolean => loadItem(HIDDEN_KEY) !== '1'
+
+/** Has notes here say what they are about, or only that an agent waits. Kept on this phone, whatever the computer's version: the service worker puts the words in. */
+export async function setNotesSayWhat(on: boolean): Promise<void> {
+  const kept = await caches.open('oyakata-phone-notes')
+  if (on) await kept.delete('/note-words')
+  else await kept.put('/note-words', new Response(JSON.stringify({ body: t('An agent is waiting for you.') })))
+  saveItem(HIDDEN_KEY, on ? null : '1')
+}
+
+/** Takes away the notes shown on this phone up to `before` of the sessions `done` says need none any more. */
+export async function closeNotes(done: (sessionId: string) => boolean, before = Date.now()): Promise<void> {
+  if (!supported() || Notification.permission !== 'granted') return
+  try {
+    for (const note of await (await worker()).getNotifications()) {
+      const { session, shownAt } = (note.data ?? {}) as { session?: unknown; shownAt?: number }
+      if (typeof session === 'string' && session && !((shownAt ?? 0) > before) && done(session)) note.close()
+    }
+  } catch {
+    // They stay, to be swiped away.
+  }
+}
+
+let standing: string | null = null
+/**
+ * Keeps the notes to what still waits, as the sessions change: looked at or answered elsewhere, theirs
+ * go. `heardAt`: when the computer said these, as a note shown since tells of something newer.
+ * `again`: the page is back in front, and notes may have come though the sessions are the same.
+ */
+export function tidyNotes(sessions: readonly MobileSession[], heardAt: number, again = false): void {
+  const stand = new Set(sessions.filter((s) => phoneNoteStands(s)).map((s) => s.id))
+  const now = [...stand].sort().join(' ')
+  if (now === standing && !again) return
+  standing = now
+  void closeNotes((id) => !stand.has(id), heardAt)
 }
 
 /** A tapped note asks to open a session (see mobile-sw.js): `open` is called with its id. */

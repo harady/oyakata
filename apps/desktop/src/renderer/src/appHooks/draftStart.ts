@@ -1,5 +1,5 @@
 import type { RefObject } from 'react'
-import { githubWorkItem, type SessionWorktree, type SessionView, worktreeOptions, launchToStartAfterReading, startDraft, updateDraft, rememberPermission, rememberAccount, rememberStartedOptions, rememberWorktree, pullRequestAsked, type AppState, type Session } from '@oyakata/core'
+import { githubWorkItem, type SessionWorktree, type SessionView, worktreeOptions, launchToStartAfterReading, startDraft, updateDraft, rememberAccount, rememberStart, rememberWorktree, pullRequestAsked, type AppState, type Session } from '@oyakata/core'
 import * as terminals from '../terminalPool'
 import type { WorktreeChoiceValue, DraftWorktreeAttempt } from '../newSession'
 import { t } from '../i18n'
@@ -74,7 +74,7 @@ export function createDraftStart(ctx: { stateRef: RefObject<AppState | null>; up
     if (pinned !== stateRef.current?.sessions.find((s) => s.id === session.id)?.launch) update((s) => updateDraft(s, session.id, { launch: pinned }))
     const chosenPermission = stateRef.current?.sessions.find((s) => s.id === session.id)?.launch?.permission
     // What was picked here is what the next new session offers: the model, effort and permission mode for the agent (a folder's own remembered mode comes first), its account, and the worktree for the folder.
-    update((s) => rememberAccount(rememberWorktree(rememberStartedOptions(rememberPermission(startDraft(s, session.id, { message, view, worktree }), session.vendor, session.cwd, chosenPermission), session.vendor, { ...pinned, permission: chosenPermission }, session.cwd), session.cwd, useWorktree), session.vendor, session.account))
+    update((s) => rememberAccount(rememberWorktree(rememberStart(startDraft(s, session.id, { message, view, worktree }), session.vendor, session.cwd, { ...pinned, permission: chosenPermission }), session.cwd, useWorktree), session.vendor, session.account))
     if (session.launch?.model) window.oyakata.rememberModel(session.vendor, session.launch.model)
     // Before the pane draws the session, so one that waits for it does not start first.
     if (useWorktree && worktree) setUpWorktree(stateRef, update, session.id, worktree, session.cwd)

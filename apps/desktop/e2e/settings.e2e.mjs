@@ -13,6 +13,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 import { command } from './commandKey.mjs'
+import { waitInPage } from './waitInPage.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -130,7 +131,7 @@ try {
   await page.getByRole('button', { name: 'Menu', exact: true }).click()
   const menuGroups = await page.locator('.app-menu-pop[aria-label="Menu"] > .app-menu-item > span:first-child').allInnerTexts()
   check('the menu has File, Edit, View, Window and Help', menuGroups.join(',') === 'File,Edit,View,Window,Help', menuGroups.join(','))
-  await page.waitForFunction(async () => (await window.oyakata.sessionResources()).processes.some((row) => row.id === 's_shell'))
+  await waitInPage(page, async () => (await window.oyakata.sessionResources()).processes.some((row) => row.id === 's_shell'))
   await page.getByRole('menuitem', { name: 'View', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Resource manager…' }).click()
   const resources = page.getByRole('dialog', { name: 'Resource manager' })

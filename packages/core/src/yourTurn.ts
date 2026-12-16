@@ -22,9 +22,30 @@ export function isPersonsTurn(status: SessionStatus, unread: boolean, forAgent =
   return unread && !forAgent && (status === 'waiting' || status === 'quiet')
 }
 
+/** Whether a note a phone was sent of a session still says something: nobody has looked at it yet, nor answered it. */
+export function phoneNoteStands(session: Pick<MobileSession, 'status' | 'unread'> | undefined): boolean {
+  return !!session && session.unread && session.status !== 'working'
+}
+
+/** Of the sessions phones were told of before (`noted`), those whose notes go with the next note, which is of `next`. */
+export function phoneNotesDone(noted: Iterable<string>, sessions: readonly Pick<MobileSession, 'id' | 'status' | 'unread'>[], next: string): string[] {
+  const byId = new Map(sessions.map((s) => [s.id, s]))
+  return [...noted].filter((id) => id !== next && !phoneNoteStands(byId.get(id)))
+}
+
 /** Of the sessions a phone is shown, those waiting for the person, the longest waiting first. */
 export function phoneTurns(sessions: readonly MobileSession[]): MobileSession[] {
   return sessions.filter((s) => s.vendor !== 'shell' && isPersonsTurn(s.status, s.unread, s.forAgent === true)).sort((a, b) => a.since - b.since)
+}
+
+/**
+ * Whether a phone may mark this session as read: a finished turn that waits for the person, and the
+ * one the phone was looking at (`since`). An answer that came since is news it has not shown, and an
+ * approval or a question waits until it is answered.
+ */
+export function phoneMayMarkRead(sessions: readonly MobileSession[], sessionId: string, since: number): boolean {
+  const turn = phoneTurns(sessions).find((s) => s.id === sessionId)
+  return !!turn && turn.status !== 'needs-approval' && turn.since === since
 }
 
 /** The sessions waiting for the person, the longest waiting first. Plain shells are never listed. */

@@ -49,9 +49,14 @@ export function GoalRow({ goal, actions, editing, onEditing, disabled }: {
   const [open, setOpen] = useState(false)
   const [words, setWords] = useState(goal.objective)
   const [saving, setSaving] = useState(false)
-  useEffect(() => {
-    if (editing) setWords(goal.objective)
-  }, [editing, goal.objective])
+  // Editing begins with its words as they are now. Set while drawing, not after: drawn once with the
+  // words left from the last time, what is typed at once would be taken back.
+  const from = editing ? goal.objective : null
+  const [began, setBegan] = useState<string | null>(null)
+  if (began !== from) {
+    setBegan(from)
+    if (from !== null) setWords(from)
+  }
   const meta = goal.seconds ? goalTime(goal.seconds) : goal.checks ? (goal.checks === 1 ? t('1 check') : t('{count} checks', { count: goal.checks })) : ''
   const stopped = goal.status === 'paused' || goal.status === 'blocked' || goal.status === 'limited'
   const save = async () => {

@@ -95,6 +95,8 @@ export interface MobileDevice {
   name: string
   createdAt: number
   lastSeenAt?: number
+  /** Its page is open and connected now. */
+  connected?: boolean
 }
 
 /** Whether a vendor CLI is installed and signed in, the models it offers, and what it starts with by default. */
@@ -340,6 +342,8 @@ export type UpdateStatus =
   | { kind: 'up-to-date'; checkedAt: number }
   | { kind: 'downloading'; version: string; percent: number }
   | { kind: 'ready'; version: string }
+  /** The only newer version is still being built: it has no files yet. */
+  | { kind: 'preparing'; version: string }
   | { kind: 'failed'; message: string }
 
 export type StageChangeResult = 'ok' | 'filtered' | 'failed'
@@ -601,6 +605,8 @@ export interface OyakataApi {
    * typeMail); 'unsure' for one typed into Claude Code's input box as it works, never seen sent.
    */
   phoneActDone(n: number, ok: boolean | 'unsure', why?: MailNotNow): void
+  /** The message a phone started a session with did not go: its agent ended, or was not ready in time. */
+  phoneMessageNotSent(sessionId: string): void
   /** Scheduled tasks' runs this window is to start (see startScheduledRun in the main process), taken once. */
   scheduledStarts(): Promise<{ n: number; task: ScheduledTask }[]>
   /** One of them started (or why not). */
@@ -625,6 +631,7 @@ export interface OyakataApi {
   mobilePair(): Promise<MobilePairing | null>
   mobileDevices(): Promise<MobileDevice[]>
   removeMobileDevice(id: string): Promise<void>
+  renameMobileDevice(id: string, name: string): Promise<void>
   /** Called when a phone is paired or removed. */
   onMobileDevices(listener: () => void): () => void
   relayStatus(): Promise<RelayStatus>
@@ -848,7 +855,7 @@ export interface OyakataApi {
   /** The names of the commands a chat with no terminal said it takes; null while it has not said. */
   acpCommandNames(sessionId: string): Promise<string[] | null>
   /** A folder's files, relative to it. */
-  composerFiles(cwd: string): Promise<string[]>
+  composerFiles(cwd: string, sessionId?: string): Promise<string[]>
   findFileContents(folder: string, query: string): Promise<FileContentSearch>
   /**
    * Installed and signed in? Cached until `force`; the model lists and default

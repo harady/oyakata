@@ -390,6 +390,8 @@ try {
   await project.getByRole('button', { name: 'New session in oyakata' }).click()
   const page2 = page.locator('.new-page')
   await page2.waitFor()
+  // Started in Accept edits, then Plan mode picked on the running session's chip.
+  check('Plan mode picked in the session is not offered to the next one', (await page2.locator('.permission-chip').innerText()) === 'Accept edits', await page2.locator('.permission-chip').innerText())
   check('a project’s ＋ opens the page with that folder', (await page2.locator('[aria-label="Folder"] [aria-checked="true"] .pi-label').innerText()) === 'oyakata')
   check('it opens as a new tab of the full pane', (await page.locator('.pane').first().locator('.tab').count()) === 2)
   await page.locator('.pane').first().getByRole('button', { name: 'Cancel' }).click()
@@ -397,10 +399,16 @@ try {
   await page.waitForTimeout(500)
   check('and leaves nothing behind', saved().sessions.length === 1 && (await page.locator('.pane .tab').count()) === 1)
 
+  // A mode picked on the running session's chip is what the next new session in its folder offers.
+  await permChip.click()
+  await page.locator('.options-menu').getByRole('menuitemradio', { name: /Auto/ }).click()
+  await waitForLine('auto')
+
   // A pane's ＋ opens the page as a new tab there, in that pane's folder. A first message starts it.
   await page.locator('.pane').first().getByRole('button', { name: 'New session in this pane' }).click()
   await page.locator('.new-page').waitFor()
   check('the pane’s ＋ uses the pane’s folder', (await page.locator('.new-page [aria-label="Folder"] [aria-checked="true"] .pi-label').innerText()) === 'oyakata')
+  check('a permission mode picked in the session is offered to the next one', (await page.locator('.new-page .permission-chip').innerText()) === 'Auto', await page.locator('.new-page .permission-chip').innerText())
   await page.locator('.new-page').getByRole('radio', { name: /Shell/ }).click()
   const box = page.locator('.new-page textarea')
   await box.fill('echo first-message-ok')
@@ -409,9 +417,31 @@ try {
   await waitForLine('first-message-ok')
   check('the first message is sent once the session has started', true)
   await page.waitForTimeout(500)
+  check('the mode picked in the session is remembered for its folder only', JSON.stringify(Object.values(saved().settings.rememberedPermissions ?? {})) === JSON.stringify([{ claude: 'auto' }]) && saved().settings.newSessionDefaults?.claude?.permission === 'acceptEdits', JSON.stringify(saved().settings))
   const started = saved().sessions.find((x) => x.vendor === 'shell')
   check('the title comes from the first message', started?.title === 'echo first-message-ok', started?.title)
   check('a started session is listed in the sidebar', (await page.locator('.sidebar .session').count()) === 2)
+
+  // Plan mode is for the session started in it: the next one is offered the mode it would have been before.
+  const another = async () => {
+    await page.locator('.pane').first().getByRole('button', { name: 'New session in this pane' }).click()
+    await page.locator('.new-page').waitFor()
+    await page.locator('.new-page').getByRole('radio', { name: /^Claude/ }).click()
+    return page.locator('.new-page .permission-chip')
+  }
+  const planChip = await another()
+  await planChip.click()
+  await page.locator('.options-menu').getByRole('menuitemradio', { name: /Plan mode/ }).click()
+  check('Plan mode is picked on the page', (await planChip.innerText()) === 'Plan mode', await planChip.innerText())
+  await page.locator('.new-page textarea').fill('plan it')
+  await page.locator('.new-page textarea').press('Enter')
+  let plannedStart = false
+  for (const end = Date.now() + 20_000; !plannedStart && Date.now() < end; await page.waitForTimeout(200)) plannedStart = saved().sessions.some((x) => !x.draft && x.vendor === 'claude' && x.title === 'plan it' && x.launch?.permission === 'plan')
+  check('the session starts in Plan mode', plannedStart)
+  const afterPlan = await (await another()).innerText()
+  check('a session started in Plan mode does not offer it to the next one', afterPlan === 'Auto', afterPlan)
+  check('nor makes it the default', saved().settings.newSessionDefaults?.claude?.permission === 'acceptEdits' && JSON.stringify(Object.values(saved().settings.rememberedPermissions ?? {})) === JSON.stringify([{ claude: 'auto' }]), JSON.stringify(saved().settings))
+  await page.locator('.pane').first().getByRole('button', { name: 'Cancel' }).click()
 
   // About: the facts only, one a line, ready to copy into a bug report.
   await page.evaluate(() => window.oyakata.menuAction('about'))

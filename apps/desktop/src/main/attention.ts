@@ -3,15 +3,17 @@
 //   - a session that finished its turn or needs the person, while they looked elsewhere, is
 //     unread, and the computer says so (as the settings say, each session at most once in a few
 //     seconds). The end of a turn done for another agent is only unread (see core's
-//     DelegatedTurns): its news is for the agents;
+//     DelegatedTurns): its news is for the agents. So is the end of one no one's words started, if
+//     an agent was the last to speak to the session;
 //   - a session the person can see (shown in the window, with the window in front) is read;
 //   - each session's last activity (a prompt, a reply, a request), for the lists' order.
 // The window shows the marks and says what it shows. They stay in the app's state (state.json),
 // as before: whatever writes it (the window, or this when no window does), they are written as
 // they are kept here (`withAttention`).
 
-import { attentionFrom, DelegatedTurns, notificationDelivery, vendorById, withAttentionMarks, type AppSettings, type AppState, type Attention, type AttentionMarks, type SessionStatus, type VendorId } from '@oyakata/core'
+import { attentionFrom, type CodexGoalChange, DelegatedTurns, notificationDelivery, vendorById, withAttentionMarks, type AppSettings, type AppState, type Attention, type AttentionMarks, type SessionStatus, type VendorId } from '@oyakata/core'
 import { basename } from 'node:path'
+import type { CodexReviewResult } from '../shared/api'
 
 /** What is known of a session, from the app's state. */
 interface SessionFacts {
@@ -85,6 +87,7 @@ export function noteState(state: unknown): void {
       draft: x.draft === true,
     })
     if (!known) {
+      if (x.askedByAgent === true) delegated.restored(id)
       if (x.unread === true) {
         unread.add(id)
         if (x.unreadForAgent === true) forAgent.add(id)
@@ -123,11 +126,21 @@ export function withAttention<T>(state: T): T {
 }
 
 export function attentionMarks(): AttentionMarks {
-  return { unread: [...unread], forAgent: [...forAgent], lastActive: Object.fromEntries(lastActive) }
+  return { unread: [...unread], forAgent: [...forAgent], askedByAgent: delegated.kept(), lastActive: Object.fromEntries(lastActive) }
 }
 
-/** A session's status changed where it runs. */
-export function noteStatus(sessionId: string, before: SessionStatus, after: SessionStatus): void {
+/** A person changes a Codex chat's goal. One set, reworded or resumed puts it to work for them, with no prompt. */
+export function goalChanged(sessionId: string, change: CodexGoalChange): void {
+  if (change.kind !== 'pause' && change.kind !== 'clear') delegated.personPrompted(sessionId)
+}
+
+/** A person asked a Codex chat for a review: it is theirs, with no prompt. One that "failed" may have had a slow answer only, and start yet. */
+export function reviewAsked(sessionId: string, result: CodexReviewResult): void {
+  if (result === 'started' || result === 'failed') delegated.personPrompted(sessionId)
+}
+
+/** A session's status changed where it runs. `told`: a person's prompts to it are told to the app (see DelegatedTurns). */
+export function noteStatus(sessionId: string, before: SessionStatus, after: SessionStatus, told: boolean): void {
   if (!hooks) return
   let changed = false
   if (ACTIVE.includes(after) && after !== before) {
@@ -135,7 +148,7 @@ export function noteStatus(sessionId: string, before: SessionStatus, after: Sess
     changed = true
   }
   const reason = attentionFrom(before, after)
-  const forAgentTurn = delegated.statusChanged(sessionId, before, after)
+  const forAgentTurn = delegated.statusChanged(sessionId, before, after, told)
   const session = sessions.get(sessionId)
   if (reason && session && !session.draft && !session.archived && !hooks.looking(sessionId)) {
     // Whose turn it is, not whether it ended: what the person has not looked at yet stays as it was,

@@ -18,7 +18,7 @@ function updateSession(state: AppState, id: string, fn: (s: Session) => Session)
 }
 
 /** Sets or clears a flag that is stored only when on. */
-function withFlag<K extends 'pinned' | 'unread' | 'unreadForAgent' | 'archived'>(s: Session, key: K, on: boolean): Session {
+function withFlag<K extends 'pinned' | 'unread' | 'unreadForAgent' | 'askedByAgent' | 'archived'>(s: Session, key: K, on: boolean): Session {
   if (Boolean(s[key]) === on) return s
   const next: Session = { ...s }
   if (on) next[key] = true
@@ -112,6 +112,8 @@ export interface AttentionMarks {
   unread: readonly string[]
   /** Of the unread, those that finished a turn another agent asked for. */
   forAgent?: readonly string[]
+  /** Those another agent was the last to speak to (see delegatedTurns.ts). */
+  askedByAgent?: readonly string[]
   lastActive: Readonly<Record<string, number>>
 }
 
@@ -123,10 +125,12 @@ export interface AttentionMarks {
 export function withAttentionMarks(state: AppState, marks: AttentionMarks): AppState {
   const unread = new Set(marks.unread)
   const forAgent = new Set(marks.forAgent)
+  const askedByAgent = new Set(marks.askedByAgent)
   let changed = false
   const sessions = state.sessions.map((s) => {
     let next = withFlag(s, 'unread', unread.has(s.id) && !s.archived)
     next = withFlag(next, 'unreadForAgent', next.unread === true && forAgent.has(s.id))
+    next = withFlag(next, 'askedByAgent', askedByAgent.has(s.id))
     const at = marks.lastActive[s.id]
     if (typeof at === 'number' && Number.isFinite(at) && at !== next.lastActiveAt) next = { ...next, lastActiveAt: at }
     if (next !== s) changed = true

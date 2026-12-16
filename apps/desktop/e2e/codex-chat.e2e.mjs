@@ -245,6 +245,8 @@ const shot = async (name) => {
 const tabMenuItems = async () => {
   await page.locator('.pane .tab.on').first().click({ button: 'right' })
   await page.locator('.tab-menu').waitFor()
+  // The editors found here are asked for when a menu first opens, and come into it a moment later.
+  await page.locator('.tab-menu').getByRole('menuitem', { name: 'Open in', exact: true }).waitFor({ timeout: 4000 }).catch(() => {})
   // The menu's own items in order; an item that opens a list is written as `Name[first|second]`.
   const rows = page.locator('.tab-menu > .menu-list > :is(.menu-item, .submenu-anchor)')
   const items = []

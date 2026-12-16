@@ -37,16 +37,19 @@ export interface MobileSession {
   hasChat: boolean
   /** The agent's own conversation, once it has one (its chat is read from it). */
   vendorSessionId?: string
+  /** When a message a phone started it with last did not go (its agent ended, or was not ready in time); it will not go later. */
+  unsentAt?: number
 }
 
 /**
  * What a phone asks the app to do in a session's terminal, as the chat view does on the computer:
  * send a message, type keys (answering a question or a plan), or stop the turn (Esc).
  * A message may carry photos the phone sent before (see /api/photo), by the ids it was given; the app
- * turns them into `attachments`, files of its own, and never takes a path from a phone.
+ * turns them into `attachments`, files of its own, and never takes a path from a phone. `start`, which
+ * only the app itself says: the session is not running, so it is started for the message.
  */
 export type MobileAct =
-  | { kind: 'message'; text: string; photos?: string[]; attachments?: ChatAttachment[] }
+  | { kind: 'message'; text: string; photos?: string[]; attachments?: ChatAttachment[]; start?: true }
   | { kind: 'keys'; steps: KeyStep[] }
   | { kind: 'escape' }
 
@@ -115,6 +118,47 @@ export interface MobileSnapshot {
   sessions: MobileSession[]
   language: 'en' | 'ja'
   start: MobileStartChoices
+  /** The computer the sessions are on; absent from an app too old to say. */
+  computer?: { name: string; version: string }
+  /** What this app does for a phone's page (PHONE_FEATURES), so a page newer than it offers nothing it would refuse; absent from an app too old to say. */
+  can?: string[]
+  /** How this app and its phones talk (PHONE_WAY), and the oldest page it still talks with. */
+  way?: { now: number; oldestPage: number }
+}
+
+/**
+ * What has been added to what an app does for a phone's page since the first. The page and the app are
+ * of different versions as a rule when a relay serves the page: add a name here with each new thing
+ * a page asks for, and have the page offer it only where phoneFeatures has it.
+ */
+export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read'] as const
+export type PhoneFeature = (typeof PHONE_FEATURES)[number]
+
+/**
+ * Raised only when the page and the app can no longer understand each other at all; what is merely
+ * new goes in PHONE_FEATURES. With it, raise the oldest the other side may be. An app that does not say is 0.
+ */
+export const PHONE_WAY = 1
+const OLDEST_PAGE = 1
+const OLDEST_APP = 0
+/** What the app says of itself to a page, with each snapshot. */
+export const PHONE_SAYS: Required<Pick<MobileSnapshot, 'can' | 'way'>> = { can: [...PHONE_FEATURES], way: { now: PHONE_WAY, oldestPage: OLDEST_PAGE } }
+
+/**
+ * What the app that sent a snapshot does for a page. One from before it said so is told by what it
+ * is known to have had: `asked`, which of these it answers for (asked when needed). 0.1.7 answers for
+ * neither, 0.1.8 for changes, 0.1.9 for both.
+ */
+export function phoneFeatures(snapshot: Pick<MobileSnapshot, 'can' | 'computer'>, asked: { changes: boolean; composer: boolean } = { changes: false, composer: false }): ReadonlySet<PhoneFeature> {
+  const known = snapshot.computer ? { changes: true, composer: true } : asked
+  const can = Array.isArray(snapshot.can) ? snapshot.can : [...(known.changes ? ['photos', 'changes'] : []), ...(known.composer ? ['composer', 'chat-parts'] : [])]
+  return new Set(PHONE_FEATURES.filter((f) => can.includes(f)))
+}
+
+/** Which side is too old for the other, when they cannot talk: the page, or the app on the computer; null when they can. */
+export function phoneMismatch(snapshot: Pick<MobileSnapshot, 'way'>, page = { now: PHONE_WAY, oldestApp: OLDEST_APP }): 'page' | 'app' | null {
+  if ((snapshot.way?.now ?? 0) < page.oldestApp) return 'app'
+  return (snapshot.way?.oldestPage ?? 0) > page.now ? 'page' : null
 }
 
 /** A new session a phone asks for: an agent, one of the recent folders, and the first message. */
@@ -168,13 +212,27 @@ export function mobileSnapshot(state: AppState, statusOf: (sessionId: string) =>
         ...(s.vendorSessionId ? { vendorSessionId: s.vendorSessionId } : {}),
       }),
     )
-  return { sessions, language, start: startChoices(state) }
+  return { sessions, language, start: startChoices(state), ...PHONE_SAYS }
 }
 
 /** A paired phone's name, from what it says it is: short, one line. */
 export function mobileDeviceName(raw: unknown): string {
   const text = typeof raw === 'string' ? raw.replace(/[\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim() : ''
   return text.slice(0, 60) || 'Phone'
+}
+
+/**
+ * What a phone is called after it says so again: `given` is the name the person typed (empty: back to
+ * the phone's own), `own` is what the phone calls itself. A name the person gave stays until they change
+ * it; null when nothing changes.
+ */
+export function renamedMobileDevice(device: { name: string; named?: boolean }, said: { own?: unknown; given?: unknown }): { name: string; named?: true } | null {
+  const own = typeof said.own === 'string' && said.own.trim() ? mobileDeviceName(said.own) : null
+  if (typeof said.given === 'string') {
+    if (said.given.trim()) return { name: mobileDeviceName(said.given), named: true }
+    return { name: own ?? device.name }
+  }
+  return !device.named && own && own !== device.name ? { name: own } : null
 }
 
 /**

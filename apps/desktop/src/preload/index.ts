@@ -81,6 +81,7 @@ const api: OyakataApi = {
   mobileOpen: (open) => ipcRenderer.invoke('mobile:open', open),
   phoneActs: () => ipcRenderer.invoke('phone:acts'),
   phoneActDone: (n, ok, why) => ipcRenderer.send('phone:act-done', n, ok, why),
+  phoneMessageNotSent: (sessionId) => ipcRenderer.send('phone:message-not-sent', sessionId),
   onPhoneActsWaiting: (listener) => {
     const handler = () => listener()
     ipcRenderer.on('phone:acts-waiting', handler)
@@ -108,6 +109,7 @@ const api: OyakataApi = {
   mobilePair: () => ipcRenderer.invoke('mobile:pair'),
   mobileDevices: () => ipcRenderer.invoke('mobile:devices'),
   removeMobileDevice: (id) => ipcRenderer.invoke('mobile:remove-device', id),
+  renameMobileDevice: (id, name) => ipcRenderer.invoke('mobile:rename-device', id, name),
   onMobileDevices: (listener) => {
     const handler = () => listener()
     ipcRenderer.on('mobile:devices-changed', handler)

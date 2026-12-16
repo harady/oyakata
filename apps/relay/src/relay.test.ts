@@ -130,6 +130,17 @@ test('the phone\'s page and its own files are served, and nothing else of the bu
   const script = await handleRelayRequest(new Request('https://relay.example.dev/assets/mobile-abc.js'), e, rt)
   assert.match(script.headers.get('cache-control') ?? '', /immutable/)
   assert.match(script.headers.get('content-security-policy') ?? '', /frame-ancestors 'none'/)
+  // A file that is not there is not remembered, so it is asked for again once it is.
+  const missing = { ...e, ASSETS: { fetch: async () => new Response('gone', { status: 404 }) } }
+  for (const path of ['/assets/mobile-abc.js', '/icons/icon-192.png']) {
+    const gone = await handleRelayRequest(new Request(`https://relay.example.dev${path}`), missing, rt)
+    assert.equal(gone.status, 404)
+    assert.equal(gone.headers.get('cache-control'), 'no-store', path)
+  }
+  // What keeps its name from build to build is looked at again each time.
+  for (const path of ['/mobile.webmanifest', '/icons/icon-192.png']) {
+    assert.equal((await handleRelayRequest(new Request(`https://relay.example.dev${path}`), e, rt)).headers.get('cache-control'), 'no-cache', path)
+  }
   // The service worker (the notes) is looked at again each time, so a new build takes its place.
   const worker = await handleRelayRequest(new Request('https://relay.example.dev/mobile-sw.js'), e, rt)
   assert.equal(worker.status, 200)
