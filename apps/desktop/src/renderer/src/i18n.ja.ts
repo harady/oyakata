@@ -1711,6 +1711,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Downloading {version}… {percent}%': '{version} をダウンロード中… {percent}%',
   '{version} is ready. It is installed when you restart or quit.': '{version} の準備ができました。再起動か終了のときに入ります。',
   '{version} is ready. It is installed when you restart.': '{version} の準備ができました。再起動のときに入ります。',
+  '{version} is being prepared. Oyakata checks again by itself.': '{version} を準備中です。自動でもう一度確認します。',
   'No update files in the update folder yet.': 'アップデート用のフォルダに、まだアップデートのファイルがありません。',
   'No release found.': 'リリースが見つかりません。',
   'Could not reach the update server. Check your internet connection, then check for updates again.': 'アップデートのサーバーに接続できません。インターネットの接続を確認してから、もう一度アップデートを確認してください。',
