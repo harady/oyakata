@@ -473,6 +473,32 @@ try {
     return said.includes('app') && said.includes('Worktree handed') && said.includes('worktree-handed')
   }, GIT_CHAIN_MS), await locationSays())
   check('the folder says its whole path', (await location.locator('.loc-folder').getAttribute('title')) === handed)
+  // With less and less room, what is cut short says so with an ellipsis, and the branch is at last its mark alone.
+  const atWidth = (width) => location.evaluate((el, width) => {
+    el.style.flex = width ? `0 0 ${width}px` : ''
+    const right = el.getBoundingClientRect().right
+    const chips = [...el.querySelectorAll('.loc-chip')]
+    const branch = chips.at(-1).getBoundingClientRect()
+    const name = el.querySelector('.loc-name')
+    const at = name.getBoundingClientRect()
+    return {
+      // A chip's own padding stands 4px out of the row.
+      inside: chips.every((c) => c.getBoundingClientRect().right <= right + 4.5),
+      shown: at.top < branch.bottom - 2,
+      cut: name.scrollWidth > name.clientWidth,
+      name: Math.round(at.width),
+      branch: Math.round(branch.width),
+    }
+  }, width)
+  const roomy = await atWidth(0)
+  check('with room, the branch is said in full', roomy.shown && !roomy.cut && roomy.inside, JSON.stringify(roomy))
+  const tight = await atWidth(200)
+  check('with less, it is cut short with an ellipsis, inside its row', tight.shown && tight.cut && tight.inside && tight.name >= 25
+    && (await location.locator('.loc-name').evaluate((el) => getComputedStyle(el).textOverflow)) === 'ellipsis', JSON.stringify(tight))
+  const least = await atWidth(105)
+  check('with too little for a few letters, it is its mark alone, which still says the name', !least.shown && least.inside
+    && (await location.locator('.loc-branch').getAttribute('title')).includes('worktree-handed'), JSON.stringify(least))
+  await atWidth(0)
   // Each chip opens a menu above it of what can be done with what it names.
   const chipMenu = page.locator('.loc-menu')
   const chipItems = () => chipMenu.locator('.mi-label').allInnerTexts()
