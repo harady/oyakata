@@ -52,6 +52,6 @@ export function usePhoneActs(stateRef: RefObject<AppState | null>) {
     if (act.kind === 'mail') return terminals.typeMail(sessionId, act.text, session.vendor, act.midTurn === true, act.checkOnly === true)
     // Its /compact, asked from another session (`oyakata session compact`): only if the agent is at rest now.
     if (act.kind === 'command') return terminals.typeAgentCommand(sessionId, act.text, session.vendor)
-    return terminals.sendMessage(sessionId, act.text, session.vendor)
+    return terminals.sendMessage(sessionId, act.text, session.vendor, act.attachments ?? [])
   }
 }

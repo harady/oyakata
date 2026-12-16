@@ -17,6 +17,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { dirname, extname, join, normalize, relative } from 'node:path'
 import {
   MOBILE_PAIR_MS,
+  MOBILE_PHOTO_BYTES,
   mobileDeviceName,
   newVapidKeys,
   parseMobileAct,
@@ -40,6 +41,7 @@ import {
 } from '@oyakata/core'
 import type { MobileDevice, MobilePairing, MobileStatus, TailscaleState } from '../shared/api'
 import { readJsonKeepingUnreadable, renameSyncInTime } from './fileInPlace'
+import { pastedImageExtension, saveAttachment } from './attachments'
 
 interface Device {
   id: string
@@ -100,6 +102,25 @@ let pushKeys: { publicKey: string; privateKey: string } | null = null
 const testPush = process.env.OYAKATA_TEST_PUSH === '1'
 /** Where the phone's page is (the built renderer). */
 let pageDir = ''
+/** Where the app keeps its data (a photo from a phone is saved with the pasted images there). */
+let dataDir = ''
+/** Photos a phone sent, not yet put in a message: the file the app saved, by the id the phone was given. */
+const photos = new Map<string, { path: string; at: number }>()
+const PHOTOS_KEPT = 32
+const PHOTO_KEPT_MS = 60 * 60_000
+
+/** The photos a phone's message names: the files the app saved, or null when one is gone. They stay until the message is sent. */
+function findPhotos(ids: readonly string[]): { path: string; image: true }[] | null {
+  const now = Date.now()
+  for (const [id, p] of photos) if (now - p.at > PHOTO_KEPT_MS) photos.delete(id)
+  const found: { path: string; image: true }[] = []
+  for (const id of ids) {
+    const p = photos.get(id)
+    if (!p) return null
+    found.push({ path: p.path, image: true })
+  }
+  return found
+}
 
 const hash = (text: string) => createHash('sha256').update(text).digest()
 const token = () => randomBytes(32).toString('base64url')
@@ -467,12 +488,37 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     req.on('close', reader.end)
     return
   }
+  if (req.method === 'POST' && url === '/api/photo') {
+    // A picture the phone has shrunk (see MOBILE_PHOTO_BYTES), saved as the chat saves a pasted image; the
+    // phone is given an id to name it by in a message, never a path.
+    const body = (await readBody(req, 1024 * 1024)) as { mime?: unknown; data?: unknown } | null
+    const data = typeof body?.data === 'string' ? Buffer.from(body.data, 'base64') : null
+    if (!data || !pastedImageExtension(body?.mime)) return send(res, 400, { error: 'Not a picture the app takes.' })
+    if (data.byteLength > MOBILE_PHOTO_BYTES) return send(res, 413, { error: 'The picture is too big.' })
+    const path = dataDir ? saveAttachment(dataDir, new Uint8Array(data), body?.mime) : null
+    if (!path) return send(res, 400, { error: 'Not a picture the app takes.' })
+    const id = randomBytes(12).toString('base64url')
+    photos.set(id, { path, at: Date.now() })
+    // The oldest go first when there are too many.
+    for (const old of [...photos.keys()].slice(0, Math.max(0, photos.size - PHOTOS_KEPT))) photos.delete(old)
+    return send(res, 200, { ok: true, id })
+  }
   if (req.method === 'POST' && url === '/api/act' && hooks) {
     const body = (await readBody(req, 256 * 1024)) as { session?: unknown; act?: unknown } | null
     const sessionId = typeof body?.session === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(body.session) ? body.session : ''
-    const act = parseMobileAct(body?.act)
-    if (!sessionId || !act) return send(res, 400, { error: 'Not something a phone can ask.' })
-    return send(res, 200, { ok: await hooks.act(sessionId, act) })
+    const asked = parseMobileAct(body?.act)
+    if (!sessionId || !asked) return send(res, 400, { error: 'Not something a phone can ask.' })
+    let act: MobileAct = asked
+    if (asked.kind === 'message' && asked.photos?.length) {
+      // The photos it names are the files the app saved; one that is gone (kept an hour) is not sent without it.
+      const attachments = findPhotos(asked.photos)
+      if (!attachments) return send(res, 200, { ok: false, error: 'A photo is gone. Send it again.' })
+      act = { kind: 'message', text: asked.text, attachments }
+    }
+    const done = await hooks.act(sessionId, act)
+    // Sent: the photos are the message's now. Not sent, they are kept, so sending again is the same message.
+    if (done && asked.kind === 'message') for (const id of asked.photos ?? []) photos.delete(id)
+    return send(res, 200, { ok: done })
   }
   if (req.method === 'POST' && url === '/api/new' && hooks) {
     const start = parseMobileStart(await readBody(req, 256 * 1024))
@@ -532,6 +578,8 @@ export function initMobile(options: {
   pushKeysFile = join(options.userData, 'mobile-push.json')
   pushKeys = null
   pageDir = options.pageDir
+  dataDir = options.userData
+  photos.clear()
   onDevicesChanged = options.onDevices
   snapshotOf = options.snapshot
   hooks = options.hooks ?? null

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyPick, builtInCommands, enterPicksCommand, groupCommands, messageOpensOwnScreen, opensOwnScreen, pickerTrigger, rankCommands, rankFiles, readFrontMatter, withFolderMentions } from './index.ts'
+import { applyPick, builtInCommands, enterPicksCommand, groupCommands, knownCommandIn, messageOpensOwnScreen, opensOwnScreen, pickerTrigger, rankCommands, rankFiles, readFrontMatter, withFolderMentions } from './index.ts'
 
 test('a command that opens the agent’s own screen is known, offered in the picker or not', () => {
   assert.equal(opensOwnScreen('claude', 'model'), true)
@@ -174,4 +174,17 @@ test('the name typed comes first, and Enter picks only a command whose name star
   assert.equal(enterPicksCommand('Rename', 'ren'), true)
   // A name typed in full is sent as it is, as the agent runs it.
   assert.equal(enterPicksCommand('recap', 'recap'), false)
+})
+
+test('a message that starts with a command the app knows from an agent is named, and no other', () => {
+  assert.equal(knownCommandIn('/rewind'), 'rewind')
+  assert.equal(knownCommandIn('  /btw say hi  '), 'btw')
+  assert.equal(knownCommandIn('/tasks\nwith more'), 'tasks')
+  assert.equal(knownCommandIn('/login'), 'login')
+  assert.equal(knownCommandIn('/etc is where it lives'), null)
+  assert.equal(knownCommandIn('/etc/hosts has it'), null)
+  assert.equal(knownCommandIn('/my-own-skill'), null)
+  assert.equal(knownCommandIn('look at /rewind'), null)
+  assert.equal(knownCommandIn('/rewind/now'), null)
+  assert.equal(knownCommandIn(''), null)
 })

@@ -14,7 +14,7 @@
 import { _electron as electron } from 'playwright-core'
 import { createServer, get } from 'node:http'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -264,7 +264,8 @@ try {
   await phone.locator('.phone-session', { hasText: 'Build' }).click()
   const chat = phone.locator('.phone-chat .chat')
   check('a session opens as its chat on the phone, with the conversation so far', await until(async () => (await chat.innerText()).includes('Hello from the agent'), 20_000))
-  check('with nothing to attach, and no terminal to show', (await phone.locator('.phone-chat .composer-plus, .phone-chat .plus-menu').count()) === 0 && (await phone.getByRole('button', { name: /terminal/i }).count()) === 0)
+  check('with no files to attach, and no terminal to show', (await phone.locator('.phone-chat .composer-plus, .phone-chat .plus-menu').count()) === 0 && (await phone.getByRole('button', { name: /terminal/i }).count()) === 0)
+  check('but a photo to add, for an agent that takes pictures', (await phone.locator('.phone-chat .photo-button').count()) === 1)
   const phoneBox = phone.locator('.phone-chat textarea')
   // The keyboard up (the page made shorter, as the page asks the phone to do): the message box
   // stays in sight, at the bottom.
@@ -281,6 +282,63 @@ try {
   await phoneBox.fill('hello from the phone')
   await phoneBox.press('Enter')
   check('a message sent from the phone reaches the agent, and its answer shows', await until(async () => (await chat.innerText()).includes('Echo: hello from the phone'), 20_000), (await chat.innerText()).slice(-200))
+  {
+    // A photo from the phone's library: too big for one frame of the relay, so it is shrunk before it is sent.
+    const big = await phone.evaluate(async () => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 1400
+      canvas.height = 1000
+      const ctx = canvas.getContext('2d')
+      const image = ctx.createImageData(1400, 1000)
+      for (let i = 0; i < image.data.length; i++) image.data[i] = i % 4 === 3 ? 255 : Math.floor(Math.random() * 256)
+      ctx.putImageData(image, 0, 0)
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
+      let text = ''
+      const bytes = new Uint8Array(await blob.arrayBuffer())
+      for (let at = 0; at < bytes.length; at += 0x8000) text += String.fromCharCode(...bytes.subarray(at, at + 0x8000))
+      return btoa(text)
+    })
+    const bigBytes = Buffer.from(big, 'base64')
+    check('the photo to send is bigger than the relay passes', bigBytes.length > 1024 * 1024, String(bigBytes.length))
+    await phone.locator('.phone-chat input[type=file]').setInputFiles({ name: 'library.png', mimeType: 'image/png', buffer: bigBytes })
+    check('a photo chosen shows small in the box, to take out again', await until(async () => (await phone.locator('.phone-chat .composer-attachments .attachment').count()) === 1, 30_000))
+    const attachmentsFolder = join(userData, 'attachments')
+    const saved = () => (existsSync(attachmentsFolder) ? readdirSync(attachmentsFolder) : [])
+    check('it was shrunk, and the computer has it as a saved picture', await until(async () => saved().length === 1 && statSync(join(attachmentsFolder, saved()[0])).size <= 640 * 1024, 30_000), saved().map((n) => `${n} ${statSync(join(attachmentsFolder, n)).size}`).join())
+    await phoneBox.fill('what is in this photo')
+    await phoneBox.press('Enter')
+    check('sent with words, it reaches the agent as a picture next to them', await until(async () => {
+      const text = await chat.innerText()
+      return text.includes('what is in this photo') && text.includes('attachments')
+    }, 30_000), (await chat.innerText()).slice(-300))
+    check('and the box is empty again', await until(async () => (await phone.locator('.phone-chat .composer-attachments .attachment').count()) === 0))
+    // The computer takes no path from a phone, a photo it has not been given, or what is not a picture.
+    const phoneToken = await phone.evaluate(() => localStorage.getItem('oyakata-phone-token'))
+    const asPhone = (body) => ({ method: 'POST', headers: { authorization: `Bearer ${phoneToken}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    const photo = (body) => ask('/api/photo', asPhone(body))
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==', 'base64')
+    const sentPhoto = JSON.parse((await photo({ mime: 'image/png', data: png.toString('base64') })).body)
+    check('a picture is given an id to name it by, not a path', sentPhoto.ok === true && /^[A-Za-z0-9_-]{16}$/.test(sentPhoto.id), JSON.stringify(sentPhoto))
+    check('what is not a picture is refused', (await photo({ mime: 'text/html', data: png.toString('base64') })).status === 400)
+    check('a picture too big for one frame is refused', (await photo({ mime: 'image/png', data: Buffer.alloc(700 * 1024, 1).toString('base64') })).status === 413)
+    check('a photo needs the phone’s token', (await ask('/api/photo', { method: 'POST', body: '{}' })).status === 401)
+    const buildId = JSON.parse((await ask('/api/sessions', { headers: { authorization: `Bearer ${phoneToken}` } })).body).sessions.find((x) => x.title === 'Build').id
+    const act = (body) => ask('/api/act', asPhone({ session: buildId, act: body }))
+    check('a path from a phone is not taken for a photo', (await act({ kind: 'message', text: 'x', photos: ['/etc/passwd'] })).status === 400)
+    check('a photo the computer does not have is not sent without it', JSON.parse((await act({ kind: 'message', text: 'x', photos: ['nothingbythisname'] })).body).ok === false)
+    // A message that could not be sent keeps its photo, so sending it again is the same message.
+    const kept = JSON.parse((await photo({ mime: 'image/png', data: png.toString('base64') })).body).id
+    check('a message to a session that is not there is not sent', JSON.parse((await ask('/api/act', asPhone({ session: 'nosuchsession', act: { kind: 'message', text: 'again', photos: [kept] } }))).body).ok === false)
+    const again = JSON.parse((await act({ kind: 'message', text: 'again', photos: [kept] })).body)
+    check('and its photo is still there to send again', again.ok === true, JSON.stringify(again))
+    check('sent, the photo is the message’s: it is not sent twice', JSON.parse((await act({ kind: 'message', text: 'twice', photos: [kept] })).body).ok === false)
+    // What cannot be added says so, and at most four go in a message, however they are added.
+    await phone.locator('.phone-chat input[type=file]').setInputFiles({ name: 'photo.heic', mimeType: 'image/heic', buffer: Buffer.from('not a picture the page can draw') })
+    check('a photo the phone cannot read says it could not be sent', await until(async () => (await phone.locator('.phone-chat .composer-note').allInnerTexts()).some((t) => t.includes('could not be sent')), 20_000))
+    await phone.locator('.phone-chat input[type=file]').setInputFiles(Array.from({ length: 5 }, (_, i) => ({ name: `small${i}.png`, mimeType: 'image/png', buffer: Buffer.concat([png, Buffer.from([i])]) })))
+    check('at most four go in a message, and it says so', await until(async () => (await phone.locator('.phone-chat .composer-attachments .attachment').count()) === 4 && (await phone.locator('.phone-chat .composer-note').allInnerTexts()).some((t) => t.includes('Up to 4')), 20_000), String(await phone.locator('.phone-chat .composer-attachments .attachment').count()))
+    for (let i = 0; i < 4; i++) await phone.locator('.phone-chat .attachment-remove').first().click()
+  }
   {
     const png = await app.evaluate(async ({ BrowserWindow }) => {
       const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)

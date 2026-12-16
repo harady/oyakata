@@ -210,6 +210,17 @@ try {
   check('the copy keeps its own ID, with nothing left to fork from', await until(() => copied()?.vendorSessionId === COPY && !copied()?.forkOf), JSON.stringify(copied()))
   // Back to the chat it was copied from, where the rest of the checks go on.
   await page.getByText('Antigravity chat only', { exact: true }).first().click()
+  // A command the app knows from another agent that this one does not list is not sent as words to the model.
+  const promptsBefore = sent().filter((m) => m.method === 'session/prompt').length
+  await box.fill('/rewind')
+  await box.press('Enter')
+  check('a command this agent has not got is not sent, and says so', await until(async () => (await page.locator('.composer-note', { hasText: 'has no /rewind' }).count()) === 1))
+  check('its words stay in the box', (await box.inputValue()) === '/rewind' && sent().filter((m) => m.method === 'session/prompt').length === promptsBefore)
+  await box.fill('/compact')
+  await box.press('Enter')
+  check('a command the agent lists still goes as a prompt', await until(() => sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === '/compact'))))
+  await idle(page)
+  await box.fill('')
   check('the context ring shows how full it is', await until(async () => (await page.locator('.context-chip').innerText()).includes('26%')), await page.locator('.context-chip').innerText().catch(() => 'none'))
 
   await box.fill('run')
