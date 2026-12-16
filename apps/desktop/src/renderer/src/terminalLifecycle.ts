@@ -265,7 +265,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
   // Its turn was cut short when the app went away (or the session host was restarted): ask it to go
   // on once it is ready, and its turn has come (see goOnNow). Set up before it starts, so its first
   // output counts towards being ready.
-  const cut = plan.resumed ? await wasInterrupted(session.id) : null
+  const cut = plan.resumed && !startedToSend.has(session.id) ? await wasInterrupted(session.id) : null
   if (cut) {
     goOnSince.set(session.id, Date.now())
     sendWhenReady(session.id, goOnWords(cut), undefined, undefined, () => goOnNow(session.id))
@@ -340,6 +340,7 @@ export function cancelCodexSideQuestion(sessionId: string, id: string): void {
  * an ID now; or Codex through its app-server, its conversation continued or one it names.
  */
 async function startStream(session: Session, e: Entry): Promise<void> {
+  const toSend = startedToSend.has(session.id)
   // Codex and agents over ACP name their conversation; it is continued once they have.
   const codex = usesCodexAppServer(session)
   const named = codex || usesAcp(session)
@@ -371,7 +372,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     refusedForFolder.delete(session.id)
     // Its turn was cut short when the app went away (or the session host was restarted): asked to go
     // on when its turn has come, as a terminal's is.
-    const cut = plan.resumed ? await wasInterrupted(session.id) : null
+    const cut = plan.resumed && !toSend ? await wasInterrupted(session.id) : null
     if (cut) {
       e.goingOn = cut
       goOnSince.set(session.id, Date.now())
@@ -575,6 +576,18 @@ export function openHiddenDrawing(session: Session, e: Entry): Drawing {
   openTerminal(d)
   if (d.host.parentElement === currentPool() && !parked.has(session.id)) parkDrawing(session.id, false)
   return d
+}
+
+/** Sessions being started for a message of the person's: that is what comes next, not a word to go on with a turn cut short. */
+const startedToSend = new Set<string>()
+
+/** Starts a session that is not running, unseen, and sends it `text` once its agent is ready. */
+export function startToSend(session: Session, text: string): void {
+  startedToSend.add(session.id)
+  const e = ensure(session)
+  if (e.status === 'exited' && !e.starting) restart(session)
+  else startHidden(session)
+  sendWhenReady(session.id, text, () => startedToSend.delete(session.id), { vendor: session.vendor, attachments: [] })
 }
 
 /** The pause between two sessions started in turn, so a window opened on many is not slowed. */

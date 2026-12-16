@@ -7,6 +7,8 @@
 
 /** Quiet this long while the page is shown, the computer is asked whether it is there. */
 export const QUIET_MS = 15_000
+/** It is asked this often anyway: a relay with no place left takes a phone it has not heard from for a while as gone (see RELAY_LIMITS.phoneQuietMs). */
+export const ASK_MS = 30_000
 /** How long the computer has to answer that. */
 export const ANSWER_MS = 4_000
 /** The same when the page is shown again or the network changed: the old connection is likely gone, and someone is waiting. */
@@ -24,6 +26,7 @@ export class LinkWatch {
   private readonly parts: LinkParts
   private readonly now: () => number
   private heardAt = 0
+  private askedAt = 0
   private up = false
   private checking: Promise<void> | null = null
 
@@ -35,6 +38,8 @@ export class LinkWatch {
   /** Something came from the computer. */
   heard(): void {
     this.heardAt = this.now()
+    // A connection just made: what made it was asked now.
+    if (!this.up) this.askedAt = this.heardAt
     this.up = true
   }
 
@@ -51,13 +56,14 @@ export class LinkWatch {
 
   /** Called every few seconds while the page is shown. */
   tick(): void {
-    if (this.up && this.now() - this.heardAt >= QUIET_MS) void this.check()
+    if (this.up && (this.now() - this.heardAt >= QUIET_MS || this.now() - this.askedAt >= ASK_MS)) void this.check()
   }
 
   private async ask(answerMs: number): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined
     const late = new Promise<false>((r) => (timer = setTimeout(() => r(false), answerMs)))
     const before = this.heardAt
+    this.askedAt = this.now()
     const answered = await Promise.race([this.parts.probe().then(() => true, () => false), late])
     clearTimeout(timer)
     if (answered) return this.heard()

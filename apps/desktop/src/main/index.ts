@@ -644,7 +644,11 @@ app.whenReady().then(async () => {
         return watchChat(key, s.vendor, s.vendorSessionId, sendEntries, from, () => sessionFolders.get(sessionId))
       },
       unwatchChat: (key) => unwatchChat(key),
-      act: phoneAct,
+      // A message to a session that is not running (ended, or not started since the app opened) starts it.
+      act: (sessionId, act) => {
+        const status = statuses.get(sessionId)?.status ?? 'not-started'
+        return phoneAct(sessionId, act.kind === 'message' && (status === 'not-started' || status === 'exited') ? { ...act, start: true } : act)
+      },
       // As a scheduled run starts: a window's page makes the session with the new-session defaults (see useScheduledStarts).
       startSession: async (start) => {
         const state = parseState(appState())

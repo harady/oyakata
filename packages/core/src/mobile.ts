@@ -40,10 +40,11 @@ export interface MobileSession {
 
 /**
  * What a phone asks the app to do in a session's terminal, as the chat view does on the computer:
- * send a message, type keys (answering a question or a plan), or stop the turn (Esc).
+ * send a message, type keys (answering a question or a plan), or stop the turn (Esc). `start`, which
+ * only the app itself says: the session is not running, so it is started for the message.
  */
 export type MobileAct =
-  | { kind: 'message'; text: string }
+  | { kind: 'message'; text: string; start?: true }
   | { kind: 'keys'; steps: KeyStep[] }
   | { kind: 'escape' }
 

@@ -51,6 +51,7 @@ import { changeHeld, heldOf, type HeldMessage } from './heldMessages'
 import { QueuedMessageRows } from './queuedMessageRows'
 import { recordSteer } from './steers'
 import { useFollowUps } from './followUpsChoice'
+import { waitingFirstMessage } from './firstMessages'
 import { useSendWithModifierEnter } from './sendKeyChoice'
 
 export const RUNNING: readonly SessionStatus[] = ['running', 'working', 'needs-approval', 'waiting', 'background', 'quiet']
@@ -147,7 +148,9 @@ export function Composer(props: {
   const [failed, setFailed] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
   const keepPasteInline = useRef(false)
-  const running = RUNNING.includes(status)
+  // From a phone there is no Restart to press: a message starts a session that is not running.
+  const startsIt = chatTerminal().remote === true && (status === 'not-started' || status === 'exited')
+  const running = RUNNING.includes(status) || startsIt
   const label = vendorById(session.vendor).label
   // An agent that said in its hello that it takes no images (see acpPromptImages).
   const noImages = useAgentInfo(session.id)?.images === false
@@ -867,13 +870,14 @@ export function Composer(props: {
         <div className="composer-note composer-stopped" role="status">
           <span>
             <span aria-hidden="true">■ </span>
-            {t(status === 'exited' && !chatTerminal().remote
+            {t(status === 'exited'
               ? '{agent} is not running. Click Restart above the chat.'
               : '{agent} is not running', { agent: label })}
           </span>
           {stoppedError && <pre className="composer-error">{t(stoppedError)}</pre>}
         </div>
       )}
+      {startsIt && !waitingFirstMessage(session.id) && <div className="composer-note" role="status">{t('{agent} is not running. Your message starts it again.', { agent: label })}</div>}
       {failed && running && <div className="composer-note ask">{t('The message could not be sent. Try again in a moment.')}</div>}
       {goal && <GoalRow goal={goal} actions={goalActions} editing={editingGoal} onEditing={setEditingGoal} disabled={!running} />}
       {goalError && <div className="composer-note ask" role="alert">{t(goalError)}</div>}

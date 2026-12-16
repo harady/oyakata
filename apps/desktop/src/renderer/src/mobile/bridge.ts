@@ -4,8 +4,9 @@
 
 import type { ApprovalAnswer, ApprovalRequest, ChatEntry, MobileAct, MobileStart, SessionStatus } from '@oyakata/core'
 import { setChatTerminal } from '../chatTerminal'
+import { firstMessageDone, firstMessageWaiting } from '../firstMessages'
 import { ANSWER_NOW_MS, LinkWatch, pause, tryNow } from './linkWatch'
-import type { RelayLink } from './relayLink'
+import { RelayUnreached, type RelayLink } from './relayLink'
 
 let token = ''
 
@@ -19,11 +20,14 @@ export function setPhoneRelay(next: RelayLink | null): void {
 /** Straight to the computer, every request ends when the connection is found gone; then a new one of these. */
 let direct = new AbortController()
 
-function send(path: string, init: RequestInit = {}): Promise<Response> {
+async function send(path: string, init: RequestInit = {}): Promise<Response> {
   if (relay) return relay.fetch(path, init)
   // A browser too old to join two signals keeps the caller's own.
   const signal = !init.signal ? direct.signal : typeof AbortSignal.any === 'function' ? AbortSignal.any([init.signal, direct.signal]) : init.signal
-  return fetch(path, { ...init, signal })
+  const res = await fetch(path, { ...init, signal })
+  // Tailscale's own answer when nothing answers behind it: the app is closed, not heard from.
+  if (res.status >= 502 && res.status <= 504) throw new RelayUnreached('The app does not answer on the computer', true)
+  return res
 }
 
 /** Whether the computer is still there (see linkWatch.ts). It is asked with no token: "not paired" is an answer too. */
@@ -95,7 +99,9 @@ export async function startPhoneSession(start: MobileStart): Promise<{ ok: true;
   try {
     const res = await phoneFetch('/api/new', { method: 'POST', headers: headers(true), body: JSON.stringify(start) })
     const body = (await res.json().catch(() => null)) as { ok?: boolean; sessionId?: string; error?: string } | null
-    return res.ok && body?.ok && body.sessionId ? { ok: true, sessionId: body.sessionId } : { ok: false, error: body?.error ?? '' }
+    if (!res.ok || !body?.ok || !body.sessionId) return { ok: false, error: body?.error ?? '' }
+    startingFor(body.sessionId, start.prompt)
+    return { ok: true, sessionId: body.sessionId }
   } catch {
     return { ok: false, error: '' }
   }
@@ -127,6 +133,24 @@ const statuses = new Map<string, SessionStatus>()
 export function setPhoneStatuses(list: readonly { id: string; status: SessionStatus }[]): void {
   statuses.clear()
   for (const s of list) statuses.set(s.id, s.status)
+  for (const id of starting.keys()) if (['working', 'needs-approval'].includes(statuses.get(id) ?? '')) started(id)
+}
+
+/** Sessions started for a message, until they are seen at work on it or their conversation has it: their chat shows it waiting, as on the computer. */
+const starting = new Map<string, { text: string; timer: ReturnType<typeof setTimeout> }>()
+/** The computer gives up on an agent that is not ready by then (see terminalFirstMessage.ts). */
+const START_MOST_MS = 90_000
+
+function startingFor(sessionId: string, text: string): void {
+  clearTimeout(starting.get(sessionId)?.timer)
+  starting.set(sessionId, { text: text.trim(), timer: setTimeout(() => started(sessionId), START_MOST_MS) })
+  firstMessageWaiting(sessionId, { text, files: 0 })
+}
+
+function started(sessionId: string): void {
+  clearTimeout(starting.get(sessionId)?.timer)
+  starting.delete(sessionId)
+  firstMessageDone(sessionId)
 }
 
 // --- Approvals, from the app's stream -----------------------------------------------------------------
@@ -180,7 +204,10 @@ function followChat(sessionId: string, from: number): void {
           await readLines(res, (m) => {
             if (m.kind !== 'entries') return
             at = typeof m.at === 'number' ? m.at : at
-            for (const l of chatListeners) l(sessionId, (m.entries as ChatEntry[]) ?? [], m.reset === true, at)
+            const entries = (m.entries as ChatEntry[]) ?? []
+            for (const l of chatListeners) l(sessionId, entries, m.reset === true, at)
+            const sent = starting.get(sessionId)?.text
+            if (sent !== undefined && entries.some((e) => e.kind === 'user' && e.text.trim() === sent)) started(sessionId)
           })
         }
       } catch {
@@ -200,10 +227,15 @@ async function act(sessionId: string, what: MobileAct): Promise<boolean> {
 
 setChatTerminal({
   remote: true,
-  sendMessage: (sessionId, text) => {
+  sendMessage: async (sessionId, text) => {
     if (!text.trim()) return false
+    const status = statuses.get(sessionId) ?? 'not-started'
+    const starts = !starting.has(sessionId) && (status === 'not-started' || status === 'exited')
+    if (starts) startingFor(sessionId, text)
     // One that did not reach the computer is given back to the message box, with a word that it was not sent.
-    return act(sessionId, { kind: 'message', text })
+    const taken = await act(sessionId, { kind: 'message', text })
+    if (starts && !taken) started(sessionId)
+    return taken
   },
   statusOf: (sessionId) => statuses.get(sessionId) ?? 'not-started',
   sendEscape: (sessionId) => void act(sessionId, { kind: 'escape' }),
