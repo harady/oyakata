@@ -87,6 +87,15 @@ export function acpSessionConfig(vendor: VendorId, options?: LaunchOptions): Acp
 /** The mode a chat is in when it has no permission mode chosen: the one it starts in. */
 const acpStartingMode = (vendor: VendorId): string => (vendor === 'grok' ? 'agent' : 'default')
 
+/**
+ * The mode to set when a conversation is read back in. Grok remembers Plan with the conversation, so
+ * a chat started again outside Plan must be told so; otherwise it stays in Plan.
+ */
+export function acpLoadMode(vendor: VendorId, permission?: string): string | null {
+  const mode = acpSessionMode(vendor, permission)
+  return mode ?? (vendor === 'grok' ? acpStartingMode(vendor) : null)
+}
+
 /** What a running ACP chat is told when its options change, instead of being started again. */
 export interface AcpLiveChange {
   /** `session/set_config_option` for each, in order: the model, then the effort. */

@@ -17,6 +17,7 @@ import {
   acpNewSessionLine,
   acpPromptImages,
   acpPromptLine,
+  acpLoadMode,
   acpSessionMode,
   acpSetModeLine,
   acpTurnEndStatus,
@@ -266,4 +267,12 @@ test('whether the agent takes images, from its answer to the hello', () => {
   assert.equal(acpPromptImages({ protocolVersion: 1 }), undefined)
   assert.equal(acpPromptImages(undefined), undefined)
   assert.equal(acpPromptImages('x'), undefined)
+})
+
+test('a Grok chat read back in is told to leave Plan, which it remembers with the conversation', () => {
+  assert.equal(acpLoadMode('grok', 'plan'), 'plan')
+  assert.equal(acpLoadMode('grok', 'bypassPermissions'), 'agent')
+  assert.equal(acpLoadMode('grok', undefined), 'agent')
+  assert.equal(acpLoadMode('antigravity', 'plan'), 'plan')
+  assert.equal(acpLoadMode('antigravity', 'default'), null)
 })
