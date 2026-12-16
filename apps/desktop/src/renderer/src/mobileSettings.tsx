@@ -121,7 +121,9 @@ export function PhoneGroup(props: { settings: AppSettings | undefined; update: U
                       <input className="md-rename" autoFocus value={renaming.name} aria-label={t('Name of this phone')} maxLength={60}
                         onChange={(e) => setRenaming({ id: d.id, name: e.currentTarget.value })}
                         onBlur={() => {
-                          if (!putBack.current) void window.oyakata.renameMobileDevice(d.id, renaming.name)
+                          // Only a name that was changed is kept as typed: one left as it was still follows the phone's own.
+                          const typed = renaming.name.trim()
+                          if (!putBack.current && typed && typed !== d.name) void window.oyakata.renameMobileDevice(d.id, typed)
                           setRenaming(null)
                         }}
                         onKeyDown={(e) => {
