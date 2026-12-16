@@ -26,8 +26,8 @@ import {
 } from '@oyakata/core'
 import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
 import { useFadeIn } from './streamingFade'
-import { chatTerminal } from './chatTerminal'
-import { onFirstMessage, waitingFirstMessage } from './firstMessages'
+import { chatTerminal, phoneCan } from './chatTerminal'
+import { onFirstMessage, unsentFirstMessage, waitingFirstMessage } from './firstMessages'
 import { currentLanguage, t } from './i18n'
 import { useSteerTimes } from './steers'
 import { nextNoted, useCompacting, useCompactionAskedSince } from './compacting'
@@ -166,6 +166,11 @@ export function ChatView(props: {
   // sendWhenReady): shown at once, as any message sent from the box is, until the conversation
   // has it.
   const firstWaiting = useSyncExternalStore(onFirstMessage, () => waitingFirstMessage(session.id) !== null)
+  // One that did not go is back in the message box (on a phone), not waiting above it.
+  const firstUnsent = useSyncExternalStore(onFirstMessage, () => unsentFirstMessage(session.id))
+  useEffect(() => {
+    if (firstUnsent !== null) setSent((list) => list.filter((m) => m.text.trim() !== firstUnsent))
+  }, [firstUnsent])
   // Once the agent has not been busy for a few seconds, a message still not in the conversation
   // is not waiting any more. One that seems not to have arrived stays, said so, to be put back in
   // the box; the others (a command that records nothing) go. Not while the first message still
@@ -194,7 +199,7 @@ export function ChatView(props: {
   // whether added with the button or pasted.
   const [photoLimit, setPhotoLimit] = useState(false)
   const addPhotos = (files: readonly File[]) => {
-    if (session.vendor !== 'claude' && session.vendor !== 'codex') return
+    if ((session.vendor !== 'claude' && session.vendor !== 'codex') || !phoneCan('photos')) return
     const room = Math.max(0, MOBILE_MAX_PHOTOS - onPhone.attachments.length - onPhone.reading)
     setPhotoLimit(files.length > room)
     if (room) onPhone.addFiles(files.slice(0, room))
@@ -320,7 +325,7 @@ export function ChatView(props: {
         </div>
       )}
       <div
-        className="chat-list"
+        className={`chat-list${loaded ? '' : ' opening'}`}
         ref={listRef}
         role="log"
         aria-label={t('Conversation with {agent}', { agent: label })}
@@ -329,7 +334,7 @@ export function ChatView(props: {
       >
         {showEmpty ? (
           // The first message on its way: the agent is starting, not waiting to be written to.
-          <p className="chat-empty">
+          <p className={`chat-empty${loaded || firstWaiting ? '' : ' loading'}`}>
             {firstWaiting ? t('Starting {agent}…', { agent: label }) : sent.length ? '' : loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : t('Loading the conversation…')}
           </p>
         ) : (

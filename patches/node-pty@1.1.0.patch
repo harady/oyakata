@@ -1,5 +1,5 @@
 diff --git a/lib/windowsConoutConnection.js b/lib/windowsConoutConnection.js
-index 1be15ca061370127d2e24e943067538ab395a566..facba230c979eb33111ee33dabd2cde49edf7979 100644
+index 1be15ca061370127d2e24e943067538ab395a566..3927ae1b6678e4f60934be0e4ca7ad9bb7318c77 100644
 --- a/lib/windowsConoutConnection.js
 +++ b/lib/windowsConoutConnection.js
 @@ -62,27 +62,53 @@ var FLUSH_DATA_INTERVAL = 1000;
@@ -99,7 +99,7 @@ index 1be15ca061370127d2e24e943067538ab395a566..facba230c979eb33111ee33dabd2cde4
                          _a.sent();
                          return [2 /*return*/];
 diff --git a/lib/windowsPtyAgent.js b/lib/windowsPtyAgent.js
-index a358ffb177357e177661033c1b092f9c9d0e5f5a..186c0937d96dba497ff7b9e8878f0418c448f143 100644
+index a358ffb177357e177661033c1b092f9c9d0e5f5a..4a031dd522756fd331c0cc5d9429f0943216b20d 100644
 --- a/lib/windowsPtyAgent.js
 +++ b/lib/windowsPtyAgent.js
 @@ -181,7 +181,7 @@ var WindowsPtyAgent = /** @class */ (function () {
@@ -111,7 +111,17 @@ index a358ffb177357e177661033c1b092f9c9d0e5f5a..186c0937d96dba497ff7b9e8878f0418
              agent.on('message', function (message) {
                  clearTimeout(timeout);
                  resolve(message.consoleProcessList);
-@@ -243,6 +243,11 @@ var WindowsPtyAgent = /** @class */ (function () {
+@@ -189,7 +189,8 @@ var WindowsPtyAgent = /** @class */ (function () {
+             var timeout = setTimeout(function () {
+                 // Something went wrong, just send back the shell PID
+                 agent.kill();
+-                resolve([_this._innerPid]);
++                // One that has ended is left alone: another program may have its number by now.
++                resolve(_this._exitCode === undefined ? [_this._innerPid] : []);
+             }, 5000);
+         });
+     };
+@@ -243,6 +244,11 @@ var WindowsPtyAgent = /** @class */ (function () {
          this._inSocket.readable = false;
          this._outSocket.readable = false;
          this._outSocket.destroy();
@@ -124,7 +134,7 @@ index a358ffb177357e177661033c1b092f9c9d0e5f5a..186c0937d96dba497ff7b9e8878f0418
      return WindowsPtyAgent;
  }());
 diff --git a/lib/worker/conoutSocketWorker.js b/lib/worker/conoutSocketWorker.js
-index 0451e2c6b36df6c94a474efdce7d42c2ef2c9388..838c5b1790f9c8836f4317735b67e645ba0ebeca 100644
+index 0451e2c6b36df6c94a474efdce7d42c2ef2c9388..e392541b73fd5643ee30d31db80dbbe93cb95b1c 100644
 --- a/lib/worker/conoutSocketWorker.js
 +++ b/lib/worker/conoutSocketWorker.js
 @@ -6,17 +6,56 @@ Object.defineProperty(exports, "__esModule", { value: true });

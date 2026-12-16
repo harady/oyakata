@@ -792,6 +792,27 @@ export function shedToolDetail(tool: ChatTool): ChatTool {
   }
 }
 
+/**
+ * Entries as a phone is sent them: each call whose result is among them is one entry with its
+ * result in it, kept short (shedToolDetail), and read again in full when the phone opens it. A call
+ * still running, and a result whose call is not among these, stay as they are.
+ */
+export function shedEntryDetail(entries: readonly ChatEntry[]): ChatEntry[] {
+  const calls = new Map<string, ChatTool>()
+  for (const e of entries) if (e.kind === 'tool') calls.set(e.id, e)
+  const short = new Map<string, ChatTool>()
+  for (const e of entries) {
+    const call = e.kind === 'tool-result' ? calls.get(e.toolId) : undefined
+    const done = call && reduceChat([call], [e])[0]
+    const kept = done?.kind === 'tool' ? shedToolDetail(done) : undefined
+    if (kept?.cut) short.set(kept.id, kept)
+  }
+  return entries.flatMap<ChatEntry>((e) => {
+    if (e.kind === 'tool') return [short.get(e.id) ?? e]
+    return e.kind === 'tool-result' && short.has(e.toolId) ? [] : [e]
+  })
+}
+
 /** Adds entries to the conversation: new items are appended, results fill in their tool call. */
 export function reduceChat(items: readonly ChatItem[], entries: readonly ChatEntry[], codexTurn?: CodexChatTurn): ChatItem[] {
   if (!entries.length) return items as ChatItem[]

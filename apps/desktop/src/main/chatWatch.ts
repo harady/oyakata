@@ -10,7 +10,7 @@ import { isValidVendorSessionId, type ChatEntry } from '@oyakata/core'
 import { chatImageFolder } from './chatImages'
 import type { ChatFound, ChatPart } from '../shared/api'
 import type { ChatOutline } from '../shared/chatOutline'
-import type { ChatVendor } from './chatRead'
+import type { ChatVendor, FromEnd } from './chatRead'
 import type { ChatRange } from './chatSearch'
 import type { ChatWorkerMessage, ChatWorkerRequest } from './chatWorker'
 import { StartsOverAndOver } from './startsOverAndOver'
@@ -33,7 +33,7 @@ interface Watch {
   folder?: () => string | undefined
   folderTold?: string
   /** Read from the start, a long file is read from its end (see readNew in chatRead.ts). */
-  fromEnd: boolean
+  fromEnd: FromEnd
 }
 
 const watches = new Map<string, Watch>()
@@ -166,7 +166,7 @@ function ask<T>(request: (id: number) => ChatWorkerRequest, none: T): Promise<T>
  * shorter than that now is read again from its start. A long file is read a piece at a time,
  * one piece after another (each sent as it is read), and `caughtUp` says when the end is reached.
  * A reader that can read what comes before (readOlder) is given only the end of a long file
- * (`fromEnd`), and told where it starts.
+ * (`fromEnd`; 'light': as much as a phone is given, its calls kept short), and told where it starts.
  */
 export function watchChat(
   key: string,
@@ -177,7 +177,7 @@ export function watchChat(
   folder?: () => string | undefined,
   /** How the log names the session, should the reader start over and over (see RESTART_WAIT_MS). */
   label: () => string = () => 'a session',
-  fromEnd = false,
+  fromEnd: FromEnd = false,
 ): boolean {
   unwatchChat(key)
   if (!isValidVendorSessionId(vendorSessionId)) return false
@@ -222,8 +222,8 @@ export function readToolDetail(vendor: ChatVendor, vendorSessionId: string, tool
 }
 
 /** The part of a conversation before `before`, for a reader given only its end (see readOlder in chatRead.ts). */
-export function readOlderChat(vendor: ChatVendor, vendorSessionId: string, before: number): Promise<{ entries: ChatEntry[]; from: number }> {
-  return ask((id) => ({ kind: 'older', id, vendor, vendorSessionId, before }), { entries: [] as ChatEntry[], from: 0 })
+export function readOlderChat(vendor: ChatVendor, vendorSessionId: string, before: number, light = false): Promise<{ entries: ChatEntry[]; from: number }> {
+  return ask((id) => ({ kind: 'older', id, vendor, vendorSessionId, before, light }), { entries: [] as ChatEntry[], from: 0 })
 }
 
 /** Part of a conversation around `at`, for a reader that goes there (see readPart in chatRead.ts). */
