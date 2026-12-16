@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mayCheck, onAvailable, onDownloaded, onFailed, onNothingNewer, onProgress, whileChecking } from './main/updateState.ts'
+import { mayCheck, nextCheckAfter, onAvailable, onDownloaded, onFailed, onNothingNewer, onPreparing, onProgress, whileChecking } from './main/updateState.ts'
 import type { UpdateStatus } from './shared/api.ts'
 
 test('a newer version than the one downloaded replaces it, the one ready offered meanwhile', () => {
@@ -29,7 +29,9 @@ test('with one ready, nothing newer and a failed check leave it offered', () => 
   const ready: UpdateStatus = { kind: 'ready', version: '0.0.50' }
   assert.deepEqual(onNothingNewer(ready, 1), ready)
   assert.deepEqual(onFailed(ready, 'Could not reach the update server.'), ready)
+  assert.deepEqual(onPreparing(ready, '0.0.51'), ready)
   // With none ready, they are said.
+  assert.deepEqual(onPreparing({ kind: 'checking' }, '0.0.51'), { kind: 'preparing', version: '0.0.51' })
   assert.deepEqual(onNothingNewer({ kind: 'checking' }, 1), { kind: 'up-to-date', checkedAt: 1 })
   assert.deepEqual(onFailed({ kind: 'checking' }, 'x'), { kind: 'failed', message: 'x' })
 })
@@ -40,4 +42,10 @@ test('no second check starts while one runs or a download is under way', () => {
   assert.equal(mayCheck({ kind: 'up-to-date', checkedAt: 1 }), true)
   assert.equal(mayCheck({ kind: 'failed', message: 'x' }), true)
   assert.equal(mayCheck({ kind: 'none' }), true)
+})
+
+test('a check that came to nothing is tried again soon, then by the hour', () => {
+  const minutes = (failures: number, channel: 'stable' | 'latest'): number => nextCheckAfter(failures, channel) / 60_000
+  assert.deepEqual([0, 1, 2, 3, 9].map((n) => minutes(n, 'latest')), [60, 10, 30, 60, 60])
+  assert.deepEqual([0, 1, 2, 3, 9].map((n) => minutes(n, 'stable')), [240, 10, 30, 60, 60])
 })

@@ -651,6 +651,8 @@ function statusText(status: UpdateStatus, info: AppInfo | null, onQuit: boolean)
       return onQuit
         ? t('{version} is ready. It is installed when you restart or quit.', { version: status.version })
         : t('{version} is ready. It is installed when you restart.', { version: status.version })
+    case 'preparing':
+      return t('{version} is being prepared. Oyakata checks again by itself.', { version: status.version })
     case 'failed':
       return t(status.message)
   }

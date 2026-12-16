@@ -1,7 +1,8 @@
 // Updates for the installed app (electron-updater).
 //
-// - The installed app checks at launch and every few hours, and downloads a
-//   newer version in the background.
+// - The installed app checks at launch, after the computer wakes, and every few hours (every hour on
+//   the Latest channel), and downloads a newer version in the background. A check that came to
+//   nothing is tried again sooner (see nextCheckAfter).
 // - It never restarts on its own: the update is installed when the user quits
 //   Oyakata, or when they choose "Restart to update". Sessions resume after
 //   the restart from their vendor conversation IDs. Installing on quit can be
@@ -30,9 +31,11 @@
 // - From GitHub Releases, the Update channel setting chooses which: Stable (the default) takes
 //   GitHub's latest release, Latest also takes one still marked pre-release (each version is first
 //   published as a pre-release, and the mark is taken off a day later if no serious problem was
-//   found, the files unchanged).
+//   found, the files unchanged). Latest is looked for here, not by electron-updater: that one takes
+//   whatever is first in the releases feed, also a version whose files are not there yet
+//   (updateSource.ts).
 
-import { app } from 'electron'
+import { app, net, powerMonitor } from 'electron'
 import type { AppUpdater } from 'electron-updater'
 import { createReadStream, readFileSync, statSync, watch, type FSWatcher } from 'node:fs'
 import { createServer, type Server } from 'node:http'
@@ -42,13 +45,14 @@ import { isLocalHost, type UpdateChannel } from '@oyakata/core'
 import type { UpdateStatus } from '../shared/api'
 import { updateFileAsked } from './updateFolderFiles'
 import { verifyUpdateSignature } from './updateSignature'
-import { githubStandIn, updateChannelFile } from './updateSource'
+import { findLatest, GITHUB, githubStandIn, releaseFiles, releasesAddress, updateChannelFile, updateFileName, type LatestFound } from './updateSource'
 import { endWhenSilent } from './updateTimeout'
-import { mayCheck, onAvailable, onDownloaded, onFailed, onNothingNewer, onProgress, whileChecking } from './updateState'
+import { mayCheck, nextCheckAfter, onAvailable, onDownloaded, onFailed, onNothingNewer, onPreparing, onProgress, whileChecking } from './updateState'
 
-const CHECK_EVERY_MS = 4 * 60 * 60 * 1000
 /** Long enough for the window and its sessions to be there first. */
 const FIRST_CHECK_AFTER_MS = 5_000
+/** Long enough after the computer wakes for the network to be back. */
+const CHECK_AFTER_WAKING_MS = 30_000
 const isTestRun = process.env.OYAKATA_HIDDEN === '1'
 
 let status: UpdateStatus = { kind: 'none' }
@@ -69,6 +73,10 @@ let builtIn: string | null | undefined
 let loaded: AppUpdater | undefined
 /** The first check, while it is still to come. */
 let firstCheck: ReturnType<typeof setTimeout> | undefined
+/** The next check the app makes by itself, after the first. */
+let nextCheck: ReturnType<typeof setTimeout> | undefined
+/** Checks and downloads in a row that came to nothing. */
+let failures = 0
 
 /** Sets the first check, or puts it off by as long again. */
 function scheduleFirstCheck(): void {
@@ -77,6 +85,16 @@ function scheduleFirstCheck(): void {
     firstCheck = undefined
     void checkForUpdates()
   }, FIRST_CHECK_AFTER_MS).unref()
+}
+
+/** Sets the next check, in place of the one set before. */
+function scheduleNextCheck(after = nextCheckAfter(failures, channel)): void {
+  clearTimeout(nextCheck)
+  nextCheck = setTimeout(() => {
+    // Not begun while a download is under way: the next one is set all the same.
+    scheduleNextCheck()
+    void checkForUpdates()
+  }, after).unref()
 }
 
 /** The update folder this build was made with, if any (see the top of this file). */
@@ -138,7 +156,7 @@ function shortReason(err: unknown): string {
   if (/ENOENT|404|Cannot find/i.test(text)) {
     return sourceFolder() ? 'No update files in the update folder yet.' : 'No release found.'
   }
-  if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|timed out|net::/i.test(text)) return 'Could not reach the update server. Check your internet connection, then check for updates again.'
+  if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|timed out|timeout|net::|answered \d+/i.test(text)) return 'Could not reach the update server. Check your internet connection, then check for updates again.'
   return (text.split('\n')[0] ?? '').slice(0, 200)
 }
 
@@ -204,16 +222,34 @@ async function loadUpdater(): Promise<AppUpdater> {
   autoUpdater.on('download-progress', (p) => {
     if (status.kind === 'downloading') set(onProgress(status, p.percent))
   })
-  autoUpdater.on('update-downloaded', (info) => set(onDownloaded(status, info.version)))
+  autoUpdater.on('update-downloaded', (info) => {
+    failures = 0
+    set(onDownloaded(status, info.version))
+  })
   autoUpdater.on('error', (err) => {
     console.error('Update failed:', err.message)
+    // A failed check is counted where it ends (checkForUpdates); this is a download's.
+    if (!checking) {
+      failures++
+      scheduleNextCheck()
+    }
     if (status.kind === 'downloading') set(onFailed(status, shortReason(err)))
   })
   loaded = autoUpdater
   return autoUpdater
 }
 
-async function useSource(autoUpdater: AppUpdater): Promise<void> {
+/** Reads an address on GitHub (or the stand-in for it); null when there is nothing there. */
+async function ask(url: string): Promise<string | null> {
+  // net.fetch, not fetch: it goes by the proxy the computer names, as the rest of the app does.
+  const response = await net.fetch(url, { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(20_000) })
+  if (response.status === 404) return null
+  if (!response.ok) throw new Error(`${url} answered ${response.status}`)
+  return response.text()
+}
+
+/** Points electron-updater at where updates come from. On Latest, says what is there when nothing can be installed. */
+async function useSource(autoUpdater: AppUpdater): Promise<LatestFound | null> {
   const url = process.env.OYAKATA_UPDATE_URL
   const dir = sourceFolder()
   watchFolder(url ? undefined : dir)
@@ -221,10 +257,10 @@ async function useSource(autoUpdater: AppUpdater): Promise<void> {
   // goes to the log, and the whole file is fetched after all.
   autoUpdater.disableDifferentialDownload = !url && !!dir
   // Versions carry no pre-release part (0.1.0): a release is told apart only by GitHub's pre-release
-  // mark. Allowed, the newest release in the feed is taken, marked or not; else GitHub's latest
-  // release, which is never a pre-release (see updateChannel.test.ts). Never set in a way that allows
-  // going back down: switching to stable keeps a newer pre-release until a stable one passes it.
-  autoUpdater.allowPrerelease = !url && !dir && channel === 'latest'
+  // mark. Not allowed, electron-updater takes GitHub's latest release, which is never a pre-release
+  // (see updateChannel.test.ts): that is Stable. Never set in a way that allows going back down:
+  // switching to stable keeps a newer pre-release until a stable one passes it.
+  autoUpdater.allowPrerelease = false
   autoUpdater.allowDowngrade = false
   // Windows on Arm has installers of its own, listed in latest-arm64.yml beside the x64 ones'
   // latest.yml (the release workflow builds them so); elsewhere the arch is told apart as usual.
@@ -233,9 +269,16 @@ async function useSource(autoUpdater: AppUpdater): Promise<void> {
   else if (dir) autoUpdater.setFeedURL({ provider: 'generic', url: await serveFolder(dir), ...own })
   else {
     closeFolderServer()
-    // The same place as `publish` in electron-builder.yml.
-    autoUpdater.setFeedURL({ provider: 'github', owner: 'harady', repo: 'oyakata', releaseType: 'release', ...own, ...githubStandIn(process.env.OYAKATA_UPDATE_GITHUB_URL) })
+    const standIn = githubStandIn(process.env.OYAKATA_UPDATE_GITHUB_URL)
+    if (channel === 'latest') {
+      const releases = releasesAddress(standIn)
+      const found = await findLatest(releases, app.getVersion(), updateFileName(process.platform, process.arch), ask)
+      if (!found.version) return found
+      // The files of that one release. As electron-updater does for GitHub: one part of a file at a time.
+      autoUpdater.setFeedURL({ provider: 'generic', url: releaseFiles(releases, found.version), useMultipleRangeRequest: false, ...own })
+    } else autoUpdater.setFeedURL({ provider: 'github', ...GITHUB, releaseType: 'release', ...own, ...standIn })
   }
+  return null
 }
 
 /**
@@ -248,16 +291,23 @@ export async function checkForUpdates(): Promise<void> {
   set(whileChecking(current()))
   try {
     const autoUpdater = await loadUpdater()
-    await useSource(autoUpdater)
-    const result = await autoUpdater.checkForUpdates()
+    const nothing = await useSource(autoUpdater)
+    if (nothing?.preparing) {
+      failures++
+      set(onPreparing(current(), nothing.preparing))
+    } else if (nothing || !(await autoUpdater.checkForUpdates())?.isUpdateAvailable) {
+      failures = 0
+      set(onNothingNewer(current(), Date.now()))
+    }
     // A newer version starts downloading; its progress and end arrive as events. (One ready is
     // found again as newer than the app: it is downloaded already, and comes back ready at once.)
-    if (!result?.isUpdateAvailable) set(onNothingNewer(current(), Date.now()))
   } catch (err) {
     console.error('Update check failed:', messageOf(err))
+    failures++
     set(onFailed(current(), shortReason(err)))
   } finally {
     checking = false
+    scheduleNextCheck()
   }
   if (recheck) {
     recheck = false
@@ -269,6 +319,7 @@ export async function checkForUpdates(): Promise<void> {
 export function setUpdateFolder(next: string | undefined): void {
   if (next === folder) return
   folder = next
+  failures = 0
   if (!started || status.kind === 'downloading') return
   if (checking) recheck = true
   else void checkForUpdates()
@@ -278,6 +329,7 @@ export function setUpdateFolder(next: string | undefined): void {
 export function setUpdateChannel(next: UpdateChannel): void {
   if (next === channel) return
   channel = next
+  failures = 0
   if (!started || status.kind === 'downloading') return
   if (checking) recheck = true
   else void checkForUpdates()
@@ -307,7 +359,10 @@ export function startUpdater(
   app.on('before-quit', () => {
     if (firstCheck) scheduleFirstCheck()
   })
-  setInterval(() => void checkForUpdates(), CHECK_EVERY_MS).unref()
+  // The timers stand still while the computer sleeps.
+  powerMonitor.on('resume', () => {
+    if (!firstCheck) scheduleNextCheck(CHECK_AFTER_WAKING_MS)
+  })
 }
 
 /** Whether restartToUpdate would restart now. */
@@ -325,6 +380,7 @@ export function restartToUpdate(): void {
 export function stopUpdater(): void {
   clearTimeout(firstCheck)
   firstCheck = undefined
+  clearTimeout(nextCheck)
   clearTimeout(watchTimer)
   watchFolder(undefined)
   closeFolderServer()

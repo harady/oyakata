@@ -5,6 +5,7 @@
 // the person restarts. The app keeps looking, quietly: the top bar keeps offering the one ready
 // while a newer one downloads, and then offers that one. Restarting installs whichever is ready.
 
+import type { UpdateChannel } from '@oyakata/core'
 import type { UpdateStatus } from '../shared/api'
 
 /** Whether a check may start now: not while one runs or a download is under way. */
@@ -37,7 +38,25 @@ export function onNothingNewer(status: UpdateStatus, now: number): UpdateStatus 
   return status.kind === 'checking' ? { kind: 'up-to-date', checkedAt: now } : status
 }
 
+/** The only newer version has no files yet: said, unless one is ready. */
+export function onPreparing(status: UpdateStatus, version: string): UpdateStatus {
+  return status.kind === 'ready' ? status : { kind: 'preparing', version }
+}
+
 /** A check or download failed: said, unless one is ready (it is still there to install). */
 export function onFailed(status: UpdateStatus, message: string): UpdateStatus {
   return status.kind === 'ready' ? status : { kind: 'failed', message }
+}
+
+const MINUTE_MS = 60 * 1000
+const HOUR_MS = 60 * MINUTE_MS
+
+/**
+ * How long until the app looks again by itself, after so many checks in a row that came to nothing
+ * (failed, or the newer version still being built): soon after the first ones, as most such trouble
+ * passes by itself, then by the hour. Versions come to Latest several times a day, to Stable once.
+ */
+export function nextCheckAfter(failures: number, channel: UpdateChannel): number {
+  if (failures === 0) return channel === 'latest' ? HOUR_MS : 4 * HOUR_MS
+  return failures === 1 ? 10 * MINUTE_MS : failures === 2 ? 30 * MINUTE_MS : HOUR_MS
 }

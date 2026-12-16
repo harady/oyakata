@@ -342,6 +342,8 @@ export type UpdateStatus =
   | { kind: 'up-to-date'; checkedAt: number }
   | { kind: 'downloading'; version: string; percent: number }
   | { kind: 'ready'; version: string }
+  /** The only newer version is still being built: it has no files yet. */
+  | { kind: 'preparing'; version: string }
   | { kind: 'failed'; message: string }
 
 export type StageChangeResult = 'ok' | 'filtered' | 'failed'
