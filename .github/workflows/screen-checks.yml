@@ -104,6 +104,10 @@ jobs:
           CHECKS: ${{ matrix.checks }}
           # The machine runs nothing else: no waiting for a turn (e2e/turn.mjs).
           OYAKATA_E2E_TURN: '0'
+          # These machines name their temporary folder in the short way (C:\Users\RUNNER~1\...), while
+          # Git and the system answer with the long one: a check would see two folders where one is.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
           OYAKATA_E2E_CHECK_MINUTES: '10'
           OYAKATA_E2E_AGAIN: '2'
         run: |
