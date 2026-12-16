@@ -5,7 +5,7 @@
 // as at home. When the connection drops, what was in flight fails, and the page's own retries open
 // a new one.
 
-import { parseRelayInvite, relayPhoneHello, relayPhonePath, type RelayChannel, type RelayInvite, type RelayMessage } from '@oyakata/core'
+import { parseRelayInvite, RELAY_CLOSE, relayPhoneHello, relayPhonePath, type RelayChannel, type RelayInvite, type RelayMessage } from '@oyakata/core'
 import { loadItem, saveItem } from '../storage'
 
 const INVITE_KEY = 'oyakata-relay'
@@ -46,13 +46,25 @@ interface Pending {
 }
 
 /** Waits this long for the relay and the computer to answer the hello. */
-const MEET_MS = 15_000
+const MEET_MS = 10_000
+
+/** The computer could not be reached: whether the relay was, and has no such computer connected. */
+export class RelayUnreached extends Error {
+  readonly noComputer: boolean
+
+  constructor(message: string, noComputer = false) {
+    super(message)
+    this.noComputer = noComputer
+  }
+}
 
 export class RelayLink {
   private readonly invite: RelayInvite
   private socket: WebSocket | null = null
   private channel: RelayChannel | null = null
   private connecting: Promise<void> | null = null
+  /** Ends the connection being made, if one is. */
+  private giveUp: (() => void) | null = null
   private nextId = 1
   private readonly pending = new Map<number, Pending>()
 
@@ -75,14 +87,18 @@ export class RelayLink {
     socket.binaryType = 'arraybuffer'
     this.socket = socket
     await new Promise<void>((resolve, reject) => {
+      this.giveUp = () => {
+        clearTimeout(timer)
+        reject(new RelayUnreached('The computer did not answer'))
+      }
       const timer = setTimeout(() => {
-        reject(new Error('The computer did not answer'))
+        reject(new RelayUnreached('The computer did not answer'))
         socket.close()
       }, MEET_MS)
       socket.onopen = () => socket.send(hello.hello)
       socket.onclose = (e) => {
         clearTimeout(timer)
-        reject(new Error(closeReason(e.code)))
+        reject(new RelayUnreached(closeReason(e.code), e.code === RELAY_CLOSE.noComputer))
       }
       socket.onmessage = async (e) => {
         clearTimeout(timer)
@@ -92,12 +108,25 @@ export class RelayLink {
           socket.close()
           return reject(new Error('This is not the computer the phone was paired with'))
         }
+        // Given up while the keys were made.
+        if (this.socket !== socket) return
+        this.giveUp = null
         this.channel = channel
         socket.onmessage = (m) => void this.receive(channel, m.data)
         socket.onclose = () => this.drop(socket)
         resolve()
       }
     })
+  }
+
+  /** Lets go of a connection found gone (see linkWatch.ts), without waiting for its close; the next request opens a new one. */
+  lose(): void {
+    // One still being made too: begun while there was no network, it would be waited for to its end.
+    this.giveUp?.()
+    const socket = this.socket
+    if (!socket) return
+    this.drop(socket)
+    socket.close()
   }
 
   /** The connection is gone: whatever was in flight on it fails. */
@@ -198,8 +227,8 @@ export class RelayLink {
 
 /** What a close code from the relay means, for the page to show. */
 function closeReason(code: number): string {
-  if (code === 4404) return 'The computer is not connected to the relay'
-  if (code === 4429) return 'Too many phones are connected to this computer'
-  if (code === 4408) return 'The computer did not answer'
+  if (code === RELAY_CLOSE.noComputer) return 'The computer is not connected to the relay'
+  if (code === RELAY_CLOSE.tooMuch) return 'Too many phones are connected to this computer'
+  if (code === RELAY_CLOSE.noHello) return 'The computer did not answer'
   return 'Could not reach the relay'
 }

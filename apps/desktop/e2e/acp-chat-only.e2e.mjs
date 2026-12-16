@@ -391,14 +391,14 @@ try {
   await page.getByRole('button', { name: '＋ New session', exact: true }).click()
   const draft = page.locator('.new-page')
   await draft.waitFor()
-  // Grok Build's chat carries no mode but never asking: the page offers no other.
+  // Grok Build's chat carries plan (a mode) and never asking (a flag): the page offers no other.
   await draft.getByRole('radio', { name: /Grok/ }).click()
   await draft.locator('[aria-label="Folder"] .pick-item').first().click()
   await draft.locator('.permission-chip').click()
   const modes = page.getByRole('menu').last()
   await modes.waitFor()
   const offered = await modes.innerText()
-  check('a Grok chat is offered only the modes it can carry', offered.includes('Bypass permissions') && !/Accept edits|Plan mode|Auto/.test(offered), offered)
+  check('a Grok chat is offered only the modes it can carry', offered.includes('Bypass permissions') && offered.includes('Plan mode') && !/Accept edits|Auto/.test(offered), offered)
   await page.keyboard.press('Escape')
   await draft.getByRole('radio', { name: /Antigravity/ }).click()
   await draft.locator('[aria-label="Folder"] .pick-item').first().click()

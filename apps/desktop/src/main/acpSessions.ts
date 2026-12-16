@@ -124,6 +124,8 @@ export interface AcpStart {
   resume?: string
   /** Set with `session/set_mode` once the session is open, before any prompt. */
   mode?: string
+  /** The mode only undoes one the agent remembered: an agent that refuses it still opens the chat. */
+  modeOptional?: boolean
   /** Set with `session/set_config_option` once the session is open, before any prompt: the model and effort. */
   config?: AcpConfigChange[]
   version: string
@@ -195,7 +197,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     if (!mode) return go()
     request(
       (id) => acpSetModeLine(id, acpSessionId, mode),
-      (_res, err) => (err ? on.onFailed(err) : go()),
+      (_res, err) => (err && !start.modeOptional ? on.onFailed(err) : go()),
     )
   }
   request(

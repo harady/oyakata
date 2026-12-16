@@ -36,9 +36,12 @@ export function acpAgentArgs(vendor: VendorId, options?: LaunchOptions): readonl
  * The ACP session mode (`session/set_mode`) for a permission chosen for this launch.
  * Antigravity CLI 1.5.25 starts a chat in `default` (it asks) and also offers `plan`,
  * `accept-edits` and `auto`. Bypass permissions is the start flag, not one of those modes.
+ * Grok Build 1.0.112 starts in `agent` and takes `plan` (it lists no modes, and `ask` acts as `agent`
+ * does); it asks as it started, and never asking is its start flag, as above.
  * An agent that sets its mode on the command line, or has none here, gives null.
  */
 export function acpSessionMode(vendor: VendorId, permission?: string): string | null {
+  if (vendor === 'grok') return permission === 'plan' ? 'plan' : null
   if (vendor !== 'antigravity' || !permission || permission === 'bypassPermissions') return null
   if (permission === 'acceptEdits') return 'accept-edits'
   if (permission === 'auto' || permission === 'plan') return permission
@@ -55,9 +58,11 @@ export function usesAcp(session: { vendor: VendorId; chatOnly?: true }): boolean
 // session is open rather than as flags (acpSessionMode does the same for its permission mode).
 //
 // Checked against Antigravity CLI 1.5.20 (`agy acp`): `session/new` answers with `configOptions`
-// (model, thought_level), which `session/set_config_option` sets. Grok Build 1.0.98
-// (`grok agent stdio`) takes its model and effort as flags (above) and offers no modes at all:
-// nothing but `--always-approve` changes what it asks.
+// (model, thought_level), which `session/set_config_option` sets. Grok Build 1.0.112
+// (`grok agent stdio`) takes its model and effort as flags (above) and lists no modes, but takes
+// `plan` and `agent` with `session/set_mode` (checked on the real CLI: plan changes nothing, even with
+// `--always-approve`; `agent` asks again for a command). Nothing but `--always-approve` makes it
+// stop asking.
 
 /** One `session/set_config_option` to send. */
 export interface AcpConfigChange {
@@ -79,6 +84,20 @@ export function acpSessionConfig(vendor: VendorId, options?: LaunchOptions): Acp
   return changes
 }
 
+/** The mode a chat is in when it has no permission mode chosen: the one it starts in. */
+const acpStartingMode = (vendor: VendorId): string => (vendor === 'grok' ? 'agent' : 'default')
+
+/**
+ * The mode to set when a conversation is read back in. Grok remembers Plan with the conversation, so
+ * a chat started again outside Plan must be told so; otherwise it stays in Plan.
+ */
+export function acpLoadMode(vendor: VendorId, permission?: string): { mode: string; required: boolean } | null {
+  const mode = acpSessionMode(vendor, permission)
+  if (mode) return { mode, required: true }
+  // Only to undo a remembered Plan: an agent that does not take it can still open the chat.
+  return vendor === 'grok' ? { mode: acpStartingMode(vendor), required: false } : null
+}
+
 /** What a running ACP chat is told when its options change, instead of being started again. */
 export interface AcpLiveChange {
   /** `session/set_config_option` for each, in order: the model, then the effort. */
@@ -92,27 +111,27 @@ export interface AcpLiveChange {
  * again with them. Antigravity takes its model and effort as config options and its permission
  * modes as session modes (both are what it is given as it opens, above), so any change among those
  * goes at once. Never asking is a flag it starts with, so going to it or from it starts it again,
- * as does clearing the model or the effort (its own default is not one it names). Grok Build takes
- * all of them as flags only.
+ * as does clearing the model or the effort (its own default is not one it names). Grok Build takes its
+ * model and effort as flags only, but its plan mode as a session mode, so a change of that alone goes at once.
  */
 export function acpLiveChange(vendor: VendorId, before: LaunchOptions | undefined, after: LaunchOptions | undefined): AcpLiveChange | null {
   const ids = ACP_CONFIG[vendor]
-  if (!ids) return null
   const a = before ?? {}
   const b = after ?? {}
   const change: AcpLiveChange = { config: [] }
-  if ((a.model ?? '') !== (b.model ?? '')) {
+  if (!ids && (vendor !== 'grok' || (a.model ?? '') !== (b.model ?? '') || (a.effort ?? '') !== (b.effort ?? ''))) return null
+  if (ids && (a.model ?? '') !== (b.model ?? '')) {
     if (!b.model) return null
     change.config.push({ configId: ids.model, value: b.model })
   }
-  if ((a.effort ?? '') !== (b.effort ?? '')) {
+  if (ids && (a.effort ?? '') !== (b.effort ?? '')) {
     if (!b.effort) return null
     change.config.push({ configId: ids.effort, value: b.effort })
   }
   if ((a.permission ?? '') !== (b.permission ?? '')) {
     if (a.permission === 'bypassPermissions' || b.permission === 'bypassPermissions') return null
     // No mode chosen is the one it starts in, which asks.
-    const mode = b.permission ? acpSessionMode(vendor, b.permission) : 'default'
+    const mode = b.permission ? acpSessionMode(vendor, b.permission) ?? (vendor === 'grok' && b.permission === 'default' ? acpStartingMode(vendor) : null) : acpStartingMode(vendor)
     if (!mode) return null
     change.mode = mode
   }
@@ -127,15 +146,15 @@ export function acpLiveConfigIds(vendor: VendorId): readonly string[] {
 
 /** The session modes a running ACP chat may be told (see acpLiveChange). */
 export function acpLiveModes(vendor: VendorId): readonly string[] {
-  return vendor === 'antigravity' ? ['default', 'accept-edits', 'auto', 'plan'] : []
+  return vendor === 'antigravity' ? ['default', 'accept-edits', 'auto', 'plan'] : vendor === 'grok' ? ['agent', 'plan'] : []
 }
 
 /** The permission modes a chat of an ACP agent can really carry; one not listed here carries any. */
 const ACP_PERMISSIONS: Partial<Record<VendorId, readonly string[]>> = {
   // Never asking is its flag, the others a session mode (acpSessionMode); it also asks by default.
   antigravity: ['acceptEdits', 'auto', 'plan', 'bypassPermissions'],
-  // Grok Build has no modes: it asks, or never asks (its flag).
-  grok: ['default', 'bypassPermissions'],
+  // Grok Build: it asks, plans (a mode), or never asks (its flag).
+  grok: ['default', 'plan', 'bypassPermissions'],
 }
 
 /** Whether a chat of an ACP agent can carry this permission mode (one it cannot is not offered). */
