@@ -4,6 +4,25 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-16
+
+### Added
+- Photos from the phone: up to four in a message, taken or chosen on the phone and made smaller there, for Claude Code and Codex.
+- The phone shows what a session changed in its folder: the files, and the diff of the one you open. It is for reading only.
+- **Undo** beside "Context cleared" in a Claude Code chat goes back to the conversation from before `/clear`, until the next message.
+- `oyakata terminal read` prints the latest lines of a session's terminal, so an agent can read the one next to it.
+- A Grok Build chat can start in Plan mode, and switch between Plan and asking while it works.
+
+### Changed
+- The message box grows to half the height of its pane.
+- In the chat that takes over a task, the message that handed it over is shown as a card.
+- Ctrl+Z (Cmd+Z) takes back the last mark on an image. The marks on a web page have the same red as those on an image.
+- The Japanese screens name the app Oyakata.
+- The usage of Antigravity is asked in a chat that is open and at rest, when there is one, instead of starting its CLI for it.
+
+### Fixed
+- The phone's page notices a lost connection, such as after the computer slept or the network changed, and connects again by itself. Meanwhile it shows what it had and says why nothing new comes. A message that did not reach the computer goes back to the message box.
+
 ## [0.1.7] - 2026-12-16
 
 ### Added
