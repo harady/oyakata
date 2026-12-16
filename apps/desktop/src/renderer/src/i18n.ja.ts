@@ -1686,8 +1686,11 @@ export const ja: Readonly<Record<string, string>> = {
   'Use this build’s folder': 'この版のフォルダに戻す',
   'Use GitHub Releases': 'GitHub Releases に戻す',
   'Update channel': 'アップデートチャネル',
-  'Each new version as soon as it is out.': '新しい版が出たらすぐに受け取ります（先行版）。',
-  'A new version once it has been used for a day without problems.': '新しい版を、1 日使って困りごとが無かったあとで受け取ります。',
+  'Stable (recommended)': '安定版（おすすめ）',
+  // 'Latest' alone is the newest messages of a conversation (see tAt).
+  'Update channel: Latest': '最新版',
+  'Each version a day after it is out, if no serious problem was found.': '出てから 1 日たち、大きな問題が見つからなかった版を受け取ります。',
+  'Each new version as soon as it is out. It may still have problems.': '新しい版を、出たらすぐに受け取ります。不具合が残っていることがあります。',
   'When you quit': '終了するとき',
   'Install a downloaded update': 'ダウンロード済みのアップデートをインストール',
   'Open at login': 'ログイン時に開く',
