@@ -505,6 +505,7 @@ button.p-branch:hover { text-decoration: underline; }
 /* Settings */
 .settings-btn { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 2px 10px; font-size: 12px; white-space: nowrap; }
 .modal-backdrop { position: fixed; inset: 0; background: var(--backdrop); display: flex; align-items: flex-start; justify-content: center; padding-top: 10vh; z-index: 100; }
+.modal-backdrop.centered { align-items: center; padding-top: 0; }
 /* An image the chat names, shown over the app (imageViewer.tsx). */
 .image-viewer-backdrop { position: fixed; inset: 0; z-index: 110; display: flex; background: rgba(0, 0, 0, .82); }
 /* The image is being dragged to a message box: the viewer fades and lets the drop through. */
@@ -647,13 +648,12 @@ button.p-branch:hover { text-decoration: underline; }
 .modal h1 { font-size: 16px; margin: 0; }
 .modal h2 { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 14px 0 4px; }
 .modal .hint { font-size: 12px; margin-bottom: 10px; }
-.agent-rows { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
-.agent-row label:not(.agent-shown) { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 8px; }
-.agent-name { font-weight: 700; }
-.agent-row input:not([type=checkbox]) { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font-family: Consolas, monospace; }
-.shell-row label + label { margin-top: 4px; }
+.agent-rows { list-style: none; padding: 0; margin: 0; }
+.modal .agent-commands { margin: 16px 0 0; }
+.agent-command { width: 260px; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); color: inherit; font-family: Consolas, monospace; }
+.agent-row .agent-note { margin: 2px 0 0; overflow-wrap: anywhere; }
 /* An agent's environment variables, under its command, folded away until some are set. */
-.agent-env { margin: 4px 0 0 118px; font-size: 12px; }
+.agent-env { margin: 4px 0 0; font-size: 12px; }
 .agent-env > summary { cursor: pointer; color: var(--muted); }
 .agent-env textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font-family: Consolas, monospace; font-size: 12px; resize: vertical; background: var(--panel); color: inherit; }
 .agent-env .hint { margin: 2px 0 0; }
@@ -662,18 +662,17 @@ button.p-branch:hover { text-decoration: underline; }
 .agent-accounts li code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .agent-accounts li .hint { margin: 0; white-space: nowrap; }
 .agent-accounts .agent-add { margin-top: 4px; }
-.agent-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 0 118px; }
-.agent-status .agent-note { margin: 0; }
 /* Whether the agent is in the new session list, under its status. */
-.agent-row .agent-shown { display: flex; width: fit-content; align-items: center; gap: 6px; margin: 4px 0 0 118px; font-size: 12px; cursor: pointer; }
+.agent-row .agent-shown { display: flex; width: fit-content; align-items: center; gap: 6px; margin: 4px 0 0; font-size: 12px; cursor: pointer; }
 
 /* Session options chip at the bottom right of a pane */
 .launch-options .wide { grid-column: 1 / -1; }
 
 /* Settings: groups on the left, one group's settings on the right. */
 .modal.settings:focus { outline: none; }
-.modal.settings { width: min(760px, calc(100vw - 32px)); height: min(560px, 80vh); display: flex; flex-direction: column; overflow: hidden; }
-.settings-body { display: grid; grid-template-columns: 150px 1fr; gap: 16px; flex: 1; min-height: 0; margin-top: 10px; }
+/* Grows with the window, up to what is comfortable to read; a small window gives it all but its edges. */
+.modal.settings { width: min(1000px, max(90vw, min(760px, 100vw - 32px))); height: min(860px, 85vh); max-height: none; display: flex; flex-direction: column; overflow: hidden; }
+.settings-body { display: grid; grid-template-columns: clamp(150px, 19vw, 200px) 1fr; gap: 20px; flex: 1; min-height: 0; margin-top: 10px; }
 .settings-search { width: min(340px, 100%); margin-top: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: inherit; font: inherit; }
 .settings-results { list-style: none; margin: 0; padding: 0; }
 .settings-results button { display: flex; width: 100%; justify-content: space-between; gap: 8px; padding: 8px; border: 0; border-radius: 6px; background: transparent; text-align: left; }
@@ -683,40 +682,58 @@ button.p-branch:hover { text-decoration: underline; }
 .settings-nav button { text-align: left; border: 0; background: transparent; border-radius: 6px; padding: 6px 10px; }
 .settings-nav button:hover { background: var(--side); }
 .settings-nav button.on { background: var(--accent-soft); font-weight: 700; }
-.settings-page { overflow: auto; min-width: 0; padding-right: 4px; }
-.settings-page h2:first-child { margin-top: 0; }
+.settings-page { overflow: auto; min-width: 0; padding-right: 12px; }
+.settings-page h2 { margin: 2px 0 4px; font-size: 15px; letter-spacing: 0; text-transform: none; color: var(--ink); }
 .settings-page [data-setting]:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
-.setting { display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+/* A row (settingRow.tsx): its name and what it does on the left, its control at the right end, one line
+   under it all. With no room for both, the control goes under the name. */
+.setting, .defaults-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.setting-about { flex: 1 1 180px; min-width: 0; }
+.setting-name, .setting-says { display: block; width: fit-content; max-width: 100%; overflow-wrap: anywhere; }
 .setting-name { font-weight: 600; }
+.setting-says { margin-top: 2px; }
+.setting-control { flex: none; max-width: 100%; }
+.setting-below { flex: 1 0 100%; min-width: 0; }
+/* On or off, at the end of its row. It stays a checkbox for the keyboard and for screen readers. */
+.switch { appearance: none; display: block; position: relative; width: 32px; height: 18px; margin: 0; border-radius: 9px; background: var(--focus); cursor: pointer; }
+.switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--panel); }
+.switch:checked { background: var(--accent); }
+.switch:checked::after { left: 16px; background: var(--on-accent); }
+.switch:focus-visible { outline: 2px solid var(--pane-focus); outline-offset: 2px; }
+.switch:disabled { opacity: .5; cursor: default; }
+@media (forced-colors: active) { .switch { appearance: auto; width: auto; height: auto; } .switch::after { content: none; } }
 .project-tools li { overflow-wrap: anywhere; }
-.setting select, .shell-row select { justify-self: start; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); }
-.segmented { display: inline-flex; justify-self: start; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.setting select { max-width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); }
+.segmented { display: inline-flex; max-width: 100%; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .segmented button { border: 0; border-right: 1px solid var(--line); background: var(--field); padding: 5px 12px; }
 .segmented button:last-child { border-right: 0; }
 .segmented button.on { background: var(--accent); color: var(--on-accent); font-weight: 700; }
-.stepper { display: inline-flex; align-items: center; gap: 8px; justify-self: start; }
+.stepper { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .stepper > button:not(.link) { width: 28px; height: 26px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); }
 .stepper button:disabled { opacity: .4; cursor: default; }
 .stepper output { min-width: 40px; text-align: center; font-variant-numeric: tabular-nums; }
 .stepper .terminal-size-input { appearance: textfield; width: 4ch; height: 26px; padding: 0; text-align: center; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: inherit; font: inherit; font-variant-numeric: tabular-nums; }
 .terminal-size-input::-webkit-inner-spin-button, .terminal-size-input::-webkit-outer-spin-button { appearance: none; }
 /* A font list typed in: wide enough for a few names. */
-.stepper .setting-text { width: min(320px, 60vw); height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: inherit; font: inherit; }
+.update-row .setting-text { width: 160px; height: 28px; }
+.setting-text { width: 260px; max-width: 100%; height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: inherit; font: inherit; }
 .link { border: 0; background: none; color: var(--accent); padding: 0; text-decoration: underline; }
-.setting-group { font-size: 13px; margin: 20px 0 2px; }
+.setting-group { font-size: 14px; margin: 28px 0 2px; }
 .update-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
-.update-row > button:not(.primary):not(.link) { border: 1px solid var(--line); background: var(--field); border-radius: 6px; padding: 5px 12px; }
-.update-row > button:disabled { opacity: .5; cursor: default; }
+.update-row > button:not(.primary):not(.link), .setting-control > button:not(.primary):not(.link) { border: 1px solid var(--line); background: var(--field); border-radius: 6px; padding: 5px 12px; }
+.update-row > button:disabled, .setting-control > button:disabled { opacity: .5; cursor: default; }
 .update-version { font-weight: 700; font-variant-numeric: tabular-nums; }
-.update-status { flex: 1 1 160px; min-width: 0; font-size: 12px; }
 .update-row > button { white-space: nowrap; }
-.update-source, .worktree-location { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+.update-source, .worktree-location { margin: 2px 0 0; overflow-wrap: anywhere; color: var(--muted); font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
 .branch-prefix { width: 160px; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; background: var(--panel); color: inherit; }
 .branch-prefix.invalid { border-color: var(--danger, #c33); }
-.setting-note { font-size: 12px; margin-top: 6px; }
-.setting .check { display: inline-flex; align-items: center; gap: 6px; justify-self: start; cursor: pointer; }
-.defaults-row { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px 10px; margin: 10px 0 0; }
-.defaults-row legend { font-weight: 700; padding: 0 4px; }
+.modal .setting-note { margin: 2px 0 0; font-size: 12px; line-height: 1.5; }
+.setting .check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+/* An agent's defaults: its name on the left like any row's, its fields on the right. */
+.defaults-row { margin: 0; min-width: 0; border-width: 0 0 1px; align-items: flex-start; }
+.defaults-row legend { float: left; flex: 1 1 140px; padding: 0; font-weight: 600; }
+.defaults-row .launch-options { flex: 3 1 320px; min-width: 0; gap: 8px; }
+.defaults-row .setting-note { flex: 1 0 100%; }
 .defaults-row label { display: flex; flex-direction: column; gap: 3px; font-weight: 600; }
 .defaults-row input, .defaults-row select { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); }
 
@@ -1001,7 +1018,7 @@ button.p-branch:hover { text-decoration: underline; }
 .sign-in-bar.setup-ask button { order: 2; }
 .sign-in-bar.usage-limit { background: var(--side); color: var(--ink); font-weight: 400; }
 .sign-in-bar.signed-in { background: var(--side); color: var(--ink); }
-.setup-row .setup-command { flex: 1; min-width: 14em; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; background: var(--panel); color: inherit; }
+.setup-row .setup-command { flex: 1; width: 220px; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; background: var(--panel); color: inherit; }
 .chat-sent-card.lost { border-color: var(--warn); }
 .chat-sent-card.lost .chat-sent-state { color: var(--warn); }
 .chat-sent-card.lost .mini { flex-shrink: 0; }
@@ -1622,7 +1639,8 @@ button.p-branch:hover { text-decoration: underline; }
 .session-edit { width: 100%; }
 /* Archived sessions, folded at the end of the list. */
 .project.archived .session { opacity: .75; }
-.setting .checks { display: flex; flex-direction: column; gap: 4px; }
+.setting .checks { display: flex; flex-direction: column; gap: 6px; }
+.setting .checks .check { justify-content: space-between; gap: 12px; }
 
 /* Small motions, all short and only of position and opacity (nothing laid out again on each
    frame), run by the browser itself, and none when the system asks for less motion. */
@@ -1638,8 +1656,7 @@ button.p-branch:hover { text-decoration: underline; }
 @media (prefers-reduced-motion: reduce) {
   .pane.pane-new, .side-section .sessions, .workbench-list { animation: none; }
 }
-/* Settings → Phone: each step's control with its note under it; the pairing QR code; the phones paired. */
-.mobile-step { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+/* Settings → Phone: the pairing QR code; the phones paired. */
 .setting-note.warn { color: var(--ask); }
 .mobile-url { font-size: 12px; overflow-wrap: anywhere; }
 .mobile-pairing { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
