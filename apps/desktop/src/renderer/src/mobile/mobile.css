@@ -59,6 +59,14 @@ body { -webkit-text-size-adjust: 100%; }
 .phone-offer-yes { border: 0; background: var(--accent); color: var(--on-accent); font-weight: 700; }
 .phone-offer-no { border: 1px solid var(--line); background: var(--field); color: var(--ink); }
 
+/* The settings page, reached from the gear at the head of the list. */
+.phone-gear { flex: none; min-width: 40px; min-height: 36px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); color: var(--ink); font-size: 18px; line-height: 1; }
+.phone-setting { padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.phone-setting h2 { margin: 0 0 8px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.phone-setting p { margin: 0; line-height: 1.6; }
+.phone-setting.phone-push { font-size: 15px; color: var(--ink); }
+.phone-unpair { width: 100%; min-height: 44px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); color: var(--ask); font: inherit; }
+
 /* "/" and "@" in the message box: five rows at most, each as tall as a finger. */
 .phone .picker { max-height: 244px; overscroll-behavior: contain; }
 .phone .picker li { min-height: 44px; justify-content: center; padding: 6px 12px; }

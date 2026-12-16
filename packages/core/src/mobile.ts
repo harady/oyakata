@@ -115,6 +115,8 @@ export interface MobileSnapshot {
   sessions: MobileSession[]
   language: 'en' | 'ja'
   start: MobileStartChoices
+  /** The computer the sessions are on; absent from an app too old to say. */
+  computer?: { name: string; version: string }
 }
 
 /** A new session a phone asks for: an agent, one of the recent folders, and the first message. */
