@@ -31,6 +31,8 @@ const argsLog = join(userData, 'args.log')
 const sentLog = join(userData, 'sent.log')
 const historyFile = join(userData, 'history.json')
 const SESSION = '0a0b0c0d-2222-7222-8333-944455566677'
+// The ID the agent gives a copy of it: a UUID, as only such an ID is kept.
+const COPY = '0a0b0c0d-3333-7333-8333-944455566677'
 // Grok Build keeps the images it makes in its own folder; this one stands in for it.
 const grokHome = join(userData, 'grok-home')
 const madeFolder = join(grokHome, 'sessions', 'C%3A%5Cwork', '0a0b0c0d-3333-7333-8444-055566677788', 'images')
@@ -77,7 +79,7 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
       out({ id: m.id, result: { sessionId: '${SESSION}' } })
       update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Summarize the conversation so far' }, { name: '/review', description: 'Review the changes' }] })
     }
-    else if (m.method === 'session/fork') out({ id: m.id, result: { sessionId: '${SESSION}-copy' } })
+    else if (m.method === 'session/fork') out({ id: m.id, result: { sessionId: '${COPY}' } })
     else if (m.method === 'session/set_mode' || m.method === 'session/set_config_option') out({ id: m.id, result: {} })
     else if (m.method === 'session/load') {
       for (const h of history) update({ sessionUpdate: h.role === 'user' ? 'user_message_chunk' : 'agent_message_chunk', content: { type: 'text', text: h.text } })
@@ -202,8 +204,10 @@ try {
   await box.fill('/fork')
   await box.press('Enter')
   check('/fork asks the agent to copy its session', await until(() => sent().some((m) => m.method === 'session/fork' && m.params.sessionId === SESSION)))
-  check('and loads the copy it made', await until(() => sent().some((m) => m.method === 'session/load' && m.params.sessionId === SESSION + '-copy')))
+  check('and loads the copy it made', await until(() => sent().some((m) => m.method === 'session/load' && m.params.sessionId === COPY)))
   check('the box is emptied and the copy has a tab of its own', (await box.inputValue()) === '' && (await page.getByText('Antigravity chat only (fork)').count()) >= 1)
+  const copied = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.title.endsWith('(fork)'))
+  check('the copy keeps its own ID, with nothing left to fork from', await until(() => copied()?.vendorSessionId === COPY && !copied()?.forkOf), JSON.stringify(copied()))
   // Back to the chat it was copied from, where the rest of the checks go on.
   await page.getByText('Antigravity chat only', { exact: true }).first().click()
   check('the context ring shows how full it is', await until(async () => (await page.locator('.context-chip').innerText()).includes('26%')), await page.locator('.context-chip').innerText().catch(() => 'none'))

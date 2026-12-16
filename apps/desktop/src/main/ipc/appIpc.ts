@@ -26,9 +26,6 @@ import { registerCodexHandoffIpc } from '../codexHandoff'
 import { currentCodexNames } from '../codexNames'
 import { discoveredCommands, findFileContents, folderFiles, imagePreview } from '../composerSources'
 import { acpCommands } from '../acpSessions'
-
-/** Oyakata's own: copies the chat into a new tab (see FORK_CHAT_EVENT). */
-const FORK_COMMAND = { name: 'fork', description: 'Copy this conversation to a new chat', kind: 'command' as const }
 import { streamCommands } from '../claudeStreamSessions'
 import type { DraftAttachments } from '../draftAttachments'
 import { editorById, editorPosition, editorUrl, installedEditors } from '../editors'
@@ -76,6 +73,9 @@ import { registerScheduledIpc } from './scheduledIpc'
 import { registerStreamIpc } from './streamIpc'
 import { registerUpdateIpc } from './updateIpc'
 import { registerWorktreeIpc } from './worktreeIpc'
+
+/** Oyakata's own: copies the chat into a new tab (see FORK_CHAT_EVENT). */
+const FORK_COMMAND = { name: 'fork', description: 'Copy this conversation to a new chat', kind: 'command' as const }
 
 export function registerIpc(draftAttachments: DraftAttachments): void {
   /**
