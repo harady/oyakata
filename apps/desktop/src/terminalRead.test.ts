@@ -33,6 +33,14 @@ test("the key in a session's address is hidden however the shell shows it", asyn
   assert.equal(await shown(other.replaceAll('\n', '\r\n')), other)
 })
 
+test('long runs of spaces do not hold it up', async () => {
+  const wide = { cols: 1000, rows: 5 }
+  const started = performance.now()
+  for (const start of ['', '/cli/', 'a', 'http://127.0.0.1:1']) await shownLines({ data: `${start}${' '.repeat(200_000)}end\r\n`, size: wide }, 120)
+  const took = performance.now() - started
+  assert.ok(took < 5_000, `${Math.round(took)} ms`)
+})
+
 test('it says why a terminal cannot be read', async () => {
   const session = { id: 's', title: 'Dev', vendor: 'shell', cwd: '/p' } as unknown as Session
   const state = { sessions: [session] } as unknown as AppState

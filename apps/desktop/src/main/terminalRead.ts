@@ -16,11 +16,12 @@ const SCROLLBACK = 10_000
 // may be between any two characters, and any part of the key counts once the address before it is there.
 const spaced = (text: string) => [...text].map((c) => c.replace(/[.?/]/, '\\$&')).join('\\s*')
 const KINDS = `(?:${['hook', 'usage', 'cli'].map(spaced).join('|')})`
-const hex = (least: number) => `(?:\\s*[0-9a-f]){${least},64}`
+// It starts with a character of the key, not a space: a long run of spaces would be tried from each one.
+const hex = (least: number) => `[0-9a-f](?:\\s*[0-9a-f]){${least - 1},63}`
 const KEYS: [RegExp, string][] = [
-  [new RegExp(`(${spaced('127.0.0.1:')}(?:\\s*\\d)+\\s*/\\s*${KINDS}\\s*/)${hex(1)}`, 'g'), '$1(hidden)'],
+  [new RegExp(`(${spaced('127.0.0.1:')}(?:\\s*\\d)+\\s*/\\s*${KINDS}\\s*/\\s*)${hex(1)}`, 'g'), '$1(hidden)'],
   // Where the start of the address is gone, or the whole of it but the key's end.
-  [new RegExp(`(/\\s*${KINDS}\\s*/)${hex(16)}`, 'g'), '$1(hidden)'],
+  [new RegExp(`(/\\s*${KINDS}\\s*/\\s*)${hex(16)}`, 'g'), '$1(hidden)'],
   [new RegExp(`${hex(8)}(\\s*${spaced('?session=')})`, 'g'), '(hidden)$1'],
 ]
 const withoutKeys = (text: string): string => KEYS.reduce((t, [key, hidden]) => t.replace(key, hidden), text)
