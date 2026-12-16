@@ -65,6 +65,15 @@ export const SESSION_SEND_FILE_MAX_BYTES = 128 * 1024
 /** How many messages may be sent in a minute: from one session, and from all. */
 export const SESSION_SEND_LIMITS = { perSession: 3, overall: 5, withinMs: 60_000 } as const
 
+/** `oyakata terminal read`: the latest lines of a session's terminal, as it shows them. */
+export interface TerminalReadRequest {
+  kind: 'terminal-read'
+  name: string
+  lines: number
+}
+export const TERMINAL_READ_DEFAULT_LINES = 120
+export const TERMINAL_READ_MAX_LINES = 2000
+
 /** `oyakata session read`: the latest turns of another session's conversation. */
 export interface SessionReadRequest {
   kind: 'session-read'
@@ -124,7 +133,7 @@ type Refused = { ok: false; message: string }
  * Reads the words of a command about one session: its name (or ID) as words, or after --to or
  * --name, so what works for `send` works here too; and the command's own options (`options`).
  */
-function readNamed(rest: readonly string[], command: 'read' | 'watch', usage: string, options: readonly string[]): { name: string; given: Map<string, string> } | Refused {
+function readNamed(rest: readonly string[], command: 'read' | 'watch' | 'terminal read', usage: string, options: readonly string[]): { name: string; given: Map<string, string> } | Refused {
   const given = new Map<string, string>()
   const words: string[] = []
   const named: string[] = []
@@ -142,7 +151,7 @@ function readNamed(rest: readonly string[], command: 'read' | 'watch', usage: st
     const eq = word.indexOf('=')
     const flag = eq >= 0 ? word.slice(2, eq) : word.slice(2)
     const names = flag === 'to' || flag === 'name'
-    if (!names && !options.includes(flag)) return { ok: false, message: `oyakata: unknown option "--${flag}" for session ${command}; ${usage}` }
+    if (!names && !options.includes(flag)) return { ok: false, message: `oyakata: unknown option "--${flag}" for ${command.includes(' ') ? command : `session ${command}`}; ${usage}` }
     const value = eq >= 0 ? word.slice(eq + 1) : rest[++i]
     if (value === undefined) return { ok: false, message: `oyakata: --${flag} needs a value, ${usage}` }
     if (names) named.push(value)
@@ -185,6 +194,23 @@ export function parseSessionRead(rest: readonly string[]): SessionReadRequest | 
     turns = n
   }
   return { kind: 'session-read', name, last: turns }
+}
+
+/** Reads the words after `oyakata terminal read`: the name, and how many lines. */
+export function parseTerminalRead(rest: readonly string[]): TerminalReadRequest | Refused {
+  const read = readNamed(rest, 'terminal read', 'as in: oyakata terminal read "Dev server" --lines 200', ['lines'])
+  if ('ok' in read) return read
+  const typed = read.given.get('lines')
+  const lines = typed === undefined ? TERMINAL_READ_DEFAULT_LINES : Number(typed)
+  if ((typed !== undefined && !/^\d+$/.test(typed)) || lines < 1 || lines > TERMINAL_READ_MAX_LINES) return { ok: false, message: `oyakata: --lines is a number of lines, 1 to ${TERMINAL_READ_MAX_LINES}` }
+  return { kind: 'terminal-read', name: read.name, lines }
+}
+
+/** `oyakata terminal read`: the session, its folder, and the latest lines of its terminal. `more`: there are earlier ones. */
+export function terminalReadText(session: Pick<Session, 'title'>, folder: string, lines: readonly string[], more: boolean): string {
+  const head = `${JSON.stringify(session.title)}, in ${folder}`
+  if (!lines.length) return `${head}: nothing on its terminal yet`
+  return `${head}: ${more ? `the latest ${lines.length} line${lines.length === 1 ? '' : 's'} of` : 'all of'} its terminal\n\n${lines.join('\n')}`
 }
 
 /** Why a session's conversation cannot be read, or null when it can. */

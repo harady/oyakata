@@ -23,7 +23,7 @@ import {
   type ScheduleAddRequest,
   type SessionListRequest,
   type SessionRenameOtherRequest,
-  type SessionReadRequest,
+  type SessionReadRequest, type TerminalReadRequest,
   type SessionWatchRequest,
   type SessionCompactRequest,
   type SessionNewRequest,
@@ -109,6 +109,8 @@ export function handleCli(
   secret: (sessionId: string, request: SecretCommand) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
   /** `oyakata browser …`: works the session's one browser tab (see agentBrowser.ts). */
   browser: (sessionId: string, request: BrowserCommand) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
+  /** `oyakata terminal read` (see terminalRead.ts). */
+  readTerminal: (request: TerminalReadRequest) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
 ): Promise<CliReply> {
   const body = (payload ?? {}) as { session?: unknown; args?: unknown; cwd?: unknown }
   if (!sessionId || !isSession(sessionId)) return Promise.resolve({ ok: false, message: 'oyakata: this session is not running in the app' })
@@ -134,6 +136,7 @@ export function handleCli(
   }
   if (read.kind === 'secret-request') return secret(sessionId, read)
   if (read.kind === 'browser') return browser(sessionId, read)
+  if (read.kind === 'terminal-read') return readTerminal(read)
   if (read.kind === 'debug-profile') return Promise.resolve(profile(read.seconds))
   if (read.kind === 'schedule') {
     if (read.action !== 'add') return scheduleCommand(sessionId, read, agentEnded(sessionId))

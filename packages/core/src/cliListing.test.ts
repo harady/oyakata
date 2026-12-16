@@ -85,3 +85,9 @@ test('status says the app answers, and counts the sessions by state', () => {
   assert.equal(appStatusText(s, status, false), 'Oyakata is running: 3 sessions (2 working, 1 not started) in 0 workbenches')
   assert.deepEqual(JSON.parse(appStatusText(s, status, true)), { running: true, sessions: 3, workbenches: 0, status: { working: 2, 'not-started': 1 } })
 })
+
+test('terminal read takes a name and a number of lines', () => {
+  assert.deepEqual(parseCliArgs(['terminal', 'read', 'Dev', 'server']), { kind: 'terminal-read', name: 'Dev server', lines: 120 })
+  assert.deepEqual(parseCliArgs(['terminal', 'read', 's_1', '--lines', '30']), { kind: 'terminal-read', name: 's_1', lines: 30 })
+  for (const bad of [[], ['a', '--lines', '0'], ['a', '--lines', '2001'], ['a', '--lines', 'x'], ['a', '--last', '2']]) assert.equal('ok' in parseCliArgs(['terminal', 'read', ...bad]), true, bad.join(' '))
+})

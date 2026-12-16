@@ -523,7 +523,7 @@ function handle(socket: Socket, raw: unknown): void {
     const running: HostTerminal[] = [...terminals].map(([id, r]) => ({ id, pid: r.pid, cwd: r.cwd, agentEnded: r.agentEnded, ...(keepsStatus ? r.status.current() : {}) }))
     toldOf = new Set(terminals.keys())
     notTakenUp = new Set(terminals.keys())
-    send({ t: 'hello', protocol: HOST_PROTOCOL, pid: process.pid, terminals: running, fingerprint, execPath: process.execPath, keepsStatus, shellAfter: true, ...(hooks ? { hooks } : {}) })
+    send({ t: 'hello', protocol: HOST_PROTOCOL, pid: process.pid, terminals: running, fingerprint, execPath: process.execPath, keepsStatus, shellAfter: true, reads: true, ...(hooks ? { hooks } : {}) })
     return
   }
   switch (m.t) {
@@ -570,6 +570,11 @@ function handle(socket: Socket, raw: unknown): void {
     case 'attach':
       if (typeof m.id === 'string' && typeof m.pid === 'number') attach(m.id, m.pid, m.viewOnly === true)
       return
+    case 'read': {
+      const r = terminals.get(m.id)
+      send({ t: 'read', rid: m.rid, ...(r?.kind === 'terminal' ? { data: r.kept.text(), size: { cols: r.cols, rows: r.rows } } : {}) })
+      return
+    }
     case 'keep':
       keep = { forMs: typeof m.forMs === 'number' && m.forMs > 0 ? m.forMs : null }
       return

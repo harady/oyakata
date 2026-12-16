@@ -93,6 +93,8 @@ export type ToHost =
    * again (`replay`), then all it prints from then on.
    */
   | { t: 'attach'; id: string; pid: number; viewOnly?: boolean }
+  /** What a terminal printed lately, for the app alone: nothing is drawn again. Only for a host that says it can (`reads` in hello). */
+  | { t: 'read'; rid: number; id: string }
   /**
    * When this client goes, the host stays and its terminals run on: for `forMs`, or while any of
    * them runs (null), waiting for a client to come. Without it, the host ends with the client.
@@ -129,7 +131,7 @@ export type FromHost =
    * `keepsStatus`: it keeps each terminal's status and says it (`status`); a host of an earlier
    * version does not, and the app keeps the statuses of its terminals itself.
    */
-  | { t: 'hello'; protocol: number; pid: number; terminals?: HostTerminal[]; hooks?: HostHooks; fingerprint?: string; execPath?: string; keepsStatus?: boolean; shellAfter?: boolean }
+  | { t: 'hello'; protocol: number; pid: number; terminals?: HostTerminal[]; hooks?: HostHooks; fingerprint?: string; execPath?: string; keepsStatus?: boolean; shellAfter?: boolean; reads?: boolean }
   | { t: 'spawned'; rid: number; ok: true; pid: number }
   | { t: 'spawned'; rid: number; ok: false; error: string }
   /** Each terminal's own, by its process: one started again under the same ID is another. */
@@ -141,6 +143,8 @@ export type FromHost =
   // What the agents report to the host's endpoint (see hookServer.ts), passed on as it comes. The
   // last of each session's is passed on again to a client that takes its terminal up.
   | { t: 'hook-event'; event: AgentEvent }
+  /** The answer to `read`: a terminal's `data` and size; neither when it has ended or is not a terminal. */
+  | { t: 'read'; rid: number; data?: string; size?: TerminalSize }
   /** A permission prompt held for the app to answer (`hook-answer`); `gone` once the agent hung up. */
   | { t: 'hook-permission'; rid: number; sessionId: string; body: unknown }
   | { t: 'hook-gone'; rid: number }
