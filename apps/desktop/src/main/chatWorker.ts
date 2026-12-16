@@ -6,7 +6,7 @@
 import { parentPort } from 'node:worker_threads'
 import type { ChatEntry } from '@oyakata/core'
 import { imagesWritten, setChatImageFolder } from './chatImages'
-import { newReading, readConversation, readingAt, readNew, readNewer, readOlder, readPart, readToolDetail, type ChatVendor, type Reading } from './chatRead'
+import { newReading, readConversation, readingAt, readNew, readNewer, readOlder, readPart, readToolDetail, type ChatVendor, type FromEnd, type Reading } from './chatRead'
 import type { ChatRange } from './chatSearch'
 import { outlineConversation } from './chatOutline'
 import { homesOfConversation, setAccountHomes, type AccountHomes } from './vendorHome'
@@ -15,14 +15,14 @@ export type ChatWorkerRequest =
   | { kind: 'images'; folder: string }
   /** The accounts' folders, where conversations are looked for too. */
   | { kind: 'homes'; homes: AccountHomes }
-  | { kind: 'watch'; key: string; gen: number; vendor: ChatVendor; vendorSessionId: string; from: number; folder?: string; fromEnd?: boolean }
+  | { kind: 'watch'; key: string; gen: number; vendor: ChatVendor; vendorSessionId: string; from: number; folder?: string; fromEnd?: FromEnd }
   | { kind: 'unwatch'; key: string }
   | { kind: 'folder'; key: string; folder: string }
   /** The main process has passed on the last piece sent for a reader. */
   | { kind: 'taken'; key: string; gen: number }
   | { kind: 'detail'; id: number; vendor: ChatVendor; vendorSessionId: string; toolIds: string[] }
   | { kind: 'read'; id: number; vendor: ChatVendor; vendorSessionId: string }
-  | { kind: 'older'; id: number; vendor: ChatVendor; vendorSessionId: string; before: number }
+  | { kind: 'older'; id: number; vendor: ChatVendor; vendorSessionId: string; before: number; light?: boolean }
   | { kind: 'part'; id: number; vendor: ChatVendor; vendorSessionId: string; at: number }
   | { kind: 'newer'; id: number; vendor: ChatVendor; vendorSessionId: string; after: number }
   /** `key`: whose search it is; a newer one with the same key replaces it. */
@@ -183,7 +183,7 @@ parentPort?.on('message', (m: ChatWorkerRequest) => {
       void answer(m.id, () => readConversation(m.vendor, m.vendorSessionId))
       return
     case 'older':
-      void answer(m.id, () => readOlder(m.vendor, m.vendorSessionId, m.before))
+      void answer(m.id, () => readOlder(m.vendor, m.vendorSessionId, m.before, m.light))
       return
     case 'part':
       void answer(m.id, () => readPart(m.vendor, m.vendorSessionId, m.at))
