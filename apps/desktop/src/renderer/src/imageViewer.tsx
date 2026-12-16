@@ -146,9 +146,20 @@ export function ImageViewer() {
     return () => window.removeEventListener(SHOW_IMAGE_EVENT, onShow)
   }, [])
   const open = image !== undefined
+  // The keyboard goes to the viewer when it opens and back to what opened it when it closes: only
+  // opening and closing, not a change of the keys below, which are set up again as their things change.
   useEffect(() => {
     if (!open) return
     closeButton.current?.focus()
+    return () => {
+      // Back to the link that opened it, if it is still there.
+      const back = opener.current
+      opener.current = null
+      if (back?.isConnected) back.focus()
+    }
+  }, [open])
+  useEffect(() => {
+    if (!open) return
     // Taken first: Esc closes the image and must not reach a terminal, where it would stop the agent.
     const onKey = (e: KeyboardEvent) => {
       if (e.isComposing || e.keyCode === 229) return
@@ -181,13 +192,7 @@ export function ImageViewer() {
       e.stopPropagation()
     }
     window.addEventListener('keydown', onKey, true)
-    return () => {
-      window.removeEventListener('keydown', onKey, true)
-      // Back to the link that opened it, if it is still there.
-      const back = opener.current
-      opener.current = null
-      if (back?.isConnected) back.focus()
-    }
+    return () => window.removeEventListener('keydown', onKey, true)
   }, [open, marking, close, go, zoomCentre, fit, actualSize])
   // The wheel zooms around the pointer; it needs a listener that may cancel the page's own scrolling.
   useEffect(() => {
