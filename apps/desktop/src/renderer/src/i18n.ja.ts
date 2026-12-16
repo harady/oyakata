@@ -1413,6 +1413,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Wait for Codex to save the conversation, then ask again.': 'Codex が会話を保存してから、もう一度お試しください。',
   'The side chat stopped.': 'サイドチャットを停止しました。',
   'Could not answer in side chat.': 'サイドチャットで回答できませんでした。',
+  '{agent} has no /{name}, so the message was not sent.': '{agent} では /{name} は使えないため、送っていません。',
   'Side chats take text only. Remove attachments, then send it again.': 'サイドチャットに送れるのはテキストのみです。添付ファイルを削除してから、もう一度送信してください。',
   'Claude Code side chat is available in the terminal.': 'Claude Code のサイドチャットはターミナルで使えます。',
   'Ask a side question without interrupting Claude': 'Claude の作業を止めずに別件の質問をする',

@@ -1687,6 +1687,7 @@ export function App() {
           update={update}
           onNewWorkbench={newWorkbench}
           onSwitchWorkbench={switchWorkbench}
+          onSettings={() => setShowSettings(true)}
         />
         <main className="layout-root">
           <EditorJumpContext.Provider value={{

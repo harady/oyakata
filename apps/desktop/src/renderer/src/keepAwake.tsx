@@ -6,6 +6,7 @@ import { KEEP_AWAKE_CHOICES, keepAwakeMode, updateSettings, type AppState, type 
 import type { KeepAwakeStatus } from '../../shared/api'
 import { ChipMenu, MenuItem, MenuList } from './agents'
 import { t } from './i18n'
+import { SettingRow } from './settingRow'
 
 type Update = (fn: (s: AppState) => AppState) => void
 
@@ -74,22 +75,15 @@ export function KeepAwakeChip(props: { state: AppState; update: Update }) {
 export function KeepAwakeSetting(props: { settings: AppState['settings']; update: Update }) {
   const mode = keepAwakeMode(props.settings)
   return (
-    <div className="setting" data-setting="keep-awake" tabIndex={-1}>
-      <span className="setting-name" id="keep-awake-label">
-        {t('Keep computer awake')}
-      </span>
-      <div>
-        <div className="segmented" role="radiogroup" aria-labelledby="keep-awake-label">
-          {KEEP_AWAKE_CHOICES.map((c) => (
-            <button key={c.id} role="radio" aria-checked={c.id === mode} className={c.id === mode ? 'on' : ''} title={t(DETAIL[c.id])} onClick={() => setMode(props.update, c.id)}>
-              {t(c.label)}
-            </button>
-          ))}
-        </div>
-        <p className="hint">
-          {t('Agent keeps the computer from sleeping while an agent is working, but not while it waits for your answer.')} {displayNote()}
-        </p>
+    <SettingRow data-setting="keep-awake" tabIndex={-1} name={t('Keep computer awake')} nameId="keep-awake-label"
+      note={<>{t('Agent keeps the computer from sleeping while an agent is working, but not while it waits for your answer.')} {displayNote()}</>}>
+      <div className="segmented" role="radiogroup" aria-labelledby="keep-awake-label">
+        {KEEP_AWAKE_CHOICES.map((c) => (
+          <button key={c.id} role="radio" aria-checked={c.id === mode} className={c.id === mode ? 'on' : ''} title={t(DETAIL[c.id])} onClick={() => setMode(props.update, c.id)}>
+            {t(c.label)}
+          </button>
+        ))}
       </div>
-    </div>
+    </SettingRow>
   )
 }
