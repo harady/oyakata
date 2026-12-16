@@ -7,7 +7,7 @@ import type { AddressInfo, Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fromBase64Url, relayPhoneHello, toBase64Url, type RelayChannel, type RelayMessage } from '@oyakata/core'
-import { initRelay, relayStatus, setRelay } from './main/relay.ts'
+import { initRelay, relayAfterSleep, relayStatus, setRelay } from './main/relay.ts'
 
 // The computer's side of the relay (see main/relay.ts), against a stand-in relay and a stand-in
 // phone page: it connects with its invitation, meets a phone, and passes the phone's requests to
@@ -358,6 +358,28 @@ test('a connection that drops is tried again, and one taken by this computer els
   assert.equal(relayStatus().error, 'This computer connected to the relay from somewhere else.')
   await new Promise((r) => setTimeout(r, 1500))
   assert.equal(tries, 2, 'not tried again')
+})
+
+test('the computer awake again connects anew at once, whatever became of the old connection', async () => {
+  const sides: RelaySide[] = []
+  const relay = await standInRelay((s) => sides.push(s))
+  servers.push(relay.server)
+  writeFileSync(join(userData, 'relay.json'), JSON.stringify({ url: relay.url, invite: 'the-invitation' }))
+  setRelay(false)
+  relayAfterSleep()
+  assert.equal(relayStatus().state, 'off', 'turned off, it stays off')
+  setRelay(true)
+  await until(() => relayStatus().state === 'connected', 'connected')
+  await meetPhone(sides[0]!, 1)
+  assert.equal(relayStatus().phones, 1)
+  relayAfterSleep()
+  assert.equal(relayStatus().phones, 0, 'the phones of the old connection are gone with it')
+  await until(() => sides.length === 2 && relayStatus().state === 'connected', 'connected anew')
+  // The old one closing late changes nothing.
+  sides[0]!.close(4000)
+  await new Promise((r) => setTimeout(r, 100))
+  assert.equal(relayStatus().state, 'connected')
+  await meetPhone(sides[1]!, 1)
 })
 
 test('turned off, it lets the relay go', async () => {

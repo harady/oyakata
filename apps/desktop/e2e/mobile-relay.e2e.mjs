@@ -13,12 +13,11 @@
 // phone can pair only through the relay.
 
 import { _electron as electron } from 'playwright-core'
-import { createHash } from 'node:crypto'
-import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { standInRelay } from './standInRelay.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -42,58 +41,7 @@ const until = async (fn, timeout = 10_000) => {
   return false
 }
 
-// The stand-in relay: the smallest WebSocket server that does (text frames, as the computer sends).
-const computers = []
-const relay = createServer()
-relay.on('upgrade', (req, socket) => {
-  const accept = createHash('sha1').update(`${req.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64')
-  socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`)
-  // `texts` are those not yet read; `all`, everything the computer sent.
-  const computer = { path: req.url, headers: req.headers, texts: [], all: [], closed: false }
-  const frame = (op, payload) => {
-    const n = payload.length
-    const head = n < 126 ? Buffer.from([0x80 | op, n]) : n < 65536 ? Buffer.from([0x80 | op, 126, n >> 8, n & 255]) : Buffer.concat([Buffer.from([0x80 | op, 127]), Buffer.from(BigInt(n).toString(16).padStart(16, '0'), 'hex')])
-    if (!socket.destroyed) socket.write(Buffer.concat([head, payload]))
-  }
-  computer.send = (text) => frame(1, Buffer.from(text))
-  let buffer = Buffer.alloc(0)
-  socket.on('data', (data) => {
-    buffer = Buffer.concat([buffer, data])
-    for (;;) {
-      if (buffer.length < 2) return
-      const op = buffer[0] & 0x0f
-      let length = buffer[1] & 0x7f
-      let at = 2
-      if (length === 126) {
-        if (buffer.length < 4) return
-        length = buffer.readUInt16BE(2)
-        at = 4
-      } else if (length === 127) {
-        if (buffer.length < 10) return
-        length = Number(buffer.readBigUInt64BE(2))
-        at = 10
-      }
-      if (buffer.length < at + 4 + length) return
-      const mask = buffer.subarray(at, at + 4)
-      const payload = Buffer.from(buffer.subarray(at + 4, at + 4 + length))
-      for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i % 4]
-      buffer = buffer.subarray(at + 4 + length)
-      if (op === 1) {
-        computer.texts.push(payload.toString('utf8'))
-        computer.all.push(payload.toString('utf8'))
-      }
-      else if (op === 8) {
-        frame(8, payload.subarray(0, 2))
-        socket.end()
-      }
-    }
-  })
-  socket.on('close', () => (computer.closed = true))
-  socket.on('error', () => {})
-  computers.push(computer)
-})
-await new Promise((done) => relay.listen(0, '127.0.0.1', done))
-const relayUrl = `http://127.0.0.1:${relay.address().port}`
+const { relay, computers, url: relayUrl } = await standInRelay()
 const connected = () => computers.filter((c) => !c.closed)
 
 writeFileSync(join(userData, 'relay.json'), JSON.stringify({ url: relayUrl, invite: 'e2e-invitation' }))
@@ -216,10 +164,14 @@ try {
   check('and is kept off', await until(async () => saved().settings?.mobileRelay === undefined))
   await relayBox.check()
   check('on again, it connects again', await until(async () => connected().length === 1))
+  // Opening the page goes by what is kept.
+  await until(async () => saved().settings?.mobileRelay === true)
   await modal.getByRole('checkbox', { name: 'Open Oyakata on the phone' }).uncheck()
   check('with the phone’s page closed, it lets the relay go too', await until(async () => connected().length === 0))
   await modal.getByRole('checkbox', { name: 'Open Oyakata on the phone' }).check()
   check('opened again, it connects again', await until(async () => connected().length === 1))
+  // Kept before the app is closed below, so the next start finds it.
+  check('and it is kept open for the next start', await until(async () => saved().settings?.mobile === true && saved().settings?.mobileRelay === true))
 } finally {
   await app.close().catch(() => {})
 }
