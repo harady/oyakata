@@ -93,7 +93,7 @@ import {
 import { electronRuntime } from './hostFiles'
 import { takeLoginShellEnv } from './loginShellEnv'
 import { isStreamSession, streamSend } from './claudeStreamSessions'
-import { chatKind } from './sessionKind'
+import { chatKind, promptsTold } from './sessionKind'
 import {
   codexServerStartMail,
   codexServerSteer,
@@ -522,7 +522,7 @@ app.whenReady().then(async () => {
     if (status.status === 'exited' && !runsHere(id)) exitedSessions.add(id)
     send('agent:status', id, status.status, status.source)
     noteWorking(id, status.status)
-    noteStatus(id, before, status.status)
+    noteStatus(id, before, status.status, promptsTold(id, status.source))
     mailStatusChanged(id, status.status, status.turnFailed)
   })
   hookSetup.grokHook = hookHandlers.event
@@ -540,14 +540,14 @@ app.whenReady().then(async () => {
       send('secret:request', request)
       const before = statuses.get(request.sessionId)?.status ?? 'working'
       send('agent:status', request.sessionId, 'needs-approval', 'hooks')
-      noteStatus(request.sessionId, before, 'needs-approval')
+      noteStatus(request.sessionId, before, 'needs-approval', promptsTold(request.sessionId, statuses.get(request.sessionId)?.source))
     },
     cleared: (id, sessionId) => {
       send('secret:cleared', id, sessionId)
       const now = statuses.get(sessionId)
       if (!now) return
       send('agent:status', sessionId, now.status, now.source)
-      noteStatus(sessionId, 'needs-approval', now.status)
+      noteStatus(sessionId, 'needs-approval', now.status, promptsTold(sessionId, now.source))
     },
   })
   setupAgentBrowser({
@@ -562,14 +562,14 @@ app.whenReady().then(async () => {
         send('browser-access:request', request)
         const before = statuses.get(request.sessionId)?.status ?? 'working'
         send('agent:status', request.sessionId, 'needs-approval', 'hooks')
-        noteStatus(request.sessionId, before, 'needs-approval')
+        noteStatus(request.sessionId, before, 'needs-approval', promptsTold(request.sessionId, statuses.get(request.sessionId)?.source))
       },
       cleared: (id, sessionId) => {
         send('browser-access:cleared', id, sessionId)
         const now = statuses.get(sessionId)
         if (!now) return
         send('agent:status', sessionId, now.status, now.source)
-        noteStatus(sessionId, 'needs-approval', now.status)
+        noteStatus(sessionId, 'needs-approval', now.status, promptsTold(sessionId, now.source))
       },
     },
   })

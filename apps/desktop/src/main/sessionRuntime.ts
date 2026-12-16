@@ -11,6 +11,7 @@ import { releaseSecrets } from './secrets'
 import { releaseBrowser } from './agentBrowser'
 import { agentsWorkingChanged, appState, isWorkingStatus, noteWorking, savedSettings, sessionAccountFolder, sessionById } from './appState'
 import { delegated, noteStatus } from './attention'
+import { promptsTold } from './sessionKind'
 import { refreshChatFolders } from './chatWatch'
 import { streamEnded, streamStarted } from './claudeStreamSessions'
 import { claudeVersion } from './claudeVersion'
@@ -390,7 +391,7 @@ export function createSessionRuntime() {
         send('agent:status', req.sessionId, status.status, status.source)
         mobileChanged()
         noteWorking(req.sessionId, status.status)
-        noteStatus(req.sessionId, before, status.status)
+        noteStatus(req.sessionId, before, status.status, promptsTold(req.sessionId, status.source))
         mailStatusChanged(req.sessionId, status.status, status.turnFailed)
       })
       p.onExit(({ exitCode, error: printed, tail }) => {
