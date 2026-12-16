@@ -27,9 +27,20 @@ export function moveTabToWindow(state: AppState, sessionId: string, id = newId('
   return { ...left, workbenches: [...left.workbenches, made] }
 }
 
-/** Whether closing the window that shows a workbench puts its tabs back: it was made for a tab, and has not been made more of since (split, or given a file or a page). */
-export function goesBackWhenClosed(workbench: Pick<Workbench, 'from' | 'layout'> | undefined): boolean {
-  return !!workbench?.from && workbench.layout.kind === 'pane' && !tabsOf(workbench.layout).some(isOtherTab)
+/** Where the tabs of a workbench made for one go back to: where it came from, else another there is. */
+function homeOf(workbench: Workbench | undefined, workbenches: readonly Workbench[]): Workbench | undefined {
+  const others = workbenches.filter((w) => w.id !== workbench?.id)
+  return others.find((w) => w.id === workbench?.from?.workbenchId) ?? others.find((w) => !w.from) ?? others[0]
+}
+
+/**
+ * Whether closing the window that shows a workbench puts its tabs back: it was made for a tab, and has
+ * not been made more of since (split, or given a file or a page). Not while where it came from is
+ * asleep: the tab going back would wake all of that, unseen.
+ */
+export function goesBackWhenClosed(workbenchId: string | null, workbenches: readonly Workbench[]): boolean {
+  const made = workbenches.find((w) => w.id === workbenchId)
+  return !!made?.from && made.layout.kind === 'pane' && !tabsOf(made.layout).some(isOtherTab) && !homeOf(made, workbenches)?.asleep
 }
 
 /**
@@ -39,8 +50,7 @@ export function goesBackWhenClosed(workbench: Pick<Workbench, 'from' | 'layout'>
  */
 export function moveTabBack(state: AppState, workbenchId: string, sessionId?: string): AppState {
   const made = state.workbenches.find((w) => w.id === workbenchId)
-  const others = state.workbenches.filter((w) => w.id !== workbenchId)
-  const home = others.find((w) => w.id === made?.from?.workbenchId) ?? others.find((w) => !w.from) ?? others[0]
+  const home = homeOf(made, state.workbenches)
   if (!made?.from || !home) return state
   const all = panesOf(made.layout).flatMap((p) => tabsOf(p).map((id) => ({ id, paneId: p.id, shown: p.sessionId === id })))
   const going = sessionId ? all.filter((t) => t.id === sessionId) : [...all].sort((a, b) => Number(a.shown) - Number(b.shown))

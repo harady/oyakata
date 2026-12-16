@@ -317,7 +317,7 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
             if (!w.isDestroyed() && !quitState.agreed) w.close()
           })
         }
-      } else if (!me.puttingBack && goesBackWhenClosed(workbenchOf(me.workbenchId))) {
+      } else if (!me.puttingBack && goesBackWhenClosed(me.workbenchId, workbenchesNow())) {
         // A tab moved to this window goes back where it was; without its workbench, the window closes.
         e.preventDefault()
         me.puttingBack = true
@@ -582,9 +582,9 @@ export function showWindow(which?: BrowserWindow): void {
   w.focus()
 }
 
-function workbenchOf(id: string | null): Workbench | undefined {
+function workbenchesNow(): readonly Workbench[] {
   const workbenches = (appState() as AppState | null)?.workbenches
-  return id && Array.isArray(workbenches) ? workbenches.find((b) => b?.id === id) : undefined
+  return Array.isArray(workbenches) ? workbenches : []
 }
 
 type Point = { x: number; y: number }
@@ -592,7 +592,7 @@ type Point = { x: number; y: number }
 const wantedWindows = new Map<string, Point | undefined>()
 export function openWantedWindows(): void {
   for (const [id, at] of wantedWindows) {
-    if (!workbenchOf(id)) continue
+    if (!workbenchesNow().some((b) => b.id === id)) continue
     wantedWindows.delete(id)
     openWorkbenchWindow(id, at)
   }
@@ -616,7 +616,7 @@ export function pointerOutside(): Point | null {
 /** A workbench in a window of its own: the window showing it already comes to the front, or a new one opens (about `at`, if given). */
 export function openWorkbenchWindow(workbenchId: string, at?: Point): void {
   // Made by a change that is still on its way here: opened as it comes (see openWantedWindows).
-  if (!workbenchOf(workbenchId)) return void wantedWindows.set(workbenchId, at)
+  if (!workbenchesNow().some((b) => b.id === workbenchId)) return void wantedWindows.set(workbenchId, at)
   const showing = openWindows().find((w) => w.workbenchId === workbenchId)
   if (showing) return showWindow(showing.win)
   const size = at && (BrowserWindow.getFocusedWindow() ?? leadWindow())?.getNormalBounds()
