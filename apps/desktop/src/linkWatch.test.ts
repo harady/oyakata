@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { LinkWatch, pause, QUIET_MS, tryNow } from './renderer/src/mobile/linkWatch.ts'
+import { ASK_MS, LinkWatch, pause, QUIET_MS, tryNow } from './renderer/src/mobile/linkWatch.ts'
 
 // Whether the phone still reaches its computer (see mobile/linkWatch.ts).
 
@@ -25,6 +25,22 @@ test('asked only once it has been quiet, and kept when it answers', async () => 
   assert.equal(seen.asked, 1, 'one question at a time')
   assert.equal(seen.lost, 0)
   assert.equal(link.lastHeard(), seen.now)
+})
+
+test('asked now and then even while it goes on sending, so a relay hears from the phone', async () => {
+  const { seen, link } = watch(async () => 'here')
+  link.heard()
+  for (let i = 0; i < ASK_MS / 5_000 - 1; i++) {
+    seen.now += 5_000
+    link.heard()
+    link.tick()
+  }
+  assert.equal(seen.asked, 0)
+  seen.now += 5_000
+  link.heard()
+  link.tick()
+  assert.equal(seen.asked, 1)
+  await link.check(20)
 })
 
 test('with no answer, the connection is let go once, and not asked again until something is heard', async () => {

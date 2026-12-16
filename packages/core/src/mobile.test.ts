@@ -5,10 +5,15 @@ import {
   archiveSession,
   createInitialState,
   mobileDeviceName,
+  renamedMobileDevice,
   parseMobileAct,
   parseMobileAnswer,
   mobileSnapshot,
   mobileStartFolder,
+  PHONE_FEATURES,
+  PHONE_SAYS,
+  phoneFeatures,
+  phoneMismatch,
   parseMobileStart,
   parseSettings,
   setSessionUnread,
@@ -35,6 +40,24 @@ test('the phone lists the sessions not put away, last active first, with what it
       ['Docs', 'Claude', 'app', 'needs-approval', true, true],
     ],
   )
+})
+
+test('a page offers only what the app on the computer does, also one too old to say', () => {
+  const of = (...args: Parameters<typeof phoneFeatures>) => [...phoneFeatures(...args)]
+  assert.deepEqual(of(PHONE_SAYS), [...PHONE_FEATURES])
+  assert.deepEqual(of({ can: ['photos', 'something newer'] }), ['photos'])
+  assert.deepEqual(of({}), [])
+  assert.deepEqual(of({}, { changes: true, composer: false }), ['photos', 'changes'], '0.1.8')
+  assert.deepEqual(of({}, { changes: true, composer: true }), ['photos', 'changes', 'composer', 'chat-parts'], '0.1.9')
+  assert.deepEqual(of({ computer: { name: 'desk', version: '0.1.10' } }), ['photos', 'changes', 'composer', 'chat-parts'])
+})
+
+test('a page and an app too far apart say which of them is too old', () => {
+  assert.equal(phoneMismatch(PHONE_SAYS), null)
+  assert.equal(phoneMismatch({}), null, 'an app from before it said so is still talked with')
+  assert.equal(phoneMismatch({ way: { now: 3, oldestPage: 2 } }), 'page')
+  assert.equal(phoneMismatch({ way: { now: 3, oldestPage: 1 } }), null)
+  assert.equal(phoneMismatch({}, { now: 3, oldestApp: 1 }), 'app')
 })
 
 test('a phone starts a session only in a recent folder, with an agent the app lists', () => {
@@ -121,4 +144,14 @@ test('a phone answers an approval only as the chat does', () => {
   assert.equal(parseMobileAnswer({ behavior: 'answer', selections: [{ indices: ['x'] }] }), null)
   assert.equal(parseMobileAnswer({ behavior: 'yes' }), null)
   assert.equal(parseMobileAnswer('allow'), null)
+})
+
+test('a phone is called what it says of itself, until the person names it', () => {
+  const phone = { name: 'Android Chrome' }
+  assert.deepEqual(renamedMobileDevice(phone, { own: 'Pixel 8 · Chrome' }), { name: 'Pixel 8 · Chrome' })
+  assert.equal(renamedMobileDevice(phone, { own: 'Android Chrome' }), null)
+  assert.deepEqual(renamedMobileDevice(phone, { own: 'Pixel 8 · Chrome', given: ' Work  phone ' }), { name: 'Work phone', named: true })
+  assert.equal(renamedMobileDevice({ name: 'Work phone', named: true }, { own: 'Pixel 8 · Chrome' }), null)
+  assert.deepEqual(renamedMobileDevice({ name: 'Work phone', named: true }, { own: 'Pixel 8 · Chrome', given: '' }), { name: 'Pixel 8 · Chrome' })
+  assert.equal(renamedMobileDevice(phone, {}), null)
 })

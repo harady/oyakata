@@ -121,6 +121,8 @@ export const closesToTray = process.platform === 'win32' || process.platform ===
 
 /** How long a phone's act may take before it counts as not done (or unsure, once its page took it). */
 export const PHONE_ACT_MS = 20_000
+/** When the message a phone started a session with last did not go, by session: the phone is told with the session. */
+export const phoneUnsentAt = new Map<string, number>()
 /**
  * What a phone asked to be done in a session's terminal (see MobileAct), and messages from other
  * sessions to type in (see sessionMail.ts), waiting for the page of the window that does it to
