@@ -1166,10 +1166,10 @@ export function App() {
     onCloseTab: (paneId: string, id: string) => {
       if (mayCloseTab(paneId, id)) closeFromLayout((l) => closeTab(l, paneId, id))
     },
-    onMoveToWindow: (sessionId: string) => {
+    onMoveToWindow: (sessionId: string, at?: { x: number; y: number }) => {
       const id = newId('wb')
       update((s) => moveTabToWindow(s, sessionId, id))
-      window.oyakata.openWindow(id)
+      window.oyakata.openWindow(id, at)
     },
     onMoveBack: wb.from && state.workbenches.length > 1 ? (sessionId: string) => update((s) => moveTabBack(s, wb.id, sessionId)) : undefined,
     onPinTab: (paneId: string, id: string, pinned: boolean) => {

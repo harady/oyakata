@@ -569,7 +569,9 @@ export interface OyakataApi {
   /** Another window's change, applied after this window's patches up to `n`. */
   onStatePatched(listener: (patch: StatePatch, n: number) => void): () => void
   /** Shows a workbench in a window of its own (the window showing it already, if one does). */
-  openWindow(workbenchId: string): void
+  openWindow(workbenchId: string, at?: { x: number; y: number }): void
+  /** Where the pointer is, when that is out of every window of the app (a tab was let go there); else null. */
+  pointerOutside(): Promise<{ x: number; y: number } | null>
   /** This window closes: the tab it was made for goes back first (see core's tabWindow.ts). */
   onPutBack(listener: () => void): () => void
   /** The workbenches other windows show (each window shows one, and no two the same). */

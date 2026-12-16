@@ -59,7 +59,7 @@ import { setTrayWords } from '../tray'
 import { builtInUpdateFolder } from '../updater'
 import { readUsage } from '../usage'
 import { addViewer, chatsShownChanged, inFront, readWorkbench } from '../viewers'
-import { badge, copyToClipboard, foldLater, foldState, openWantedWindows, openWorkbenchWindow, pagesUp, runMenuAction, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, trayWords } from '../windowManager'
+import { badge, copyToClipboard, foldLater, foldState, openWantedWindows, openWorkbenchWindow, pagesUp, pointerOutside, runMenuAction, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, trayWords } from '../windowManager'
 import { gitHead, missingFolders } from '../worktrees'
 import { accountFolder, registerAgentCheckIpc } from './agentCheckIpc'
 import { registerBrowserIpc } from './browserIpc'
@@ -238,9 +238,11 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   // The app's own menu (the ☰ in the top bar) and its shortcuts.
   ipcMain.on('menu:action', (e, action: unknown) => runMenuAction(action, BrowserWindow.fromWebContents(e.sender)))
   // A workbench in a window of its own; one shown in a window already brings that window to the front.
-  ipcMain.on('window:open', (_e, workbenchId: unknown) => {
-    if (typeof workbenchId === 'string') openWorkbenchWindow(workbenchId)
+  ipcMain.on('window:open', (_e, workbenchId: unknown, at: unknown) => {
+    const point = at && typeof at === 'object' ? (at as { x?: unknown; y?: unknown }) : null
+    if (typeof workbenchId === 'string') openWorkbenchWindow(workbenchId, Number.isFinite(point?.x) && Number.isFinite(point?.y) ? { x: point!.x as number, y: point!.y as number } : undefined)
   })
+  ipcMain.handle('window:pointer-outside', () => pointerOutside())
   ipcMain.handle('window:elsewhere', (e) => shownElsewhere(windowOf(e.sender)))
   // A phone's acts this page is to do (see phoneAct), taken once; and each done.
   ipcMain.handle('phone:acts', (e) => phoneActs.take(e.sender.id))

@@ -1,6 +1,6 @@
 // End-to-end check of a session's tab moved to a window of its own: the window shows that session
 // alone, running on as it was; its menu, or closing the window, puts the tab back in the pane it came
-// from; the window is there again after a restart; split, it is a workbench like any other and stays.
+// from; a tab dragged out of the window does the same; the window is there again after a restart; split, it is a workbench like any other and stays.
 //
 //   pnpm build && node e2e/tab-window.e2e.mjs
 //
@@ -156,6 +156,34 @@ try {
   main.on('pageerror', (e) => errors.push(e.message))
   await closeFrame(await windowOf('Two'))
   check('closed then, the tab goes back all the same', await until(isBack(main)), `${app.windows().length} / ${await tabsIn(main)}`)
+
+  // Dragged out: the pointer is said by the test, as the real one belongs to whoever uses the computer.
+  const dropAt = async (page, title, where, dropEffect = 'none') => {
+    const w = await app.browserWindow(page)
+    await app.evaluate((_electron, at) => { globalThis.oyakataTestPointer = at }, await w.evaluate((win, by) => { const b = win.getBounds(); return { x: b.x + 200, y: by === null ? b.y + 200 : b.y - by } }, where))
+    await page.locator('.pane .tab', { hasText: title }).evaluate((tab, effect) => {
+      const data = new DataTransfer()
+      tab.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: data }))
+      const end = new DragEvent('dragend', { bubbles: true, dataTransfer: data })
+      Object.defineProperty(end.dataTransfer, 'dropEffect', { value: effect })
+      tab.dispatchEvent(end)
+    }, dropEffect)
+  }
+  await dropAt(main, 'Two', null)
+  await dropAt(main, 'Two', 8)
+  await dropAt(main, 'Two', 100, 'move')
+  await main.waitForTimeout(800)
+  check('a tab let go inside the window, just past its edge, or taken by a pane stays', app.windows().length === 1 && saved().workbenches.length === 1)
+  const dragged = app.waitForEvent('window', { timeout: 15_000 })
+  await dropAt(main, 'Two', 100)
+  second = await dragged
+  await second.waitForSelector('.pane .tab')
+  check('let go outside, it gets a window of its own', await until(async () => (await tabsIn(second)).join() === 'Two' && (await tabsIn(main)).join() === 'One,Three'))
+  await dropAt(second, 'Two', 100)
+  await second.waitForTimeout(800)
+  check('dragged out of that one, it stays', app.windows().length === 2)
+  await closeFrame(second)
+  check('and goes back as one moved from the menu does', await until(isBack(main)))
 
   // Made more of, it is a workbench like any other.
   second = await moveOut(main, 'Two')
