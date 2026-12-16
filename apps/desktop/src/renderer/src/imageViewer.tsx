@@ -14,6 +14,7 @@ import { chatTerminal } from './chatTerminal'
 import { SHOW_IMAGE_EVENT, type ShownImage } from './files'
 import { t } from './i18n'
 import { marksMessage, renderMarked, type ImageMark } from './imageMarks'
+import { isUndoKey } from './markup'
 
 interface View {
   s: number
@@ -168,6 +169,7 @@ export function ImageViewer() {
         return
       }
       if (e.key === 'Escape') close()
+      else if (isUndoKey(e) && marking) setMarks((now) => now.slice(0, -1))
       else if (e.key === 'ArrowLeft') go(-1)
       else if (e.key === 'ArrowRight') go(1)
       else if (e.key === '+' || e.key === '=') zoomCentre(1.5)
@@ -186,7 +188,7 @@ export function ImageViewer() {
       opener.current = null
       if (back?.isConnected) back.focus()
     }
-  }, [open, close, go, zoomCentre, fit, actualSize])
+  }, [open, marking, close, go, zoomCentre, fit, actualSize])
   // The wheel zooms around the pointer; it needs a listener that may cancel the page's own scrolling.
   useEffect(() => {
     const b = body.current
