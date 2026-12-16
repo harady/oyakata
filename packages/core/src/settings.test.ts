@@ -608,6 +608,27 @@ test('a mode picked in a session stays its folder\'s once the next one is starte
   }
 })
 
+test('a session started in Plan mode leaves the mode offered next as it was', () => {
+  const offered = (state: AppState, cwd?: string) => newSessionDefaults(parseSettings(JSON.parse(JSON.stringify(state.settings ?? {}))), 'claude', cwd)
+  // Nothing remembered: the next one is offered no mode, while the model is remembered as ever.
+  const fresh = rememberStart(createInitialState(), 'claude', '/w/a', { model: 'opus', permission: 'plan' })
+  assert.deepEqual([offered(fresh, '/w/a'), offered(fresh)], [{ model: 'opus' }, { model: 'opus' }])
+  // A mode started with before, in this folder and as the general default, is offered again.
+  const before = rememberStart(createInitialState(), 'claude', '/w/a', { permission: 'acceptEdits' })
+  const planned = rememberStart(before, 'claude', '/w/a', { model: 'opus', permission: 'plan' })
+  assert.deepEqual([offered(planned, '/w/a'), offered(planned)], [{ model: 'opus', permission: 'acceptEdits' }, { model: 'opus', permission: 'acceptEdits' }])
+  // Default picked in the folder stays too.
+  const own = rememberStart({ ...before, settings: { ...before.settings, rememberedPermissions: { '/w/a': { claude: 'agent-own' } } } as AppSettings }, 'claude', '/w/a', { permission: 'plan' })
+  assert.equal(offered(own, '/w/a').permission, undefined)
+  assert.equal(offered(own).permission, 'acceptEdits')
+  // Plan mode an earlier version remembered for a folder is dropped on reading; chosen in the settings, it stays.
+  const old = { ...before, settings: { ...before.settings, rememberedPermissions: { '/w/a': { claude: 'plan', codex: 'read-only' } } } as AppSettings }
+  assert.equal(offered(old, '/w/a').permission, 'acceptEdits')
+  assert.deepEqual(parseSettings(JSON.parse(JSON.stringify(old.settings)))?.rememberedPermissions, { '/w/a': { codex: 'read-only' } })
+  const chosen = setNewSessionDefaults(createInitialState(), 'claude', { permission: 'plan' })
+  assert.equal(offered(rememberStart(chosen, 'claude', '/w/a', { permission: 'plan' }), '/w/a').permission, 'plan')
+})
+
 test('a strong mode remembered for the folder left does not follow to a folder with none', () => {
   const state = rememberPermission(createInitialState(), 'codex', '/w/a', 'full-access')
   const settings = state.settings

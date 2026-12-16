@@ -681,6 +681,9 @@ const REMEMBERED_FOLDERS_MAX = 50
 /** Remembered for a folder where Default was picked: the agent's own default, not a mode the settings name. */
 const AGENT_OWN_PERMISSION = 'agent-own'
 
+/** Plan mode (the same id for every agent that has it) is for the session at hand: never remembered from one. */
+const PLAN_PERMISSION = 'plan'
+
 /** One key for a folder however its path is written (slashes, a trailing one, case on Windows paths). */
 export function permissionFolderKey(cwd: string): string {
   const path = cwd.replace(/\\/g, '/').replace(/\/+$/, '')
@@ -713,7 +716,7 @@ export function rememberPickedPermission(state: AppState, sessionId: string): Ap
   if (!session || session.draft || !session.cwd || !hasLaunchOptions(session.vendor)) return state
   const { vendor, cwd, worktree } = session
   const picked = session.launch?.permission
-  if (picked === 'plan' || (picked && !permissionChoices(vendor).some((c) => c.id === picked))) return state
+  if (picked === PLAN_PERMISSION || (picked && !permissionChoices(vendor).some((c) => c.id === picked))) return state
   const folders = [cwd]
   if (worktree) {
     const [inside, top] = [permissionFolderKey(cwd), permissionFolderKey(worktree.path)]
@@ -727,11 +730,12 @@ export function rememberPickedPermission(state: AppState, sessionId: string): Ap
  * Remembers what a session was started with on the New session page: the permission mode for its
  * folder, and the model, effort and mode for the agent's next one anywhere. A mode the folder already
  * had remembered stays that folder's: starting with it as offered changes neither the folder's nor
- * the general one, so a mode picked for one folder never reaches the others.
+ * the general one, so a mode picked for one folder never reaches the others. Nor does Plan mode change
+ * either: the next session is offered the mode that would have been offered without it.
  */
 export function rememberStart(state: AppState, vendor: VendorId, cwd: string, launch: LaunchOptions | undefined): AppState {
   const remembered = state.settings?.rememberedPermissions?.[permissionFolderKey(cwd)]?.[vendor]
-  if (remembered && remembered === (launch?.permission ?? AGENT_OWN_PERMISSION)) {
+  if (launch?.permission === PLAN_PERMISSION || (remembered && remembered === (launch?.permission ?? AGENT_OWN_PERMISSION))) {
     return rememberStartedOptions(state, vendor, { ...launch, permission: state.settings?.newSessionDefaults?.[vendor]?.permission }, cwd)
   }
   return rememberStartedOptions(rememberPermission(state, vendor, cwd, launch?.permission), vendor, launch, cwd)
@@ -1380,6 +1384,8 @@ export function parseSettings(raw: unknown): AppSettings {
       if (!value || typeof value !== 'object') continue
       const entry: Partial<Record<VendorId, string>> = {}
       for (const [vendor, permission] of Object.entries(value as Record<string, unknown>)) {
+        // Earlier versions remembered a start in Plan mode.
+        if (permission === PLAN_PERMISSION) continue
         if (isVendorId(vendor) && hasLaunchOptions(vendor) && typeof permission === 'string' && (permission === AGENT_OWN_PERMISSION || permissionChoices(vendor).some((c) => c.id === permission))) entry[vendor] = permission
       }
       if (Object.keys(entry).length) byFolder[folder] = entry

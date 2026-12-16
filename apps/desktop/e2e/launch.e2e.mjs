@@ -422,6 +422,27 @@ try {
   check('the title comes from the first message', started?.title === 'echo first-message-ok', started?.title)
   check('a started session is listed in the sidebar', (await page.locator('.sidebar .session').count()) === 2)
 
+  // Plan mode is for the session started in it: the next one is offered the mode it would have been before.
+  const another = async () => {
+    await page.locator('.pane').first().getByRole('button', { name: 'New session in this pane' }).click()
+    await page.locator('.new-page').waitFor()
+    await page.locator('.new-page').getByRole('radio', { name: /^Claude/ }).click()
+    return page.locator('.new-page .permission-chip')
+  }
+  const planChip = await another()
+  await planChip.click()
+  await page.locator('.options-menu').getByRole('menuitemradio', { name: /Plan mode/ }).click()
+  check('Plan mode is picked on the page', (await planChip.innerText()) === 'Plan mode', await planChip.innerText())
+  await page.locator('.new-page textarea').fill('plan it')
+  await page.locator('.new-page textarea').press('Enter')
+  let plannedStart = false
+  for (const end = Date.now() + 20_000; !plannedStart && Date.now() < end; await page.waitForTimeout(200)) plannedStart = saved().sessions.some((x) => !x.draft && x.vendor === 'claude' && x.title === 'plan it' && x.launch?.permission === 'plan')
+  check('the session starts in Plan mode', plannedStart)
+  const afterPlan = await (await another()).innerText()
+  check('a session started in Plan mode does not offer it to the next one', afterPlan === 'Auto', afterPlan)
+  check('nor makes it the default', saved().settings.newSessionDefaults?.claude?.permission === 'acceptEdits' && JSON.stringify(Object.values(saved().settings.rememberedPermissions ?? {})) === JSON.stringify([{ claude: 'auto' }]), JSON.stringify(saved().settings))
+  await page.locator('.pane').first().getByRole('button', { name: 'Cancel' }).click()
+
   // About: the facts only, one a line, ready to copy into a bug report.
   await page.evaluate(() => window.oyakata.menuAction('about'))
   const about = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestAbout ?? ''))
