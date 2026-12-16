@@ -4,6 +4,23 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-16
+
+### Added
+- The usage bar shows the limits of each account added in Settings → Agents, beside the agent's usual one. An account that is not signed in says so.
+- A tool call that Claude Code's auto mode did not let run says **Blocked by auto mode** with the reason, instead of showing as failed.
+
+### Changed
+- The update channel setting says what each choice gives, and marks **Stable** as recommended.
+- The search box of the new tab menu says what it finds: sessions, tabs, files and URLs.
+
+### Fixed
+- With Claude Code's buddy (`/buddy`) beside its input box in a wide terminal, a message from another session was held and never went in, and the permission mode was not read.
+- In a folded run of tool calls with a failure, the marks of the finished calls were red too.
+
+### Security
+- `semver` is updated to 7.8.6 (GHSA-rfgr-cjwv-66j6).
+
 ## [0.1.6] - 2026-12-16
 
 ### Added
