@@ -2,7 +2,9 @@ import { homedir } from 'node:os'
 import { existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { execFileHidden } from '../shared/hiddenChild'
-import { parseAgyUsage, sessionEnv, type VendorUsage } from '@oyakata/core'
+import { parseAgyUsage, parseAgyUsageText, sessionEnv, type VendorUsage } from '@oyakata/core'
+import { acpAskAside } from './acpSessions.ts'
+import { sessionById } from './appState'
 import { isTestRun } from './hiddenRun'
 import { pipeCommand } from './pipeCommand'
 import { probe } from './probeProgram'
@@ -39,6 +41,18 @@ let needsSignIn: string | undefined
 /** The CLI itself said it is signed out: it is not started again until the user presses refresh. */
 export function agySaidSignedOut(command: string): boolean {
   return needsSignIn === command
+}
+
+/**
+ * The quota as an Antigravity chat that is open and at rest says it: its CLI runs already, so none is
+ * started, and it answers in about a second without a model. Null when there is no such chat, or its
+ * words are not understood; the CLI is asked then (askAgy).
+ */
+export async function askAgyChat(): Promise<VendorUsage | null> {
+  const text = await acpAskAside('usage', (id) => sessionById(id)?.vendor === 'antigravity')
+  const usage = text === null ? null : parseAgyUsageText(text, Date.now())
+  if (usage) needsSignIn = undefined
+  return usage
 }
 
 /** Reads the quota once (when it is asked is in usageSources.ts); null when there is nothing to keep. */
