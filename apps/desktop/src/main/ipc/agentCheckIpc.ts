@@ -11,7 +11,7 @@ import { makeAccountFolder } from '../vendorHome'
 import { refreshWindowsPath } from '../windowsPath'
 
 /** The folder of the account asked about. One just added may be asked about before the state with it arrives here. */
-function accountFolder(vendor: VendorId, folder: unknown): string | undefined {
+export function accountFolder(vendor: VendorId, folder: unknown): string | undefined {
   if (!hasAccounts(vendor) || !isFullPath(folder)) return undefined
   makeAccountFolder(folder)
   return folder

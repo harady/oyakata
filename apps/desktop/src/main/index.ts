@@ -127,6 +127,7 @@ import {
   savedSettings,
   sessionById,
   workingNow,
+  sessionAccountFolder,
 } from './appState'
 import { lastAnswer } from './sessionRead'
 
@@ -396,7 +397,7 @@ app.whenReady().then(async () => {
       if (conversationIdFromHook(event)) stopWatchingCodexSession(event.sessionId)
       // The session moved on, so a prompt still open in the chat was answered in the terminal.
       if (event.sessionId && SETTLING_EVENTS.has(event.name)) releaseSession(event.sessionId, { hooksOnly: true })
-      if (event.name === 'Stop' && codexSessions.has(event.sessionId)) codexTurnEnded()
+      if (event.name === 'Stop' && codexSessions.has(event.sessionId)) codexTurnEnded(sessionAccountFolder(event.sessionId))
       // A prompt of the person's own: what the session does from here is theirs to hear of.
       if (event.byPerson && event.sessionId) delegated.personPrompted(event.sessionId)
       send('agent:event', event)

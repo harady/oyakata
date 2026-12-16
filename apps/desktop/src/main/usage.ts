@@ -13,19 +13,22 @@
 //   saved (~/.grok/auth.json). The token goes only there.
 // - Claude Code's plan: named as `claude auth status --text` names it.
 //
+// An account beside an agent's usual one (core's accounts.ts) is read the same way, with its folder
+// named to the CLI, and kept on its own.
+//
 // When Codex, Antigravity and Grok Build are asked is in usageSources.ts.
 
 import { net } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { claudePlanText, signInAnswer } from './agentCheck'
+import { accountSignInAnswer, claudePlanText, signInAnswer } from './agentCheck'
 import { agySaidSignedOut, askAgy } from './agyUsage'
 import { askClaude } from './claudeUsage'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 import { isTestRun, runHidden } from './hiddenRun'
 import { USAGE_SOURCES, usageAsker, type AskedVendor } from './usageSources'
-import { claudePlanName, claudeReadingIsNew, keepClaudeWindows, parseClaudeStatusLineUsage, parseCodexRateLimits, parseGrokBilling, parseVendorUsage, sessionEnv, vendorById, type UsageWindow, type VendorId, type VendorUsage } from '@oyakata/core'
-import { grokHome } from './vendorHome.ts'
+import { accountEnv, accountKey, claudePlanName, claudeReadingIsNew, keepClaudeWindows, parseClaudeStatusLineUsage, parseCodexRateLimits, parseGrokBilling, parseVendorUsage, sessionEnv, usageKey, vendorById, type UsageWindow, type VendorId, type VendorUsage } from '@oyakata/core'
+import { accountHomes, grokHome, onAccountHomes } from './vendorHome.ts'
 
 const CODEX_TIMEOUT_MS = 20_000
 /** How long Codex is given to end once its input is closed, before it is stopped. */
@@ -34,7 +37,8 @@ const CODEX_END_WAIT_MS = 3_000
 let file = ''
 /** Where the app keeps its data: the CLI readings run there, in no project. */
 let dataFolder = ''
-const readings = new Map<VendorId, VendorUsage>()
+/** By usageKey: each agent's usual account, and each of its others. */
+const readings = new Map<string, VendorUsage>()
 let onChange: (list: VendorUsage[]) => void = () => {}
 
 /** Loads the last readings from `folder` and says where changes go. */
@@ -47,7 +51,7 @@ export function startUsage(folder: string, changed: (list: VendorUsage[]) => voi
     if (Array.isArray(raw)) {
       for (const r of raw) {
         const u = parseVendorUsage(r)
-        if (u) readings.set(u.vendor, u)
+        if (u) readings.set(usageKey(u.vendor, u.account), u)
       }
     }
   } catch {
@@ -55,9 +59,21 @@ export function startUsage(folder: string, changed: (list: VendorUsage[]) => voi
   }
 }
 
+/** The usual accounts first. */
 function list(): VendorUsage[] {
-  return [...readings.values()]
+  const all = [...readings.values()]
+  return [...all.filter((u) => !u.account), ...all.filter((u) => u.account)]
 }
+
+// An account no setting and no session names any more: what it last said goes too.
+onAccountHomes(() => {
+  const known = new Set([...accountHomes().claude, ...accountHomes().codex].map(accountKey))
+  const gone = [...readings].filter(([, u]) => u.account && !known.has(accountKey(u.account)))
+  if (!gone.length) return
+  for (const [key] of gone) readings.delete(key)
+  save()
+  onChange(list())
+})
 
 function save(): void {
   if (!file) return
@@ -69,26 +85,28 @@ function save(): void {
 }
 
 function store(u: VendorUsage): void {
-  readings.set(u.vendor, u)
+  readings.set(usageKey(u.vendor, u.account), u)
   save()
   onChange(list())
 }
 
 /** The usage each session's status line said last (see claudeReadingIsNew). */
 const lastClaudeWindows = new Map<string, UsageWindow[]>()
-/** When a session's status line last said any usage: the reading is current while sessions keep saying it. */
-let claudeSpokeAt = 0
+/** When a session's status line last said any usage, by account: the reading is current while its sessions keep saying it. */
+const claudeSpokeAt = new Map<string, number>()
 
-/** A Claude Code status line payload arrived. Payloads without usage are ignored. */
-export function recordClaudeStatusLine(payload: unknown, sessionId = ''): void {
-  const u = parseClaudeStatusLineUsage(payload, Date.now())
-  if (!u) return
-  const old = readings.get('claude')
+/** A Claude Code status line payload arrived, from a session of `account` (unset: the usual one). Payloads without usage are ignored. */
+export function recordClaudeStatusLine(payload: unknown, sessionId = '', account?: string): void {
+  const said = parseClaudeStatusLineUsage(payload, Date.now())
+  if (!said) return
+  const u: VendorUsage = account ? { ...said, account } : said
+  const key = usageKey('claude', account)
+  const old = readings.get(key)
   // A session idle since before a reset repeats its old numbers: only what a session changes is news.
   if (sessionId) {
-    const news = claudeReadingIsNew(old, lastClaudeWindows.get(sessionId), u.windows, u.readAt, claudeSpokeAt)
+    const news = claudeReadingIsNew(old, lastClaudeWindows.get(sessionId), u.windows, u.readAt, claudeSpokeAt.get(key) ?? 0)
     lastClaudeWindows.set(sessionId, u.windows)
-    claudeSpokeAt = u.readAt
+    claudeSpokeAt.set(key, u.readAt)
     if (!news) return
   }
   // What only `/usage` says (a model's week) stays beside the windows the status line says.
@@ -103,12 +121,13 @@ export function recordClaudeStatusLine(payload: unknown, sessionId = ''): void {
 /**
  * Codex's limits, as a running app-server says them after a turn (`account/rateLimits/updated`):
  * kept like the ones it is asked for, so the bar shows the newest. Its plan, which this does not
- * say, stays as it was read.
+ * say, stays as it was read. `account`: the one its session runs with (unset: the usual one).
  */
-export function recordCodexRateLimits(rateLimits: unknown): void {
-  const u = parseCodexRateLimits({ rateLimits }, null, Date.now())
-  if (u.state !== 'ok') return
-  const old = readings.get('codex')
+export function recordCodexRateLimits(rateLimits: unknown, account?: string): void {
+  const said = parseCodexRateLimits({ rateLimits }, null, Date.now())
+  if (said.state !== 'ok') return
+  const u: VendorUsage = account ? { ...said, account } : said
+  const old = readings.get(usageKey('codex', account))
   if (old && old.state === 'ok' && JSON.stringify(old.windows) === JSON.stringify(u.windows)) {
     old.readAt = u.readAt
     return
@@ -116,11 +135,35 @@ export function recordCodexRateLimits(rateLimits: unknown): void {
   store(old?.plan ? { ...u, plan: old.plan } : u)
 }
 
+/** Claude Code takes a while to say its usage: its accounts are asked one after another, not at once. */
+let claudeTurn: Promise<unknown> = Promise.resolve()
+
+/**
+ * Claude Code's usage with another account. Its sign-in is asked first (the usual one's is asked by
+ * the screens), so one not signed in says so; its plan's name is in the same answer.
+ */
+async function readClaudeAccount(command: string, inFront: () => boolean, account: string): Promise<VendorUsage | null> {
+  if (!inFront()) return null
+  const signIn = await claudeSignIn(() => accountSignInAnswer('claude', command, account), command, account)
+  if (signIn.signedOut) return { vendor: 'claude', state: 'signed-out', windows: [], readAt: Date.now() }
+  const reading = await askClaude(command, dataFolder || process.cwd(), inFront, account)
+  const old = readings.get(usageKey('claude', account))
+  const plan = signIn.plan ?? old?.plan
+  if (reading) return { ...reading, windows: keepClaudeWindows(reading.windows, old, reading.readAt), ...(plan ? { plan } : {}) }
+  // Signed in, with nothing said yet: no longer "not signed in".
+  return old?.windows.length ? null : { vendor: 'claude', state: 'waiting', windows: [], readAt: Date.now(), ...(plan ? { plan } : {}) }
+}
+
 const ask = usageAsker(
   {
     // What `/usage` leaves out (a failed reading, a changed wording) keeps the status line's numbers.
     claude: {
-      read: async (command, inFront) => {
+      read: async (command, inFront, account) => {
+        if (account) {
+          const run = claudeTurn.then(() => readClaudeAccount(command, inFront, account))
+          claudeTurn = run.catch(() => {})
+          return run
+        }
         const reading = await askClaude(command, dataFolder || process.cwd(), inFront)
         const plan = readings.get('claude')?.plan
         const old = readings.get('claude')
@@ -134,17 +177,17 @@ const ask = usageAsker(
       },
       waitsForPress: agySaidSignedOut,
     },
-    codex: { read: (command) => askCodex(command) },
+    codex: { read: (command, _inFront, account) => askCodex(command, account) },
     grok: { read: () => readGrok() },
   },
-  (vendor) => readings.get(vendor)?.readAt,
+  (vendor, account) => readings.get(usageKey(vendor, account))?.readAt,
   store,
 )
 
 /**
  * The readings for the bar, asking first the vendors whose turn it is (usageSources.ts; `force` is a
  * press of refresh). `commands` says how each CLI is started, and a vendor without a command is
- * not asked. A fixture file can stand in for live readings
+ * not asked. `accounts` are the folders of the agents' accounts beside the usual ones. A fixture file can stand in for live readings
  * (`OYAKATA_USAGE_FIXTURE`, for the screen checks).
  */
 export async function readUsage(
@@ -152,6 +195,7 @@ export async function readUsage(
   force: boolean,
   foreground: () => boolean,
   refreshAgy: boolean,
+  accounts: Partial<Record<VendorId, string[]>> = {},
 ): Promise<VendorUsage[]> {
   const fixture = process.env.OYAKATA_USAGE_FIXTURE
   if (fixture) return fixtureReadings(fixture)
@@ -164,38 +208,40 @@ export async function readUsage(
     if (!command || (source.inTests === 'never' ? isTestRun() : own(source.vendor, command))) continue
     if (source.vendor === 'codex') codexCommand = command
     const pressed = force || (source.vendor === 'antigravity' && refreshAgy)
-    const run = ask(source.vendor, command, pressed ? 'onPress' : 'onItsOwn', foreground)
-    if (run && source.waited) waits.push(run)
+    for (const account of [undefined, ...(accounts[source.vendor] ?? [])]) {
+      const run = ask(source.vendor, command, pressed ? 'onPress' : 'onItsOwn', foreground, account)
+      if (run && source.waited) waits.push(run)
+    }
   }
   await Promise.all(waits)
   // Claude Code's plan, as its sign-in check says it, beside the usage its sessions report.
   const claude = readings.get('claude')
   const claudeCommand = own('claude', commands.claude?.trim()) ? undefined : commands.claude?.trim()
-  const plan = claudeCommand ? await claudePlan(claudeCommand) : undefined
+  const { plan } = claudeCommand ? await claudeSignIn(() => signInAnswer('claude', claudeCommand), claudeCommand) : { plan: undefined }
   // Before any session replied, the plan shows with "after a reply".
   if (plan && claude?.plan !== plan) store(claude ? { ...claude, plan } : { vendor: 'claude', state: 'waiting', windows: [], readAt: Date.now(), plan })
   return list()
 }
 
 /** The last reading of a vendor, marked as not current, when a new one cannot be had. */
-function stale(vendor: AskedVendor, detail: string): VendorUsage {
-  const old = readings.get(vendor)
+function stale(vendor: AskedVendor, detail: string, account?: string): VendorUsage {
+  const old = readings.get(usageKey(vendor, account))
   return { vendor, state: 'unavailable', windows: old?.windows ?? [], readAt: Date.now(), detail, ...(old?.plan ? { plan: old.plan } : {}) }
 }
 
 /**
- * Claude Code's plan, in the words of `claude auth status --text`; when that has no name to give (an
+ * Whether Claude Code is signed out, and its plan: in the words of `claude auth status --text`; when that has no name to give (an
  * older version, or a changed wording), from the subscription and tier of the sign-in check, whose
  * answer is shared. Its sign-in record is never read.
  */
-async function claudePlan(command: string): Promise<string | undefined> {
+async function claudeSignIn(answer: () => Promise<string>, command: string, account?: string): Promise<{ signedOut?: boolean; plan?: string }> {
   try {
-    const status = JSON.parse(await signInAnswer('claude', command)) as { subscriptionType?: unknown; planTier?: unknown }
+    const status = JSON.parse(await answer()) as { loggedIn?: unknown; subscriptionType?: unknown; planTier?: unknown }
     // Signed out, or not on a subscription: there is no plan to name, so nothing more is run.
-    if (typeof status.subscriptionType !== 'string' || !status.subscriptionType) return undefined
-    return (await claudePlanText(command)) ?? claudePlanName(status.subscriptionType, status.planTier)
+    if (typeof status.subscriptionType !== 'string' || !status.subscriptionType) return { signedOut: status.loggedIn === false }
+    return { plan: (await claudePlanText(command, account)) ?? claudePlanName(status.subscriptionType, status.planTier) }
   } catch {
-    return undefined
+    return {}
   }
 }
 
@@ -249,10 +295,10 @@ async function readGrok(): Promise<VendorUsage | null> {
 /** The Codex command the bar last asked with. */
 let codexCommand = ''
 
-/** A Codex session finished a turn: its usage has moved, so read it again (not too often: usageSources.ts). */
-export function codexTurnEnded(): void {
+/** A Codex session finished a turn: the usage of its account has moved, so read it again (not too often: usageSources.ts). */
+export function codexTurnEnded(account?: string): void {
   if (!codexCommand || process.env.OYAKATA_USAGE_FIXTURE) return
-  void ask('codex', codexCommand, 'afterTurn', () => false)
+  void ask('codex', codexCommand, 'afterTurn', () => false, account)
 }
 
 function fixtureReadings(path: string): VendorUsage[] {
@@ -272,19 +318,19 @@ function fixtureReadings(path: string): VendorUsage[] {
   }
 }
 
-/** Asks `codex app-server` once. */
-function askCodex(command: string): Promise<VendorUsage> {
-  const unavailable = (detail: string) => stale('codex', detail)
+/** Asks `codex app-server` once, with the folder of `account` (unset: the usual one). */
+function askCodex(command: string, account?: string): Promise<VendorUsage> {
+  const unavailable = (detail: string) => stale('codex', detail, account)
   return new Promise((resolve) => {
     // The user's shell resolves the command as for sessions (npm shims on Windows need one).
-    const child = runHidden(`${command} app-server`, { input: true, env: sessionEnv(process.env) })
+    const child = runHidden(`${command} app-server`, { input: true, env: { ...sessionEnv(process.env), ...accountEnv('codex', account) } })
     let exited = false
     child.onExit(() => {
       exited = true
     })
     let done = false
     let buf = ''
-    let account: unknown = undefined
+    let signIn: unknown = undefined
     let limits: unknown = undefined
     const finish = (u: VendorUsage) => {
       if (done) return
@@ -321,13 +367,13 @@ function askCodex(command: string): Promise<VendorUsage> {
           send({ id: 2, method: 'account/read', params: {} })
           send({ id: 3, method: 'account/rateLimits/read' })
         } else if (msg.id === 2) {
-          account = msg.error ? null : msg.result
+          signIn = msg.error ? null : msg.result
         } else if (msg.id === 3) {
           limits = msg.error ? null : msg.result
         }
-        if (account !== undefined && limits !== undefined) {
+        if (signIn !== undefined && limits !== undefined) {
           // A signed-out Codex answers the rate limit question with an error.
-          finish(parseCodexRateLimits(limits, account, Date.now()))
+          finish(parseCodexRateLimits(limits, signIn, Date.now()))
         }
       }
     })

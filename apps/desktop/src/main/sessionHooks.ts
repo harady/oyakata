@@ -8,7 +8,7 @@ import { delimiter, dirname, join } from 'node:path'
 import { ACCOUNT_ENV_NAMES, type AgentHookEvent, claudeSecretServer, CLAUDE_HTML_TOOL, CLAUDE_SECRET_TOOL, codexGuideConfig, claudeHookSettings, type ClaudePeer, claudeStatusLineRelay, CLI_PORT_FILE, CLI_PORT_FILE_VAR, CLI_RUNTIME_VAR, CLI_SCRIPT_NAME, CLI_SESSION_VAR, CLI_TOKENS_DIR, CLI_URL_VAR, cliTokensFileName, CODEX_GUIDE_POINTER, codexHookArgs, codexHookRelay, codexPermissionRelay, codexSetsDeveloperInstructions, type AgentInfo, claudeStatusLineUncounted, compactedContextUsage, type ContextUsage, isOwnGrokHookFile, parseClaudePeer, parseClaudeStatusLineInfo, parseEnvLines, peerNameFor, pickClaudeStatusLine, parseState, quoteShellArg, sessionEnv, allVendors, withCliEnv, withCliTokenHash } from '@oyakata/core'
 import { cliTokenHash, hookEndpoints, type HookServer } from '../host/hookServer'
 import type { AgentEvent, SpawnRequest, StatusSource } from '../shared/api'
-import { appState, hasOwnAccount, savedSettings, sessionById } from './appState'
+import { appState, sessionAccountFolder, savedSettings, sessionById } from './appState'
 import { readClaudeCompacted, readCodexInfo } from './chatWatch'
 import { claudeSessions, codexSessions, hiddenWindow, lastAgentInfo, ptys, send } from './mainContext'
 import { hostHookKeys } from './sessionHost'
@@ -86,8 +86,7 @@ export function contextOf(sessionId: string): ContextUsage | undefined {
  * itself (model, effort, fast mode, context), sent to the renderer when it changed.
  */
 export function onStatusLine(payload: unknown, sessionId: string): void {
-  // The usage bar shows the usual account: another account's numbers are not written over its own.
-  if (!hasOwnAccount(sessionId)) recordClaudeStatusLine(payload, sessionId)
+  recordClaudeStatusLine(payload, sessionId, sessionAccountFolder(sessionId))
   if (!sessionId || !ptys.has(sessionId)) return
   const info = parseClaudeStatusLineInfo(payload)
   if (!info) return

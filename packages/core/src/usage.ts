@@ -7,6 +7,7 @@
 //   own status line, so the terminal looks the same as before.
 // - Codex answers `account/rateLimits/read` through `codex app-server`.
 
+import { accountKey } from './accounts.ts'
 import type { VendorId } from './index.ts'
 
 export interface UsageWindow {
@@ -32,6 +33,8 @@ export type UsageState =
 
 export interface VendorUsage {
   vendor: VendorId
+  /** The folder of the account this is of (see accounts.ts); without it, the agent's usual one. */
+  account?: string
   state: UsageState
   windows: UsageWindow[]
   /** The plan name the vendor reports, such as "Pro". */
@@ -40,6 +43,9 @@ export interface VendorUsage {
   readAt: number
   detail?: string
 }
+
+/** One name for each account's usage: an agent's usual account, or one of its others. */
+export const usageKey = (vendor: VendorId, account?: string): string => (account ? `${vendor}\n${accountKey(account)}` : vendor)
 
 /** Usage at or above this share gets a warning mark. */
 export const USAGE_WARN_PERCENT = 80
@@ -421,6 +427,7 @@ export function parseVendorUsage(raw: unknown): VendorUsage | null {
   if (!states.includes(u.state as UsageState)) return null
   return {
     vendor: u.vendor as VendorId,
+    ...(typeof u.account === 'string' && u.account ? { account: u.account } : {}),
     state: u.state as UsageState,
     windows,
     readAt,

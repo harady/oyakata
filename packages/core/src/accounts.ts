@@ -26,13 +26,13 @@ export function hasAccounts(vendor: VendorId): vendor is AccountVendor {
 }
 
 /** One spelling of a folder, to compare two. Case counts except on a Windows path. */
-function sameKey(folder: string): string {
+export function accountKey(folder: string): string {
   const path = folder.replace(/\\/g, '/').replace(/\/+$/, '')
   return /^[a-z]:/i.test(path) ? path.toLowerCase() : path
 }
 
 export function sameAccountFolder(a: string | undefined, b: string | undefined): boolean {
-  return a === undefined || b === undefined ? a === b : sameKey(a) === sameKey(b)
+  return a === undefined || b === undefined ? a === b : accountKey(a) === accountKey(b)
 }
 
 /** An account as saved or typed, if usable: a name, and the full path of a folder on this computer. */

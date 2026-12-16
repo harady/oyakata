@@ -3,13 +3,17 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  accountOfFolder,
   currentWindows,
   formatAgo,
   formatResetIn,
   fullestWindow,
   keepAwakeMode,
   orderVendorsByUse,
+  sameAccountFolder,
+  usageKey,
   usageLevel,
+  vendorAccounts,
   vendorById,
   windowElapsedPercent,
   vendorCommand,
@@ -74,7 +78,13 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
     ...(grok.check?.installed ? { grok: ask('grok', true) } : {}),
     ...(agy.check?.installed && !hidden.includes('antigravity') ? { antigravity: ask('antigravity', true) } : {}),
   }
-  const commandsKey = JSON.stringify(commands)
+  // The accounts added in the settings, beside each agent's usual one.
+  const accounts: Partial<Record<VendorId, string[]>> = {}
+  for (const vendor of USAGE_VENDORS) {
+    const folders = vendorAccounts(props.state.settings, vendor).map((a) => a.folder)
+    if (folders.length && !hidden.includes(vendor)) accounts[vendor] = folders
+  }
+  const asked = JSON.stringify([commands, accounts])
   const [readings, setReadings] = useState<VendorUsage[]>([])
   const [now, setNow] = useState(() => Date.now())
   const [busy, setBusy] = useState(false)
@@ -88,16 +98,17 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
 
   const refresh = useCallback(
     (force: boolean, refreshAgy = false) => {
+      const [commands, accounts] = JSON.parse(asked) as [Partial<Record<VendorId, string>>, Partial<Record<VendorId, string[]>>]
       setBusy(true)
       void window.oyakata
-        .readUsage(JSON.parse(commandsKey) as Partial<Record<VendorId, string>>, force, refreshAgy)
+        .readUsage(commands, force, refreshAgy, accounts)
         .then(setReadings)
         .finally(() => {
           setBusy(false)
           setNow(Date.now())
         })
     },
-    [commandsKey],
+    [asked],
   )
   useEffect(() => {
     refresh(false)
@@ -168,16 +179,19 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
 
   const installed = USAGE_VENDORS.filter((vendor) => checks[vendor]?.installed === true)
 
-  // One entry per visible vendor that is installed (or not known to be missing).
+  // One entry per visible vendor that is installed (or not known to be missing), then one for each of its other accounts.
   const shown: VendorUsage[] = USAGE_VENDORS.filter((vendor) => !hidden.includes(vendor)).flatMap((vendor) => {
     const check = checks[vendor]
     if (check?.installed === false) return []
     // Grok only once it is known to be here, with a reading.
     if (vendor === 'grok' && (!check?.installed || !readings.some((r) => r.vendor === vendor))) return []
-    const reading = readings.find((r) => r.vendor === vendor)
+    const readingOf = (account?: string) => readings.find((r) => r.vendor === vendor && sameAccountFolder(r.account, account))
+    const none = { vendor, state: vendor === 'claude' ? ('waiting' as const) : ('unavailable' as const), windows: [], readAt: now }
+    const others = (accounts[vendor] ?? []).map((account): VendorUsage => readingOf(account) ?? { ...none, account })
+    const reading = readingOf()
     if (vendor === 'antigravity') return reading ? [reading] : []
-    if (check?.signIn === 'signed-out') return [{ vendor, state: 'signed-out', windows: [], readAt: reading?.readAt ?? now }]
-    return [reading ?? { vendor, state: vendor === 'claude' ? 'waiting' : 'unavailable', windows: [], readAt: now }]
+    if (check?.signIn === 'signed-out') return [{ vendor, state: 'signed-out', windows: [], readAt: reading?.readAt ?? now }, ...others]
+    return [reading ?? none, ...others]
   })
   // Both the bar and the list follow the vendors' use over the last 7 days. The order is worked
   // out when the window starts and when the date changes (on the existing clock tick), then kept,
@@ -190,6 +204,9 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
   const order = orderAt.current.order
   shown.sort((a, b) => order.indexOf(a.vendor) - order.indexOf(b.vendor))
   const sorted = shown
+  const accountName = (u: VendorUsage) => accountOfFolder(props.state.settings, u.vendor, u.account)?.name
+  // More entries than there are agents (several accounts): each shows its fullest window, and they wrap.
+  const many = shown.length > USAGE_VENDORS.length
 
   return (
     // Along the bottom: usage on the left, keep awake at the right end.
@@ -209,7 +226,7 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
     >
       {shown.length > 0 && (
         <button
-          className={`usage-summary ${open ? 'on' : ''}`}
+          className={`usage-summary ${open ? 'on' : ''} ${many ? 'many' : ''}`}
           aria-haspopup="dialog"
           aria-expanded={open}
           title={t('Subscription usage. Click for details.')}
@@ -220,7 +237,7 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
           }}
         >
           {shown.map((u) => (
-            <VendorSummary key={u.vendor} usage={u} now={now} show={show} display={display} />
+            <VendorSummary key={usageKey(u.vendor, u.account)} usage={u} account={accountName(u)} now={now} show={show} display={many ? 'compact' : display} />
           ))}
         </button>
       )}
@@ -274,7 +291,7 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
             </button>
           </div>
           {sorted.map((u) => (
-            <VendorDetail key={u.vendor} usage={u} now={now} show={show} display={display} />
+            <VendorDetail key={usageKey(u.vendor, u.account)} usage={u} account={accountName(u)} now={now} show={show} display={display} />
           ))}
         </div>
       )}
@@ -297,8 +314,8 @@ function Meter(props: { window: UsageWindow; show: Show; now: number; small?: bo
   )
 }
 
-/** The bar's part for one vendor: name, then each window as a small meter and a share. */
-function VendorSummary(props: { usage: VendorUsage; now: number; show: Show; display: UsageDisplay }) {
+/** The bar's part for one vendor (or one of its other accounts, by name): name, then each window as a small meter and a share. */
+function VendorSummary(props: { usage: VendorUsage; account?: string; now: number; show: Show; display: UsageDisplay }) {
   const { usage: u, now, display, show } = props
   const agy = u.vendor === 'antigravity'
   const label = vendorById(u.vendor).label
@@ -309,9 +326,10 @@ function VendorSummary(props: { usage: VendorUsage; now: number; show: Show; dis
   const windows = top && (agy || display === 'compact' || all.length > 2) ? [top] : all
   const warn = top && usageLevel(top.usedPercent) !== 'normal'
   return (
-    <span className={`usage-vendor ${warn ? 'warn' : ''}`} data-vendor={u.vendor}>
+    <span className={`usage-vendor ${warn ? 'warn' : ''}`} data-vendor={u.vendor} data-account={props.account}>
       <span className="usage-dot" aria-hidden="true" />
       <span className="usage-name">{label}</span>
+      {props.account && <span className="usage-account" title={props.account}>{props.account}</span>}
       {u.state === 'ok' || (u.state === 'unavailable' && windows.length > 0) ? (
         windows.length > 0 ? (
           windows.map((w) => (
@@ -335,7 +353,7 @@ function VendorSummary(props: { usage: VendorUsage; now: number; show: Show; dis
 }
 
 /** One vendor in the list: plan, when read, and each window with its reset time. */
-function VendorDetail(props: { usage: VendorUsage; now: number; show: Show; display: UsageDisplay }) {
+function VendorDetail(props: { usage: VendorUsage; account?: string; now: number; show: Show; display: UsageDisplay }) {
   const { usage: u, now, display, show } = props
   const all = currentWindows(u, now)
   const top = display === 'compact' && u.vendor !== 'antigravity' ? fullestWindow(u, now) : null
@@ -344,10 +362,11 @@ function VendorDetail(props: { usage: VendorUsage; now: number; show: Show; disp
   const vendor = vendorById(u.vendor)
   const openPage = t('Open the {name} usage page in your browser', { name: vendor.label })
   return (
-    <section className="usage-card" data-vendor={u.vendor}>
+    <section className="usage-card" data-vendor={u.vendor} data-account={props.account}>
       <div className="usage-card-head">
         <span className="usage-dot" aria-hidden="true" />
         <strong>{vendor.label}</strong>
+        {props.account && <span className="usage-account" title={props.account}>{props.account}</span>}
         {u.plan && <span className="usage-plan">{u.plan}</span>}
         {vendor.usageUrl && (
           <button type="button" className="usage-page" aria-label={openPage} title={openPage} onClick={() => window.open(vendor.usageUrl)}>
