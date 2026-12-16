@@ -100,7 +100,7 @@ import {
 import { LaunchOptionFields, SignInNote, useAgentCheck, useAgentUpdate } from './agents'
 import { CopyTextButton } from './chatMarkdown'
 import type { AppInfo, MemorySnapshot, ProjectTools, UpdateStatus } from '../../shared/api'
-import { t } from './i18n'
+import { t, tAt } from './i18n'
 import { McpServers } from './mcpServers'
 import { KeepAwakeSetting } from './keepAwake'
 import { PhoneGroup } from './mobileSettings'
@@ -790,13 +790,12 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
         <label className="setting-name" htmlFor="update-channel">{t('Update channel')}</label>
         <div className="update-row">
           <select id="update-channel" value={channel} onChange={(e) => setChannel(e.target.value === 'latest' ? 'latest' : 'stable')}>
-            {/* The channels' names, the same in every language (as agents' CLIs name theirs). */}
-            <option value="stable">Stable</option>
-            <option value="latest">Latest</option>
+            <option value="stable">{t('Stable (recommended)')}</option>
+            <option value="latest">{tAt('Update channel', 'Latest')}</option>
           </select>
           <span className="hint">{t(channel === 'latest'
-            ? 'Each new version as soon as it is out.'
-            : 'A new version once it has been used for a day without problems.')}</span>
+            ? 'Each new version as soon as it is out. It may still have problems.'
+            : 'Each version a day after it is out, if no serious problem was found.')}</span>
         </div>
       </div>}
       <div className="setting" {...settingTarget('install-update')}>
