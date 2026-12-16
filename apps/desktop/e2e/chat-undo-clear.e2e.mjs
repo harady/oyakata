@@ -142,7 +142,8 @@ for (const chatOnly of [true, false]) {
     check(`${name}: and its agent is started again in it`, await ready(2) && resumes(starts()[1]), JSON.stringify(starts()))
 
     await send('/clear')
-    await undo().waitFor({ timeout: 20_000 })
+    check(`${name}: cleared again, it offers to undo that too`, await until(async () => (await undo().count()) === 1),
+      JSON.stringify({ box: await chat().locator('.composer textarea').inputValue(), chat: await chat().innerText(), starts: starts().length }))
     check(`${name}: that it was cleared is saved`, await until(() => saved().clearedAt > 0 && saved().vendorSessionId === OLD), JSON.stringify(saved()))
     await closeApp(app)
     const before = starts().length
