@@ -843,7 +843,7 @@ export interface OyakataApi {
   /** The names of the commands a chat with no terminal said it takes; null while it has not said. */
   acpCommandNames(sessionId: string): Promise<string[] | null>
   /** A folder's files, relative to it. */
-  composerFiles(cwd: string): Promise<string[]>
+  composerFiles(cwd: string, sessionId?: string): Promise<string[]>
   findFileContents(folder: string, query: string): Promise<FileContentSearch>
   /**
    * Installed and signed in? Cached until `force`; the model lists and default

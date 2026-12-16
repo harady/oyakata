@@ -46,7 +46,7 @@ import { SubagentEnds } from '../shared/subagentEnds'
 import { cleanAttachments } from './attachments'
 import { DraftAttachments } from './draftAttachments'
 import { actInWindow, INTO_TURN_ACT_MS, phoneAct, startScheduledRun } from './pageActs'
-import { unwatchChat, watchChat } from './chatWatch'
+import { readOlderChat, readToolDetail, unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseSession, SETTLING_EVENTS } from './approvals'
 import { holdSecret, secretFolderName, setupSecrets, sweepSecrets } from './secrets'
 import { browserCommand, requestTab, setupAgentBrowser, browserFolderName, sweepBrowserPictures } from './agentBrowser'
@@ -136,6 +136,9 @@ import {
   sessionAccountFolder,
 } from './appState'
 import { lastAnswer } from './sessionRead'
+import { discoveredCommands, folderFiles } from './composerSources'
+import { acpCommands } from './acpSessions'
+import { streamCommands } from './claudeStreamSessions'
 
 // Development and test hooks:
 //   OYAKATA_USER_DATA    use a separate data folder (keeps tests away from your real state)
@@ -213,6 +216,12 @@ function testTailscaleState(): TailscaleState {
     // None given.
   }
   return { installed: false }
+}
+
+/** A session whose chat a phone can read, with its conversation; null for any other. */
+function phoneChatOf(sessionId: string): { vendor: 'claude' | 'codex'; vendorSessionId: string } | null {
+  const s = sessionById(sessionId)
+  return s && (s.vendor === 'claude' || s.vendor === 'codex') && s.vendorSessionId ? { vendor: s.vendor, vendorSessionId: s.vendorSessionId } : null
 }
 
 /** What a phone is shown: the sessions as the state has them, with their status here. */
@@ -640,10 +649,17 @@ app.whenReady().then(async () => {
     onDevices: () => send('mobile:devices-changed'),
     snapshot: phoneSnapshot,
     hooks: {
-      watchChat: (key, sessionId, from, sendEntries) => {
-        const s = sessionById(sessionId)
-        if (!s || (s.vendor !== 'claude' && s.vendor !== 'codex') || !s.vendorSessionId) return false
-        return watchChat(key, s.vendor, s.vendorSessionId, sendEntries, from, () => sessionFolders.get(sessionId))
+      watchChat: (key, sessionId, from, fromEnd, sendEntries) => {
+        const s = phoneChatOf(sessionId)
+        return !!s && watchChat(key, s.vendor, s.vendorSessionId, sendEntries, from, () => sessionFolders.get(sessionId), undefined, fromEnd && 'light')
+      },
+      olderChat: async (sessionId, conversation, before) => {
+        const s = phoneChatOf(sessionId)
+        return s?.vendorSessionId === conversation ? await readOlderChat(s.vendor, conversation, before, true) : { entries: [], from: 0 }
+      },
+      chatDetail: async (sessionId, conversation, toolIds) => {
+        const s = phoneChatOf(sessionId)
+        return s?.vendorSessionId === conversation ? await readToolDetail(s.vendor, conversation, toolIds) : []
       },
       unwatchChat: (key) => unwatchChat(key),
       act: phoneAct,
@@ -658,6 +674,12 @@ app.whenReady().then(async () => {
       lastAnswer: async (sessionId) => {
         const session = sessionById(sessionId)
         return (session && (await lastAnswer(session))) ?? ''
+      },
+      composerList: async (sessionId, kind) => {
+        const session = sessionById(sessionId)
+        if (!session) return []
+        if (kind === 'files') return folderFiles(session.cwd)
+        return [...streamCommands(sessionId), ...acpCommands(sessionId), ...discoveredCommands(session.vendor, session.cwd, session.account?.folder)]
       },
       changes: (sessionId, file) => phoneChanges(sessionById(sessionId)?.cwd, file),
       answerApproval: (id, answer) => {

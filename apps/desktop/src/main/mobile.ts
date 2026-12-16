@@ -63,8 +63,16 @@ let server: Server | null = null
 let listening = { port: 0, error: '' }
 /** What the app does for a phone (see initMobile): it follows a chat, acts in a terminal, answers an approval. */
 export interface MobileHooks {
-  /** Follows a session's chat for one reader (`key`), sending what is read; false when the session has no chat to read. */
-  watchChat(key: string, sessionId: string, from: number, send: (entries: ChatEntry[], reset: boolean, at: number) => void): boolean
+  /**
+   * Follows a session's chat for one reader (`key`), sending what is read; false when the session has
+   * no chat to read. `fromEnd`: a long one is given from its end, its calls kept short (see `before`
+   * of chatWatch.ts's Send), and the rest when asked for (olderChat, chatDetail).
+   */
+  watchChat(key: string, sessionId: string, from: number, fromEnd: boolean, send: (entries: ChatEntry[], reset: boolean, at: number, caughtUp: boolean, before?: number) => void): boolean
+  /** The part of a session's conversation (by its ID) before `before`, kept short; `from` is where it starts. */
+  olderChat(sessionId: string, conversation: string, before: number): Promise<{ entries: ChatEntry[]; from: number }>
+  /** Some tool calls of a session's conversation in full, with their results. */
+  chatDetail(sessionId: string, conversation: string, toolIds: string[]): Promise<ChatEntry[]>
   unwatchChat(key: string): void
   /** Does in a session's terminal what the phone asked (see MobileAct); whether it was done. */
   act(sessionId: string, act: MobileAct): Promise<boolean>
@@ -76,9 +84,17 @@ export interface MobileHooks {
   chatsShown(deviceId: string, sessionIds: string[]): void
   /** The answer a session's conversation ends with; empty when there is none to read. */
   lastAnswer(sessionId: string): Promise<string>
+  /**
+   * What the message box offers for a session: its commands and skills, or the files of its folder.
+   * The folder is the session's own, read here: a phone never says one.
+   */
+  composerList(sessionId: string, kind: 'commands' | 'files'): Promise<unknown[]>
   /** What a session's folder has changed, or the diff of one file of it, to read (see phoneChanges.ts). */
   changes(sessionId: string, file?: MobileFileAsk): Promise<PhoneChangesAnswer>
 }
+/** The most a phone is sent of one list: about 1 MB of paths, a few seconds on a mobile network. */
+const COMPOSER_FILES_MOST = 20_000
+const COMPOSER_COMMANDS_MOST = 2_000
 let hooks: MobileHooks | null = null
 /** Numbers the chats followed, so each has a key of its own. */
 let chatStreams = 0
@@ -440,6 +456,14 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     // Only its end is shown (see turnAnswer.tsx), so only its end is sent.
     return send(res, 200, { text: /^[A-Za-z0-9_-]{1,80}$/.test(sessionId) ? (await hooks.lastAnswer(sessionId)).slice(-4000) : '' })
   }
+  // What a "/" or an "@" in a message box offers (the page filters it as the person types).
+  if (req.method === 'GET' && url === '/api/composer' && hooks) {
+    const query = new URL(req.url ?? '/', 'http://phone').searchParams
+    const sessionId = query.get('session') ?? ''
+    const kind = query.get('kind')
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId) || (kind !== 'commands' && kind !== 'files')) return send(res, 400, { error: 'Not a list.' })
+    return send(res, 200, { items: (await hooks.composerList(sessionId, kind)).slice(0, kind === 'files' ? COMPOSER_FILES_MOST : COMPOSER_COMMANDS_MOST) })
+  }
   if (req.method === 'GET' && url === '/api/changes' && hooks) {
     const query = new URL(req.url ?? '/', 'http://phone').searchParams
     const sessionId = query.get('session') ?? ''
@@ -477,13 +501,15 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   }
   if (req.method === 'GET' && url === '/api/chat' && hooks) {
     // A session's chat: what it has so far (or since `from`), then each line as it comes, one JSON object a line.
+    // `end=1`: only the end of a long one (`before`: where it starts). A page from before that asks
+    // without it, and knows no way to the rest: it is given the whole, as it always was.
     const query = new URL(req.url ?? '/', 'http://phone').searchParams
     const sessionId = query.get('session') ?? ''
     const from = Number(query.get('from') ?? 0)
     const key = `phone:${device.id}:${++chatStreams}\n${sessionId}`
     res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' })
-    const ok = /^[A-Za-z0-9_-]{1,80}$/.test(sessionId) && hooks.watchChat(key, sessionId, Number.isSafeInteger(from) && from > 0 ? from : 0, (entries, reset, at) => {
-      res.write(`${JSON.stringify({ kind: 'entries', entries, reset, at })}\n`)
+    const ok = /^[A-Za-z0-9_-]{1,80}$/.test(sessionId) && hooks.watchChat(key, sessionId, Number.isSafeInteger(from) && from > 0 ? from : 0, query.get('end') === '1', (entries, reset, at, caughtUp, before) => {
+      res.write(`${JSON.stringify({ kind: 'entries', entries, reset, at, caughtUp, before })}\n`)
     })
     if (!ok) {
       res.end(`${JSON.stringify({ kind: 'none' })}\n`)
@@ -503,6 +529,19 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     chatReaders.add(reader)
     req.on('close', reader.end)
     return
+  }
+  if (req.method === 'GET' && url === '/api/chat-older' && hooks) {
+    const query = new URL(req.url ?? '/', 'http://phone').searchParams
+    const sessionId = query.get('session') ?? ''
+    const before = Number(query.get('before') ?? Number.NaN)
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId) || !Number.isSafeInteger(before) || before <= 0) return send(res, 400, { error: 'Not something a phone can ask.' })
+    return send(res, 200, await hooks.olderChat(sessionId, query.get('conversation') ?? '', before))
+  }
+  if (req.method === 'POST' && url === '/api/chat-detail' && hooks) {
+    const body = (await readBody(req, 256 * 1024)) as { session?: unknown; conversation?: unknown; tools?: unknown } | null
+    const sessionId = typeof body?.session === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(body.session) ? body.session : ''
+    if (!sessionId || typeof body?.conversation !== 'string' || !Array.isArray(body.tools)) return send(res, 400, { error: 'Not something a phone can ask.' })
+    return send(res, 200, { entries: await hooks.chatDetail(sessionId, body.conversation, body.tools.filter((id): id is string => typeof id === 'string')) })
   }
   if (req.method === 'POST' && url === '/api/photo') {
     // A picture the phone has shrunk (see MOBILE_PHOTO_BYTES), saved as the chat saves a pasted image; the
