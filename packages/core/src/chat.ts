@@ -11,6 +11,7 @@
 // The file's format is Claude Code's own and is not documented, so everything
 // here is defensive: a line that cannot be understood is skipped, never fatal.
 
+import { autoModeBlockOf, type AutoModeBlock } from './autoModeBlock.ts'
 import { claudeEdits, recordedPatch, type FileEdit, type RecordedPatch } from './fileChanges.ts'
 
 export interface ChatUser {
@@ -56,6 +57,8 @@ export interface ChatTool {
   summary: string
   result?: string
   isError?: boolean
+  /** Set when Claude Code's auto mode did not let the call run: it did not fail, it never ran. */
+  autoMode?: AutoModeBlock
   /** The agent's task list, when the call sets it (Claude Code's TodoWrite, Codex's update_plan). */
   todos?: ChatTodo[]
   /** The files the call changes, when it is an edit. */
@@ -814,7 +817,8 @@ export function reduceChat(items: readonly ChatItem[], entries: readonly ChatEnt
         const edits = e.patch && tool.edits?.length === 1 ? [{ ...tool.edits[0]!, ...e.patch }] : tool.edits
         // Questions are answered by their result.
         const asks = tool.asks && !e.isError ? answerAsks(tool.asks, e.text) : tool.asks
-        next[at] = { ...tool, result: e.text, isError: e.isError, ...(edits ? { edits } : {}), ...(e.images?.length ? { images: e.images, ...(e.at !== undefined ? { imagesAt: e.at } : {}) } : {}), ...(asks ? { asks } : {}) }
+        const autoMode = e.isError ? autoModeBlockOf(e.text) : null
+        next[at] = { ...tool, result: e.text, isError: e.isError, ...(autoMode ? { autoMode } : {}), ...(edits ? { edits } : {}), ...(e.images?.length ? { images: e.images, ...(e.at !== undefined ? { imagesAt: e.at } : {}) } : {}), ...(asks ? { asks } : {}) }
       }
       continue
     }

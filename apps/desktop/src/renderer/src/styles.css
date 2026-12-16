@@ -919,9 +919,14 @@ button.p-branch:hover { text-decoration: underline; }
 .chat-tool summary:hover { background: var(--off-soft); }
 .chat-tool .tool-name { font-weight: 700; color: var(--ink); flex-shrink: 0; }
 .chat-tool .tool-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: 'Cascadia Mono', Consolas, monospace; }
-.chat-tool.done .tool-icon { color: var(--done); }
-.chat-tool.error .tool-icon { color: var(--ask); }
-.chat-tool.running .tool-icon { color: var(--work); }
+.chat-tool.done > summary .tool-icon { color: var(--done); }
+.chat-tool.error > summary .tool-icon { color: var(--ask); }
+.chat-tool.running > summary .tool-icon { color: var(--work); }
+.chat-tool.blocked > summary .tool-icon { color: var(--warn); }
+/* On a line of its own under the heading, cut to that line; the whole text is in the opened row. */
+.chat-tool.blocked:not(.chat-tool-run) > summary { flex-wrap: wrap; }
+.chat-tool.blocked:not(.chat-tool-run) > summary .tool-summary { flex: 1 1 0; }
+.chat-tool .tool-stopped { flex: 0 0 100%; box-sizing: border-box; padding-left: 18px; color: var(--warn); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tool-loading { margin: 4px 0 4px 18px; color: var(--muted); font-size: var(--chat-code, 12px); }
 /* A question put to the user: the question and its answer on the row. */
 .chat-ask .ask-question { color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
@@ -1393,6 +1398,7 @@ button.p-branch:hover { text-decoration: underline; }
 /* Several tool calls between two replies, as one row that opens to list them. */
 .chat-tool-run .tool-run-sentence { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-tool-run .tool-run-failed { color: var(--ask); flex-shrink: 0; }
+.tool-run-blocked { color: var(--warn); flex-shrink: 0; }
 .tool-run-calls { margin: 2px 0 2px 18px; display: flex; flex-direction: column; gap: 2px; }
 
 /* An agent's questions and its plan, answered from the chat. */

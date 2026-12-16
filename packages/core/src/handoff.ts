@@ -34,7 +34,7 @@ function itemLine(item: ChatItem, from: string): string | null {
     case 'text':
       return `${from}: ${indent(clip(item.text, ANSWER_LIMIT))}`
     case 'tool': {
-      const state = item.result === undefined ? 'no result' : item.isError ? 'failed' : 'done'
+      const state = item.result === undefined ? 'no result' : item.autoMode ? 'not run: stopped by auto mode' : item.isError ? 'failed' : 'done'
       return `  (${item.name}${item.summary ? `: ${item.summary}` : ''} — ${state})`
     }
     case 'notice':
