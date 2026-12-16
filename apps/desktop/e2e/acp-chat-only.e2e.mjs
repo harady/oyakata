@@ -75,7 +75,7 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
     if (m.method === 'initialize') out({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } })
     else if (m.method === 'session/new') {
       out({ id: m.id, result: { sessionId: '${SESSION}' } })
-      update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Summarize the conversation so far' }, { name: '/review', description: 'Review the changes' }] })
+      update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Summarize the conversation so far' }, { name: 'context', description: 'Show the context used' }, { name: '/review', description: 'Review the changes' }] })
     }
     else if (m.method === 'session/set_mode' || m.method === 'session/set_config_option') out({ id: m.id, result: {} })
     else if (m.method === 'session/load') {
@@ -102,6 +102,9 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
         update({ sessionUpdate: 'tool_call', toolCallId: 'call_made', status: 'pending', kind: 'other', title: 'image_gen' })
         update({ sessionUpdate: 'tool_call_update', toolCallId: 'call_made', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: '{"path":"made"}' } }], rawOutput: { type: 'ImageGen', path: ${JSON.stringify(madeImage)}, filename: '1.jpg' } })
         await reply(m.id, 'Drew it.')
+      } else if (text === '/compact' || text === '/context') {
+        // Both are done without a word, as Grok and Antigravity do.
+        out({ id: m.id, result: { stopReason: 'end_turn' } })
       } else if (text === 'refuse') {
         out({ id: m.id, error: { code: -32603, message: 'Internal error', data: 'API error (status 403 Forbidden): permission-denied' } })
       } else if (text.startsWith('slow ')) {

@@ -114,13 +114,18 @@ export function acpChatChanges(sent: readonly ChatItem[], items: readonly ChatIt
  */
 export interface AcpTurnAsk {
   text: string
+  /** Whether the agent listed the command (its own list, said): one it does not have went to the model as words. */
+  listed: boolean
   context?: { used: number; size: number; percent: number }
 }
 
 export function acpChatTurnEnded(chat: AcpChat, end: 'Stop' | 'Interrupt' | 'StopFailure', error?: string, asked?: AcpTurnAsk): AcpChat {
   const n = chat.n + 1
-  if (end === 'Stop' && asked && isCompactCommand(asked.text)) return { items: [...chat.items, compactionNotice(`acp-compact-${n}`)], open: null, n }
-  if (end === 'Stop' && asked?.context && isContextCommand(asked.text)) {
+  // After the user's last message: did the agent answer in words of its own?
+  const lastUser = chat.items.map((i) => i.kind).lastIndexOf('user')
+  const spoke = chat.items.slice(lastUser + 1).some((i) => i.kind === 'text')
+  if (end === 'Stop' && asked?.listed && !spoke && isCompactCommand(asked.text)) return { items: [...chat.items, compactionNotice(`acp-compact-${n}`)], open: null, n }
+  if (end === 'Stop' && asked?.listed && !spoke && asked.context && isContextCommand(asked.text)) {
     return { items: [...chat.items, { kind: 'notice', id: `acp-context-${n}`, text: 'Context used', contextUsed: asked.context }], open: null, n }
   }
   if (end === 'Interrupt') return { items: [...chat.items, { kind: 'notice', id: `acp-notice-${n}`, text: 'Interrupted', at: Date.now() }], open: null, n }

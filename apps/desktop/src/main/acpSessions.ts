@@ -73,6 +73,8 @@ interface AcpSession {
   watchers: Map<string, Watcher>
   /** The slash commands the agent said it takes (see acpCommands); until it says, none. */
   commands: CommandItem[]
+  /** Whether the agent has said its commands yet: an empty list before is not "none". */
+  commandsSaid?: true
   onQueued?: (pending: boolean) => void
   flush: ReturnType<typeof setTimeout> | null
 }
@@ -105,6 +107,12 @@ function withImageAddresses(update: AcpUpdate): AcpUpdate {
 
 export function isAcpSession(sessionId: string): boolean {
   return sessions.has(sessionId)
+}
+
+/** Whether the agent said it takes the command a message starts with (its list, said): see acpChatTurnEnded. */
+function listedByAgent(s: AcpSession, text: string): boolean {
+  const name = /^\/([^\s/]+)/.exec(text.trim())?.[1]
+  return !!name && !!s.commandsSaid && s.commands.some((c) => c.name === name)
 }
 
 /** The slash commands a running ACP session said it takes, for the chat box's list. */
@@ -236,7 +244,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
       (result, error) => {
         s.turn = false
         const end = acpTurnEndStatus(result, error)
-        s.chat = acpChatTurnEnded(s.chat, end.name, error, { text, ...(s.context ? { context: s.context } : {}) })
+        s.chat = acpChatTurnEnded(s.chat, end.name, error, { text, listed: listedByAgent(s, text), ...(s.context ? { context: s.context } : {}) })
         tell(s)
         // What the turn asked and was not answered goes with it.
         releaseSession(sessionId)
@@ -264,6 +272,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
             } else if (event.update.type === 'title') {
               on.onInfo({ title: event.update.title })
             } else if (event.update.type === 'commands') {
+              s.commandsSaid = true
               s.commands = event.update.commands.map((c) => ({ name: c.name, description: c.description, kind: 'command' as const }))
               on.onCommands(s.commands)
             } else {
