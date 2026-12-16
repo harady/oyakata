@@ -36,6 +36,15 @@ export function YourTurn(props: { items: readonly TurnItem[]; onSent: (item: Tur
                     <span className="turn-title">{session.title}</span>
                     <span className="turn-meta">{[item.workbenchName, vendorById(session.vendor).label, agoText(item.since, now)].filter(Boolean).join(' · ')}</span>
                   </button>
+                  {/* Only a finished turn: an approval or a question waits until it is answered. A reply begun is kept (see turnAnswer.tsx). */}
+                  {item.status !== 'needs-approval' && (
+                    <button type="button" className="mini" onClick={(e) => {
+                      // The button goes with its row: the keyboard stays in the box (a reply that opens next takes it).
+                      e.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus()
+                      window.oyakata.setUnread(session.id, false)
+                      if (expanded) setPicked(null)
+                    }}>{t('Mark as read')}</button>
+                  )}
                   <button type="button" className="mini" onClick={() => props.onOpen(item)}>{t('Open')}</button>
                 </div>
                 {expanded && (
