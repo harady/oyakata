@@ -2,6 +2,7 @@
 // command picker and the cards for what the agent asks.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type MutableRefObject } from 'react'
 import {
+  acpForksChat,
   keysForPlatform,
   appendChatQuote,
   codexGoalCommand,
@@ -14,6 +15,7 @@ import {
   CHAT_IMAGE_MAX_BYTES,
   sendWhileWorking,
   takesMessagesInTurn,
+  usesAcp,
   usesCodexAppServer,
   vendorById,
   vendorProgram,
@@ -35,7 +37,7 @@ import { AttachmentList, type PendingAttachment } from './attachments'
 import { ApprovalCard, PlanCard, QuestionCard, TaskPanel, TerminalModelChoice, useTerminalSelector } from './chatCards'
 import { CHAT_DRAFT_EVENT, draftCaret, draftText, isDraftQueueing, saveDraftText, setDraftCaret, setDraftQueueing, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
 import { CopyTextButton, MessageText } from './chatMarkdown'
-import { chatTerminal, OPEN_CHIP_EVENT } from './chatTerminal'
+import { chatTerminal, FORK_CHAT_EVENT, OPEN_CHIP_EVENT } from './chatTerminal'
 import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
 import { GoalRow, useCodexGoal, type GoalActions } from './chatGoal'
 import { isCompacting, useCompacting } from './compacting'
@@ -527,6 +529,13 @@ export function Composer(props: {
     }
     if (claudeSideDraft && !props.onShowTerminal) {
       setSideError('Claude Code side chat is available in the terminal.')
+      return false
+    }
+    // /fork: Antigravity copies the conversation in a session of its own; the app opens it in a new tab.
+    if (!attachments.length && acpForksChat(session.vendor) && usesAcp(session) && session.vendorSessionId && text.trim() === '/fork') {
+      window.dispatchEvent(new CustomEvent(FORK_CHAT_EVENT, { detail: { sessionId: session.id } }))
+      setText('')
+      setFailed(false)
       return false
     }
     if (!anyway && lookForSelector()) return false

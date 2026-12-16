@@ -5,6 +5,7 @@ import {
   keysForPlatform,
   WINDOWS_SHELL_PRESETS,
   type WindowsShellPreset,
+  acpForksChat,
   usesCodexAppServer,
   runsChatOnly,
   folderName,
@@ -631,6 +632,13 @@ export function TabMenu(props: {
         )}
         {!props.session.draft && runsChatOnly(props.session) && !!props.session.vendorSessionId && (
           <>
+            {acpForksChat(props.session.vendor) && (
+              <MenuItem
+                label={t('Fork conversation')}
+                detail={t('Copy the conversation to a new chat tab. Both chats use the same files.')}
+                onPick={pick(() => props.onContinueIn('fork-chat'))}
+              />
+            )}
             {usesCodexAppServer(props.session) && (
               <>
                 <MenuItem

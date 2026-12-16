@@ -343,7 +343,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
   const codex = usesCodexAppServer(session)
   const named = codex || usesAcp(session)
   const conversation = isValidVendorSessionId(session.vendorSessionId) ? session.vendorSessionId : undefined
-  const fork = codex && !conversation && isValidVendorSessionId(session.forkOf) ? session.forkOf : undefined
+  const fork = named && !conversation && isValidVendorSessionId(session.forkOf) ? session.forkOf : undefined
   const beforeTurn = fork ? session.forkAt : undefined
   const options = startLaunchOptions(session)
   const plan = named
