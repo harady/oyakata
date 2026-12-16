@@ -17,6 +17,11 @@ export const ANSWER_NOW_MS = 2_000
 interface LinkParts {
   /** Asks the computer anything; any answer will do. */
   probe: () => Promise<unknown>
+  /**
+   * Bytes written to the connection and not yet gone out (a photo being sent). A question waits behind
+   * them, so while they are going down, the connection is not found gone for its answer being late.
+   */
+  unsentBytes?: () => number
   /** Lets the connection go: what is in flight on it fails, and is asked again on a new one. */
   lose: () => void
   now?: () => number
@@ -64,11 +69,14 @@ export class LinkWatch {
     const late = new Promise<false>((r) => (timer = setTimeout(() => r(false), answerMs)))
     const before = this.heardAt
     this.askedAt = this.now()
+    const queued = this.parts.unsentBytes?.() ?? 0
     const answered = await Promise.race([this.parts.probe().then(() => true, () => false), late])
     clearTimeout(timer)
     if (answered) return this.heard()
     // Something else came in the meantime (a long chat still loading): it is there.
     if (this.heardAt !== before) return
+    // What is queued to go out is going down (less than when asked): a slow line, not a lost one.
+    if (queued > 0 && (this.parts.unsentBytes?.() ?? queued) < queued) return
     this.up = false
     this.parts.lose()
   }

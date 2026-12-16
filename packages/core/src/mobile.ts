@@ -11,6 +11,7 @@ import { folderName, hasChatView, recentFolders, vendorById, VENDORS, type AppSt
 import type { SessionStatus } from './status.ts'
 import type { KeyStep } from './agentPrompts.ts'
 import type { ApprovalAnswer } from './approval.ts'
+import type { ChatAttachment } from './chat.ts'
 
 /** The port the app serves the phone's page on, on this computer only (a build in development uses the next one). */
 export const MOBILE_PORT = 7832
@@ -40,11 +41,13 @@ export interface MobileSession {
 
 /**
  * What a phone asks the app to do in a session's terminal, as the chat view does on the computer:
- * send a message, type keys (answering a question or a plan), or stop the turn (Esc). `start`, which
+ * send a message, type keys (answering a question or a plan), or stop the turn (Esc).
+ * A message may carry photos the phone sent before (see /api/photo), by the ids it was given; the app
+ * turns them into `attachments`, files of its own, and never takes a path from a phone. `start`, which
  * only the app itself says: the session is not running, so it is started for the message.
  */
 export type MobileAct =
-  | { kind: 'message'; text: string; start?: true }
+  | { kind: 'message'; text: string; photos?: string[]; attachments?: ChatAttachment[]; start?: true }
   | { kind: 'keys'; steps: KeyStep[] }
   | { kind: 'escape' }
 
@@ -69,11 +72,25 @@ export function parseMobileAnswer(raw: unknown): ApprovalAnswer | null {
   return null
 }
 
+/** The most photos a phone sends in one message. */
+export const MOBILE_MAX_PHOTOS = 4
+/**
+ * The most one photo may be, as the picture's bytes: a phone shrinks it to fit one frame of the relay
+ * (1 MiB sealed; a request is one frame and its picture goes in base64), and the app refuses more.
+ */
+export const MOBILE_PHOTO_BYTES = 640 * 1024
+
 /** A phone's act as it came, checked (a message of at most 100,000 characters, at most 200 keys); null when it is not one. */
 export function parseMobileAct(raw: unknown): MobileAct | null {
   const a = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
   if (!a) return null
-  if (a.kind === 'message' && typeof a.text === 'string' && a.text.trim() && a.text.length <= 100_000) return { kind: 'message', text: a.text }
+  if (a.kind === 'message' && typeof a.text === 'string' && a.text.length <= 100_000) {
+    const photos = a.photos === undefined ? [] : Array.isArray(a.photos) ? a.photos : null
+    if (!photos || photos.length > MOBILE_MAX_PHOTOS || !photos.every((p) => typeof p === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(p))) return null
+    // Words, or photos, or both.
+    if (!a.text.trim() && !photos.length) return null
+    return photos.length ? { kind: 'message', text: a.text, photos: photos as string[] } : { kind: 'message', text: a.text }
+  }
   if (a.kind === 'escape') return { kind: 'escape' }
   if (a.kind === 'keys' && Array.isArray(a.steps) && a.steps.length > 0 && a.steps.length <= 200) {
     const steps: KeyStep[] = []

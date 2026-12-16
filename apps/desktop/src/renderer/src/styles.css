@@ -1394,6 +1394,7 @@ button.p-branch:hover { text-decoration: underline; }
 .plus-button { width: 26px; height: 26px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 18px; line-height: 26px; cursor: pointer; }
 .plus-button:hover:not(:disabled) { background: var(--off-soft); color: var(--ink); }
 .plus-button:disabled { opacity: .45; cursor: default; }
+.photo-button { display: grid; place-items: center; }
 .plus-menu { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 20; list-style: none; margin: 0; padding: 4px; min-width: 220px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 24px rgba(0, 0, 0, .12); }
 .plus-menu li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 10px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
 .plus-menu li:hover { background: var(--off-soft); }

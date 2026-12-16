@@ -2,10 +2,12 @@
 // a session's terminal (see chatTerminal.ts) goes to the app over HTTP, with the phone's token.
 // Only what the chat needs is here; anything else does nothing and gives nothing.
 
-import type { ApprovalAnswer, ApprovalRequest, ChatEntry, MobileAct, MobileStart, SessionStatus } from '@oyakata/core'
+import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileStart, type SessionStatus } from '@oyakata/core'
 import { setChatTerminal } from '../chatTerminal'
 import { firstMessageDone, firstMessageWaiting } from '../firstMessages'
+import { phonePhoto } from './phonePhoto'
 import { ANSWER_NOW_MS, LinkWatch, pause, tryNow } from './linkWatch'
+import { shrinkPhoto, toBase64 } from './photo'
 import { RelayUnreached, type RelayLink } from './relayLink'
 
 let token = ''
@@ -33,6 +35,7 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
 /** Whether the computer is still there (see linkWatch.ts). It is asked with no token: "not paired" is an answer too. */
 export const phoneLink = new LinkWatch({
   probe: () => send('/api/alive', { cache: 'no-store' }),
+  unsentBytes: () => relay?.unsentBytes() ?? 0,
   lose: () => {
     if (relay) return relay.lose()
     const gone = direct
@@ -94,6 +97,24 @@ export async function sendPhoneMessage(sessionId: string, text: string): Promise
   return (await post('/api/act', { session: sessionId, act: { kind: 'message', text } }))?.ok === true
 }
 
+/**
+ * Sends a photo to the computer, shrunk to fit (see photo.ts): the id the app gives it, to name it by in
+ * a message (it never has a path), and the small picture to show it by. Null when it could not be read
+ * (a type the phone cannot draw) or sent.
+ */
+export async function sendPhoto(data: Uint8Array, mime: string): Promise<{ id: string; preview: string } | null> {
+  const fit = await shrinkPhoto(data, mime, MOBILE_PHOTO_BYTES)
+  if (!fit) return null
+  try {
+    const base64 = toBase64(fit.data)
+    const res = await phoneFetch('/api/photo', { method: 'POST', headers: headers(true), body: JSON.stringify({ mime: fit.mime, data: base64 }) })
+    const body = res.ok ? ((await res.json()) as { ok?: boolean; id?: string }) : null
+    return body?.ok && typeof body.id === 'string' ? { id: body.id, preview: `data:${fit.mime};base64,${base64}` } : null
+  } catch {
+    return null
+  }
+}
+
 /** Asks the app to start a session (see MobileStart): its id, or why it could not. */
 export async function startPhoneSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string }> {
   try {
@@ -151,10 +172,10 @@ const starting = new Map<string, { text: string; timer: ReturnType<typeof setTim
 /** The computer gives up on an agent that is not ready by then (see terminalFirstMessage.ts). */
 const START_MOST_MS = 90_000
 
-function startingFor(sessionId: string, text: string): void {
+function startingFor(sessionId: string, text: string, files = 0): void {
   clearTimeout(starting.get(sessionId)?.timer)
   starting.set(sessionId, { text: text.trim(), timer: setTimeout(() => started(sessionId), START_MOST_MS) })
-  firstMessageWaiting(sessionId, { text, files: 0 })
+  firstMessageWaiting(sessionId, { text, files })
 }
 
 function started(sessionId: string): void {
@@ -237,13 +258,17 @@ async function act(sessionId: string, what: MobileAct): Promise<boolean> {
 
 setChatTerminal({
   remote: true,
-  sendMessage: async (sessionId, text) => {
-    if (!text.trim()) return false
+  addPhoto: (file) => phonePhoto(file, sendPhoto),
+  // A photo's "path" here is the id sendPhoto gave it.
+  sendMessage: async (sessionId, text, _vendor, attachments = []) => {
+    const photos = attachments.filter((a) => a.image).map((a) => a.path)
+    if (!text.trim() && !photos.length) return false
     const status = statuses.get(sessionId) ?? 'not-started'
     const starts = !starting.has(sessionId) && (status === 'not-started' || status === 'exited')
-    if (starts) startingFor(sessionId, text)
-    // One that did not reach the computer is given back to the message box, with a word that it was not sent.
-    const taken = await act(sessionId, { kind: 'message', text })
+    if (starts) startingFor(sessionId, text, photos.length)
+    // One that did not reach the computer is given back to the message box, with a word that it was not sent
+    // (and its photos stay in it).
+    const taken = await act(sessionId, { kind: 'message', text, ...(photos.length ? { photos } : {}) })
     if (starts && !taken) started(sessionId)
     return taken
   },

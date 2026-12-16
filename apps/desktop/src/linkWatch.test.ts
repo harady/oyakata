@@ -53,6 +53,20 @@ test('with no answer, the connection is let go once, and not asked again until s
   assert.equal(seen.asked, 1)
 })
 
+test('with no answer while what was written is still going out, it is not let go; once that stops going, it is', async () => {
+  let queued = 900_000
+  const seen = { lost: 0 }
+  const link = new LinkWatch({ probe: never, unsentBytes: () => queued, lose: () => seen.lost++ })
+  link.heard()
+  const slow = link.check(20)
+  queued -= 100_000
+  await slow
+  assert.equal(seen.lost, 0, 'a photo going down a slow line')
+  const stuck = link.check(20)
+  await stuck
+  assert.equal(seen.lost, 1, 'nothing more went out')
+})
+
 test('a question that fails lets it go at once', async () => {
   const { seen, link } = watch(async () => Promise.reject(new Error('gone')))
   link.heard()

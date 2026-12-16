@@ -31,6 +31,7 @@ import {
   childrenAfter,
   describeChild,
   accountEnv,
+  type ChatAttachment,
 } from '@oyakata/core'
 import { TERMINAL_WINDOW_PREFIX } from '../../shared/api'
 import { t } from './i18n'
@@ -581,12 +582,12 @@ export function openHiddenDrawing(session: Session, e: Entry): Drawing {
 const startedToSend = new Set<string>()
 
 /** Starts a session that is not running, unseen, and sends it `text` once its agent is ready. */
-export function startToSend(session: Session, text: string): void {
+export function startToSend(session: Session, text: string, attachments: readonly ChatAttachment[]): void {
   startedToSend.add(session.id)
   const e = ensure(session)
   if (e.status === 'exited' && !e.starting) restart(session)
   else startHidden(session)
-  sendWhenReady(session.id, text, () => startedToSend.delete(session.id), { vendor: session.vendor, attachments: [] })
+  sendWhenReady(session.id, text, () => startedToSend.delete(session.id), { vendor: session.vendor, attachments })
 }
 
 /** The pause between two sessions started in turn, so a window opened on many is not slowed. */
