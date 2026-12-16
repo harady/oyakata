@@ -2,8 +2,11 @@
 // a session's terminal (see chatTerminal.ts) goes to the app over HTTP, with the phone's token.
 // Only what the chat needs is here; anything else does nothing and gives nothing.
 
-import type { ApprovalAnswer, ApprovalRequest, ChatEntry, MobileAct, MobileStart, SessionStatus } from '@oyakata/core'
+import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileStart, type SessionStatus } from '@oyakata/core'
 import { setChatTerminal } from '../chatTerminal'
+import { phonePhoto } from './phonePhoto'
+import { ANSWER_NOW_MS, LinkWatch, pause, tryNow } from './linkWatch'
+import { shrinkPhoto, toBase64 } from './photo'
 import type { RelayLink } from './relayLink'
 
 let token = ''
@@ -15,9 +18,58 @@ export function setPhoneRelay(next: RelayLink | null): void {
   relay = next
 }
 
+/** Straight to the computer, every request ends when the connection is found gone; then a new one of these. */
+let direct = new AbortController()
+
+function send(path: string, init: RequestInit = {}): Promise<Response> {
+  if (relay) return relay.fetch(path, init)
+  // A browser too old to join two signals keeps the caller's own.
+  const signal = !init.signal ? direct.signal : typeof AbortSignal.any === 'function' ? AbortSignal.any([init.signal, direct.signal]) : init.signal
+  return fetch(path, { ...init, signal })
+}
+
+/** Whether the computer is still there (see linkWatch.ts). It is asked with no token: "not paired" is an answer too. */
+export const phoneLink = new LinkWatch({
+  probe: () => send('/api/alive', { cache: 'no-store' }),
+  unsentBytes: () => relay?.unsentBytes() ?? 0,
+  lose: () => {
+    if (relay) return relay.lose()
+    const gone = direct
+    direct = new AbortController()
+    gone.abort()
+  },
+})
+
+/** A request with no answer after this long: the computer is asked whether it is there. */
+const SLOW_MS = 4_000
+
 /** The page's one way to the computer: through the relay when there is one, or straight to it. */
-export function phoneFetch(path: string, init?: RequestInit): Promise<Response> {
-  return relay ? relay.fetch(path, init) : fetch(path, init)
+export async function phoneFetch(path: string, init?: RequestInit): Promise<Response> {
+  const slow = setTimeout(() => void phoneLink.check(), SLOW_MS)
+  try {
+    const res = await send(path, init)
+    phoneLink.heard()
+    return res
+  } finally {
+    clearTimeout(slow)
+  }
+}
+
+/** Looks after the connection while the page is open: at once when it is shown again or the network changes, else when quiet. */
+export function watchPhoneLink(): void {
+  const now = () => {
+    if (document.visibilityState !== 'visible') return
+    tryNow()
+    void phoneLink.check(ANSWER_NOW_MS)
+  }
+  document.addEventListener('visibilitychange', now)
+  window.addEventListener('pageshow', now)
+  window.addEventListener('online', now)
+  window.addEventListener('offline', now)
+  ;(navigator as Navigator & { connection?: EventTarget }).connection?.addEventListener('change', now)
+  setInterval(() => {
+    if (document.visibilityState === 'visible') phoneLink.tick()
+  }, 3_000)
 }
 
 /** The phone's token, sent with every request. */
@@ -41,6 +93,24 @@ export async function sendPhoneMessage(sessionId: string, text: string): Promise
   return (await post('/api/act', { session: sessionId, act: { kind: 'message', text } }))?.ok === true
 }
 
+/**
+ * Sends a photo to the computer, shrunk to fit (see photo.ts): the id the app gives it, to name it by in
+ * a message (it never has a path), and the small picture to show it by. Null when it could not be read
+ * (a type the phone cannot draw) or sent.
+ */
+export async function sendPhoto(data: Uint8Array, mime: string): Promise<{ id: string; preview: string } | null> {
+  const fit = await shrinkPhoto(data, mime, MOBILE_PHOTO_BYTES)
+  if (!fit) return null
+  try {
+    const base64 = toBase64(fit.data)
+    const res = await phoneFetch('/api/photo', { method: 'POST', headers: headers(true), body: JSON.stringify({ mime: fit.mime, data: base64 }) })
+    const body = res.ok ? ((await res.json()) as { ok?: boolean; id?: string }) : null
+    return body?.ok && typeof body.id === 'string' ? { id: body.id, preview: `data:${fit.mime};base64,${base64}` } : null
+  } catch {
+    return null
+  }
+}
+
 /** Asks the app to start a session (see MobileStart): its id, or why it could not. */
 export async function startPhoneSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string }> {
   try {
@@ -52,14 +122,25 @@ export async function startPhoneSession(start: MobileStart): Promise<{ ok: true;
   }
 }
 
+/** What the computer answers to a request that only reads; undefined when it did not answer. */
+export async function readFromComputer(path: string): Promise<unknown> {
+  try {
+    const res = await phoneFetch(path, { headers: headers() })
+    return res.ok ? await res.json() : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** Reads a stream of JSON lines, one object at a time, until it ends or is let go. */
-async function readLines(res: Response, take: (message: Record<string, unknown>) => void): Promise<void> {
+export async function readLines(res: Response, take: (message: Record<string, unknown>) => void): Promise<void> {
   if (!res.body) return
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
   let buffer = ''
   for (;;) {
     const { value, done } = await reader.read()
     if (done) return
+    phoneLink.heard()
     buffer += value
     let at: number
     while ((at = buffer.indexOf('\n')) >= 0) {
@@ -106,6 +187,11 @@ export function takeApprovalEvent(message: Record<string, unknown>): void {
 
 // --- Chats: each followed on a stream of its own ------------------------------------------------------
 
+/** The longest wait before trying the computer again: each try is small, and someone is looking at the page. */
+export const RETRY_MOST_MS = 5_000
+/** The first wait, after a connection that worked. */
+export const RETRY_FIRST_MS = 250
+
 type ChatListener = (sessionId: string, entries: ChatEntry[], reset: boolean, at: number) => void
 const chatListeners = new Set<ChatListener>()
 const chatStreams = new Map<string, AbortController>()
@@ -117,11 +203,11 @@ function followChat(sessionId: string, from: number): void {
   let at = from
   void (async () => {
     // Followed again after a break, from where it got to.
-    for (let wait = 1000; !abort.signal.aborted; wait = Math.min(wait * 2, 15_000)) {
+    for (let wait = RETRY_FIRST_MS; !abort.signal.aborted; wait = Math.min(wait * 2, RETRY_MOST_MS)) {
       try {
         const res = await phoneFetch(`/api/chat?session=${encodeURIComponent(sessionId)}&from=${at}`, { headers: headers(), signal: abort.signal })
         if (res.ok) {
-          wait = 1000
+          wait = RETRY_FIRST_MS
           await readLines(res, (m) => {
             if (m.kind !== 'entries') return
             at = typeof m.at === 'number' ? m.at : at
@@ -132,28 +218,32 @@ function followChat(sessionId: string, from: number): void {
         // Gone for a moment (the phone asleep, the app restarting): followed again below.
       }
       if (abort.signal.aborted) return
-      await new Promise((r) => setTimeout(r, wait))
+      await pause(wait)
     }
   })()
 }
 
 // --- What a session's terminal is asked, done by the app -------------------------------------------------
 
-function act(sessionId: string, what: MobileAct): void {
-  void post('/api/act', { session: sessionId, act: what })
+async function act(sessionId: string, what: MobileAct): Promise<boolean> {
+  return (await post('/api/act', { session: sessionId, act: what }))?.ok === true
 }
 
 setChatTerminal({
   remote: true,
-  sendMessage: (sessionId, text) => {
-    if (!text.trim()) return false
-    act(sessionId, { kind: 'message', text })
-    return true
+  addPhoto: (file) => phonePhoto(file, sendPhoto),
+  // A photo's "path" here is the id sendPhoto gave it.
+  sendMessage: (sessionId, text, _vendor, attachments = []) => {
+    const photos = attachments.filter((a) => a.image).map((a) => a.path)
+    if (!text.trim() && !photos.length) return false
+    // One that did not reach the computer is given back to the message box, with a word that it was not sent
+    // (and its photos stay in it).
+    return act(sessionId, { kind: 'message', text, ...(photos.length ? { photos } : {}) })
   },
   statusOf: (sessionId) => statuses.get(sessionId) ?? 'not-started',
-  sendEscape: (sessionId) => act(sessionId, { kind: 'escape' }),
+  sendEscape: (sessionId) => void act(sessionId, { kind: 'escape' }),
   typeKeys: (sessionId, steps) => {
-    act(sessionId, { kind: 'keys', steps: [...steps] })
+    void act(sessionId, { kind: 'keys', steps: [...steps] })
     return true
   },
   // The screen is drawn on the computer, not here.
@@ -195,6 +285,9 @@ const known: Record<string, unknown> = {
   answerApproval: async (id: string, answer: ApprovalAnswer) => (await post('/api/answer', { id, answer }))?.ok === true,
   setChatsShown: (sessionIds: string[]) => void post('/api/shown', { sessions: sessionIds }),
   copyText: (text: string) => void navigator.clipboard?.writeText(text).catch(() => {}),
+  // These are answered on the computer, whatever is open there.
+  pendingSecrets: async () => [],
+  pendingBrowserAccess: async () => [],
   // Nothing on this phone is attached, opened or looked up on the computer.
   pickFiles: async () => [],
   pathForFile: () => '',
@@ -212,6 +305,7 @@ const known: Record<string, unknown> = {
   fileExists: async () => false,
   editors: async () => [],
   composerCommands: async () => [],
+  acpCommandNames: async () => null,
   composerFiles: async () => [],
   findFileContents: async () => ({ matches: [], partial: false }),
   watchFolder: async () => undefined,

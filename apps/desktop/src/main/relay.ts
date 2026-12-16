@@ -61,8 +61,12 @@ interface Phone {
 /** A request from the phone, inside the channel. */
 type Ask = Extract<RelayMessage, { m: 'GET' | 'POST' }>
 
-const PING_MS = 30_000
-const PONG_LATE_MS = 60_000
+const PING_MS = 15_000
+/** A ping has been out this long with no answer: the connection is gone without saying so. */
+const PONG_LATE_MS = 25_000
+/** The longest wait before trying the relay again, and while it says it is too busy. */
+const RETRY_MOST_MS = 15_000
+const BUSY_RETRY_MOST_MS = 60_000
 /** Most requests a phone has open at once (its streams among them). */
 const MOST_REQUESTS = 16
 /** What a response's body has gathered for this long goes in one frame, so a busy stream is a few frames a second. */
@@ -142,6 +146,26 @@ function stopPinging(): void {
   pingTimer = null
 }
 
+/** Lets go of a connection found gone, and connects again now: its own close may take long to come, with no one at the other end. */
+function lose(ws: WebSocket): void {
+  if (socket !== ws) return
+  socket = null
+  stopPinging()
+  for (const phone of [...phones.values()]) endPhone(phone, false)
+  ws.close()
+  connect()
+}
+
+/** The computer woke from sleep: its connection is most likely gone, and the phone is waiting for a new one. */
+export function relayAfterSleep(): void {
+  if (!wanted || state === 'error') return
+  retries = 0
+  if (retryTimer) clearTimeout(retryTimer)
+  retryTimer = null
+  if (socket) lose(socket)
+  else connect()
+}
+
 function connect(): void {
   const config = relayConfig()
   if (!wanted || socket || !config) return
@@ -159,8 +183,7 @@ function connect(): void {
         retries = 0
         lastPong = Date.now()
         pingTimer = setInterval(() => {
-          // No answer for a while: the connection is gone without saying so.
-          if (Date.now() - lastPong > PONG_LATE_MS) return ws.close()
+          if (Date.now() - lastPong > PONG_LATE_MS) return lose(ws)
           ws.send(RELAY_PING)
         }, PING_MS)
         changed('connected')
@@ -184,7 +207,8 @@ function connect(): void {
         // Refused for good: not tried again until turned off and on.
         if (why) return changed('error', why)
         changed('connecting', event.code === RELAY_CLOSE.tooMuch ? 'The relay is too busy for this computer now.' : '')
-        const wait = Math.min(60_000, 1000 * 2 ** Math.min(retries++, 6))
+        const most = event.code === RELAY_CLOSE.tooMuch ? BUSY_RETRY_MOST_MS : RETRY_MOST_MS
+        const wait = Math.min(most, 1000 * 2 ** Math.min(retries++, 6))
         retryTimer = setTimeout(() => {
           retryTimer = null
           connect()

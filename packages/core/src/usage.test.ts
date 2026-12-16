@@ -13,6 +13,7 @@ import {
   windowLengthMs,
   fullestWindow,
   parseAgyUsage,
+  parseAgyUsageText,
   keepClaudeWindows,
   parseClaudeResetTime,
   parseClaudeUsageText,
@@ -251,6 +252,30 @@ test('a window with a known length says how much of it has passed', () => {
   assert.equal(agy.state, 'ok')
   assert.equal(agy.windows[0]?.label, 'Gemini · Week')
   assert.equal(Math.round(windowElapsedPercent(agy.windows[0]!, now)!), 29)
+})
+
+test("an Antigravity chat's /usage: each group's limits, in this computer's time", () => {
+  const now = new Date(2026, 11, 16, 16, 4).getTime()
+  const session = '### Session\n- Context: 10920 / 1048576 tokens (1%)\n- Total tokens: 10920 (input: 10282, output: 638, incl. 166 thinking)\n\n'
+  const gemini = '### Quota\n- **Gemini Models**\n  - Weekly Limit Remaining: 99% (resets 2026-12-23 16:02 JST)'
+  assert.deepEqual(parseAgyUsageText(session + gemini, now), {
+    vendor: 'antigravity',
+    state: 'ok',
+    windows: [{ label: 'Gemini · Week', usedPercent: 1, resetsAt: new Date(2026, 11, 23, 16, 2).getTime() }],
+    readAt: now,
+  })
+  const more = '\n  - Five Hour Limit Remaining: 37.5% (resets 2026-12-16 19:16 JST)\n- **Claude and GPT models**\n  - Weekly Limit Remaining: 100% (resets 1970-01-01 09:00 JST)\n  - Five Hour Limit Remaining: 0%\n'
+  assert.deepEqual(
+    parseAgyUsageText(session + gemini + more, now)?.windows.map((w) => [w.label, w.usedPercent, w.resetsAt === null ? null : new Date(w.resetsAt).getHours()]),
+    [['Gemini · Week', 1, 16], ['Gemini · 5h', 62.5, 19], ['Claude/GPT · Week', 0, null], ['Claude/GPT · 5h', 100, null]],
+    'the same names as the CLI report gives; a limit not used yet has no reset time',
+  )
+  // Not understood in full: the CLI's own report is asked for instead.
+  assert.equal(parseAgyUsageText(session + gemini + '\n  - Monthly Limit Remaining: 40%', now), null)
+  assert.equal(parseAgyUsageText(session + '### Quota\n  - Weekly Limit Remaining: 99%', now), null, 'a limit of no group')
+  assert.equal(parseAgyUsageText(session + '### Quota\n', now), null)
+  assert.equal(parseAgyUsageText(session, now), null)
+  assert.equal(parseAgyUsageText('', now), null)
 })
 
 test('claude -p /usage: the usage lines become windows, and nothing else is read', () => {

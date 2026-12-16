@@ -200,6 +200,17 @@ try {
   await page.waitForTimeout(400)
   const text = await list.innerText()
   check('each once', text.split('This reply came in chunks.').length === 2 && text.split('hello').length === 3, text.slice(-300))
+  // A command the app knows from another agent that this one does not list is not sent as words to the model.
+  const promptsBefore = sent().filter((m) => m.method === 'session/prompt').length
+  await box.fill('/rewind')
+  await box.press('Enter')
+  check('a command this agent has not got is not sent, and says so', await until(async () => (await page.locator('.composer-note', { hasText: 'has no /rewind' }).count()) === 1))
+  check('its words stay in the box', (await box.inputValue()) === '/rewind' && sent().filter((m) => m.method === 'session/prompt').length === promptsBefore)
+  await box.fill('/compact')
+  await box.press('Enter')
+  check('a command the agent lists still goes as a prompt', await until(() => sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === '/compact'))))
+  await idle(page)
+  await box.fill('')
   check('the context ring shows how full it is', await until(async () => (await page.locator('.context-chip').innerText()).includes('26%')), await page.locator('.context-chip').innerText().catch(() => 'none'))
 
   // /compact and /context are answered in no words, so the chat says they were done.
@@ -393,14 +404,14 @@ try {
   await page.getByRole('button', { name: '＋ New session', exact: true }).click()
   const draft = page.locator('.new-page')
   await draft.waitFor()
-  // Grok Build's chat carries no mode but never asking: the page offers no other.
+  // Grok Build's chat carries plan (a mode) and never asking (a flag): the page offers no other.
   await draft.getByRole('radio', { name: /Grok/ }).click()
   await draft.locator('[aria-label="Folder"] .pick-item').first().click()
   await draft.locator('.permission-chip').click()
   const modes = page.getByRole('menu').last()
   await modes.waitFor()
   const offered = await modes.innerText()
-  check('a Grok chat is offered only the modes it can carry', offered.includes('Bypass permissions') && !/Accept edits|Plan mode|Auto/.test(offered), offered)
+  check('a Grok chat is offered only the modes it can carry', offered.includes('Bypass permissions') && offered.includes('Plan mode') && !/Accept edits|Auto/.test(offered), offered)
   await page.keyboard.press('Escape')
   await draft.getByRole('radio', { name: /Antigravity/ }).click()
   await draft.locator('[aria-label="Folder"] .pick-item').first().click()
