@@ -147,8 +147,9 @@ try {
   const terminalWindow = await openTerminalWindow()
   const body = terminalWindow.locator('.terminal-window .xterm')
   await body.waitFor({ timeout: 15_000 })
-  check('the terminal leaves its pane and keeps its output', (await first.locator('.pane .xterm').count()) === 0 &&
-    (await terminalWindow.locator('.xterm-rows').innerText()).includes('shell-ready s_one'))
+  // The terminal is there a moment before its words are drawn in the new window.
+  check('the terminal leaves its pane and keeps its output', await until(async () => (await first.locator('.pane .xterm').count()) === 0 &&
+    (await terminalWindow.locator('.xterm-rows').innerText()).includes('shell-ready s_one')))
   check('the original window keeps the workbench and offers to show the terminal', (await first.locator('.pane .tab-title').first().innerText()) === 'One' &&
     (await first.getByRole('button', { name: 'Show terminal window' }).isVisible()) && saved().workbenches.length === 3)
   await first.getByRole('button', { name: 'Show terminal window' }).click()
