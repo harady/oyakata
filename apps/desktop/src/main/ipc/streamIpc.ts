@@ -3,7 +3,7 @@ import { acpLiveConfigIds, acpLiveModes, type ChatAttachment, cleanCodexGoalChan
 import type { ClaudeSideQuestion, CodexSideQuestion } from '../../shared/api'
 import { acpCancel, acpSend, acpSetOptions } from '../acpSessions'
 import { appState } from '../appState'
-import { delegated } from '../attention'
+import { delegated, goalChanged, reviewAsked } from '../attention'
 import { streamInterrupt, streamMcp, streamSend, streamSetOptions, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
 import { changeCodexGoal, codexFollowUps, codexGoalOf, codexPlanMode, codexServerInterrupt, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStopTask, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
 import { askClaudeSideQuestion, cancelClaudeSideQuestion } from '../claudeSideQuestion'
@@ -126,6 +126,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     const clean = cleanCodexGoalChange(change)
     if (typeof sessionId !== 'string' || !clean) return 'Could not change the goal.'
     if (movingCodex.has(sessionId) || unconfirmedCodex.has(sessionId)) return 'Wait for Codex to open the conversation, then try again.'
+    goalChanged(sessionId, clean)
     return changeCodexGoal(sessionId, clean)
   })
   ipcMain.handle('codex:follow-up-edit', (_e, sessionId: unknown, edit: unknown) => {
@@ -141,6 +142,10 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   })
   ipcMain.handle('codex:review', (_e, sessionId: unknown, branch: unknown) => {
     const base = branch === null ? null : cleanStartingPoint(branch)
-    return typeof sessionId === 'string' && base !== undefined ? codexServerReview(sessionId, base) : 'failed'
+    if (typeof sessionId !== 'string' || base === undefined) return 'failed'
+    return codexServerReview(sessionId, base).then((result) => {
+      reviewAsked(sessionId, result)
+      return result
+    })
   })
 }
