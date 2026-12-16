@@ -566,6 +566,10 @@ function goalMark(entry: Record<string, unknown>): ChatEntry[] {
  * Claude Code's bookkeeping and text it injects are left out. Messages the
  * user sent while the agent was working are read as user turns.
  */
+function isNothingSaid(content: unknown): boolean {
+  return Array.isArray(content) && content.length === 1 && (content[0] as { text?: unknown } | null)?.text === 'No response requested.'
+}
+
 export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
   let entry: Record<string, unknown>
   try {
@@ -609,7 +613,10 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
     return e ? withCleared([e], uuid) : []
   }
   if (type !== 'user' && type !== 'assistant') return []
-  const message = entry.message as { content?: unknown } | undefined
+  const message = entry.message as { content?: unknown; model?: unknown } | undefined
+  // Resuming a conversation that was cut off, Claude Code writes a reply of its own that the agent
+  // never gave. Its other lines of this kind (an API error, a usage limit) say what happened.
+  if (type === 'assistant' && message?.model === '<synthetic>' && isNothingSaid(message.content)) return []
   const content = message?.content
   const out: ChatEntry[] = []
 
