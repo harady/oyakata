@@ -1,0 +1,103 @@
+// The phone page's settings: notes, keeping it as an app, what it is called, the computer it is
+// paired with, and leaving. And the one offer of notes, above the list, until it is answered.
+
+import { useEffect, useState } from 'react'
+import { t } from '../i18n'
+import { loadItem, saveItem } from '../storage'
+import { installApp, installWay, onInstallChanged } from './pageInstall'
+import { pushState, turnPushOff, turnPushOn, type PushState } from './pagePush'
+
+const TOKEN_KEY = 'oyakata-phone-token'
+const OFFERED_KEY = 'oyakata-phone-push-offered'
+
+/** Notes on this phone while the page is closed (see pagePush.ts): where they stand, and on or off. */
+function usePush() {
+  const [state, setState] = useState<PushState | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    void pushState().then(setState)
+  }, [])
+  const change = async (on: boolean) => {
+    const token = loadItem(TOKEN_KEY)
+    if (!token) return
+    setBusy(true)
+    try {
+      setState(on ? await turnPushOn(token) : await turnPushOff(token))
+    } catch {
+      setState(await pushState())
+    } finally {
+      setBusy(false)
+    }
+  }
+  return { state, busy, change }
+}
+
+/** Asked once, at the top of the list: the settings are where it is changed afterwards. */
+export function PushOffer(props: { onShown: (shown: boolean) => void }) {
+  const { state, busy, change } = usePush()
+  const [done, setDone] = useState(() => loadItem(OFFERED_KEY) === '1')
+  const shown = !done && state === 'off'
+  // Until it is known whether notes can come here, nothing else is offered either.
+  const unknown = !done && state === null
+  useEffect(() => props.onShown(shown || unknown), [shown, unknown])
+  if (!shown) return null
+  const answer = (on: boolean) => {
+    saveItem(OFFERED_KEY, '1')
+    // The browser's own question comes from this tap.
+    if (on) void change(true).finally(() => setDone(true))
+    else setDone(true)
+  }
+  return (
+    <aside className="phone-offer phone-push-offer">
+      <p>{t('Get a notification when an agent waits for your answer.')}</p>
+      <button type="button" className="phone-offer-yes" disabled={busy} onClick={() => answer(true)}>{t('Turn on')}</button>
+      <button type="button" className="phone-offer-no" disabled={busy} onClick={() => answer(false)}>{t('Not now')}</button>
+    </aside>
+  )
+}
+
+export function PhoneSettings(props: { computer?: { name: string; version: string }; name: string; onBack: () => void; onUnpair: () => Promise<void> }) {
+  const { state, busy, change } = usePush()
+  const [, setSeen] = useState(0)
+  const [leaving, setLeaving] = useState(false)
+  useEffect(() => onInstallChanged(() => setSeen((n) => n + 1)), [])
+  const way = installWay()
+  const installed = matchMedia('(display-mode: standalone)').matches
+  return (
+    <div className="phone">
+      <header className="phone-head">
+        <button className="phone-back" onClick={props.onBack} aria-label={t('Back')}>‹</button>
+        <span className="phone-chat-title">{t('Settings')}</span>
+      </header>
+      <section className="phone-setting phone-push">
+        <h2>{t('Notifications')}</h2>
+        {state === 'unsupported' ? <p>{t('This browser cannot be notified. On an iPhone, add the page to the Home Screen first.')}</p> : (
+          <label>
+            <input type="checkbox" checked={state === 'on'} disabled={busy || state === null || state === 'blocked'} onChange={(e) => void change(e.currentTarget.checked)} />
+            {t('Notify this phone when an agent finishes or needs you')}
+          </label>
+        )}
+        {state === 'blocked' && <p className="warn">{t('Notifications are blocked for this page. Allow them in the browser’s settings for this site.')}</p>}
+      </section>
+      <section className="phone-setting phone-install">
+        <h2>{t('App')}</h2>
+        {way === 'prompt' ? <button type="button" className="phone-new" onClick={() => void installApp()}>{t('Install app')}</button> : (
+          <p>{installed ? t('Opened as an installed app.') : way === 'share' ? t('To install Oyakata as an app, tap Share, then Add to Home Screen.') : t('Install it from the browser’s menu: Add to Home screen.')}</p>
+        )}
+      </section>
+      <section className="phone-setting">
+        <h2>{t('This phone')}</h2>
+        <p>{props.name}</p>
+      </section>
+      {props.computer && (
+        <section className="phone-setting phone-computer">
+          <h2>{t('Connected computer')}</h2>
+          <p>{props.computer.name} · Oyakata {props.computer.version}</p>
+        </section>
+      )}
+      <section className="phone-setting">
+        <button type="button" className="phone-unpair" disabled={leaving} onClick={() => { if (confirm(t('Unpair this phone? To use it again, scan a new pairing code on the computer.'))) { setLeaving(true); void props.onUnpair() } }}>{t('Unpair this phone')}</button>
+      </section>
+    </div>
+  )
+}

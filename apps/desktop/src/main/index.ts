@@ -10,6 +10,7 @@ import { MEDIA_SCHEME } from './mediaPreview'
 import { keepOffOtherComputers } from './otherComputerFiles'
 import { appendFileSync, existsSync, readdirSync, statSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
+import { hostname } from 'node:os'
 import { dirname, isAbsolute, join, relative } from 'node:path'
 import {
   applyStatePatch,
@@ -227,7 +228,7 @@ function phoneChatOf(sessionId: string): { vendor: 'claude' | 'codex'; vendorSes
 function phoneSnapshot(): MobileSnapshot {
   const state = parseState(appState())
   if (!state) return { sessions: [], language: ui.language, start: { folders: [], agents: [] } }
-  return mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', ui.language)
+  return { ...mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', ui.language), computer: { name: hostname(), version: app.getVersion() } }
 }
 
 /**

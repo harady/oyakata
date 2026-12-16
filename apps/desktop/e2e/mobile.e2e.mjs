@@ -240,6 +240,16 @@ try {
   check('the code works once', (await ask('/api/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Again' }) })).status === 403)
   check('the computer lists the phone paired', await until(async () => (await modal.locator('.mobile-devices li').count()) === 1))
   {
+    // A second phone leaves by itself; the first goes on.
+    const second = await modal.evaluate(() => window.oyakata.mobilePair())
+    const paired = JSON.parse((await ask('/api/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: second.code, name: 'Second' }) })).body)
+    const its = { headers: { authorization: `Bearer ${paired.token}` } }
+    check('unpairing needs the phone’s token', (await ask('/api/unpair', { method: 'POST' })).status === 401)
+    check('a phone can unpair itself', (await ask('/api/unpair', { method: 'POST', ...its })).status === 200)
+    check('and its token is refused from then on', (await ask('/api/sessions', its)).status === 401)
+    check('the computer lists the other phone only', await until(async () => (await modal.locator('.mobile-devices li').count()) === 1))
+  }
+  {
     const png = await app.evaluate(async ({ BrowserWindow }) => {
       const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
       w.webContents.invalidate()
@@ -388,19 +398,22 @@ try {
   check('back goes to the list', await until(async () => (await phone.locator('.phone-sessions').count()) === 1))
 
   {
-    // Back on the list: where the browser can install the page, a line offers it once.
+    // Back on the list: the offer of notes comes first and is answered, then, where the browser can
+    // install the page, a line offers that once.
+    const notes = phone.locator('.phone-push-offer')
+    if (await until(async () => (await notes.count()) === 1, 5_000)) await notes.locator('.phone-offer-no').click()
     await phone.evaluate(() => {
       const e = new Event('beforeinstallprompt', { cancelable: true })
       e.prompt = async () => (window.installAsked = (window.installAsked ?? 0) + 1)
       e.userChoice = Promise.resolve({ outcome: 'dismissed' })
       window.dispatchEvent(e)
     })
-    const offer = phone.locator('.phone-offer')
+    const offer = phone.locator('.phone-install-offer')
     check('a browser that can install the page is offered it', await until(async () => (await offer.count()) === 1))
-    await phone.locator('.phone-offer-yes').click()
+    await offer.locator('.phone-offer-yes').click()
     check('the offer’s button asks the browser', await until(async () => (await phone.evaluate(() => window.installAsked)) === 1))
     await phone.evaluate(() => window.dispatchEvent(Object.assign(new Event('beforeinstallprompt', { cancelable: true }), { prompt: async () => {}, userChoice: Promise.resolve({ outcome: 'dismissed' }) })))
-    await phone.locator('.phone-offer-no').click()
+    await offer.locator('.phone-offer-no').click()
     await phone.evaluate(() => window.dispatchEvent(Object.assign(new Event('beforeinstallprompt', { cancelable: true }), { prompt: async () => {}, userChoice: Promise.resolve({ outcome: 'dismissed' }) })))
     check('put away, it is not offered again', (await offer.count()) === 0)
   }
@@ -501,7 +514,12 @@ try {
   const sw = await fetch(`${base}/mobile-sw.js`)
   check('the service worker is served, looked at again each time', sw.status === 200 && sw.headers.get('cache-control') === 'no-cache')
   check('the page registers it', await until(() => phone.evaluate(async () => !!(await navigator.serviceWorker.getRegistration('/'))?.active), 15_000))
-  check('the page offers to notify this phone', await until(async () => (await phone.locator('.phone-push input[type=checkbox]').count()) === 1))
+  // Offered once above the list (and put away above); it stays in the settings behind the gear.
+  await phone.locator('.phone-gear').click()
+  check('the settings offer to notify this phone', await until(async () => (await phone.locator('.phone-push input[type=checkbox]').count()) === 1))
+  check('and say which computer this is', (await phone.locator('.phone-computer').innerText()).includes('Oyakata'))
+  await phone.goBack().catch(() => {})
+  await until(async () => (await phone.locator('.phone-sessions').count()) === 1)
   // A session that does not wait for the person (the shell) opens as itself.
   await phone.evaluate(() => (location.hash = 'session=s_docs'))
   check('opened at a session (a tapped note), the page shows it', await until(async () => (await phone.locator('.phone-chat-title').innerText().catch(() => '')) === 'Docs renamed'))
