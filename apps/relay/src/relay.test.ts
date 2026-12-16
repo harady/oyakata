@@ -228,6 +228,22 @@ test('no more phones than the limit, no frame larger than the limit, and no more
   assert.equal(fourth.closed, RELAY_CLOSE.tooMuch)
 })
 
+test('a phone left quiet makes room for a new one; those in use do not', async () => {
+  const { core, rt, pc, phone } = await room()
+  const phones: Awaited<ReturnType<typeof phone>>[] = []
+  for (let i = 0; i < RELAY_LIMITS.phonesPerComputer; i++) phones.push(await phone())
+  for (const p of phones) core.webSocketMessage(p, new ArrayBuffer(1))
+  rt.clock += RELAY_LIMITS.phoneQuietMs
+  // All but the second say something: its network changed, and nothing closed its connection.
+  for (const p of phones) if (p !== phones[1]) core.webSocketMessage(p, new ArrayBuffer(1))
+  const newer = await phone()
+  assert.equal(newer.closed, null)
+  assert.equal(phones[1]!.closed, RELAY_CLOSE.tooMuch)
+  assert.deepEqual(phones.map((p) => p.closed !== null), [false, true, false, false])
+  // The computer lets it go too, and then meets the new one.
+  assert.deepEqual(pc.json().slice(-2), [{ t: 'close', c: 1 }, { t: 'open', c: 4 }])
+})
+
 test('the count of frames starts again each minute', async () => {
   const { core, rt, phone } = await room()
   const one = await phone()
