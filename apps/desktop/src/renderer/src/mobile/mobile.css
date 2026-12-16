@@ -45,3 +45,10 @@ body { -webkit-text-size-adjust: 100%; }
 .phone-turns .turn-title { max-width: 60%; }
 .phone-turns .turn-pick { color: inherit; font: inherit; }
 .phone-turns .turn-write textarea { font-size: 16px; }
+
+/* An offer above the list (install the page): one tap, or put away. */
+.phone-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-size: 13px; line-height: 1.5; }
+.phone-offer p { flex: 1 1 100%; margin: 0; }
+.phone-offer button { min-height: 40px; border-radius: 8px; padding: 0 14px; font: inherit; }
+.phone-offer-yes { border: 0; background: var(--accent); color: #fff; font-weight: 700; }
+.phone-offer-no { border: 1px solid var(--line); background: var(--field); color: var(--ink); }
