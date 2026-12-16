@@ -23,6 +23,7 @@ import {
   parseState,
   mobileSnapshot,
   mobileStartFolder,
+  PHONE_SAYS,
   PHONE_START_TASK_ID,
   type MobileSnapshot,
   type MailNotNow,
@@ -228,7 +229,7 @@ function phoneChatOf(sessionId: string): { vendor: 'claude' | 'codex'; vendorSes
 /** What a phone is shown: the sessions as the state has them, with their status here. */
 function phoneSnapshot(): MobileSnapshot {
   const state = parseState(appState())
-  if (!state) return { sessions: [], language: ui.language, start: { folders: [], agents: [] } }
+  if (!state) return { sessions: [], language: ui.language, start: { folders: [], agents: [] }, ...PHONE_SAYS }
   const shown = mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', ui.language)
   for (const s of shown.sessions) if (phoneUnsentAt.has(s.id)) s.unsentAt = phoneUnsentAt.get(s.id)
   return { ...shown, computer: { name: hostname(), version: app.getVersion() } }

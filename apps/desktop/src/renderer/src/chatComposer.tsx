@@ -38,7 +38,7 @@ import { AttachmentList, type PendingAttachment } from './attachments'
 import { ApprovalCard, PlanCard, QuestionCard, TaskPanel, TerminalModelChoice, useTerminalSelector } from './chatCards'
 import { CHAT_DRAFT_EVENT, draftCaret, draftText, isDraftQueueing, saveDraftText, setDraftCaret, setDraftQueueing, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
 import { CopyTextButton, MessageText } from './chatMarkdown'
-import { chatTerminal, OPEN_CHIP_EVENT } from './chatTerminal'
+import { chatTerminal, OPEN_CHIP_EVENT, phoneCan } from './chatTerminal'
 import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
 import { GoalRow, useCodexGoal, type GoalActions } from './chatGoal'
 import { isCompacting, useCompacting } from './compacting'
@@ -154,7 +154,7 @@ export function Composer(props: {
   const ref = useRef<HTMLTextAreaElement>(null)
   const keepPasteInline = useRef(false)
   // From a phone there is no Restart to press: a message starts a session that is not running.
-  const startsIt = chatTerminal().remote === true && (status === 'not-started' || status === 'exited')
+  const startsIt = chatTerminal().remote === true && phoneCan('start-stopped') && (status === 'not-started' || status === 'exited')
   const running = RUNNING.includes(status) || startsIt
   const firstUnsent = useSyncExternalStore(onFirstMessage, () => unsentFirstMessage(session.id) !== null)
   const label = vendorById(session.vendor).label
@@ -897,7 +897,7 @@ export function Composer(props: {
         <div className="composer-note composer-stopped" role="status">
           <span>
             <span aria-hidden="true">■ </span>
-            {t(status === 'exited'
+            {t(status === 'exited' && !chatTerminal().remote
               ? '{agent} is not running. Click Restart above the chat.'
               : '{agent} is not running', { agent: label })}
           </span>
@@ -1053,7 +1053,7 @@ export function Composer(props: {
               : t('{count} pictures are over {size} MB, so {agent} gets their file paths, not the pictures.', { count: big.length, size: pictureMb, agent: label })}</div>
           )
         })()}
-        {chatTerminal().remote && (session.vendor === 'claude' || session.vendor === 'codex') && (
+        {chatTerminal().remote && phoneCan('photos') && (session.vendor === 'claude' || session.vendor === 'codex') && (
           // The agents that take a picture (the others are not offered one from a phone).
           <PhotoButton
             disabled={!running || attachments.length >= MOBILE_MAX_PHOTOS}

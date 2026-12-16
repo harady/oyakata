@@ -26,7 +26,7 @@ import {
 } from '@oyakata/core'
 import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
 import { useFadeIn } from './streamingFade'
-import { chatTerminal } from './chatTerminal'
+import { chatTerminal, phoneCan } from './chatTerminal'
 import { onFirstMessage, unsentFirstMessage, waitingFirstMessage } from './firstMessages'
 import { currentLanguage, t } from './i18n'
 import { useSteerTimes } from './steers'
@@ -199,7 +199,7 @@ export function ChatView(props: {
   // whether added with the button or pasted.
   const [photoLimit, setPhotoLimit] = useState(false)
   const addPhotos = (files: readonly File[]) => {
-    if (session.vendor !== 'claude' && session.vendor !== 'codex') return
+    if ((session.vendor !== 'claude' && session.vendor !== 'codex') || !phoneCan('photos')) return
     const room = Math.max(0, MOBILE_MAX_PHOTOS - onPhone.attachments.length - onPhone.reading)
     setPhotoLimit(files.length > room)
     if (room) onPhone.addFiles(files.slice(0, room))

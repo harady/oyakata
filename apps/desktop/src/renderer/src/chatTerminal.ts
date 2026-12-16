@@ -2,7 +2,7 @@
 // (the app's own page, through terminalPool.ts), or on the computer a phone's page is served from
 // (the phone asks the app to do it). The page sets it once, as it starts.
 
-import type { ChatAttachment, CodexModelSwitchMenu, KeyStep, Session, SessionStatus } from '@oyakata/core'
+import type { ChatAttachment, CodexModelSwitchMenu, KeyStep, PhoneFeature, Session, SessionStatus } from '@oyakata/core'
 import type { CodexSideReply } from '../../shared/api'
 import type { PendingAttachment } from './attachments'
 
@@ -12,6 +12,8 @@ export interface ChatTerminal {
    * nor a terminal shown in place of the chat.
    */
   readonly remote?: true
+  /** The phone's page only: whether the app on the computer does this for it (see PHONE_FEATURES). */
+  can?(feature: PhoneFeature): boolean
   /** Opens a desktop chat's web link according to the browser preference. */
   openWebLink?(url: string, alternate: boolean): void
   /** The phone's page only: makes a photo chosen in the message box ready to send; null when it could not be. */
@@ -51,6 +53,11 @@ export function setChatTerminal(terminal: ChatTerminal): void {
 export function chatTerminal(): ChatTerminal {
   if (!current) throw new Error('The chat view has no terminal to talk to')
   return current
+}
+
+/** Whether something newer than the phone's page itself can be offered: always in the app's own window. */
+export function phoneCan(feature: PhoneFeature): boolean {
+  return chatTerminal().can?.(feature) ?? true
 }
 
 /** A file or web address in a terminal's output (or in a chat), for the menu it opens. */

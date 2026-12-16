@@ -1,0 +1,201 @@
+// End-to-end check of the phone's page with an Oyakata of another version on the computer, as when a
+// relay serves the page: what an older app cannot do is not offered (a photo, the changes, writing
+// to a session that is not running), the rest works, and the settings say why; the page offers it
+// once the app is updated, without being opened again. When the two are too far apart, the page says
+// which of them to bring up to date.
+//
+//   pnpm build && node e2e/mobile-versions.e2e.mjs
+//
+// Runs hidden like mobile.e2e.mjs. The phone reaches the app through a server of this check, which
+// stands in for the other versions: it takes out of the answers what they did not say, and does not
+// know the addresses they did not have (0.1.7 and 0.1.8, the first two a relay's page has met).
+
+import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { createServer, request } from 'node:http'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
+mkdirSync(shotsDir, { recursive: true })
+const userData = tempFolder()
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const port = 20000 + Math.floor(Math.random() * 20000)
+
+// A repository with a change, and a conversation in it.
+const work = join(userData, 'web')
+mkdirSync(work)
+const git = (...args) => execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: work, windowsHide: true })
+git('init', '-q', '-b', 'main')
+writeFileSync(join(work, 'README.md'), 'one\n')
+git('add', 'README.md')
+git('commit', '-q', '-m', 'first')
+writeFileSync(join(work, 'README.md'), 'two\n')
+const claudeHome = join(userData, 'claude-home')
+mkdirSync(join(claudeHome, 'projects', 'e2e-project'), { recursive: true })
+const conversation = 'e1b2b3b4-c5c6-4d7d-8e8e-f9f9f9f9f9f9'
+writeFileSync(
+  join(claudeHome, 'projects', 'e2e-project', `${conversation}.jsonl`),
+  [
+    { type: 'user', uuid: 'u1', message: { role: 'user', content: 'Hello' } },
+    { type: 'assistant', uuid: 'a1', message: { content: [{ type: 'text', text: 'Said earlier' }] } },
+  ].map((l) => JSON.stringify(l)).join('\n') + '\n',
+)
+const agent = join(userData, 'stand-in-claude.mjs')
+writeFileSync(agent, `console.log(process.argv[2] === 'auth' ? '{"loggedIn":true}' : '2.1.0 (Claude Code)')\n`)
+writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    chosenPermissions: true,
+    sessions: [{ id: 's_web', vendor: 'claude', cwd: work, title: 'Web', createdAt: 1, lastActiveAt: Date.now() - 3_600_000, vendorSessionId: conversation }],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }],
+    activeWorkbenchId: 'wb_main',
+    settings: { mobile: true, commands: { claude: `node '${agent}'` } },
+  }),
+)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const until = async (fn, timeout = 15_000) => {
+  for (const end = Date.now() + timeout; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) if (await fn().catch(() => false)) return true
+  return false
+}
+
+const SINCE_017 = ['/api/photo', '/api/changes', '/api/composer', '/api/chat-older', '/api/chat-detail', '/api/device', '/api/unpair']
+const unsaid = (snapshot) => {
+  const { can: _can, way: _way, computer: _computer, ...rest } = snapshot
+  return rest
+}
+const APPS = {
+  'this one': { unknown: [], says: (s) => s },
+  '0.1.7': { unknown: SINCE_017, says: unsaid },
+  '0.1.8': { unknown: SINCE_017.slice(2), says: unsaid },
+  'a much later one': { unknown: [], says: (s) => ({ ...s, way: { now: 9, oldestPage: 9 } }) },
+}
+let current = APPS['0.1.7']
+let asked = []
+const open = new Set()
+const proxy = createServer((req, res) => {
+  const url = new URL(req.url, 'http://phone')
+  asked.push(url.pathname)
+  if (current.unknown.includes(url.pathname)) return res.writeHead(404, { 'content-type': 'application/json' }).end('{"error":"Not found"}')
+  const up = request({ host: '127.0.0.1', port, path: req.url, method: req.method, headers: req.headers }, (from) => {
+    res.writeHead(from.statusCode, from.headers)
+    if (url.pathname !== '/api/events') return from.pipe(res)
+    open.add(res)
+    res.on('close', () => open.delete(res))
+    let rest = ''
+    from.setEncoding('utf8')
+    from.on('data', (data) => {
+      rest += data
+      for (let at; (at = rest.indexOf('\n')) >= 0; rest = rest.slice(at + 1)) {
+        const line = JSON.parse(rest.slice(0, at))
+        res.write(`${JSON.stringify(line.kind === 'snapshot' ? { ...line, snapshot: current.says(line.snapshot) } : line)}\n`)
+      }
+    })
+    from.on('end', () => res.end())
+  })
+  up.on('error', () => res.destroy())
+  res.on('close', () => up.destroy())
+  req.pipe(up)
+})
+/** The app on the computer is of this version from now on: it was closed and opened again. */
+const become = (version) => {
+  current = APPS[version]
+  asked = []
+  for (const res of open) res.destroy()
+}
+await new Promise((r) => proxy.listen(0, '127.0.0.1', r))
+const base = `http://127.0.0.1:${proxy.address().port}`
+
+const app = await electron.launch({
+  executablePath: electronPath,
+  args: [appDir],
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_MOBILE_PORT: String(port), CLAUDE_CONFIG_DIR: claudeHome },
+})
+const shot = async (name) => {
+  const png = await app.evaluate(async ({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
+    w.webContents.invalidate()
+    await new Promise((r) => setTimeout(r, 300))
+    return (await w.webContents.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, name), Buffer.from(png, 'base64'))
+}
+try {
+  const page = await app.firstWindow()
+  await page.waitForSelector('.sidebar')
+  await until(async () => (await fetch(base)).status === 200)
+  const code = await page.evaluate(async () => (await window.oyakata.mobilePair())?.code)
+  const opened = app.waitForEvent('window')
+  await app.evaluate(({ BrowserWindow }, url) => {
+    const w = new BrowserWindow({ width: 390, height: 844, x: -32000, y: -32000, show: false, skipTaskbar: true, focusable: false, webPreferences: { backgroundThrottling: false } })
+    w.once('ready-to-show', () => w.showInactive())
+    void w.loadURL(url)
+  }, `${base}/#pair=${code}`)
+  const phone = await opened
+  const errors = []
+  phone.on('pageerror', (e) => errors.push(e.message))
+  const chat = phone.locator('.phone-chat')
+  const box = chat.locator('textarea')
+  const photo = chat.locator('.photo-button')
+  const changes = phone.locator('.phone-changes')
+  const note = async () => (await phone.locator('.composer-note').allInnerTexts()).join(' / ')
+
+  // 0.1.7.
+  await phone.locator('.phone-session', { hasText: 'Web' }).click()
+  check('with an older app, the conversation is there', await until(async () => (await chat.innerText()).includes('Said earlier')))
+  await phone.waitForTimeout(1000)
+  check('no photo is offered', (await photo.count()) === 0)
+  check('nor the changes', (await changes.count()) === 0)
+  check('nor to write to a session that is not running', !(await box.isEnabled()) && (await box.getAttribute('placeholder')).includes('is not running') && !(await note()).includes('Your message'), await box.getAttribute('placeholder'))
+  check('the app is not asked for what it does not know', !asked.some((p) => ['/api/photo', '/api/composer', '/api/chat-detail'].includes(p)), [...new Set(asked)].join(' '))
+  await shot('mobile-versions-1-older.png')
+  await phone.goBack()
+  await phone.locator('.phone-gear').click()
+  check('the settings say that the app is older', await until(async () => (await phone.locator('.phone-computer').innerText()).includes('older than this page')))
+  await shot('mobile-versions-2-settings.png')
+  await phone.goBack()
+
+  // Updated to 0.1.8, which knows of photos and changes but does not say so.
+  become('0.1.8')
+  await phone.locator('.phone-session', { hasText: 'Web' }).click()
+  check('updated, it offers what there is then: the changes', await until(async () => (await changes.count()) === 1))
+  check('and photos', (await photo.count()) === 1)
+  check('but not yet to write to a session that is not running', !(await box.isEnabled()))
+
+  // Updated to this version, with the chat open.
+  become('this one')
+  check('updated again, it offers the rest, with the chat open', await until(() => box.isEnabled()) && (await note()).includes('Your message starts it again'), await note())
+  check('and what it had', (await photo.count()) === 1 && (await changes.count()) === 1)
+  await phone.goBack()
+  await phone.locator('.phone-gear').click()
+  await phone.locator('.phone-computer').waitFor()
+  check('the settings say nothing of it any more', !(await phone.locator('.phone-computer').innerText()).includes('older'))
+  await phone.goBack()
+
+  // Too far apart.
+  become('a much later one')
+  check('with an app that no longer talks with this page, it says to reload', await until(async () => (await phone.locator('.phone [role="alert"]').innerText()).includes('too old for Oyakata on the computer')) && (await phone.getByRole('button', { name: 'Reload' }).count()) === 1)
+  check('and lists nothing it may not understand', (await phone.locator('.phone-session').count()) === 0)
+  await shot('mobile-versions-3-too-old.png')
+  become('this one')
+  await phone.getByRole('button', { name: 'Reload' }).click()
+  check('reloaded as a page that does, it works', await until(async () => (await phone.locator('.phone-session').count()) === 1))
+  check('nothing on the page failed', errors.length === 0, errors.join(' / '))
+} finally {
+  await app.close().catch(() => {})
+  proxy.closeAllConnections()
+  proxy.close()
+}
+
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)

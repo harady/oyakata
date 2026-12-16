@@ -10,6 +10,10 @@ import {
   parseMobileAnswer,
   mobileSnapshot,
   mobileStartFolder,
+  PHONE_FEATURES,
+  PHONE_SAYS,
+  phoneFeatures,
+  phoneMismatch,
   parseMobileStart,
   parseSettings,
   setSessionUnread,
@@ -36,6 +40,23 @@ test('the phone lists the sessions not put away, last active first, with what it
       ['Docs', 'Claude', 'app', 'needs-approval', true, true],
     ],
   )
+})
+
+test('a page offers only what the app on the computer does, also one too old to say', () => {
+  const of = (...args: Parameters<typeof phoneFeatures>) => [...phoneFeatures(...args)]
+  assert.deepEqual(of(PHONE_SAYS), [...PHONE_FEATURES])
+  assert.deepEqual(of({ can: ['photos', 'something newer'] }), ['photos'])
+  assert.deepEqual(of({}), [])
+  assert.deepEqual(of({}, true), ['photos', 'changes'])
+  assert.deepEqual(of({ computer: { name: 'desk', version: '0.1.9' } }), ['photos', 'changes', 'composer', 'chat-parts'])
+})
+
+test('a page and an app too far apart say which of them is too old', () => {
+  assert.equal(phoneMismatch(PHONE_SAYS), null)
+  assert.equal(phoneMismatch({}), null, 'an app from before it said so is still talked with')
+  assert.equal(phoneMismatch({ way: { now: 3, oldestPage: 2 } }), 'page')
+  assert.equal(phoneMismatch({ way: { now: 3, oldestPage: 1 } }), null)
+  assert.equal(phoneMismatch({}, { now: 3, oldestApp: 1 }), 'app')
 })
 
 test('a phone starts a session only in a recent folder, with an agent the app lists', () => {

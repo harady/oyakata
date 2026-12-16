@@ -120,6 +120,43 @@ export interface MobileSnapshot {
   start: MobileStartChoices
   /** The computer the sessions are on; absent from an app too old to say. */
   computer?: { name: string; version: string }
+  /** What this app does for a phone's page (PHONE_FEATURES), so a page newer than it offers nothing it would refuse; absent from an app too old to say. */
+  can?: string[]
+  /** How this app and its phones talk (PHONE_WAY), and the oldest page it still talks with. */
+  way?: { now: number; oldestPage: number }
+}
+
+/**
+ * What has been added to what an app does for a phone's page since the first. The page and the app are
+ * of different versions as a rule when a relay serves the page: add a name here with each new thing
+ * a page asks for, and have the page offer it only where phoneFeatures has it.
+ */
+export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped'] as const
+export type PhoneFeature = (typeof PHONE_FEATURES)[number]
+
+/**
+ * Raised only when the page and the app can no longer understand each other at all; what is merely
+ * new goes in PHONE_FEATURES. With it, raise the oldest the other side may be. An app that does not say is 0.
+ */
+export const PHONE_WAY = 1
+const OLDEST_PAGE = 1
+const OLDEST_APP = 0
+/** What the app says of itself to a page, with each snapshot. */
+export const PHONE_SAYS: Required<Pick<MobileSnapshot, 'can' | 'way'>> = { can: [...PHONE_FEATURES], way: { now: PHONE_WAY, oldestPage: OLDEST_PAGE } }
+
+/**
+ * What the app that sent a snapshot does for a page. One from before it said so is told by what it
+ * is known to have had: `hasChanges`, whether it answers for a session's changes (asked when needed).
+ */
+export function phoneFeatures(snapshot: Pick<MobileSnapshot, 'can' | 'computer'>, hasChanges = false): ReadonlySet<PhoneFeature> {
+  const can = Array.isArray(snapshot.can) ? snapshot.can : snapshot.computer ? ['photos', 'changes', 'composer', 'chat-parts'] : hasChanges ? ['photos', 'changes'] : []
+  return new Set(PHONE_FEATURES.filter((f) => can.includes(f)))
+}
+
+/** Which side is too old for the other, when they cannot talk: the page, or the app on the computer; null when they can. */
+export function phoneMismatch(snapshot: Pick<MobileSnapshot, 'way'>, page = { now: PHONE_WAY, oldestApp: OLDEST_APP }): 'page' | 'app' | null {
+  if ((snapshot.way?.now ?? 0) < page.oldestApp) return 'app'
+  return (snapshot.way?.oldestPage ?? 0) > page.now ? 'page' : null
 }
 
 /** A new session a phone asks for: an agent, one of the recent folders, and the first message. */
@@ -173,7 +210,7 @@ export function mobileSnapshot(state: AppState, statusOf: (sessionId: string) =>
         ...(s.vendorSessionId ? { vendorSessionId: s.vendorSessionId } : {}),
       }),
     )
-  return { sessions, language, start: startChoices(state) }
+  return { sessions, language, start: startChoices(state), ...PHONE_SAYS }
 }
 
 /** A paired phone's name, from what it says it is: short, one line. */
