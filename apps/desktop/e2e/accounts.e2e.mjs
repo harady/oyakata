@@ -1,0 +1,183 @@
+// End-to-end check of more than one account of the same agent: an account (a name and a folder) is
+// added in the settings, chosen on the New session page, and its sign-in and sessions run with that
+// folder; the usual account's sessions and usage stay as they are. Drives a build of the app with
+// Playwright, with stand-ins for the agents: no real account is used.
+//
+//   pnpm build && node e2e/accounts.e2e.mjs
+//
+// Runs hidden like layout.e2e.mjs.
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { captureWindow } from './captureWindow.mjs'
+import { closeApp, tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const shots = resolve(appDir, '../../.scratch/e2e')
+mkdirSync(shots, { recursive: true })
+const root = tempFolder()
+const userData = join(root, 'data')
+const work = join(root, 'work')
+const claudeUsual = join(root, 'claude-usual')
+const codexUsual = join(root, 'codex-usual')
+const claudeSecond = join(root, 'claude-second')
+const codexSecond = join(root, 'codex-second')
+for (const dir of [userData, work, claudeUsual, codexUsual]) mkdirSync(dir)
+const log = join(root, 'ran.log')
+appendFileSync(log, '')
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok || !detail ? '' : `  (${detail})`}`)
+}
+const until = async (test, ms = 20_000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 200))) if (await test()) return true
+  return false
+}
+
+// Each says which folder it was run with. Signed in where its folder has a `signed-in` file, which
+// its own sign-in writes. In a terminal, Claude Code's stand-in says the usage its folder names.
+const standIn = (name, variable, usual) => {
+  const file = join(root, `${name}.mjs`)
+  writeFileSync(file, `import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+const args = process.argv.slice(2)
+const home = process.env.${variable} || ${JSON.stringify(usual)}
+const told = args[0] === 'auth' || args[0] === 'login' ? args.join(' ') : args.includes('--version') ? 'version' : args[0] === 'debug' ? 'models' : args.includes('-p') || args[0] === 'app-server' ? 'chat' : 'terminal'
+appendFileSync(${JSON.stringify(log)}, JSON.stringify({ name: ${JSON.stringify(name)}, told, home, there: existsSync(home) }) + '\\n')
+const signedIn = join(home, 'signed-in')
+if (told === 'version') { console.log(${JSON.stringify(name)} === 'claude' ? '2.1.333 (Claude Code)' : 'codex-cli 0.200.0'); process.exit(0) }
+if (told === 'models') process.exit(0)
+if (told === 'auth status') { console.log(JSON.stringify({ loggedIn: existsSync(signedIn) })); process.exit(0) }
+if (told === 'login status') { console.log(existsSync(signedIn) ? 'Logged in using ChatGPT' : 'Not logged in'); process.exit(0) }
+if (told.startsWith('auth') || told === 'login') { writeFileSync(signedIn, ''); console.log('signed in'); process.exit(0) }
+if (told === 'terminal' && ${JSON.stringify(name)} === 'claude') {
+  const settings = JSON.parse(readFileSync(args[args.indexOf('--settings') + 1], 'utf8'))
+  const script = /'([^']+)'/.exec(settings.statusLine?.command ?? '')?.[1]
+  const endpoint = script ? /'(http:[^']+)'/.exec(readFileSync(script, 'utf8'))?.[1] : undefined
+  const used = existsSync(join(home, 'used')) ? Number(readFileSync(join(home, 'used'), 'utf8')) : 0
+  const resets = Math.floor(Date.now() / 1000) + 3600
+  if (endpoint) await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session_id: 'x', model: { id: 'claude-opus-5-5', display_name: 'Opus 5.5' }, rate_limits: { five_hour: { used_percentage: used, resets_at: resets }, seven_day: { used_percentage: used, resets_at: resets } } }) })
+  appendFileSync(${JSON.stringify(log)}, JSON.stringify({ name: 'claude', told: 'usage', home, endpoint: !!endpoint }) + '\\n')
+}
+console.log('stand-in ready')
+setInterval(() => {}, 1000)
+`)
+  return `node "${file}"`
+}
+const ran = () => readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+const ranWith = (name, told, home) => ran().some((r) => r.name === name && r.told === told && r.home === home)
+const commands = { claude: standIn('claude', 'CLAUDE_CONFIG_DIR', claudeUsual), codex: standIn('codex', 'CODEX_HOME', codexUsual) }
+writeFileSync(join(claudeUsual, 'signed-in'), '')
+writeFileSync(join(codexUsual, 'signed-in'), '')
+writeFileSync(join(claudeUsual, 'used'), '21')
+
+// A conversation had with the second account before, outside the app.
+const past = '22222222-2222-4222-8222-222222222222'
+const project = join(claudeSecond, 'projects', work.replace(/[^a-zA-Z0-9]/g, '-'))
+mkdirSync(project, { recursive: true })
+writeFileSync(join(project, `${past}.jsonl`), JSON.stringify({ type: 'user', uuid: 'u1', sessionId: past, cwd: work, gitBranch: 'main', timestamp: new Date().toISOString(), message: { role: 'user', content: 'Asked with the second account' } }) + '\n')
+writeFileSync(join(claudeSecond, 'used'), '87')
+
+writeFileSync(join(userData, 'state.json'), JSON.stringify({
+  version: 2,
+  chosenPermissions: true,
+  sessions: [{ id: 's_usual', vendor: 'claude', cwd: work, title: 'Usual', createdAt: 1 }],
+  workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_usual' } }],
+  activeWorkbenchId: 'wb',
+  settings: { commands, defaultSessionView: 'terminal' },
+}))
+const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+const usage = () => (existsSync(join(userData, 'usage.json')) ? readFileSync(join(userData, 'usage.json'), 'utf8') : '')
+
+const app = await electron.launch({
+  executablePath: electronPath,
+  args: [appDir],
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeUsual, CODEX_HOME: codexUsual },
+})
+try {
+  const page = await app.firstWindow({ timeout: 20_000 })
+  await page.waitForSelector('.pane .xterm')
+  check('a session with no account runs with the usual folder', await until(() => ranWith('claude', 'usage', claudeUsual), 40_000), JSON.stringify(ran()))
+  check('and the usage it says is kept', await until(() => /"(?:used|usedPercent|percent)[^"]*":\s*21\b/.test(usage())), usage())
+
+  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  const newPage = page.locator('.new-page')
+  await newPage.waitFor()
+  check('with no account added, the page offers no choice of one', (await newPage.locator('.account-chip').count()) === 0)
+
+  await page.getByRole('button', { name: 'Settings' }).click()
+  const modal = page.locator('.modal.settings')
+  await modal.getByRole('button', { name: 'Agents', exact: true }).click()
+  const addAccount = async (agent, name, folder) => {
+    const row = modal.locator(`[data-setting="agent-${agent}"]`)
+    const accounts = row.locator('.agent-accounts')
+    if (!(await accounts.evaluate((d) => d.open))) await accounts.locator('summary').click()
+    await accounts.getByLabel('Account name').fill(name)
+    await accounts.getByLabel('Account folder').fill(folder)
+    await accounts.getByRole('button', { name: 'Add account' }).click()
+    return accounts
+  }
+  const claudeAccounts = await addAccount('claude', 'Second', 'not-a-full-path')
+  check('a folder that is not a full path is refused, and said so', await until(async () => (await claudeAccounts.getByRole('alert').count()) === 1))
+  await addAccount('claude', 'Second', '~/.claude')
+  check("so is the usual account's own folder", await until(async () => (await claudeAccounts.getByRole('alert').count()) === 1) && (await claudeAccounts.locator('li').count()) === 0)
+  await addAccount('claude', 'Second', claudeSecond)
+  check('an account is listed with whether it is signed in', await until(async () => /Second[\s\S]*Not signed in/.test(await claudeAccounts.locator('li').innerText().catch(() => ''))), await claudeAccounts.innerText())
+  const codexAccounts = await addAccount('codex', 'Other', codexSecond)
+  check('its folder is made, as Codex needs', await until(() => existsSync(codexSecond)))
+  check("and each agent's is listed with its own", await until(async () => /Other[\s\S]*Not signed in/.test(await codexAccounts.locator('li').innerText().catch(() => ''))), await codexAccounts.innerText())
+  await claudeAccounts.scrollIntoViewIfNeeded()
+  await captureWindow(app, join(shots, 'accounts-settings.png'))
+  await page.keyboard.press('Escape')
+
+  await newPage.getByRole('radiogroup', { name: 'Agent' }).getByRole('radio', { name: /Claude/ }).click()
+  const chip = newPage.locator('.account-chip')
+  check('the page now shows the usual account', await until(async () => (await chip.innerText().catch(() => '')).trim() === 'Default account'))
+  await chip.click()
+  await captureWindow(app, join(shots, 'accounts-menu.png'))
+  await page.getByRole('menuitemradio', { name: /Second/ }).or(page.locator('.menu-item', { hasText: 'Second' })).first().click()
+  const signIn = newPage.locator('.agent-next').getByRole('button', { name: 'Sign in', exact: true })
+  check('choosing the other account asks for its sign-in', await until(async () => (await chip.innerText()).trim() === 'Second' && (await signIn.count()) === 1))
+  await signIn.click()
+  const screen = async () => (await page.locator('.pane .xterm-rows:visible').first().innerText().catch(() => '')).replace(/\n/g, '').trimEnd()
+  check('the sign-in is typed in a terminal, and Enter left to the person', await until(async () => (await screen()).endsWith('login')), await screen())
+  await page.locator('.pane .xterm:visible').first().click()
+  await page.keyboard.press('Enter')
+  check("it signs in to that account's folder", await until(() => existsSync(join(claudeSecond, 'signed-in'))), JSON.stringify(ran().slice(-4)))
+
+  await page.locator('.pane [role="tab"]', { hasText: 'New session' }).click()
+  await newPage.locator('textarea').first().press('Enter')
+  check("the session runs with that account's folder", await until(() => ranWith('claude', 'usage', claudeSecond), 40_000), JSON.stringify(ran().slice(-4)))
+  const started = () => saved().sessions.find((s) => s.id !== 's_usual' && s.vendor === 'claude')
+  check('and keeps it', await until(() => started()?.account?.folder === claudeSecond), JSON.stringify(started()))
+  check('its name is at the foot of its pane', await until(async () => (await page.locator('.pane-account:visible').innerText().catch(() => '')) === 'Second'))
+  await captureWindow(app, join(shots, 'accounts-session.png'))
+  await new Promise((r) => setTimeout(r, 2000))
+  check("its usage is not written over the usual account's", !/\b87\b/.test(usage()), usage())
+
+  const history = await page.evaluate(() => window.oyakata.pastConversations(50, true, ['claude']))
+  check("the other account's past conversations are listed, as its own", history.conversations.some((c) => c.id === past && c.accountFolder === claudeSecond), JSON.stringify(history))
+
+  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await newPage.waitFor()
+  check('the next new session starts with the account last used', await until(async () => (await chip.innerText().catch(() => '')).trim() === 'Second'))
+  await newPage.getByRole('radiogroup', { name: 'Agent' }).getByRole('radio', { name: /Codex/ }).click()
+  check('another agent with its own', await until(async () => (await chip.innerText().catch(() => '')).trim() === 'Default account'))
+  await chip.click()
+  await page.locator('.menu-item', { hasText: 'Other' }).click()
+  await newPage.locator('textarea').first().press('Enter')
+  check("a Codex session runs with its account's folder", await until(() => ranWith('codex', 'terminal', codexSecond), 40_000), JSON.stringify(ran().slice(-4)))
+} catch (error) {
+  failed++
+  console.error(error)
+} finally {
+  await closeApp(app)
+}
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)

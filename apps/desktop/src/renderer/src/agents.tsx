@@ -90,13 +90,14 @@ export function useAgentUpdate(vendor: VendorId, command: string, installed: boo
  * reads the model lists and default settings again (cheap; no command runs),
  * keeping the current result on screen meanwhile. `cwd` adds that folder's own settings.
  * `light`: for a row of a list of the agents, not one the user picked (see agentCheck.ts); a
- * recheck runs the full check.
+ * recheck runs the full check. `account`: the folder of the account asked about; unset, the usual one.
  */
 export function useAgentCheck(
   vendor: VendorId,
   command: string,
   cwd?: string,
   light = false,
+  account?: string,
 ): { check: AgentCheck | null; recheck: () => void; reread: () => void } {
   const [check, setCheck] = useState<AgentCheck | null>(null)
   const [round, setRound] = useState(0)
@@ -108,15 +109,15 @@ export function useAgentCheck(
     }
     let live = true
     setCheck(null)
-    void window.oyakata.checkAgent(vendor, command, round > 0, cwd, light).then((c) => live && setCheck(c))
+    void window.oyakata.checkAgent(vendor, command, round > 0, cwd, light, account).then((c) => live && setCheck(c))
     return () => {
       live = false
     }
-  }, [vendor, command, cwd, round, light])
+  }, [vendor, command, cwd, round, light, account])
   useEffect(() => {
     if (!reads || !hasLaunchOptions(vendor)) return
     let live = true
-    void window.oyakata.checkAgent(vendor, command, false, cwd, light).then((c) => live && setCheck(c))
+    void window.oyakata.checkAgent(vendor, command, false, cwd, light, account).then((c) => live && setCheck(c))
     return () => {
       live = false
     }
@@ -298,7 +299,7 @@ export function SessionOptionsChips(props: {
   const permissions = offeredPermissions(session.vendor, shown.permission).filter((p) => !usesAcp(asChat) || p.id === shown.permission || acpCarriesPermission(session.vendor, p.id))
   const permission = permissionChoice(session.vendor, shown)
   // The chips name what the agent actually starts with, its own defaults included, as Claude Code's chips do.
-  const { check, reread } = useAgentCheck(session.vendor, props.command, session.cwd)
+  const { check, reread } = useAgentCheck(session.vendor, props.command, session.cwd, false, session.account?.folder)
   const models = check?.models ?? []
   const defaults = check?.defaults
   const info = useAgentInfo(session.id)

@@ -34,6 +34,7 @@ import {
   type SessionStatus,
   type VendorId,
   type SetupStep,
+  type VendorAccount,
 } from '@oyakata/core'
 import * as terminals from './terminalPool'
 import { PaneTabStrip, sharedTitlePrefixes } from './paneTabStrip'
@@ -87,6 +88,8 @@ type PaneProps = {
   onSetDefaultAgent: (vendor: VendorId) => void
   onDraftFolder: (session: Session, cwd: string) => void
   onDraftOptions: (session: Session, launch: LaunchOptions) => void
+  onDraftAccount: (session: Session, account: VendorAccount | null) => void
+  accountsFor: (vendor: VendorId) => readonly VendorAccount[]
   /** Starts a draft; resolves to why it could not (making its worktree failed), or null. */
   onDraftStart: (session: Session, message: string, view: SessionView, attachments: DraftWorktreeAttempt['attachments'], useWorktree: boolean, choice?: WorktreeChoiceValue) => Promise<string | null>
   onDraftWorktree: (session: Session, on: boolean) => void
@@ -164,7 +167,7 @@ type PaneProps = {
 }
 
 /** What a pane needs for the New session page. */
-type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel' | 'onDraftSetup' | 'worktreeAttempts' | 'worktreeDraft'>
+type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftAccount' | 'accountsFor' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel' | 'onDraftSetup' | 'worktreeAttempts' | 'worktreeDraft'>
 
 /** A split lays its children out with draggable borders between them; a pane shows a session. */
 export function LayoutView(props: PaneProps & { node: LayoutNode }) {
@@ -947,6 +950,8 @@ export function Pane(props: {
               onSetDefaultAgent={props.draft.onSetDefaultAgent}
               onPickFolder={(cwd) => props.draft.onDraftFolder(session, cwd)}
               onOptions={(launch) => props.draft.onDraftOptions(session, launch)}
+              accounts={props.draft.accountsFor(session.vendor)}
+              onPickAccount={(account) => props.draft.onDraftAccount(session, account)}
               onStart={(message, view, attachments, useWorktree, choice) => props.draft.onDraftStart(session, message, view, attachments, useWorktree, choice)}
               onToggleWorktree={(on) => props.draft.onDraftWorktree(session, on)}
               onSetup={(step) => props.draft.onDraftSetup(session, step)}
@@ -1044,6 +1049,7 @@ export function Pane(props: {
                 onNewSession={() => props.onNewLike(session)}
                 onAskAgent={(message) => props.onAskAgent(session, message)}
                 onOpenShell={canOpenShell ? () => props.onOpenShell(session.id) : undefined} />
+              {session.account && <span className="pane-account" title={`${t('Account')}: ${session.account.folder}`}>{session.account.name}</span>}
               {hasLaunchOptions(session.vendor) && (
                 <SessionOptionsChips
                   session={session}

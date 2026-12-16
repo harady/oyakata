@@ -2,7 +2,7 @@
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { readBoundedFile } from './readBoundedFile'
-import { claudeHome } from './vendorHome.ts'
+import { claudeHomes } from './vendorHome.ts'
 
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -17,7 +17,11 @@ export function claudeResumeArg(args: readonly string[]): { id: string | null } 
 
 /** Claude Code registers live local sessions by process ID and removes their records on exit. */
 export async function claudeConversationInUse(id: string): Promise<boolean> {
-  const folder = join(claudeHome(), 'sessions')
+  for (const home of claudeHomes()) if (await inUseIn(join(home, 'sessions'), id)) return true
+  return false
+}
+
+async function inUseIn(folder: string, id: string): Promise<boolean> {
   let names: string[]
   try {
     names = await readdir(folder)

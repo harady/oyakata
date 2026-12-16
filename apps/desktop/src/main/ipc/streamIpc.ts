@@ -78,7 +78,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     if (!session || session.vendor !== 'codex' || session.draft || session.archived || !session.cwd ||
         session.vendorSessionId !== req.threadId) return { ok: false, error: 'not-ready' }
     const command = vendorCommand(state?.settings, 'codex')
-    const env = { ...process.env, ...vendorEnv(state?.settings, 'codex') }
+    const env = { ...process.env, ...vendorEnv(state?.settings, 'codex', session.account) }
     const cancel = () => cancelCodexSideQuestion(req.sessionId, req.id)
     event.sender.once('destroyed', cancel)
     try {
@@ -104,7 +104,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     if (!session || session.vendor !== 'claude' || session.draft || session.archived || !session.cwd ||
         session.vendorSessionId !== req.conversationId || chatKind(session.id) !== 'stream') return { ok: false, error: 'not-ready' }
     const command = vendorCommand(state?.settings, 'claude')
-    const env = { ...process.env, ...vendorEnv(state?.settings, 'claude') }
+    const env = { ...process.env, ...vendorEnv(state?.settings, 'claude', session.account) }
     const cancel = () => cancelClaudeSideQuestion(req.sessionId, req.id)
     event.sender.once('destroyed', cancel)
     try {

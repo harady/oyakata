@@ -11,6 +11,7 @@ import type { AppState, Session, SessionView, VendorId } from './index.ts'
 import { VENDORS, hasChatView, isCustomAgentId, validCustomAgents, vendorById, type CustomAgent } from './index.ts'
 import { acpAgentArgs } from './acpAgents.ts'
 import { cleanLaunchOptions, hasLaunchOptions, isValidOptionValue, permissionChoices, PERMISSION_LEVELS, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
+import { accountEnv, cleanAccounts, hasAccounts, type AccountVendor, type VendorAccount } from './accounts.ts'
 import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX } from './worktrees.ts'
 import { parseRepositoryPreferences, type RepositoryPreference } from './repositoryPreferences.ts'
 import { parseWorktreeSetups, type WorktreeSetup } from './worktreeSetup.ts'
@@ -261,6 +262,10 @@ export interface AppSettings {
   commands?: Partial<Record<VendorId, string>>
   /** Environment variables an agent's sessions start with, as `NAME=value` lines. */
   agentEnv?: Partial<Record<VendorId, string>>
+  /** Accounts of an agent beside its usual one, each a folder of its CLI's own (see accounts.ts). */
+  accounts?: Partial<Record<AccountVendor, VendorAccount[]>>
+  /** The folder of the account last started with, by agent. Unset: the usual one. */
+  lastAccounts?: Partial<Record<AccountVendor, string>>
   /** Agents left out of the new session list (found here, not used). Never a shell. */
   hiddenAgents?: VendorId[]
   /** Programs added by the person, started in a terminal like the other extra agents. */
@@ -1175,9 +1180,9 @@ export function parseEnvLines(text: unknown): Record<string, string> {
   return out
 }
 
-/** The environment variables a vendor's sessions start with, from settings. */
-export function vendorEnv(settings: AppSettings | undefined, vendor: VendorId): Record<string, string> {
-  return vendor === 'shell' ? {} : parseEnvLines(settings?.agentEnv?.[vendor])
+/** The environment variables a vendor's sessions start with, from settings, and those of the account chosen. */
+export function vendorEnv(settings: AppSettings | undefined, vendor: VendorId, account?: VendorAccount): Record<string, string> {
+  return vendor === 'shell' ? {} : { ...parseEnvLines(settings?.agentEnv?.[vendor]), ...accountEnv(vendor, account?.folder) }
 }
 
 /** Whether an agent is in the new session list (see AppSettings.hiddenAgents). */
@@ -1352,6 +1357,23 @@ export function parseSettings(raw: unknown): AppSettings {
       if (typeof value === 'string' && isVendorId(vendor) && vendor !== 'shell' && Object.keys(parseEnvLines(value)).length) agentEnv[vendor] = value.slice(0, 8192)
     }
     if (Object.keys(agentEnv).length) settings.agentEnv = agentEnv
+  }
+
+  if (r.accounts && typeof r.accounts === 'object') {
+    const accounts: AppSettings['accounts'] = {}
+    for (const [vendor, value] of Object.entries(r.accounts as Record<string, unknown>)) {
+      const list = cleanAccounts(value)
+      if (hasAccounts(vendor as VendorId) && list.length) accounts[vendor as AccountVendor] = list
+    }
+    if (Object.keys(accounts).length) settings.accounts = accounts
+  }
+  if (r.lastAccounts && typeof r.lastAccounts === 'object') {
+    const last: AppSettings['lastAccounts'] = {}
+    for (const [vendor, value] of Object.entries(r.lastAccounts as Record<string, unknown>)) {
+      const folder = cleanFolder(value)
+      if (hasAccounts(vendor as VendorId) && folder) last[vendor as AccountVendor] = folder
+    }
+    if (Object.keys(last).length) settings.lastAccounts = last
   }
 
   if (r.commands && typeof r.commands === 'object') {
