@@ -64,6 +64,8 @@ interface AcpSession {
   /** A prompt is being answered (a turn is under way). */
   turn: boolean
   chat: AcpChat
+  /** The context the agent last said it had used. */
+  context?: { used: number; size: number; percent: number }
   /** The page's chat, following this session's (see acpWatch). */
   /** The pages following its chat (one per window showing it), each with what it was last sent. */
   /** Whether the agent said it takes images in a prompt; unset when it said nothing of the kind. */
@@ -119,6 +121,12 @@ export function isAcpSession(sessionId: string): boolean {
 export function acpCommandNames(sessionId: string): string[] | null {
   const s = sessions.get(sessionId)
   return s?.commandsSaid ? s.commands.map((c) => c.name) : null
+}
+
+/** Whether the agent said it takes the command a message starts with (its list, said): see acpChatTurnEnded. */
+function listedByAgent(sessionId: string, text: string): boolean {
+  const name = /^\/([^\s/]+)/.exec(text.trim())?.[1]
+  return !!name && !!acpCommandNames(sessionId)?.includes(name)
 }
 
 /** The slash commands a running ACP session said it takes, for the chat box's list. */
@@ -253,7 +261,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
       (result, error) => {
         s.turn = false
         const end = acpTurnEndStatus(result, error)
-        s.chat = acpChatTurnEnded(s.chat, end.name, error)
+        s.chat = acpChatTurnEnded(s.chat, end.name, error, { text, listed: listedByAgent(sessionId, text), ...(s.context ? { context: s.context } : {}) })
         tell(s)
         // What the turn asked and was not answered goes with it.
         releaseSession(sessionId)
@@ -296,7 +304,9 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
           case 'update':
             if (event.update.type === 'usage') {
               const { used, size } = event.update
-              on.onInfo({ context: { used, size, percent: Math.max(0, Math.min(100, Math.round((used / size) * 100))) } })
+              const context = { used, size, percent: Math.max(0, Math.min(100, Math.round((used / size) * 100))) }
+              s.context = context
+              on.onInfo({ context })
             } else if (event.update.type === 'title') {
               on.onInfo({ title: event.update.title })
             } else if (event.update.type === 'commands') {

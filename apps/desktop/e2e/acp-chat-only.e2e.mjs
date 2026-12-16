@@ -75,7 +75,7 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
     if (m.method === 'initialize') out({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } })
     else if (m.method === 'session/new') {
       out({ id: m.id, result: { sessionId: '${SESSION}' } })
-      update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Summarize the conversation so far' }, { name: '/review', description: 'Review the changes' }] })
+      update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Summarize the conversation so far' }, { name: 'context', description: 'Show the context used' }, { name: '/review', description: 'Review the changes' }] })
     }
     else if (m.method === 'session/set_mode' || m.method === 'session/set_config_option') out({ id: m.id, result: {} })
     else if (m.method === 'session/load') {
@@ -102,6 +102,9 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
         update({ sessionUpdate: 'tool_call', toolCallId: 'call_made', status: 'pending', kind: 'other', title: 'image_gen' })
         update({ sessionUpdate: 'tool_call_update', toolCallId: 'call_made', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: '{"path":"made"}' } }], rawOutput: { type: 'ImageGen', path: ${JSON.stringify(madeImage)}, filename: '1.jpg' } })
         await reply(m.id, 'Drew it.')
+      } else if (text === '/compact' || text === '/context') {
+        // Both are done without a word, as Grok and Antigravity do.
+        out({ id: m.id, result: { stopReason: 'end_turn' } })
       } else if (text === 'refuse') {
         out({ id: m.id, error: { code: -32603, message: 'Internal error', data: 'API error (status 403 Forbidden): permission-denied' } })
       } else if (text.startsWith('slow ')) {
@@ -209,6 +212,19 @@ try {
   await idle(page)
   await box.fill('')
   check('the context ring shows how full it is', await until(async () => (await page.locator('.context-chip').innerText()).includes('26%')), await page.locator('.context-chip').innerText().catch(() => 'none'))
+
+  // /compact and /context are answered in no words, so the chat says they were done.
+  // The /compact above has already left its line.
+  const compactedLines = page.locator('.chat-compaction', { hasText: 'Session compacted' })
+  check('the first /compact left its line', await until(async () => (await compactedLines.count()) === 1))
+  await box.fill('/compact')
+  await box.press('Enter')
+  check('a /compact that ended says the conversation was compacted', await until(async () => (await compactedLines.count()) === 2))
+  await idle(page)
+  await box.fill('/context')
+  await box.press('Enter')
+  check('a /context says how much of the context is used', await until(async () => (await page.locator('.chat-compaction', { hasText: 'Context used' }).innerText().catch(() => '')).includes('26%')), await page.locator('.chat-compaction').allInnerTexts().catch(() => 'none'))
+  await idle(page)
 
   await box.fill('run')
   await box.press('Enter')
