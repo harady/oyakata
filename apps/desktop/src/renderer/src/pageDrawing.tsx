@@ -11,6 +11,7 @@ import { shownPageView } from './browser'
 import { focusNoteWhenShown } from './pageNotes'
 import { t } from './i18n'
 import { createListeners } from './listeners'
+import { MARK_INK, isUndoKey, renderOnPicture } from './markup'
 
 type Point = { x: number; y: number }
 /** A mark drawn, where it is on the page's picture as shown (CSS pixels). */
@@ -55,7 +56,7 @@ function stopPageDrawing(pageId: string): void {
   if (drawings.delete(pageId)) changed()
 }
 
-const INK = '#ef4444'
+const INK = MARK_INK
 const INK_WIDTH = 3
 
 /** Draws marks on a canvas whose units are the page's CSS pixels. */
@@ -112,19 +113,11 @@ const tooSmall = (m: Mark) => (m.kind === 'pen' ? m.points.length === 0 : Math.h
 
 /** The page's picture with the marks, saved as a PNG: where, or null. */
 async function savePicture(drawing: Drawing, marks: readonly Mark[]): Promise<string | null> {
-  const image = new Image()
-  image.src = drawing.picture
-  await image.decode()
-  const canvas = document.createElement('canvas')
-  canvas.width = image.naturalWidth
-  canvas.height = image.naturalHeight
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return null
-  ctx.drawImage(image, 0, 0)
-  ctx.scale(image.naturalWidth / drawing.rect.width, image.naturalHeight / drawing.rect.height)
-  paintMarks(ctx, marks)
-  const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'))
-  return blob ? window.oyakata.saveAttachment(new Uint8Array(await blob.arrayBuffer()), 'image/png') : null
+  const blob = await renderOnPicture(drawing.picture, (ctx, size) => {
+    ctx.scale(size.width / drawing.rect.width, size.height / drawing.rect.height)
+    paintMarks(ctx, marks)
+  })
+  return window.oyakata.saveAttachment(new Uint8Array(await blob.arrayBuffer()), 'image/png')
 }
 
 /** The page's picture to draw on, over the page, while it is being drawn on. */
@@ -202,7 +195,7 @@ function DrawingSurface(props: { pageId: string; drawing: Drawing; add: (note: P
     if (e.key === 'Escape') {
       e.preventDefault()
       cancel()
-    } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+    } else if (isUndoKey(e)) {
       e.preventDefault()
       setMarks((all) => all.slice(0, -1))
     }
