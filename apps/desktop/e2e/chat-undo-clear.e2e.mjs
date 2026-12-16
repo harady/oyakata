@@ -132,6 +132,9 @@ for (const chatOnly of [true, false]) {
     const send = async (text) => {
       const box = chat().locator('.composer textarea')
       await box.fill(text)
+      // A key, as someone typing it presses: the same words a moment after they were sent, with no key
+      // pressed since, are taken for the input method putting them back, and are not sent again.
+      await box.press('End')
       await box.press('Enter')
     }
     const ready = (count) => until(() => starts().length === count).then(async (ok) => { await page.waitForTimeout(1500); return ok })
