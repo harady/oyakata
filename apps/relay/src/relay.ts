@@ -110,6 +110,8 @@ interface PhoneNote {
   hello: boolean
   minute: number
   frames: number
+  /** When its last frame came. */
+  heard?: number
 }
 
 const PC = 'pc'
@@ -159,7 +161,7 @@ export class RelayRoomCore {
   private async phone(): Promise<Response> {
     const pc = this.pc()
     if (!pc) return refuse(this.rt, RELAY_CLOSE.noComputer, 'computer not connected')
-    if (this.phones().length >= RELAY_LIMITS.phonesPerComputer) return refuse(this.rt, RELAY_CLOSE.tooMuch, 'too many phones')
+    if (this.phones().length >= RELAY_LIMITS.phonesPerComputer && !this.letQuietestGo(pc)) return refuse(this.rt, RELAY_CLOSE.tooMuch, 'too many phones')
     const c = (await this.state.storage.get<number>('nextPhone')) ?? 0
     await this.state.storage.put('nextPhone', c + 1)
     const [client, server] = this.rt.pair()
@@ -172,6 +174,21 @@ export class RelayRoomCore {
     const set = await this.state.storage.getAlarm()
     if (set === null || set > due) await this.state.storage.setAlarm(due)
     return this.rt.upgrade(client)
+  }
+
+  /** Closes the phone that has been quiet the longest, when that is long enough to take it for gone; whether one was. */
+  private letQuietestGo(pc: CfWebSocket): boolean {
+    let quietest: { ws: CfWebSocket; note: PhoneNote; heard: number } | null = null
+    for (const ws of this.phones()) {
+      const note = ws.deserializeAttachment() as PhoneNote | null
+      if (!note) continue
+      const heard = note.heard ?? note.at
+      if (!quietest || heard < quietest.heard) quietest = { ws, note, heard }
+    }
+    if (!quietest || this.rt.now() - quietest.heard < RELAY_LIMITS.phoneQuietMs) return false
+    closeQuietly(quietest.ws, RELAY_CLOSE.tooMuch, 'quiet, and another phone came')
+    pc.send(JSON.stringify({ t: 'close', c: quietest.note.c }))
+    return true
   }
 
   webSocketMessage(ws: CfWebSocket, message: string | ArrayBuffer): void {
@@ -202,6 +219,7 @@ export class RelayRoomCore {
     }
     if (++note.frames > RELAY_LIMITS.framesPerMinute) return closeQuietly(ws, RELAY_CLOSE.tooMuch, 'too many frames')
     note.hello = true
+    note.heard = now
     ws.serializeAttachment(note)
     const pc = this.pc()
     if (!pc) return closeQuietly(ws, RELAY_CLOSE.noComputer, 'computer not connected')

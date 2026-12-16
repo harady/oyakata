@@ -18,6 +18,8 @@ export const RELAY_LIMITS = {
   phonesPerComputer: 4,
   /** The largest frame, either way (sealed, with its tag). */
   frameBytes: 1024 * 1024,
+  /** Quiet this long, a phone makes room for a new one when there are as many as may be: one whose network changed leaves its old connection behind, and a phone in use is never this quiet. */
+  phoneQuietMs: 45_000,
   /** Frames one phone may send in a minute. */
   framesPerMinute: 1200,
   /** How long a phone has to say hello before it is let go. */
@@ -50,8 +52,8 @@ export const RELAY_CLOSE = {
 } as const
 
 /**
- * Whether the relay is there: the computer sends RELAY_PING every 30 seconds and the relay answers
- * RELAY_PONG on its own (without waking up); with no answer in 60 seconds the computer connects again.
+ * Whether the relay is there: the computer sends RELAY_PING every 15 seconds and the relay answers
+ * RELAY_PONG on its own (without waking up); with no answer in 25 seconds the computer connects again.
  */
 export const RELAY_PING = '{"t":"ping"}'
 export const RELAY_PONG = '{"t":"pong"}'
