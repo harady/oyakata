@@ -1369,6 +1369,11 @@ export const ja: Readonly<Record<string, string>> = {
   '1 other tool call': 'ほかのツール 1 回',
   '{n} other tool calls': 'ほかのツール {n} 回',
   '{n} failed': '{n} 件失敗',
+  '{n} blocked': '{n} 件ブロック',
+  'Not run': '実行していません',
+  'Blocked by auto mode': 'auto モードがブロックしました',
+  'Blocked by auto mode: {reason}': 'auto モードがブロックしました：{reason}',
+  "Not run · auto mode's check had no usable answer": '実行していません · auto モードの確認で判定できませんでした',
   Files: 'ファイル',
   'Commands and skills': 'コマンドとスキル',
   // The / picker: its headings, and the built-in commands' descriptions.
