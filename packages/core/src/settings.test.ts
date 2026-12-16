@@ -15,6 +15,7 @@ import {
   rememberPickedPermission,
   rememberStart,
   openDraft,
+  updateDraft,
   parseState,
   validBrowserProfiles,
   resolvedTheme,
@@ -592,6 +593,9 @@ test('a mode picked in a session stays its folder\'s once the next one is starte
   assert.equal(page.session.launch?.permission, 'full-access')
   const moved = openDraft(page.state, { vendor: 'codex', cwd: '/w/b' }, 'd2').session
   assert.deepEqual([moved.id, moved.cwd, moved.launch], ['d1', '/w/b', { model: 'm' }])
+  // Shown again for its own folder (however written), it keeps the mode picked on it.
+  const repicked = updateDraft(page.state, 'd1', { launch: { permission: 'read-only' } })
+  for (const cwd of ['/w/a', '/w/a/']) assert.equal(openDraft(repicked, { vendor: 'codex', cwd }, 'd2').session.launch?.permission, 'read-only')
   // Another mode picked on the page is the general default too, as before.
   assert.equal(offered(rememberStart(started, 'codex', '/w/a', { permission: 'read-only' })).permission, 'read-only')
   // Back to Default (or a tighter mode), started with it, then another folder started in full access: not offered here.
