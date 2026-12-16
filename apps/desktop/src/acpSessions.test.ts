@@ -1,10 +1,10 @@
-import { test } from 'node:test'
+import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ChatAttachment, ChatEntry } from '@oyakata/core'
-import { acpCancel, acpCommandNames, acpEnded, acpSend, acpStarted, acpWatch } from './main/acpSessions.ts'
+import { acpAskAside, acpCancel, acpCommandNames, acpEnded, acpSend, acpStarted, acpWatch } from './main/acpSessions.ts'
 import type { Terminal } from './main/sessionHost.ts'
 
 function fakeTerminal() {
@@ -194,6 +194,100 @@ test('the commands an agent takes are known only once it has said them', () => {
   feed(rpc({ method: 'session/update', params: { sessionId: 'acp-5', update: { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Summarize' }] } } }))
   assert.deepEqual(acpCommandNames('s_names'), ['compact'])
   assert.equal(acpCommandNames('s_nobody'), null)
+})
+
+/** A chat open and at rest, whose agent takes `/usage`, with what it wrote, showed and said of its status. */
+function openChat(id: string) {
+  const { terminal, sent } = fakeTerminal()
+  const statuses: string[] = []
+  const failed: string[] = []
+  let shown: ChatEntry[] = []
+  const feed = acpStarted(id, terminal, { cwd: '/repo', version: '0.1.0' }, {
+    onSession: () => {},
+    onStatus: (e) => statuses.push(e.name),
+    onInfo: () => {},
+    onCommands: () => {},
+    onFailed: (m) => failed.push(m),
+  })
+  const update = (u: Record<string, unknown>) => feed(rpc({ method: 'session/update', params: { sessionId: 'acp-1', update: u } }))
+  const says = (text: string) => update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } })
+  const prompts = () => sent().filter((m) => m.method === 'session/prompt').map((m) => ({ id: m.id as number, text: (m.params as { prompt: { text: string }[] }).prompt[0]!.text }))
+  const ends = (stopReason = 'end_turn') => feed(rpc({ id: prompts().at(-1)!.id, result: { stopReason } }))
+  feed(rpc({ id: sent().find((m) => m.method === 'initialize')!.id, result: { protocolVersion: 1 } }))
+  feed(rpc({ id: sent().find((m) => m.method === 'session/new')!.id, result: { sessionId: 'acp-1' } }))
+  const offers = (...names: string[]) => update({ sessionUpdate: 'available_commands_update', availableCommands: names.map((name) => ({ name, description: name })) })
+  /** What a page that comes now is shown. */
+  const chat = () => {
+    acpWatch(id, 'page', (entries) => (shown = entries))
+    return JSON.stringify(shown)
+  }
+  return { terminal, sent, statuses, failed, update, says, prompts, ends, offers, chat }
+}
+
+test("a command of the app's own is answered aside: not in the chat, not in the status, and what is sent meanwhile follows it", async () => {
+  const c = openChat('s_aside')
+  const any = () => true
+  assert.equal(await acpAskAside('usage', any), null, 'an agent that did not say it takes the command is not asked')
+  c.offers('compact', 'usage')
+  assert.equal(await acpAskAside('usage', () => false), null)
+  assert.equal(c.prompts().length, 0)
+
+  const answer = acpAskAside('usage', (id) => id === 's_aside')
+  assert.deepEqual(c.prompts().map((p) => p.text), ['/usage'])
+  assert.equal(await acpAskAside('usage', any), null, 'one at a time')
+  c.says('### Quota')
+  assert.equal(acpCancel('s_aside'), false, 'no turn of the conversation to stop')
+  // Sent while it is answered: it waits that moment, and its reply is the chat's.
+  assert.equal(acpSend('s_aside', 'hello', []), true)
+  assert.equal(c.prompts().length, 1)
+  // What the agent does outside a turn is still the conversation's.
+  c.update({ sessionUpdate: 'tool_call', toolCallId: 'call_1', status: 'completed', kind: 'execute', title: 'left running' })
+  c.says(' 99%')
+  assert.deepEqual(c.statuses, [])
+  c.ends()
+  assert.equal(await answer, '### Quota 99%')
+  assert.deepEqual(c.prompts().map((p) => p.text), ['/usage', 'hello'])
+  assert.deepEqual(c.statuses, ['UserPromptSubmit'])
+  assert.equal(await acpAskAside('usage', any), null, 'a chat at work is not asked')
+  c.says('hi there')
+  c.ends()
+  assert.deepEqual(c.statuses, ['UserPromptSubmit', 'Stop'])
+  const chat = c.chat()
+  assert.ok(chat.includes('hello') && chat.includes('hi there') && chat.includes('left running'), chat)
+  assert.ok(!chat.includes('Quota') && !chat.includes('/usage') && !chat.includes('99%'), chat)
+  assert.deepEqual(c.failed, [])
+  acpEnded('s_aside', c.terminal)
+})
+
+test("a command of the app's own that is not answered is cancelled, and lets go of what waits", async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const c = openChat('s_late')
+    c.offers('usage')
+    const refused = acpAskAside('usage', () => true)
+    c.says('half of')
+    mock.timers.tick(5_000)
+    assert.deepEqual(c.sent().at(-1), { jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: 'acp-1' } })
+    c.ends('cancelled')
+    assert.equal(await refused, null, 'half an answer is none')
+
+    // It does not even say it cancelled it.
+    const silent = acpAskAside('usage', () => true)
+    acpSend('s_late', 'are you there?', [])
+    mock.timers.tick(5_000)
+    assert.equal(c.prompts().at(-1)!.text, '/usage')
+    mock.timers.tick(2_000)
+    assert.equal(await silent, null)
+    assert.equal(c.prompts().at(-1)!.text, 'are you there?')
+    c.ends()
+
+    // Its process ends in the middle.
+    const gone = acpAskAside('usage', () => true)
+    acpEnded('s_late', c.terminal)
+    assert.equal(await gone, null)
+  } finally {
+    mock.timers.reset()
+  }
 })
 
 /** Opens a read-back chat whose mode is refused; says whether it failed, and whether it went on to open. */

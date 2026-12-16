@@ -119,6 +119,11 @@ export class RelayLink {
     })
   }
 
+  /** Bytes written to the connection and still to go out. */
+  unsentBytes(): number {
+    return this.socket?.bufferedAmount ?? 0
+  }
+
   /** Lets go of a connection found gone (see linkWatch.ts), without waiting for its close; the next request opens a new one. */
   lose(): void {
     // One still being made too: begun while there was no network, it would be waited for to its end.

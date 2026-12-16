@@ -13,6 +13,7 @@ import {
   runsChatOnly,
   CHAT_IMAGE_MAX_BYTES,
   knownCommandIn,
+  MOBILE_MAX_PHOTOS,
   sendWhileWorking,
   takesMessagesInTurn,
   usesAcp,
@@ -41,7 +42,7 @@ import { chatTerminal, OPEN_CHIP_EVENT } from './chatTerminal'
 import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
 import { GoalRow, useCodexGoal, type GoalActions } from './chatGoal'
 import { isCompacting, useCompacting } from './compacting'
-import { PickerList, PlusMenu, usePicker } from './composerPicker'
+import { PhotoButton, PickerList, PlusMenu, usePicker } from './composerPicker'
 import { draftFiles, sendWithAttachments } from './draftAttachments'
 import { t } from './i18n'
 import { ADD_FOLDER_EVENT, type AddFolderRequest } from './paneLocation'
@@ -131,6 +132,8 @@ export function Composer(props: {
   onRemoveAttachment: (id: number) => void
   onDiscardAttachments: (files: readonly PendingAttachment[]) => void
   attachmentsError: boolean
+  /** On a phone: why a photo was left out (see chat.tsx), when one was. */
+  photoNote?: string
   /** A pasted file was left out for being too large to attach. */
   attachmentsTooLarge: boolean
   /** Files dropped or pasted that are still being read; sending waits for them. */
@@ -953,6 +956,7 @@ export function Composer(props: {
       {codex && <CodexFollowUpList entries={followUps} working={working} sendDisabled={!running || status === 'needs-approval'} onEdit={editFollowUp} />}
       {codex && followUpError && <div className="composer-note ask" role="alert">{t('Could not update the queued follow-up.')}</div>}
       {props.attachmentsTooLarge && <div className="composer-note ask" role="status">{t('A pasted file over {size} MB cannot be attached. Save it as a file and attach that.', { size: DRAFT_ATTACHMENT_MAX_BYTES / 1024 / 1024 })}</div>}
+      {props.photoNote && <div className="composer-note ask" role="status">{t(props.photoNote)}</div>}
       {props.attachmentsError && <div className="composer-note ask" role="status">{t('Some draft attachments could not be saved or removed.')}</div>}
       {sideError && <div className="composer-note ask" role="alert">{t(sideError)}</div>}
       {missingCommand && <div className="composer-note ask" role="alert">{t('{agent} has no /{name}, so the message was not sent.', { agent: label, name: missingCommand })}</div>}
@@ -1044,6 +1048,13 @@ export function Composer(props: {
               : t('{count} pictures are over {size} MB, so {agent} gets their file paths, not the pictures.', { count: big.length, size: pictureMb, agent: label })}</div>
           )
         })()}
+        {chatTerminal().remote && (session.vendor === 'claude' || session.vendor === 'codex') && (
+          // The agents that take a picture (the others are not offered one from a phone).
+          <PhotoButton
+            disabled={!running || attachments.length >= MOBILE_MAX_PHOTOS}
+            onPick={props.onAddFiles}
+          />
+        )}
         {!chatTerminal().remote && (
         <PlusMenu
           includeFolders={picker.includeFolders}
