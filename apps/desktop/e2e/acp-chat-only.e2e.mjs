@@ -224,6 +224,16 @@ try {
   check('it was asked of a copy, put in plan mode', sent().some((m) => m.method === 'session/set_mode' && m.params.sessionId === COPY && m.params.modeId === 'plan') && sent().some((m) => m.method === 'session/prompt' && m.params.sessionId === COPY))
   check('and the chat does not show it', !(await list.innerText()).includes('what is this about?'))
   await side.getByRole('button', { name: 'Close side chat' }).click()
+  // Its terminal has no option to copy a conversation: the agent copies it, and the terminal opens the copy.
+  const forks = () => sent().filter((m) => m.method === 'session/fork').length
+  const forksBefore = forks()
+  await page.locator('.tab', { hasText: 'Antigravity chat only' }).first().click({ button: 'right' })
+  await page.locator('.tab-menu').getByText('Continue in terminal').click()
+  const inTerminal = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.vendor === 'antigravity' && !s.chatOnly)
+  check('Continue in terminal asks the agent for a copy', await until(() => forks() === forksBefore + 1))
+  check('and the terminal tab is that copy of the conversation', await until(() => inTerminal()?.vendorSessionId === COPY), JSON.stringify(inTerminal()))
+  // The terminal tab has the chat's title: the chat's own tab is the first.
+  await page.locator('.pane .tab').first().click()
   // A command the app knows from another agent that this one does not list is not sent as words to the model.
   const promptsBefore = sent().filter((m) => m.method === 'session/prompt').length
   await box.fill('/rewind')
@@ -449,7 +459,7 @@ try {
   const before = readFileSync(argsLog, 'utf8').trim().split('\n').length
   await draft.getByRole('textbox').fill('hello again')
   await draft.getByRole('button', { name: /Start chat/ }).click()
-  const started = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id !== 's_agy' && s.vendor === 'antigravity' && !s.draft && !s.title.endsWith('(fork)'))
+  const started = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id !== 's_agy' && s.vendor === 'antigravity' && !s.draft && s.vendorSessionId !== COPY)
   check('started as a chat, it runs over ACP with no terminal', await until(() => started()?.chatOnly === true && readFileSync(argsLog, 'utf8').trim().split('\n').length > before), JSON.stringify(started()))
   check('and its first message goes as a prompt', await until(() => sent().filter((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'hello again')).length === 1))
   await idle(page)

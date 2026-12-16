@@ -1,6 +1,7 @@
 import { app, type IpcMain } from 'electron'
 import { acpAgentArgs, acpForksChat, acpLiveConfigIds, acpLiveModes, type ChatAttachment, cleanCodexGoalChange, cleanCodexTurnOverrides, cleanStartingPoint, isPersonsPrompt, isValidOptionValue, parseState, vendorCommand, vendorEnv } from '@oyakata/core'
 import type { AcpSideQuestion, ClaudeSideQuestion, CodexSideQuestion } from '../../shared/api'
+import { copyAcpConversation } from '../acpCopy'
 import { acpCancel, acpSend, acpSetOptions } from '../acpSessions'
 import { appState } from '../appState'
 import { delegated, goalChanged, reviewAsked } from '../attention'
@@ -135,6 +136,15 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     cancelCodexSideQuestion(sessionId, id)
     cancelClaudeSideQuestion(sessionId, id)
     cancelAcpSideQuestion(sessionId, id)
+  })
+  ipcMain.handle('acp:copy-conversation', (_e, sessionId: unknown) => {
+    const state = parseState(appState())
+    const session = state?.sessions.find(s => s.id === sessionId)
+    if (!session || !acpForksChat(session.vendor) || !session.chatOnly || !session.cwd || !session.vendorSessionId) return null
+    const args = acpAgentArgs(session.vendor)
+    if (!args) return null
+    const env = { ...process.env, ...vendorEnv(state?.settings, session.vendor, session.account) }
+    return copyAcpConversation(session.vendorSessionId, { cwd: session.cwd, command: vendorCommand(state?.settings, session.vendor), args, env, version: app.getVersion() })
   })
   ipcMain.handle('codex:plan-mode', (_e, sessionId: unknown, toggle: unknown) => typeof sessionId === 'string' ? codexPlanMode(sessionId, toggle === true) : { enabled: false })
   ipcMain.handle('codex:follow-ups', (_e, sessionId: unknown) => typeof sessionId === 'string' ? codexFollowUps(sessionId) : [])

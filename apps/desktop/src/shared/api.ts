@@ -858,6 +858,8 @@ export interface OyakataApi {
   composerCommands(vendor: string, cwd: string, sessionId?: string): Promise<CommandItem[]>
   /** The names of the commands a chat with no terminal said it takes; null while it has not said. */
   acpCommandNames(sessionId: string): Promise<string[] | null>
+  /** A copy of an Antigravity chat's conversation, made by its agent: the copy's ID, or null. */
+  acpCopyConversation(sessionId: string): Promise<string | null>
   /** A folder's files, relative to it. */
   composerFiles(cwd: string, sessionId?: string): Promise<string[]>
   findFileContents(folder: string, query: string): Promise<FileContentSearch>
