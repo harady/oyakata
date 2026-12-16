@@ -119,8 +119,8 @@ test('the processes under one are found from what ps lists, each once', () => {
 })
 
 test('the session host and all under it change at once: processors for all, priority below it (Windows)', { skip: process.platform !== 'win32' }, async () => {
-  // A parent that starts a child, and says its ID.
-  const parent = spawn(process.execPath, ['-e', `const c = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)'], { stdio: 'ignore', windowsHide: true }); console.log(c.pid); setTimeout(() => {}, 60_000)`], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
+  // A parent that starts a child, and says its ID once it is up, and how it ended if it does.
+  const parent = spawn(process.execPath, ['-e', `const c = require('node:child_process').spawn(process.execPath, ['-e', 'console.log(1); setTimeout(() => {}, 60_000)'], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }); c.stdout.once('data', () => console.log(c.pid)); c.on('exit', (code, signal) => console.log('ended: ' + (signal ?? code))); setTimeout(() => {}, 60_000)`], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
   // PowerShell itself sometimes fails to start on a busy machine, with no output at all: ask again before giving up.
   const read = (pid: number, what: string): string => {
     for (let tries = 1; ; tries++) {
@@ -135,6 +135,8 @@ test('the session host and all under it change at once: processors for all, prio
     }
   }
   let childPid = 0
+  let said = ''
+  parent.stdout!.on('data', (d) => (said += String(d)))
   try {
     childPid = Number(await new Promise<string>((done) => parent.stdout!.once('data', (d) => done(String(d)))))
     assert.ok(childPid > 0)
@@ -149,9 +151,18 @@ test('the session host and all under it change at once: processors for all, prio
     assert.equal(await changeTrees(parent.pid!, { mask: every ?? undefined, belowNormal: false }), true)
     if (every !== null) assert.equal(BigInt(read(childPid, 'ProcessorAffinity.ToInt64()')), every, 'and is put back on every processor')
     assert.equal(read(childPid, 'PriorityClass'), 'Normal')
+  } catch (err) {
+    // The readings above hold this process up: what the parent said meanwhile comes now.
+    await new Promise((done) => setTimeout(done, 500))
+    if (said.includes('ended')) throw new Error(`The child did not stay to be read (${said.trim().split('\n').at(-1)})`, { cause: err })
+    throw err
   } finally {
     parent.kill()
-    if (childPid) process.kill(childPid)
+    try {
+      if (childPid) process.kill(childPid)
+    } catch {
+      // Ended already: what is thrown above says so.
+    }
   }
 })
 

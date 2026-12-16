@@ -116,26 +116,26 @@ test('keeping only the best few gives the same files in the same order as sortin
   assert.deepEqual(rankFiles(paths, 'a', 0), [])
 })
 
-test('ranking 100,000 files for one typed character is much quicker than sorting them all', () => {
-  // Measured against the full sort on the same machine, so a slow or busy computer does not fail it.
+test('ranking 100,000 files compares far fewer paths than sorting them all', (t) => {
+  // Counted, not timed: a busy computer can slow one of the two down for the whole of its turn.
   const paths = makePaths(100_000)
-  const fastest = (rank: () => unknown) => {
-    let best = Infinity
-    for (let run = 0; run < 7; run++) {
-      const start = performance.now()
-      rank()
-      best = Math.min(best, performance.now() - start)
-    }
-    return best
+  const own = String.prototype.localeCompare
+  let compared = 0
+  t.after(() => (String.prototype.localeCompare = own))
+  String.prototype.localeCompare = function (this: string, ...rest: Parameters<typeof own>) {
+    compared++
+    return own.apply(this, rest)
+  } as typeof own
+  const count = (rank: () => unknown) => {
+    compared = 0
+    rank()
+    return compared
   }
-  for (const query of ['', 'a', 'f', 'app']) {
-    const kept = fastest(() => rankFiles(paths, query))
-    const sortedAll = fastest(() => rankFilesBySortingAll(paths, query))
-    console.log(`rankFiles "${query}": ${kept.toFixed(1)} ms, sorting all: ${sortedAll.toFixed(1)} ms`)
-    assert.ok(kept <= 100, `"${query}" took ${kept.toFixed(1)} ms, which a typed character would feel`)
-    // Many matches are where sorting them all hurts; with few matches the two are close.
-    const share = query.length <= 1 && query !== 'f' ? 2 : 1
-    assert.ok(kept <= sortedAll / share, `"${query}" took ${kept.toFixed(1)} ms; sorting all took ${sortedAll.toFixed(1)} ms`)
+  // Both match many files, which is where sorting them all hurts.
+  for (const query of ['', 'a']) {
+    const kept = count(() => rankFiles(paths, query))
+    const sortedAll = count(() => rankFilesBySortingAll(paths, query))
+    assert.ok(kept <= sortedAll / 10, `"${query}" compared ${kept} times; sorting all compared ${sortedAll}`)
   }
 })
 
