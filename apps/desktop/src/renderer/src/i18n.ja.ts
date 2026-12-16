@@ -1442,6 +1442,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Side chats take text only. Remove attachments, then send it again.': 'サイドチャットに送れるのはテキストのみです。添付ファイルを削除してから、もう一度送信してください。',
   'Claude Code side chat is available in the terminal.': 'Claude Code のサイドチャットはターミナルで使えます。',
   'Ask a side question without interrupting Claude': 'Claude の作業を止めずに別件の質問をする',
+  'Ask a side question without interrupting the chat': 'チャットの作業を止めずに別件の質問をする',
+  'Copy this conversation to a new chat': 'この会話をコピーして、新しいチャットで開く',
   'Turn on plan mode or view the plan': 'プランモードにする・計画を表示',
   'Set a goal Claude checks before stopping': 'Claude が止まる前に確かめる目標を決める',
   'Set a goal Codex keeps working toward': 'Codex が届くまで続ける目標を決める',
