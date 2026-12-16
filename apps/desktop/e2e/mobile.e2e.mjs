@@ -240,6 +240,16 @@ try {
   check('the code works once', (await ask('/api/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Again' }) })).status === 403)
   check('the computer lists the phone paired', await until(async () => (await modal.locator('.mobile-devices li').count()) === 1))
   {
+    // A second phone leaves by itself; the first goes on.
+    const second = await modal.evaluate(() => window.oyakata.mobilePair())
+    const paired = JSON.parse((await ask('/api/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: second.code, name: 'Second' }) })).body)
+    const its = { headers: { authorization: `Bearer ${paired.token}` } }
+    check('unpairing needs the phone’s token', (await ask('/api/unpair', { method: 'POST' })).status === 401)
+    check('a phone can unpair itself', (await ask('/api/unpair', { method: 'POST', ...its })).status === 200)
+    check('and its token is refused from then on', (await ask('/api/sessions', its)).status === 401)
+    check('the computer lists the other phone only', await until(async () => (await modal.locator('.mobile-devices li').count()) === 1))
+  }
+  {
     const png = await app.evaluate(async ({ BrowserWindow }) => {
       const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
       w.webContents.invalidate()
