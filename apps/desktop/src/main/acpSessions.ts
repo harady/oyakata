@@ -25,6 +25,7 @@ import {
   acpCancelLine,
   acpChatChanges,
   acpChatTurnEnded,
+  acpForkSessionLine,
   acpChatUserMessage,
   acpDeclineLine,
   acpInitializeLine,
@@ -138,6 +139,8 @@ export interface AcpStart {
   cwd: string
   /** The session's own, to load; unset opens a new one. */
   resume?: string
+  /** The session's own to copy into a new one, which this chat then is (`session/fork`); unset opens or loads. */
+  fork?: string
   /** Set with `session/set_mode` once the session is open, before any prompt. */
   mode?: string
   /** The mode only undoes one the agent remembered: an agent that refuses it still opens the chat. */
@@ -223,7 +226,21 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
       s.images = acpPromptImages(hello)
       // Told to the page, which says so when an image is attached for an agent that does not take them.
       if (s.images !== undefined) on.onInfo({ images: s.images })
-      if (start.resume) {
+      if (start.fork) {
+        const source = start.fork
+        // The copy has an ID of its own; loading it brings its history back into the chat.
+        request(
+          (id) => acpForkSessionLine(id, source, start.cwd),
+          (result, err) => {
+            const copy = (result as { sessionId?: unknown } | undefined)?.sessionId
+            if (typeof copy !== 'string') return on.onFailed(err ?? 'The agent did not copy the conversation')
+            request(
+              (id) => acpLoadSessionLine(id, copy, start.cwd),
+              (_res, loadErr) => (loadErr ? on.onFailed(loadErr) : opened(copy)),
+            )
+          },
+        )
+      } else if (start.resume) {
         const resume = start.resume
         // Loading replays the history as updates, which fill the chat; then the answer comes.
         request(

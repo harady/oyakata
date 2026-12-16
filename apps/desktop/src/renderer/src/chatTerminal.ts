@@ -79,3 +79,5 @@ export const PREVIEW_HTML_LINK_EVENT = 'oyakata:preview-html-link'
 
 /** A command or shortcut asks the given session to open one of its options chips. */
 export const OPEN_CHIP_EVENT = 'oyakata:open-chip'
+/** Asks for a chat to be copied into a new tab (`/fork`); the detail holds the session's ID. */
+export const FORK_CHAT_EVENT = 'oyakata:fork-chat'
