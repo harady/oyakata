@@ -62,8 +62,9 @@ try {
   const compact = (text) => text.replace(/\s+/g, '')
   // The rows are drawn and the shell is ready for input before the first drag.
   await side.locator('.file-row[data-path="budget$month.txt"]').waitFor()
-  await page.waitForTimeout(1500)
   const screen = async () => compact(await page.locator('.pane .xterm-rows').innerText())
+  await until(page, async () => (await screen()).endsWith(compact(`${work}>`)), 30_000)
+  await page.waitForTimeout(1500)
 
   // A drag is made from the page: the row's own dragstart fills the data, the pane takes the drop.
   const drag = (name) =>

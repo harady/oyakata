@@ -813,8 +813,8 @@ try {
     window.oyakata.abortGitOperation(folder, 'merge', token), [localTree, merge.token]) === 'stale')
   await abortRebase.click()
   check('abort rebase asks and returns to the original branch', (await latestQuestion()).includes('Abort the rebase?') &&
-    await until(page, async () => !await abortRebase.count()) &&
-    git(localTree, 'branch', '--show-current') === 'side' && git(localTree, 'ls-files', '--unmerged') === '')
+    await until(page, async () => !await abortRebase.count() &&
+      git(localTree, 'branch', '--show-current') === 'side' && git(localTree, 'ls-files', '--unmerged') === ''))
 
   // The sidebar follows the tab shown, a session not on a branch of its own too: its own folder's.
   await page.locator('.pane .tab', { hasText: 'In the repository' }).click()

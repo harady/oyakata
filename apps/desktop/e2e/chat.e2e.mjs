@@ -16,6 +16,7 @@ import { advancePageTime } from './testClock.mjs'
 import { captureWindow } from './captureWindow.mjs'
 import { tempFolder } from './testData.mjs'
 import { command } from './commandKey.mjs'
+import { waitInPage } from './waitInPage.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -555,6 +556,8 @@ const soon = async (fn, ms = 5_000) => {
 const tabMenuItems = async () => {
   await page.locator('.pane .tab.on').first().click({ button: 'right' })
   await page.locator('.tab-menu').waitFor()
+  // The editors found here are asked for when a menu first opens, and come into it a moment later.
+  await page.locator('.tab-menu').getByRole('menuitem', { name: 'Open in', exact: true }).waitFor({ timeout: 4000 }).catch(() => {})
   // The menu's own items in order; an item that opens a list is written as `Name[first|second]`.
   const rows = page.locator('.tab-menu > .menu-list > :is(.menu-item, .submenu-anchor)')
   const items = []
@@ -2313,13 +2316,10 @@ try {
   app = await launch({ OYAKATA_STATUS_SOURCE: 'activity' })
   page = await app.firstWindow()
   await page.locator('.pane .tab.on', { hasText: 'Asked' }).waitFor({ timeout: 10_000 })
-  // Wait for the app to see the different name and for the test agent to draw its input box
-  // before observing a full rename polling interval past the typing guard.
-  await page.waitForFunction(async (id) => {
-    const names = await window.oyakata.claudeNames()
-    return names.current.some((name) => name.sessionId === id && name.name === 'oyakata-e2e-f4')
-      && [...document.querySelectorAll('.pane .xterm-rows')].some((rows) => rows.textContent.includes('Try "fix typecheck errors"'))
-  }, saved().sessions[0].vendorSessionId, { timeout: 20_000 })
+  // Wait for the app to see the different name, before observing a full rename polling interval past
+  // the typing guard. (The agent's own screen is not drawn: the pane shows the chat.)
+  await waitInPage(page, async (id) => (await window.oyakata.claudeNames()).current.some((name) => name.sessionId === id && name.name === 'oyakata-e2e-f4'),
+    saved().sessions[0].vendorSessionId, 20_000)
   await advancePageTime(page, 15_000)
   await page.waitForTimeout(RENAME_POLL_MS)
   check('nothing is typed into a session whose status is only guessed', renames().length === unhookedFrom, renames().join('|'))

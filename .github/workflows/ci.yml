@@ -1,5 +1,6 @@
-# Checks every change on Windows and Linux: types, unit tests and a build. The screen tests
-# (`pnpm e2e`) need a display and the installed Electron, and are run by hand before a release.
+# Checks every change on Windows and Linux: types, unit tests and a build. The end-to-end checks
+# (`pnpm e2e`) take over an hour one after another, and have a workflow of their own, run when asked
+# for (screen-checks.yml).
 #
 # Run by hand (Actions > CI > Run workflow) to try it on a branch.
 name: CI
