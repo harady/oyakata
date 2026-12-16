@@ -55,18 +55,33 @@ export function hostFingerprint(script: string, ptyVersion: string, runtime: str
 
 /**
  * The terminal library as the host's mark names it: its version, from its package file next to the
- * script that loads it, and a mark of its scripts (lib/, as the host's copy holds them: see
- * hostFiles.ts). Its version alone would stay the same under a patch applied at install, and a
- * host left running would go on with the unpatched scripts.
+ * script that loads it, and marks of its scripts and of its compiled parts (as the host's copy
+ * holds them: see hostFiles.ts). Its version alone would stay the same under a patch applied at
+ * install (patches/, scripts/pty-windows-part.mjs), and a host left running would go on without it.
  */
 export function ptyVersion(): string {
   try {
     const pkg = require.resolve('node-pty/package.json')
     const version = (JSON.parse(readFileSync(pkg, 'utf8')) as { version?: string }).version ?? ''
-    return `${version} ${ptyScriptsMark(join(dirname(pkg), 'lib'))}`
+    return `${version} ${ptyScriptsMark(join(dirname(pkg), 'lib'))} ${ptyPartsMark(dirname(pkg))}`
   } catch {
     return ''
   }
+}
+
+/** A mark of the compiled parts this system would load: built on this computer, or ready-made for it. */
+export function ptyPartsMark(dir: string): string {
+  const hash = createHash('sha256')
+  for (const folder of ['build/Release', `prebuilds/${process.platform}-${process.arch}`]) {
+    let names: string[]
+    try {
+      names = readdirSync(join(dir, folder)).filter((name) => name.endsWith('.node')).sort()
+    } catch {
+      continue // Only one of the two is there, as a rule.
+    }
+    for (const name of names) hash.update(`${folder}/${name}\n`).update(readFileSync(join(dir, folder, name)))
+  }
+  return hash.digest('hex').slice(0, 16)
 }
 
 /** A mark of the scripts in a folder and the folders in it, by their paths there and their text. */
