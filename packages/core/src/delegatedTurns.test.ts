@@ -8,6 +8,13 @@ test('a prompt is a person’s unless the app typed it for an agent, or the agen
   assert.equal(isPersonsPrompt(sessionReportText({ title: 'Lane', vendor: 'codex' }, 'finished', 'ok')), false)
   assert.equal(isPersonsPrompt(sessionWatchStoppedText({ title: 'Lane', vendor: 'codex' })), false)
   assert.equal(isPersonsPrompt('<task-notification>\n<status>completed</status>\n</task-notification>'), false)
+  // What the app asks after a restart, in its words now and before.
+  assert.equal(isPersonsPrompt('Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.'), false)
+  assert.equal(isPersonsPrompt("Oyakata's session host was restarted while you were working, so your work stopped partway. Please continue from where you left off."), false)
+  assert.equal(isPersonsPrompt('Oyakata が再起動したため、作業が途中で止まりました。止まったところから続けてください。'), false)
+  assert.equal(isPersonsPrompt('Oyakata のセッションホストを再起動したため、作業が途中で止まりました。止まったところから続けてください。'), false)
+  assert.equal(isPersonsPrompt('親方が再起動したため、作業が途中で止まりました。止まったところから続けてください。'), false)
+  assert.equal(isPersonsPrompt('Oyakata restarted while I was typing. Why?'), true)
   // Sent from a shell session: a person typed it there.
   assert.equal(isPersonsPrompt(sessionMailText({ title: 'Terminal', vendor: 'shell' }, 'Please rebase.')), true)
   assert.equal(isPersonsPrompt('  '), false)
@@ -33,7 +40,7 @@ test('only a session whose prompts can be told apart has turns taken as another 
   assert.equal(promptsAreTold({ vendor: 'grok', chatOnly: true }), true)
 })
 
-test('a turn done for another agent is that agent’s until it ends, or a person’s prompt joins it', () => {
+test('a session asked by another agent is at work for it until a person’s prompt', () => {
   const turns = new DelegatedTurns()
   assert.equal(turns.statusChanged('a', 'working', 'waiting'), false)
   turns.asked('a')
@@ -42,22 +49,53 @@ test('a turn done for another agent is that agent’s until it ends, or a person
     assert.equal(turns.statusChanged('a', before, after), true, `${before} → ${after}`)
   }
   assert.equal(turns.statusChanged('a', 'working', 'waiting'), true)
-  assert.equal(turns.statusChanged('a', 'working', 'waiting'), false)
+  // A turn no one's words started (a command left running has ended): for the same agent.
+  assert.equal(turns.statusChanged('a', 'waiting', 'working'), true)
+  assert.equal(turns.statusChanged('a', 'working', 'waiting'), true)
+  assert.deepEqual(turns.kept(), ['a'])
   // A person's own prompt makes it theirs.
   turns.asked('a')
   turns.personPrompted('a')
   assert.equal(turns.statusChanged('a', 'working', 'waiting'), false)
+  assert.equal(turns.statusChanged('a', 'working', 'waiting'), false)
+  assert.deepEqual(turns.kept(), [])
   // A started session's first message reads as a person's, and is not; the next one is.
   turns.asked('b', 1)
   turns.personPrompted('b')
   assert.equal(turns.statusChanged('b', 'running', 'working'), true)
   turns.personPrompted('b')
   assert.equal(turns.statusChanged('b', 'working', 'quiet'), false)
-  // Gone with the agent, or with the session.
+  // A first message never told of takes no later prompt for its own.
+  turns.asked('c', 1)
+  assert.equal(turns.statusChanged('c', 'working', 'waiting'), true)
+  turns.personPrompted('c')
+  assert.equal(turns.statusChanged('c', 'working', 'waiting'), false)
+  // Started again, it goes on with what it was asked; gone with the session.
   turns.asked('c')
   assert.equal(turns.statusChanged('c', 'working', 'exited'), true)
-  assert.equal(turns.statusChanged('c', 'working', 'waiting'), false)
+  assert.equal(turns.statusChanged('c', 'working', 'waiting'), true)
   turns.asked('d')
   turns.forget('d')
   assert.equal(turns.statusChanged('d', 'working', 'waiting'), false)
+})
+
+test('work a person’s turn left in the background is theirs, whoever speaks meanwhile', () => {
+  const turns = new DelegatedTurns()
+  turns.personPrompted('a')
+  turns.statusChanged('a', 'working', 'background')
+  turns.asked('a')
+  assert.deepEqual(turns.kept(), [], 'a restart meanwhile leaves it the person’s')
+  turns.statusChanged('a', 'background', 'working')
+  // The other agent's turn ends with the person's work still going, then that work ends.
+  assert.equal(turns.statusChanged('a', 'working', 'background'), false)
+  turns.statusChanged('a', 'background', 'working')
+  assert.equal(turns.statusChanged('a', 'working', 'waiting'), false)
+  // All done: what comes next is for the agent that spoke last.
+  turns.statusChanged('a', 'waiting', 'working')
+  assert.equal(turns.statusChanged('a', 'working', 'waiting'), true)
+  // Work another agent's turn left is its own, until the person speaks.
+  turns.asked('b')
+  turns.statusChanged('b', 'working', 'background')
+  turns.statusChanged('b', 'background', 'working')
+  assert.equal(turns.statusChanged('b', 'working', 'waiting'), true)
 })

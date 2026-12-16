@@ -81,17 +81,20 @@ export function parseClaudeHookPayload(
 /** The blocks an agent puts into its own conversation as if prompted: a background task's end, another agent's words. */
 const AGENTS_OWN_BLOCK = /^<(task-notification|cross-session-message|agent-message|teammate-message|system-reminder)[\s>]/
 
+/** What the app asks of a session it cut off as it restarted (see terminalSend.ts): no one's own words, whoever's the work was. */
+const GO_ON_REQUEST = /^(?:Oyakata restarted|Oyakata's session host was restarted) while you were working, so your work stopped partway\.|^(?:Oyakata|親方)\s?(?:が|のセッションホストを)\s?再起動したため、作業が途中で止まりました。/
+
 /**
  * Whether what was submitted to an agent is a person's own words: not what the app typed in for
- * another agent (a message, a report, word of a watch; see sessionSend.ts), nor what the agent put
- * in itself. A message sent from a shell session is a person's. Anything not known to be an
+ * another agent (a message, a report, word of a watch; see sessionSend.ts) or to have it go on after
+ * a restart, nor what the agent put in itself. A message sent from a shell session is a person's. Anything not known to be an
  * agent's counts as a person's. Claude Code hands a hook a long paste inside a `<pasted_content>`
  * tag: what is inside says whose it is.
  */
 export function isPersonsPrompt(prompt: string): boolean {
   const text = prompt.trimStart().replace(/^<pasted_content\b[^>]*>\s*/, '')
   if (text.startsWith('[Oyakata: a message sent with oyakata session send from the shell session ')) return true
-  return text !== '' && !text.startsWith('[Oyakata:') && !AGENTS_OWN_BLOCK.test(text)
+  return text !== '' && !text.startsWith('[Oyakata:') && !AGENTS_OWN_BLOCK.test(text) && !GO_ON_REQUEST.test(text)
 }
 
 /** Quotes a path as one argument for the shell that starts the CLI. */

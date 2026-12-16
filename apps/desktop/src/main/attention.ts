@@ -3,7 +3,8 @@
 //   - a session that finished its turn or needs the person, while they looked elsewhere, is
 //     unread, and the computer says so (as the settings say, each session at most once in a few
 //     seconds). The end of a turn done for another agent is only unread (see core's
-//     DelegatedTurns): its news is for the agents;
+//     DelegatedTurns): its news is for the agents. So is the end of one no one's words started, if
+//     an agent was the last to speak to the session;
 //   - a session the person can see (shown in the window, with the window in front) is read;
 //   - each session's last activity (a prompt, a reply, a request), for the lists' order.
 // The window shows the marks and says what it shows. They stay in the app's state (state.json),
@@ -85,6 +86,7 @@ export function noteState(state: unknown): void {
       draft: x.draft === true,
     })
     if (!known) {
+      if (x.askedByAgent === true) delegated.asked(id)
       if (x.unread === true) {
         unread.add(id)
         if (x.unreadForAgent === true) forAgent.add(id)
@@ -123,7 +125,7 @@ export function withAttention<T>(state: T): T {
 }
 
 export function attentionMarks(): AttentionMarks {
-  return { unread: [...unread], forAgent: [...forAgent], lastActive: Object.fromEntries(lastActive) }
+  return { unread: [...unread], forAgent: [...forAgent], askedByAgent: delegated.kept(), lastActive: Object.fromEntries(lastActive) }
 }
 
 /** A session's status changed where it runs. */
