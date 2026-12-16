@@ -323,6 +323,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
 
 export function askCodexSideQuestion(session: Session, id: string, question: string) {
   const model = infoOf(session.id)?.model ?? session.launch?.model
+  if (usesAcp(session)) return window.oyakata.acpSideQuestion({ id, sessionId: session.id, conversationId: session.vendorSessionId ?? '', question })
   if (session.vendor === 'claude') return window.oyakata.claudeSideQuestion({ id, sessionId: session.id, conversationId: session.vendorSessionId ?? '', ...(model ? { model } : {}), question })
   return window.oyakata.codexSideQuestion({
     id, sessionId: session.id, threadId: session.vendorSessionId ?? '',
