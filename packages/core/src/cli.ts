@@ -683,6 +683,8 @@ export function addStartedSession(
     unread: true,
     ...newSessionViewFields(state.settings, input.vendor, input.view),
     ...(caller ? { startedBy: caller.title, startedById: caller.id } : {}),
+    // One of the same agent stays with its caller's account: work kept on one is not moved to another.
+    ...(caller?.account && caller.vendor === input.vendor ? { account: caller.account } : {}),
     ...(input.worktree ? { worktree: input.worktree } : {}),
     ...(launch ? { launch } : {}),
     // As given here (never looser than its caller's), it is the most it may ever count as.

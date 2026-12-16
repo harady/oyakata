@@ -9,9 +9,12 @@ import { imagesWritten, setChatImageFolder } from './chatImages'
 import { newReading, readConversation, readingAt, readNew, readNewer, readOlder, readPart, readToolDetail, type ChatVendor, type Reading } from './chatRead'
 import type { ChatRange } from './chatSearch'
 import { outlineConversation } from './chatOutline'
+import { homesOfConversation, setAccountHomes, type AccountHomes } from './vendorHome'
 
 export type ChatWorkerRequest =
   | { kind: 'images'; folder: string }
+  /** The accounts' folders, where conversations are looked for too. */
+  | { kind: 'homes'; homes: AccountHomes }
   | { kind: 'watch'; key: string; gen: number; vendor: ChatVendor; vendorSessionId: string; from: number; folder?: string; fromEnd?: boolean }
   | { kind: 'unwatch'; key: string }
   | { kind: 'folder'; key: string; folder: string }
@@ -35,6 +38,8 @@ const POLL_MS = 600
 
 interface Follow {
   gen: number
+  /** Where its conversation was looked for first when it started. */
+  home: string | undefined
   reading: Reading
   /** Where the first read starts: from the start, its piece is marked as a fresh start. */
   from: number
@@ -114,28 +119,46 @@ async function answer(id: number, work: () => unknown): Promise<void> {
   post({ kind: 'reply', id, result })
 }
 
+type WatchRequest = Extract<ChatWorkerRequest, { kind: 'watch' }>
+
+function watch(m: WatchRequest): void {
+  unwatch(m.key)
+  const f: Follow = {
+    gen: m.gen,
+    home: homesOfConversation(m.vendor, m.vendorSessionId)[0],
+    reading: newReading(m.vendor, m.vendorSessionId, m.from, m.folder, m.fromEnd),
+    from: m.from,
+    timer: setInterval(() => void step(m.key, f), POLL_MS),
+    first: true,
+    sent: false,
+    more: false,
+    behind: false,
+    busy: false,
+  }
+  follows.set(m.key, f)
+  void step(m.key, f)
+}
+
+/** The account of a conversation being read was not known when its reading started: it is read anew from its own folder. */
+function watchMoved(): void {
+  for (const [key, f] of [...follows]) {
+    const { vendor, vendorSessionId, folder, fromEnd } = f.reading
+    if (f.home !== homesOfConversation(vendor, vendorSessionId)[0]) watch({ kind: 'watch', key, gen: f.gen, vendor, vendorSessionId, from: 0, folder, fromEnd })
+  }
+}
+
 parentPort?.on('message', (m: ChatWorkerRequest) => {
   switch (m.kind) {
     case 'images':
       setChatImageFolder(m.folder)
       return
-    case 'watch': {
-      unwatch(m.key)
-      const f: Follow = {
-        gen: m.gen,
-        reading: newReading(m.vendor, m.vendorSessionId, m.from, m.folder, m.fromEnd),
-        from: m.from,
-        timer: setInterval(() => void step(m.key, f), POLL_MS),
-        first: true,
-        sent: false,
-        more: false,
-        behind: false,
-        busy: false,
-      }
-      follows.set(m.key, f)
-      void step(m.key, f)
+    case 'homes':
+      setAccountHomes(m.homes)
+      watchMoved()
       return
-    }
+    case 'watch':
+      watch(m)
+      return
     case 'unwatch':
       unwatch(m.key)
       return

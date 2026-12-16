@@ -656,6 +656,11 @@ button.p-branch:hover { text-decoration: underline; }
 .agent-env > summary { cursor: pointer; color: var(--muted); }
 .agent-env textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font-family: Consolas, monospace; font-size: 12px; resize: vertical; background: var(--panel); color: inherit; }
 .agent-env .hint { margin: 2px 0 0; }
+.agent-accounts ul { list-style: none; margin: 4px 0 0; padding: 0; }
+.agent-accounts li { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 2px 0; }
+.agent-accounts li code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.agent-accounts li .hint { margin: 0; white-space: nowrap; }
+.agent-accounts .agent-add { margin-top: 4px; }
 .agent-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 0 118px; }
 .agent-status .agent-note { margin: 0; }
 /* Whether the agent is in the new session list, under its status. */
@@ -1579,7 +1584,8 @@ button.p-branch:hover { text-decoration: underline; }
 .options-chip.context-chip.full { color: var(--ask); }
 
 /* The New session page's switch for a worktree of its own: on, it reads as chosen. */
-.options-chip.worktree-chip.on { background: var(--off-soft); border-color: var(--line); color: var(--ink); }
+.pane-account { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
+.options-chip.account-chip.on, .options-chip.worktree-chip.on { background: var(--off-soft); border-color: var(--line); color: var(--ink); }
 .branch-icon { vertical-align: -1px; }
 .options-chip.worktree-chip:disabled { opacity: .45; cursor: default; }
 /* Sessions that finished or asked for the user while they were not looking: bold, in the list and on the tab. */

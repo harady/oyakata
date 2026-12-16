@@ -37,7 +37,7 @@ function counted(by: string): string | null {
 async function callerFor(sessionId: string, ended: boolean, vendor: VendorId, cwd: string): Promise<ScheduleCaller | null> {
   const asking = sessionById(sessionId)
   if (!asking) return null
-  const [caller, started] = await Promise.all([defaultPermission(asking.vendor, asking.cwd), defaultPermission(vendor, cwd)])
+  const [caller, started] = await Promise.all([defaultPermission(asking.vendor, asking.cwd, asking.account?.folder), defaultPermission(vendor, cwd)])
   // Taken after the wait, so a setting changed meanwhile counts.
   const state = parseState(appState())
   const session = state?.sessions.find((s) => s.id === sessionId)

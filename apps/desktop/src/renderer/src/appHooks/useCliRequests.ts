@@ -91,11 +91,13 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     // A report is typed into the caller: in a shell, it would run as a command.
     if (request.report && caller.vendor === 'shell') return { ok: false, message: 'oyakata: --report tells an agent; this session is a shell' }
     const defaults = newSessionDefaults(current.settings, vendor)
+    // It stays with the account of a caller of the same agent (see addStartedSession).
+    const account = vendor === caller.vendor ? caller.account?.folder : undefined
     // Each agent's own default, as its settings set it: the caller's runs in it when none was
     // chosen, and the new one starts in it when the app passes none.
     const [callerDefault, startedDefault] = await Promise.all([
-      window.oyakata.defaultPermission(caller.vendor, caller.cwd),
-      window.oyakata.defaultPermission(vendor, request.cwd ?? caller.cwd),
+      window.oyakata.defaultPermission(caller.vendor, caller.cwd, caller.account?.folder),
+      window.oyakata.defaultPermission(vendor, request.cwd ?? caller.cwd, account),
     ])
     const permission = sessionNewPermission(caller, request, defaults, { caller: callerDefault, started: startedDefault }, allowsSkippingPermissions(current.settings))
     if ('error' in permission) return { ok: false, message: permission.error }
@@ -126,7 +128,7 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     }
     // Decided again on the settings as they are now and the agent's own default where it runs: a worktree
     // is another folder, and the settings may have changed while all this was read.
-    const ranIn = vendor === 'shell' ? {} : await window.oyakata.defaultPermission(vendor, cwd)
+    const ranIn = vendor === 'shell' ? {} : await window.oyakata.defaultPermission(vendor, cwd, account)
     // Everything else is taken now, after the last wait, from one state.
     const latest = stateRef.current ?? current
     const latestDefaults = newSessionDefaults(latest.settings, vendor)

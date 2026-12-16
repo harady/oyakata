@@ -150,6 +150,8 @@ import {
   type SessionStatus,
   type VendorId,
   yourTurnItems,
+  vendorAccounts,
+  type VendorAccount,
 } from '@oyakata/core'
 import { insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
 import * as terminals from './terminalPool'
@@ -1066,6 +1068,8 @@ export function App() {
         return updateDraft(s, session.id, { cwd, useWorktree, launch: { ...draft?.launch, permission: pick.permission } })
       }),
     onDraftOptions: (session: Session, launch: LaunchOptions) => update((s) => updateDraft(s, session.id, { launch })),
+    onDraftAccount: (session: Session, account: VendorAccount | null) => update((s) => updateDraft(s, session.id, { account })),
+    accountsFor: (vendor: VendorId) => vendorAccounts(state.settings, vendor),
     onDraftWorktree: (session: Session, on: boolean) => update((s) => updateDraft(s, session.id, { useWorktree: on })),
     onDraftStart: createDraftStart({ stateRef, update, worktreeAttempts, keepWorktreeAttempt }),
     onDraftCancel: (session: Session) => update((s) => removeSession(s, session.id)),
@@ -1080,6 +1084,7 @@ export function App() {
       const title = titles[step]
       // The Windows installers are PowerShell commands, whatever shell is set.
       const windowsShell = step === 'install' && window.oyakata.platform === 'win32' ? ('powershell' as const) : undefined
+      terminals.startShellWithAccount(id, session)
       update((s) => shellBeside(s, session.id, { id, title, cwd, windowsShell, asTab: true })?.state ?? s)
       terminals.typeWhenReady(id, line)
       setTimeout(() => terminals.focusSession(id), 0)

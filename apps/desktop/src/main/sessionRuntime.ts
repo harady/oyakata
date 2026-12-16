@@ -9,7 +9,7 @@ import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
 import { pendingApprovals, releaseSession } from './approvals'
 import { releaseSecrets } from './secrets'
 import { releaseBrowser } from './agentBrowser'
-import { agentsWorkingChanged, appState, isWorkingStatus, noteWorking, savedSettings, sessionById } from './appState'
+import { agentsWorkingChanged, appState, hasOwnAccount, isWorkingStatus, noteWorking, savedSettings, sessionById } from './appState'
 import { delegated, noteStatus } from './attention'
 import { refreshChatFolders } from './chatWatch'
 import { streamEnded, streamStarted } from './claudeStreamSessions'
@@ -95,7 +95,7 @@ export function createSessionRuntime() {
     const { command: hooked, statusSource } = withStatusHooks(req)
     const command = withAgentGuide(hooked, req)
     // The user's own variables for this agent, under the app's (its command, the terminal's).
-    const env = { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId), ...terminalEnv(app.getVersion()) }
+    const env = { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)), ...terminalEnv(app.getVersion()) }
     const stopped = stops.get(req.sessionId) ?? 0
     if (req.vendor === 'shell' && req.worktreeSetup) {
       const made = await worktreeForSetup(cwd, req.worktreeSetup)
@@ -144,7 +144,7 @@ export function createSessionRuntime() {
       if (req.vendor === 'codex' && req.findVendorSession) {
         watchCodexSession(
           req.sessionId,
-          { cwd, startedAt: Date.now(), taken: req.takenVendorSessionIds ?? [] },
+          { cwd, startedAt: Date.now(), taken: req.takenVendorSessionIds ?? [], home: env.CODEX_HOME },
           (vendorSessionId) => send('agent:vendor-session', req.sessionId, vendorSessionId),
         )
       }
@@ -173,12 +173,12 @@ export function createSessionRuntime() {
     // So the folder is asked about first: it starts once Claude Code's own record (only read) or
     // the user here says it is trusted.
     // Checks start chats in folders they just made: they set OYAKATA_TRUST_ALL_FOLDERS (testData.mjs).
-    if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted && !claudeTrustsFolder(readText(join(process.env.CLAUDE_CONFIG_DIR || homedir(), '.claude.json')) ?? undefined, req.cwd)) {
+    if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted && !claudeTrustsFolder(readText(join(userEnv(req.env).CLAUDE_CONFIG_DIR || process.env.CLAUDE_CONFIG_DIR || homedir(), '.claude.json')) ?? undefined, req.cwd)) {
       return { ok: false, error: FOLDER_NOT_TRUSTED }
     }
     const base = req.command.trim() || 'claude'
     const { statusSource, settingsFile, mcpConfigFile } = withStatusHooks({ ...req, command: base })
-    const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) }
+    const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)) }
     const stopped = stops.get(req.sessionId) ?? 0
     try {
       const { file, args } = pipeCommand(base, env)
@@ -195,7 +195,7 @@ export function createSessionRuntime() {
         rows: 0,
         cwd: req.cwd,
         // Its edits kept to be put back (Rewind to here), for this session only.
-        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId), ...CLAUDE_FILE_CHECKPOINTS_ENV },
+        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)), ...CLAUDE_FILE_CHECKPOINTS_ENV },
         statusSource,
       })
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
@@ -225,7 +225,7 @@ export function createSessionRuntime() {
     if (beforeTurn !== undefined && (!fork || req.stream?.resume || !isValidVendorSessionId(beforeTurn))) {
       return { ok: false, error: 'Invalid turn to rewind to' }
     }
-    const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) }
+    const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)) }
     const stopped = stops.get(req.sessionId) ?? 0
     try {
       const { file, args } = pipeCommand(base, env)
@@ -235,7 +235,7 @@ export function createSessionRuntime() {
         cols: 0,
         rows: 0,
         cwd: req.cwd,
-        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) },
+        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)) },
         statusSource: 'hooks',
         protocol: 'codex-app-server',
       })
@@ -244,7 +244,7 @@ export function createSessionRuntime() {
         return { ok: false, error: 'Stopped before it started' }
       }
       if (!ready) unconfirmedCodex.delete(req.sessionId)
-      const pointer = codexGuidePointer(req.cwd)
+      const pointer = codexGuidePointer(req.cwd, userEnv(req.env).CODEX_HOME)
       runTerminal(req, p, 'hooks', {
         cwd: req.cwd,
         ...(req.stream?.options ? { options: req.stream.options } : {}),
@@ -267,7 +267,7 @@ export function createSessionRuntime() {
    */
   async function startAcp(req: SpawnRequest): Promise<SpawnReply> {
     const base = req.command.trim() || vendorById(req.vendor).command
-    const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) }
+    const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)) }
     const stopped = stops.get(req.sessionId) ?? 0
     try {
       const { file, args } = pipeCommand(base, env)
@@ -277,7 +277,7 @@ export function createSessionRuntime() {
         cols: 0,
         rows: 0,
         cwd: req.cwd,
-        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId) },
+        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)) },
         statusSource: 'hooks',
         protocol: 'acp',
       })
@@ -334,7 +334,10 @@ export function createSessionRuntime() {
                 send('agent:vendor-session', req.sessionId, threadId)
                 codexReady?.()
               },
-              (rateLimits) => recordCodexRateLimits(rateLimits),
+              (rateLimits) => {
+                // Another account's numbers are not the usual one's, which the usage bar shows.
+                if (!hasOwnAccount(req.sessionId)) recordCodexRateLimits(rateLimits)
+              },
               (message) => {
                 codexFailures.set(req.sessionId, message)
                 if (codexReady) codexReady(message)

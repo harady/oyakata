@@ -16,7 +16,7 @@ import { existsSync, mkdirSync, readdirSync, realpathSync, statSync, unlinkSync,
 import { readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { isImageFile, type ChatEntry } from '@oyakata/core'
-import { codexHome, grokHome } from './vendorHome.ts'
+import { codexHomes, grokHome } from './vendorHome.ts'
 
 export const CHAT_IMAGE_SCHEME = 'oyakata-image'
 
@@ -87,8 +87,8 @@ export function chatImageAddress(url: string): string | null {
 }
 
 /** Where Codex saves the images it makes. */
-function codexImagesFolder(): string {
-  return join(codexHome(), 'generated_images')
+function codexImagesFolders(): string[] {
+  return codexHomes().map((home) => join(home, 'generated_images'))
 }
 
 /**
@@ -97,12 +97,13 @@ function codexImagesFolder(): string {
  */
 export function codexImageAddress(file: string): string | null {
   if (!file) return null
-  const root = codexImagesFolder()
-  const inside = relative(root, file)
-  const [folder, name, ...more] = inside.split(sep)
-  if (more.length || !folder || !name || !CODEX_FOLDER.test(folder) || !CODEX_FILE.test(name)) return null
-  if (!existsSync(join(root, folder, name))) return null
-  return `${CHAT_IMAGE_SCHEME}://codex/${folder}/${name}`
+  for (const root of codexImagesFolders()) {
+    const inside = relative(root, file)
+    const [folder, name, ...more] = inside.split(sep)
+    if (more.length || !folder || !name || !CODEX_FOLDER.test(folder) || !CODEX_FILE.test(name)) continue
+    if (existsSync(join(root, folder, name))) return `${CHAT_IMAGE_SCHEME}://codex/${folder}/${name}`
+  }
+  return null
 }
 
 /** Where Grok Build keeps its conversations. */
@@ -188,16 +189,17 @@ function fileOf(url: string): string | null {
   if (u.host !== 'codex') return null
   const [dir, name, ...more] = path.split('/')
   if (more.length || !dir || !name || !CODEX_FOLDER.test(dir) || !CODEX_FILE.test(name)) return null
-  const root = codexImagesFolder()
-  const file = join(root, dir, name)
-  // A link that leads out of Codex's folder is not followed.
-  try {
-    const real = realpathSync(file)
-    if (dirname(dirname(real)) !== realpathSync(root) || basename(real) !== name) return null
-  } catch {
-    return null
+  for (const root of codexImagesFolders()) {
+    const file = join(root, dir, name)
+    // A link that leads out of Codex's folder is not followed.
+    try {
+      const real = realpathSync(file)
+      if (dirname(dirname(real)) === realpathSync(root) && basename(real) === name) return file
+    } catch {
+      // Not in this account's folder.
+    }
   }
-  return file
+  return null
 }
 
 /** The file behind `/<folder>/<conversation id>/<name>` of a Grok address. */

@@ -102,7 +102,7 @@ export function registerCodexHandoffIpc(ipcMain: IpcMain, { startCodexServer }: 
       cols: 0,
       rows: 0,
       command: vendorCommand(settings, 'codex'),
-      env: vendorEnv(settings, 'codex'),
+      env: vendorEnv(settings, 'codex', session.account),
       stream: { resume: session.vendorSessionId, options: startLaunchOptions(session) },
     }, finish)
     if (!started.ok) return started

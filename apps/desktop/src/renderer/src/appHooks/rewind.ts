@@ -48,7 +48,7 @@ export function createRewind(ctx: { stateRef: RefObject<AppState | null>; update
         const res = await window.oyakata.rewindClaudeFiles({
           command: vendorCommand(settings, session.vendor),
           cwd: session.cwd,
-          env: vendorEnv(settings, session.vendor),
+          env: vendorEnv(settings, session.vendor, session.account),
           conversation,
           messageId: req.messageId,
         })

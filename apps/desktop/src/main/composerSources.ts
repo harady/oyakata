@@ -48,10 +48,10 @@ function skillFolders(dir: string): CommandItem[] {
   return out
 }
 
-/** The commands and skills an agent has on disk, for the user and for the session's folder. */
-export function discoveredCommands(vendor: string, cwd: string): CommandItem[] {
+/** The commands and skills an agent has on disk, for the user (in the folder of the session's account) and for the session's folder. */
+export function discoveredCommands(vendor: string, cwd: string, account?: string): CommandItem[] {
   if (vendor === 'claude') {
-    const home = claudeHome()
+    const home = account ?? claudeHome()
     return [
       ...commandFiles(join(cwd, '.claude', 'commands')),
       ...skillFolders(join(cwd, '.claude', 'skills')),
@@ -60,7 +60,7 @@ export function discoveredCommands(vendor: string, cwd: string): CommandItem[] {
     ]
   }
   if (vendor === 'codex') {
-    const home = codexHome()
+    const home = account ?? codexHome()
     return commandFiles(join(home, 'prompts'), 'prompts:')
   }
   return []

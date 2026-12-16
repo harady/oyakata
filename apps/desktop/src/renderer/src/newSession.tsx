@@ -31,6 +31,8 @@ import {
   type Session,
   type SessionView,
   type VendorId,
+  sameAccountFolder,
+  type VendorAccount,
 } from '@oyakata/core'
 import { ChipMenu, MenuItem, MenuList, SessionOptionsChips, useAgentCheck, useAgentUpdate } from './agents'
 import { AgentMark, BranchIcon } from './agentMark'
@@ -63,6 +65,9 @@ export function NewSessionPage(props: {
   onSetDefaultAgent: (vendor: VendorId) => void
   onPickFolder: (cwd: string) => void
   onOptions: (launch: LaunchOptions) => void
+  /** The chosen agent's accounts beside its usual one (see core's accounts.ts), and choosing one (null: the usual one). */
+  accounts: readonly VendorAccount[]
+  onPickAccount: (account: VendorAccount | null) => void
   /** Starts the session; resolves to why it could not (its worktree could not be made), or null. */
   onStart: (message: string, view: SessionView, attachments: readonly PendingAttachment[], useWorktree: boolean, choice?: WorktreeChoiceValue) => Promise<string | null>
   onToggleWorktree: (on: boolean) => void
@@ -70,6 +75,7 @@ export function NewSessionPage(props: {
 }) {
   const { session, attempt } = props
   const [defaultMenu, setDefaultMenu] = useState<{ vendor: VendorId; anchor: HTMLButtonElement } | null>(null)
+  const account = session.account?.folder
   // Each agent's checks asked again and answered, so its row and its next step read the new answer
   // (whichever agent is chosen by then), and the agents asked again and not yet answered.
   const [checkedAgain, setCheckedAgain] = useState<Partial<Record<VendorId, number>>>({})
@@ -77,7 +83,7 @@ export function NewSessionPage(props: {
   const checkAgain = (vendor: VendorId) => {
     setCheckingAgain((s) => new Set(s).add(vendor))
     void window.oyakata
-      .checkAgent(vendor, props.commandFor(vendor), true, undefined, true)
+      .checkAgent(vendor, props.commandFor(vendor), true, undefined, true, vendor === session.vendor ? account : undefined)
       .catch(() => undefined)
       .then(() => {
         setCheckingAgain((s) => {
@@ -270,6 +276,7 @@ export function NewSessionPage(props: {
                   key={`${v.id} ${checkedAgain[v.id] ?? 0}`}
                   vendor={v.id}
                   command={props.commandFor(v.id)}
+                  account={v.id === session.vendor ? account : undefined}
                   checked={v.id === session.vendor}
                   isDefault={v.id === props.defaultAgent}
                   onPick={() => props.onPickVendor(v.id)}
@@ -278,8 +285,9 @@ export function NewSessionPage(props: {
               ))}
             </div>
             <AgentNextStep
-              key={`${session.vendor} ${props.commandFor(session.vendor)} ${checkedAgain[session.vendor] ?? 0}`}
+              key={`${session.vendor} ${props.commandFor(session.vendor)} ${account ?? ''} ${checkedAgain[session.vendor] ?? 0}`}
               vendor={session.vendor}
+              account={account}
               command={props.commandFor(session.vendor)}
               checking={checkingAgain.has(session.vendor)}
               onCheckAgain={() => checkAgain(session.vendor)}
@@ -410,6 +418,28 @@ export function NewSessionPage(props: {
           )}
           {!ready && <span className="new-note">{t('Choose a folder to start in.')}</span>}
           <span className="new-chips">
+            {/* With which of the agent's accounts: shown only once one was added in the settings. */}
+            {(props.accounts.length > 0 || session.account) && (
+              <ChipMenu className={`account-chip ${session.account ? 'on' : ''}`} title={t('Account')} label={session.account?.name ?? t('Default account')}>
+                {(close) => (
+                  <MenuList>
+                    {[null, ...props.accounts].map((a, i) => (
+                      <MenuItem
+                        key={a?.folder ?? ''}
+                        label={a?.name ?? t('Default account')}
+                        detail={a?.folder ?? t('The one {agent} uses outside Oyakata', { agent: label })}
+                        digit={i + 1}
+                        checked={sameAccountFolder(a?.folder, account)}
+                        onPick={() => {
+                          props.onPickAccount(a)
+                          close()
+                        }}
+                      />
+                    ))}
+                  </MenuList>
+                )}
+              </ChipMenu>
+            )}
             {/* Its own folder and branch, so agents working on one repository do not step on each other. */}
             <ChipMenu
               scrolls
@@ -764,9 +794,9 @@ const READINESS_NOTE: Record<AgentReadiness, () => string> = {
  * with the vendor's own page. The app runs none of it: the person signs in or installs in their
  * own terminal. An agent whose check gave no answer can be checked again, and has the guide too.
  */
-function AgentNextStep(props: { vendor: VendorId; command: string; checking: boolean; onCheckAgain: () => void; onSetup: (step: SetupStep) => void }) {
+function AgentNextStep(props: { vendor: VendorId; command: string; account?: string; checking: boolean; onCheckAgain: () => void; onSetup: (step: SetupStep) => void }) {
   // Asked again, it is made anew once answered (see checkAgain), reading the new answer.
-  const { check, reread } = useAgentCheck(props.vendor, props.command, undefined, true)
+  const { check, reread } = useAgentCheck(props.vendor, props.command, undefined, true, props.account)
   useAskedOnceChosen(props.vendor, props.command, check?.notRun === true, true, reread)
   const v = vendorById(props.vendor)
   const readiness = check?.readiness
@@ -863,8 +893,8 @@ function AgentNextStep(props: { vendor: VendorId; command: string; checking: boo
 const setupAsked = new Map<VendorId, number>()
 
 /** One agent in the list, with whether it can be started now, in words. */
-function AgentOption(props: { vendor: VendorId; command: string; checked: boolean; isDefault: boolean; onPick: () => void; onMenu: (anchor: HTMLButtonElement) => void }) {
-  const { check, reread } = useAgentCheck(props.vendor, props.command, undefined, true)
+function AgentOption(props: { vendor: VendorId; command: string; account?: string; checked: boolean; isDefault: boolean; onPick: () => void; onMenu: (anchor: HTMLButtonElement) => void }) {
+  const { check, reread } = useAgentCheck(props.vendor, props.command, undefined, true, props.account)
   useAskedOnceChosen(props.vendor, props.command, check?.notRun === true, props.checked, reread)
   const v = vendorById(props.vendor)
   const note =

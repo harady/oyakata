@@ -5,16 +5,16 @@ import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
-import { type AgentHookEvent, claudeSecretServer, CLAUDE_HTML_TOOL, CLAUDE_SECRET_TOOL, codexGuideConfig, claudeHookSettings, type ClaudePeer, claudeStatusLineRelay, CLI_PORT_FILE, CLI_PORT_FILE_VAR, CLI_RUNTIME_VAR, CLI_SCRIPT_NAME, CLI_SESSION_VAR, CLI_TOKENS_DIR, CLI_URL_VAR, cliTokensFileName, CODEX_GUIDE_POINTER, codexHookArgs, codexHookRelay, codexPermissionRelay, codexSetsDeveloperInstructions, type AgentInfo, claudeStatusLineUncounted, compactedContextUsage, type ContextUsage, isOwnGrokHookFile, parseClaudePeer, parseClaudeStatusLineInfo, parseEnvLines, peerNameFor, pickClaudeStatusLine, parseState, quoteShellArg, sessionEnv, allVendors, withCliEnv, withCliTokenHash } from '@oyakata/core'
+import { ACCOUNT_ENV_NAMES, type AgentHookEvent, claudeSecretServer, CLAUDE_HTML_TOOL, CLAUDE_SECRET_TOOL, codexGuideConfig, claudeHookSettings, type ClaudePeer, claudeStatusLineRelay, CLI_PORT_FILE, CLI_PORT_FILE_VAR, CLI_RUNTIME_VAR, CLI_SCRIPT_NAME, CLI_SESSION_VAR, CLI_TOKENS_DIR, CLI_URL_VAR, cliTokensFileName, CODEX_GUIDE_POINTER, codexHookArgs, codexHookRelay, codexPermissionRelay, codexSetsDeveloperInstructions, type AgentInfo, claudeStatusLineUncounted, compactedContextUsage, type ContextUsage, isOwnGrokHookFile, parseClaudePeer, parseClaudeStatusLineInfo, parseEnvLines, peerNameFor, pickClaudeStatusLine, parseState, quoteShellArg, sessionEnv, allVendors, withCliEnv, withCliTokenHash } from '@oyakata/core'
 import { cliTokenHash, hookEndpoints, type HookServer } from '../host/hookServer'
 import type { AgentEvent, SpawnRequest, StatusSource } from '../shared/api'
-import { appState, savedSettings, sessionById } from './appState'
+import { appState, hasOwnAccount, savedSettings, sessionById } from './appState'
 import { readClaudeCompacted, readCodexInfo } from './chatWatch'
 import { claudeSessions, codexSessions, hiddenWindow, lastAgentInfo, ptys, send } from './mainContext'
 import { hostHookKeys } from './sessionHost'
 import { hasPosixShellForClaude } from './shellLaunch'
 import { recordClaudeStatusLine } from './usage'
-import { claudeHome, codexHome, grokHome } from './vendorHome.ts'
+import { claudeHome, claudeHomes, codexHome, grokHome } from './vendorHome.ts'
 
 /**
  * What the app sets as it gets ready (see whenReady):
@@ -86,7 +86,8 @@ export function contextOf(sessionId: string): ContextUsage | undefined {
  * itself (model, effort, fast mode, context), sent to the renderer when it changed.
  */
 export function onStatusLine(payload: unknown, sessionId: string): void {
-  recordClaudeStatusLine(payload, sessionId)
+  // The usage bar shows the usual account: another account's numbers are not written over its own.
+  if (!hasOwnAccount(sessionId)) recordClaudeStatusLine(payload, sessionId)
   if (!sessionId || !ptys.has(sessionId)) return
   const info = parseClaudeStatusLineInfo(payload)
   if (!info) return
@@ -131,19 +132,20 @@ export const readText = (file: string): string | null => {
 
 /** The name other Claude Code sessions send messages to for this conversation, from Claude Code's session files. */
 export function claudeMessageName(vendorSessionId: string): string | null {
-  const dir = join(claudeHome(), 'sessions')
-  let files: string[]
-  try {
-    files = readdirSync(dir).filter((f) => f.endsWith('.json'))
-  } catch {
-    return null
-  }
   const peers: ClaudePeer[] = []
-  for (const f of files) {
-    const text = readText(join(dir, f))
-    // Cheap check first: most files are other conversations.
-    const peer = text?.includes(vendorSessionId) ? parseClaudePeer(text) : null
-    if (peer) peers.push(peer)
+  for (const dir of claudeHomes().map((home) => join(home, 'sessions'))) {
+    let files: string[]
+    try {
+      files = readdirSync(dir).filter((f) => f.endsWith('.json'))
+    } catch {
+      continue
+    }
+    for (const f of files) {
+      const text = readText(join(dir, f))
+      // Cheap check first: most files are other conversations.
+      const peer = text?.includes(vendorSessionId) ? parseClaudePeer(text) : null
+      if (peer) peers.push(peer)
+    }
   }
   return peerNameFor(peers, vendorSessionId)
 }
@@ -153,12 +155,11 @@ export function claudeMessageName(vendorSessionId: string): string | null {
  * `claudeStatusLineRelay`). It runs the user's own status line, read from the
  * same settings files Claude Code reads, so the terminal shows what it did.
  */
-function addUsageStatusLine(settings: Record<string, unknown>, dir: string, cwd: string, sessionId: string): void {
+function addUsageStatusLine(settings: Record<string, unknown>, dir: string, cwd: string, sessionId: string, home = claudeHome()): void {
   const hookServer = hooks()
   if (!hookServer || !hasPosixShellForClaude()) return
-  const configDir = claudeHome()
   const user = pickClaudeStatusLine([
-    readText(join(configDir, 'settings.json')),
+    readText(join(home, 'settings.json')),
     readText(join(cwd, '.claude', 'settings.json')),
     readText(join(cwd, '.claude', 'settings.local.json')),
   ])
@@ -176,9 +177,8 @@ function addUsageStatusLine(settings: Record<string, unknown>, dir: string, cwd:
  * the session has no `oyakata` command, or Codex's own settings (the user's, or the folder's) set
  * developer instructions, which the app's would take the place of.
  */
-export function codexGuidePointer(cwd: string): string | null {
+export function codexGuidePointer(cwd: string, home = codexHome()): string | null {
   if (!hookSetup.cliBinDir) return null
-  const home = codexHome()
   const files = [join(home, 'config.toml')]
   for (let dir = cwd, up = dirname(cwd); ; dir = up, up = dirname(up)) {
     files.push(join(dir, '.codex', 'config.toml'))
@@ -195,7 +195,7 @@ export function codexGuidePointer(cwd: string): string | null {
 export function withAgentGuide(command: string, req: SpawnRequest): string {
   if (!command || !hookSetup.cliBinDir) return command
   if (req.vendor === 'claude' && hookSetup.guidePluginDir) return `${command} --plugin-dir ${quoteShellArg(hookSetup.guidePluginDir, process.platform)}`
-  if (req.vendor === 'codex' && codexGuidePointer(req.cwd)) return `${command} -c ${quoteShellArg(codexGuideConfig(), process.platform)}`
+  if (req.vendor === 'codex' && codexGuidePointer(req.cwd, userEnv(req.env).CODEX_HOME)) return `${command} -c ${quoteShellArg(codexGuideConfig(), process.platform)}`
   return command
 }
 
@@ -234,7 +234,7 @@ export function withStatusHooks(req: SpawnRequest): { command: string; statusSou
     const file = join(dir, 'claude-settings.json')
     mkdirSync(dir, { recursive: true })
     const settings: Record<string, unknown> = claudeHookSettings(endpoint, statusHooks)
-    addUsageStatusLine(settings, dir, existsSync(req.cwd) ? req.cwd : homedir(), req.sessionId)
+    addUsageStatusLine(settings, dir, existsSync(req.cwd) ? req.cwd : homedir(), req.sessionId, userEnv(req.env).CLAUDE_CONFIG_DIR)
     // Settings passed with --settings hold for this session only; the user's own file is not touched.
     if (req.fastMode !== undefined) settings.fastMode = req.fastMode
     // The tools that ask the person for a secret and that show a figure: allowed, as all they do is show a card or a frame.
@@ -316,9 +316,13 @@ export function userEnv(env: unknown): Record<string, string> {
   return parseEnvLines(lines.join('\n'))
 }
 
-/** The environment a session starts with: the app's own, plus the `oyakata` command when it is ready. */
-export function sessionEnvWithCli(sessionId: string): Record<string, string> {
+/**
+ * The environment a session starts with: the app's own, plus the `oyakata` command when it is ready.
+ * `own`: the session's own variables. An account's folder among them is not the app's (see ACCOUNT_ENV_NAMES).
+ */
+export function sessionEnvWithCli(sessionId: string, own: Record<string, string> = {}): Record<string, string> {
   const env = sessionEnv(process.env)
+  for (const name of ACCOUNT_ENV_NAMES) if (own[name]) delete env[name]
   // Started from a session of another copy of the app: its command must not reach that copy.
   delete env[CLI_SESSION_VAR]
   delete env[CLI_URL_VAR]
