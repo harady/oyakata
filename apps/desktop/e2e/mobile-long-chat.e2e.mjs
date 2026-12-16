@@ -203,12 +203,22 @@ try {
         const row = [...el.children].find((c) => !c.classList.contains('chat-history-space') && c.offsetTop + c.offsetHeight > el.scrollTop)
         return { text: row?.textContent.slice(0, 40) ?? '', top: Math.round((row?.offsetTop ?? 0) - el.scrollTop) }
       }
-      for (let step = 0; step < 3000 && !document.querySelector('.chat-earlier'); step++) {
+      // Where it was as the part before was asked for. Taken as the row that says so comes in: what is
+      // asked for can be here, and the row gone, before the next step.
+      let at = null
+      const look = () => {
+        if (!at && document.querySelector('.chat-earlier')) at = place()
+      }
+      const watch = new MutationObserver(look)
+      watch.observe(document.body, { childList: true, subtree: true })
+      look()
+      for (let step = 0; step < 3000 && !at; step++) {
         el.scrollTop -= Math.round(el.clientHeight * 0.6)
         el.dispatchEvent(new Event('scroll'))
         await new Promise((r) => setTimeout(r, 16))
       }
-      return place()
+      watch.disconnect()
+      return at ?? place()
     })
     const came = await until(async () => way.asked.filter((p) => p === '/api/chat-older').length > asked && (await phone.locator('.chat-earlier').count()) === 0, 30_000)
     await phone.waitForTimeout(300)
