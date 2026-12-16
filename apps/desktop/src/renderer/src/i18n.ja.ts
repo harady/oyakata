@@ -421,6 +421,7 @@ export const ja: Readonly<Record<string, string>> = {
   'This phone': 'このスマートフォン',
   'Connected computer': '接続中の PC',
   'Unpair this phone': 'このスマートフォンのペアリングを解除',
+  'The computer did not hear that this phone left. Remove it there too: Settings, Phone.': '解除が PC に届きませんでした。PC の「設定」→「スマートフォン」でも削除してください。',
   'Unpair this phone? To use it again, scan a new pairing code on the computer.': 'このスマートフォンのペアリングを解除しますか？ もう一度使うには、PC の新しいペアリング QR コードを読み取ってください。',
   'Notify this phone when an agent finishes or needs you': 'エージェントが終わったときや返事を待つときに、このスマートフォンに通知する',
   'Notifications are blocked for this page. Allow them in the browser’s settings for this site.': 'このページの通知はブロックされています。ブラウザーのこのサイトの設定で許可してください。',

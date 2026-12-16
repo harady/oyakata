@@ -30,6 +30,8 @@ const fromRelay = relayInviteFromPage()
 if (fromRelay) setPhoneRelay(new RelayLink(fromRelay.invite))
 
 const TOKEN_KEY = 'oyakata-phone-token'
+/** Set while the computer has not heard that this phone left: it still lists it. */
+const UNHEARD_KEY = 'oyakata-phone-unpair-unheard'
 /** The sessions as last seen, shown until the computer answers (and while it does not). */
 const SEEN_KEY = 'oyakata-phone-seen'
 
@@ -65,6 +67,7 @@ async function pairFromAddress(): Promise<string | null> {
   })
   if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `HTTP ${res.status}`)
   const { token } = (await res.json()) as { token: string }
+  saveItem(UNHEARD_KEY, null)
   saveToken(token)
   return token
 }
@@ -201,7 +204,9 @@ function App() {
     const token = savedToken()
     if (token) {
       await turnPushOff(token).catch(() => undefined)
-      await phoneFetch('/api/unpair', { method: 'POST', headers: { authorization: `Bearer ${token}` } }).catch(() => undefined)
+      // An app too old to be told, or away: the person is asked to remove the phone there too.
+      const heard = await phoneFetch('/api/unpair', { method: 'POST', headers: { authorization: `Bearer ${token}` } }).then((res) => res.ok, () => false)
+      saveItem(UNHEARD_KEY, heard ? null : '1')
     }
     saveToken(null)
     saveItem(SEEN_KEY, null)
@@ -248,6 +253,7 @@ function App() {
       {phase.kind === 'unpaired' && (
         <div className="phone-note">
           {phase.error && <p className="warn">{phase.error}</p>}
+          {loadItem(UNHEARD_KEY) === '1' && <p className="warn">{t('The computer did not hear that this phone left. Remove it there too: Settings, Phone.')}</p>}
           <p>{t('This phone is not paired. On the computer, open Oyakata, Settings, Phone, and scan the pairing code shown there.')}</p>
         </div>
       )}
