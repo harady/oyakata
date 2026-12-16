@@ -28,7 +28,7 @@ function TurnStepsRow(props: { steps: ChatTurnSteps }) {
   const found = useContext(ChatFindTarget)
   const showsMatch = !!found && blocks.some((block) => block.id === found)
   const tools = toolsIn(blocks)
-  const { kinds, failed } = summarizeToolRun(tools)
+  const { kinds, failed, blocked } = summarizeToolRun(tools)
   const count = blocks.reduce((n, b) => n + (b.kind === 'tool-run' ? b.tools.length : 1), 0)
   const remembered = useRememberedOpen(`turn-steps:${props.steps.id}`)
   return (
@@ -38,6 +38,7 @@ function TurnStepsRow(props: { steps: ChatTurnSteps }) {
           <span className="turn-steps-count">{t(count === 1 ? '1 step' : '{n} steps', { n: count })}</span>
           {kinds.length > 0 && <span className="turn-steps-sentence">· {runSentence(kinds)}</span>}
           {failed > 0 && <span className="tool-run-failed">· {t('{n} failed', { n: failed })}</span>}
+          {blocked > 0 && <span className="tool-run-blocked">· {t('{n} blocked', { n: blocked })}</span>}
           <RowImages tools={tools} />
         </summary>
         <div className="turn-steps-body">

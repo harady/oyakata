@@ -39,6 +39,7 @@ import {
   usesClaudeStream,
   codexTurnOverrides,
   usesCodexAppServer,
+  sameAccountFolder,
 } from '@oyakata/core'
 import type { AgentCheck } from '../../shared/api'
 import { OPEN_CHIP_EVENT } from './chatTerminal'
@@ -459,7 +460,7 @@ function ContextChip(props: { session: Session; context?: ContextUsage; openRequ
           <p className="menu-note">
             {context ? t(context.compacted ? 'About {used} of {size} tokens after compacting. The next reply gives the full count.' : '{used} of {size} tokens of context used', { used: tokenCount(context.used), size: tokenCount(context.size) }) : t('Context usage has not been reported yet')}
           </p>
-          {codex && <CodexContextDetails conversationId={session.vendorSessionId} />}
+          {codex && <CodexContextDetails conversationId={session.vendorSessionId} account={session.account?.folder} />}
           {commands && (
             <MenuItem
               label={t('Compact the conversation')}
@@ -489,14 +490,14 @@ function ContextChip(props: { session: Session; context?: ContextUsage; openRequ
 }
 
 /** Reads the same usage snapshot as the bottom bar without starting another background reader. */
-function CodexContextDetails(props: { conversationId?: string }) {
+function CodexContextDetails(props: { conversationId?: string; account?: string }) {
   const [usage, setUsage] = useState<VendorUsage | undefined>()
   const [loaded, setLoaded] = useState(false)
   useEffect(() => {
     let live = true
     let changed = false
     const update = (list: VendorUsage[]) => {
-      setUsage(list.find((item) => item.vendor === 'codex'))
+      setUsage(list.find((item) => item.vendor === 'codex' && sameAccountFolder(item.account, props.account)))
       setLoaded(true)
     }
     const off = window.oyakata.onUsage((list) => {
@@ -512,7 +513,7 @@ function CodexContextDetails(props: { conversationId?: string }) {
       live = false
       off()
     }
-  }, [])
+  }, [props.account])
   const id = props.conversationId
   const windows = usage?.state === 'ok' ? currentWindows(usage, Date.now()) : []
   return (

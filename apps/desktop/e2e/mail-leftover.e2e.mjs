@@ -17,6 +17,10 @@ const receiverCwd = join(userData, 'receiver')
 const sender = join(userData, 'sender')
 mkdirSync(receiverCwd)
 mkdirSync(sender)
+// How the stand-in draws its box, by the argument: beside (with a picture at its right, on the same
+// rows) or unbroken (each row drawn to its end and the next one right after it). Claude Code draws
+// both, and the terminal then has every row as the wrapped rest of the one before.
+const drawn = ['beside', 'unbroken'].includes(process.argv[2]) ? process.argv[2] : 'plain'
 // With the argument go-on: the request to go on (the app's own words as well), left by an earlier run.
 const left = process.argv[2] === 'go-on' ? 'Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.' : '[Oyakata: a message from the session "Earlier" (Claude), another agent, not the person you work for.] Left in the box by an earlier run.'
 const script = join(userData, 'stand-in.mjs')
@@ -33,9 +37,19 @@ writeFileSync('cli-url', process.env.OYAKATA_CLI_URL)
 if (kind === 'claude') {
   const rule = '─'.repeat(process.stdout.columns || 80)
   let box = ${JSON.stringify(left)}
-  const draw = () => process.stdout.write('\x1b[2J\x1b[H\x1b[?2004hReceiver ready\r\n' + rule + '\r\n❯ ' +
+  const drawFilled = () => {
+    const cols = process.stdout.columns || 80
+    const width = ${JSON.stringify(drawn)} === 'beside' ? cols - 14 : cols
+    const picture = ['  <( *   \\_// ', '   (###\\___/  ', '    .-||-.    ', '    Parasol   ']
+    const words = box ? box.match(new RegExp('.{1,' + Math.min(40, width - 4) + '}', 'g')) : ['']
+    const rows = ['─'.repeat(width), ...words.map((row, i) => (i ? '  ' : '❯ ') + row), '─'.repeat(width), '  [model]']
+    process.stdout.write('\x1b[2J\x1b[H\x1b[?2004hReceiver ready\r\n' +
+      rows.map((row, i) => row.padEnd(width) + (width < cols ? picture[i % picture.length] : '')).join(''))
+  }
+  const draw = ${JSON.stringify(drawn)} !== 'plain' ? drawFilled : () => process.stdout.write('\x1b[2J\x1b[H\x1b[?2004hReceiver ready\r\n' + rule + '\r\n❯ ' +
     (box ? box.match(/.{1,40}/g).join('\r\n  ') :'\x1b[2mTry "fix lint errors"\x1b[22m') + '\r\n' + rule + '\r\n  [model]\r\n')
   draw()
+  if (draw === drawFilled) process.stdout.on('resize', draw)
   const settings = args[args.indexOf('--settings') + 1]
   const hooks = JSON.parse(readFileSync(settings, 'utf8')).hooks
   const hook = async (name) => {

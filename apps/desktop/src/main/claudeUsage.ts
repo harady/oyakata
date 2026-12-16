@@ -4,7 +4,7 @@
 // would in a terminal. When it is asked is in usageSources.ts.
 
 import { statSync } from 'node:fs'
-import { parseClaudeUsageText, sessionEnv, type VendorUsage } from '@oyakata/core'
+import { accountEnv, parseClaudeUsageText, sessionEnv, type VendorUsage } from '@oyakata/core'
 import { pipeCommand } from './pipeCommand'
 import { probe } from './probeProgram'
 
@@ -18,10 +18,11 @@ let checked: string | undefined
 /**
  * Reads the usage once; null when there is nothing to keep (not found, an older version, not on a
  * subscription, signed out, a changed wording, a timeout), so the status line's numbers stay.
- * `folder` is where it runs: not a project, so no project hook or setting is read.
+ * `folder` is where it runs: not a project, so no project hook or setting is read. `account` is the
+ * folder of the account asked about; without it, the usual one.
  */
-export async function askClaude(command: string, folder: string, inFront: () => boolean): Promise<VendorUsage | null> {
-  const env = { ...sessionEnv(process.env), NO_COLOR: '1', DISABLE_AUTOUPDATER: '1' }
+export async function askClaude(command: string, folder: string, inFront: () => boolean, account?: string): Promise<VendorUsage | null> {
+  const env = { ...sessionEnv(process.env), ...accountEnv('claude', account), NO_COLOR: '1', DISABLE_AUTOUPDATER: '1' }
   try {
     const program = pipeCommand(command, env)
     const stat = statSync(program.file)

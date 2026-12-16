@@ -29,7 +29,8 @@
 //   whole way an update comes from GitHub Releases without publishing one. Loopback only.
 // - From GitHub Releases, the Update channel setting chooses which: Stable (the default) takes
 //   GitHub's latest release, Latest also takes one still marked pre-release (each version is first
-//   published as a pre-release, and the mark is taken off after a day's use, the files unchanged).
+//   published as a pre-release, and the mark is taken off a day later if no serious problem was
+//   found, the files unchanged).
 
 import { app } from 'electron'
 import type { AppUpdater } from 'electron-updater'

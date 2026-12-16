@@ -9,7 +9,7 @@ import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
 import { pendingApprovals, releaseSession } from './approvals'
 import { releaseSecrets } from './secrets'
 import { releaseBrowser } from './agentBrowser'
-import { agentsWorkingChanged, appState, hasOwnAccount, isWorkingStatus, noteWorking, savedSettings, sessionById } from './appState'
+import { agentsWorkingChanged, appState, isWorkingStatus, noteWorking, savedSettings, sessionAccountFolder, sessionById } from './appState'
 import { delegated, noteStatus } from './attention'
 import { refreshChatFolders } from './chatWatch'
 import { streamEnded, streamStarted } from './claudeStreamSessions'
@@ -334,10 +334,7 @@ export function createSessionRuntime() {
                 send('agent:vendor-session', req.sessionId, threadId)
                 codexReady?.()
               },
-              (rateLimits) => {
-                // Another account's numbers are not the usual one's, which the usage bar shows.
-                if (!hasOwnAccount(req.sessionId)) recordCodexRateLimits(rateLimits)
-              },
+              (rateLimits) => recordCodexRateLimits(rateLimits, sessionAccountFolder(req.sessionId)),
               (message) => {
                 codexFailures.set(req.sessionId, message)
                 if (codexReady) codexReady(message)

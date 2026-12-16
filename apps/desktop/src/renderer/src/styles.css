@@ -919,9 +919,14 @@ button.p-branch:hover { text-decoration: underline; }
 .chat-tool summary:hover { background: var(--off-soft); }
 .chat-tool .tool-name { font-weight: 700; color: var(--ink); flex-shrink: 0; }
 .chat-tool .tool-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: 'Cascadia Mono', Consolas, monospace; }
-.chat-tool.done .tool-icon { color: var(--done); }
-.chat-tool.error .tool-icon { color: var(--ask); }
-.chat-tool.running .tool-icon { color: var(--work); }
+.chat-tool.done > summary .tool-icon { color: var(--done); }
+.chat-tool.error > summary .tool-icon { color: var(--ask); }
+.chat-tool.running > summary .tool-icon { color: var(--work); }
+.chat-tool.blocked > summary .tool-icon { color: var(--warn); }
+/* On a line of its own under the heading, cut to that line; the whole text is in the opened row. */
+.chat-tool.blocked:not(.chat-tool-run) > summary { flex-wrap: wrap; }
+.chat-tool.blocked:not(.chat-tool-run) > summary .tool-summary { flex: 1 1 0; }
+.chat-tool .tool-stopped { flex: 0 0 100%; box-sizing: border-box; padding-left: 18px; color: var(--warn); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tool-loading { margin: 4px 0 4px 18px; color: var(--muted); font-size: var(--chat-code, 12px); }
 /* A question put to the user: the question and its answer on the row. */
 .chat-ask .ask-question { color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
@@ -1066,7 +1071,7 @@ button.p-branch:hover { text-decoration: underline; }
 .mi-check { color: var(--accent); font-weight: 800; }
 .mi-arrow { color: var(--muted); }
 .menu-note { margin: 4px 8px 4px; font-size: 11px; color: var(--muted); }
-.palette-input.pane-actions-query { display: block; box-sizing: border-box; width: calc(100% - 12px); margin: 6px; padding: 5px 8px; }
+.palette-input.pane-actions-query { display: block; box-sizing: border-box; width: calc(100% - 12px); margin: 6px; padding: 5px 8px; font-size: 13px; }
 .menu-form { display: flex; flex-direction: column; gap: 8px; padding: 6px; }
 .menu-form label { display: flex; flex-direction: column; gap: 3px; font-weight: 600; }
 .menu-form input { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); font-family: Consolas, monospace; }
@@ -1187,6 +1192,8 @@ button.p-branch:hover { text-decoration: underline; }
 .usage-card[data-vendor='claude'] { --agent: var(--v-claude); }
 .usage-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--agent, var(--muted)); flex: 0 0 auto; }
 .usage-name { font-weight: 600; color: var(--ink); }
+.usage-account { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.usage-summary.many { flex-wrap: wrap; row-gap: 0; }
 .usage-win { display: flex; align-items: center; gap: 4px; }
 .usage-win.stale, .usage-row.stale { opacity: .55; }
 .usage-win-label { color: var(--muted); }
@@ -1208,7 +1215,7 @@ button.p-branch:hover { text-decoration: underline; }
 /* Narrow windows: the small meters go first, then every window but the fullest. */
 @container (max-width: 620px) { .usage-meter.small { display: none; } }
 @container (max-width: 460px) { .usage-win:not(.top) { display: none; } .usage-vendor:not([data-vendor='antigravity']) .usage-win-label { display: none; } }
-.usage-panel { position: absolute; left: 8px; bottom: calc(100% + 4px); z-index: 50; width: 380px; max-width: calc(100vw - 16px); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px 10px; box-shadow: 0 8px 28px var(--shadow); font-size: 12px; }
+.usage-panel { position: absolute; left: 8px; bottom: calc(100% + 4px); z-index: 50; width: 380px; max-width: calc(100vw - 16px); max-height: calc(100vh - 48px); overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px 10px; box-shadow: 0 8px 28px var(--shadow); font-size: 12px; }
 .usage-panel-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .usage-panel-head strong { flex: 1; }
 .usage-switch { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
@@ -1335,6 +1342,8 @@ button.p-branch:hover { text-decoration: underline; }
 .app-menu-pop hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
 /* A tab's right-click menu, placed at the pointer */
 .options-menu.tab-menu { width: 240px; }
+/* Wide enough for what its search box says it finds. */
+.options-menu.tab-menu.with-search { width: 260px; }
 .tab-menu.link-menu { max-height: calc(100vh - 8px); overflow-y: auto; }
 
 /* Files in the message box: images as small pictures, other files by name, each with a × to remove it. */
@@ -1389,6 +1398,7 @@ button.p-branch:hover { text-decoration: underline; }
 /* Several tool calls between two replies, as one row that opens to list them. */
 .chat-tool-run .tool-run-sentence { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-tool-run .tool-run-failed { color: var(--ask); flex-shrink: 0; }
+.tool-run-blocked { color: var(--warn); flex-shrink: 0; }
 .tool-run-calls { margin: 2px 0 2px 18px; display: flex; flex-direction: column; gap: 2px; }
 
 /* An agent's questions and its plan, answered from the chat. */

@@ -37,3 +37,8 @@ export function t(text: string, values?: Record<string, string | number>): strin
   const out = DICTIONARIES[language][text] ?? text
   return values ? out.replace(/\{(\w+)\}/g, (all, key: string) => (key in values ? String(values[key]) : all)) : out
 }
+
+/** As t(), for an English text that needs other words in one place: its translation is under 'place: text'. */
+export function tAt(place: string, text: string): string {
+  return DICTIONARIES[language][`${place}: ${text}`] ?? t(text)
+}

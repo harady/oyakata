@@ -224,14 +224,15 @@ export function toolKind(name: string): ToolKind {
   return KINDS[name] ?? 'other'
 }
 
-/** What a run did, by kind of call, in a fixed order, and how many calls failed. */
-export function summarizeToolRun(tools: readonly ChatTool[]): { kinds: { kind: ToolKind; count: number }[]; failed: number; running: ChatTool | null } {
+/** What a run did, by kind of call, in a fixed order, and how many calls failed or were stopped by auto mode. */
+export function summarizeToolRun(tools: readonly ChatTool[]): { kinds: { kind: ToolKind; count: number }[]; failed: number; blocked: number; running: ChatTool | null } {
   const order: ToolKind[] = ['read', 'search', 'edit', 'run', 'fetch', 'agent', 'image', 'other']
   const counts = new Map<ToolKind, number>()
   for (const t of tools) counts.set(toolKind(t.name), (counts.get(toolKind(t.name)) ?? 0) + 1)
   return {
     kinds: order.filter((k) => counts.has(k)).map((kind) => ({ kind, count: counts.get(kind)! })),
-    failed: tools.filter((t) => t.isError).length,
+    failed: tools.filter((t) => t.isError && !t.autoMode).length,
+    blocked: tools.filter((t) => t.autoMode).length,
     // The newest call still going, which the row names while the agent works.
     running: [...tools].reverse().find((t) => t.result === undefined) ?? null,
   }
