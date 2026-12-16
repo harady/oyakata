@@ -39,7 +39,7 @@ function Player({ media, close }: { media: ShownMedia; close: () => void }) {
   return (
     <dialog ref={dialog} className="media-viewer image-viewer-backdrop" aria-label={name}
       onCancel={(e) => { e.preventDefault(); close() }}>
-      <section className="image-viewer">
+      <section className="image-viewer" onClick={(e) => { if (e.target === e.currentTarget) close() }}>
         <button type="button" className="image-viewer-close" autoFocus aria-label={t('Close')} onClick={close}>×</button>
         <div className="media-viewer-body" onClick={(e) => { if (e.target === e.currentTarget) close() }}>
           {failed ? <p role="alert">{t('This file could not be played.')}</p> :

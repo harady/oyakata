@@ -4,6 +4,7 @@ import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { crc32, deflateSync } from 'node:zlib'
 import { _electron as electron } from 'playwright-core'
 import { tempFolder } from './testData.mjs'
 import { command } from './commandKey.mjs'
@@ -26,9 +27,27 @@ writeFileSync(join(cwd, 'voice.wav'), Buffer.concat([
   Buffer.alloc(32_000, 128),
 ]))
 copyFileSync(join(appDir, 'e2e/fixtures/media-preview.webm'), join(cwd, 'clip.webm'))
+// A white picture larger than the window either way.
+const size = { width: 3200, height: 2400 }
+const part = (name, data) => {
+  const body = Buffer.concat([Buffer.from(name), data])
+  const [length, sum] = [Buffer.alloc(4), Buffer.alloc(4)]
+  length.writeUInt32BE(data.length)
+  sum.writeUInt32BE(crc32(body))
+  return Buffer.concat([length, body, sum])
+}
+const head = Buffer.alloc(13) // Its last bytes: eight bits a dot, in greys.
+head.writeUInt32BE(size.width, 0)
+head.writeUInt32BE(size.height, 4)
+head[8] = 8
+const dots = Buffer.alloc((size.width + 1) * size.height, 255)
+for (let row = 0; row < size.height; row++) dots[row * (size.width + 1)] = 0
+writeFileSync(join(cwd, 'white.png'), Buffer.concat([
+  Buffer.from('89504e470d0a1a0a', 'hex'), part('IHDR', head), part('IDAT', deflateSync(dots)), part('IEND', Buffer.alloc(0)),
+]))
 const messages = [
   { role: 'user', text: 'Show a section' },
-  { role: 'assistant', text: '[Cursor target](target.md#L40C4) and [Listen to the clip](voice.wav)' },
+  { role: 'assistant', text: '[Cursor target](target.md#L40C4) and [Listen to the clip](voice.wav) and [Large picture](white.png)' },
 ]
 writeFileSync(join(logs, id + '.jsonl'), messages.map(({ role, text }, i) => JSON.stringify({
   type: role, uuid: 'r' + i, sessionId: id, cwd, message: { role, content: [{ type: 'text', text }] },
@@ -96,6 +115,51 @@ try {
     })
   }
 
+  // In the title bar the window's own buttons, and the part that moves the window, take every press,
+  // whatever the page draws there. Those buttons keep their size when the page is made smaller.
+  const closeStandsClear = async (name) => {
+    const button = page.getByRole('dialog', { name }).getByRole('button', { name: 'Close' })
+    for (const zoom of [0, -3]) {
+      await app.evaluate(({ BrowserWindow }, zoom) => BrowserWindow.getAllWindows()[0].webContents.setZoomLevel(zoom), zoom)
+      await page.waitForFunction((zoom) => Math.abs(outerWidth / innerWidth - 1.2 ** zoom) < 0.05, zoom)
+      const seen = await button.evaluate((el) => {
+        const overlay = navigator.windowControlsOverlay
+        return {
+          top: el.getBoundingClientRect().top,
+          bar: document.querySelector('.topbar').getBoundingClientRect().bottom,
+          buttons: overlay?.visible ? overlay.getTitlebarAreaRect().bottom : 0,
+          background: getComputedStyle(el).backgroundColor,
+        }
+      })
+      assert.ok(seen.top >= Math.max(seen.bar, seen.buttons), `the close button of ${name} is in the title bar at zoom ${zoom}: ${JSON.stringify(seen)}`)
+      assert.match(seen.background, /^rgb\(/, `the close button of ${name} lets what is under it through`)
+    }
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomLevel(0))
+    await page.waitForFunction(() => Math.abs(outerWidth / innerWidth - 1) < 0.05)
+  }
+
+  const picture = page.getByRole('dialog', { name: 'white.png' })
+  const openPicture = async () => {
+    await page.locator('.md .file-link', { hasText: 'Large picture' }).click()
+    await picture.getByText('3200 × 2400').waitFor()
+  }
+  await openPicture()
+  const shots = resolve(appDir, '../../.scratch/e2e')
+  mkdirSync(shots, { recursive: true })
+  await captureWindow(app, join(shots, 'large-picture.png'))
+  await closeStandsClear('white.png')
+  await picture.getByRole('button', { name: 'Close' }).click()
+  await picture.waitFor({ state: 'detached' })
+  await openPicture()
+  const around = await picture.locator('.image-viewer-canvas img').evaluate((el) => {
+    const [image, body] = [el.getBoundingClientRect(), el.closest('.image-viewer-body').getBoundingClientRect()]
+    return { left: image.left - body.left, right: body.right - image.right, top: image.top - body.top, bottom: body.bottom - image.bottom, x: body.left, y: body.top }
+  })
+  assert.ok(Math.min(around.left, around.right, around.top, around.bottom) >= 16, `dark to press is left all around the picture: ${JSON.stringify(around)}`)
+  await page.mouse.click(around.x + around.left / 2, around.y + around.top / 2)
+  await picture.waitFor({ state: 'detached' })
+  console.log('PASS a picture larger than the window opens clear of the title bar, and its close button and the dark around it close it')
+
   await page.getByRole('button', { name: 'Listen to the clip' }).click()
   const audio = page.locator('.media-viewer audio')
   await page.waitForFunction(() => document.querySelector('.media-viewer audio')?.duration === 4)
@@ -121,9 +185,8 @@ try {
   const video = page.locator('.media-viewer video')
   await video.evaluate(async (player) => { player.muted = true; await player.play() })
   await page.waitForFunction(() => document.querySelector('.media-viewer video')?.currentTime > 0)
-  const shots = resolve(appDir, '../../.scratch/e2e')
-  mkdirSync(shots, { recursive: true })
   await captureWindow(app, join(shots, 'media-player.png'))
+  await closeStandsClear('clip.webm')
   await page.getByRole('dialog', { name: 'clip.webm' }).getByRole('button', { name: 'Close' }).click()
   await video.waitFor({ state: 'detached' })
   await page.locator('.topbar .side-toggle').click()
