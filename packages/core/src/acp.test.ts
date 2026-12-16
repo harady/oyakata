@@ -270,9 +270,9 @@ test('whether the agent takes images, from its answer to the hello', () => {
 })
 
 test('a Grok chat read back in is told to leave Plan, which it remembers with the conversation', () => {
-  assert.equal(acpLoadMode('grok', 'plan'), 'plan')
-  assert.equal(acpLoadMode('grok', 'bypassPermissions'), 'agent')
-  assert.equal(acpLoadMode('grok', undefined), 'agent')
-  assert.equal(acpLoadMode('antigravity', 'plan'), 'plan')
+  assert.deepEqual(acpLoadMode('grok', 'plan'), { mode: 'plan', required: true })
+  assert.deepEqual(acpLoadMode('grok', 'bypassPermissions'), { mode: 'agent', required: false })
+  assert.deepEqual(acpLoadMode('grok', undefined), { mode: 'agent', required: false })
+  assert.deepEqual(acpLoadMode('antigravity', 'plan'), { mode: 'plan', required: true })
   assert.equal(acpLoadMode('antigravity', 'default'), null)
 })

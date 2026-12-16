@@ -91,9 +91,11 @@ const acpStartingMode = (vendor: VendorId): string => (vendor === 'grok' ? 'agen
  * The mode to set when a conversation is read back in. Grok remembers Plan with the conversation, so
  * a chat started again outside Plan must be told so; otherwise it stays in Plan.
  */
-export function acpLoadMode(vendor: VendorId, permission?: string): string | null {
+export function acpLoadMode(vendor: VendorId, permission?: string): { mode: string; required: boolean } | null {
   const mode = acpSessionMode(vendor, permission)
-  return mode ?? (vendor === 'grok' ? acpStartingMode(vendor) : null)
+  if (mode) return { mode, required: true }
+  // Only to undo a remembered Plan: an agent that does not take it can still open the chat.
+  return vendor === 'grok' ? { mode: acpStartingMode(vendor), required: false } : null
 }
 
 /** What a running ACP chat is told when its options change, instead of being started again. */
