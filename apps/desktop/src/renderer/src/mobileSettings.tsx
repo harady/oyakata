@@ -3,7 +3,7 @@
 // pair a phone with a QR code, and see or remove the phones paired. Where a relay is set up on
 // this computer (see relay.ts in main), the phone can reach the page through it too.
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { relayInviteUrl, updateSettings, type AppSettings, type AppState } from '@oyakata/core'
 import qrcode from 'qrcode-generator'
 import type { MobileDevice, MobilePairing, MobileStatus, RelayStatus, TailscaleState } from '../../shared/api'
@@ -24,8 +24,6 @@ export function PhoneGroup(props: { settings: AppSettings | undefined; update: U
   const [error, setError] = useState('')
   // The phone whose name is being typed.
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null)
-  // Set by Escape: leaving the box then puts the name back instead of saving it.
-  const putBack = useRef(false)
   // Who is connected, and when each was last seen, stay true while this page is open.
   useEffect(() => {
     const timer = setInterval(() => void window.oyakata.mobileDevices().then(setDevices), 10_000)
@@ -123,16 +121,15 @@ export function PhoneGroup(props: { settings: AppSettings | undefined; update: U
                         onBlur={() => {
                           // Only a name that was changed is kept as typed: one left as it was still follows the phone's own.
                           const typed = renaming.name.trim()
-                          if (!putBack.current && typed && typed !== d.name) void window.oyakata.renameMobileDevice(d.id, typed)
+                          if (typed && typed !== d.name) void window.oyakata.renameMobileDevice(d.id, typed)
                           setRenaming(null)
                         }}
                         onKeyDown={(e) => {
                           if (e.nativeEvent.isComposing) return
-                          if (e.key === 'Escape') { e.stopPropagation(); putBack.current = true; setRenaming(null) }
                           if (e.key === 'Enter') e.currentTarget.blur()
                         }} />
                     ) : (
-                      <button type="button" className="md-name" title={t('Rename')} onClick={() => { putBack.current = false; setRenaming({ id: d.id, name: d.name }) }}>{d.name}</button>
+                      <button type="button" className="md-name" title={t('Rename')} onClick={() => setRenaming({ id: d.id, name: d.name })}>{d.name}</button>
                     )}
                     <span className="hint md-when">
                       {t('Paired {date}', { date: new Date(d.createdAt).toLocaleDateString() })}

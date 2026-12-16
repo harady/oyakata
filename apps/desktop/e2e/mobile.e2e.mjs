@@ -257,7 +257,11 @@ try {
     await row.locator('button.md-name').click()
     await row.locator('input.md-rename').fill('Given up')
     await row.locator('input.md-rename').press('Escape')
-    check('Escape leaves the name as it was', (await listed()) !== 'Given up')
+    // Escape closes the settings (as in every field there), and nothing typed is kept.
+    await modal.waitFor({ state: 'detached' })
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await modal.locator('.settings-nav').getByRole('button', { name: 'Phone' }).click()
+    check('Escape leaves the name as it was', await until(async () => !['', 'Given up'].includes(await listed())), await listed())
     await row.locator('button.md-name').click()
     await row.locator('input.md-rename').fill('Work phone')
     await row.locator('.md-when').click()
