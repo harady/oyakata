@@ -302,7 +302,7 @@ function dropSideAt(e: ReactDragEvent<HTMLElement>, allowEdges: boolean): DropSi
  * when the folder comes back.
  */
 function FolderGone(props: { session: Session; onChoose: () => void; onRemove: () => void }) {
-  const resumes = Boolean(props.session.vendorSessionId)
+  const resumes = Boolean(props.session.vendorSessionId) && !props.session.clearedAt
   return (
     <div className="pane-gone" role="status">
       <h3>{t('This session’s folder is not there')}</h3>
@@ -930,7 +930,7 @@ export function Pane(props: {
             {props.status === 'exited' && !gone && (
               <button
                 className="mini"
-                title={session.vendorSessionId ? t('Start again and resume the conversation') : t('Start again')}
+                title={session.vendorSessionId && !session.clearedAt ? t('Start again and resume the conversation') : t('Start again')}
                 onClick={() => terminals.restart(session)}
               >
                 {t('Restart')}
