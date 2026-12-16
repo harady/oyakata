@@ -1,0 +1,231 @@
+// What a session has changed, on the phone's page: a line above its chat says how much, and opens
+// the list of files; a file opens its diff. Only to read, as the Changes panel on the computer
+// shows it (changes.tsx). Both lie over the chat, which stays where it was: looked at before
+// answering a prompt there, it is one step back.
+//
+// Only the file opened is sent, since the relay carries small pieces (see relay.ts in @oyakata/core).
+
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { mobileChangesPath, type BranchFile, type ChangeGroup, type MobileChanges, type MobileFileAsk, type MobileFileDiff, type MobileSession } from '@oyakata/core'
+import { DiffView } from '../chatDiff'
+import { t } from '../i18n'
+import { readFromComputer } from './bridge'
+import './phoneChanges.css'
+
+/** Asks for a session's changes, or with `file` the diff of that one; undefined when the computer did not answer. */
+const ask = (sessionId: string, file?: MobileFileAsk) =>
+  readFromComputer(mobileChangesPath(sessionId, file)) as Promise<{ changes?: MobileChanges; diff?: MobileFileDiff | null } | undefined>
+
+/** How many of these screens are open over the chat now. */
+let screens = 0
+
+/** Whether the phone's "back" leaves one of these screens, and not the chat under them. */
+export const phoneChangesShown = (): boolean => screens > 0
+
+/** A screen over the page: what is under it is out of reach meanwhile, and as it was after. */
+function Over(props: { title: string; detail?: string; right?: ReactNode; inert?: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const page = document.getElementById('root')
+    const under = document.activeElement
+    if (!screens++ && page) page.inert = true
+    ref.current?.focus({ preventScroll: true })
+    return () => {
+      if (!--screens && page) page.inert = false
+      if (under instanceof HTMLElement) under.focus({ preventScroll: true })
+    }
+  }, [])
+  return createPortal(
+    <div className="phone phone-over" role="dialog" aria-label={props.title} tabIndex={-1} ref={ref} inert={props.inert}>
+      <header className="phone-head">
+        <button className="phone-back" onClick={() => history.back()} aria-label={t('Back')}>‹</button>
+        <span className="phone-over-title">
+          <span>{props.title}</span>
+          {props.detail && <small>{props.detail}</small>}
+        </span>
+        {props.right}
+      </header>
+      {props.children}
+    </div>,
+    document.body,
+  )
+}
+
+/** The line above a session's chat, with what it opens. Nothing while the folder has no changes (or is in no repository). */
+export function PhoneChanges(props: { session: MobileSession }) {
+  const { id, status } = props.session
+  const [changes, setChanges] = useState<MobileChanges | null>(null)
+  const [looking, setLooking] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [open, setOpen] = useState(false)
+  const [file, setFile] = useState<MobileFileAsk | null>(null)
+
+  // One look at a time; asked again meanwhile, one more after it.
+  const turn = useRef({ busy: false, again: false, gone: false })
+  const look = useCallback(async () => {
+    const now = turn.current
+    if (now.busy) {
+      now.again = true
+      return
+    }
+    now.busy = true
+    setLooking(true)
+    do {
+      now.again = false
+      const answer = await ask(id)
+      if (now.gone) return
+      if (answer?.changes) setChanges(answer.changes)
+      setFailed(!answer?.changes)
+    } while (now.again)
+    now.busy = false
+    setLooking(false)
+  }, [id])
+  useEffect(() => {
+    const mine = { busy: false, again: false, gone: false }
+    turn.current = mine
+    return () => {
+      mine.gone = true
+    }
+  }, [])
+  // Looked at when the chat opens, each time its agent starts, stops or asks, and when the page is back.
+  useEffect(() => {
+    void look()
+  }, [look, status])
+  useEffect(() => {
+    const back = () => {
+      if (!document.hidden) void look()
+    }
+    document.addEventListener('visibilitychange', back)
+    return () => document.removeEventListener('visibilitychange', back)
+  }, [look])
+
+  useEffect(() => {
+    if (!open) return
+    const back = () => (file ? setFile(null) : setOpen(false))
+    window.addEventListener('popstate', back)
+    return () => window.removeEventListener('popstate', back)
+  }, [open, file])
+
+  if (!open && !changes?.total.files) return null
+  return (
+    <>
+      {!!changes?.total.files && (
+        <button type="button" className="phone-changes" onClick={() => {
+          history.pushState({ changes: id }, '')
+          setOpen(true)
+          void look()
+        }}>
+          <span>{t(changes.total.files === 1 ? '1 changed file' : '{n} changed files', { n: changes.total.files })}</span>
+          <LineCounts {...changes.total} />
+          <span className="phone-changes-open" aria-hidden="true">›</span>
+        </button>
+      )}
+      {open && (
+        <Over title={t('Changes')} detail={props.session.title} inert={!!file} right={
+          <button type="button" className="phone-new" disabled={looking} onClick={() => void look()}>{looking ? t('Refreshing…') : t('Refresh')}</button>
+        }>
+          <div className="phone-files">
+            {failed && <p className="phone-note" role="status">{t('The changes could not be read from the computer.')}</p>}
+            {changes && !changes.total.files && <p className="phone-note">{t('No changes')}</p>}
+            {changes && (['uncommitted', 'committed'] as const).map((group) => (
+              <FileGroup key={group} group={group} changes={changes} onOpen={(chosen) => {
+                history.pushState({ changes: id, file: chosen.path }, '')
+                setFile(chosen)
+              }} />
+            ))}
+          </div>
+        </Over>
+      )}
+      {open && file && <FileDiff key={JSON.stringify(file)} sessionId={id} file={file} changes={changes} />}
+    </>
+  )
+}
+
+function LineCounts(props: { added: number; removed: number }) {
+  return (
+    <span className="phone-counts">
+      <span className="add">+{props.added}</span> <span className="del">−{props.removed}</span>
+    </span>
+  )
+}
+
+const splitPath = (path: string) => {
+  const at = path.lastIndexOf('/') + 1
+  return { name: path.slice(at), dir: path.slice(0, at) }
+}
+
+function FileGroup(props: { group: ChangeGroup; changes: MobileChanges; onOpen: (file: MobileFileAsk) => void }) {
+  const { group, changes } = props
+  const files = changes[group]
+  if (!files.length) return null
+  const more = group === 'uncommitted' && changes.more
+  const title = group === 'uncommitted' ? t('Not committed') : changes.base ? t('Committed on this branch (since {base})', { base: changes.base }) : t('Committed on this branch')
+  return (
+    <section aria-label={title}>
+      <h2 className="phone-heading">{title} <span>{files.length + changes.unlisted[group]}{more ? '+' : ''}</span></h2>
+      <ul>
+        {files.map((f) => (
+          <li key={JSON.stringify([f.oldPath, f.path])}>
+            <button type="button" className="phone-file" onClick={() => props.onOpen({ group, path: f.path, ...(f.oldPath ? { oldPath: f.oldPath } : {}) })}>
+              <span className="phone-file-path">
+                <span>{splitPath(f.path).name}</span>
+                {splitPath(f.path).dir && <small>{splitPath(f.path).dir}</small>}
+              </span>
+              {(f.untracked || f.created) && <span className="changes-tag">{t('New')}</span>}
+              {f.oldPath && <span className="changes-tag">{t('Moved')}</span>}
+              <FileCounts file={f} />
+            </button>
+          </li>
+        ))}
+      </ul>
+      {(changes.unlisted[group] > 0 || more) && <p className="phone-note">{t('More files are not shown')}</p>}
+    </section>
+  )
+}
+
+function FileCounts({ file }: { file: BranchFile }) {
+  if (file.uncounted) return <span className="phone-counts" title={t('Too large to count its lines')}>?</span>
+  if (file.binary) return <span className="phone-counts">{t('Binary')}</span>
+  return <LineCounts added={file.added} removed={file.removed} />
+}
+
+/** One file's diff, asked for when it opens and again each time the list is read anew. */
+function FileDiff(props: { sessionId: string; file: MobileFileAsk; changes: MobileChanges | null }) {
+  const { sessionId, file, changes } = props
+  const [diff, setDiff] = useState<MobileFileDiff | null>()
+  const [failed, setFailed] = useState(false)
+  const [asked, setAsked] = useState(0)
+  const listed = changes?.[file.group].find((f) => f.path === file.path)
+  useEffect(() => {
+    let live = true
+    void ask(sessionId, file).then((answer) => {
+      if (!live) return
+      if (answer?.diff !== undefined) setDiff(answer.diff)
+      setFailed(answer?.diff === undefined)
+    })
+    return () => {
+      live = false
+    }
+  }, [sessionId, file, changes, asked])
+  const { name, dir } = splitPath(file.path)
+  return (
+    <Over title={name} detail={file.oldPath ? `${file.oldPath} → ${file.path}` : dir} right={listed && <FileCounts file={listed} />}>
+      {failed && (
+        <div className="phone-note" role="status">
+          <p>{t('The changes could not be read from the computer.')}</p>
+          <button type="button" className="phone-new" onClick={() => setAsked((n) => n + 1)}>{t('Try again')}</button>
+        </div>
+      )}
+      {changes && !listed ? <p className="phone-note">{t('This file has no such changes any more.')}</p>
+        : diff === undefined ? !failed && <p className="phone-note" role="status">{t('Loading…')}</p>
+        : diff === null ? <p className="phone-note">{t('This change cannot be shown line by line')}</p>
+        : (
+          <div className="phone-diff">
+            {diff.unsent > 0 && <p className="phone-unsent">{t('{n} more changed lines are not shown.', { n: diff.unsent })}</p>}
+            <DiffView lines={diff.lines} />
+          </div>
+        )}
+    </Over>
+  )
+}

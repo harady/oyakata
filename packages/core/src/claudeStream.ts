@@ -691,6 +691,8 @@ export function usesClaudeStream(session: Pick<Session, 'vendor' | 'chatOnly'>):
  */
 export function claudeStreamPlan(session: Session, newId: string): { start: ClaudeStreamStart; resumed: boolean; assignedId?: string } {
   const options = startLaunchOptions(session)
+  // One cleared here is not resumed, and is kept until the new one's first hook names it (see markCleared).
+  if (session.clearedAt) return { start: options ? { options } : {}, resumed: false }
   const id = isValidVendorSessionId(session.vendorSessionId) ? session.vendorSessionId : undefined
   if (id) return { start: { resume: id, ...(options ? { options } : {}) }, resumed: true }
   if (!isValidVendorSessionId(newId)) return { start: options ? { options } : {}, resumed: false }

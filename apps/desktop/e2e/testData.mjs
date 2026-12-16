@@ -421,10 +421,13 @@ export function tempFolder(label = '') {
 
 /**
  * Leaves a word in a file for a stand-in that looks for the file, reads it and removes it. Put in
- * place whole: written there, it could be read before the word is in it, and the cue be lost.
+ * place whole: written there, it could be read before the word is in it, and the cue be lost. One
+ * the stand-in has not taken yet is waited for, for a while: put in its place, this one would lose it.
  */
 export function giveCue(file, what) {
   const aside = `${file}.new`
+  const pause = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
+  for (const end = Date.now() + 5_000; existsSync(file) && Date.now() < end; ) pause()
   writeFileSync(aside, what)
   // Windows refuses for the moment the stand-in has the cue before it open.
   for (let tries = 0; ; tries++) {
@@ -432,7 +435,7 @@ export function giveCue(file, what) {
       return renameSync(aside, file)
     } catch (err) {
       if (tries >= 100 || !['EPERM', 'EACCES', 'EBUSY'].includes(err.code)) throw err
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
+      pause()
     }
   }
 }

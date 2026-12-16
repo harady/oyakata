@@ -5,6 +5,7 @@ import {
   acpAgentArgs,
   acpCarriesPermission,
   acpLiveChange,
+  acpLiveModes,
   acpSessionConfig,
   acpSetConfigLine,
   acpApproval,
@@ -16,6 +17,7 @@ import {
   acpNewSessionLine,
   acpPromptImages,
   acpPromptLine,
+  acpLoadMode,
   acpSessionMode,
   acpSetModeLine,
   acpTurnEndStatus,
@@ -145,7 +147,10 @@ test('which agents run over ACP, and how they start', () => {
   assert.equal(acpSessionMode('antigravity', 'auto'), 'auto')
   assert.equal(acpSessionMode('antigravity', 'bypassPermissions'), null)
   assert.equal(acpSessionMode('antigravity'), null)
-  assert.equal(acpSessionMode('grok', 'plan'), null)
+  // Grok Build: plan is a session mode; asking is how it starts, and never asking its flag.
+  assert.equal(acpSessionMode('grok', 'plan'), 'plan')
+  assert.equal(acpSessionMode('grok', 'default'), null)
+  assert.equal(acpSessionMode('grok', 'bypassPermissions'), null)
   assert.equal(acpAgentArgs('claude'), null)
   assert.equal(usesAcp({ vendor: 'antigravity', chatOnly: true }), true)
   assert.equal(usesAcp({ vendor: 'antigravity' }), false)
@@ -161,7 +166,8 @@ test('which agents run over ACP, and how they start', () => {
 test('which permission modes a chat run over ACP can carry', () => {
   assert.equal(acpCarriesPermission('grok', 'default'), true)
   assert.equal(acpCarriesPermission('grok', 'bypassPermissions'), true)
-  for (const p of ['acceptEdits', 'plan', 'auto']) assert.equal(acpCarriesPermission('grok', p), false)
+  assert.equal(acpCarriesPermission('grok', 'plan'), true)
+  for (const p of ['acceptEdits', 'auto']) assert.equal(acpCarriesPermission('grok', p), false)
   for (const p of ['acceptEdits', 'plan', 'auto', 'bypassPermissions']) assert.equal(acpCarriesPermission('antigravity', p), true)
   // Agents not run over ACP are not limited here.
   assert.equal(acpCarriesPermission('claude', 'plan'), true)
@@ -182,6 +188,15 @@ test('a running ACP chat takes a new model, effort or mode at once where it can,
   assert.equal(acpLiveChange('antigravity', { effort: 'low' }, {}), null)
   // Grok Build takes them as flags only.
   assert.equal(acpLiveChange('grok', { model: 'a' }, { model: 'b' }), null)
+  // Grok Build takes plan at once, and goes back to the mode it starts in; its model and effort are flags.
+  assert.deepEqual(acpLiveChange('grok', {}, { permission: 'plan' }), { config: [], mode: 'plan' })
+  assert.deepEqual(acpLiveChange('grok', { permission: 'plan' }, { permission: 'default' }), { config: [], mode: 'agent' })
+  assert.deepEqual(acpLiveChange('grok', { permission: 'plan' }, {}), { config: [], mode: 'agent' })
+  assert.equal(acpLiveChange('grok', { permission: 'plan' }, { permission: 'plan', model: 'b' }), null)
+  assert.equal(acpLiveChange('grok', { permission: 'plan' }, { permission: 'bypassPermissions' }), null)
+  assert.equal(acpLiveChange('grok', { permission: 'bypassPermissions' }, { permission: 'plan' }), null)
+  assert.equal(acpLiveChange('grok', { permission: 'plan' }, { permission: 'acceptEdits' }), null)
+  assert.deepEqual(acpLiveModes('grok'), ['agent', 'plan'])
   assert.equal(acpLiveChange('claude', { model: 'a' }, { model: 'b' }), null)
 })
 
@@ -208,7 +223,8 @@ test('a chat that cannot carry a permission mode starts without it; a terminal k
     const s = startDraft(draft(launch), 'd', { view }).sessions[0]!
     return [s.launch, s.chosenPermission]
   }
-  assert.deepEqual(started({ permission: 'plan' }, 'chat'), [undefined, undefined])
+  assert.deepEqual(started({ permission: 'plan' }, 'chat'), [{ permission: 'plan' }, 'plan'])
+  assert.deepEqual(started({ permission: 'acceptEdits' }, 'chat'), [undefined, undefined])
   assert.deepEqual(started({ model: 'grok-4.7', permission: 'acceptEdits' }, 'chat'), [{ model: 'grok-4.7' }, undefined])
   assert.deepEqual(started({ permission: 'bypassPermissions' }, 'chat'), [{ permission: 'bypassPermissions' }, 'bypassPermissions'])
   assert.deepEqual(started({ permission: 'plan' }, 'terminal'), [{ permission: 'plan' }, 'plan'])
@@ -251,4 +267,12 @@ test('whether the agent takes images, from its answer to the hello', () => {
   assert.equal(acpPromptImages({ protocolVersion: 1 }), undefined)
   assert.equal(acpPromptImages(undefined), undefined)
   assert.equal(acpPromptImages('x'), undefined)
+})
+
+test('a Grok chat read back in is told to leave Plan, which it remembers with the conversation', () => {
+  assert.deepEqual(acpLoadMode('grok', 'plan'), { mode: 'plan', required: true })
+  assert.deepEqual(acpLoadMode('grok', 'bypassPermissions'), { mode: 'agent', required: false })
+  assert.deepEqual(acpLoadMode('grok', undefined), { mode: 'agent', required: false })
+  assert.deepEqual(acpLoadMode('antigravity', 'plan'), { mode: 'plan', required: true })
+  assert.equal(acpLoadMode('antigravity', 'default'), null)
 })

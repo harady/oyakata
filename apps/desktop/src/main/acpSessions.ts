@@ -73,6 +73,9 @@ interface AcpSession {
   commands: CommandItem[]
   onQueued?: (pending: boolean) => void
   flush: ReturnType<typeof setTimeout> | null
+  /** A command of the app's own is being answered (see acpAskAside): its answer so far, and how to give up on it. */
+  aside: { said: string; giveUp: () => void } | null
+  askAside: (text: string) => Promise<string | null>
 }
 
 const sessions = new Map<string, AcpSession>()
@@ -85,6 +88,11 @@ interface Watcher {
 }
 /** Pages that came to follow a session's chat before it started, by session. */
 const waitingWatchers = new Map<string, Map<string, ChatSend>>()
+
+/** How long a command of the app's own may take, which holds back what the person sends meanwhile; then it is cancelled. */
+const ASIDE_MS = 5_000
+/** And how long the agent has to say it cancelled it. */
+const ASIDE_CANCEL_MS = 2_000
 
 /** Chunks come many a second; the page's chat is told at most this often. */
 const CHAT_FLUSH_MS = 150
@@ -116,6 +124,8 @@ export interface AcpStart {
   resume?: string
   /** Set with `session/set_mode` once the session is open, before any prompt. */
   mode?: string
+  /** The mode only undoes one the agent remembered: an agent that refuses it still opens the chat. */
+  modeOptional?: boolean
   /** Set with `session/set_config_option` once the session is open, before any prompt: the model and effort. */
   config?: AcpConfigChange[]
   version: string
@@ -153,7 +163,7 @@ function tell(s: AcpSession): void {
 
 /** A session's ACP agent started: returns what to do with what it prints. */
 export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: AcpCallbacks): (data: string) => void {
-  const s: AcpSession = { p, lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), acpSessionId: null, queued: [], turn: false, chat: NEW_ACP_CHAT, watchers: new Map(), commands: [], onQueued: on.onQueued, flush: null }
+  const s: AcpSession = { p, lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), acpSessionId: null, queued: [], turn: false, chat: NEW_ACP_CHAT, watchers: new Map(), commands: [], onQueued: on.onQueued, flush: null, aside: null, askAside: () => Promise.resolve(null) }
   for (const [key, send] of waitingWatchers.get(sessionId) ?? []) s.watchers.set(key, { send, sent: [] })
   waitingWatchers.delete(sessionId)
   sessions.set(sessionId, s)
@@ -164,7 +174,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     write(line(id))
   }
   const drainQueue = (): boolean => {
-    if (!s.acpSessionId || s.turn) return false
+    if (!s.acpSessionId || s.turn || s.aside) return false
     const next = s.queued.shift()
     if (!next) return false
     if (!s.queued.length) s.onQueued?.(false)
@@ -187,7 +197,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     if (!mode) return go()
     request(
       (id) => acpSetModeLine(id, acpSessionId, mode),
-      (_res, err) => (err ? on.onFailed(err) : go()),
+      (_res, err) => (err && !start.modeOptional ? on.onFailed(err) : go()),
     )
   }
   request(
@@ -218,8 +228,9 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
   )
   promptOf.set(sessionId, (text, images) => {
     // ACP runs one session/prompt turn at a time: queue mid-turn or pre-open sends so the live chat
-    // and the agent's own history keep the same turn order.
-    if (!s.acpSessionId || s.turn) {
+    // and the agent's own history keep the same turn order. One sent while a command of the app's own
+    // is answered waits that moment too, so what comes after belongs to it.
+    if (!s.acpSessionId || s.turn || s.aside) {
       s.queued.push({ text, images })
       if (s.queued.length === 1) s.onQueued?.(true)
       return
@@ -242,6 +253,27 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
       },
     )
   })
+  s.askAside = (text) =>
+    new Promise((resolve) => {
+      const acpSessionId = s.acpSessionId!
+      const end = (answer: string | null) => {
+        if (s.aside !== aside) return
+        clearTimeout(late)
+        s.aside = null
+        resolve(answer)
+        drainQueue()
+      }
+      const aside = { said: '', giveUp: () => end(null) }
+      let late = setTimeout(() => {
+        write(acpCancelLine(acpSessionId))
+        late = setTimeout(aside.giveUp, ASIDE_CANCEL_MS)
+      }, ASIDE_MS)
+      s.aside = aside
+      request(
+        (id) => acpPromptLine(id, acpSessionId, text),
+        (result, error) => end(acpTurnEndStatus(result, error).name === 'Stop' ? aside.said : null),
+      )
+    })
   return (data) => {
     if (sessions.get(sessionId) !== s) return
     for (const line of s.lines.push(data)) {
@@ -262,6 +294,9 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
             } else if (event.update.type === 'commands') {
               s.commands = event.update.commands.map((c) => ({ name: c.name, description: c.description, kind: 'command' as const }))
               on.onCommands(s.commands)
+            } else if (s.aside && event.update.type === 'chunk') {
+              // The answer to the app's own command: not the conversation's.
+              if (event.update.role === 'agent') s.aside.said += event.update.text ?? ''
             } else {
               s.chat = reduceAcpChat(s.chat, withImageAddresses(event.update))
               tell(s)
@@ -301,7 +336,21 @@ export function acpEnded(sessionId: string, p: Terminal): void {
   sessions.delete(sessionId)
   promptOf.delete(sessionId)
   releaseSession(sessionId)
+  s.aside?.giveUp()
   if (hadQueued) s.onQueued?.(false)
+}
+
+/**
+ * Asks a running chat one of its agent's own commands, such as `usage`, for the app: the answer's
+ * words, with nothing of it in the chat or in its status. Only a chat at rest whose agent said it
+ * takes the command is asked (the first that `among` takes). Null when there is none, or no answer.
+ */
+export async function acpAskAside(command: string, among: (sessionId: string) => boolean): Promise<string | null> {
+  for (const [sessionId, s] of sessions) {
+    if (!s.acpSessionId || s.turn || s.aside || s.queued.length || !s.commands.some((c) => c.name === command) || !among(sessionId)) continue
+    return s.askAside(`/${command}`)
+  }
+  return null
 }
 
 function imageData(path: string): string | null {

@@ -36,7 +36,6 @@ import { TERMINAL_WINDOW_PREFIX } from '../../shared/api'
 import { t } from './i18n'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
-import { clearConversation, restoreConversation } from './chatConversation'
 import { noteCompacting } from './compacting'
 import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 
@@ -52,6 +51,7 @@ import { replaying } from './terminalScreen'
 import { screenChanged, drawOutput, drawExit, safeFit, makeDrawing, openTerminal } from './terminalDrawing'
 type VendorSessionListener = (sessionId: string, vendorSessionId: string) => void
 const vendorSessionListeners = new Set<VendorSessionListener>()
+const clearedListeners = new Set<(sessionId: string) => void>()
 
 let wired = false
 
@@ -130,10 +130,9 @@ function wireIpc(): void {
     const conversationId = conversationIdFromHook(event)
     if (conversationId) emitVendorSession(id, conversationId)
     // `/clear`: the chat shows nothing at once; the new conversation is known with the next message.
-    if (session && event.name === 'SessionEnd' && event.reason === 'clear' && session.vendor === 'claude') clearConversation(session)
-    // `/resume` back to the conversation just cleared: a hook that names it says so. One that ends the empty
-    // conversation (`SessionEnd`, reason `resume`) does not say where it went, so it is not taken for it.
-    if (session?.vendor === 'claude' && conversationId) restoreConversation(session, conversationId)
+    if (session && event.name === 'SessionEnd' && event.reason === 'clear' && session.vendor === 'claude') for (const l of clearedListeners) l(id)
+    // `/resume` back to the conversation just cleared: a hook that names it (above) says so. One that ends the
+    // empty conversation (`SessionEnd`, reason `resume`) does not say where it went, so it is not taken for it.
   })
   window.oyakata.onAgentChildDescribed((id, agentId, description) => setChildren(id, describeChild(childrenOf(id), agentId, description)))
   window.oyakata.onVendorSession((id, vendorSessionId) => emitVendorSession(id, vendorSessionId))
@@ -939,6 +938,12 @@ export function onStartOptions(listener: StartOptionsListener): () => void {
 export function onVendorSession(listener: VendorSessionListener): () => void {
   vendorSessionListeners.add(listener)
   return () => vendorSessionListeners.delete(listener)
+}
+
+/** Fires when a session cleared its conversation (`/clear`). */
+export function onCleared(listener: (sessionId: string) => void): () => void {
+  clearedListeners.add(listener)
+  return () => clearedListeners.delete(listener)
 }
 
 function emitVendorSession(sessionId: string, vendorSessionId: string): void {
