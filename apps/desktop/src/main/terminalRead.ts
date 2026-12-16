@@ -10,11 +10,20 @@ const MAX_CHARS = 100_000
 /** As much as a terminal in the window keeps to scroll back to. */
 const SCROLLBACK = 10_000
 
-/**
- * The address a session's own `oyakata` command uses, as a listing of its variables shows it: it
- * speaks for that session, so another is not given it.
- */
-const SESSION_ADDRESS = /\/[0-9a-f]{64}\?session=/g
+// The key in the address a session's own `oyakata` command and hooks use (see hookPaths.ts), as a
+// listing of its variables shows it: it speaks for that session, so another is not given it. A shell
+// can break such a line itself anywhere (PowerShell does), or cut it short, so spaces and line ends
+// may be between any two characters, and any part of the key counts once the address before it is there.
+const spaced = (text: string) => [...text].map((c) => c.replace(/[.?/]/, '\\$&')).join('\\s*')
+const KINDS = `(?:${['hook', 'usage', 'cli'].map(spaced).join('|')})`
+const hex = (least: number) => `(?:\\s*[0-9a-f]){${least},64}`
+const KEYS: [RegExp, string][] = [
+  [new RegExp(`(${spaced('127.0.0.1:')}(?:\\s*\\d)+\\s*/\\s*${KINDS}\\s*/)${hex(1)}`, 'g'), '$1(hidden)'],
+  // Where the start of the address is gone, or the whole of it but the key's end.
+  [new RegExp(`(/\\s*${KINDS}\\s*/)${hex(16)}`, 'g'), '$1(hidden)'],
+  [new RegExp(`${hex(8)}(\\s*${spaced('?session=')})`, 'g'), '(hidden)$1'],
+]
+const withoutKeys = (text: string): string => KEYS.reduce((t, [key, hidden]) => t.replace(key, hidden), text)
 
 /** The last `count` lines a terminal shows, the empty ones at its end left out. `more`: there are earlier ones. */
 export async function shownLines({ data, size }: RecentOutput, count: number): Promise<{ lines: string[]; more: boolean }> {
@@ -34,11 +43,13 @@ export async function shownLines({ data, size }: RecentOutput, count: number): P
       else all.push(text)
     }
     while (all.length && !all.at(-1)!.trim()) all.pop()
-    const lines = all.slice(-count)
+    // Before it is cut to the lines asked for, which could start in the middle of one.
+    const shown = all.length ? withoutKeys(all.join('\n')).split('\n') : []
+    const lines = shown.slice(-count)
     let chars = lines.reduce((sum, line) => sum + line.length + 1, 0)
     while (lines.length > 1 && chars > MAX_CHARS) chars -= lines.shift()!.length + 1
     if (chars > MAX_CHARS) lines[0] = lines[0]!.slice(-MAX_CHARS)
-    return { lines, more: lines.length < all.length }
+    return { lines, more: lines.length < shown.length }
   } finally {
     term.dispose()
   }
@@ -65,5 +76,5 @@ export async function terminalReadCommand(
     return { ok: false, message: hostReads() ? `oyakata: the terminal of "${session.title}" did not answer` : 'oyakata: the session host is of an earlier version and cannot read terminals; Restart session host in the Resource manager changes it' }
   }
   const { lines, more } = await shownLines(recent, request.lines)
-  return { ok: true, message: terminalReadText(session, process.folder, lines, more).replace(SESSION_ADDRESS, '/(hidden)?session=') }
+  return { ok: true, message: terminalReadText(session, process.folder, lines, more) }
 }

@@ -65,7 +65,6 @@ export const SESSION_SEND_FILE_MAX_BYTES = 128 * 1024
 /** How many messages may be sent in a minute: from one session, and from all. */
 export const SESSION_SEND_LIMITS = { perSession: 3, overall: 5, withinMs: 60_000 } as const
 
-/** `oyakata session read`: the latest turns of another session's conversation. */
 /** `oyakata terminal read`: the latest lines of a session's terminal, as it shows them. */
 export interface TerminalReadRequest {
   kind: 'terminal-read'
@@ -75,6 +74,7 @@ export interface TerminalReadRequest {
 export const TERMINAL_READ_DEFAULT_LINES = 120
 export const TERMINAL_READ_MAX_LINES = 2000
 
+/** `oyakata session read`: the latest turns of another session's conversation. */
 export interface SessionReadRequest {
   kind: 'session-read'
   /** The session: its name, or its ID. */

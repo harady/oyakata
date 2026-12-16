@@ -15,6 +15,24 @@ test('what a terminal printed is read as it shows it', async () => {
   assert.deepEqual(await shownLines({ data: '', size }, 120), { lines: [], more: false })
 })
 
+test("the key in a session's address is hidden however the shell shows it", async () => {
+  const token = 'a1b2'.repeat(16)
+  const address = `http://127.0.0.1:54321/cli/${token}?session=s_abc`
+  const shown = async (data: string, count = 120) => (await shownLines({ data, size: { cols: 60, rows: 30 } }, count)).lines.join('\n')
+  assert.equal(await shown(`URL=${address}\r\n`), 'URL=http://127.0.0.1:54321/cli/(hidden)?session=s_abc')
+  // Broken by the shell itself, at any character and with the next line indented; read whole or from any line on.
+  for (let at = 1; at < address.length; at += 3) {
+    const broken = `Value : ${address.slice(0, at)}\r\n        ${address.slice(at, at + 40)}\r\n        ${address.slice(at + 40)}\r\n`
+    for (const count of [1, 2, 3]) assert.doesNotMatch((await shown(broken, count)).replace(/\s+/g, ''), /(a1b2){2}/, `broken at ${at}, ${count} lines`)
+  }
+  // Cut short, as in a table.
+  assert.equal(await shown(`OYAKATA_CLI_URL  http://127.0.0.1:54321/cli/a1b…\r\n`), 'OYAKATA_CLI_URL  http://127.0.0.1:54321/cli/(hidden)…')
+  assert.equal(await shown(`/hook/${token}\r\n`), '/hook/(hidden)')
+  // Other paths and hashes stay.
+  const other = `src/cli/added.ts\n/usage/feed\ncommit ${token}`
+  assert.equal(await shown(other.replaceAll('\n', '\r\n')), other)
+})
+
 test('it says why a terminal cannot be read', async () => {
   const session = { id: 's', title: 'Dev', vendor: 'shell', cwd: '/p' } as unknown as Session
   const state = { sessions: [session] } as unknown as AppState
@@ -22,8 +40,6 @@ test('it says why a terminal cannot be read', async () => {
     terminalReadCommand({ kind: 'terminal-read', name: 'dev', lines: 5 }, state, () => running, async () => (data === null ? null : { data, size }), () => reads)
   const here = { folder: '/p', terminal: true }
   assert.deepEqual(await read(here, 'hi\r\n'), { ok: true, message: '"Dev", in /p: all of its terminal\n\nhi' })
-  const address = `http://127.0.0.1:1/cli/${'a1'.repeat(32)}?session=s`
-  assert.match((await read(here, `URL=${address}\r\n`)).message, /URL=http:\/\/127\.0\.0\.1:1\/cli\/\(hidden\)\?session=s$/)
   assert.match((await read(undefined, '')).message, /is not running/)
   assert.match((await read({ folder: '/p', terminal: false }, '')).message, /runs as a chat/)
   assert.match((await read(here, null)).message, /did not answer/)
