@@ -40,7 +40,7 @@ test('with no answer, the connection is let go once, and not asked again until s
 test('with no answer while what was written is still going out, it is not let go; once that stops going, it is', async () => {
   let queued = 900_000
   const seen = { lost: 0 }
-  const link = new LinkWatch({ probe: never, pending: () => queued, lose: () => seen.lost++ })
+  const link = new LinkWatch({ probe: never, unsentBytes: () => queued, lose: () => seen.lost++ })
   link.heard()
   const slow = link.check(20)
   queued -= 100_000

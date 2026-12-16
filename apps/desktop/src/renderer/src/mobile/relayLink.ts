@@ -120,7 +120,7 @@ export class RelayLink {
   }
 
   /** Bytes written to the connection and still to go out. */
-  pending(): number {
+  unsentBytes(): number {
     return this.socket?.bufferedAmount ?? 0
   }
 

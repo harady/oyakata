@@ -31,7 +31,7 @@ function send(path: string, init: RequestInit = {}): Promise<Response> {
 /** Whether the computer is still there (see linkWatch.ts). It is asked with no token: "not paired" is an answer too. */
 export const phoneLink = new LinkWatch({
   probe: () => send('/api/alive', { cache: 'no-store' }),
-  pending: () => relay?.pending() ?? 0,
+  unsentBytes: () => relay?.unsentBytes() ?? 0,
   lose: () => {
     if (relay) return relay.lose()
     const gone = direct
