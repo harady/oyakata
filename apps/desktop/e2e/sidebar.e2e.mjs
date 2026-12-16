@@ -319,6 +319,33 @@ try {
     check('closing the keyboard menu returns focus', await keyboardRenamed.evaluate((el) => document.activeElement === el))
   }
   await shot('sidebar-7-split.png')
+
+  // The way into the settings stays at the sidebar's foot, under lists too long for the window.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(800, 500))
+  const list = page.locator('.sidebar-list')
+  const settingsRow = page.locator('.sidebar').getByRole('button', { name: 'Settings', exact: true })
+  // As if there were more sessions than the window has room for.
+  await list.evaluate((el) => { el.lastElementChild.style.marginBottom = '600px' })
+  const place = async () => JSON.stringify(await settingsRow.boundingBox())
+  await page.waitForFunction(() => innerHeight < 600)
+  const atTop = await place()
+  await list.evaluate((el) => el.scrollTo(0, el.scrollHeight))
+  check('the lists scroll and the Settings row stays', (await list.evaluate((el) => el.scrollTop)) > 0 && (await place()) === atTop, `${atTop} -> ${await place()}`)
+  check('it is at the foot of the sidebar, on top of nothing', await settingsRow.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    const side = document.querySelector('.sidebar').getBoundingClientRect()
+    const lists = document.querySelector('.sidebar-list').getBoundingClientRect()
+    return side.bottom - r.bottom >= 0 && side.bottom - r.bottom <= 8 && lists.bottom <= r.top && r.bottom <= innerHeight
+  }))
+  check('its tooltip names the shortcut', /^Settings \((Ctrl|Cmd)\+,\)$/.test((await settingsRow.getAttribute('title')) ?? ''), await settingsRow.getAttribute('title'))
+  check('it is the only Settings button', (await page.getByRole('button', { name: 'Settings', exact: true }).count()) === 1)
+  await shot('sidebar-8-foot.png')
+  await settingsRow.click()
+  const settings = page.getByRole('dialog', { name: 'Settings' })
+  check('it opens the settings', await settings.waitFor({ timeout: 3000 }).then(() => true, () => false))
+  await page.keyboard.press('Escape')
+  await settings.waitFor({ state: 'detached' })
+  check('closing them puts the keyboard back on the row', await settingsRow.evaluate((el) => document.activeElement === el))
 } finally {
   await app.close().catch(() => {})
 }

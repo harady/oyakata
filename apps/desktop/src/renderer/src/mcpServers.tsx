@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { McpScope, McpServerState, McpTransport } from '@oyakata/core'
 import type { McpResult, McpServerInfo } from '../../shared/api'
 import { t } from './i18n'
+import { SettingRow } from './settingRow'
 
 const STATE_WORDS: Record<McpServerState, string> = {
   connected: 'Connected',
@@ -110,40 +111,34 @@ export function McpServers({ folder, declared }: { folder: string; declared: str
         </ul>}
       <details className="mcp-add">
         <summary>{t('Add a server')}</summary>
-        <div className="setting">
-          <label className="setting-name" htmlFor="mcp-name">{t('Name')}</label>
+        <SettingRow name={t('Name')} htmlFor="mcp-name">
           <input id="mcp-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.currentTarget.value })} />
-        </div>
-        <div className="setting">
-          <label className="setting-name" htmlFor="mcp-kind">{t('Kind')}</label>
+        </SettingRow>
+        <SettingRow name={t('Kind')} htmlFor="mcp-kind">
           <select id="mcp-kind" value={form.transport} onChange={(e) => setForm({ ...form, transport: e.currentTarget.value as McpTransport })}>
             <option value="stdio">{t('A program on this computer')}</option>
             <option value="http">{t('A web address (HTTP)')}</option>
             <option value="sse">{t('A web address (SSE)')}</option>
           </select>
-        </div>
-        <div className="setting">
-          <label className="setting-name" htmlFor="mcp-target">{form.transport === 'stdio' ? t('Command') : t('Address')}</label>
+        </SettingRow>
+        <SettingRow name={form.transport === 'stdio' ? t('Command') : t('Address')} htmlFor="mcp-target">
           <input id="mcp-target" value={form.target} placeholder={form.transport === 'stdio' ? 'npx' : 'https://example.com/mcp'} onChange={(e) => setForm({ ...form, target: e.currentTarget.value })} />
-        </div>
+        </SettingRow>
         {form.transport === 'stdio' && <>
-          <div className="setting">
-            <label className="setting-name" htmlFor="mcp-args">{t('Arguments')}</label>
+          <SettingRow name={t('Arguments')} htmlFor="mcp-args">
             <input id="mcp-args" value={form.args} placeholder="-y some-server" onChange={(e) => setForm({ ...form, args: e.currentTarget.value })} />
-          </div>
-          <div className="setting">
-            <label className="setting-name" htmlFor="mcp-env">{t('Variables')}</label>
+          </SettingRow>
+          <SettingRow name={t('Variables')} htmlFor="mcp-env">
             <textarea id="mcp-env" rows={2} value={form.env} placeholder="API_KEY=…" onChange={(e) => setForm({ ...form, env: e.currentTarget.value })} />
-          </div>
+          </SettingRow>
         </>}
-        <div className="setting">
-          <label className="setting-name" htmlFor="mcp-scope">{t('Available to')}</label>
+        <SettingRow name={t('Available to')} htmlFor="mcp-scope">
           <select id="mcp-scope" value={form.scope} onChange={(e) => setForm({ ...form, scope: e.currentTarget.value as McpScope })}>
             <option value="local">{t('Only me, in this folder')}</option>
             <option value="project">{t('Everyone on this project (.mcp.json)')}</option>
             <option value="user">{t('Me, in every folder')}</option>
           </select>
-        </div>
+        </SettingRow>
         <p><button type="button" className="mini" disabled={busy !== null || !form.name.trim() || !form.target.trim()} onClick={submit}>{t('Add server')}</button></p>
       </details>
     </div>
