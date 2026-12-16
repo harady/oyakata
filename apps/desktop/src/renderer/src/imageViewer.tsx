@@ -22,7 +22,8 @@ interface View {
   y: number
 }
 
-const MARGIN = 24
+/** How much of the view a fitted image takes at most: the dark left around it can be pressed to close it. */
+const FIT = 0.92
 const MAX_ZOOM_OF_FIT = 8
 
 export function ImageViewer() {
@@ -60,7 +61,7 @@ export function ImageViewer() {
     const n = naturalRef.current
     const b = body.current
     if (!n || !b) return 1
-    return Math.min((b.clientWidth - MARGIN) / n.w, (b.clientHeight - MARGIN) / n.h, 1)
+    return Math.min((b.clientWidth * FIT) / n.w, (b.clientHeight * FIT) / n.h, 1)
   }, [])
   /** Keeps the image on screen: centred when smaller than the view, never past its edge when larger. */
   const setView = useCallback((next: View) => {
@@ -264,7 +265,7 @@ export function ImageViewer() {
   const percent = natural ? Math.round(view.s * 100) : 100
   const atFit = natural !== null && view.s <= fitScale() * 1.001
   return (
-    <div className={`image-viewer-backdrop${handing ? ' handing' : ''}`} onMouseDown={(e) => e.target === e.currentTarget && close()}>
+    <div className={`image-viewer-backdrop${handing ? ' handing' : ''}`} onMouseDown={(e) => (e.target === e.currentTarget || e.target === dialog.current) && close()}>
       <section ref={dialog} className="image-viewer" role="dialog" aria-modal="true" aria-label={name} onKeyDown={keepTabInside}>
         <button ref={closeButton} className="image-viewer-close" aria-label={t('Close')} title={t('Close')} onClick={close}>
           ×
