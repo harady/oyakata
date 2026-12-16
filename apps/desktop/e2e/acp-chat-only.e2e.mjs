@@ -214,9 +214,12 @@ try {
   check('the context ring shows how full it is', await until(async () => (await page.locator('.context-chip').innerText()).includes('26%')), await page.locator('.context-chip').innerText().catch(() => 'none'))
 
   // /compact and /context are answered in no words, so the chat says they were done.
+  // The /compact above has already left its line.
+  const compactedLines = page.locator('.chat-compaction', { hasText: 'Session compacted' })
+  check('the first /compact left its line', await until(async () => (await compactedLines.count()) === 1))
   await box.fill('/compact')
   await box.press('Enter')
-  check('a /compact that ended says the conversation was compacted', await until(async () => (await page.locator('.chat-compaction', { hasText: 'Session compacted' }).count()) === 1))
+  check('a /compact that ended says the conversation was compacted', await until(async () => (await compactedLines.count()) === 2))
   await idle(page)
   await box.fill('/context')
   await box.press('Enter')
