@@ -13,6 +13,8 @@ import {
   permissionAfterFolderPick,
   rememberPermission,
   rememberPickedPermission,
+  rememberStart,
+  openDraft,
   parseState,
   validBrowserProfiles,
   resolvedTheme,
@@ -574,9 +576,32 @@ test('a permission mode picked in a running session is offered again in its fold
   assert.equal(offered(own, '/w/other'), 'full-access')
   // The agent's usual mode is kept by name: its own settings may start it in a looser one.
   assert.equal(offered(rememberPickedPermission(at('/w/app', 'manual', { vendor: 'claude' }), 's1'), '/w/app', 'claude'), 'manual')
-  // With no mode in the settings, Default forgets.
-  const reset = rememberPickedPermission(at('/w/app', undefined, {}, { rememberedPermissions: { '/w/app': { codex: 'full-access' } } }), 's1')
-  assert.equal(reset.settings?.rememberedPermissions, undefined)
+})
+
+test('a mode picked in a session stays its folder\'s once the next one is started with it as offered', () => {
+  const session = (permission?: string): Session => ({ id: 's1', vendor: 'codex', cwd: '/w/a', title: 'One', createdAt: 1, ...(permission ? { launch: { permission } } : {}) })
+  const offered = (state: AppState, cwd?: string) => newSessionDefaults(state.settings, 'codex', cwd)
+  // Picked, then started as the page offers it: other folders and the general default stay.
+  const picked = rememberPickedPermission({ ...createInitialState(), sessions: [session('full-access')] }, 's1')
+  const started = rememberStart(picked, 'codex', '/w/a', { ...offered(picked, '/w/a'), model: 'm' })
+  assert.equal(offered(started, '/w/a').permission, 'full-access')
+  assert.deepEqual(offered(started, '/w/b'), { model: 'm' })
+  assert.deepEqual(offered(started), { model: 'm' })
+  // A page open for the folder and shown again for another one does not take the mode along.
+  const page = openDraft(started, { vendor: 'codex', cwd: '/w/a', launch: offered(started, '/w/a') }, 'd1')
+  assert.equal(page.session.launch?.permission, 'full-access')
+  const moved = openDraft(page.state, { vendor: 'codex', cwd: '/w/b' }, 'd2').session
+  assert.deepEqual([moved.id, moved.cwd, moved.launch], ['d1', '/w/b', { model: 'm' }])
+  // Another mode picked on the page is the general default too, as before.
+  assert.equal(offered(rememberStart(started, 'codex', '/w/a', { permission: 'read-only' })).permission, 'read-only')
+  // Back to Default (or a tighter mode), started with it, then another folder started in full access: not offered here.
+  for (const mode of [undefined, 'workspace-write']) {
+    const back = rememberPickedPermission({ ...started, sessions: [session(mode)] }, 's1')
+    const again = rememberStart(back, 'codex', '/w/a', offered(back, '/w/a'))
+    const loose = rememberStart(again, 'codex', '/w/b', { permission: 'full-access' })
+    assert.equal(offered(loose).permission, 'full-access')
+    assert.equal(offered(loose, '/w/a').permission, mode)
+  }
 })
 
 test('a strong mode remembered for the folder left does not follow to a folder with none', () => {

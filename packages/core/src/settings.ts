@@ -678,7 +678,7 @@ export function permissionAfterFolderPick(settings: AppSettings | undefined, ven
 
 const REMEMBERED_FOLDERS_MAX = 50
 
-/** Remembered for a folder where Default was picked while the settings name a mode: the agent's own default, not theirs. */
+/** Remembered for a folder where Default was picked: the agent's own default, not a mode the settings name. */
 const AGENT_OWN_PERMISSION = 'agent-own'
 
 /** One key for a folder however its path is written (slashes, a trailing one, case on Windows paths). */
@@ -705,8 +705,8 @@ export function rememberPermission(state: AppState, vendor: VendorId, cwd: strin
  * Plan mode is for the session at hand and leaves what is remembered as it is.
  *
  * Unlike at a start, the general default does not become the picked mode. So the pick is kept even
- * when it is the agent's usual mode, and Default is kept when the settings name a mode: forgetting
- * either could offer a looser mode than the one just picked.
+ * when it is the agent's usual mode, or Default: forgetting either could offer a looser mode than
+ * the one just picked, now or once the general default becomes one.
  */
 export function rememberPickedPermission(state: AppState, sessionId: string): AppState {
   const session = state.sessions.find((s) => s.id === sessionId)
@@ -720,10 +720,21 @@ export function rememberPickedPermission(state: AppState, sessionId: string): Ap
     const within = inside.startsWith(`${top}/`) ? inside.slice(top.length) : ''
     folders.push(permissionFolderKey(worktree.root) + within)
   }
-  return folders.reduce((s, folder) => {
-    const named = launchWithoutRemembered(s.settings, vendor, folder)?.permission
-    return keepFolderPermission(s, vendor, folder, picked ?? (named ? AGENT_OWN_PERMISSION : undefined))
-  }, state)
+  return folders.reduce((s, folder) => keepFolderPermission(s, vendor, folder, picked ?? AGENT_OWN_PERMISSION), state)
+}
+
+/**
+ * Remembers what a session was started with on the New session page: the permission mode for its
+ * folder, and the model, effort and mode for the agent's next one anywhere. A mode the folder already
+ * had remembered stays that folder's: starting with it as offered changes neither the folder's nor
+ * the general one, so a mode picked for one folder never reaches the others.
+ */
+export function rememberStart(state: AppState, vendor: VendorId, cwd: string, launch: LaunchOptions | undefined): AppState {
+  const remembered = state.settings?.rememberedPermissions?.[permissionFolderKey(cwd)]?.[vendor]
+  if (remembered && remembered === (launch?.permission ?? AGENT_OWN_PERMISSION)) {
+    return rememberStartedOptions(state, vendor, { ...launch, permission: state.settings?.newSessionDefaults?.[vendor]?.permission }, cwd)
+  }
+  return rememberStartedOptions(rememberPermission(state, vendor, cwd, launch?.permission), vendor, launch, cwd)
 }
 
 /** Writes what is remembered for a folder and agent; undefined forgets it. */
