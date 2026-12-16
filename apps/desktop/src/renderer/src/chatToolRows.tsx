@@ -8,7 +8,7 @@ import { DiffView } from './chatDiff'
 import { runSentence, SAFE_CHAT_IMAGE, shortPath } from './chatFormat'
 import { MessageText, showPathMenu } from './chatMarkdown'
 import { useRememberedOpen } from './chatOpenRows'
-import { chatTerminal } from './chatTerminal'
+import { chatTerminal, phoneCan } from './chatTerminal'
 import { openFigureInTab, openFile, showChatImage } from './files'
 import { t } from './i18n'
 
@@ -322,7 +322,7 @@ function PlainToolRow(props: { tool: ChatTool }) {
         {tool.edits && !tool.cut && tool.edits.map((e, i) => <DiffView key={i} lines={e.lines} />)}
         {/* Kept short (an old call): read again from the file as it opens. */}
         {tool.cut ? (
-          <p className="tool-loading">{t('Loading…')}</p>
+          <p className="tool-loading">{t(phoneCan('chat-parts') ? 'Loading…' : 'Update Oyakata on the computer to see this.')}</p>
         ) : (
           tool.result !== undefined && (!tool.edits || tool.isError) && (tool.result || !tool.images?.length) && <pre className="tool-result">{tool.result || t('(no output)')}</pre>
         )}
@@ -377,6 +377,7 @@ export function TurnChangesCard(props: { id: string; files: readonly ChangedFile
                 {t('Open')}
               </button>
             </div>
+            {shown === f.path && props.cut && !phoneCan('chat-parts') && <p className="tool-loading">{t('Update Oyakata on the computer to see this.')}</p>}
             {shown === f.path && f.edits.map((e, i) => <DiffView key={i} lines={e.lines} />)}
           </li>
         ))}

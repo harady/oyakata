@@ -2,12 +2,14 @@
 // a session's terminal (see chatTerminal.ts) goes to the app over HTTP, with the phone's token.
 // Only what the chat needs is here; anything else does nothing and gives nothing.
 
-import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileStart, type SessionStatus } from '@oyakata/core'
+import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type SessionStatus } from '@oyakata/core'
 import { setChatTerminal } from '../chatTerminal'
+import { addToChatDraft } from '../chatDraft'
+import { firstMessageDone, firstMessageNotSent, firstMessageWaiting, forgetUnsent } from '../firstMessages'
 import { phonePhoto } from './phonePhoto'
 import { ANSWER_NOW_MS, LinkWatch, pause, tryNow } from './linkWatch'
 import { shrinkPhoto, toBase64 } from './photo'
-import type { RelayLink } from './relayLink'
+import { RelayUnreached, type RelayLink } from './relayLink'
 
 let token = ''
 
@@ -21,11 +23,14 @@ export function setPhoneRelay(next: RelayLink | null): void {
 /** Straight to the computer, every request ends when the connection is found gone; then a new one of these. */
 let direct = new AbortController()
 
-function send(path: string, init: RequestInit = {}): Promise<Response> {
+async function send(path: string, init: RequestInit = {}): Promise<Response> {
   if (relay) return relay.fetch(path, init)
   // A browser too old to join two signals keeps the caller's own.
   const signal = !init.signal ? direct.signal : typeof AbortSignal.any === 'function' ? AbortSignal.any([init.signal, direct.signal]) : init.signal
-  return fetch(path, { ...init, signal })
+  const res = await fetch(path, { ...init, signal })
+  // Tailscale's own answer when nothing answers behind it: the app is closed, not heard from.
+  if (res.status >= 502 && res.status <= 504) throw new RelayUnreached('The app does not answer on the computer', true)
+  return res
 }
 
 /** Whether the computer is still there (see linkWatch.ts). It is asked with no token: "not paired" is an answer too. */
@@ -116,7 +121,9 @@ export async function startPhoneSession(start: MobileStart): Promise<{ ok: true;
   try {
     const res = await phoneFetch('/api/new', { method: 'POST', headers: headers(true), body: JSON.stringify(start) })
     const body = (await res.json().catch(() => null)) as { ok?: boolean; sessionId?: string; error?: string } | null
-    return res.ok && body?.ok && body.sessionId ? { ok: true, sessionId: body.sessionId } : { ok: false, error: body?.error ?? '' }
+    if (!res.ok || !body?.ok || !body.sessionId) return { ok: false, error: body?.error ?? '' }
+    startingFor(body.sessionId, start.prompt)
+    return { ok: true, sessionId: body.sessionId }
   } catch {
     return { ok: false, error: '' }
   }
@@ -130,6 +137,31 @@ export async function readFromComputer(path: string): Promise<unknown> {
   } catch {
     return undefined
   }
+}
+
+/** What the app on the computer does for this page (see PHONE_FEATURES). */
+let features: ReadonlySet<PhoneFeature> = new Set()
+export const phoneHas = (feature: PhoneFeature): boolean => features.has(feature)
+
+/** What an app too old to say answered when asked for each (see phoneFeatures). */
+let asked = { changes: false, composer: false }
+
+/**
+ * Takes what the app says it can do. One too old to say is asked, with the first snapshot of a
+ * connection (`first`); resolves to true when the answer changed what there is to offer.
+ */
+export async function setPhoneFeatures(snapshot: MobileSnapshot, first: boolean): Promise<boolean> {
+  features = phoneFeatures(snapshot, asked)
+  if (snapshot.can || snapshot.computer || !first) return false
+  // It refuses a question without a session, or does not know of such a thing at all.
+  const status = (path: string) => phoneFetch(path, { headers: headers() }).then((res) => res.status, () => 0)
+  const [changes, composer] = await Promise.all([status('/api/changes'), status('/api/composer')])
+  if (!changes || !composer) return false
+  const now = { changes: changes === 400, composer: composer === 400 }
+  if (now.changes === asked.changes && now.composer === asked.composer) return false
+  asked = now
+  features = phoneFeatures(snapshot, asked)
+  return true
 }
 
 /** Reads a stream of JSON lines, one object at a time, until it ends or is let go; `heard`: something came, if not a whole line. */
@@ -156,9 +188,46 @@ export async function readLines(res: Response, take: (message: Record<string, un
 
 const statuses = new Map<string, SessionStatus>()
 
-export function setPhoneStatuses(list: readonly { id: string; status: SessionStatus }[]): void {
+/** When a message each session was started with last did not go, as the computer says (see MobileSession). */
+const unsentAt = new Map<string, number>()
+
+export function setPhoneStatuses(list: readonly { id: string; status: SessionStatus; unsentAt?: number }[]): void {
   statuses.clear()
-  for (const s of list) statuses.set(s.id, s.status)
+  for (const s of list) {
+    statuses.set(s.id, s.status)
+    if (s.unsentAt) unsentAt.set(s.id, s.unsentAt)
+  }
+  for (const id of [...starting.keys()]) giveBackUnsent(id)
+  for (const id of starting.keys()) if (['working', 'needs-approval'].includes(statuses.get(id) ?? '')) started(id)
+}
+
+/** Sessions started for a message, until they are seen at work on it or their conversation has it: their chat shows it waiting, as on the computer. */
+const starting = new Map<string, { text: string; timer: ReturnType<typeof setTimeout>; unsentBefore?: number }>()
+/** The computer gives up after 90 s and says so (see sendForPhone); past that, one from before it said so is not waited for. */
+const START_MOST_MS = 120_000
+
+/** `unsentBefore`: what the computer said of an earlier message (unsentAt), which is not about this one. */
+function startingFor(sessionId: string, text: string, files = 0, unsentBefore?: number): void {
+  clearTimeout(starting.get(sessionId)?.timer)
+  starting.set(sessionId, { text: text.trim(), timer: setTimeout(() => started(sessionId), START_MOST_MS), unsentBefore })
+  firstMessageWaiting(sessionId, { text, files })
+  giveBackUnsent(sessionId)
+}
+
+/** The computer says that the message a session was started for did not go: back in the message box, with a word that it was not sent. */
+function giveBackUnsent(sessionId: string): void {
+  const s = starting.get(sessionId)
+  if (!s || unsentAt.get(sessionId) === s.unsentBefore) return
+  clearTimeout(s.timer)
+  starting.delete(sessionId)
+  if (s.text) addToChatDraft(sessionId, s.text)
+  firstMessageNotSent(sessionId, s.text)
+}
+
+function started(sessionId: string): void {
+  clearTimeout(starting.get(sessionId)?.timer)
+  starting.delete(sessionId)
+  firstMessageDone(sessionId)
 }
 
 // --- Approvals, from the app's stream -----------------------------------------------------------------
@@ -231,8 +300,11 @@ function followChat(sessionId: string, from: number): void {
           await readLines(res, (m) => {
             if (m.kind !== 'entries') return
             at = typeof m.at === 'number' ? m.at : at
-            tell((m.entries as ChatEntry[]) ?? [], m.reset === true, m.caughtUp === true, typeof m.before === 'number' ? m.before : undefined)
+            const entries = (m.entries as ChatEntry[]) ?? []
+            tell(entries, m.reset === true, m.caughtUp === true, typeof m.before === 'number' ? m.before : undefined)
             if (typeof m.caughtUp !== 'boolean') waitForQuiet()
+            const sent = starting.get(sessionId)?.text
+            if (sent !== undefined && entries.some((e) => e.kind === 'user' && e.text.trim() === sent)) started(sessionId)
           }, () => quiet !== undefined && waitForQuiet())
         }
       } catch {
@@ -286,14 +358,21 @@ async function act(sessionId: string, what: MobileAct): Promise<boolean> {
 
 setChatTerminal({
   remote: true,
+  can: phoneHas,
   addPhoto: (file) => phonePhoto(file, sendPhoto),
   // A photo's "path" here is the id sendPhoto gave it.
-  sendMessage: (sessionId, text, _vendor, attachments = []) => {
+  sendMessage: async (sessionId, text, _vendor, attachments = []) => {
     const photos = attachments.filter((a) => a.image).map((a) => a.path)
     if (!text.trim() && !photos.length) return false
+    const status = statuses.get(sessionId) ?? 'not-started'
+    const starts = phoneHas('start-stopped') && !starting.has(sessionId) && (status === 'not-started' || status === 'exited')
+    if (starts) startingFor(sessionId, text, photos.length, unsentAt.get(sessionId))
     // One that did not reach the computer is given back to the message box, with a word that it was not sent
     // (and its photos stay in it).
-    return act(sessionId, { kind: 'message', text, ...(photos.length ? { photos } : {}) })
+    const taken = await act(sessionId, { kind: 'message', text, ...(photos.length ? { photos } : {}) })
+    if (starts && !taken) started(sessionId)
+    if (!starts && taken) forgetUnsent(sessionId)
+    return taken
   },
   statusOf: (sessionId) => statuses.get(sessionId) ?? 'not-started',
   sendEscape: (sessionId) => void act(sessionId, { kind: 'escape' }),
@@ -373,9 +452,9 @@ const known: Record<string, unknown> = {
   fileExists: async () => false,
   editors: async () => [],
   // Asked of the computer (it knows the session's folder) when the box first needs the list.
-  composerCommands: async (_vendor: string, _cwd: string, sessionId?: string) => (sessionId ? ((await composerList(sessionId, 'commands')) as CommandItem[]) : []),
+  composerCommands: async (_vendor: string, _cwd: string, sessionId?: string) => (sessionId && phoneHas('composer') ? ((await composerList(sessionId, 'commands')) as CommandItem[]) : []),
   acpCommandNames: async () => null,
-  composerFiles: async (_cwd: string, sessionId?: string) => (sessionId ? ((await composerList(sessionId, 'files')) as string[]) : []),
+  composerFiles: async (_cwd: string, sessionId?: string) => (sessionId && phoneHas('composer') ? ((await composerList(sessionId, 'files')) as string[]) : []),
   findFileContents: async () => ({ matches: [], partial: false }),
   watchFolder: async () => undefined,
   unwatchFolder: () => undefined,

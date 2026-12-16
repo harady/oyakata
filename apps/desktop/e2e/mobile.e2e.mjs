@@ -240,6 +240,49 @@ try {
   check('the code works once', (await ask('/api/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Again' }) })).status === 403)
   check('the computer lists the phone paired', await until(async () => (await modal.locator('.mobile-devices li').count()) === 1))
   {
+    // A second phone leaves by itself; the first goes on.
+    const second = await modal.evaluate(() => window.oyakata.mobilePair())
+    const paired = JSON.parse((await ask('/api/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: second.code, name: 'Second' }) })).body)
+    const its = { headers: { authorization: `Bearer ${paired.token}` } }
+    check('unpairing needs the phone’s token', (await ask('/api/unpair', { method: 'POST' })).status === 401)
+    check('a phone can unpair itself', (await ask('/api/unpair', { method: 'POST', ...its })).status === 200)
+    check('and its token is refused from then on', (await ask('/api/sessions', its)).status === 401)
+    check('the computer lists the other phone only', await until(async () => (await modal.locator('.mobile-devices li').count()) === 1))
+  }
+  {
+    // A phone is named on either side, and the computer says which is connected.
+    const row = modal.locator('.mobile-devices li')
+    const listed = async () => (await row.locator('.md-name').innerText().catch(() => '')).trim()
+    check('the computer says the phone is connected', await until(async () => (await row.locator('.md-when').innerText()).includes('Connected'), 20_000))
+    await row.locator('button.md-name').click()
+    await row.locator('input.md-rename').fill('Given up')
+    await row.locator('input.md-rename').press('Escape')
+    // Escape closes the settings (as in every field there), and nothing typed is kept.
+    await modal.waitFor({ state: 'detached' })
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await modal.locator('.settings-nav').getByRole('button', { name: 'Phone' }).click()
+    check('Escape leaves the name as it was', await until(async () => !['', 'Given up'].includes(await listed())), await listed())
+    await row.locator('button.md-name').click()
+    await row.locator('input.md-rename').fill('Work phone')
+    await row.locator('.md-when').click()
+    check('a name typed on the computer is kept on leaving the box', await until(async () => (await listed()) === 'Work phone'))
+    await phone.locator('.phone-gear').click()
+    const own = phone.locator('.phone-rename input')
+    check('the page’s settings show that name', await until(async () => (await own.inputValue().catch(() => '')) === 'Work phone'))
+    await own.fill('Pocket')
+    await phone.locator('.phone-rename button').click()
+    check('a name typed on the phone shows on the computer', await until(async () => (await listed()) === 'Pocket', 20_000), await listed())
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
+      w.webContents.invalidate()
+      await new Promise((r) => setTimeout(r, 300))
+      return (await w.webContents.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shotsDir, 'mobile-phone-settings.png'), Buffer.from(png, 'base64'))
+    await phone.goBack().catch(() => {})
+    await until(async () => (await phone.locator('.phone-sessions').count()) === 1)
+  }
+  {
     const png = await app.evaluate(async ({ BrowserWindow }) => {
       const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
       w.webContents.invalidate()
@@ -388,19 +431,22 @@ try {
   check('back goes to the list', await until(async () => (await phone.locator('.phone-sessions').count()) === 1))
 
   {
-    // Back on the list: where the browser can install the page, a line offers it once.
+    // Back on the list: the offer of notes comes first and is answered, then, where the browser can
+    // install the page, a line offers that once.
+    const notes = phone.locator('.phone-push-offer')
+    if (await until(async () => (await notes.count()) === 1, 5_000)) await notes.locator('.phone-offer-no').click()
     await phone.evaluate(() => {
       const e = new Event('beforeinstallprompt', { cancelable: true })
       e.prompt = async () => (window.installAsked = (window.installAsked ?? 0) + 1)
       e.userChoice = Promise.resolve({ outcome: 'dismissed' })
       window.dispatchEvent(e)
     })
-    const offer = phone.locator('.phone-offer')
+    const offer = phone.locator('.phone-install-offer')
     check('a browser that can install the page is offered it', await until(async () => (await offer.count()) === 1))
-    await phone.locator('.phone-offer-yes').click()
+    await offer.locator('.phone-offer-yes').click()
     check('the offer’s button asks the browser', await until(async () => (await phone.evaluate(() => window.installAsked)) === 1))
     await phone.evaluate(() => window.dispatchEvent(Object.assign(new Event('beforeinstallprompt', { cancelable: true }), { prompt: async () => {}, userChoice: Promise.resolve({ outcome: 'dismissed' }) })))
-    await phone.locator('.phone-offer-no').click()
+    await offer.locator('.phone-offer-no').click()
     await phone.evaluate(() => window.dispatchEvent(Object.assign(new Event('beforeinstallprompt', { cancelable: true }), { prompt: async () => {}, userChoice: Promise.resolve({ outcome: 'dismissed' }) })))
     check('put away, it is not offered again', (await offer.count()) === 0)
   }
@@ -501,7 +547,40 @@ try {
   const sw = await fetch(`${base}/mobile-sw.js`)
   check('the service worker is served, looked at again each time', sw.status === 200 && sw.headers.get('cache-control') === 'no-cache')
   check('the page registers it', await until(() => phone.evaluate(async () => !!(await navigator.serviceWorker.getRegistration('/'))?.active), 15_000))
-  check('the page offers to notify this phone', await until(async () => (await phone.locator('.phone-push input[type=checkbox]').count()) === 1))
+  // Offered once above the list (and put away above); it stays in the settings behind the gear.
+  await phone.locator('.phone-gear').click()
+  check('the settings offer to notify this phone', await until(async () => (await phone.locator('.phone-push input[type=checkbox]').count()) === 1))
+  // As in a browser with notes on (Electron has no Web Push), with three notes shown.
+  const notesShown = () => phone.evaluate(() => window.notesShown.map((n) => n.data.session).join())
+  await phone.evaluate(() => {
+    window.PushManager ??= class {}
+    Object.defineProperty(Notification, 'permission', { get: () => 'granted', configurable: true })
+    Object.defineProperty(ServiceWorkerRegistration.prototype, 'pushManager', { get: () => ({ getSubscription: async () => ({}) }), configurable: true })
+    const note = (session, shownAt) => ({ data: { session, shownAt }, close() { window.notesShown = window.notesShown.filter((n) => n !== this) } })
+    window.notesShown = [note('s_docs', 1), note('s_docs', Date.now() + 3_600_000), note('s_build', 1)]
+    ServiceWorkerRegistration.prototype.getNotifications = async () => window.notesShown
+  })
+  await phone.goBack()
+  await phone.locator('.phone-gear').click()
+  const about = phone.getByRole('checkbox', { name: 'Show what it is about' })
+  check('with notes on, they say what they are about until told not to', await until(() => about.isChecked()))
+  {
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
+      w.webContents.invalidate()
+      await new Promise((r) => setTimeout(r, 300))
+      return (await w.webContents.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shotsDir, 'mobile-6-phone-settings.png'), Buffer.from(png, 'base64'))
+  }
+  const words = () => phone.evaluate(async () => (await (await (await caches.open('oyakata-phone-notes')).match('/note-words'))?.json())?.body)
+  await about.click()
+  check('told not to, the service worker has other words to show', await until(async () => (await words()) === 'An agent is waiting for you.') && !(await about.isChecked()), String(await words()))
+  await about.click()
+  check('and none once told to again', await until(async () => (await words()) === undefined && await about.isChecked()))
+  check('and say which computer this is', (await phone.locator('.phone-computer').innerText()).includes('Oyakata'))
+  await phone.goBack().catch(() => {})
+  await until(async () => (await phone.locator('.phone-sessions').count()) === 1)
   // A session that does not wait for the person (the shell) opens as itself.
   await phone.evaluate(() => (location.hash = 'session=s_docs'))
   check('opened at a session (a tapped note), the page shows it', await until(async () => (await phone.locator('.phone-chat-title').innerText().catch(() => '')) === 'Docs renamed'))
@@ -513,6 +592,7 @@ try {
   await ask('/api/act', asJson({ session: build.id, act: { kind: 'message', text: 'write queue.txt' } }))
   const turns = phone.locator('.phone-turns')
   check('a session waiting for the person is in "Your turn" on the phone', await until(async () => (await turns.locator('.turn-title').allInnerTexts()).join() === 'Build', 20_000))
+  check('a note of a session that waits stays, one of a session that does not goes, and one newer than what the page knows stays', await until(async () => (await notesShown()) === 's_docs,s_build'), await notesShown())
   await phone.evaluate(() => (location.hash = 'session=s_build'))
   const asked = turns.locator('.approval')
   check('a note tapped for it stays on the list, open with its request', await until(async () => (await asked.count()) === 1) && (await phone.locator('.phone-chat').count()) === 0)
@@ -535,6 +615,10 @@ try {
     const res = await ask(`/api/last?session=${build.id}`, withToken())
     return res.body.includes('Echo: thank you')
   }, 20_000))
+  // Its turn ended again: looked at on the computer, its note goes from the phone.
+  await phone.evaluate(() => window.notesShown.push({ data: { session: 's_build', shownAt: 1 }, close() { window.notesShown = window.notesShown.filter((n) => n !== this) } }))
+  await page.locator('.sidebar .session', { hasText: 'Build' }).first().click()
+  check('looked at on the computer, its note goes from the phone', await until(async () => !(await notesShown()).includes('s_build')), await notesShown())
 
   // Removed on the computer, the phone is let in no more.
   await page.getByRole('button', { name: 'Settings' }).click()

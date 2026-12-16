@@ -19,6 +19,7 @@ import {
   MOBILE_PAIR_MS,
   MOBILE_PHOTO_BYTES,
   mobileDeviceName,
+  renamedMobileDevice,
   newVapidKeys,
   parseMobileAct,
   parseMobileAnswer,
@@ -26,6 +27,7 @@ import {
   parseMobileStart,
   parsePushSubscription,
   phoneHostAllowed,
+  phoneNotesDone,
   pushRequest,
   pushServiceKnown,
   pushSubscriptionGone,
@@ -46,6 +48,8 @@ import { pastedImageExtension, saveAttachment } from './attachments'
 interface Device {
   id: string
   name: string
+  /** The person typed this name: what the phone calls itself does not replace it. */
+  named?: true
   tokenHash: string
   createdAt: number
   lastSeenAt?: number
@@ -110,6 +114,9 @@ let devicesFile = ''
 let devices: Device[] = []
 /** The computer's own key for naming itself to push services (made the first time a phone asks). */
 let pushKeysFile = ''
+/** The sessions the phones were last told of, the latest last (see mobilePush). */
+const noted = new Set<string>()
+const NOTED_KEPT = 30
 let pushKeys: { publicKey: string; privateKey: string } | null = null
 /**
  * A test run may give a push service on this computer, over HTTP (OYAKATA_TEST_PUSH). Anywhere
@@ -153,6 +160,7 @@ function loadDevices(): void {
                 {
                   id: x.id,
                   name: mobileDeviceName(x.name),
+                  ...(x.named === true ? { named: true as const } : {}),
                   tokenHash: x.tokenHash,
                   createdAt: x.createdAt,
                   ...(typeof x.lastSeenAt === 'number' ? { lastSeenAt: x.lastSeenAt } : {}),
@@ -467,6 +475,17 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId) || file === null) return send(res, 400, { error: 'Not something a phone can ask.' })
     return send(res, 200, await hooks.changes(sessionId, file))
   }
+  // What this phone is called: said by the page each time it opens, and typed by the person in its settings.
+  if (req.method === 'POST' && url === '/api/device') {
+    const body = (await readBody(req)) as { own?: unknown; given?: unknown } | null
+    rename(device, body ?? {})
+    return send(res, 200, { name: device.name })
+  }
+  // The phone leaves of its own: as removed from the computer.
+  if (req.method === 'POST' && url === '/api/unpair') {
+    send(res, 200, { ok: true })
+    return removeMobileDevice(device.id)
+  }
   // The key the page subscribes with, so only this computer can send to it.
   if (req.method === 'GET' && url === '/api/push') return send(res, 200, { key: (await pushKeysNow()).publicKey })
   if (req.method === 'POST' && url === '/api/push') {
@@ -702,7 +721,14 @@ const PUSH_SUBJECT = 'https://github.com/harady/oyakata'
 export function mobilePush(note: { sessionId: string; title: string; body: string }): void {
   const to = devices.flatMap((d) => (d.push ?? []).map((subscription) => ({ device: d, subscription })))
   if (!to.length) return
-  const message = JSON.stringify({ session: note.sessionId, title: note.title, body: note.body, at: Date.now() })
+  // With it, the sessions told of before that someone has looked at or answered since: their notes go.
+  // Not told by themselves: a push that shows nothing has a price (an iPhone ends the subscription
+  // after three, and Chrome shows words of its own).
+  const clear = phoneNotesDone(noted, snapshotOf().sessions, note.sessionId)
+  noted.delete(note.sessionId)
+  noted.add(note.sessionId)
+  for (const id of [...noted].slice(0, Math.max(0, noted.size - NOTED_KEPT))) noted.delete(id)
+  const message = JSON.stringify({ session: note.sessionId, title: note.title, body: note.body, at: Date.now(), ...(clear.length ? { clear } : {}) })
   const topic = createHash('sha256').update(note.sessionId).digest('base64url').slice(0, 32)
   void (async () => {
     const keys = await pushKeysNow()
@@ -734,7 +760,24 @@ export function newPairing(): MobilePairing | null {
 }
 
 export function mobileDevices(): MobileDevice[] {
-  return devices.map((d) => ({ id: d.id, name: d.name, createdAt: d.createdAt, ...(d.lastSeenAt ? { lastSeenAt: d.lastSeenAt } : {}) }))
+  const open = new Set([...streams].map((s) => s.deviceId))
+  return devices.map((d) => ({ id: d.id, name: d.name, createdAt: d.createdAt, ...(d.lastSeenAt ? { lastSeenAt: d.lastSeenAt } : {}), ...(open.has(d.id) ? { connected: true as const } : {}) }))
+}
+
+function rename(device: Device, said: { own?: unknown; given?: unknown }): void {
+  const next = renamedMobileDevice(device, said)
+  if (!next) return
+  device.name = next.name
+  if (next.named) device.named = true
+  else delete device.named
+  saveDevices()
+  onDevicesChanged()
+}
+
+/** The name typed on the computer for a paired phone. */
+export function renameMobileDevice(id: string, name: string): void {
+  const device = devices.find((d) => d.id === id)
+  if (device && name.trim()) rename(device, { given: name })
 }
 
 /** Unpairs a phone: its token stops working at once, and its open stream ends. */

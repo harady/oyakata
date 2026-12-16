@@ -42,7 +42,10 @@ async function phonePage(request: Request, env: RelayEnv): Promise<Response> {
   for (const [name, value] of Object.entries(PHONE_PAGE_HEADERS)) headers.set(name, value)
   // Only the files under assets/ are named by their contents. The page, its service worker, its manifest and
   // its icons keep their names, so they are looked at again each time and the latest build takes their place.
-  headers.set('cache-control', path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache')
+  // Only a file that came is kept: "not there", while a new build takes the old one's place, would be
+  // remembered for the year too, and leave that phone's page blank.
+  const came = file.status === 200 || file.status === 304
+  headers.set('cache-control', !came ? 'no-store' : path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache')
   return new Response(file.body, { status: file.status, statusText: file.statusText, headers })
 }
 

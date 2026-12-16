@@ -10,6 +10,7 @@ import { MEDIA_SCHEME } from './mediaPreview'
 import { keepOffOtherComputers } from './otherComputerFiles'
 import { appendFileSync, existsSync, readdirSync, statSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
+import { hostname } from 'node:os'
 import { dirname, isAbsolute, join, relative } from 'node:path'
 import {
   applyStatePatch,
@@ -22,6 +23,7 @@ import {
   parseState,
   mobileSnapshot,
   mobileStartFolder,
+  PHONE_SAYS,
   PHONE_START_TASK_ID,
   type MobileSnapshot,
   type MailNotNow,
@@ -118,6 +120,7 @@ import {
   hiddenWindow,
   closesToTray,
   PHONE_ACT_MS,
+  phoneUnsentAt,
   say,
   ui,
 } from './mainContext'
@@ -226,8 +229,10 @@ function phoneChatOf(sessionId: string): { vendor: 'claude' | 'codex'; vendorSes
 /** What a phone is shown: the sessions as the state has them, with their status here. */
 function phoneSnapshot(): MobileSnapshot {
   const state = parseState(appState())
-  if (!state) return { sessions: [], language: ui.language, start: { folders: [], agents: [] } }
-  return mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', ui.language)
+  if (!state) return { sessions: [], language: ui.language, start: { folders: [], agents: [] }, ...PHONE_SAYS }
+  const shown = mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', ui.language)
+  for (const s of shown.sessions) if (phoneUnsentAt.has(s.id)) s.unsentAt = phoneUnsentAt.get(s.id)
+  return { ...shown, computer: { name: hostname(), version: app.getVersion() } }
 }
 
 /**
@@ -661,7 +666,11 @@ app.whenReady().then(async () => {
         return s?.vendorSessionId === conversation ? await readToolDetail(s.vendor, conversation, toolIds) : []
       },
       unwatchChat: (key) => unwatchChat(key),
-      act: phoneAct,
+      // A message to a session that is not running (ended, or not started since the app opened) starts it.
+      act: (sessionId, act) => {
+        const status = statuses.get(sessionId)?.status ?? 'not-started'
+        return phoneAct(sessionId, act.kind === 'message' && (status === 'not-started' || status === 'exited') ? { ...act, start: true } : act)
+      },
       // As a scheduled run starts: a window's page makes the session with the new-session defaults (see useScheduledStarts).
       startSession: async (start) => {
         const state = parseState(appState())

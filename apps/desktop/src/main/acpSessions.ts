@@ -25,6 +25,7 @@ import {
   acpCancelLine,
   acpChatChanges,
   acpChatTurnEnded,
+  acpForkSessionLine,
   acpChatUserMessage,
   acpDeclineLine,
   acpInitializeLine,
@@ -64,6 +65,8 @@ interface AcpSession {
   /** A prompt is being answered (a turn is under way). */
   turn: boolean
   chat: AcpChat
+  /** The context the agent last said it had used. */
+  context?: { used: number; size: number; percent: number }
   /** The page's chat, following this session's (see acpWatch). */
   /** The pages following its chat (one per window showing it), each with what it was last sent. */
   /** Whether the agent said it takes images in a prompt; unset when it said nothing of the kind. */
@@ -121,6 +124,12 @@ export function acpCommandNames(sessionId: string): string[] | null {
   return s?.commandsSaid ? s.commands.map((c) => c.name) : null
 }
 
+/** Whether the agent said it takes the command a message starts with (its list, said): see acpChatTurnEnded. */
+function listedByAgent(sessionId: string, text: string): boolean {
+  const name = /^\/([^\s/]+)/.exec(text.trim())?.[1]
+  return !!name && !!acpCommandNames(sessionId)?.includes(name)
+}
+
 /** The slash commands a running ACP session said it takes, for the chat box's list. */
 export function acpCommands(sessionId: string): CommandItem[] {
   return sessions.get(sessionId)?.commands ?? []
@@ -130,6 +139,8 @@ export interface AcpStart {
   cwd: string
   /** The session's own, to load; unset opens a new one. */
   resume?: string
+  /** The session's own to copy into a new one, which this chat then is (`session/fork`); unset opens or loads. */
+  fork?: string
   /** Set with `session/set_mode` once the session is open, before any prompt. */
   mode?: string
   /** The mode only undoes one the agent remembered: an agent that refuses it still opens the chat. */
@@ -215,7 +226,21 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
       s.images = acpPromptImages(hello)
       // Told to the page, which says so when an image is attached for an agent that does not take them.
       if (s.images !== undefined) on.onInfo({ images: s.images })
-      if (start.resume) {
+      if (start.fork) {
+        const source = start.fork
+        // The copy has an ID of its own; loading it brings its history back into the chat.
+        request(
+          (id) => acpForkSessionLine(id, source, start.cwd),
+          (result, err) => {
+            const copy = (result as { sessionId?: unknown } | undefined)?.sessionId
+            if (typeof copy !== 'string') return on.onFailed(err ?? 'The agent did not copy the conversation')
+            request(
+              (id) => acpLoadSessionLine(id, copy, start.cwd),
+              (_res, loadErr) => (loadErr ? on.onFailed(loadErr) : opened(copy)),
+            )
+          },
+        )
+      } else if (start.resume) {
         const resume = start.resume
         // Loading replays the history as updates, which fill the chat; then the answer comes.
         request(
@@ -253,7 +278,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
       (result, error) => {
         s.turn = false
         const end = acpTurnEndStatus(result, error)
-        s.chat = acpChatTurnEnded(s.chat, end.name, error)
+        s.chat = acpChatTurnEnded(s.chat, end.name, error, { text, listed: listedByAgent(sessionId, text), ...(s.context ? { context: s.context } : {}) })
         tell(s)
         // What the turn asked and was not answered goes with it.
         releaseSession(sessionId)
@@ -296,7 +321,9 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
           case 'update':
             if (event.update.type === 'usage') {
               const { used, size } = event.update
-              on.onInfo({ context: { used, size, percent: Math.max(0, Math.min(100, Math.round((used / size) * 100))) } })
+              const context = { used, size, percent: Math.max(0, Math.min(100, Math.round((used / size) * 100))) }
+              s.context = context
+              on.onInfo({ context })
             } else if (event.update.type === 'title') {
               on.onInfo({ title: event.update.title })
             } else if (event.update.type === 'commands') {

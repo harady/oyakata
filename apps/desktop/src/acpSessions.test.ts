@@ -319,3 +319,18 @@ test('a mode that only undoes a remembered one is let be when the agent refuses 
   assert.deepEqual(r.failures, [])
   assert.deepEqual(r.opened, ['acp-9'])
 })
+
+test('a chat that forks asks the agent to copy the session, then loads the copy and opens it', () => {
+  const { terminal, sent } = fakeTerminal()
+  const opened: string[] = []
+  const feed = acpStarted('s_fork', terminal, { cwd: '/repo', fork: 'acp-1', version: '0.1.0' }, { onSession: (id) => opened.push(id), onStatus: () => {}, onInfo: () => {}, onCommands: () => {}, onFailed: (m) => assert.fail(m) })
+  feed(rpc({ id: sent().find((m) => m.method === 'initialize')!.id, result: { protocolVersion: 1 } }))
+  const fork = sent().find((m) => m.method === 'session/fork')!
+  assert.equal((fork.params as { sessionId: string }).sessionId, 'acp-1')
+  assert.ok(!sent().some((m) => m.method === 'session/new' || m.method === 'session/load'))
+  feed(rpc({ id: fork.id, result: { sessionId: 'acp-copy' } }))
+  const load = sent().find((m) => m.method === 'session/load')!
+  assert.equal((load.params as { sessionId: string }).sessionId, 'acp-copy')
+  feed(rpc({ id: load.id, result: {} }))
+  assert.deepEqual(opened, ['acp-copy'])
+})

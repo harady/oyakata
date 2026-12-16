@@ -3,15 +3,18 @@
 // a pairing code (`#pair=…` in the address, from the QR code in Settings → Phone), it keeps the
 // token it gets for it and sends it with every request; it never uses cookies.
 
-import { installPhoneBridge, phoneFetch, phoneLink, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
+import { installPhoneBridge, phoneFetch, phoneHas, phoneLink, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
 import { pause, tryNow } from './linkWatch'
 import { forgetRelay, RelayLink, relayInviteFromPage, RelayUnreached } from './relayLink'
-import { onNoteTapped, pushState, refreshPush, turnPushOff, turnPushOn, type PushState } from './pagePush'
-import { StrictMode, useEffect, useState } from 'react'
+import { closeNotes, onNoteTapped, refreshPush, tidyNotes, turnPushOff } from './pagePush'
+import { PhoneSettings, PushOffer } from './phoneSettings'
+import { ownPhoneName, tellPhoneName } from './phoneName'
+import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { phoneTurns, STATUS_SHORT_LABEL, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
+import { PHONE_FEATURES, phoneMismatch, phoneTurns, STATUS_SHORT_LABEL, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
 import { AgentMark, STATUS_ICON } from '../agentMark'
 import { ChatView } from '../chat'
+import { unsentFirstMessage, waitingFirstMessage } from '../firstMessages'
 import { setLanguage, systemLanguage, t } from '../i18n'
 import { loadItem, loadJson, saveItem, saveJson } from '../storage'
 import { TurnAnswer } from '../turnAnswer'
@@ -29,6 +32,8 @@ const fromRelay = relayInviteFromPage()
 if (fromRelay) setPhoneRelay(new RelayLink(fromRelay.invite))
 
 const TOKEN_KEY = 'oyakata-phone-token'
+/** Set while the computer has not heard that this phone left: it still lists it. */
+const UNHEARD_KEY = 'oyakata-phone-unpair-unheard'
 /** The sessions as last seen, shown until the computer answers (and while it does not). */
 const SEEN_KEY = 'oyakata-phone-seen'
 
@@ -60,23 +65,16 @@ async function pairFromAddress(): Promise<string | null> {
   const res = await phoneFetch('/api/pair', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ code, name: phoneName() }),
+    body: JSON.stringify({ code, name: await ownPhoneName() }),
   })
   if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `HTTP ${res.status}`)
   const { token } = (await res.json()) as { token: string }
+  saveItem(UNHEARD_KEY, null)
   saveToken(token)
   return token
 }
 
-/** A short name for this phone, for the list of paired phones on the computer. */
-function phoneName(): string {
-  const ua = navigator.userAgent
-  const device = /iPhone|iPad|Android|Pixel|Galaxy/.exec(ua)?.[0] ?? 'Phone'
-  const browser = /CriOS|Chrome/.test(ua) ? 'Chrome' : /FxiOS|Firefox/.test(ua) ? 'Firefox' : /Safari/.test(ua) ? 'Safari' : ''
-  return [device, browser].filter(Boolean).join(' ')
-}
-
-type Phase = { kind: 'pairing' } | { kind: 'unpaired'; error?: string } | { kind: 'live'; snapshot: MobileSnapshot | null; connected: boolean; /** The relay has no such computer connected: it sleeps, or the app is closed. */ noComputer?: boolean }
+type Phase = { kind: 'pairing' } | { kind: 'unpaired'; error?: string } | { kind: 'live'; snapshot: MobileSnapshot | null; connected: boolean; /** The relay has no such computer connected: it sleeps, or the app is closed. */ noComputer?: boolean } | { kind: 'mismatch'; /** Which side is too old for the other. */ old: 'page' | 'app' }
 
 function App() {
   const [phase, setPhase] = useState<Phase>({ kind: 'pairing' })
@@ -84,6 +82,10 @@ function App() {
   const [open, setOpen] = useState<string | null>(null)
   // The page to start a new session on, over the list.
   const [starting, setStarting] = useState(false)
+  // The settings page, over the list.
+  const [settings, setSettings] = useState(false)
+  // Whether the offer to be told of agents is still up (no second offer beside it).
+  const [offeringPush, setOfferingPush] = useState(true)
   // "Your turn": the session open in it (none: the first), and those answered and not yet seen at work.
   const [picked, setPicked] = useState<string | null>(null)
   const [answered, setAnswered] = useState<ReadonlyMap<string, number>>(new Map())
@@ -114,11 +116,20 @@ function App() {
           wait = RETRY_FIRST_MS
           // The computer answers again: the chats waiting to try again need not wait.
           tryNow()
+          let first = true
           await readLines(res, (message) => {
             if (message.kind !== 'snapshot' || !message.snapshot) return takeApprovalEvent(message)
             const snapshot = message.snapshot as MobileSnapshot
+            // Too far apart to understand the rest of it.
+            const old = phoneMismatch(snapshot)
+            if (old) return setPhase({ kind: 'mismatch', old })
             setLanguage(snapshot.language)
+            // Drawn again should the app turn out to do more than it says.
+            void setPhoneFeatures(snapshot, first).then((more) => more && setPhase((p) => ({ ...p })))
+            first = false
             setPhoneStatuses(snapshot.sessions)
+            latest.current = { sessions: snapshot.sessions, at: Date.now() }
+            tidyNotes(snapshot.sessions, Date.now())
             saveJson(SEEN_KEY, { at: Date.now(), snapshot } satisfies Seen)
             setPhase({ kind: 'live', snapshot, connected: true })
           })
@@ -127,7 +138,7 @@ function App() {
           if (stopped) return
           noComputer = e instanceof RelayUnreached && e.noComputer
         }
-        setPhase((p) => ({ kind: 'live', snapshot: p.kind === 'live' ? p.snapshot : null, connected: false, noComputer }))
+        setPhase((p) => (p.kind === 'mismatch' ? p : { kind: 'live', snapshot: p.kind === 'live' ? p.snapshot : null, connected: false, noComputer }))
         await pause(wait)
         wait = Math.min(wait * 2, RETRY_MOST_MS)
       }
@@ -143,10 +154,13 @@ function App() {
       if (!token) return setPhase({ kind: 'unpaired' })
       setPhoneToken(token)
       void refreshPush(token)
+      // A phone paired before it could say its model says it now.
+      void ownPhoneName().then((own) => tellPhoneName(token, { own }))
       // What was there last time, until the computer answers.
       const seen = lastSeen()
       if (seen) {
         setLanguage(seen.snapshot.language)
+        void setPhoneFeatures(seen.snapshot, false)
         setPhoneStatuses(seen.snapshot.sessions)
       }
       setPhase({ kind: 'live', snapshot: seen?.snapshot ?? null, connected: false })
@@ -159,11 +173,27 @@ function App() {
     }
   }, [])
 
+  // The sessions as the computer last said them, since the page was opened.
+  const latest = useRef<{ sessions: readonly MobileSession[]; at: number } | null>(null)
+  useEffect(() => {
+    // Back in front: notes came meanwhile.
+    const back = () => {
+      if (!document.hidden && latest.current) tidyNotes(latest.current.sessions, latest.current.at, true)
+    }
+    document.addEventListener('visibilitychange', back)
+    return () => document.removeEventListener('visibilitychange', back)
+  }, [])
+  // A chat opened here: its note has been taken up.
+  useEffect(() => {
+    if (open) void closeNotes((id) => id === open)
+  }, [open])
+
   // The phone's back (a swipe, or its button) goes back to the list.
   useEffect(() => {
     const back = () => {
       // With the changes open over a chat, back leaves those first (see phoneChanges.tsx).
       if (!phoneChangesShown()) setOpen(null)
+      setSettings(false)
     }
     window.addEventListener('popstate', back)
     return () => window.removeEventListener('popstate', back)
@@ -190,6 +220,21 @@ function App() {
     }
   }, [])
 
+  /** Leaves the computer: it forgets this phone, and this page forgets it. */
+  const unpair = async () => {
+    const token = savedToken()
+    if (token) {
+      await turnPushOff(token).catch(() => undefined)
+      // An app too old to be told, or away: the person is asked to remove the phone there too.
+      const heard = await phoneFetch('/api/unpair', { method: 'POST', headers: { authorization: `Bearer ${token}` } }).then((res) => res.ok, () => false)
+      saveItem(UNHEARD_KEY, heard ? null : '1')
+    }
+    saveToken(null)
+    saveItem(SEEN_KEY, null)
+    forgetRelay()
+    location.reload()
+  }
+
   const sessions = phase.kind === 'live' ? (phase.snapshot?.sessions ?? []) : []
   const turns = phoneTurns(sessions).filter((s) => answered.get(s.id) !== s.since)
 
@@ -209,6 +254,9 @@ function App() {
   if (starting && phase.kind === 'live' && phase.snapshot) {
     return <NewSession choices={phase.snapshot.start} link={<>{link}{lost(true)}</>} onBack={() => setStarting(false)} onStarted={(id) => { setStarting(false); show(id) }} />
   }
+  if (settings && phase.kind === 'live' && !opened) {
+    return <PhoneSettings computer={phase.snapshot?.computer} older={phase.snapshot !== null && !PHONE_FEATURES.every(phoneHas)} onBack={() => history.back()} onUnpair={unpair} />
+  }
   if (opened) return <ChatScreen session={opened} lost={lost(false)} onBack={() => history.back()} />
 
   return (
@@ -217,16 +265,27 @@ function App() {
         <span className="phone-title">Oyakata</span>
         {link}
         {phase.kind === 'live' && phase.snapshot && <button className="phone-new" onClick={() => setStarting(true)}>{t('New session')}</button>}
+        {phase.kind === 'live' && (
+          <button type="button" className="phone-gear" aria-label={t('Settings')} title={t('Settings')} onClick={() => { history.pushState({ settings: true }, ''); setSettings(true) }}>⚙</button>
+        )}
         {lost(true)}
       </header>
+      {phase.kind === 'mismatch' && (
+        <div className="phone-note" role="alert">
+          <p>{phase.old === 'app' ? t('Oyakata on the computer is too old for this page. Update it there.') : t('This page is too old for Oyakata on the computer. Reload it.')}</p>
+          {phase.old === 'page' && <button type="button" className="phone-new" onClick={() => location.reload()}>{t('Reload')}</button>}
+        </div>
+      )}
       {phase.kind === 'pairing' && <p className="phone-note">{t('Pairing…')}</p>}
       {phase.kind === 'unpaired' && (
         <div className="phone-note">
           {phase.error && <p className="warn">{phase.error}</p>}
+          {loadItem(UNHEARD_KEY) === '1' && <p className="warn">{t('The computer did not hear that this phone left. Remove it there too: Settings, Phone.')}</p>}
           <p>{t('This phone is not paired. On the computer, open Oyakata, Settings, Phone, and scan the pairing code shown there.')}</p>
         </div>
       )}
-      {phase.kind === 'live' && phase.snapshot && <InstallOffer />}
+      {phase.kind === 'live' && phase.snapshot && <PushOffer onShown={setOfferingPush} />}
+      {phase.kind === 'live' && phase.snapshot && !offeringPush && <InstallOffer />}
       {turns.length > 0 && (
         <PhoneTurns
           turns={turns}
@@ -241,7 +300,6 @@ function App() {
       )}
       {turns.length > 0 && <h2 className="phone-heading">{t('All sessions')}</h2>}
       {phase.kind === 'live' && phase.snapshot && <SessionList sessions={sessions} onOpen={show} />}
-      {phase.kind === 'live' && phase.snapshot && <PushToggle />}
     </div>
   )
 }
@@ -281,43 +339,11 @@ function InstallOffer() {
   const way = installWay()
   if (way === 'none' || installDismissed()) return null
   return (
-    <aside className="phone-offer">
+    <aside className="phone-offer phone-install-offer">
       <p>{way === 'share' ? t('To install Oyakata as an app, tap Share, then Add to Home Screen.') : t('Keep Oyakata on this phone as an app.')}</p>
       {way === 'prompt' && <button type="button" className="phone-offer-yes" onClick={() => void installApp()}>{t('Install app')}</button>}
       <button type="button" className="phone-offer-no" onClick={dismissInstall}>{t('Not now')}</button>
     </aside>
-  )
-}
-
-/** Notes on this phone while the page is closed (see pagePush.ts): on or off, as the person chooses. */
-function PushToggle() {
-  const [state, setState] = useState<PushState | null>(null)
-  const [busy, setBusy] = useState(false)
-  useEffect(() => {
-    void pushState().then(setState)
-  }, [])
-  // A browser that cannot (an iPhone's, until the page is added to the home screen) shows nothing.
-  if (state === null || state === 'unsupported') return null
-  const change = async (on: boolean) => {
-    const token = savedToken()
-    if (!token) return
-    setBusy(true)
-    try {
-      setState(on ? await turnPushOn(token) : await turnPushOff(token))
-    } catch {
-      setState(await pushState())
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <div className="phone-push">
-      <label>
-        <input type="checkbox" checked={state === 'on'} disabled={busy || state === 'blocked'} onChange={(e) => void change(e.currentTarget.checked)} />
-        {t('Notify this phone when an agent finishes or needs you')}
-      </label>
-      {state === 'blocked' && <p className="warn">{t('Notifications are blocked for this page. Allow them in the browser’s settings for this site.')}</p>}
-    </div>
   )
 }
 
@@ -454,8 +480,8 @@ function ChatScreen(props: { session: MobileSession; lost: React.ReactNode; onBa
         <StatusBadge status={s.status} />
         {props.lost}
       </header>
-      <PhoneChanges key={s.id} session={s} />
-      {s.hasChat && s.vendorSessionId ? (
+      {phoneHas('changes') && <PhoneChanges key={s.id} session={s} />}
+      {s.hasChat && (s.vendorSessionId || waitingFirstMessage(s.id) || unsentFirstMessage(s.id) !== null) ? (
         <div className="phone-chat-body">
           <ChatView key={session.id} session={session} status={s.status} onShowTerminal={() => {}} />
         </div>

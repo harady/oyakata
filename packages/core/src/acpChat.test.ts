@@ -106,3 +106,31 @@ test('the images a tool gave are kept on its call, once it has ended', () => {
   assert.deepEqual(tool.images, ['oyakata-image://chat/x.jpeg'])
   assert.equal(tool.result, 'a picture')
 })
+
+test('a /compact that ended well says the conversation was compacted; one stopped or failed says nothing of the kind', () => {
+  const chat = acpChatUserMessage(NEW_ACP_CHAT, '/compact', [], 1)
+  const done = acpChatTurnEnded(chat, 'Stop', undefined, { text: '/compact', listed: true }).items.at(-1)
+  assert.equal(done?.kind, 'notice')
+  assert.ok(done?.kind === 'notice' && done.compaction)
+  assert.ok(!acpChatTurnEnded(chat, 'Interrupt', undefined, { text: '/compact', listed: true }).items.some((i) => i.kind === 'notice' && i.compaction))
+  assert.ok(!acpChatTurnEnded(chat, 'StopFailure', 'x', { text: '/compact', listed: true }).items.some((i) => i.kind === 'notice' && i.compaction))
+  assert.ok(!acpChatTurnEnded(chat, 'Stop', undefined, { text: 'compact the code', listed: true }).items.some((i) => i.kind === 'notice'))
+})
+
+test('a /context that ended well says how much of the context is used, when the agent said', () => {
+  const chat = acpChatUserMessage(NEW_ACP_CHAT, '/context', [], 1)
+  const context = { used: 31000, size: 256000, percent: 12 }
+  const done = acpChatTurnEnded(chat, 'Stop', undefined, { text: '/context', listed: true, context }).items.at(-1)
+  assert.ok(done?.kind === 'notice' && done.contextUsed?.percent === 12)
+  assert.ok(!acpChatTurnEnded(chat, 'Stop', undefined, { text: '/context', listed: true }).items.some((i) => i.kind === 'notice'))
+})
+
+test('no line says it was compacted or measured when the agent does not list the command, or answered in words', () => {
+  const asked = acpChatUserMessage(NEW_ACP_CHAT, '/compact', [], 1)
+  assert.ok(!acpChatTurnEnded(asked, 'Stop', undefined, { text: '/compact', listed: false }).items.some((i) => i.kind === 'notice'))
+  const answered = reduceAcpChat(asked, { type: 'chunk', role: 'agent', text: 'I cannot do that.' })
+  assert.ok(!acpChatTurnEnded(answered, 'Stop', undefined, { text: '/compact', listed: true }).items.some((i) => i.kind === 'notice'))
+  const context = { used: 1, size: 2, percent: 50 }
+  const said = reduceAcpChat(acpChatUserMessage(NEW_ACP_CHAT, '/context', [], 1), { type: 'chunk', role: 'agent', text: 'Used 50%.' })
+  assert.ok(!acpChatTurnEnded(said, 'Stop', undefined, { text: '/context', listed: true, context }).items.some((i) => i.kind === 'notice'))
+})
