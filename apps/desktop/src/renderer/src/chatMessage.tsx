@@ -2,7 +2,7 @@
 // rewind to it), what the agent answered, and what a command printed.
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { parseSessionMail, type ChatItem, type Session } from '@oyakata/core'
-import { ChatFindTarget, Rewind, SentNow, type RewindRequest } from './chatContexts'
+import { ChatFindTarget, Rewind, SentNow, UndoClear, type RewindRequest } from './chatContexts'
 import { compactNumber } from './chatFormat'
 import { CopyTextButton, MessageText } from './chatMarkdown'
 import { chatTerminal } from './chatTerminal'
@@ -165,6 +165,17 @@ function SentTime(props: { at: number }) {
 export const NO_SENDER = (): null => null
 export const SenderOpener = createContext<(name: string) => (() => void) | null>(NO_SENDER)
 
+/** Where the conversation was cleared, with the way back to it until the next message begins a new one. */
+function ClearedLine() {
+  const undo = useContext(UndoClear)
+  return (
+    <p className="chat-compaction">
+      {t('Context cleared')}
+      {undo && <button className="link-button chat-undo-clear" title={t('Go back to the conversation before /clear')} onClick={undo}>{t('Undo')}</button>}
+    </p>
+  )
+}
+
 export function ChatMessage(props: { item: ChatItem }) {
   const { item } = props
   const sentNow = useContext(SentNow)
@@ -216,7 +227,7 @@ export function ChatMessage(props: { item: ChatItem }) {
         return <p className="chat-compaction">{from ? t('Session compacted · compacted from {tokens} tokens', { tokens: compactNumber(from) }) : t(item.text)}</p>
       }
       // Where it was cleared (/clear): one grey line, as where it was compacted.
-      if (item.cleared) return <p className="chat-compaction">{t('Context cleared')}</p>
+      if (item.cleared) return <ClearedLine />
       return <p className="chat-notice">— {t(item.text, item.from ? { name: item.from } : undefined)} —</p>
     case 'command-output':
       // A report written in Markdown (what /context reports, with tables) is drawn as such.

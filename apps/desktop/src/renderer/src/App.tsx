@@ -127,6 +127,8 @@ import {
   wakeWorkbench,
   setPaneSession,
   setVendorSessionId,
+  markCleared,
+  undoClear,
   setLaunchParent,
   splitPane,
   updateLayout,
@@ -473,7 +475,11 @@ export function App() {
     terminals.setSettingsSource(() => stateRef.current?.settings)
     terminals.setFolderTrustSaver((folder) => update((s) => trustFolder(s, folder)))
     terminals.setSessionsSource(() => stateRef.current?.sessions ?? [])
-    return terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId)))
+    const offs = [
+      terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId))),
+      terminals.onCleared((id) => update((s) => markCleared(s, id, Date.now()))),
+    ]
+    return () => offs.forEach((off) => off())
   }, [update])
   // A Claude Code conversation opened here before it was told where it was launched from (it may sit
   // under another one in the app that launched it): its record is searched once, one at a time, and the
@@ -1199,6 +1205,16 @@ export function App() {
       return () => goTo(found.id, state.workbenches.find((w) => paneHolding(w.layout, found.id))?.id ?? null)
     },
     onRewind: createRewind({ stateRef, update, rewinding }),
+    // Back to the conversation `/clear` left: its agent is started again, resuming it.
+    onUndoClear: (session: Session) => {
+      const now = terminals.statusOf(session.id)
+      const back = stateRef.current && undoClear(stateRef.current, session.id).sessions.find((s) => s.id === session.id)
+      // A message sent meanwhile has begun the new conversation: that one is never stopped.
+      if (!back || !stateRef.current?.sessions.some((s) => s.id === session.id && s.clearedAt) || now === 'working' || now === 'needs-approval') return
+      update((s) => undoClear(s, session.id))
+      if (back.chatOnly) void terminals.continueInChat(back)
+      else terminals.restart(back)
+    },
     onStartFresh: (session: Session) => {
       update((s) => setVendorSessionId(s, session.id, null))
       terminals.restart(session, { fresh: true })

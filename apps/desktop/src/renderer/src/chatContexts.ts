@@ -15,6 +15,8 @@ export const ChatFindTarget = createContext<string | undefined>(undefined)
 
 /** Brings the conversation back to its latest and follows it again (answering the agent does). */
 export const FollowLatest = createContext<() => void>(() => {})
+/** Goes back to the conversation just cleared (`/clear`); null when it cannot be, or there is none. */
+export const UndoClear = createContext<(() => void) | null>(null)
 
 /** Reads calls kept short again, for the conversation the chat shows (see readWhole). */
 export const ReadWhole = createContext<(toolIds: readonly string[]) => void>(() => {})

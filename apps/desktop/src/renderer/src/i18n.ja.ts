@@ -1062,6 +1062,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Quit completely': '完全に終了',
   Edit: '編集',
   Undo: '元に戻す',
+  'Go back to the conversation before /clear': '/clear の前の会話に戻る',
   Redo: 'やり直す',
   Cut: '切り取り',
   Copy: 'コピー',

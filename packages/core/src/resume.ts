@@ -57,7 +57,7 @@ export function planLaunch(
 }
 
 function planResume(session: Session, newId: string, base: string, sessions: readonly Session[]): LaunchPlan {
-  const id = isValidVendorSessionId(session.vendorSessionId) ? session.vendorSessionId : undefined
+  const id = isValidVendorSessionId(session.vendorSessionId) && !session.clearedAt ? session.vendorSessionId : undefined
   switch (session.vendor) {
     case 'claude':
       if (id) return { command: `${base} --resume ${id}`, resumed: true }
@@ -99,7 +99,7 @@ export function continuesConversation(session: Session, sessions: readonly Sessi
     if (!at) return false
     return !sessions.some((o) => o.id !== session.id && o.vendor === 'antigravity' && folderKey(o.cwd) === folderKey(session.cwd) && (o.lastActiveAt ?? 0) > at)
   }
-  return Boolean(session.vendorSessionId) && canResume(session.vendor)
+  return Boolean(session.vendorSessionId) && !session.clearedAt && canResume(session.vendor)
 }
 
 /**
@@ -114,15 +114,38 @@ export function conversationIdFromHook(event: AgentHookEvent & { vendorSessionId
   return isValidVendorSessionId(event.vendorSessionId) ? event.vendorSessionId : null
 }
 
-/** Stores (or with `null`, forgets) the vendor conversation ID of a session. */
+/**
+ * Notes that a session cleared its conversation (`/clear`). Claude Code gives the new one its ID with
+ * the next message; until then the one cleared is still known, and can be gone back to (undoClear).
+ */
+export function markCleared(state: AppState, sessionId: string, at: number): AppState {
+  if (!state.sessions.some((s) => s.id === sessionId && s.vendor === 'claude' && s.vendorSessionId && !s.clearedAt)) return state
+  return { ...state, sessions: state.sessions.map((s) => (s.id === sessionId ? { ...s, clearedAt: at } : s)) }
+}
+
+/** Goes back to the conversation a session cleared: started again, it resumes it. */
+export function undoClear(state: AppState, sessionId: string): AppState {
+  if (!state.sessions.some((s) => s.id === sessionId && s.clearedAt)) return state
+  return { ...state, sessions: state.sessions.map((s) => {
+    if (s.id !== sessionId) return s
+    const { clearedAt: _undone, ...back } = s
+    return back
+  }) }
+}
+
+/**
+ * Stores (or with `null`, forgets) the vendor conversation ID of a session. Told of any, even the
+ * same one, a session that had cleared its conversation is in one again.
+ */
 export function setVendorSessionId(state: AppState, sessionId: string, vendorSessionId: string | null): AppState {
   if (vendorSessionId !== null && !isValidVendorSessionId(vendorSessionId)) return state
   let changed = false
   const sessions = state.sessions.map((s) => {
-    if (s.id !== sessionId || ((s.vendorSessionId ?? null) === vendorSessionId && !s.forkOf)) return s
+    if (s.id !== sessionId || ((s.vendorSessionId ?? null) === vendorSessionId && !s.forkOf && !s.clearedAt)) return s
     changed = true
     const next: Session = { ...s }
     delete next.forkOf
+    delete next.clearedAt
     if (s.vendor === 'codex') delete next.forkAt
     // The conversation it leaves is remembered: another one may have been launched from it.
     if (isValidVendorSessionId(s.vendorSessionId) && s.vendorSessionId !== vendorSessionId) {

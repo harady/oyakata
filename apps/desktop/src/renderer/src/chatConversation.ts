@@ -124,71 +124,18 @@ export async function readWhole(c: Conversation, toolIds: readonly string[]): Pr
 const KEEP_HIDDEN = 8
 
 /**
- * Sessions whose conversation was cleared (`/clear`), the conversation they left and when: its
- * chat shows only the /clear until the next message gives the session the new one (the agent
- * writes that only then).
- */
-const cleared = new Map<string, { left: string; at: number }>()
-
-/**
  * The chat of a cleared session until its new conversation is known: the /clear, and a line saying
- * the context was cleared. The new conversation starts with the same two (see core/chat.ts).
+ * the context was cleared. The new conversation starts with the same two (see core/chat.ts). The old
+ * one stays in the history.
  */
 function clearedView(at: number): ConversationView {
   const id = `cleared:${at}`
   return { items: [{ kind: 'user', id, text: '/clear', images: [], at }, clearedNotice(`${id}:cleared`)], loaded: true, before: 0, after: null }
 }
 
-/**
- * Clears the chat of a session that has just cleared its conversation, rather than showing the
- * old one until the next message. The old conversation stays in the history.
- */
-export function clearConversation(session: Session): void {
-  const id = session.vendorSessionId
-  if (!id) return
-  const at = Date.now()
-  cleared.set(session.id, { left: id, at })
-  const c = conversations.get(session.id)
-  if (!c || c.vendorSessionId !== id) return
-  c.stop?.()
-  c.stop = () => {}
-  c.at = 0
-  c.before = 0
-  c.after = null
-  c.partAt = null
-  c.shortUpTo = 0
-  c.codexTurn.firstUserIn = null
-  c.view = clearedView(at)
-  changed(c)
-}
-
-/**
- * A cleared session came back to the conversation it cleared (`/resume` after `/clear`): the chat
- * reads that conversation again. Nothing was written under a new ID, so nothing else tells it.
- * Returns false when the session was not cleared, or is now in another conversation.
- */
-export function restoreConversation(session: Session, vendorSessionId: string): boolean {
-  if (cleared.get(session.id)?.left !== vendorSessionId) return false
-  cleared.delete(session.id)
-  const c = conversations.get(session.id)
-  if (!c || c.vendorSessionId !== vendorSessionId) return true
-  c.stop?.()
-  c.stop = null
-  c.at = 0
-  c.before = 0
-  c.after = null
-  c.partAt = null
-  c.shortUpTo = 0
-  c.codexTurn.firstUserIn = null
-  c.view = { items: [], loaded: false, before: 0, after: null }
-  changed(c)
-  if (c.shown > 0) follow(c)
-  return true
-}
-
 export function conversationFor(session: Session): Conversation {
   const vendorSessionId = session.vendorSessionId
-  const key = `${session.id}\n${session.vendor}\n${vendorSessionId ?? ''}`
+  const key = `${session.id}\n${session.vendor}\n${vendorSessionId ?? ''}\n${session.clearedAt ?? ''}`
   const old = conversations.get(session.id)
   if (old?.key === key) return old
   old?.stop?.()
@@ -212,11 +159,10 @@ export function conversationFor(session: Session): Conversation {
     opened: new Set(),
     codexTurn: { firstUserIn: null },
   }
-  const clear = cleared.get(session.id)
-  if (clear && clear.left === vendorSessionId) {
+  if (session.clearedAt) {
     c.stop = () => {}
-    c.view = clearedView(clear.at)
-  } else cleared.delete(session.id)
+    c.view = clearedView(session.clearedAt)
+  }
   conversations.set(session.id, c)
   return c
 }
