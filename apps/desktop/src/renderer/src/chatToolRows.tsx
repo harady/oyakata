@@ -1,7 +1,7 @@
 // The rows of a chat for the agent's work: its tool calls, alone or as a run, the images they gave,
 // its questions and plans, what it thought on the way, and the files a turn changed.
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react'
-import { summarizeToolRun, type ChangedFile, type ChatAsk, type ChatTool, type ChatToolRun } from '@oyakata/core'
+import { summarizeToolRun, type AutoModeBlock, type ChangedFile, type ChatAsk, type ChatTool, type ChatToolRun } from '@oyakata/core'
 import { dragChatImage } from './attachments'
 import { ChatLocation, useWholeWhenOpen } from './chatContexts'
 import { DiffView } from './chatDiff'
@@ -157,9 +157,16 @@ export function ChatImage(props: { src: string; name: string }) {
 }
 
 /** A tool row's state and the mark it shows. */
-function toolState(tool: ChatTool): { state: 'running' | 'error' | 'done'; icon: string; label: string } {
-  const state = tool.result === undefined ? 'running' : tool.isError ? 'error' : 'done'
-  return { state, icon: state === 'running' ? '◐' : state === 'error' ? '✕' : '✓', label: state === 'running' ? t('Running') : state === 'error' ? t('Failed') : t('Done') }
+function toolState(tool: ChatTool): { state: 'running' | 'blocked' | 'error' | 'done'; icon: string; label: string } {
+  if (tool.result === undefined) return { state: 'running', icon: '◐', label: t('Running') }
+  if (tool.autoMode) return { state: 'blocked', icon: '⊘', label: t('Not run') }
+  return tool.isError ? { state: 'error', icon: '✕', label: t('Failed') } : { state: 'done', icon: '✓', label: t('Done') }
+}
+
+/** What a call auto mode stopped says under its heading, in the words Claude Code's terminal uses. */
+function autoModeWords({ kind, reason }: AutoModeBlock): string {
+  if (kind === 'unchecked') return t("Not run · auto mode's check had no usable answer")
+  return reason ? t('Blocked by auto mode: {reason}', { reason }) : t('Blocked by auto mode')
 }
 
 /**
@@ -292,15 +299,15 @@ function PlainToolRow(props: { tool: ChatTool }) {
   const { tool } = props
   const { folder } = useContext(ChatLocation)
   const file = toolFile(tool)
-  const state = tool.result === undefined ? 'running' : tool.isError ? 'error' : 'done'
-  const icon = state === 'running' ? '◐' : state === 'error' ? '✕' : '✓'
+  const { state, icon, label } = toolState(tool)
   const remembered = useRememberedOpen(`tool:${tool.id}`)
+  const stopped = tool.autoMode && autoModeWords(tool.autoMode)
   useWholeWhenOpen(remembered.open, tool.cut ? [tool.id] : null)
   return (
     <>
       <details className={`chat-tool ${state}`} {...remembered}>
         <summary>
-          <span className="tool-icon" aria-label={state === 'running' ? t('Running') : state === 'error' ? t('Failed') : t('Done')}>
+          <span className="tool-icon" aria-label={label}>
             {icon}
           </span>
           <span className="tool-name">{tool.name}</span>
@@ -309,6 +316,7 @@ function PlainToolRow(props: { tool: ChatTool }) {
           </span>
           {tool.edits && <LineCounts added={tool.edits.reduce((n, e) => n + e.added, 0)} removed={tool.edits.reduce((n, e) => n + e.removed, 0)} />}
           <RowImages tools={[tool]} />
+          {stopped && <span className="tool-stopped" title={stopped}>{stopped}</span>}
         </summary>
         {/* An edit shows what it changed; a failed one also says why. */}
         {tool.edits && !tool.cut && tool.edits.map((e, i) => <DiffView key={i} lines={e.lines} />)}
@@ -402,15 +410,15 @@ export function ThinkingRow(props: { id: string; text: string }) {
  */
 export function ToolRunRow(props: { run: ChatToolRun }) {
   const { tools } = props.run
-  const { kinds, failed, running } = summarizeToolRun(tools)
-  const state = running ? 'running' : failed ? 'error' : 'done'
-  const icon = state === 'running' ? '◐' : state === 'error' ? '✕' : '✓'
+  const { kinds, failed, blocked, running } = summarizeToolRun(tools)
+  const state = running ? 'running' : failed ? 'error' : blocked ? 'blocked' : 'done'
+  const icon = { running: '◐', error: '✕', blocked: '⊘', done: '✓' }[state]
   const remembered = useRememberedOpen(`tool-run:${props.run.id}`)
   return (
     <>
       <details className={`chat-tool chat-tool-run ${state}`} {...remembered}>
         <summary>
-          <span className="tool-icon" aria-label={state === 'running' ? t('Running') : state === 'error' ? t('Failed') : t('Done')}>
+          <span className="tool-icon" aria-label={state === 'running' ? t('Running') : state === 'error' ? t('Failed') : state === 'blocked' ? t('Not run') : t('Done')}>
             {icon}
           </span>
           {running ? (
@@ -422,6 +430,7 @@ export function ToolRunRow(props: { run: ChatToolRun }) {
             <span className="tool-run-sentence">{runSentence(kinds)}</span>
           )}
           {failed > 0 && <span className="tool-run-failed">· {t('{n} failed', { n: failed })}</span>}
+          {blocked > 0 && <span className="tool-run-blocked">· {t('{n} blocked', { n: blocked })}</span>}
           <RowImages tools={tools} />
         </summary>
         <div className="tool-run-calls">
