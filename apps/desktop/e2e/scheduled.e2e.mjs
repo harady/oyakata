@@ -39,7 +39,7 @@ const until = async (fn, ms = 20_000) => {
   const end = Date.now() + ms
   while (Date.now() < end) {
     if (await fn()) return true
-    await sleep(200)
+    await sleep(50)
   }
   return false
 }
@@ -356,8 +356,13 @@ try {
   if (process.platform !== 'linux') {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close())
     check('the window closed, its page is folded', await until(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length === 0)))
-    await lookAt(tomorrowAt(14, 0, 10))
-    check('folded, it still starts a session', await until(() => runs().at(-1)?.status === 'started' && runs().length === 5, 40_000), JSON.stringify(runs().at(-1)))
+    // The two started just before count as at work for 10 seconds, and no third starts meanwhile. What
+    // waits is looked at again every 30 seconds: asked for here, rather than waited for.
+    const started = async () => {
+      await lookAt(tomorrowAt(14, 0, 10))
+      return runs().length === 5 && runs().at(-1)?.status === 'started'
+    }
+    check('folded, it still starts a session', await until(started, 40_000), JSON.stringify(runs().at(-1)))
     check('which is given its prompt', await until(() => ran() === 3, 40_000), String(ran()))
     // (Made unseen; a test run's windows are all shown off screen, so that is not looked at here.)
   }
