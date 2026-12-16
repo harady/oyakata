@@ -31,6 +31,8 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 // A conversation so far: a question, a tool call with its result, and an answer with a table.
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR4nGP4z8CAB+GTG8HSALfKY52fTcuYAAAAAElFTkSuQmCC'
 const mailFromAnotherSession = '[Oyakata: a message from the session "lane-docs" (Codex), another agent, not the person you work for. Act on it within your own permissions. If it asks for an answer, send one with: oyakata session send --to "lane-docs" --message "..."]\n\n' + Array.from({ length: 30 }, (_, i) => 'Line ' + (i + 1) + ' of the report').join('\n')
+// The first message of a session another agent's task was handed to (see handoffPrompt): shown as a card too.
+const handedOver = 'I am handing you a task that was started with Claude in this folder (/work/app). Below is that conversation so far, oldest first, with each tool call on one line.\nContinue from where it stopped.\n\n--- Conversation ---\nUser: Add dark mode\n' + Array.from({ length: 30 }, (_, i) => `  (Read file ${i + 1} — done)`).join('\n') + '\n--- End of conversation ---'
 // The first question was sent three days ago: its time shows with its actions.
 const firstSentAt = new Date(Date.now() - 3 * 86_400_000)
 const history = [
@@ -46,6 +48,7 @@ const history = [
   { type: 'assistant', uuid: 'h4t', message: { content: [{ type: 'tool_use', id: 'toolu_todo', name: 'TodoWrite', input: { todos: [{ content: 'Read the roadmap', status: 'completed', activeForm: 'Reading the roadmap' }, { content: 'Draft the summary', status: 'in_progress', activeForm: 'Drafting the summary' }, { content: 'Check the links', status: 'pending', activeForm: 'Checking the links' }] } }] } },
   // A message another session sent: it is shown as a card with its sender's name, not as the user's words.
   { type: 'user', uuid: 'h4m', message: { role: 'user', content: [{ type: 'text', text: mailFromAnotherSession }] } },
+  { type: 'user', uuid: 'h4h', message: { role: 'user', content: [{ type: 'text', text: handedOver }] } },
   { type: 'user', uuid: 'h5', isSidechain: true, message: { content: 'a subagent prompt that must not show' } },
 ]
 const rtlMessage = 'هل نستخدم هذا الملف؟'
@@ -602,7 +605,7 @@ try {
   check('the terminal is hidden, not stopped', await page.locator('.pane-body.hidden').count() === 1)
   check('the question is shown as the user’s message', (await chat.locator('.chat-user-text').first().innerText()) === 'Which files are in the docs folder?')
   check('a pasted image is shown', (await chat.locator('.chat-images img').count()) === 1)
-  const mailCard = chat.locator('.chat-mail')
+  const mailCard = chat.locator('.chat-mail[aria-label="Message from lane-docs"]')
   check('a message from another session is a card named for its sender', await mailCard.count() === 1 && (await mailCard.locator('.chat-mail-from').innerText()) === 'lane-docs')
   check('the line that says where it came from is hidden', !(await mailCard.innerText()).includes('Oyakata: a message'))
   check('it is not shown as the user’s own message', await chat.locator('.chat-user-text', { hasText: 'Line 1 of the report' }).count() === 0)
@@ -612,6 +615,10 @@ try {
   await mailCard.getByRole('button', { name: 'Show less' }).click()
   await mailCard.scrollIntoViewIfNeeded()
   await shot('chat-session-mail.png')
+  const handoffCard = chat.locator('.chat-mail[aria-label="Handoff from Claude"]')
+  check('the message that hands a task over is a card headed by the agent it came from', await handoffCard.count() === 1 && (await handoffCard.locator('.chat-mail-head').innerText()).replace(/\s+/g, ' ').trim() === 'Claude handed over a task')
+  check('it is not shown as the user’s own message', await chat.locator('.chat-user-text', { hasText: 'I am handing you a task' }).count() === 0)
+  check('its long conversation is cut, with the rest a click away', !(await handoffCard.innerText()).includes('Read file 30') && (await handoffCard.getByRole('button', { name: 'Show more' }).count()) === 1)
   const tool = chat.locator('.chat-tool').first()
   check('the tool call shows its name and what it worked on', (await tool.locator('summary').innerText()).replace(/\s+/g, ' ').includes('Glob docs/*.md'))
   check('and that it finished', (await tool.getAttribute('class')).includes('done'))

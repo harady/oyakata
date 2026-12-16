@@ -299,6 +299,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Show less': '閉じる',
   'Message from {name}': '{name} からのメッセージ',
   'sent a message': 'から',
+  'Handoff from {name}': '{name} からの引き継ぎ',
+  'handed over a task': 'から引き継ぎ',
   'What to change: {words}': '変えてほしいこと：{words}',
   'Not running': '実行していません',
   Today: '今日',
