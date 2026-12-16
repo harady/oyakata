@@ -109,7 +109,10 @@ jobs:
         run: |
           # These machines name their temporary folder in the short way (C:\Users\RUNNER~1\...), while
           # Git and the system answer with the long one: a check would see two folders where one is.
-          TEMP="$(cygpath -w "$LOCALAPPDATA/Temp")"
+          # This one is on the faster of their two disks, and has no underscore at the start of a
+          # name, which a path in a reply would lose to Markdown (D:\a\_temp).
+          mkdir -p "$GITHUB_WORKSPACE/../../temp"
+          TEMP="$(cygpath -w "$(cd "$GITHUB_WORKSPACE/../../temp" && pwd)")"
           export TEMP TMP="$TEMP"
           read -ra names <<< "$CHECKS"
           node e2e/run-all.mjs "${names[@]}"

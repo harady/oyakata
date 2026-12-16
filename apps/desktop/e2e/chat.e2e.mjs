@@ -16,6 +16,7 @@ import { advancePageTime } from './testClock.mjs'
 import { captureWindow } from './captureWindow.mjs'
 import { tempFolder } from './testData.mjs'
 import { command } from './commandKey.mjs'
+import { waitInPage } from './waitInPage.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -2315,11 +2316,11 @@ try {
   await page.locator('.pane .tab.on', { hasText: 'Asked' }).waitFor({ timeout: 10_000 })
   // Wait for the app to see the different name and for the test agent to draw its input box
   // before observing a full rename polling interval past the typing guard.
-  await page.waitForFunction(async (id) => {
+  await waitInPage(page, async (id) => {
     const names = await window.oyakata.claudeNames()
     return names.current.some((name) => name.sessionId === id && name.name === 'oyakata-e2e-f4')
       && [...document.querySelectorAll('.pane .xterm-rows')].some((rows) => rows.textContent.includes('Try "fix typecheck errors"'))
-  }, saved().sessions[0].vendorSessionId, { timeout: 20_000 })
+  }, saved().sessions[0].vendorSessionId, 20_000)
   await advancePageTime(page, 15_000)
   await page.waitForTimeout(RENAME_POLL_MS)
   check('nothing is typed into a session whose status is only guessed', renames().length === unhookedFrom, renames().join('|'))

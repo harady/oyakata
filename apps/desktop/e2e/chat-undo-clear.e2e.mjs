@@ -34,7 +34,7 @@ const until = async (fn, ms = 20_000) => {
 
 // Stands in for Claude Code: it takes messages as typed into a terminal or as stream-json, ends the
 // conversation on /clear as Claude Code does (its hook says so), and gives the next message a new one.
-const standIn = (log) => `import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
+const standIn = (log, heard) => `import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 const args = process.argv.slice(2)
@@ -44,13 +44,15 @@ const value = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : un
 const stream = args.includes('--input-format')
 if (args.includes('-p') && !stream) process.exit(0)
 appendFileSync(${JSON.stringify(log)}, JSON.stringify(args) + '\\n')
+const hear = (...what) => appendFileSync(${JSON.stringify(heard)}, [process.pid, process.uptime().toFixed(1), ...what].join(' ') + '\\n')
 let id = value('--resume') ?? value('--session-id') ?? randomUUID()
 const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'e2e')
 mkdirSync(dir, { recursive: true })
 const hooks = JSON.parse(readFileSync(value('--settings'), 'utf8')).hooks ?? {}
 const post = async (name, extra = {}) => {
   const url = hooks[name]?.[0]?.hooks?.[0]?.url
-  if (url) await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: id, ...extra }) }).catch(() => {})
+  if (url) await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: id, ...extra }) }).then((r) => hear(name, r.status), (e) => hear(name, e.cause?.code ?? e.message))
+  else hear(name, 'has no address')
 }
 const out = (o) => stream && process.stdout.write(JSON.stringify({ session_id: id, ...o }) + '\\n')
 const record = (type, content) => appendFileSync(join(dir, id + '.jsonl'), JSON.stringify({ type, uuid: randomUUID(), message: { role: type, content } }) + '\\n')
@@ -85,6 +87,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
       continue
     }
     const m = JSON.parse(line)
+    hear(m.type, m.request?.subtype ?? JSON.stringify(m.message?.content))
     if (m.type === 'control_request') out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { commands: [], models: [] } } })
     else if (m.type === 'user') void take(typeof m.message.content === 'string' ? m.message.content : m.message.content.filter((b) => b.type === 'text').map((b) => b.text).join('\\n'))
   }
@@ -104,8 +107,9 @@ for (const chatOnly of [true, false]) {
     { type: 'assistant', uuid: 'a1', message: { role: 'assistant', content: [{ type: 'text', text: 'Three steps to the release' }] } },
   ].map((l) => JSON.stringify(l) + '\n').join(''))
   const log = join(userData, 'starts.log')
+  const heard = join(userData, 'heard.log')
   const script = join(userData, 'stand-in.mjs')
-  writeFileSync(script, standIn(log))
+  writeFileSync(script, standIn(log, heard))
   writeFileSync(join(userData, 'state.json'), JSON.stringify({
     version: 2, chosenPermissions: true, activeWorkbenchId: 'wb',
     workbenches: [{ id: 'wb', name: 'Bench', layout: { kind: 'pane', id: 'p', sessionId: 's' } }],
@@ -143,7 +147,7 @@ for (const chatOnly of [true, false]) {
 
     await send('/clear')
     check(`${name}: cleared again, it offers to undo that too`, await until(async () => (await undo().count()) === 1),
-      JSON.stringify({ box: await chat().locator('.composer textarea').inputValue(), chat: await chat().innerText(), starts: starts().length }))
+      JSON.stringify({ box: await chat().locator('.composer textarea').inputValue(), chat: await chat().innerText(), starts: starts().length, statuses: await page.evaluate(() => window.oyakata.agentStatuses()), heard: readFileSync(heard, 'utf8').split('\n') }))
     check(`${name}: that it was cleared is saved`, await until(() => saved().clearedAt > 0 && saved().vendorSessionId === OLD), JSON.stringify(saved()))
     await closeApp(app)
     const before = starts().length

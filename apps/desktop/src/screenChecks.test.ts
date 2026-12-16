@@ -21,6 +21,12 @@ test('the groups hold every check once and take about as long as each other', ()
   assert.deepEqual(groups.flat().sort(), [...all].sort())
 })
 
+test('no check waits on a promise with waitForFunction, which takes the promise itself for true', () => {
+  const e2e = new URL('../e2e/', import.meta.url)
+  for (const name of readdirSync(e2e).filter((n) => n.endsWith('.mjs')))
+    assert.doesNotMatch(readFileSync(new URL(name, e2e), 'utf8'), /waitForFunction\(\s*(async\b|\([^)]*\) => window\.oyakata\.)/, `${name}: use waitInPage (e2e/waitInPage.mjs)`)
+})
+
 interface Job { if?: string; permissions?: Record<string, string>; environment?: string }
 
 test('a run on a pull request takes the label, and has no secret and nothing it can write to', () => {

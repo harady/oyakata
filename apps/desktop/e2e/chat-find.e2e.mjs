@@ -86,7 +86,7 @@ try {
   await page.waitForFunction(() => document.querySelector('.pane .chat .ts-count')?.textContent === 'No results', null, { timeout: 5_000 })
   await finder.press('Escape')
   assert.equal(await finder.count(), 0, 'Escape closes find')
-  assert.ok(await box.evaluate((el) => document.activeElement === el), 'and the keyboard is back in the message box')
+  await page.waitForFunction((el) => document.activeElement === el, await box.elementHandle(), { timeout: 5_000 }) // and the keyboard is back in the message box
   console.log('chat-find: ok')
 } finally {
   await app.close()
