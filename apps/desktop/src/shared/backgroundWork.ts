@@ -1,6 +1,6 @@
 // Whether work an agent started in the background goes on: a command or a subagent it ran with
 // `run_in_background`, which it is told of when it ends (a `<task-notification>` naming the tool
-// call). Read from Claude Code's record of the conversation, which its hooks name. Only what is
+// call), or that the agent stopped itself (TaskStop), which is not told in the record. Read from Claude Code's record of the conversation, which its hooks name. Only what is
 // added to the record after it is first named is read, a little at a time: work started before
 // that belonged to a process that has gone.
 
@@ -27,6 +27,8 @@ export class TranscriptWork implements BackgroundWork {
   private offset = 0
   private rest = ''
   private readonly running = new Set<string>()
+  /** The name each background task was given when it started, with the tool call that started it. */
+  private readonly tasks = new Map<string, string>()
 
   noted(event: AgentEvent): void {
     // A subagent's hooks name its own record; the session's is the one its own hooks name.
@@ -34,6 +36,7 @@ export class TranscriptWork implements BackgroundWork {
     // Another conversation (/clear starts one): read from its end.
     this.path = event.transcriptPath
     this.running.clear()
+    this.tasks.clear()
     this.rest = ''
     this.offset = sizeOf(this.path)
   }
@@ -85,8 +88,46 @@ export class TranscriptWork implements BackgroundWork {
         // Not a record of the conversation.
       }
     }
+    // Its name: the answer to that tool call says which task it began.
+    if (line.includes('tool_result') && line.includes('ID: ')) this.named(line)
+    // Work stopped by the agent: Claude Code does not tell it, so what it asked for is what ends it.
+    if (line.includes('TaskStop') || line.includes('KillShell')) this.stopped(line)
     // Work ended: the agent is told, naming the tool call.
     if (line.includes('<task-notification>')) for (const m of line.matchAll(NOTIFIED)) this.running.delete(m[1]!)
+  }
+
+  private named(line: string): void {
+    try {
+      const record = JSON.parse(line) as { type?: string; message?: { content?: unknown } }
+      const content = record.type === 'user' && Array.isArray(record.message?.content) ? (record.message.content as Record<string, unknown>[]) : []
+      for (const c of content) {
+        if (c?.type !== 'tool_result' || typeof c.tool_use_id !== 'string' || !this.running.has(c.tool_use_id)) continue
+        const text = typeof c.content === 'string' ? c.content : Array.isArray(c.content) ? c.content.map((p) => (p as { text?: unknown })?.text ?? '').join('') : ''
+        const task = /\bID: ([\w-]+)/.exec(text)?.[1]
+        if (task) this.tasks.set(task, c.tool_use_id)
+      }
+    } catch {
+      // Not a record of the conversation.
+    }
+  }
+
+  private stopped(line: string): void {
+    try {
+      const record = JSON.parse(line) as { type?: string; message?: { content?: unknown } }
+      const content = record.type === 'assistant' && Array.isArray(record.message?.content) ? (record.message.content as Record<string, unknown>[]) : []
+      for (const c of content) {
+        if (c?.type !== 'tool_use' || (c.name !== 'TaskStop' && c.name !== 'KillShell')) continue
+        const input = c.input as { task_id?: unknown; shell_id?: unknown } | undefined
+        const task = typeof input?.task_id === 'string' ? input.task_id : typeof input?.shell_id === 'string' ? input.shell_id : ''
+        const call = this.tasks.get(task)
+        if (call) {
+          this.running.delete(call)
+          this.tasks.delete(task)
+        }
+      }
+    } catch {
+      // Not a record of the conversation.
+    }
   }
 }
 
