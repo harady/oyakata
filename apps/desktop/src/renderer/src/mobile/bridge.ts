@@ -132,8 +132,8 @@ export async function readFromComputer(path: string): Promise<unknown> {
   }
 }
 
-/** Reads a stream of JSON lines, one object at a time, until it ends or is let go. */
-export async function readLines(res: Response, take: (message: Record<string, unknown>) => void): Promise<void> {
+/** Reads a stream of JSON lines, one object at a time, until it ends or is let go; `heard`: something came, if not a whole line. */
+export async function readLines(res: Response, take: (message: Record<string, unknown>) => void, heard?: () => void): Promise<void> {
   if (!res.body) return
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
   let buffer = ''
@@ -141,6 +141,7 @@ export async function readLines(res: Response, take: (message: Record<string, un
     const { value, done } = await reader.read()
     if (done) return
     phoneLink.heard()
+    heard?.()
     buffer += value
     let at: number
     while ((at = buffer.indexOf('\n')) >= 0) {
@@ -192,35 +193,78 @@ export const RETRY_MOST_MS = 5_000
 /** The first wait, after a connection that worked. */
 export const RETRY_FIRST_MS = 250
 
-type ChatListener = (sessionId: string, entries: ChatEntry[], reset: boolean, at: number) => void
+type ChatListener = (sessionId: string, entries: ChatEntry[], reset: boolean, at: number, caughtUp?: boolean, before?: number) => void
 const chatListeners = new Set<ChatListener>()
 const chatStreams = new Map<string, AbortController>()
+/** The session of each conversation followed, to ask for more of it by (readOlderChat, readToolDetail). */
+const chatSessions = new Map<string, string>()
+
+/**
+ * An Oyakata on the computer from before it gave a phone only the end of a conversation sends all of
+ * it, in pieces, and does not say which is the last: it is when nothing has come for this long.
+ */
+const QUIET_MS = 500
 
 function followChat(sessionId: string, from: number): void {
   chatStreams.get(sessionId)?.abort()
   const abort = new AbortController()
   chatStreams.set(sessionId, abort)
   let at = from
+  const tell = (entries: ChatEntry[], reset: boolean, caughtUp: boolean, before?: number) => {
+    for (const l of chatListeners) l(sessionId, entries, reset, at, caughtUp, before)
+  }
+  let quiet: ReturnType<typeof setTimeout> | undefined
+  const waitForQuiet = () => {
+    clearTimeout(quiet)
+    quiet = setTimeout(() => {
+      quiet = undefined
+      if (!abort.signal.aborted) tell([], false, true)
+    }, QUIET_MS)
+  }
   void (async () => {
     // Followed again after a break, from where it got to.
     for (let wait = RETRY_FIRST_MS; !abort.signal.aborted; wait = Math.min(wait * 2, RETRY_MOST_MS)) {
       try {
-        const res = await phoneFetch(`/api/chat?session=${encodeURIComponent(sessionId)}&from=${at}`, { headers: headers(), signal: abort.signal })
+        const res = await phoneFetch(`/api/chat?session=${encodeURIComponent(sessionId)}&from=${at}&end=1`, { headers: headers(), signal: abort.signal })
         if (res.ok) {
           wait = RETRY_FIRST_MS
           await readLines(res, (m) => {
             if (m.kind !== 'entries') return
             at = typeof m.at === 'number' ? m.at : at
-            for (const l of chatListeners) l(sessionId, (m.entries as ChatEntry[]) ?? [], m.reset === true, at)
-          })
+            tell((m.entries as ChatEntry[]) ?? [], m.reset === true, m.caughtUp === true, typeof m.before === 'number' ? m.before : undefined)
+            if (typeof m.caughtUp !== 'boolean') waitForQuiet()
+          }, () => quiet !== undefined && waitForQuiet())
         }
       } catch {
         // Gone for a moment (the phone asleep, the app restarting): followed again below.
       }
+      // Cut off, not at its end.
+      clearTimeout(quiet)
+      quiet = undefined
       if (abort.signal.aborted) return
       await pause(wait)
     }
   })()
+}
+
+/**
+ * Asks the computer for more of a conversation whose chat is shown, again after a break until it
+ * answers. Null: it has no answer to give (an Oyakata from before it could, say); undefined: the chat was left first.
+ */
+async function moreOfChat(conversation: string, ask: (sessionId: string) => Promise<Response>): Promise<Record<string, unknown> | null | undefined> {
+  const sessionId = chatSessions.get(conversation)
+  if (!sessionId) return null
+  for (let wait = RETRY_FIRST_MS; chatStreams.has(sessionId); wait = Math.min(wait * 2, RETRY_MOST_MS)) {
+    try {
+      const res = await ask(sessionId)
+      if (res.ok) return (await res.json()) as Record<string, unknown>
+      if (res.status < 500) return null
+    } catch {
+      // Gone for a moment, as a chat's stream can be (see followChat).
+    }
+    await pause(wait)
+  }
+  return undefined
 }
 
 // --- What a session's terminal is asked, done by the app -------------------------------------------------
@@ -257,7 +301,8 @@ setChatTerminal({
 const known: Record<string, unknown> = {
   platform: 'web',
   languageOverride: '',
-  watchChat: async (sessionId: string, _vendor: string, _vendorSessionId: string, from?: number) => {
+  watchChat: async (sessionId: string, _vendor: string, vendorSessionId: string, from?: number) => {
+    chatSessions.set(vendorSessionId, sessionId)
     followChat(sessionId, typeof from === 'number' ? from : 0)
     return true
   },
@@ -268,6 +313,18 @@ const known: Record<string, unknown> = {
   onChatEntries: (listener: ChatListener) => {
     chatListeners.add(listener)
     return () => chatListeners.delete(listener)
+  },
+  readOlderChat: async (_vendor: string, conversation: string, before: number) => {
+    const more = await moreOfChat(conversation, (sessionId) =>
+      phoneFetch(`/api/chat-older?session=${encodeURIComponent(sessionId)}&conversation=${encodeURIComponent(conversation)}&before=${before}`, { headers: headers() }))
+    // Left before it came: it is asked for again when the chat is scrolled there again.
+    if (more === undefined) return { entries: [], from: before }
+    return Array.isArray(more?.entries) && typeof more.from === 'number' ? more : { entries: [], from: 0 }
+  },
+  readToolDetail: async (_vendor: string, conversation: string, toolIds: string[]) => {
+    const more = await moreOfChat(conversation, (sessionId) =>
+      phoneFetch('/api/chat-detail', { method: 'POST', headers: headers(true), body: JSON.stringify({ session: sessionId, conversation, tools: toolIds }) }))
+    return Array.isArray(more?.entries) ? more.entries : []
   },
   pendingApprovals: async () => [...approvals.values()],
   lastAnswer: async (sessionId: string) => {

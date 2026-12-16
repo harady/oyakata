@@ -4,8 +4,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import type { ChatEntry } from '@oyakata/core'
-import { END_BYTES, newReading, readNew, readOlder, readToolDetail } from './main/chatRead.ts'
+import { reduceChat, shedToolDetail, type ChatEntry } from '@oyakata/core'
+import { END_BYTES, LIGHT_SENT, newReading, readNew, readOlder, readToolDetail, type FromEnd } from './main/chatRead.ts'
 
 // A Claude Code conversation of turns (a question, a command, its output) over three times as long
 // as the end a chat is given at first. One command's output comes after a long answer, which the
@@ -34,7 +34,7 @@ function conversation(turns: number, longAt = -1): string {
 const order = (entries: ChatEntry[]) => entries.map((e) => (e.kind === 'tool-result' ? `result:${e.toolId}` : e.kind === 'revision' ? `revision:${e.item.id}` : `${e.kind}:${e.id}`))
 
 /** Reads a conversation as a chat does, from its end (or its start), to the end of its file. */
-function readEnd(id: string, fromEnd = true): { entries: ChatEntry[]; before: number | undefined } {
+function readEnd(id: string, fromEnd: FromEnd = true): { entries: ChatEntry[]; before: number | undefined } {
   const r = newReading('claude', id, 0, undefined, fromEnd)
   const entries: ChatEntry[] = []
   let before: number | undefined
@@ -103,4 +103,63 @@ test('calls read again in full are found from the end back, the first of a long 
   const id = conversation(5000)
   const detail = readToolDetail('claude', id, ['toolu_4999', 'toolu_0', 'toolu_2500', 'toolu_missing'])
   assert.deepEqual(order(detail), ['tool:toolu_0', 'result:toolu_0', 'tool:toolu_2500', 'result:toolu_2500', 'tool:toolu_4999', 'result:toolu_4999'])
+})
+
+/** A conversation of `turns` (each some lines) written to a file. */
+function written(turns: unknown[][]): string {
+  const id = randomUUID()
+  writeFileSync(join(projects, `${id}.jsonl`), turns.flat().map((o) => JSON.stringify(o)).join('\n') + '\n')
+  return id
+}
+const sentSize = (entries: ChatEntry[]) => JSON.stringify(entries).length
+const said = (entries: ChatEntry[]) => entries.filter((e) => e.kind === 'user' || e.kind === 'text').length
+
+test('a phone is given the end by what it is sent, and the rest a part at a time, to the same rows', () => {
+  // Long answers and long outputs: a window is given all 5 MB of it at once.
+  const id = written(
+    Array.from({ length: 1000 }, (_, i) => [
+      { type: 'user', uuid: `u${i}`, message: { role: 'user', content: `Question ${i}` } },
+      { type: 'assistant', uuid: `a${i}`, message: { content: [{ type: 'tool_use', id: `toolu_${i}`, name: 'Bash', input: { command: `echo ${i}` } }] } },
+      { type: 'user', uuid: `r${i}`, message: { content: [{ type: 'tool_result', tool_use_id: `toolu_${i}`, content: 'line\n'.repeat(700) }] } },
+      { type: 'assistant', uuid: `t${i}`, message: { content: [{ type: 'text', text: `Answer ${i} ${'word '.repeat(200)}` }] } },
+    ]),
+  )
+  const end = readEnd(id, 'light')
+  assert.ok(end.before)
+  assert.ok(sentSize(end.entries) < LIGHT_SENT * 1.2, `${sentSize(end.entries)} sent`)
+  assert.ok(sentSize(end.entries) > LIGHT_SENT / 2, `${sentSize(end.entries)} sent`)
+  let items = reduceChat([], end.entries)
+  for (let before = end.before!, i = 0; before > 0; i++) {
+    assert.ok(i < 20, 'reaches the start')
+    const older = readOlder('claude', id, before, true)
+    assert.ok(older.from < before)
+    assert.ok(sentSize(older.entries) < LIGHT_SENT * 1.2, `${sentSize(older.entries)} sent`)
+    items = [...reduceChat([], older.entries), ...items]
+    before = older.from
+  }
+  assert.deepEqual(items, reduceChat([], readEnd(id, false).entries).map((i) => (i.kind === 'tool' ? shedToolDetail(i) : i)))
+})
+
+test('a phone is given enough to fill its screen of a file full of screenshots', () => {
+  const picture = 'A'.repeat(700 * 1024)
+  const id = written(
+    Array.from({ length: 60 }, (_, i) => [
+      { type: 'assistant', uuid: `t${i}`, message: { content: [{ type: 'text', text: `Looking ${i}` }] } },
+      { type: 'assistant', uuid: `a${i}`, message: { content: [{ type: 'tool_use', id: `toolu_${i}`, name: 'Read', input: { file_path: `${i}.png` } }] } },
+      { type: 'user', uuid: `r${i}`, message: { content: [{ type: 'tool_result', tool_use_id: `toolu_${i}`, content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: picture } }] }] } },
+    ]),
+  )
+  const end = readEnd(id, 'light')
+  assert.ok(end.before)
+  assert.ok(said(end.entries) >= 20, `${said(end.entries)} said`)
+  assert.ok(said(readEnd(id).entries) < 14, 'the last 8 MB hold few')
+})
+
+test('a message too long for a phone part is sent, alone; a short conversation is sent whole', () => {
+  const long = written([[{ type: 'user', uuid: 'u', message: { role: 'user', content: 'Hello' } }, { type: 'assistant', uuid: 'a', message: { content: [{ type: 'text', text: 'x'.repeat(3 * LIGHT_SENT) }] } }]])
+  const end = readEnd(long, 'light')
+  assert.deepEqual(order(end.entries).length, 1)
+  assert.deepEqual(order(readOlder('claude', long, end.before!, true).entries), ['user:u'])
+  const short = conversation(20)
+  assert.equal(readEnd(short, 'light').before, undefined)
 })

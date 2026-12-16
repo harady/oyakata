@@ -92,7 +92,10 @@ const OPENED_MAX = 300
 
 /** Reads calls kept short again in full, from the conversation's file, and puts them back. */
 export async function readWhole(c: Conversation, toolIds: readonly string[]): Promise<void> {
-  const ids = toolIds.filter((id) => !c.opened.has(id))
+  // One opened before is read again if it is short now: the conversation was read anew since, or the
+  // answer did not come (a phone out of reach).
+  const short = new Set(c.view.items.flatMap((i) => (i.kind === 'tool' && i.cut ? [i.id] : [])))
+  const ids = toolIds.filter((id) => !c.opened.has(id) || short.has(id))
   if (!ids.length || !c.vendorSessionId) return
   for (const id of ids) c.opened.add(id)
   // Kept for the calls opened most recently.
