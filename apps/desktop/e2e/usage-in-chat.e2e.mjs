@@ -25,6 +25,8 @@ writeFileSync(join(agyHome, 'antigravity-oauth-token'), '')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
 const promptLog = join(userData, 'prompts.log')
+/** The chat's own name for its conversation: a UUID, as the real one gives. Another shape is not kept. */
+const SESSION = '0a0b0c0d-3333-7333-8444-955566677788'
 /** While it is there, the chat's answer names a limit the app does not know. */
 const reworded = join(userData, 'reworded')
 
@@ -38,7 +40,7 @@ if (args[0] === '--version') console.log('agy 1.5.31')
 else if (args[0] === '-p') console.log(JSON.stringify({ status: 'SUCCESS', command: { name: 'usage', data: { groups: [{ name: 'Gemini Models', buckets: [{ window: 'weekly', remaining_fraction: 0.23 }] }] } } }))
 else if (args[0] === 'acp') {
   const out = (o) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\\n')
-  const update = (u) => out({ method: 'session/update', params: { sessionId: 'acp-1', update: u } })
+  const update = (u) => out({ method: 'session/update', params: { sessionId: ${JSON.stringify(SESSION)}, update: u } })
   const say = (text) => update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } })
   // One prompt at a time, in the order they come, as the real one answers them.
   let turn = Promise.resolve()
@@ -51,7 +53,7 @@ else if (args[0] === 'acp') {
       rest = rest.slice(i + 1)
       if (m.method === 'initialize') out({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } })
       else if (m.method === 'session/new') {
-        out({ id: m.id, result: { sessionId: 'acp-1' } })
+        out({ id: m.id, result: { sessionId: ${JSON.stringify(SESSION)} } })
         update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'usage', description: 'Show session token usage and account quota' }] })
       } else if (m.method === 'session/prompt') {
         const text = m.params.prompt.map((p) => p.text ?? '').join('')
