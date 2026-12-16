@@ -84,6 +84,8 @@ export function PaneActionsMenu(props: {
     return () => { live = false }
   }, [choosingShell])
   const term = query.trim()
+  // What typing finds, not only the few choices under it.
+  const searches = props.canFindFiles ? t('Search sessions, tabs, files, URLs…') : t('Search sessions, tabs, URLs…')
   const actions = choosingShell ? WINDOWS_SHELL_PRESETS.filter((preset) => (wsl || preset.id !== 'wsl') && (gitBash || preset.id !== 'git-bash'))
     .map((preset) => ({ label: t(preset.label), run: () => props.onOpenWindowsShell?.(preset.id) })) : [
     ...props.actions.filter(({ label }) => !term || label.toLocaleLowerCase().includes(term.toLocaleLowerCase())),
@@ -94,12 +96,12 @@ export function PaneActionsMenu(props: {
     ] : []),
   ]
   return (
-    <div ref={ref} className="options-menu tab-menu" role="menu" aria-label={choosingShell ? t('Open terminal with…') : props.label}
+    <div ref={ref} className={`options-menu tab-menu ${props.search ? 'with-search' : ''}`} role="menu" aria-label={choosingShell ? t('Open terminal with…') : props.label}
       style={place}
       onMouseDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => menuKeys(e.nativeEvent)}>
       {!choosingShell && props.search && <input type="search" className="palette-input pane-actions-query" value={query} data-shortcut-capture
-        aria-label={t('Search new tab options')} placeholder={t('Search new tab options')}
+        aria-label={searches} placeholder={searches}
         onChange={(event) => setQuery(event.currentTarget.value)}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing || event.keyCode === 229 || event.ctrlKey || event.altKey || event.metaKey) return

@@ -351,7 +351,15 @@ try {
   check('the pane plus offers a session, terminal and browser tab', expectedNewTabActions.every((label) =>
     newTabActions.some((action) => action.includes(label))) && newTabActions.length === expectedNewTabActions.length)
   await shot('layout-new-tab-menu.png', newTabMenu)
-  await newTabMenu.getByRole('searchbox', { name: 'Search new tab options' }).fill('Shell beta')
+  const newTabSearch = newTabMenu.getByRole('searchbox')
+  const searchWords = await newTabSearch.evaluate((el) => {
+    const style = getComputedStyle(el)
+    const pen = document.createElement('canvas').getContext('2d')
+    pen.font = `${style.fontSize} ${style.fontFamily}`
+    return { words: el.placeholder, width: pen.measureText(el.placeholder).width, room: el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) }
+  })
+  check('its search box says what it finds, in full', /^Search sessions, tabs, (files, )?URLs…$/.test(searchWords.words) && searchWords.width <= searchWords.room, JSON.stringify(searchWords))
+  await newTabSearch.fill('Shell beta')
   await newTabMenu.getByRole('menuitem', { name: 'Find sessions and tabs' }).click()
   const tabSearch = page.getByRole('dialog', { name: 'Jump to a session' })
   const tabQuery = tabSearch.getByRole('textbox')
