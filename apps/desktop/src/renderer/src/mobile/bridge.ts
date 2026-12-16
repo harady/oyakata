@@ -122,6 +122,16 @@ export async function startPhoneSession(start: MobileStart): Promise<{ ok: true;
   }
 }
 
+/** What the computer answers to a request that only reads; undefined when it did not answer. */
+export async function readFromComputer(path: string): Promise<unknown> {
+  try {
+    const res = await phoneFetch(path, { headers: headers() })
+    return res.ok ? await res.json() : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** Reads a stream of JSON lines, one object at a time, until it ends or is let go. */
 export async function readLines(res: Response, take: (message: Record<string, unknown>) => void): Promise<void> {
   if (!res.body) return
@@ -218,10 +228,12 @@ function followChat(sessionId: string, from: number): void {
 async function composerList(sessionId: string, kind: 'commands' | 'files'): Promise<unknown[]> {
   try {
     const res = await phoneFetch(`/api/composer?session=${encodeURIComponent(sessionId)}&kind=${kind}`, { headers: headers() })
-    return res.ok ? (((await res.json()) as { items?: unknown[] }).items ?? []) : []
+    if (res.ok) return ((await res.json()) as { items?: unknown[] }).items ?? []
   } catch {
-    return []
+    // Not reached: said below, as a refusal is.
   }
+  // A list that did not come is not an empty one: the box asks again.
+  throw new Error('The list did not come from the computer.')
 }
 
 async function act(sessionId: string, what: MobileAct): Promise<boolean> {
@@ -303,7 +315,7 @@ const known: Record<string, unknown> = {
   openFile: async () => '',
   fileExists: async () => false,
   editors: async () => [],
-  // Asked of the computer (it knows the session's folder), once when the box first needs the list.
+  // Asked of the computer (it knows the session's folder) when the box first needs the list.
   composerCommands: async (_vendor: string, _cwd: string, sessionId?: string) => (sessionId ? ((await composerList(sessionId, 'commands')) as CommandItem[]) : []),
   composerFiles: async (_cwd: string, sessionId?: string) => (sessionId ? ((await composerList(sessionId, 'files')) as string[]) : []),
   findFileContents: async () => ({ matches: [], partial: false }),

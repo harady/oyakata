@@ -16,6 +16,7 @@ import { setLanguage, systemLanguage, t } from '../i18n'
 import { loadItem, loadJson, saveItem, saveJson } from '../storage'
 import { TurnAnswer } from '../turnAnswer'
 import { agoText } from '../usage'
+import { PhoneChanges, phoneChangesShown } from './phoneChanges'
 import '../styles.css'
 import './mobile.css'
 
@@ -159,7 +160,10 @@ function App() {
 
   // The phone's back (a swipe, or its button) goes back to the list.
   useEffect(() => {
-    const back = () => setOpen(null)
+    const back = () => {
+      // With the changes open over a chat, back leaves those first (see phoneChanges.tsx).
+      if (!phoneChangesShown()) setOpen(null)
+    }
     window.addEventListener('popstate', back)
     return () => window.removeEventListener('popstate', back)
   }, [])
@@ -433,6 +437,7 @@ function ChatScreen(props: { session: MobileSession; lost: React.ReactNode; onBa
         <StatusBadge status={s.status} />
         {props.lost}
       </header>
+      <PhoneChanges key={s.id} session={s} />
       {s.hasChat && s.vendorSessionId ? (
         <div className="phone-chat-body">
           <ChatView key={session.id} session={session} status={s.status} onShowTerminal={() => {}} />

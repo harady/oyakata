@@ -2298,7 +2298,7 @@ try {
       lines: [...(list?.querySelectorAll('.chat-compaction') ?? [])].map((e) => e.textContent),
     })
   })
-  const onlyCleared = JSON.stringify({ said: ['/clear'], replies: 0, lines: ['Context cleared'] })
+  const onlyCleared = JSON.stringify({ said: ['/clear'], replies: 0, lines: ['Context clearedUndo'] })
   check('/clear shows only the /clear and that the context was cleared, at once', await soon(async () => (await clearedShown()) === onlyCleared, 10_000), await clearedShown())
   const clearedBox = await page.locator('.chat .chat-list .chat-compaction', { hasText: 'Context cleared' }).boundingBox()
   const clearBubble = await page.locator('.chat .chat-list .chat-user', { hasText: '/clear' }).boundingBox()
@@ -2307,7 +2307,7 @@ try {
   // /resume back to it: the conversation is shown again, not left empty.
   await clearBox.fill('resume the cleared one')
   await clearBox.press('Enter')
-  check('/resume after /clear brings the conversation back', await page.waitForFunction(() => document.querySelectorAll('.chat .chat-list .md').length > 0 && ![...document.querySelectorAll('.chat .chat-list .chat-compaction')].some((e) => e.textContent === 'Context cleared'), null, { timeout: 10_000 }).then(() => true, () => false), await clearedShown())
+  check('/resume after /clear brings the conversation back', await page.waitForFunction(() => document.querySelectorAll('.chat .chat-list .md').length > 0 && ![...document.querySelectorAll('.chat .chat-list .chat-compaction')].some((e) => e.textContent.startsWith('Context cleared')), null, { timeout: 10_000 }).then(() => true, () => false), await clearedShown())
   await app.close()
   const unhookedFrom = renames().length
   app = await launch({ OYAKATA_STATUS_SOURCE: 'activity' })

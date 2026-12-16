@@ -10,6 +10,7 @@
 // goes when the phone is removed.
 
 import { execFileHidden } from '../shared/hiddenChild'
+import type { PhoneChangesAnswer } from './phoneChanges'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
@@ -21,6 +22,7 @@ import {
   newVapidKeys,
   parseMobileAct,
   parseMobileAnswer,
+  parseMobileFileAsk,
   parseMobileStart,
   parsePushSubscription,
   phoneHostAllowed,
@@ -32,6 +34,7 @@ import {
   type ApprovalRequest,
   type ChatEntry,
   type MobileAct,
+  type MobileFileAsk,
   type MobileSnapshot,
   type MobileStart,
   type PushSubscriptionInfo,
@@ -75,6 +78,8 @@ export interface MobileHooks {
    * The folder is the session's own, read here: a phone never says one.
    */
   composerList(sessionId: string, kind: 'commands' | 'files'): Promise<unknown[]>
+  /** What a session's folder has changed, or the diff of one file of it, to read (see phoneChanges.ts). */
+  changes(sessionId: string, file?: MobileFileAsk): Promise<PhoneChangesAnswer>
 }
 /** The most a phone is sent of one list: about 1 MB of paths, a few seconds on a mobile network. */
 const COMPOSER_FILES_MOST = 20_000
@@ -445,6 +450,13 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const kind = query.get('kind')
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId) || (kind !== 'commands' && kind !== 'files')) return send(res, 400, { error: 'Not a list.' })
     return send(res, 200, { items: (await hooks.composerList(sessionId, kind)).slice(0, kind === 'files' ? COMPOSER_FILES_MOST : COMPOSER_COMMANDS_MOST) })
+  }
+  if (req.method === 'GET' && url === '/api/changes' && hooks) {
+    const query = new URL(req.url ?? '/', 'http://phone').searchParams
+    const sessionId = query.get('session') ?? ''
+    const file = parseMobileFileAsk(query)
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId) || file === null) return send(res, 400, { error: 'Not something a phone can ask.' })
+    return send(res, 200, await hooks.changes(sessionId, file))
   }
   // The key the page subscribes with, so only this computer can send to it.
   if (req.method === 'GET' && url === '/api/push') return send(res, 200, { key: (await pushKeysNow()).publicKey })

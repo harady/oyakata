@@ -10,6 +10,8 @@ import { chatTerminal } from './chatTerminal'
 
 /** A folder's file list is read again when the picker opens after this long. */
 const FILES_FRESH_MS = 30_000
+/** The same on a phone, where the whole list comes over the network (about 1 MB for a large folder). */
+const PHONE_FILES_FRESH_MS = 5 * 60_000
 
 type Item = { key: string; token: string; label: string; detail?: string; kind: 'command' | 'skill' | 'file'; opensInTerminal?: boolean }
 
@@ -48,11 +50,11 @@ export function usePicker(session: Session, text: string, setText: (value: strin
 
   useEffect(() => {
     if (trigger?.kind === 'command' && commands === null) {
-      void window.oyakata.composerCommands(session.vendor, session.cwd, session.id).then(setCommands, () => setCommands([]))
+      void window.oyakata.composerCommands(session.vendor, session.cwd, session.id).then(setCommands, () => setCommands(null)) // Asked again at the next "/".
     }
-    if (trigger?.kind === 'file' && (files === null || Date.now() - filesAt.current > FILES_FRESH_MS)) {
+    if (trigger?.kind === 'file' && (files === null || Date.now() - filesAt.current > (chatTerminal().remote ? PHONE_FILES_FRESH_MS : FILES_FRESH_MS))) {
       filesAt.current = Date.now()
-      void window.oyakata.composerFiles(session.cwd, session.id).then(setFiles, () => setFiles([]))
+      void window.oyakata.composerFiles(session.cwd, session.id).then(setFiles, () => setFiles(null)) // Asked again at the next "@".
     }
   }, [trigger?.kind, commands, files, session.vendor, session.cwd, session.id])
   // A chat with no terminal says which skills and commands it takes once it has started: the list

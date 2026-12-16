@@ -35,7 +35,7 @@ import { ATTACH_EVENT, useAttachments, useFileDrop, type DraggedChatImage } from
 import { useSessionAttachments } from './draftAttachments'
 import { ChatTasks } from './chatTasks'
 import { ChatFind, type ChatFindMatch, type ChatFindOutside } from './chatFind'
-import { ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWhole, Rewind, SentNow, type RewindRequest } from './chatContexts'
+import { ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWhole, Rewind, SentNow, UndoClear, type RewindRequest } from './chatContexts'
 import { MessageText } from './chatMarkdown'
 import { QuoteOffer } from './chatQuote'
 import { askAside, hasSideQuestion } from './sideQuestion'
@@ -75,6 +75,8 @@ export function ChatView(props: {
   onCloseSearch?: () => void
   /** Takes the chat back to before a message (see Rewind); unset where it cannot be. */
   onRewind?: (req: RewindRequest) => Promise<string | null>
+  /** Goes back to the conversation just cleared; unset where it cannot be. */
+  onUndoClear?: () => void
   /** Opens the session a message came from, by its name; null when no such session is there. */
   openSessionNamed?: (name: string) => (() => void) | null
 }) {
@@ -291,6 +293,7 @@ export function ChatView(props: {
     <ReadWhole.Provider value={readWholeHere}>
     <SentNow.Provider value={steered.messages.size ? steered.messages : NO_STEERED_MESSAGES}>
     <Rewind.Provider value={rewind}>
+    <UndoClear.Provider value={session.clearedAt && !rewindBusy && props.onUndoClear ? props.onUndoClear : null}>
     <FollowLatest.Provider value={followLatest}>
     <SenderOpener.Provider value={props.openSessionNamed ?? NO_SENDER}>
     <ChatFindTarget.Provider value={searchMatch?.itemId}>
@@ -412,6 +415,7 @@ export function ChatView(props: {
     </ChatFindTarget.Provider>
     </SenderOpener.Provider>
     </FollowLatest.Provider>
+    </UndoClear.Provider>
     </Rewind.Provider>
     </SentNow.Provider>
     </ReadWhole.Provider>

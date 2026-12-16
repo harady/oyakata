@@ -1,0 +1,209 @@
+// End-to-end check of a session's changes on the phone's page: a line above its chat says how many
+// files changed, and opens the list of them; a file opens its diff, wrapped to the phone, and only
+// that file is sent. A long diff says how much of it is missing. What the computer's Changes panel
+// does not read (an ignored file, one outside the folder) the phone does not get either. The chat
+// stays as it was under them.
+// Drives a build of the app with Playwright.
+//
+//   pnpm build && node e2e/mobile-changes.e2e.mjs
+//
+// Runs hidden like mobile.e2e.mjs: the phone is a window of the phone's size with no bridge to the
+// app, which opens the page over HTTP. The repository is made for the test.
+
+import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
+
+const RECENT = Date.now() - 3_600_000
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
+const userData = tempFolder()
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+mkdirSync(shotsDir, { recursive: true })
+const port = 20000 + Math.floor(Math.random() * 20000)
+const base = `http://127.0.0.1:${port}`
+
+// A repository on a branch of its own: one file committed there; one changed, one new and one very
+// long one not committed yet; and one git ignores.
+const git = (...args) => execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: repo, encoding: 'utf8', windowsHide: true }).trim()
+const repo = join(userData, 'web')
+mkdirSync(join(repo, 'src', 'pages'), { recursive: true })
+git('init', '-q', '-b', 'main')
+writeFileSync(join(repo, 'README.md'), '# web\n\nOne line.\n')
+writeFileSync(join(repo, '.gitignore'), '.env\n')
+git('add', 'README.md', '.gitignore')
+git('commit', '-q', '-m', 'first')
+git('switch', '-q', '-c', 'feature/page')
+writeFileSync(join(repo, 'src', 'pages', 'home.ts'), 'export const a = 1\nexport const b = 2\n')
+git('add', 'src/pages/home.ts')
+git('commit', '-q', '-m', 'home page')
+writeFileSync(join(repo, 'README.md'), `# web\n\nOne line, ${'changed'.repeat(120)}.\n`)
+writeFileSync(join(repo, 'notes.md'), 'first note\n')
+writeFileSync(join(repo, 'long.txt'), 'a line\n'.repeat(1000))
+writeFileSync(join(repo, '.env'), 'SECRET=1\n')
+const plain = join(userData, 'plain')
+mkdirSync(plain)
+
+// A conversation long enough to scroll, as Claude Code keeps it; its CLI is not started here.
+const claudeHome = join(userData, 'claude-home')
+const conversation = 'b1b2b3b4-c5c6-4d7d-8e8e-f9f9f9f9f9f9'
+mkdirSync(join(claudeHome, 'projects', 'e2e-project'), { recursive: true })
+writeFileSync(
+  join(claudeHome, 'projects', 'e2e-project', `${conversation}.jsonl`),
+  Array.from({ length: 40 }, (_, i) => `${JSON.stringify({ uuid: `x${i}`, timestamp: new Date(RECENT + i).toISOString(), type: 'assistant', message: { content: [{ type: 'text', text: `Answer number ${i}` }] } })}\n`).join(''),
+)
+const agent = join(userData, 'stand-in-claude.mjs')
+writeFileSync(agent, `console.log(process.argv[2] === 'auth' ? '{"loggedIn":true}' : '2.1.0 (Claude Code)')\n`)
+
+writeFileSync(
+  join(userData, 'state.json'),
+  JSON.stringify({
+    version: 2,
+    chosenPermissions: true,
+    sessions: [
+      { id: 's_page', vendor: 'claude', cwd: repo, title: 'Home page', createdAt: 1, lastActiveAt: RECENT + 30, vendorSessionId: conversation },
+      { id: 's_plain', vendor: 'shell', cwd: plain, title: 'No repository', createdAt: 2, lastActiveAt: RECENT + 20 },
+    ],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }],
+    activeWorkbenchId: 'wb_main',
+    settings: { mobile: true, commands: { claude: `node '${agent}'` } },
+  }),
+)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const until = async (fn, timeout = 10_000) => {
+  for (const end = Date.now() + timeout; Date.now() < end; await new Promise((r) => setTimeout(r, 150))) if (await fn().catch(() => false)) return true
+  return false
+}
+
+const app = await electron.launch({
+  executablePath: electronPath,
+  args: [appDir],
+  env: {
+    ...process.env,
+    OYAKATA_USER_DATA: userData,
+    OYAKATA_HIDDEN: '1',
+    OYAKATA_LANGUAGE: 'en',
+    OYAKATA_MOBILE_PORT: String(port),
+    CLAUDE_CONFIG_DIR: claudeHome,
+  },
+})
+const shot = async (name) => {
+  const png = await app.evaluate(async ({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
+    w.webContents.invalidate()
+    await new Promise((r) => setTimeout(r, 300))
+    return (await w.webContents.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shotsDir, name), Buffer.from(png, 'base64'))
+}
+try {
+  const page = await app.firstWindow()
+  await page.waitForSelector('.sidebar')
+  await until(async () => (await fetch(base)).status === 200)
+  const code = await page.evaluate(async () => (await window.oyakata.mobilePair())?.code)
+  const opened = app.waitForEvent('window')
+  await app.evaluate(({ BrowserWindow }, url) => {
+    const w = new BrowserWindow({ width: 390, height: 844, x: -32000, y: -32000, show: false, skipTaskbar: true, focusable: false, webPreferences: { backgroundThrottling: false } })
+    w.once('ready-to-show', () => w.showInactive())
+    void w.loadURL(url)
+  }, `${base}/#pair=${code}`)
+  const phone = await opened
+  const asked = []
+  phone.on('request', (r) => {
+    const url = new URL(r.url())
+    if (url.pathname === '/api/changes') asked.push(url.searchParams.get('path') ?? '(list)')
+  })
+  await phone.waitForLoadState('domcontentloaded')
+  await phone.locator('.phone-session', { hasText: 'Home page' }).click()
+  const chat = phone.locator('.phone-chat .chat')
+  await until(async () => (await chat.innerText()).includes('Answer number 39'), 20_000)
+
+  const bar = phone.locator('.phone-changes')
+  check('above the chat, how many files changed, with the lines added and removed', await until(async () => /^4 changed files\s+\+1004 −1/.test((await bar.innerText()).replace(/\s+/g, ' '))), await bar.innerText().catch(() => 'none'))
+  await shot('mobile-changes-1-chat.png')
+  // Where the conversation is read, to be found again after.
+  await chat.evaluate((el) => {
+    el.dataset.same = 'yes'
+    for (const x of el.querySelectorAll('*')) if (x.scrollHeight > x.clientHeight + 100 && getComputedStyle(x).overflowY !== 'visible') x.scrollTop = 120
+  })
+  await phone.waitForTimeout(300)
+  const places = () => chat.evaluate((el) => [...el.querySelectorAll('*')].filter((x) => x.scrollTop > 0).map((x) => Math.round(x.scrollTop)).join())
+  const place = await places()
+
+  await bar.click()
+  const list = phone.getByRole('dialog', { name: 'Changes' })
+  const rows = async () => (await list.locator('.phone-file').allInnerTexts()).map((r) => r.replace(/\s+/g, ' ').trim())
+  check('it opens the files: not committed yet, then committed on the branch', await until(async () => (await rows()).length === 4), (await rows()).join(' | '))
+  check('each with its lines added and removed', (await rows()).includes('README.md +1 −1') && (await rows()).includes('home.ts src/pages/ New +2 −0') && (await rows()).includes('long.txt New +1000 −0'), (await rows()).join(' | '))
+  check('in two groups, saying what the branch is compared with', (await list.locator('.phone-heading').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ')).join(' | ') === 'Not committed 3 | Committed on this branch (since main) 1', (await list.locator('.phone-heading').allInnerTexts()).join(' | '))
+  check('a file git ignores is not listed', !(await list.innerText()).includes('.env'))
+  check('no file’s diff is asked for yet', asked.every((a) => a === '(list)'), asked.join())
+  await shot('mobile-changes-2-files.png')
+
+  await list.locator('.phone-file', { hasText: 'README.md' }).click()
+  const readme = phone.getByRole('dialog', { name: 'README.md' })
+  check('a file opens its diff, with the lines before and after', await until(async () => (await readme.locator('.diff-line.del').allInnerTexts()).join().includes('One line.') && (await readme.locator('.diff-line.add').allInnerTexts()).join().includes('One line, changed')))
+  check('only that file is asked for', asked.filter((a) => a !== '(list)').every((a) => a === 'README.md'), asked.join())
+  const fits = await readme.locator('.diff').evaluate((el) => ({ across: el.scrollWidth <= el.clientWidth + 1, page: document.documentElement.scrollWidth <= window.innerWidth, tall: el.getBoundingClientRect().bottom > window.innerHeight * 0.9 }))
+  check('a long line is wrapped to the phone, and the diff takes the rest of the screen', fits.across && fits.page && fits.tall, JSON.stringify(fits))
+  check('one line number a line', (await readme.locator('.diff-line.ctx').first().locator('.diff-no:visible').count()) === 1 && (await readme.locator('.diff-line.del').first().locator('.diff-no:visible').innerText()) === '3')
+  check('nothing to stage, discard or commit', (await readme.getByRole('button').allInnerTexts()).concat(await list.getByRole('button').allInnerTexts()).every((b) => !/stage|discard|commit/i.test(b)))
+  await shot('mobile-changes-3-diff.png')
+
+  await phone.goBack().catch(() => {})
+  check('back goes to the files', await until(async () => (await readme.count()) === 0 && (await list.count()) === 1))
+  await list.locator('.phone-file', { hasText: 'long.txt' }).click()
+  const long = phone.getByRole('dialog', { name: 'long.txt' })
+  check('of a very long diff the first part shows, and how many lines are missing', await until(async () => (await long.locator('.phone-unsent').innerText()) === '700 more changed lines are not shown.') && (await long.locator('.diff-line').count()) === 300, await long.innerText().then((x) => x.slice(0, 120)))
+  await shot('mobile-changes-4-long.png')
+  await long.getByRole('button', { name: 'Back' }).click()
+  await until(async () => (await long.count()) === 0)
+
+  // The agent goes on: read again when asked, and a file committed meanwhile leaves its group.
+  writeFileSync(join(repo, 'more.md'), 'more\n')
+  await list.getByRole('button', { name: 'Refresh' }).click()
+  check('refreshed, it shows what changed since', await until(async () => (await rows()).some((r) => r.startsWith('more.md'))), (await rows()).join(' | '))
+  await list.locator('.phone-file', { hasText: 'notes.md' }).click()
+  const notes = phone.getByRole('dialog', { name: 'notes.md' })
+  await until(async () => (await notes.locator('.diff-line.add').count()) === 1)
+  check('a new file shows all its lines', (await notes.locator('.diff-line.add').innerText()).includes('first note'))
+  await notes.getByRole('button', { name: 'Back' }).click()
+  await until(async () => (await notes.count()) === 0)
+  await list.getByRole('button', { name: 'Back' }).click()
+  check('back once more is the chat, where it was left', await until(async () => (await list.count()) === 0) && (await chat.getAttribute('data-same')) === 'yes' && (await places()) === place, `${place} → ${await places()}`)
+  check('which can be used again', await phone.evaluate(() => !document.getElementById('root').inert))
+  await phone.goBack().catch(() => {})
+  check('and back from the chat is the list of sessions', await until(async () => (await phone.locator('.phone-sessions').count()) === 1))
+
+  await phone.locator('.phone-session', { hasText: 'No repository' }).click()
+  await phone.locator('.phone-chat').waitFor()
+  await phone.waitForTimeout(1500)
+  check('a session whose folder is in no repository has no such line', (await bar.count()) === 0)
+
+  // What the page never asks for, asked all the same.
+  const token = await phone.evaluate(() => localStorage.getItem('oyakata-phone-token'))
+  const ask = async (query, headers = { authorization: `Bearer ${token}` }) => {
+    const res = await fetch(`${base}/api/changes?${query}`, { headers })
+    return { status: res.status, body: await res.text() }
+  }
+  check('without a phone’s token the changes are refused', (await ask('session=s_page', {})).status === 401)
+  const ignored = await ask('session=s_page&group=uncommitted&path=.env')
+  check('a file git ignores is not read', ignored.status === 200 && ignored.body === '{"diff":null}', ignored.body.slice(0, 80))
+  check('nor one outside the folder', (await ask(`session=s_page&group=uncommitted&path=${encodeURIComponent('../state.json')}`)).status === 400)
+  const unknown = await ask('session=s_none')
+  check('a session that is not there has no changes', unknown.status === 200 && JSON.parse(unknown.body).changes.total.files === 0, unknown.body.slice(0, 80))
+} finally {
+  await app.close().catch(() => {})
+}
+
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)

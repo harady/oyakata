@@ -32,6 +32,11 @@ export interface Session {
   createdAt: number
   /** The vendor's own conversation ID, used to resume after a restart. */
   vendorSessionId?: string
+  /**
+   * Claude Code: when the conversation `vendorSessionId` names was cleared here (`/clear`), until the
+   * next message gives the session its new one. Started again meanwhile, it does not resume it.
+   */
+  clearedAt?: number
   /** The account of the agent it runs with (see accounts.ts); its conversation is kept in that account's folder. Unset: the usual one. */
   account?: VendorAccount
   /** Model and effort the agent starts with. Unset means the vendor's own default. */
@@ -190,6 +195,7 @@ export * from './closedTabs.ts'
 export * from './pageNotes.ts'
 export * from './statePatch.ts'
 export * from './mobile.ts'
+export * from './mobileChanges.ts'
 export * from './relay.ts'
 export * from './webPush.ts'
 export * from './devData.ts'
@@ -913,7 +919,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = (s.sessions as Session[]).filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, account, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, foldedAt, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, chosenPermission, ...rest } = x as Session & {
+    const { vendorSessionId, clearedAt, account, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, foldedAt, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, chosenPermission, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -960,6 +966,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     if (typeof note === 'string' && cleanNote(note)) out.note = cleanNote(note)
     if (typeof chosenPermission === 'string' && /^[\w-]{1,40}$/.test(chosenPermission)) out.chosenPermission = chosenPermission
     if (isValidVendorSessionId(vendorSessionId)) out.vendorSessionId = vendorSessionId
+    if (out.vendor === 'claude' && out.vendorSessionId && typeof clearedAt === 'number' && Number.isFinite(clearedAt) && clearedAt > 0) out.clearedAt = clearedAt
     const cleanedAccount = hasAccounts(out.vendor) ? cleanAccount(account) : undefined
     if (cleanedAccount) out.account = cleanedAccount
     const cleanLaunch = cleanLaunchOptions(launch)
