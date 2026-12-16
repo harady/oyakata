@@ -21,6 +21,8 @@ overrides:
   'tar@<8.0.2': ^8.0.2
   'cross-spawn@>=7.0.0 <7.1.1': ^7.1.1
   'minimatch@>=7.0.0 <11.0.8': ^11.0.8
+  # semver 7 is brought in by app-builder-lib (packaging) and by electron-updater (which the app runs).
+  'semver@>=7.0.0 <7.8.6': ^7.8.6
   # remark-math still asks for katex 0.16; the app already ships this version.
   'katex@<0.18.2': 0.18.10
 
