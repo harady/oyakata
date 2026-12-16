@@ -8,6 +8,7 @@ import { pause, tryNow } from './linkWatch'
 import { forgetRelay, RelayLink, relayInviteFromPage, RelayUnreached } from './relayLink'
 import { onNoteTapped, refreshPush, turnPushOff } from './pagePush'
 import { PhoneSettings, PushOffer } from './phoneSettings'
+import { ownPhoneName, tellPhoneName } from './phoneName'
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { phoneTurns, STATUS_SHORT_LABEL, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
@@ -63,21 +64,13 @@ async function pairFromAddress(): Promise<string | null> {
   const res = await phoneFetch('/api/pair', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ code, name: phoneName() }),
+    body: JSON.stringify({ code, name: await ownPhoneName() }),
   })
   if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `HTTP ${res.status}`)
   const { token } = (await res.json()) as { token: string }
   saveItem(UNHEARD_KEY, null)
   saveToken(token)
   return token
-}
-
-/** A short name for this phone, for the list of paired phones on the computer. */
-function phoneName(): string {
-  const ua = navigator.userAgent
-  const device = /iPhone|iPad|Android|Pixel|Galaxy/.exec(ua)?.[0] ?? 'Phone'
-  const browser = /CriOS|Chrome/.test(ua) ? 'Chrome' : /FxiOS|Firefox/.test(ua) ? 'Firefox' : /Safari/.test(ua) ? 'Safari' : ''
-  return [device, browser].filter(Boolean).join(' ')
 }
 
 type Phase = { kind: 'pairing' } | { kind: 'unpaired'; error?: string } | { kind: 'live'; snapshot: MobileSnapshot | null; connected: boolean; /** The relay has no such computer connected: it sleeps, or the app is closed. */ noComputer?: boolean }
@@ -151,6 +144,8 @@ function App() {
       if (!token) return setPhase({ kind: 'unpaired' })
       setPhoneToken(token)
       void refreshPush(token)
+      // A phone paired before it could say its model says it now.
+      void ownPhoneName().then((own) => tellPhoneName(token, { own }))
       // What was there last time, until the computer answers.
       const seen = lastSeen()
       if (seen) {
@@ -234,7 +229,7 @@ function App() {
     return <NewSession choices={phase.snapshot.start} link={<>{link}{lost(true)}</>} onBack={() => setStarting(false)} onStarted={(id) => { setStarting(false); show(id) }} />
   }
   if (settings && phase.kind === 'live' && !opened) {
-    return <PhoneSettings computer={phase.snapshot?.computer} name={phoneName()} onBack={() => history.back()} onUnpair={unpair} />
+    return <PhoneSettings computer={phase.snapshot?.computer} onBack={() => history.back()} onUnpair={unpair} />
   }
   if (opened) return <ChatScreen session={opened} lost={lost(false)} onBack={() => history.back()} />
 

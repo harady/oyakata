@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { t } from '../i18n'
 import { loadItem, saveItem } from '../storage'
 import { installApp, installWay, onInstallChanged } from './pageInstall'
+import { ownPhoneName, tellPhoneName } from './phoneName'
 import { pushState, turnPushOff, turnPushOn, type PushState } from './pagePush'
 
 const TOKEN_KEY = 'oyakata-phone-token'
@@ -56,12 +57,27 @@ export function PushOffer(props: { onShown: (shown: boolean) => void }) {
   )
 }
 
-export function PhoneSettings(props: { computer?: { name: string; version: string }; name: string; onBack: () => void; onUnpair: () => Promise<void> }) {
+export function PhoneSettings(props: { computer?: { name: string; version: string }; onBack: () => void; onUnpair: () => Promise<void> }) {
   const { state, busy, change } = usePush()
   const [, setSeen] = useState(0)
   const [leaving, setLeaving] = useState(false)
   useEffect(() => onInstallChanged(() => setSeen((n) => n + 1)), [])
   const way = installWay()
+  // The computer's name for this phone; null until it says (or from an app too old to).
+  const [name, setName] = useState<string | null>(null)
+  const [typed, setTyped] = useState<string | null>(null)
+  const [own, setOwn] = useState('')
+  useEffect(() => {
+    void ownPhoneName().then(async (said) => {
+      setOwn(said)
+      setName(await tellPhoneName(loadItem(TOKEN_KEY) ?? '', { own: said }))
+    })
+  }, [])
+  const save = async () => {
+    const kept = await tellPhoneName(loadItem(TOKEN_KEY) ?? '', { own, given: typed ?? '' })
+    if (kept) setName(kept)
+    setTyped(null)
+  }
   const installed = matchMedia('(display-mode: standalone)').matches
   return (
     <div className="phone">
@@ -87,7 +103,12 @@ export function PhoneSettings(props: { computer?: { name: string; version: strin
       </section>
       <section className="phone-setting">
         <h2>{t('This phone')}</h2>
-        <p>{props.name}</p>
+        {name === null ? <p>{own}</p> : (
+          <form className="phone-rename" onSubmit={(e) => { e.preventDefault(); void save() }}>
+            <input value={typed ?? name} aria-label={t('Name of this phone')} maxLength={60} onChange={(e) => setTyped(e.currentTarget.value)} />
+            <button type="submit" className="phone-new" disabled={typed === null || typed === name}>{t('Save')}</button>
+          </form>
+        )}
       </section>
       {props.computer && (
         <section className="phone-setting phone-computer">

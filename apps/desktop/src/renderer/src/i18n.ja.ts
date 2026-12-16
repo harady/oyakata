@@ -419,6 +419,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Opened as an installed app.': 'インストールしたアプリとして開いています。',
   'Install it from the browser’s menu: Add to Home screen.': 'ブラウザーのメニューの「ホーム画面に追加」からインストールできます。',
   'This phone': 'このスマートフォン',
+  'Name of this phone': 'このスマートフォンの名前',
+  'Each browser a phone pairs with is listed on its own.': 'ペアリングはブラウザーごとに一覧に出ます。',
   'Connected computer': '接続中の PC',
   'Unpair this phone': 'このスマートフォンのペアリングを解除',
   'The computer did not hear that this phone left. Remove it there too: Settings, Phone.': '解除が PC に届きませんでした。PC の「設定」→「スマートフォン」でも削除してください。',

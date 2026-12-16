@@ -180,6 +180,20 @@ export function mobileDeviceName(raw: unknown): string {
 }
 
 /**
+ * What a phone is called after it says so again: `given` is the name the person typed (empty: back to
+ * the phone's own), `own` is what the phone calls itself. A name the person gave stays until they change
+ * it; null when nothing changes.
+ */
+export function renamedMobileDevice(device: { name: string; named?: boolean }, said: { own?: unknown; given?: unknown }): { name: string; named?: true } | null {
+  const own = typeof said.own === 'string' && said.own.trim() ? mobileDeviceName(said.own) : null
+  if (typeof said.given === 'string') {
+    if (said.given.trim()) return { name: mobileDeviceName(said.given), named: true }
+    return { name: own ?? device.name }
+  }
+  return !device.named && own && own !== device.name ? { name: own } : null
+}
+
+/**
  * Whether a request that came through Tailscale may be taken: only from the person this
  * computer belongs to, as Tailscale names them (`Tailscale-User-Login`), so others in the same
  * tailnet are not let in. A request with no such name came from this computer itself.
