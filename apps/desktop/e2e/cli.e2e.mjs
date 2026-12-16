@@ -292,6 +292,22 @@ try {
   const terminals = await inventory('terminal', 'list')
   check('terminal list includes the live shell, not saved sessions that never started', terminals.length === 1 &&
     terminals[0].id === 's_cli' && terminals[0].agent === 'shell' && normalize(terminals[0].folder) === normalize(repo), JSON.stringify(terminals))
+  // Its terminal read: the command run there and its output, a line typed over as it was left.
+  const readTerminal = (...args) => post(cliUrl, { args: ['terminal', 'read', ...args], cwd: repo }).then((r) => r.json())
+  await page.locator('.pane .xterm:visible').first().click()
+  writeFileSync(join(userData, 'build.mjs'), "process.stdout.write(`50%\\r100%\\n${6 * 7}-read-me\\n`)\n")
+  await page.keyboard.type(`node "${join(userData, 'build.mjs')}"`)
+  await page.keyboard.press('Enter')
+  let read
+  for (let i = 0; i < 100 && !/^42-read-me$/m.test(read?.message ?? ''); i++) {
+    await page.waitForTimeout(100)
+    read = await readTerminal('s_cli')
+  }
+  check('terminal read prints the command and its output as the terminal shows them', read.ok && /build\.mjs/.test(read.message) && /^100%\n42-read-me$/m.test(read.message) && !/\x1b|\r/.test(read.message), JSON.stringify(read.message.slice(-400)))
+  const two = await readTerminal('s_cli', '--lines', '2')
+  check('and only as many lines as asked for', two.ok && /the latest 2 lines of its terminal\n\n[^\n]+\n[^\n]+$/.test(two.message), JSON.stringify(two.message))
+  const still = await readTerminal('s_claude')
+  check('one that is not running says so', !still.ok && /is not running/.test(still.message), still.message)
   const agents = await inventory('agent', 'installed')
   check('agent installed finds a command on PATH and honors the configured default', agents.some((row) => row.id === 'grok') &&
     agents.some((row) => row.id === 'claude' && row.default === true) && agents.some((row) => row.id === 'antigravity') && !agents.some((row) => row.id === 'shell'), JSON.stringify(agents))

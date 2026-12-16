@@ -81,6 +81,14 @@ export interface Terminal {
    * will not come because the terminal has ended.
    */
   replay(viewOnly?: boolean): boolean
+  /** What it printed lately, for the app itself (see readTerminal); null when it cannot be had. */
+  recent(): Promise<RecentOutput | null>
+}
+
+/** What a terminal printed lately, and the size it draws at. */
+export interface RecentOutput {
+  data: string
+  size: TerminalSize
 }
 
 interface TerminalExit {
@@ -129,6 +137,8 @@ const HOST_FIND_MS = 3_000
  * host answers only once the computer that slept meanwhile has woken.
  */
 const SPAWN_MS = 15_000
+/** How long the host is given to say what a terminal printed. */
+const READ_MS = 5_000
 
 class Listeners<T> {
   private list: ((value: T) => void)[] = []
@@ -170,6 +180,9 @@ class HostedTerminal implements Terminal {
     if (this.ended) return false
     this.host.send({ t: 'attach', id: this.id, pid: this.pid, viewOnly })
     return true
+  }
+  recent(): Promise<RecentOutput | null> {
+    return this.ended ? Promise.resolve(null) : this.host.read(this.id)
   }
   onStatus(listener: (status: TrackedStatus) => void): void {
     this.statuses.add(listener)
@@ -298,6 +311,7 @@ class HostConnection {
     readonly keepsStatus: boolean,
     /** Whether it starts a shell after a terminal's first process (see HostSpawn.then); one of an earlier version does not. */
     readonly shellAfter: boolean,
+    readonly reads: boolean,
     private readonly onClose: () => void,
   ) {
     for (const t of found) if (typeof t?.id === 'string' && typeof t.pid === 'number') this.found.set(t.id, t)
@@ -322,6 +336,24 @@ class HostConnection {
   /** The sessions whose terminals it runs, taken up or not. */
   sessions(): string[] {
     return [...new Set([...[...this.running.values()].filter((t) => !t.ended).map((t) => t.id), ...this.found.keys()])]
+  }
+
+  private readonly reading = new Map<number, (output: RecentOutput | null) => void>()
+
+  /** What a terminal printed lately; null for one that ended, or a host of an earlier version. */
+  read(id: string): Promise<RecentOutput | null> {
+    if (this.closed || !this.reads) return Promise.resolve(null)
+    const rid = this.nextRid++
+    return new Promise((resolve) => {
+      const done = (output: RecentOutput | null) => {
+        clearTimeout(timer)
+        this.reading.delete(rid)
+        resolve(output)
+      }
+      const timer = setTimeout(() => done(null), READ_MS)
+      this.reading.set(rid, done)
+      this.send({ t: 'read', rid, id })
+    })
   }
 
   spawn(id: string, spawn: HostSpawn, kind: HostProcessKind = 'terminal'): Promise<HostedTerminal> {
@@ -380,6 +412,9 @@ class HostConnection {
       case 'data':
       case 'replay':
         this.running.get(`${m.id}\n${m.pid}`)?.received(m.data, m.t === 'replay', m.t === 'replay' ? m.size : undefined)
+        return
+      case 'read':
+        this.reading.get(m.rid)?.(typeof m.data === 'string' && m.size ? { data: m.data, size: m.size } : null)
         return
       case 'exit': {
         const key = `${m.id}\n${m.pid}`
@@ -452,6 +487,7 @@ class HostConnection {
       asked.done(new Error('The session host stopped'))
     }
     this.asked.clear()
+    for (const done of [...this.reading.values()]) done(null)
     for (const terminal of this.running.values()) terminal.end(-1)
     this.running.clear()
     this.found.clear()
@@ -559,6 +595,7 @@ function inProcess(spawn: HostSpawn): Terminal {
     },
     statusHook: (event) => tracker.hook(event),
     approvalAnswered: () => tracker.approvalAnswered(),
+    recent: async () => (ended ? null : { data: kept.text(), size }),
     replay: () => {
       if (ended) return false
       queueMicrotask(() => {
@@ -698,7 +735,7 @@ function connectionOn(socket: Socket, hello: Extract<FromHost, { t: 'hello' }>):
   // The hooks' addresses are made from these: never in the log.
   hideInLog(hooks?.secret)
   hideInLog(hooks?.sharedKey)
-  const c = new HostConnection(socket, hello.terminals ?? [], hooks, hello.keepsStatus === true, hello.shellAfter === true, () => {
+  const c = new HostConnection(socket, hello.terminals ?? [], hooks, hello.keepsStatus === true, hello.shellAfter === true, hello.reads === true, () => {
     // A host the app ends or leaves is let go of first (see endHost and leaveSessionHost): this
     // one went by itself, and took its terminals with it.
     if (connection !== c) return
@@ -953,6 +990,14 @@ export async function spawnPipe(id: string, spawn: HostSpawn): Promise<Terminal>
 export function hostHookKeys(): HostHooks | null {
   return connection && !connection.closed ? connection.hooks : null
 }
+
+/** What the terminal a host left running printed lately, while it is not taken up yet (see foundTerminal). */
+export async function foundTerminalOutput(id: string): Promise<RecentOutput | null> {
+  return foundTerminal(id) && connection ? connection.read(id) : null
+}
+
+/** Whether the host can say what its terminals printed: one left running by an earlier version cannot. */
+export const hostReads = (): boolean => !connection || connection.closed || connection.reads
 
 /**
  * The terminal a host left running runs for this session, not taken up yet (a tab behind another,

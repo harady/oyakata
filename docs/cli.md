@@ -165,6 +165,7 @@ oyakata ask --agent codex "How does the sandbox work?"
 | --- | --- |
 | `oyakata status [--json]` | Checks that the app answers, and says how many sessions are in what state. |
 | `oyakata terminal list [--json]` | Lists the running terminal sessions. |
+| `oyakata terminal read <name or ID> [--lines <n>]` | Prints the latest lines of a session's terminal as it shows them: the commands run there and their output (120 lines by default, at most 2000). So you can ask an agent why a build in the next terminal failed, without pasting it. The agent runs it as any other command, so a permission mode that asks before commands asks before this one. |
 | `oyakata agent installed [--json]` | Lists the agent programs found on this computer that `session new` can start. It looks for the programs without running them or checking sign-in. |
 | `oyakata debug profile [--seconds <n>]` | Measures where the app's time goes for a while (default 60 seconds, from 5 to 300): CPU by function, file reads and messages. The result is kept in the app's logs folder and holds no conversation text. |
 | `oyakata guide` | Prints the guide the agents are given. |
