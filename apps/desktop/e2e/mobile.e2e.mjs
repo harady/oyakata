@@ -387,6 +387,24 @@ try {
   await phone.goBack().catch(() => {})
   check('back goes to the list', await until(async () => (await phone.locator('.phone-sessions').count()) === 1))
 
+  {
+    // Back on the list: where the browser can install the page, a line offers it once.
+    await phone.evaluate(() => {
+      const e = new Event('beforeinstallprompt', { cancelable: true })
+      e.prompt = async () => (window.installAsked = (window.installAsked ?? 0) + 1)
+      e.userChoice = Promise.resolve({ outcome: 'dismissed' })
+      window.dispatchEvent(e)
+    })
+    const offer = phone.locator('.phone-offer')
+    check('a browser that can install the page is offered it', await until(async () => (await offer.count()) === 1))
+    await phone.locator('.phone-offer-yes').click()
+    check('the offer’s button asks the browser', await until(async () => (await phone.evaluate(() => window.installAsked)) === 1))
+    await phone.evaluate(() => window.dispatchEvent(Object.assign(new Event('beforeinstallprompt', { cancelable: true }), { prompt: async () => {}, userChoice: Promise.resolve({ outcome: 'dismissed' }) })))
+    await phone.locator('.phone-offer-no').click()
+    await phone.evaluate(() => window.dispatchEvent(Object.assign(new Event('beforeinstallprompt', { cancelable: true }), { prompt: async () => {}, userChoice: Promise.resolve({ outcome: 'dismissed' }) })))
+    check('put away, it is not offered again', (await offer.count()) === 0)
+  }
+
   // A new session from the phone: an agent, a folder worked in lately, and the first message.
   const before = saved().sessions.length
   await phone.getByRole('button', { name: 'New session' }).click()

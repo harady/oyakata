@@ -18,6 +18,7 @@ import { loadItem, loadJson, saveItem, saveJson } from '../storage'
 import { TurnAnswer } from '../turnAnswer'
 import { agoText } from '../usage'
 import { PhoneChanges, phoneChangesShown } from './phoneChanges'
+import { dismissInstall, installApp, installDismissed, installWay, onInstallChanged } from './pageInstall'
 import '../styles.css'
 import './mobile.css'
 
@@ -226,6 +227,7 @@ function App() {
           <p>{t('This phone is not paired. On the computer, open Oyakata, Settings, Phone, and scan the pairing code shown there.')}</p>
         </div>
       )}
+      {phase.kind === 'live' && phase.snapshot && <InstallOffer />}
       {turns.length > 0 && (
         <PhoneTurns
           turns={turns}
@@ -270,6 +272,21 @@ function LinkLost(props: { noComputer: boolean; shown: boolean; linkShown: boole
       {why}
       {old && <span>{t('Last updated {ago}', { ago: agoText(at, now) })}</span>}
     </p>
+  )
+}
+
+/** Offers to keep the page on the home screen as an app, until it is, or the offer is put away. */
+function InstallOffer() {
+  const [, setSeen] = useState(0)
+  useEffect(() => onInstallChanged(() => setSeen((n) => n + 1)), [])
+  const way = installWay()
+  if (way === 'none' || installDismissed()) return null
+  return (
+    <aside className="phone-offer">
+      <p>{way === 'share' ? t('To install Oyakata as an app, tap Share, then Add to Home Screen.') : t('Keep Oyakata on this phone as an app.')}</p>
+      {way === 'prompt' && <button type="button" className="phone-offer-yes" onClick={() => void installApp()}>{t('Install app')}</button>}
+      <button type="button" className="phone-offer-no" onClick={dismissInstall}>{t('Not now')}</button>
+    </aside>
   )
 }
 
