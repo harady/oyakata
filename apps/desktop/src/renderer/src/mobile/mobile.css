@@ -45,3 +45,8 @@ body { -webkit-text-size-adjust: 100%; }
 .phone-turns .turn-title { max-width: 60%; }
 .phone-turns .turn-pick { color: inherit; font: inherit; }
 .phone-turns .turn-write textarea { font-size: 16px; }
+
+/* "/" and "@" in the message box: five rows at most, each as tall as a finger. */
+.phone .picker { max-height: 244px; overscroll-behavior: contain; }
+.phone .picker li { min-height: 44px; justify-content: center; padding: 6px 12px; }
+.phone .picker li.picker-heading { min-height: 0; padding: 8px 12px 2px; }

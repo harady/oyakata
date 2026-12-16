@@ -52,7 +52,7 @@ export function usePicker(session: Session, text: string, setText: (value: strin
     }
     if (trigger?.kind === 'file' && (files === null || Date.now() - filesAt.current > FILES_FRESH_MS)) {
       filesAt.current = Date.now()
-      void window.oyakata.composerFiles(session.cwd).then(setFiles, () => setFiles([]))
+      void window.oyakata.composerFiles(session.cwd, session.id).then(setFiles, () => setFiles([]))
     }
   }, [trigger?.kind, commands, files, session.vendor, session.cwd, session.id])
   // A chat with no terminal says which skills and commands it takes once it has started: the list

@@ -134,6 +134,9 @@ import {
   sessionAccountFolder,
 } from './appState'
 import { lastAnswer } from './sessionRead'
+import { discoveredCommands, folderFiles } from './composerSources'
+import { acpCommands } from './acpSessions'
+import { streamCommands } from './claudeStreamSessions'
 
 // Development and test hooks:
 //   OYAKATA_USER_DATA    use a separate data folder (keeps tests away from your real state)
@@ -656,6 +659,12 @@ app.whenReady().then(async () => {
       lastAnswer: async (sessionId) => {
         const session = sessionById(sessionId)
         return (session && (await lastAnswer(session))) ?? ''
+      },
+      composerList: async (sessionId, kind) => {
+        const session = sessionById(sessionId)
+        if (!session) return []
+        if (kind === 'files') return folderFiles(session.cwd)
+        return [...streamCommands(sessionId), ...acpCommands(sessionId), ...discoveredCommands(session.vendor, session.cwd, session.account?.folder)]
       },
       answerApproval: (id, answer) => {
         const asked = pendingApprovals().find((r) => r.id === id)

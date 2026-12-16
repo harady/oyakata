@@ -838,7 +838,7 @@ export interface OyakataApi {
    */
   composerCommands(vendor: string, cwd: string, sessionId?: string): Promise<CommandItem[]>
   /** A folder's files, relative to it. */
-  composerFiles(cwd: string): Promise<string[]>
+  composerFiles(cwd: string, sessionId?: string): Promise<string[]>
   findFileContents(folder: string, query: string): Promise<FileContentSearch>
   /**
    * Installed and signed in? Cached until `force`; the model lists and default

@@ -2,7 +2,7 @@
 // a session's terminal (see chatTerminal.ts) goes to the app over HTTP, with the phone's token.
 // Only what the chat needs is here; anything else does nothing and gives nothing.
 
-import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileStart, type SessionStatus } from '@oyakata/core'
+import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileStart, type SessionStatus } from '@oyakata/core'
 import { setChatTerminal } from '../chatTerminal'
 import { phonePhoto } from './phonePhoto'
 import { ANSWER_NOW_MS, LinkWatch, pause, tryNow } from './linkWatch'
@@ -215,6 +215,15 @@ function followChat(sessionId: string, from: number): void {
 
 // --- What a session's terminal is asked, done by the app -------------------------------------------------
 
+async function composerList(sessionId: string, kind: 'commands' | 'files'): Promise<unknown[]> {
+  try {
+    const res = await phoneFetch(`/api/composer?session=${encodeURIComponent(sessionId)}&kind=${kind}`, { headers: headers() })
+    return res.ok ? (((await res.json()) as { items?: unknown[] }).items ?? []) : []
+  } catch {
+    return []
+  }
+}
+
 async function act(sessionId: string, what: MobileAct): Promise<boolean> {
   return (await post('/api/act', { session: sessionId, act: what }))?.ok === true
 }
@@ -294,8 +303,9 @@ const known: Record<string, unknown> = {
   openFile: async () => '',
   fileExists: async () => false,
   editors: async () => [],
-  composerCommands: async () => [],
-  composerFiles: async () => [],
+  // Asked of the computer (it knows the session's folder), once when the box first needs the list.
+  composerCommands: async (_vendor, _cwd, sessionId) => (sessionId ? ((await composerList(sessionId, 'commands')) as CommandItem[]) : []),
+  composerFiles: async (_cwd, sessionId) => (sessionId ? ((await composerList(sessionId, 'files')) as string[]) : []),
   findFileContents: async () => ({ matches: [], partial: false }),
   watchFolder: async () => undefined,
   unwatchFolder: () => undefined,
