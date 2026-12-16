@@ -12,9 +12,11 @@ import {
   pictureGoesByPath,
   runsChatOnly,
   CHAT_IMAGE_MAX_BYTES,
+  knownCommandIn,
   MOBILE_MAX_PHOTOS,
   sendWhileWorking,
   takesMessagesInTurn,
+  usesAcp,
   usesCodexAppServer,
   vendorById,
   vendorProgram,
@@ -210,6 +212,9 @@ export function Composer(props: {
   const [sideText, setSideText] = useState('')
   const [sideReply, setSideReply] = useState<CodexSideReply>()
   const [sideError, setSideError] = useState<string>()
+  /** The command typed that this agent has not got: it was not sent, and the words stay in the box. */
+  const [missingCommand, setMissingCommand] = useState<string>()
+  useEffect(() => setMissingCommand(undefined), [text])
   const [sidePending, setSidePending] = useState(false)
   const sideRequest = useRef<string | null>(null)
   const cancelSide = useCallback(() => {
@@ -509,6 +514,7 @@ export function Composer(props: {
     // Looked at again now: a screen may have opened since the last look.
     if (sending.current || isDraftQueueing(session.id) || !hasMessage) return false
     setSideError(undefined)
+    setMissingCommand(undefined)
     if (mcpDraft) {
       setMcpOpen(true)
       setText('')
@@ -531,6 +537,23 @@ export function Composer(props: {
     if (claudeSideDraft && !props.onShowTerminal) {
       setSideError('Claude Code side chat is available in the terminal.')
       return false
+    }
+    // A chat run over ACP sends what the agent does not list as a command to the model as words, which
+    // answers that it cannot, and spends its allowance doing so: a command the app knows from another
+    // agent that this one has not got is not sent.
+    const named = !attachments.length && usesAcp(session) ? knownCommandIn(text) : null
+    if (named) {
+      sending.current = true
+      try {
+        // Only a list the agent said counts: before it has, or where the page cannot ask, it is not "none".
+        const offered = await window.oyakata.acpCommandNames(session.id).catch(() => null)
+        if (offered && !offered.includes(named)) {
+          setMissingCommand(named)
+          return false
+        }
+      } finally {
+        sending.current = false
+      }
     }
     if (!anyway && lookForSelector()) return false
     if (props.attachmentsLoading) {
@@ -936,6 +959,7 @@ export function Composer(props: {
       {props.photoNote && <div className="composer-note ask" role="status">{t(props.photoNote)}</div>}
       {props.attachmentsError && <div className="composer-note ask" role="status">{t('Some draft attachments could not be saved or removed.')}</div>}
       {sideError && <div className="composer-note ask" role="alert">{t(sideError)}</div>}
+      {missingCommand && <div className="composer-note ask" role="alert">{t('{agent} has no /{name}, so the message was not sent.', { agent: label, name: missingCommand })}</div>}
       {mcpOpen && <McpPanel sessionId={session.id} folder={session.cwd} onClose={() => setMcpOpen(false)} />}
       {sideOpen && (
         <section className="side-question" aria-label={t('Side chat')} onKeyDown={(event) => {

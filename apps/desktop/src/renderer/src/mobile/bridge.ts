@@ -317,6 +317,7 @@ const known: Record<string, unknown> = {
   editors: async () => [],
   // Asked of the computer (it knows the session's folder) when the box first needs the list.
   composerCommands: async (_vendor: string, _cwd: string, sessionId?: string) => (sessionId ? ((await composerList(sessionId, 'commands')) as CommandItem[]) : []),
+  acpCommandNames: async () => null,
   composerFiles: async (_cwd: string, sessionId?: string) => (sessionId ? ((await composerList(sessionId, 'files')) as string[]) : []),
   findFileContents: async () => ({ matches: [], partial: false }),
   watchFolder: async () => undefined,
