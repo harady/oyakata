@@ -4,6 +4,7 @@
 
 import type { ChatAttachment, CodexModelSwitchMenu, KeyStep, Session, SessionStatus } from '@oyakata/core'
 import type { CodexSideReply } from '../../shared/api'
+import type { PendingAttachment } from './attachments'
 
 export interface ChatTerminal {
   /**
@@ -13,6 +14,8 @@ export interface ChatTerminal {
   readonly remote?: true
   /** Opens a desktop chat's web link according to the browser preference. */
   openWebLink?(url: string, alternate: boolean): void
+  /** The phone's page only: makes a photo chosen in the message box ready to send; null when it could not be. */
+  addPhoto?(file: File): Promise<PendingAttachment | null>
   /** Sends a message to the agent (once it is ready for one); false when it could not be sent. */
   sendMessage(sessionId: string, text: string, vendor?: string, attachments?: readonly ChatAttachment[]): boolean | Promise<boolean>
   /** Local desktop only: starts or closes a side question without routing it to the terminal. */

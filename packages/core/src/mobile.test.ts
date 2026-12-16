@@ -90,6 +90,14 @@ test('a paired phone is named in one short line', () => {
 test('a phone asks only for what the chat does: a message, keys, or Esc', () => {
   assert.deepEqual(parseMobileAct({ kind: 'message', text: 'go on' }), { kind: 'message', text: 'go on' })
   assert.deepEqual(parseMobileAct({ kind: 'escape' }), { kind: 'escape' })
+  // Photos are named by the ids the app gave, up to four, with words or without; never a path.
+  assert.deepEqual(parseMobileAct({ kind: 'message', text: 'look', photos: ['abc12345_-XY'] }), { kind: 'message', text: 'look', photos: ['abc12345_-XY'] })
+  assert.deepEqual(parseMobileAct({ kind: 'message', text: '', photos: ['abc12345'] }), { kind: 'message', text: '', photos: ['abc12345'] })
+  assert.equal(parseMobileAct({ kind: 'message', text: 'x', photos: ['C:\\Users\\a.png'] }), null)
+  assert.equal(parseMobileAct({ kind: 'message', text: 'x', photos: ['abc12345', 'abc12346', 'abc12347', 'abc12348', 'abc12349'] }), null)
+  assert.equal(parseMobileAct({ kind: 'message', text: 'x', photos: 'abc12345' }), null)
+  assert.equal(parseMobileAct({ kind: 'message', text: ' ', photos: [] }), null)
+  assert.deepEqual(parseMobileAct({ kind: 'message', text: 'x', attachments: [{ path: '/etc/passwd', image: false }] }), { kind: 'message', text: 'x' })
   assert.deepEqual(parseMobileAct({ kind: 'keys', steps: [{ raw: '\x1b[B' }, { text: 'Blue' }, { raw: '\r' }] }), { kind: 'keys', steps: [{ raw: '\x1b[B' }, { text: 'Blue' }, { raw: '\r' }] })
   // Nothing else, and nothing too big.
   assert.equal(parseMobileAct({ kind: 'message', text: '   ' }), null)

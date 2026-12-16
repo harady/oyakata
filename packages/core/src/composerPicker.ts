@@ -104,6 +104,19 @@ export function builtInCommands(vendor: string): readonly CommandItem[] {
 }
 
 /**
+ * The name of a command a message starts with and no more (`/rewind`, `/btw a question`), when it is one
+ * the app knows from an agent: a built-in command of any of them, or one that opens a screen of its own. Null
+ * for a message that is not a command, or whose first word is a name the app does not know (a path such as
+ * `/etc/hosts`, a skill, a command of someone's own), so what is not known is sent as it always was.
+ */
+export function knownCommandIn(message: string): string | null {
+  const name = /^\/([^\s/]+)(?:\s[\s\S]*)?$/.exec(message.trim())?.[1]
+  if (!name) return null
+  const known = Object.values(NOT_OFFERED_SCREENS).some((names) => names.includes(name)) || Object.values(BUILT_IN).some((list) => list.some((c) => c.name === name))
+  return known ? name : null
+}
+
+/**
  * The name and description in a skill's or command's front matter (the
  * `---` block at the top of SKILL.md or a command file). Null without one.
  */

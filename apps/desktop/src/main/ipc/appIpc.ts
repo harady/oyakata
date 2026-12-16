@@ -25,7 +25,7 @@ import { cliAnswered } from '../cli'
 import { registerCodexHandoffIpc } from '../codexHandoff'
 import { currentCodexNames } from '../codexNames'
 import { discoveredCommands, findFileContents, folderFiles, imagePreview } from '../composerSources'
-import { acpCommands } from '../acpSessions'
+import { acpCommandNames, acpCommands } from '../acpSessions'
 import { streamCommands } from '../claudeStreamSessions'
 import type { DraftAttachments } from '../draftAttachments'
 import { editorById, editorPosition, editorUrl, installedEditors } from '../editors'
@@ -452,6 +452,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
       ? [...(typeof sessionId === 'string' ? [...streamCommands(sessionId), ...acpCommands(sessionId), ...(sessionById(sessionId) && acpForksChat(sessionById(sessionId)!.vendor) ? [FORK_COMMAND] : [])] : []), ...discoveredCommands(vendor, cwd, typeof sessionId === 'string' ? sessionById(sessionId)?.account?.folder : undefined)]
       : [],
   )
+  ipcMain.handle('composer:acp-command-names', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? acpCommandNames(sessionId) : null))
   ipcMain.handle('composer:files', (_e, cwd: unknown) => (typeof cwd === 'string' ? folderFiles(cwd) : []))
   ipcMain.handle('files:find-contents', (_e, folder: unknown, query: unknown) => findFileContents(folder, query))
   ipcMain.handle('agent:messageName', (_e, vendorSessionId: unknown) =>
