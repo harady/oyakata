@@ -36,6 +36,11 @@ export function firstMessageNotSent(sessionId: string, text: string): void {
   tell()
 }
 
+/** Another message went since: nothing more is said of the one that did not. */
+export function forgetUnsent(sessionId: string): void {
+  if (unsent.delete(sessionId)) tell()
+}
+
 /** The first message of a session that did not go (firstMessageNotSent); null when there is none. */
 export function unsentFirstMessage(sessionId: string): string | null {
   return unsent.get(sessionId) ?? null

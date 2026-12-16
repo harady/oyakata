@@ -57,7 +57,7 @@ export function PushOffer(props: { onShown: (shown: boolean) => void }) {
   )
 }
 
-export function PhoneSettings(props: { computer?: { name: string; version: string }; onBack: () => void; onUnpair: () => Promise<void> }) {
+export function PhoneSettings(props: { computer?: { name: string; version: string }; /** It does not do all this page can. */ older: boolean; onBack: () => void; onUnpair: () => Promise<void> }) {
   const { state, busy, change } = usePush()
   const [, setSeen] = useState(0)
   const [leaving, setLeaving] = useState(false)
@@ -110,10 +110,11 @@ export function PhoneSettings(props: { computer?: { name: string; version: strin
           </form>
         )}
       </section>
-      {props.computer && (
+      {(props.computer || props.older) && (
         <section className="phone-setting phone-computer">
           <h2>{t('Connected computer')}</h2>
-          <p>{props.computer.name} · Oyakata {props.computer.version}</p>
+          {props.computer && <p>{props.computer.name} · Oyakata {props.computer.version}</p>}
+          {props.older && <p>{t('Oyakata on the computer is older than this page. Update it there to use all that the page can do.')}</p>}
         </section>
       )}
       <section className="phone-setting">

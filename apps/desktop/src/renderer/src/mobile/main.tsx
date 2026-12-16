@@ -3,7 +3,7 @@
 // a pairing code (`#pair=…` in the address, from the QR code in Settings → Phone), it keeps the
 // token it gets for it and sends it with every request; it never uses cookies.
 
-import { installPhoneBridge, phoneFetch, phoneLink, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
+import { installPhoneBridge, phoneFetch, phoneHas, phoneLink, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
 import { pause, tryNow } from './linkWatch'
 import { forgetRelay, RelayLink, relayInviteFromPage, RelayUnreached } from './relayLink'
 import { onNoteTapped, refreshPush, turnPushOff } from './pagePush'
@@ -11,7 +11,7 @@ import { PhoneSettings, PushOffer } from './phoneSettings'
 import { ownPhoneName, tellPhoneName } from './phoneName'
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { phoneTurns, STATUS_SHORT_LABEL, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
+import { PHONE_FEATURES, phoneMismatch, phoneTurns, STATUS_SHORT_LABEL, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
 import { AgentMark, STATUS_ICON } from '../agentMark'
 import { ChatView } from '../chat'
 import { unsentFirstMessage, waitingFirstMessage } from '../firstMessages'
@@ -74,7 +74,7 @@ async function pairFromAddress(): Promise<string | null> {
   return token
 }
 
-type Phase = { kind: 'pairing' } | { kind: 'unpaired'; error?: string } | { kind: 'live'; snapshot: MobileSnapshot | null; connected: boolean; /** The relay has no such computer connected: it sleeps, or the app is closed. */ noComputer?: boolean }
+type Phase = { kind: 'pairing' } | { kind: 'unpaired'; error?: string } | { kind: 'live'; snapshot: MobileSnapshot | null; connected: boolean; /** The relay has no such computer connected: it sleeps, or the app is closed. */ noComputer?: boolean } | { kind: 'mismatch'; /** Which side is too old for the other. */ old: 'page' | 'app' }
 
 function App() {
   const [phase, setPhase] = useState<Phase>({ kind: 'pairing' })
@@ -116,10 +116,17 @@ function App() {
           wait = RETRY_FIRST_MS
           // The computer answers again: the chats waiting to try again need not wait.
           tryNow()
+          let first = true
           await readLines(res, (message) => {
             if (message.kind !== 'snapshot' || !message.snapshot) return takeApprovalEvent(message)
             const snapshot = message.snapshot as MobileSnapshot
+            // Too far apart to understand the rest of it.
+            const old = phoneMismatch(snapshot)
+            if (old) return setPhase({ kind: 'mismatch', old })
             setLanguage(snapshot.language)
+            // Drawn again should the app turn out to do more than it says.
+            void setPhoneFeatures(snapshot, first).then((more) => more && setPhase((p) => ({ ...p })))
+            first = false
             setPhoneStatuses(snapshot.sessions)
             saveJson(SEEN_KEY, { at: Date.now(), snapshot } satisfies Seen)
             setPhase({ kind: 'live', snapshot, connected: true })
@@ -129,7 +136,7 @@ function App() {
           if (stopped) return
           noComputer = e instanceof RelayUnreached && e.noComputer
         }
-        setPhase((p) => ({ kind: 'live', snapshot: p.kind === 'live' ? p.snapshot : null, connected: false, noComputer }))
+        setPhase((p) => (p.kind === 'mismatch' ? p : { kind: 'live', snapshot: p.kind === 'live' ? p.snapshot : null, connected: false, noComputer }))
         await pause(wait)
         wait = Math.min(wait * 2, RETRY_MOST_MS)
       }
@@ -151,6 +158,7 @@ function App() {
       const seen = lastSeen()
       if (seen) {
         setLanguage(seen.snapshot.language)
+        void setPhoneFeatures(seen.snapshot, false)
         setPhoneStatuses(seen.snapshot.sessions)
       }
       setPhase({ kind: 'live', snapshot: seen?.snapshot ?? null, connected: false })
@@ -230,7 +238,7 @@ function App() {
     return <NewSession choices={phase.snapshot.start} link={<>{link}{lost(true)}</>} onBack={() => setStarting(false)} onStarted={(id) => { setStarting(false); show(id) }} />
   }
   if (settings && phase.kind === 'live' && !opened) {
-    return <PhoneSettings computer={phase.snapshot?.computer} onBack={() => history.back()} onUnpair={unpair} />
+    return <PhoneSettings computer={phase.snapshot?.computer} older={phase.snapshot !== null && !PHONE_FEATURES.every(phoneHas)} onBack={() => history.back()} onUnpair={unpair} />
   }
   if (opened) return <ChatScreen session={opened} lost={lost(false)} onBack={() => history.back()} />
 
@@ -245,6 +253,12 @@ function App() {
         )}
         {lost(true)}
       </header>
+      {phase.kind === 'mismatch' && (
+        <div className="phone-note" role="alert">
+          <p>{phase.old === 'app' ? t('Oyakata on the computer is too old for this page. Update it there.') : t('This page is too old for Oyakata on the computer. Reload it.')}</p>
+          {phase.old === 'page' && <button type="button" className="phone-new" onClick={() => location.reload()}>{t('Reload')}</button>}
+        </div>
+      )}
       {phase.kind === 'pairing' && <p className="phone-note">{t('Pairing…')}</p>}
       {phase.kind === 'unpaired' && (
         <div className="phone-note">
@@ -449,7 +463,7 @@ function ChatScreen(props: { session: MobileSession; lost: React.ReactNode; onBa
         <StatusBadge status={s.status} />
         {props.lost}
       </header>
-      <PhoneChanges key={s.id} session={s} />
+      {phoneHas('changes') && <PhoneChanges key={s.id} session={s} />}
       {s.hasChat && (s.vendorSessionId || waitingFirstMessage(s.id) || unsentFirstMessage(s.id) !== null) ? (
         <div className="phone-chat-body">
           <ChatView key={session.id} session={session} status={s.status} onShowTerminal={() => {}} />

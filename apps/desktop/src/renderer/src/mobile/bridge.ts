@@ -2,10 +2,10 @@
 // a session's terminal (see chatTerminal.ts) goes to the app over HTTP, with the phone's token.
 // Only what the chat needs is here; anything else does nothing and gives nothing.
 
-import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileStart, type SessionStatus } from '@oyakata/core'
+import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type SessionStatus } from '@oyakata/core'
 import { setChatTerminal } from '../chatTerminal'
 import { addToChatDraft } from '../chatDraft'
-import { firstMessageDone, firstMessageNotSent, firstMessageWaiting } from '../firstMessages'
+import { firstMessageDone, firstMessageNotSent, firstMessageWaiting, forgetUnsent } from '../firstMessages'
 import { phonePhoto } from './phonePhoto'
 import { ANSWER_NOW_MS, LinkWatch, pause, tryNow } from './linkWatch'
 import { shrinkPhoto, toBase64 } from './photo'
@@ -137,6 +137,28 @@ export async function readFromComputer(path: string): Promise<unknown> {
   } catch {
     return undefined
   }
+}
+
+/** What the app on the computer does for this page (see PHONE_FEATURES). */
+let features: ReadonlySet<PhoneFeature> = new Set()
+export const phoneHas = (feature: PhoneFeature): boolean => features.has(feature)
+
+/** What an app too old to say answered when asked for changes (see phoneFeatures). */
+let hasChanges = false
+
+/**
+ * Takes what the app says it can do. One too old to say is asked, with the first snapshot of a
+ * connection (`first`); resolves to true when the answer changed what there is to offer.
+ */
+export async function setPhoneFeatures(snapshot: MobileSnapshot, first: boolean): Promise<boolean> {
+  features = phoneFeatures(snapshot, hasChanges)
+  if (snapshot.can || snapshot.computer || !first) return false
+  // It refuses a question without a session, or does not know of changes at all.
+  const status = await phoneFetch('/api/changes', { headers: headers() }).then((res) => res.status, () => 0)
+  if (!status || hasChanges === (status === 400)) return false
+  hasChanges = status === 400
+  features = phoneFeatures(snapshot, hasChanges)
+  return true
 }
 
 /** Reads a stream of JSON lines, one object at a time, until it ends or is let go; `heard`: something came, if not a whole line. */
@@ -333,18 +355,20 @@ async function act(sessionId: string, what: MobileAct): Promise<boolean> {
 
 setChatTerminal({
   remote: true,
+  can: phoneHas,
   addPhoto: (file) => phonePhoto(file, sendPhoto),
   // A photo's "path" here is the id sendPhoto gave it.
   sendMessage: async (sessionId, text, _vendor, attachments = []) => {
     const photos = attachments.filter((a) => a.image).map((a) => a.path)
     if (!text.trim() && !photos.length) return false
     const status = statuses.get(sessionId) ?? 'not-started'
-    const starts = !starting.has(sessionId) && (status === 'not-started' || status === 'exited')
+    const starts = phoneHas('start-stopped') && !starting.has(sessionId) && (status === 'not-started' || status === 'exited')
     if (starts) startingFor(sessionId, text, photos.length, unsentAt.get(sessionId))
     // One that did not reach the computer is given back to the message box, with a word that it was not sent
     // (and its photos stay in it).
     const taken = await act(sessionId, { kind: 'message', text, ...(photos.length ? { photos } : {}) })
     if (starts && !taken) started(sessionId)
+    if (!starts && taken) forgetUnsent(sessionId)
     return taken
   },
   statusOf: (sessionId) => statuses.get(sessionId) ?? 'not-started',
@@ -425,9 +449,9 @@ const known: Record<string, unknown> = {
   fileExists: async () => false,
   editors: async () => [],
   // Asked of the computer (it knows the session's folder) when the box first needs the list.
-  composerCommands: async (_vendor: string, _cwd: string, sessionId?: string) => (sessionId ? ((await composerList(sessionId, 'commands')) as CommandItem[]) : []),
+  composerCommands: async (_vendor: string, _cwd: string, sessionId?: string) => (sessionId && phoneHas('composer') ? ((await composerList(sessionId, 'commands')) as CommandItem[]) : []),
   acpCommandNames: async () => null,
-  composerFiles: async (_cwd: string, sessionId?: string) => (sessionId ? ((await composerList(sessionId, 'files')) as string[]) : []),
+  composerFiles: async (_cwd: string, sessionId?: string) => (sessionId && phoneHas('composer') ? ((await composerList(sessionId, 'files')) as string[]) : []),
   findFileContents: async () => ({ matches: [], partial: false }),
   watchFolder: async () => undefined,
   unwatchFolder: () => undefined,
