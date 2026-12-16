@@ -49,7 +49,7 @@ import { sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminal
 import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo } from './terminalStores'
 import { clearHoveredFor } from './terminalLinks'
 import { replaying } from './terminalScreen'
-import { screenChanged, drawOutput, drawExit, safeFit, makeDrawing, openTerminal } from './terminalDrawing'
+import { screenChanged, drawOutput, drawExit, followSize, safeFit, makeDrawing, openTerminal } from './terminalDrawing'
 type VendorSessionListener = (sessionId: string, vendorSessionId: string) => void
 const vendorSessionListeners = new Set<VendorSessionListener>()
 const clearedListeners = new Set<(sessionId: string) => void>()
@@ -62,6 +62,10 @@ function wireIpc(): void {
   window.oyakata.onData((id, data, again, size) => {
     const e = entries.get(id)
     if (e?.drawing) drawOutput(id, e, e.drawing, data, again, size)
+  })
+  window.oyakata.onTerminalSize((id, size) => {
+    const d = entries.get(id)?.drawing
+    if (d) followSize(d, size)
   })
   window.oyakata.onWorktreeSlept((ids) => ids.forEach(forgetTerminal))
   window.oyakata.onExit((id, code, error, tail) => {
