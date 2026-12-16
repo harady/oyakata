@@ -504,11 +504,14 @@ export function removeTaskShell(state: AppState, id: string): AppState {
  * Continues a chat-only session's conversation in a terminal: a new session, as a tab beside it,
  * that starts from a copy of the conversation (as Claude Code's `--fork-session` and `codex fork`
  * make one), so the two never write the same one. The chat stays as it is. Null when it has no
- * conversation yet.
+ * conversation yet. An agent whose terminal can not make the copy (see acpForksChat) is given
+ * `copy`, the one its chat's agent made, and is null without it.
  */
-export function continueInTerminal(state: AppState, fromSessionId: string, id: string = newId('s')): { state: AppState; session: Session } | null {
+export function continueInTerminal(state: AppState, fromSessionId: string, id: string = newId('s'), copy?: string): { state: AppState; session: Session } | null {
   const from = state.sessions.find((s) => s.id === fromSessionId)
-  return from?.chatOnly ? copyConversationToTab(state, from, id) : null
+  if (!from?.chatOnly) return null
+  if (!acpForksChat(from.vendor)) return copyConversationToTab(state, from, id)
+  return isValidVendorSessionId(copy) && copy !== from.vendorSessionId ? copyConversationToTab(state, from, id, undefined, undefined, copy) : null
 }
 
 /** Copies a Codex or Antigravity conversation into a chat tab using the same working folder. */
@@ -530,7 +533,7 @@ export function forkClaudeChat(state: AppState, fromSessionId: string, title: st
   return copyConversationToTab(state, from, id, title, after)
 }
 
-function copyConversationToTab(state: AppState, from: Session, id: string, chatTitle?: string, forkAt?: string): { state: AppState; session: Session } | null {
+function copyConversationToTab(state: AppState, from: Session, id: string, chatTitle?: string, forkAt?: string, copy?: string): { state: AppState; session: Session } | null {
   if (!isValidVendorSessionId(from.vendorSessionId)) return null
   const session: Session = {
     id,
@@ -538,7 +541,7 @@ function copyConversationToTab(state: AppState, from: Session, id: string, chatT
     cwd: from.cwd,
     title: chatTitle ?? from.title,
     createdAt: Date.now(),
-    forkOf: from.vendorSessionId,
+    ...(copy ? { vendorSessionId: copy } : { forkOf: from.vendorSessionId }),
     ...(from.vendor === 'codex' ? { titleTracksCodex: true } : {}),
     ...(forkAt ? { forkAt } : {}),
     ...(chatTitle === undefined ? {} : { chatOnly: true, view: 'chat' }),

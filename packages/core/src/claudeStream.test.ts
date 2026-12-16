@@ -751,3 +751,23 @@ test('an Antigravity chat forks into a named chat of its own, and a Grok Build c
   const grok: AppState = { ...state, sessions: [{ ...chat, vendor: 'grok' }] }
   assert.equal(forkCodexChat(grok, chat.id, 'x', 's_g'), null)
 })
+
+test('a chat whose terminal can not copy goes on there only in the copy its agent made', () => {
+  const conv = '11111111-1111-4111-8111-111111111111'
+  const copy = '22222222-2222-4222-8222-222222222222'
+  const chat = { id: 's_chat', vendor: 'antigravity' as const, cwd: '/w', title: 'Work', createdAt: 0, vendorSessionId: conv, chatOnly: true as const, view: 'chat' as const }
+  const state: AppState = { ...createInitialState(), sessions: [chat] }
+  assert.equal(continueInTerminal(state, 's_chat', 's_term'), null)
+  const moved = continueInTerminal(state, 's_chat', 's_term', copy)!
+  assert.equal(moved.session.vendorSessionId, copy)
+  assert.equal(moved.session.forkOf, undefined)
+  assert.equal(planLaunch(moved.session, 's_new').command, `agy --conversation ${copy}`)
+})
+
+test('a Grok chat goes on in a terminal from a copy of its conversation', () => {
+  const conv = '11111111-1111-4111-8111-111111111111'
+  const id = '33333333-3333-4333-8333-333333333333'
+  const plan = planLaunch({ id: 's_term', vendor: 'grok', cwd: '/w', title: 'Work', createdAt: 0, forkOf: conv }, id)
+  assert.equal(plan.command, `grok --resume ${conv} --fork-session --session-id ${id}`)
+  assert.equal(plan.assignedId, id)
+})

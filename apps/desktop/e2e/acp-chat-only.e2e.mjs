@@ -213,6 +213,15 @@ try {
   check('the copy keeps its own ID, with nothing left to fork from', await until(() => copied()?.vendorSessionId === COPY && !copied()?.forkOf), JSON.stringify(copied()))
   // Back to the chat it was copied from, where the rest of the checks go on.
   await page.getByText('Antigravity chat only', { exact: true }).first().click()
+  // Its terminal has no option to copy a conversation: the agent copies it, and the terminal opens the copy.
+  const forks = () => sent().filter((m) => m.method === 'session/fork').length
+  const forksBefore = forks()
+  await page.locator('.tab', { hasText: 'Antigravity chat only' }).first().click({ button: 'right' })
+  await page.getByRole('menuitem', { name: /Continue in terminal/ }).click()
+  const inTerminal = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.vendor === 'antigravity' && !s.chatOnly)
+  check('Continue in terminal asks the agent for a copy', await until(() => forks() === forksBefore + 1))
+  check('and the terminal tab is that copy of the conversation', await until(() => inTerminal()?.vendorSessionId === COPY), JSON.stringify(inTerminal()))
+  await page.getByText('Antigravity chat only', { exact: true }).first().click()
   // A command the app knows from another agent that this one does not list is not sent as words to the model.
   const promptsBefore = sent().filter((m) => m.method === 'session/prompt').length
   await box.fill('/rewind')

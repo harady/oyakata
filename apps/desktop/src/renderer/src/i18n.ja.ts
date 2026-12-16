@@ -1917,6 +1917,7 @@ export const ja: Readonly<Record<string, string>> = {
   You: 'あなた',
   Resume: '再開',
   'Its folder is not there.': 'この会話のフォルダがもうありません。',
+  'The conversation could not be copied.': '会話をコピーできませんでした。',
   'Add a note on line {n}': '{n} 行目にメモを追加',
   'A note for the agent': 'エージェントへのメモ',
   Note: 'メモ',
