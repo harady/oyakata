@@ -12,6 +12,7 @@ import {
   newSessionDefaults,
   permissionAfterFolderPick,
   rememberPermission,
+  rememberPickedPermission,
   parseState,
   validBrowserProfiles,
   resolvedTheme,
@@ -47,6 +48,9 @@ import {
   parseEnvLines,
   setVendorEnv,
   vendorEnv,
+  type AppSettings,
+  type AppState,
+  type Session,
 } from './index.ts'
 
 test('merge choices survive reload per repository alongside existing preferences', () => {
@@ -538,6 +542,41 @@ test('starting with the agent\'s own default permission mode is not remembered f
   // Once remembered, the agent's default forgets it again.
   const once = rememberPermission(state, 'codex', '/w/app', 'read-only')
   assert.equal(rememberPermission(once, 'codex', '/w/app', 'workspace-write').settings?.rememberedPermissions, undefined)
+})
+
+test('a permission mode picked in a running session is offered again in its folder only, Plan mode never', () => {
+  const at = (cwd: string, permission: string | undefined, more: Partial<Session> = {}, settings?: AppSettings): AppState => ({
+    ...createInitialState(),
+    ...(settings ? { settings } : {}),
+    sessions: [{ id: 's1', vendor: 'codex', cwd, title: 'One', createdAt: 1, ...(permission ? { launch: { permission } } : {}), ...more }],
+  })
+  const offered = (state: AppState, cwd?: string, vendor: 'codex' | 'claude' = 'codex') => newSessionDefaults(parseSettings(JSON.parse(JSON.stringify(state.settings ?? {}))), vendor, cwd).permission
+  const full = rememberPickedPermission(at('C:\\work\\app', 'full-access'), 's1')
+  assert.equal(offered(full, 'c:/work/app'), 'full-access')
+  assert.equal(offered(full, 'C:\\work\\other'), undefined)
+  assert.equal(offered(full), undefined)
+  assert.equal(offered(full, 'C:\\work\\app', 'claude'), undefined)
+  // Plan mode leaves what was remembered.
+  const planned = at('/w/app', 'plan', { vendor: 'claude' }, { rememberedPermissions: { '/w/app': { claude: 'acceptEdits' } } })
+  assert.equal(rememberPickedPermission(planned, 's1'), planned)
+  // In a worktree: for the same folder of the repository too.
+  const worktree = { root: '/w/app', path: '/w/app/.claude/worktrees/a', branch: 'a' }
+  const inTree = rememberPickedPermission(at('/w/app/.claude/worktrees/a/web', 'full-access', { worktree }), 's1')
+  assert.equal(offered(inTree, '/w/app/web'), 'full-access')
+  assert.equal(offered(inTree, '/w/app/.claude/worktrees/a/web'), 'full-access')
+  assert.equal(offered(inTree, '/w/app'), undefined)
+  // Picked tighter than the settings' default, by name or as Default: never offered the looser one again.
+  const loose: AppSettings = { newSessionDefaults: { codex: { model: 'm', permission: 'full-access' } } }
+  assert.equal(offered(rememberPickedPermission(at('/w/app', 'workspace-write', {}, loose), 's1'), '/w/app'), 'workspace-write')
+  const own = rememberPickedPermission(at('/w/app', undefined, {}, loose), 's1')
+  assert.deepEqual(newSessionDefaults(own.settings, 'codex', '/w/app'), { model: 'm' })
+  assert.equal(offered(own, '/w/app'), undefined)
+  assert.equal(offered(own, '/w/other'), 'full-access')
+  // The agent's usual mode is kept by name: its own settings may start it in a looser one.
+  assert.equal(offered(rememberPickedPermission(at('/w/app', 'manual', { vendor: 'claude' }), 's1'), '/w/app', 'claude'), 'manual')
+  // With no mode in the settings, Default forgets.
+  const reset = rememberPickedPermission(at('/w/app', undefined, {}, { rememberedPermissions: { '/w/app': { codex: 'full-access' } } }), 's1')
+  assert.equal(reset.settings?.rememberedPermissions, undefined)
 })
 
 test('a strong mode remembered for the folder left does not follow to a folder with none', () => {

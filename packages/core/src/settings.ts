@@ -246,8 +246,9 @@ export interface AppSettings {
   /** Each agent's model, effort and permission mode for new sessions. */
   newSessionDefaults?: Partial<Record<VendorId, LaunchOptions>>
   /**
-   * The permission mode last started with in a folder, per agent (only when it differed from the
-   * agent's default), so the new session page offers it again there and nowhere else.
+   * The permission mode last started with in a folder (only when it differed from the agent's
+   * default), or picked since in a session running there, per agent, so the new session page offers
+   * it again there and nowhere else. AGENT_OWN_PERMISSION: Default was picked.
    */
   rememberedPermissions?: Record<string, Partial<Record<VendorId, string>>>
   /**
@@ -653,7 +654,11 @@ function launchWithoutRemembered(settings: AppSettings | undefined, vendor: Vend
 export function newSessionDefaults(settings: AppSettings | undefined, vendor: VendorId, cwd?: string): LaunchOptions {
   const base = launchWithoutRemembered(settings, vendor, cwd)
   const remembered = cwd ? settings?.rememberedPermissions?.[permissionFolderKey(cwd)]?.[vendor] : undefined
-  const launch = remembered && permissionChoices(vendor).some((c) => c.id === remembered) ? { ...base, permission: remembered } : base
+  let launch = base
+  if (remembered === AGENT_OWN_PERMISSION) {
+    launch = { ...base }
+    delete launch.permission
+  } else if (remembered && permissionChoices(vendor).some((c) => c.id === remembered)) launch = { ...base, permission: remembered }
   return withoutForbiddenPermission(settings, launch) ?? {}
 }
 
@@ -673,6 +678,9 @@ export function permissionAfterFolderPick(settings: AppSettings | undefined, ven
 
 const REMEMBERED_FOLDERS_MAX = 50
 
+/** Remembered for a folder where Default was picked while the settings name a mode: the agent's own default, not theirs. */
+const AGENT_OWN_PERMISSION = 'agent-own'
+
 /** One key for a folder however its path is written (slashes, a trailing one, case on Windows paths). */
 export function permissionFolderKey(cwd: string): string {
   const path = cwd.replace(/\\/g, '/').replace(/\/+$/, '')
@@ -685,11 +693,43 @@ export function permissionFolderKey(cwd: string): string {
  */
 export function rememberPermission(state: AppState, vendor: VendorId, cwd: string, permission: string | undefined): AppState {
   if (!cwd || !hasLaunchOptions(vendor)) return state
-  const key = permissionFolderKey(cwd)
-  const all = { ...state.settings?.rememberedPermissions }
   const chosen = permission && isValidOptionValue(permission) && permissionChoices(vendor).some((c) => c.id === permission) ? permission : undefined
   const fallback = launchWithoutRemembered(state.settings, vendor, cwd)?.permission ?? VENDOR_DEFAULT_PERMISSION[vendor]
-  const keep = chosen && chosen !== fallback ? chosen : undefined
+  return keepFolderPermission(state, vendor, cwd, chosen && chosen !== fallback ? chosen : undefined)
+}
+
+/**
+ * Remembers the permission mode a person has just picked in a running session (call it for nothing
+ * else: not for a mode the agent took itself), for the session's folder and agent only. A session in
+ * a worktree also counts for the same folder of its repository, where the next one is started from.
+ * Plan mode is for the session at hand and leaves what is remembered as it is.
+ *
+ * Unlike at a start, the general default does not become the picked mode. So the pick is kept even
+ * when it is the agent's usual mode, and Default is kept when the settings name a mode: forgetting
+ * either could offer a looser mode than the one just picked.
+ */
+export function rememberPickedPermission(state: AppState, sessionId: string): AppState {
+  const session = state.sessions.find((s) => s.id === sessionId)
+  if (!session || session.draft || !session.cwd || !hasLaunchOptions(session.vendor)) return state
+  const { vendor, cwd, worktree } = session
+  const picked = session.launch?.permission
+  if (picked === 'plan' || (picked && !permissionChoices(vendor).some((c) => c.id === picked))) return state
+  const folders = [cwd]
+  if (worktree) {
+    const [inside, top] = [permissionFolderKey(cwd), permissionFolderKey(worktree.path)]
+    const within = inside.startsWith(`${top}/`) ? inside.slice(top.length) : ''
+    folders.push(permissionFolderKey(worktree.root) + within)
+  }
+  return folders.reduce((s, folder) => {
+    const named = launchWithoutRemembered(s.settings, vendor, folder)?.permission
+    return keepFolderPermission(s, vendor, folder, picked ?? (named ? AGENT_OWN_PERMISSION : undefined))
+  }, state)
+}
+
+/** Writes what is remembered for a folder and agent; undefined forgets it. */
+function keepFolderPermission(state: AppState, vendor: VendorId, cwd: string, keep: string | undefined): AppState {
+  const key = permissionFolderKey(cwd)
+  const all = { ...state.settings?.rememberedPermissions }
   const { [vendor]: _old, ...others } = all[key] ?? {}
   if (_old === keep) return state
   delete all[key]
@@ -1329,7 +1369,7 @@ export function parseSettings(raw: unknown): AppSettings {
       if (!value || typeof value !== 'object') continue
       const entry: Partial<Record<VendorId, string>> = {}
       for (const [vendor, permission] of Object.entries(value as Record<string, unknown>)) {
-        if (isVendorId(vendor) && hasLaunchOptions(vendor) && typeof permission === 'string' && permissionChoices(vendor).some((c) => c.id === permission)) entry[vendor] = permission
+        if (isVendorId(vendor) && hasLaunchOptions(vendor) && typeof permission === 'string' && (permission === AGENT_OWN_PERMISSION || permissionChoices(vendor).some((c) => c.id === permission))) entry[vendor] = permission
       }
       if (Object.keys(entry).length) byFolder[folder] = entry
     }
