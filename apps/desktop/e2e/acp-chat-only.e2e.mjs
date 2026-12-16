@@ -315,6 +315,9 @@ try {
   check('and is not sent to the agent yet', !sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'dropme')))
   await queuedCards.filter({ hasText: 'dropme' }).locator('button[aria-label="Cancel queued message"]').click()
   check('cancelling it takes it away', await until(async () => (await queuedCards.filter({ hasText: 'dropme' }).count()) === 0))
+  check('and puts its words back in the box', await until(async () => (await box.inputValue()) === 'dropme'), await box.inputValue())
+  // The cursor goes to their end a frame later: words filled in just then would be added to them.
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
   await box.fill('later')
   await box.press('Enter')
   await box.fill('next draft')
@@ -338,8 +341,8 @@ try {
     const first = transcript.indexOf('Got it: next.')
     return first >= 0 && transcript.indexOf('Got it: later.') > first
   }))
-  const queuedPrompts = sent().filter((m) => m.method === 'session/prompt').flatMap((m) => m.params.prompt.map((p) => p.text))
-    .filter((text) => ['dropme', 'next draft', 'next', 'later'].includes(text))
+  const allPrompts = sent().filter((m) => m.method === 'session/prompt').flatMap((m) => m.params.prompt.map((p) => p.text))
+  const queuedPrompts = allPrompts.slice(allPrompts.indexOf('slow edit') + 1)
   check('only the saved texts go, once each in the chosen order', JSON.stringify(queuedPrompts) === JSON.stringify(['next', 'later']), JSON.stringify(queuedPrompts))
   check('Send now hides the interruption and marks the message as sent now',
     (await list.locator('.chat-notice', { hasText: 'Interrupted' }).count()) === 1 &&
