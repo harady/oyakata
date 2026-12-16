@@ -1102,7 +1102,7 @@ try {
   const forkRecords = await copiedRecords(forkSource, writeRecord?.parentUuid)
   const oldTyped = page.locator('.chat-user').last()
   // The message before "write", once the chat has read the whole copy too.
-  await until(async () => (await oldTyped.locator('.chat-user-text').first().innerText()).trim() === 'plan')
+  check('the chat shows the whole copy', await until(async () => (await oldTyped.locator('.chat-user-text').first().innerText()).trim() === 'plan'))
   const oldText = (await oldTyped.locator('.chat-user-text').first().innerText()).trim()
   const oldMessage = forkRecords.find((r) => r.type === 'user' && JSON.stringify(r.message?.content ?? '').includes(oldText))
   await oldTyped.hover()
