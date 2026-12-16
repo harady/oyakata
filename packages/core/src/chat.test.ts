@@ -131,6 +131,12 @@ test('subagents, bookkeeping and injected text are left out', () => {
   assert.deepEqual(parseClaudeTranscriptLine('{"type":"user","message":{"content":42}}'), [])
 })
 
+test('the reply Claude Code writes itself on resuming is left out, its errors are not', () => {
+  const said = (uuid: string, text: string) => ({ type: 'assistant', uuid, message: { model: '<synthetic>', content: [{ type: 'text', text }] } })
+  assert.deepEqual(read(said('n', 'No response requested.')), [])
+  assert.equal(read(said('e', 'API Error: Overloaded')).length, 1)
+})
+
 test('slash commands and interruptions read as what happened', () => {
   const items = read(
     { type: 'user', uuid: 'c', message: { content: '<command-name>/model</command-name>\n<command-args>opus</command-args>' } },

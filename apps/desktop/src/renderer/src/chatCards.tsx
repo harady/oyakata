@@ -310,15 +310,19 @@ export function QuestionCard(props: {
           )
         })}
       </div>
-      <input
+      {/* Several lines, as an answer typed in the terminal can have: Shift+Enter starts one. */}
+      <textarea
         className="question-other"
         dir="auto"
+        rows={Math.min(6, (selections[qi]?.other ?? '').split('\n').length)}
         aria-label={t('Something else…')} placeholder={t('Something else…')}
         value={selections[qi]?.other ?? ''}
         disabled={sent}
         onChange={(e) => setOther(qi, e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.nativeEvent.isComposing && answeredAt(selections, qi)) goOn(selections)
+          if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
+          e.preventDefault()
+          if (answeredAt(selections, qi)) goOn(selections)
         }}
       />
       {failed && <div className="composer-note ask">{props.streamApproval ? t('The answer could not be sent.') : t('The answer could not be sent. Answer it in the terminal.')}</div>}
