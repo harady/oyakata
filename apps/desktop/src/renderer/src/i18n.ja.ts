@@ -1592,7 +1592,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Account folder': 'アカウントの設定フォルダ',
   'Add account': 'アカウントを追加',
   'Default account': '既定のアカウント',
-  'The one {agent} uses outside Oyakata': '{agent} がOyakata の外で使うアカウント',
+  'The one {agent} uses outside Oyakata': '{agent} が Oyakata の外で使うアカウント',
   'Use a name and a full folder path that no other account here has.': '名前と、フォルダの完全なパスを入れてください。ほかのアカウントと同じ名前・フォルダは使えません。',
   'Each account has a folder of its own for its sign-in, settings and conversations. Choose one on the New session page, and sign in there with {agent} itself. Oyakata does not read or store the sign-in.': 'アカウントごとに別のフォルダを使い、サインイン・設定・会話はそこに入ります。新しいセッションの画面でアカウントを選び、{agent} 自身でサインインしてください。Oyakata はサインインの情報を読んだり保存したりしません。',
   'Its folder and conversations stay. Sessions started with it keep it.': 'フォルダと会話は残ります。このアカウントで始めたセッションは、そのまま使えます。',
