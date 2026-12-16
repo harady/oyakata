@@ -13,7 +13,7 @@
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { join } from 'node:path'
-import { claudeTokensSinceCompaction, codexRolloutInfo, isValidVendorSessionId, parseClaudeTranscriptLine, parseCodexRolloutLine, type AgentInfo, type ChatEntry } from '@oyakata/core'
+import { claudeTokensSinceCompaction, codexRolloutInfo, isValidVendorSessionId, KEPT_RESULT_CHARS, parseClaudeTranscriptLine, parseCodexRolloutLine, shedEntryDetail, type AgentInfo, type ChatEntry } from '@oyakata/core'
 import type { ChatPart } from '../shared/api'
 import { withImageAddresses } from './chatImages.ts'
 import { homesOfConversation } from './vendorHome.ts'
@@ -31,6 +31,21 @@ const LOOK_MS = 2000
  * megabytes to keep, mostly turns nobody scrolls back to.
  */
 export const END_BYTES = 8 * 1024 * 1024
+/**
+ * A phone is given the end by what it is sent, not by how much of the file that is: eight
+ * megabytes of a file full of screenshots are a few lines of talk, and of one full of talk eight
+ * megabytes. From the end back, until this many characters are to be sent (a message too long for
+ * it alone is still sent) ...
+ */
+export const LIGHT_SENT = 256 * 1024
+/** ... or as much of the file as a window is given has been read and holds enough said to fill a phone's screen ... */
+const LIGHT_SAID = 20
+/** ... or this much of the file has been read. */
+const LIGHT_READ_MOST = 32 * 1024 * 1024
+/** How much of the file is looked at at once for where a phone's part starts. */
+const LIGHT_LOOK = 1024 * 1024
+/** How a reader is given a long conversation: whole, from its end, or from its end as a phone is (see LIGHT_SENT). */
+export type FromEnd = boolean | 'light'
 /** How far past an older piece the results of the calls in it are looked for. */
 const RESULTS_AHEAD = 8 * 1024 * 1024
 /** How much of a file is searched at once, from its end back, for calls read again. */
@@ -50,11 +65,11 @@ export interface Reading {
   partial: Buffer
   /** The session's folder, when known: where Claude Code will write its conversation. */
   folder?: string
-  /** Read from the start, a long file is read from its last END_BYTES only (see readNew's `before`). */
-  fromEnd?: boolean
+  /** Read from the start, a long file is read from its last END_BYTES only (see readNew's `before`), or a phone's part of it. */
+  fromEnd?: FromEnd
 }
 
-export function newReading(vendor: ChatVendor, vendorSessionId: string, from: number, folder?: string, fromEnd = false): Reading {
+export function newReading(vendor: ChatVendor, vendorSessionId: string, from: number, folder?: string, fromEnd: FromEnd = false): Reading {
   return { vendor, vendorSessionId, path: null, lookedAt: 0, offset: Number.isSafeInteger(from) && from > 0 ? from : 0, partial: Buffer.alloc(0), folder, fromEnd }
 }
 
@@ -257,23 +272,54 @@ function parseLines(vendor: ChatVendor, data: Buffer, at: number): ChatEntry[] {
   return entries
 }
 
+/** About how many characters a line's entries are once sent to a phone (see shedEntryDetail). */
+function lightSize(entries: readonly ChatEntry[]): number {
+  return entries.reduce((sum, e) => {
+    if (e.kind === 'tool-result') return sum + Math.min(e.text.length, KEPT_RESULT_CHARS) + 100
+    return sum + JSON.stringify(e.kind === 'tool' && e.edits ? { ...e, edits: e.edits.map((x) => ({ ...x, lines: [] })) } : e).length
+  }, 0)
+}
+
+/** Where the part of a conversation ending at `end` that a phone is given starts (see LIGHT_SENT). */
+function lightStart(fd: number, vendor: ChatVendor, end: number): number {
+  let sent = 0
+  let said = 0
+  let at = end
+  while (at > 0 && end - at < LIGHT_READ_MOST && !(end - at >= END_BYTES && said >= LIGHT_SAID)) {
+    const from = at <= LIGHT_LOOK ? 0 : lineStartNear(fd, at - LIGHT_LOOK, at)
+    const data = readAt(fd, from, at - from)
+    for (let to = data.length; to > 0; ) {
+      const start = to < 2 ? 0 : data.lastIndexOf(0x0a, to - 2) + 1
+      const entries = entriesOfLine(vendor, data.subarray(start, to).toString('utf8'), from + start)
+      const size = lightSize(entries)
+      if (sent > 0 && sent + size > LIGHT_SENT) return from + to
+      sent += size
+      said += entries.filter((e) => e.kind === 'user' || e.kind === 'text').length
+      to = start
+    }
+    at = from
+  }
+  return at
+}
+
 /**
  * The part of a conversation before `before` (where a reading from its end started, or where the
  * last older part read started): about END_BYTES of it, from where a line starts, and the results
  * of its last calls that came after it. `from` is where it starts: 0 when it is the beginning.
+ * `light`: as much as a phone is given, its calls kept short.
  */
-export function readOlder(vendor: ChatVendor, vendorSessionId: string, before: number): { entries: ChatEntry[]; from: number } {
+export function readOlder(vendor: ChatVendor, vendorSessionId: string, before: number, light = false): { entries: ChatEntry[]; from: number } {
   const none = { entries: [], from: 0 }
   if (!Number.isSafeInteger(before) || before <= 0) return none
   return (
     withFile(vendor, vendorSessionId, (fd, size) => {
       // Shortened since (replaced): the reader is told so by its following, which starts again.
       if (before > size) return none
-      const from = before <= END_BYTES ? 0 : lineStartNear(fd, before - END_BYTES, before)
+      const from = light ? lightStart(fd, vendor, before) : before <= END_BYTES ? 0 : lineStartNear(fd, before - END_BYTES, before)
       const entries = parseLines(vendor, readAt(fd, from, before - from), from)
       // A call near its end has its result in the part already read, where it was let go of.
       addResultsAhead(fd, vendor, entries, before, size)
-      return { entries, from }
+      return { entries: light ? shedEntryDetail(entries) : entries, from }
     }) ?? none
   )
 }
@@ -392,8 +438,8 @@ export function readNew(r: Reading): { entries: ChatEntry[]; reset: boolean; mor
       reset = true
     }
     let before: number | undefined
-    if (r.offset === 0 && r.fromEnd && size > END_BYTES) {
-      r.offset = lineStartNear(fd, size - END_BYTES, size)
+    if (r.offset === 0 && (r.fromEnd === 'light' || (r.fromEnd && size > END_BYTES))) {
+      r.offset = r.fromEnd === 'light' ? lightStart(fd, r.vendor, size) : lineStartNear(fd, size - END_BYTES, size)
       if (r.offset > 0) before = r.offset
     }
     if (size === r.offset) return { entries: [], reset }
@@ -409,7 +455,7 @@ export function readNew(r: Reading): { entries: ChatEntry[]; reset: boolean; mor
       from = nl + 1
     }
     r.partial = Buffer.from(data.subarray(from))
-    return { entries, reset, more: r.offset < size, ...(before !== undefined ? { before } : {}) }
+    return { entries: r.fromEnd === 'light' ? shedEntryDetail(entries) : entries, reset, more: r.offset < size, ...(before !== undefined ? { before } : {}) }
   } finally {
     closeSync(fd)
   }

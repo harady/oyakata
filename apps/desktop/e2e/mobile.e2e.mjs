@@ -340,6 +340,26 @@ try {
     for (let i = 0; i < 4; i++) await phone.locator('.phone-chat .attachment-remove').first().click()
   }
   {
+    // "@" lists the session's folder's files, "/" its commands; the computer supplies them, the page filters.
+    writeFileSync(join(work, 'picked-file.txt'), 'x')
+    await phoneBox.fill('see @picked')
+    const rows = phone.locator('.phone-chat .picker li:not(.picker-heading)')
+    check('"@" offers the folder’s files', await until(async () => (await rows.allInnerTexts()).some((t) => t.includes('picked-file.txt')), 20_000), (await rows.allInnerTexts()).join('|'))
+    check('a row is as tall as a finger', ((await rows.first().boundingBox())?.height ?? 0) >= 40)
+    await rows.filter({ hasText: 'picked-file.txt' }).first().click()
+    check('one tapped goes into the message', (await phoneBox.inputValue()).includes('@picked-file.txt'), await phoneBox.inputValue())
+    await phoneBox.fill('/')
+    check('"/" offers commands', await until(async () => (await phone.locator('.phone-chat .picker li:not(.picker-heading)').count()) > 0, 20_000))
+    const phoneToken = await phone.evaluate(() => localStorage.getItem('oyakata-phone-token'))
+    const withToken = { headers: { authorization: `Bearer ${phoneToken}` } }
+    const buildId = JSON.parse((await ask('/api/sessions', withToken)).body).sessions.find((x) => x.title === 'Build').id
+    const asked = await ask(`/api/composer?session=${buildId}&kind=files`, withToken)
+    check('the list is the session’s own folder’s', asked.status === 200 && asked.body.includes('picked-file.txt'), asked.body.slice(0, 200))
+    check('the list needs the phone’s token', (await ask(`/api/composer?session=${buildId}&kind=files`)).status === 401)
+    check('and a session that is not there has none', JSON.parse((await ask('/api/composer?session=nosuchsession&kind=files', withToken)).body).items.length === 0)
+    await phoneBox.fill('')
+  }
+  {
     const png = await app.evaluate(async ({ BrowserWindow }) => {
       const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
       w.webContents.invalidate()

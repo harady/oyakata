@@ -31,6 +31,12 @@ body { -webkit-text-size-adjust: 100%; }
 .phone-chat-title { flex: 1; min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .phone-chat-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .phone-chat-body .chat { flex: 1; min-height: 0; }
+/* A chat opened: nothing for a moment (most come within it), then that it is loading; once it is
+   all there, it comes in at once, as a whole. */
+.phone-chat-body .chat-empty.loading { animation: phone-appear 0.2s 0.4s both; }
+.phone-chat-body .chat-list:not(.opening) { animation: phone-appear 0.16s ease-out; }
+@keyframes phone-appear { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .phone-chat-body .chat-list:not(.opening) { animation: none; } }
 .phone-new { flex: none; border: 1px solid var(--line); background: var(--field); color: var(--ink); border-radius: 8px; padding: 6px 12px; font: inherit; font-size: 13px; }
 .phone-new-form { display: flex; flex-direction: column; gap: 14px; padding: 16px; }
 .phone-new-form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
@@ -52,3 +58,8 @@ body { -webkit-text-size-adjust: 100%; }
 .phone-offer button { min-height: 40px; border-radius: 8px; padding: 0 14px; font: inherit; }
 .phone-offer-yes { border: 0; background: var(--accent); color: var(--on-accent); font-weight: 700; }
 .phone-offer-no { border: 1px solid var(--line); background: var(--field); color: var(--ink); }
+
+/* "/" and "@" in the message box: five rows at most, each as tall as a finger. */
+.phone .picker { max-height: 244px; overscroll-behavior: contain; }
+.phone .picker li { min-height: 44px; justify-content: center; padding: 6px 12px; }
+.phone .picker li.picker-heading { min-height: 0; padding: 8px 12px 2px; }
