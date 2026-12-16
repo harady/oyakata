@@ -277,3 +277,33 @@ test("a command of the app's own that is not answered is cancelled, and lets go 
     mock.timers.reset()
   }
 })
+
+/** Opens a read-back chat whose mode is refused; says whether it failed, and whether it went on to open. */
+function readBackWithMode(id: string, modeOptional: boolean) {
+  const { terminal, sent } = fakeTerminal()
+  const failures: string[] = []
+  const opened: string[] = []
+  const feed = acpStarted(id, terminal, { cwd: '/repo', resume: 'acp-9', mode: 'agent', ...(modeOptional ? { modeOptional } : {}), version: '0.1.0' }, {
+    onSession: (acpId) => opened.push(acpId),
+    onStatus: () => {},
+    onInfo: () => {},
+    onCommands: () => {},
+    onFailed: (m) => failures.push(m),
+  })
+  feed(rpc({ id: sent().find((m) => m.method === 'initialize')!.id, result: { protocolVersion: 1 } }))
+  feed(rpc({ id: sent().find((m) => m.method === 'session/load')!.id, result: {} }))
+  feed(rpc({ id: sent().find((m) => m.method === 'session/set_mode')!.id, error: { code: -32602, message: 'unknown mode id' } }))
+  return { failures, opened }
+}
+
+test('a mode the agent refuses fails the chat when it was chosen', () => {
+  const r = readBackWithMode('s_mode_required', false)
+  assert.equal(r.failures.length, 1)
+  assert.deepEqual(r.opened, [])
+})
+
+test('a mode that only undoes a remembered one is let be when the agent refuses it', () => {
+  const r = readBackWithMode('s_mode_optional', true)
+  assert.deepEqual(r.failures, [])
+  assert.deepEqual(r.opened, ['acp-9'])
+})

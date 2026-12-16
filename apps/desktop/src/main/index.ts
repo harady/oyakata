@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, protocol, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, powerMonitor, protocol, session, shell } from 'electron'
 // First of the app's own: every handler set up after it hears only the app's page.
 import './ipcGuard'
 // It counts the window's calls to every handler set up after it.
@@ -70,7 +70,7 @@ import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage } from './usage'
 import { startScheduledTasks } from './scheduledTasks'
 import { initMobile, mobileApproval, mobilePush, mobileStatus, startMobile } from './mobile'
-import { initRelay, relayStatus, setRelay } from './relay'
+import { initRelay, relayAfterSleep, relayStatus, setRelay } from './relay'
 import { keepWindowsAway, windowsToOpen } from './windowPlace'
 import { OPENED_AT_LOGIN_ARG, openedAtLogin } from './openAtLogin'
 import { startTray } from './tray'
@@ -679,6 +679,7 @@ app.whenReady().then(async () => {
     mobilePort: () => (mobileStatus().open ? mobileStatus().port : 0),
     onChange: () => send('relay:status', relayStatus()),
   })
+  powerMonitor.on('resume', relayAfterSleep)
   if (savedSettings().mobile) {
     void startMobile(mobilePort()).then((status) => {
       if (status.open && savedSettings().mobileRelay === true) setRelay(true)
