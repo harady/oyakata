@@ -102,6 +102,7 @@ import { CopyTextButton } from './chatMarkdown'
 import type { AppInfo, MemorySnapshot, ProjectTools, UpdateStatus } from '../../shared/api'
 import { t, tAt } from './i18n'
 import { McpServers } from './mcpServers'
+import { SettingRow, SwitchRow } from './settingRow'
 import { KeepAwakeSetting } from './keepAwake'
 import { PhoneGroup } from './mobileSettings'
 import { BrowserSiteDataDialog } from './browserSiteData'
@@ -280,7 +281,7 @@ export function SettingsDialog(props: { state: AppState; update: Update; onClose
 
   const settings = props.state.settings
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && props.onClose()}>
+    <div className="modal-backdrop centered" onMouseDown={(e) => e.target === e.currentTarget && props.onClose()}>
       <section ref={dialog} className="modal settings" role="dialog" aria-modal="true" aria-labelledby="settings-title" tabIndex={-1} onKeyDown={keepTabInside}>
         <header className="modal-head">
           <h1 id="settings-title">{t('Settings')}</h1>
@@ -347,10 +348,7 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
   return (
     <>
       <h2>{t('General')}</h2>
-      <div className="setting" {...settingTarget('theme')}>
-        <span className="setting-name" id="theme-label">
-          {t('Theme')}
-        </span>
+      <SettingRow {...settingTarget('theme')} name={t('Theme')} nameId="theme-label">
         <div className="segmented" role="radiogroup" aria-labelledby="theme-label">
           {THEME_CHOICES.map((choice) => (
             <button
@@ -364,9 +362,8 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
             </button>
           ))}
         </div>
-      </div>
-      <div className="setting" {...settingTarget('accent-color')}>
-        <label className="setting-name" htmlFor="accent-color">{t('Accent color')}</label>
+      </SettingRow>
+      <SettingRow {...settingTarget('accent-color')} name={t('Accent color')} htmlFor="accent-color">
         <select id="accent-color" value={props.settings?.accentColor ?? ''}
           onChange={(e) => {
             const accentColor = cleanAccentColor(e.currentTarget.value)
@@ -376,9 +373,8 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
           <option value="blue">{t('Blue')}</option>
           <option value="purple">{t('Purple')}</option>
         </select>
-      </div>
-      <div className="setting" {...settingTarget('interface-density')}>
-        <label className="setting-name" htmlFor="interface-density">{t('Interface density')}</label>
+      </SettingRow>
+      <SettingRow {...settingTarget('interface-density')} name={t('Interface density')} htmlFor="interface-density">
         <select id="interface-density" value={props.settings?.interfaceDensity ?? ''}
           onChange={(e) => {
             const interfaceDensity = e.currentTarget.value === 'compact' ? 'compact' : undefined
@@ -387,11 +383,8 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
           <option value="">{t('Standard')}</option>
           <option value="compact">{t('Compact spacing')}</option>
         </select>
-      </div>
-      <div className="setting" {...settingTarget('language')}>
-        <span className="setting-name" id="language-label">
-          {t('Language')}
-        </span>
+      </SettingRow>
+      <SettingRow {...settingTarget('language')} name={t('Language')} nameId="language-label">
         <div className="segmented" role="radiogroup" aria-labelledby="language-label">
           {LANGUAGE_CHOICES.map((choice) => (
             <button
@@ -405,27 +398,18 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
             </button>
           ))}
         </div>
-      </div>
+      </SettingRow>
       <FontFamilySetting id="app-font" label="Interface font" value={props.settings?.appFontFamily}
         placeholder={t('System font')} save={(appFontFamily) => props.update((s) => updateSettings(s, { appFontFamily }))} />
       <FontFamilySetting id="editor-font" label="Editor font" value={props.settings?.editorFontFamily}
         placeholder={t('Follow terminal font')} save={(editorFontFamily) => props.update((s) => updateSettings(s, { editorFontFamily }))} />
-      <div className="setting" {...settingTarget('editor-minimap')}>
-        <label className="check">
-          <input type="checkbox" checked={props.settings?.editorMinimap === true}
-            onChange={(e) => props.update((s) => updateSettings(s, { editorMinimap: e.target.checked }))} />
-          {t('Editor minimap')}
-        </label>
-      </div>
-      <div className="setting" {...settingTarget('editor-final-newline')}>
-        <label className="check">
-          <input type="checkbox" checked={props.settings?.editorFinalNewline === true}
-            onChange={(e) => props.update((s) => updateSettings(s, { editorFinalNewline: e.target.checked }))} />
-          {t('Insert final newline on save')}
-        </label>
-      </div>
-      <div className="setting" {...settingTarget('usage-visibility')}>
-        <span className="setting-name" id="usage-visibility-label">{t('Subscription usage')}</span>
+      <SwitchRow {...settingTarget('editor-minimap')} name={t('Editor minimap')}
+        checked={props.settings?.editorMinimap === true}
+        onChange={(on) => props.update((s) => updateSettings(s, { editorMinimap: on }))} />
+      <SwitchRow {...settingTarget('editor-final-newline')} name={t('Insert final newline on save')}
+        checked={props.settings?.editorFinalNewline === true}
+        onChange={(on) => props.update((s) => updateSettings(s, { editorFinalNewline: on }))} />
+      <SettingRow {...settingTarget('usage-visibility')} name={t('Subscription usage')} nameId="usage-visibility-label">
         <div className="stepper" role="group" aria-labelledby="usage-visibility-label">
           {USAGE_VENDORS.map((vendor) => (
             <label className="check" key={vendor}>
@@ -434,11 +418,8 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
             </label>
           ))}
         </div>
-      </div>
-      <div className="setting" {...settingTarget('chat-text-size')}>
-        <span className="setting-name" id="chat-text-label">
-          {t('Chat text size')}
-        </span>
+      </SettingRow>
+      <SettingRow {...settingTarget('chat-text-size')} name={t('Chat text size')} nameId="chat-text-label">
         <div className="segmented" role="radiogroup" aria-labelledby="chat-text-label">
           {CHAT_TEXT_CHOICES.map((choice) => (
             <button
@@ -452,20 +433,14 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
             </button>
           ))}
         </div>
-      </div>
-      <div className="setting" {...settingTarget('send-key')}>
-        <span className="setting-name">{t('Send messages with')}</span>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={sendsWithModifierEnter(props.settings)}
-            onChange={(e) => props.update((s) => updateSettings(s, { sendWithModifierEnter: e.target.checked }))}
-          />
-          {window.oyakata.platform === 'darwin' ? t('⌘+Enter (Enter adds a new line)') : t('Ctrl+Enter (Enter adds a new line)')}
-        </label>
-      </div>
-      <div className="setting" {...settingTarget('notifications')}>
-        <span className="setting-name">{t('Notifications')}</span>
+      </SettingRow>
+      <SwitchRow {...settingTarget('send-key')} name={t('Send messages with')} says={window.oyakata.platform === 'darwin' ? t('⌘+Enter (Enter adds a new line)') : t('Ctrl+Enter (Enter adds a new line)')}
+        checked={sendsWithModifierEnter(props.settings)}
+        onChange={(on) => props.update((s) => updateSettings(s, { sendWithModifierEnter: on }))} />
+      <SettingRow {...settingTarget('notifications')} name={t('Notifications')}
+        note={window.oyakata.platform === 'darwin'
+          ? t('Not sent for the session you are viewing while Oyakata is in the foreground. Unread sessions are shown in bold and counted on the Dock.')
+          : t('Not sent for the session you are viewing while Oyakata is in the foreground. Unread sessions are shown in bold and counted on the taskbar.')}>
         <div className="checks">
           {NOTIFICATION_EVENTS.map(({ key, reason, label }) => (
             <label key={key} className="check">
@@ -485,35 +460,20 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
             </label>
           ))}
         </div>
-      </div>
-      <p className="hint setting-note">
-        {window.oyakata.platform === 'darwin'
-          ? t('Not sent for the session you are viewing while Oyakata is in the foreground. Unread sessions are shown in bold and counted on the Dock.')
-          : t('Not sent for the session you are viewing while Oyakata is in the foreground. Unread sessions are shown in bold and counted on the taskbar.')}
-      </p>
+      </SettingRow>
       <OpenAtLoginSetting />
       <KeepAwakeSetting settings={props.settings} update={props.update} />
-      <label className="setting" {...settingTarget('agent-priority')}>
-        <span className="setting-name">{t('Run agents at low priority')}</span>
-        <input type="checkbox" checked={lowersAgentPriority(props.settings)}
-          onChange={(e) => props.update((s) => updateSettings(s, { lowerAgentPriority: e.target.checked }))} />
-      </label>
-      <p className="hint setting-note">
-        {window.oyakata.platform === 'win32'
+      <SwitchRow {...settingTarget('agent-priority')} name={t('Run agents at low priority')}
+        note={window.oyakata.platform === 'win32'
           ? t('Agents, and the builds and tests they start, give way to what you are doing, and still use the time you leave unused. Applies at once to agents running and what they have started.')
           : t('Agents, and the builds and tests they start, give way to what you are doing, and still use the time you leave unused. Turned on, it applies at once to agents running; turned off, to agents started next.')}
-      </p>
+        checked={lowersAgentPriority(props.settings)}
+        onChange={(on) => props.update((s) => updateSettings(s, { lowerAgentPriority: on }))} />
       {window.oyakata.platform === 'win32' && (
-        <>
-          <label className="setting" {...settingTarget('keep-processors-free')}>
-            <span className="setting-name">{t('Keep processors free for using the computer')}</span>
-            <input type="checkbox" checked={keepsProcessorsFree(props.settings)}
-              onChange={(e) => props.update((s) => updateSettings(s, { keepProcessorsFree: e.target.checked }))} />
-          </label>
-          <p className="hint setting-note">
-            {t('Agents, and what they start, use three quarters of the processors, leaving the rest for you. Low priority already lets what you do go first; this keeps processors free as well, and agents get less done meanwhile. Applies at once.')}
-          </p>
-        </>
+        <SwitchRow {...settingTarget('keep-processors-free')} name={t('Keep processors free for using the computer')}
+          note={t('Agents, and what they start, use three quarters of the processors, leaving the rest for you. Low priority already lets what you do go first; this keeps processors free as well, and agents get less done meanwhile. Applies at once.')}
+          checked={keepsProcessorsFree(props.settings)}
+          onChange={(on) => props.update((s) => updateSettings(s, { keepProcessorsFree: on }))} />
       )}
       <MemorySettings />
       <BrowserSettings settings={props.settings} update={props.update} />
@@ -544,19 +504,13 @@ function OpenAtLoginSetting() {
     void window.oyakata.setOpenAtLogin(next).then(setOn)
   }
   return (
-    <>
-      <label className="setting" {...settingTarget('open-at-login')}>
-        <span className="setting-name">{t('Open at login')}</span>
-        <input type="checkbox" checked={on === true} disabled={on == null} onChange={(e) => change(e.target.checked)} />
-      </label>
-      <p className="hint setting-note">
-        {on === null
-          ? t('Development builds do not open at login.')
-          : platform === 'darwin'
-            ? t('When you log in, Oyakata starts in the menu bar without a window, so your phone and scheduled tasks reach it after a restart.')
-            : t('When you sign in to Windows, Oyakata starts by its icon at the bottom right without a window, so your phone and scheduled tasks reach it after a restart.')}
-      </p>
-    </>
+    <SwitchRow {...settingTarget('open-at-login')} name={t('Open at login')}
+      note={on === null
+        ? t('Development builds do not open at login.')
+        : platform === 'darwin'
+          ? t('When you log in, Oyakata starts in the menu bar without a window, so your phone and scheduled tasks reach it after a restart.')
+          : t('When you sign in to Windows, Oyakata starts by its icon at the bottom right without a window, so your phone and scheduled tasks reach it after a restart.')}
+      checked={on === true} disabled={on == null} onChange={change} />
   )
 }
 
@@ -566,17 +520,12 @@ function UsageDataSetting({ enabled, update }: { enabled: boolean; update: Updat
   return (
     <section>
       <h3 className="setting-group">{t('Privacy')}</h3>
-      <label className="setting" {...settingTarget('usage-data')}>
-        <span className="setting-name">{t('Share usage counts')}</span>
-        <input type="checkbox" checked={enabled}
-          onChange={(e) => {
-            const shareUsageCounts = e.target.checked
-            update((s) => ({ ...s, shareUsageCounts }))
-          }} />
-      </label>
-      <p className="hint setting-note">{block === 'environment' ? t('An environment variable has turned off collection.')
-        : block === 'build' ? t('This build or test run does not send usage counts.')
-        : t('Sends daily feature and failure counts and, in hours with activity, a sign that the app is in use, with a random installation ID, to PostHog in the US, which works out your approximate location from the connection. No conversation content is included.')}</p>
+      <SwitchRow {...settingTarget('usage-data')} name={t('Share usage counts')}
+        note={block === 'environment' ? t('An environment variable has turned off collection.')
+          : block === 'build' ? t('This build or test run does not send usage counts.')
+          : t('Sends daily feature and failure counts and, in hours with activity, a sign that the app is in use, with a random installation ID, to PostHog in the US, which works out your approximate location from the connection. No conversation content is included.')}
+        checked={enabled}
+        onChange={(shareUsageCounts) => update((s) => ({ ...s, shareUsageCounts }))} />
     </section>
   )
 }
@@ -593,20 +542,18 @@ function MemorySettings() {
   return (
     <section aria-label={t('Memory usage')}>
       <h3 className="setting-group" {...settingTarget('resources')}>{t('Memory usage')}</h3>
-      <div className="setting">
-        <span className="setting-name">{t('Resources')}</span>
-        <div><button type="button" className="mini" disabled={busy} onClick={() => void measure()}>
+      <SettingRow name={t('Resources')}
+        below={sample === null ? <p className="hint" role="status">{t('Memory usage could not be read.')}</p> : sample && <div role="status">
+          <p>{t('Computer memory: {free} GiB free of {total} GiB', { free: gib(sample.freeBytes), total: gib(sample.totalBytes) })}</p>
+          {sample.appWorkingSetBytes !== null && <>
+            <p>{t('Oyakata windows and services: {amount} MiB', { amount: Math.round(sample.appWorkingSetBytes / 1024 ** 2) })}</p>
+            <p className="hint">{t('The sum of Electron’s working sets; shared memory can be counted more than once. Agents and the session host are not included.')}</p>
+          </>}
+        </div>}>
+        <button type="button" className="mini" disabled={busy} onClick={() => void measure()}>
           {t(sample ? 'Refresh memory readings' : 'Measure memory usage')}
-        </button></div>
-      </div>
-      {sample === null && <p className="hint" role="status">{t('Memory usage could not be read.')}</p>}
-      {sample && <div role="status">
-        <p>{t('Computer memory: {free} GiB free of {total} GiB', { free: gib(sample.freeBytes), total: gib(sample.totalBytes) })}</p>
-        {sample.appWorkingSetBytes !== null && <>
-          <p>{t('Oyakata windows and services: {amount} MiB', { amount: Math.round(sample.appWorkingSetBytes / 1024 ** 2) })}</p>
-          <p className="hint">{t('The sum of Electron’s working sets; shared memory can be counted more than once. Agents and the session host are not included.')}</p>
-        </>}
-      </div>}
+        </button>
+      </SettingRow>
     </section>
   )
 }
@@ -616,18 +563,16 @@ function BrowserSettings({ settings, update }: { settings?: AppSettings; update:
   return (
     <section aria-label={t('Built-in browser')}>
       <h3 className="setting-group">{t('Built-in browser')}</h3>
-      <label className="setting" {...settingTarget('browser-links')}>
-        <span className="setting-name">{t('Open web links in')}</span>
-        <select value={settings?.browserLinksInApp ? 'built-in' : 'system'}
+      <SettingRow {...settingTarget('browser-links')} name={t('Open web links in')} htmlFor="browser-links"
+        note={t('Hold Shift to use the other browser when opening a link from chat or a terminal.')}>
+        <select id="browser-links" value={settings?.browserLinksInApp ? 'built-in' : 'system'}
           onChange={(e) => update((s) => updateSettings(s, { browserLinksInApp: e.target.value === 'built-in' }))}>
           <option value="system">{t('System browser')}</option>
           <option value="built-in">{t('Built-in browser')}</option>
         </select>
-      </label>
-      <p className="hint setting-note">{t('Hold Shift to use the other browser when opening a link from chat or a terminal.')}</p>
-      <label className="setting" {...settingTarget('terminal-url-click')}>
-        <span className="setting-name">{t('Terminal URL clicks')}</span>
-        <select aria-label={t('Terminal URL clicks')} value={settings?.terminalUrlClick ?? 'menu'} onChange={(e) => {
+      </SettingRow>
+      <SettingRow {...settingTarget('terminal-url-click')} name={t('Terminal URL clicks')} htmlFor="terminal-url-click">
+        <select id="terminal-url-click" value={settings?.terminalUrlClick ?? 'menu'} onChange={(e) => {
           const value = e.target.value
           update((s) => updateSettings(s, { terminalUrlClick: value === 'open' || value === 'modifier' ? value : 'menu' }))
         }}>
@@ -635,20 +580,18 @@ function BrowserSettings({ settings, update }: { settings?: AppSettings; update:
           <option value="open">{t('Open directly')}</option>
           <option value="modifier">{t('Require Ctrl or Command')}</option>
         </select>
-      </label>
-      <label className="setting" {...settingTarget('browser-user-agent')}>
-        <span className="setting-name">{t('Browser user agent')}</span>
-        <select value={settings?.cleanBrowserUserAgent ? 'chromium' : 'native'}
+      </SettingRow>
+      <SettingRow {...settingTarget('browser-user-agent')} name={t('Browser user agent')} htmlFor="browser-user-agent">
+        <select id="browser-user-agent" value={settings?.cleanBrowserUserAgent ? 'chromium' : 'native'}
           onChange={(e) => update((s) => updateSettings(s, { cleanBrowserUserAgent: e.target.value === 'chromium' }))}>
           <option value="native">{t('Native')}</option>
           <option value="chromium">Chromium</option>
         </select>
-      </label>
+      </SettingRow>
       <BrowserProfiles settings={settings} update={update} />
-      <div className="setting" {...settingTarget('browser-cookies')}>
-        <span className="setting-name">{t('Cookies')}</span>
-        <div><button type="button" className="mini" onClick={() => setConfirmCookies(true)}>{t('Clear browser cookies…')}</button></div>
-      </div>
+      <SettingRow {...settingTarget('browser-cookies')} name={t('Cookies')}>
+        <button type="button" className="mini" onClick={() => setConfirmCookies(true)}>{t('Clear browser cookies…')}</button>
+      </SettingRow>
       {confirmCookies && <BrowserSiteDataDialog profiles={(settings?.browserProfiles ?? []).map((p) => p.id)} onClose={() => setConfirmCookies(false)} />}
     </section>
   )
@@ -667,34 +610,29 @@ function BrowserProfiles({ settings, update }: { settings?: AppSettings; update:
   }
   return (
     <div {...settingTarget('browser-profiles')}>
-      <div className="setting">
-        <span className="setting-name">{t('Browser profiles')}</span>
-        <form className="inline-form" onSubmit={(e) => { e.preventDefault(); add() }}>
-          <input aria-label={t('Profile name')} value={name} maxLength={40} placeholder={t('Profile name')} onChange={(e) => setName(e.target.value)} />
+      <SettingRow name={t('Browser profiles')}
+        note={t('Each profile keeps its own cookies and site data, so you can sign in to the same site as two people. Tabs agents open use the profile for new tabs.')}>
+        <form className="update-row" onSubmit={(e) => { e.preventDefault(); add() }}>
+          <input className="setting-text" aria-label={t('Profile name')} value={name} maxLength={40} placeholder={t('Profile name')} onChange={(e) => setName(e.target.value)} />
           <button type="submit" className="mini" disabled={!name.trim() || profiles.length >= BROWSER_PROFILES_MAX}>{t('Add profile')}</button>
         </form>
-      </div>
+      </SettingRow>
       {profiles.map((p) => (
-        <div className="setting" key={p.id}>
-          <span className="setting-name">{p.name}</span>
-          <div>
-            <button type="button" className="mini" onClick={() => {
-              update((s) => updateSettings(s, { browserProfiles: (s.settings?.browserProfiles ?? []).filter((x) => x.id !== p.id) }))
-              void window.oyakata.forgetBrowserProfile(p.id)
-            }}>{t('Remove')}</button>
-          </div>
-        </div>
+        <SettingRow key={p.id} name={p.name}>
+          <button type="button" className="mini" onClick={() => {
+            update((s) => updateSettings(s, { browserProfiles: (s.settings?.browserProfiles ?? []).filter((x) => x.id !== p.id) }))
+            void window.oyakata.forgetBrowserProfile(p.id)
+          }}>{t('Remove')}</button>
+        </SettingRow>
       ))}
       {profiles.length > 0 && (
-        <label className="setting">
-          <span className="setting-name">{t('Profile for new tabs')}</span>
-          <select value={settings?.browserProfile ?? ''} onChange={(e) => update((s) => updateSettings(s, { browserProfile: e.target.value }))}>
+        <SettingRow name={t('Profile for new tabs')} htmlFor="browser-profile">
+          <select id="browser-profile" value={settings?.browserProfile ?? ''} onChange={(e) => update((s) => updateSettings(s, { browserProfile: e.target.value }))}>
             <option value="">{t('Default')}</option>
             {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
-        </label>
+        </SettingRow>
       )}
-      <p className="hint setting-note">{t('Each profile keeps its own cookies and site data, so you can sign in to the same site as two people. Tabs agents open use the profile for new tabs.')}</p>
     </div>
   )
 }
@@ -750,13 +688,10 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
   return (
     <>
       <h3 className="setting-group" {...settingTarget('updates')}>{t('Updates')}</h3>
-      <div className="setting" {...settingTarget('version')}>
-        <span className="setting-name">{t('Version')}</span>
+      <SettingRow {...settingTarget('version')} name={t('Version')}
+        state={<p className="hint setting-note update-status" role="status">{statusText(status, info, onQuit)}</p>}>
         <div className="update-row">
           <span className="update-version">{info?.version ?? ''}</span>
-          <span className="hint update-status" role="status">
-            {statusText(status, info, onQuit)}
-          </span>
           {status.kind === 'ready' ? (
             <button className="primary" onClick={() => void terminals.agreeToRestartForUpdate().then((ok) => ok && window.oyakata.restartToUpdate())}>
               {t('Restart to update')}
@@ -769,14 +704,11 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
             )
           )}
         </div>
-      </div>
-      <div className="setting" {...settingTarget('update-source')}>
-        <span className="setting-name">{t('Update from')}</span>
+      </SettingRow>
+      {/* A build may come with its own folder (see updater.ts); it applies while none is chosen here. */}
+      <SettingRow {...settingTarget('update-source')} name={t('Update from')}
+        state={<p className="update-source" title={folder ?? info?.defaultUpdateFolder}>{folder ?? info?.defaultUpdateFolder ?? t('GitHub Releases')}</p>}>
         <div className="update-row">
-          {/* A build may come with its own folder (see updater.ts); it applies while none is chosen here. */}
-          <span className="update-source" title={folder ?? info?.defaultUpdateFolder}>
-            {folder ?? info?.defaultUpdateFolder ?? t('GitHub Releases')}
-          </span>
           <button onClick={() => void choose()}>{folder ?? info?.defaultUpdateFolder ? t('Change folder…') : t('Use a folder…')}</button>
           {folder && (
             <button className="link" onClick={() => setFolder(null)}>
@@ -784,32 +716,20 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
             </button>
           )}
         </div>
-      </div>
+      </SettingRow>
       {/* Only for GitHub Releases: a folder holds one build, with no channels. */}
-      {!(folder ?? info?.defaultUpdateFolder) && <div className="setting" {...settingTarget('update-channel')}>
-        <label className="setting-name" htmlFor="update-channel">{t('Update channel')}</label>
-        <div className="update-row">
-          <select id="update-channel" value={channel} onChange={(e) => setChannel(e.target.value === 'latest' ? 'latest' : 'stable')}>
-            <option value="stable">{t('Stable (recommended)')}</option>
-            <option value="latest">{tAt('Update channel', 'Latest')}</option>
-          </select>
-          <span className="hint">{t(channel === 'latest'
-            ? 'Each new version as soon as it is out. It may still have problems.'
-            : 'Each version a day after it is out, if no serious problem was found.')}</span>
-        </div>
-      </div>}
-      <div className="setting" {...settingTarget('install-update')}>
-        <span className="setting-name">{t(INSTALL_ON_QUIT.name)}</span>
-        <label className="check">
-          <input type="checkbox" checked={onQuit} onChange={(e) => setOnQuit(e.target.checked)} />
-          {t(INSTALL_ON_QUIT.option)}
-        </label>
-      </div>
-      <p className="hint setting-note">
-        {t(
-          'Turned off, an update waits until you press Restart to update. A folder holds an installer you built yourself, with its latest.yml, so you can try a version before it is released.',
-        )}
-      </p>
+      {!(folder ?? info?.defaultUpdateFolder) && <SettingRow {...settingTarget('update-channel')} name={t('Update channel')} htmlFor="update-channel"
+        note={t(channel === 'latest'
+          ? 'Each new version as soon as it is out. It may still have problems.'
+          : 'Each version a day after it is out, if no serious problem was found.')}>
+        <select id="update-channel" value={channel} onChange={(e) => setChannel(e.target.value === 'latest' ? 'latest' : 'stable')}>
+          <option value="stable">{t('Stable (recommended)')}</option>
+          <option value="latest">{tAt('Update channel', 'Latest')}</option>
+        </select>
+      </SettingRow>}
+      <SwitchRow {...settingTarget('install-update')} name={t(INSTALL_ON_QUIT.name)} says={t(INSTALL_ON_QUIT.option)}
+        note={t('Turned off, an update waits until you press Restart to update. A folder holds an installer you built yourself, with its latest.yml, so you can try a version before it is released.')}
+        checked={onQuit} onChange={setOnQuit} />
     </>
   )
 }
@@ -819,10 +739,7 @@ function NewSessionsGroup(props: { state: AppState; settings: AppSettings | unde
     <>
       <h2>{t('New sessions')}</h2>
       <p className="hint">{t('Choose how new sessions start. Agents that only support a terminal always use it.')}</p>
-      <div className="setting" {...settingTarget('default-agent')}>
-        <label className="setting-name" htmlFor="default-agent">
-          {t('Agent')}
-        </label>
+      <SettingRow {...settingTarget('default-agent')} name={t('Agent')} htmlFor="default-agent">
         <select
           id="default-agent"
           value={defaultVendor(props.settings)}
@@ -834,9 +751,8 @@ function NewSessionsGroup(props: { state: AppState; settings: AppSettings | unde
             </option>
           ))}
         </select>
-      </div>
-      <div className="setting" {...settingTarget('session-view')}>
-        <label className="setting-name" htmlFor="default-session-view">{t('Start sessions in')}</label>
+      </SettingRow>
+      <SettingRow {...settingTarget('session-view')} name={t('Start sessions in')} htmlFor="default-session-view">
         <select
           id="default-session-view"
           value={defaultSessionView(props.settings)}
@@ -845,7 +761,7 @@ function NewSessionsGroup(props: { state: AppState; settings: AppSettings | unde
           <option value="chat">{t('Chat')}</option>
           <option value="terminal">{t('Terminal')}</option>
         </select>
-      </div>
+      </SettingRow>
       {AGENT_VENDORS.map((v) => (
         <DefaultsRow key={v.id} vendor={v.id} settings={props.settings} update={props.update} />
       ))}
@@ -871,17 +787,14 @@ function GitHubBudgetSetting() {
     }
   }
   const names = { core: 'REST', graphql: 'GraphQL', search: t('Search') }
-  return <div className="setting" {...settingTarget('github-budget')}>
-    <span className="setting-name">{t('GitHub API budget')}</span>
-    <div>
-      <button type="button" disabled={loading} onClick={() => void load()}>{t(loading ? 'Loading…' : 'Check budget')}</button>
-      {result?.ok ? <ul className="github-budget-rows">
-        {result.rows.map((row) => <li key={row.kind}>{t('{kind}: {remaining} of {limit} remaining', { kind: names[row.kind], remaining: row.remaining, limit: row.limit })}
-          {row.reset > 0 && <small>{t('Resets at {time}', { time: new Date(row.reset * 1000).toLocaleString() })}</small>}
-        </li>)}
-      </ul> : result && <p className="hint" role="status">{t(result.error)}</p>}
-    </div>
-  </div>
+  return <SettingRow {...settingTarget('github-budget')} name={t('GitHub API budget')}
+    below={result?.ok ? <ul className="github-budget-rows">
+      {result.rows.map((row) => <li key={row.kind}>{t('{kind}: {remaining} of {limit} remaining', { kind: names[row.kind], remaining: row.remaining, limit: row.limit })}
+        {row.reset > 0 && <small>{t('Resets at {time}', { time: new Date(row.reset * 1000).toLocaleString() })}</small>}
+      </li>)}
+    </ul> : result && <p className="hint" role="status">{t(result.error)}</p>}>
+    <button type="button" className="mini" disabled={loading} onClick={() => void load()}>{t(loading ? 'Loading…' : 'Check budget')}</button>
+  </SettingRow>
 }
 
 /** Where new sessions' worktrees go, and what their branches start with. */
@@ -896,12 +809,11 @@ function WorktreeSettings(props: { settings: AppSettings | undefined; update: Up
   return (
     <>
       <h3 className="setting-group" {...settingTarget('worktrees')}>{t('Worktrees')}</h3>
-      <div className="setting" {...settingTarget('worktree-location')}>
-        <span className="setting-name">{t('Location')}</span>
+      <SettingRow {...settingTarget('worktree-location')} name={t('Location')}
+        state={<p className="worktree-location" title={folder}>
+          {folder ? `${folder}${window.oyakata.platform === 'win32' ? '\\' : '/'}<${t('repository')}>` : t('Inside the repository (.claude/worktrees)')}
+        </p>}>
         <div className="update-row">
-          <span className="worktree-location" title={folder}>
-            {folder ? `${folder}${window.oyakata.platform === 'win32' ? '\\' : '/'}<${t('repository')}>` : t('Inside the repository (.claude/worktrees)')}
-          </span>
           <button onClick={() => void choose()}>{folder ? t('Change folder…') : t('Use a folder…')}</button>
           {folder && (
             <button className="link" onClick={() => props.update((s) => setWorktreeFolder(s, ''))}>
@@ -909,11 +821,9 @@ function WorktreeSettings(props: { settings: AppSettings | undefined; update: Up
             </button>
           )}
         </div>
-      </div>
-      <div className="setting" {...settingTarget('branch-prefix')}>
-        <label className="setting-name" htmlFor="branch-prefix">
-          {t('Branch prefix')}
-        </label>
+      </SettingRow>
+      <SettingRow {...settingTarget('branch-prefix')} name={t('Branch prefix')} htmlFor="branch-prefix"
+        note={t('A new worktree’s branch is named {example}. Existing worktrees stay as they are.', { example: `${branchPrefix}<${t('name')}>` })}>
         <input
           id="branch-prefix"
           className={`branch-prefix${usable ? '' : ' invalid'}`}
@@ -928,36 +838,15 @@ function WorktreeSettings(props: { settings: AppSettings | undefined; update: Up
           }}
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
         />
-      </div>
-      <p className="hint setting-note">
-        {t('A new worktree’s branch is named {example}. Existing worktrees stay as they are.', { example: `${branchPrefix}<${t('name')}>` })}
-      </p>
-      <div className="setting" {...settingTarget('archive-finished-pull-requests')}>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={archivesFinishedPullRequests(props.settings)}
-            onChange={(e) => props.update((s) => updateSettings(s, { archiveFinishedPullRequests: e.target.checked }))}
-          />
-          {t('Archive when the pull request is finished')}
-        </label>
-      </div>
-      <p className="hint setting-note">
-        {t('A session waiting for a prompt is archived once the pull request of its branch is merged or closed. One whose worktree has changes that are not committed stays. The files are kept. A finished pull request left on a branch of the same name counts too.')}
-      </p>
-      <div className="setting" {...settingTarget('hide-detached-worktrees')}>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={hidesDetachedWorktrees(props.settings)}
-            onChange={(e) => props.update((s) => updateSettings(s, { hideDetachedWorktrees: e.target.checked }))}
-          />
-          {t('Hide detached worktrees')}
-        </label>
-      </div>
-      <p className="hint setting-note">
-        {t('Sessions in worktrees with no branch checked out are left out of the sidebar list.')}
-      </p>
+      </SettingRow>
+      <SwitchRow {...settingTarget('archive-finished-pull-requests')} name={t('Archive when the pull request is finished')}
+        note={t('A session waiting for a prompt is archived once the pull request of its branch is merged or closed. One whose worktree has changes that are not committed stays. The files are kept. A finished pull request left on a branch of the same name counts too.')}
+        checked={archivesFinishedPullRequests(props.settings)}
+        onChange={(on) => props.update((s) => updateSettings(s, { archiveFinishedPullRequests: on }))} />
+      <SwitchRow {...settingTarget('hide-detached-worktrees')} name={t('Hide detached worktrees')}
+        note={t('Sessions in worktrees with no branch checked out are left out of the sidebar list.')}
+        checked={hidesDetachedWorktrees(props.settings)}
+        onChange={(on) => props.update((s) => updateSettings(s, { hideDetachedWorktrees: on }))} />
     </>
   )
 }
@@ -990,15 +879,13 @@ function RepositoryPreferencesSettings(props: { state: AppState; update: Update 
   return (
     <>
       <h3 className="setting-group" {...settingTarget('repository-preferences')}>{t('Repository preferences')}</h3>
-      <div className="setting">
-        <label className="setting-name" htmlFor="repository-preference-project">{t('Project')}</label>
+      <SettingRow name={t('Project')} htmlFor="repository-preference-project">
         <select id="repository-preference-project" value={projectKey(folder, platform)} onChange={(event) => setPicked(event.currentTarget.value)}>
           {sorted.map((path) => <option key={path} value={projectKey(path, platform)} title={path}>{folderName(path)}</option>)}
         </select>
-      </div>
+      </SettingRow>
       {branches && (
-        <div className="setting">
-          <label className="setting-name" htmlFor="repository-worktree-base">{t('Create worktrees from')}</label>
+        <SettingRow name={t('Create worktrees from')} htmlFor="repository-worktree-base">
           <select id="repository-worktree-base" value={base ?? ''} onChange={(event) => {
             const ref = event.currentTarget.value || undefined
             props.update((state) => setRepositoryPreference(state, branches.root, { base: ref }, platform))
@@ -1007,11 +894,10 @@ function RepositoryPreferencesSettings(props: { state: AppState; update: Update 
             {base && !branches.branches.includes(base) && <option value={base} disabled>{base}</option>}
             {[...new Set(branches.branches)].map((branch) => <option key={branch} value={branch}>{branch}</option>)}
           </select>
-        </div>
+        </SettingRow>
       )}
       <ProjectAgentSettings state={props.state} folder={folder} update={props.update} />
-      <div className="setting">
-        <label className="setting-name" htmlFor="sidebar-project-badge">{t('Sidebar badge')}</label>
+      <SettingRow name={t('Sidebar badge')} htmlFor="sidebar-project-badge">
         <div className="stepper">
           <select id="sidebar-project-badge" value={badge?.shape ?? ''} onChange={(event) => {
             const shape = PROJECT_BADGES.find(({ id }) => id === event.currentTarget.value)?.id
@@ -1026,7 +912,7 @@ function RepositoryPreferencesSettings(props: { state: AppState; update: Update 
             props.update((state) => setRepositoryPreference(state, folder, { badge: { ...badge, color } }, platform))
           }} />}
         </div>
-      </div>
+      </SettingRow>
     </>
   )
 }
@@ -1050,18 +936,17 @@ function ProjectAgentSettings(props: { state: AppState; folder: string; update: 
   }
   return (
     <>
-      <div className="setting">
-        <label className="setting-name" htmlFor="repository-default-agent">{t('Default agent')}</label>
+      <SettingRow name={t('Default agent')} htmlFor="repository-default-agent">
         <select id="repository-default-agent" value={own?.agent ?? ''} onChange={(event) => patch({ agent: (event.currentTarget.value || undefined) as VendorId | undefined })}>
           <option value="">{t('Use the general default ({agent})', { agent: vendorById(general).label })}</option>
           {allVendors().map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
         </select>
-      </div>
+      </SettingRow>
       <fieldset className="defaults-row project-defaults">
         <legend>{t('{agent} in this project', { agent: vendorById(agent).label })}</legend>
         <LaunchOptionFields vendor={agent} check={check} value={own?.launch?.[agent] ?? {}} onChange={setLaunch} />
+        <p className="hint setting-note">{t('Order: the mode last used in the folder, then this project, then the general default. A field left at Default follows the general default.')}</p>
       </fieldset>
-      <p className="hint setting-note">{t('Order: the mode last used in the folder, then this project, then the general default. A field left at Default follows the general default.')}</p>
     </>
   )
 }
@@ -1080,13 +965,12 @@ function WorktreeSetupSettings(props: { state: AppState; update: Update }) {
       <p className="hint">{t('Runs in a terminal in each new worktree of the project, for example to install dependencies.')}</p>
       <p className="hint">{t('A repository can also carry one in oyakata.yaml (scripts: setup:). It runs after you have seen and allowed it, and only when no command is set here.')}</p>
       <p className="hint">{t('The command receives OYAKATA_ROOT_PATH (main checkout), OYAKATA_WORKTREE_PATH (new checkout), and OYAKATA_WORKTREE_NAME (folder name).')}</p>
-      {sorted.length === 0 && <p className="hint">{t('Projects show here once they have a session, or one being set up on the New session page.')}</p>}
+      <p className="hint">{sorted.length > 0
+        ? t('If the box is off, the agent starts right away and may run tests before the setup has finished.')
+        : t('Projects show here once they have a session, or one being set up on the New session page.')}</p>
       {sorted.map((folder) => (
         <SetupRow key={projectKey(folder, platform)} folder={folder} settings={props.state.settings} update={props.update} />
       ))}
-      {sorted.length > 0 && (
-        <p className="hint setting-note">{t('If the box is off, the agent starts right away and may run tests before the setup has finished.')}</p>
-      )}
     </>
   )
 }
@@ -1098,10 +982,7 @@ function SetupRow(props: { folder: string; settings: AppSettings | undefined; up
   const save = (command: string, wait: boolean) => props.update((s) => setWorktreeSetup(s, props.folder, command, wait, platform))
   const name = folderName(props.folder)
   return (
-    <div className="setting setup-row">
-      <span className="setting-name" title={props.folder}>
-        {name}
-      </span>
+    <SettingRow className="setup-row" name={name} title={props.folder}>
       <div className="update-row">
         <input
           className="setup-command"
@@ -1118,7 +999,7 @@ function SetupRow(props: { folder: string; settings: AppSettings | undefined; up
           {t('Start the agent after setup')}
         </label>
       </div>
-    </div>
+    </SettingRow>
   )
 }
 
@@ -1149,35 +1030,16 @@ function AgentsGroup(props: { state: AppState; settings: AppSettings | undefined
   return (
     <>
       <h2>{t('Agents')}</h2>
-      <p className="hint">
-        {t('The command each agent starts with, as you would type it in a terminal, with any arguments (such as --model). Leave it empty for the default.')}
-      </p>
-      <div className="setting" {...settingTarget('allow-skipping-permissions')}>
-        <span className="setting-name">{t('Permissions')}</span>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={allowsSkippingPermissions(props.settings)}
-            onChange={(e) => props.update((s) => updateSettings(s, { allowSkippingPermissions: e.target.checked }))}
-          />
-          {t('Allow agents to run without asking')}
-        </label>
-      </div>
-      <p className="hint setting-note">
-        {t('When off, the modes that never ask (Bypass permissions, Full access) are not offered, and a session started by another session cannot use them. Sessions already running in one keep their mode.')}
-      </p>
-      <div className="setting" {...settingTarget('agent-status-hooks')}>
-        <label className="check">
-          <input type="checkbox" checked={props.settings?.agentStatusHooks !== false}
-            onChange={(e) => props.update((s) => updateSettings(s, { agentStatusHooks: e.target.checked }))} />
-          {t('Agent status hooks')}
-        </label>
-      </div>
-      <p className="hint setting-note">{t('When off, status is estimated from terminal activity. Applies to Claude Code and Codex terminals started after the change.')}</p>
-      <div className="setting" {...settingTarget('follow-ups')}>
-        <span className="setting-name" id="follow-ups-label">
-          {t('Messages sent while an agent works')}
-        </span>
+      <SwitchRow {...settingTarget('allow-skipping-permissions')} name={t('Permissions')} says={t('Allow agents to run without asking')}
+        note={t('When off, the modes that never ask (Bypass permissions, Full access) are not offered, and a session started by another session cannot use them. Sessions already running in one keep their mode.')}
+        checked={allowsSkippingPermissions(props.settings)}
+        onChange={(on) => props.update((s) => updateSettings(s, { allowSkippingPermissions: on }))} />
+      <SwitchRow {...settingTarget('agent-status-hooks')} name={t('Agent status hooks')}
+        note={t('When off, status is estimated from terminal activity. Applies to Claude Code and Codex terminals started after the change.')}
+        checked={props.settings?.agentStatusHooks !== false}
+        onChange={(on) => props.update((s) => updateSettings(s, { agentStatusHooks: on }))} />
+      <SettingRow {...settingTarget('follow-ups')} name={t('Messages sent while an agent works')} nameId="follow-ups-label"
+        below={<p className="hint setting-note">{keysForPlatform(t("By default, messages join the running turn in Claude Code and Codex. With Per agent, Claude Code’s messages wait. One that waits can be edited or cancelled until the turn ends; Claude Code reads one sent into its turn after its current step. Ctrl+Enter does the other for that message. Other agents take one turn at a time, so theirs always wait, and Ctrl+Enter stops the turn to send."))}</p>}>
         <div className="segmented" role="radiogroup" aria-labelledby="follow-ups-label">
           {FOLLOW_UP_CHOICES.map((choice) => (
             <button
@@ -1191,24 +1053,18 @@ function AgentsGroup(props: { state: AppState; settings: AppSettings | undefined
             </button>
           ))}
         </div>
-      </div>
-      <p className="hint setting-note">{keysForPlatform(t("By default, messages join the running turn in Claude Code and Codex. With Per agent, Claude Code’s messages wait. One that waits can be edited or cancelled until the turn ends; Claude Code reads one sent into its turn after its current step. Ctrl+Enter does the other for that message. Other agents take one turn at a time, so theirs always wait, and Ctrl+Enter stops the turn to send."))}</p>
-      <div className="setting" {...settingTarget('compact-idle-claude')}>
-        <label className="check">
-          <input type="checkbox" checked={compactsIdleClaude(props.settings)}
-            onChange={(e) => props.update((s) => updateSettings(s, { compactIdleClaude: e.target.checked }))} />
-          {t('Compact idle Claude conversations')}
-        </label>
-      </div>
-      <p className="hint setting-note">{t('A Claude Code conversation over 200,000 tokens that has waited nearly an hour is compacted before its cache expires, so the next turn does not read it all again.')}</p>
-      <div className="setting" {...settingTarget('claude-prompt-suggestions')}>
-        <label className="check">
-          <input type="checkbox" checked={suggestsPrompts(props.settings)}
-            onChange={(e) => props.update((s) => updateSettings(s, { claudePromptSuggestions: e.target.checked }))} />
-          {t('Suggest the next message in Claude Code chats')}
-        </label>
-      </div>
-      <p className="hint setting-note">{t('Claude Code predicts what you may send next and shows it faintly in the empty message box; Tab or → puts it in the box. It asks for a short extra request after each reply, which counts toward your plan. Applies when a chat starts.')}</p>
+      </SettingRow>
+      <SwitchRow {...settingTarget('compact-idle-claude')} name={t('Compact idle Claude conversations')}
+        note={t('A Claude Code conversation over 200,000 tokens that has waited nearly an hour is compacted before its cache expires, so the next turn does not read it all again.')}
+        checked={compactsIdleClaude(props.settings)}
+        onChange={(on) => props.update((s) => updateSettings(s, { compactIdleClaude: on }))} />
+      <SwitchRow {...settingTarget('claude-prompt-suggestions')} name={t('Suggest the next message in Claude Code chats')}
+        note={t('Claude Code predicts what you may send next and shows it faintly in the empty message box; Tab or → puts it in the box. It asks for a short extra request after each reply, which counts toward your plan. Applies when a chat starts.')}
+        checked={suggestsPrompts(props.settings)}
+        onChange={(on) => props.update((s) => updateSettings(s, { claudePromptSuggestions: on }))} />
+      <p className="hint agent-commands">
+        {t('The command each agent starts with, as you would type it in a terminal, with any arguments (such as --model). Leave it empty for the default.')}
+      </p>
       <ul className="agent-rows">
         {AGENT_VENDORS.map((v) => (
           <AgentRow key={v.id} vendor={v.id} settings={props.settings} update={props.update} />
@@ -1237,13 +1093,14 @@ function ProjectToolsSettings({ state }: { state: AppState }) {
     <section className="project-tools" aria-label={t('Project tools')}>
       <h3 className="setting-group" {...settingTarget('project-tools')}>{t('Project tools')}</h3>
       {folder ? <>
-        <div className="setting">
-          <label className="setting-name" htmlFor="project-tools-folder">{t('Session folder')}</label>
-          <select id="project-tools-folder" value={folder} disabled={busy} title={folder} onChange={(e) => setPicked(e.currentTarget.value)}>
-            {folders.map((path) => <option key={path} value={path} title={path}>{folderName(path)}</option>)}
-          </select>
-        </div>
-        <p><button type="button" className="mini" disabled={busy} onClick={() => void read()}>{t('Show project tools')}</button></p>
+        <SettingRow name={t('Session folder')} htmlFor="project-tools-folder">
+          <div className="update-row">
+            <select id="project-tools-folder" value={folder} disabled={busy} title={folder} onChange={(e) => setPicked(e.currentTarget.value)}>
+              {folders.map((path) => <option key={path} value={path} title={path}>{folderName(path)}</option>)}
+            </select>
+            <button type="button" className="mini" disabled={busy} onClick={() => void read()}>{t('Show project tools')}</button>
+          </div>
+        </SettingRow>
         {tools === null && <p className="hint" role="status">{t('Project tools could not be read.')}</p>}
         {tools && <>
           <p className="hint">{t('Read-only project declarations. The agent determines which entries it loads.')}</p>
@@ -1399,33 +1256,39 @@ function ShownInList(props: { vendor: VendorId; settings: AppSettings | undefine
   )
 }
 
+/** The command an agent starts with: kept as it is typed, saved when the field is left. */
+function AgentCommandField(props: { vendor: VendorId; value: string; onChange: (value: string) => void; onSave: () => void }) {
+  return (
+    <input
+      id={`agent-command-${props.vendor}`}
+      className="agent-command"
+      value={props.value}
+      placeholder={vendorById(props.vendor).command}
+      spellCheck={false}
+      onChange={(e) => props.onChange(e.target.value)}
+      onBlur={props.onSave}
+      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+    />
+  )
+}
+
 function ExtraAgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; update: Update; found: boolean | null; onRemove?: () => void }) {
   const { vendor } = props
   const [draft, setDraft] = useState(props.settings?.commands?.[vendor] ?? '')
   const save = () => props.update((s) => setVendorCommand(s, vendor, draft))
   return (
     <li className="agent-row" {...settingTarget(`agent-${vendor}`)}>
-      <label>
-        <span className="agent-name">{vendorProgram(vendor)}</span>
-        <input
-          value={draft}
-          placeholder={vendorById(vendor).command}
-          spellCheck={false}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={save}
-          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-        />
-      </label>
-      <div className="agent-status">
-        <span className="hint">{props.found === null ? t('Checking…') : props.found ? t('Found') : t('Not installed')}</span>
-      </div>
-      {props.found && <ShownInList vendor={vendor} settings={props.settings} update={props.update} />}
-      <EnvField vendor={vendor} settings={props.settings} update={props.update} />
-      {props.onRemove && (
-        <button className="mini" onClick={props.onRemove}>
-          {t('Remove')}
-        </button>
-      )}
+      <SettingRow name={vendorProgram(vendor)} htmlFor={`agent-command-${vendor}`}
+        state={<p className="agent-note">{props.found === null ? t('Checking…') : props.found ? t('Found') : t('Not installed')}</p>}
+        below={<>
+          {props.found && <ShownInList vendor={vendor} settings={props.settings} update={props.update} />}
+          <EnvField vendor={vendor} settings={props.settings} update={props.update} />
+        </>}>
+        <div className="update-row">
+          <AgentCommandField vendor={vendor} value={draft} onChange={setDraft} onSave={save} />
+          {props.onRemove && <button className="mini" onClick={props.onRemove}>{t('Remove')}</button>}
+        </div>
+      </SettingRow>
     </li>
   )
 }
@@ -1490,9 +1353,9 @@ function ShellRow(props: { settings: AppSettings | undefined; update: Update }) 
   return (
     <li className="agent-row shell-row" {...settingTarget('agent-shell')}>
       {windows && (
-        <label>
-          <span className="agent-name">{t('Shell preset')}</span>
+        <SettingRow name={t('Shell preset')} htmlFor="shell-preset">
           <select
+            id="shell-preset"
             value={isPreset ? draft : 'custom'}
             onChange={(e) => {
               const command = e.currentTarget.value
@@ -1503,11 +1366,13 @@ function ShellRow(props: { settings: AppSettings | undefined; update: Update }) 
             {presets.map(({ command, label }) => <option key={command} value={command}>{t(label)}</option>)}
             {!isPreset && <option value="custom" disabled>{t('Custom command')}</option>}
           </select>
-        </label>
+        </SettingRow>
       )}
-      <label>
-        <span className="agent-name">{t(vendorById('shell').label)}</span>
+      <SettingRow name={t(vendorById('shell').label)} htmlFor="shell-command"
+        note={t('The shell that Shell sessions run, with its arguments. Put a path with spaces in quotes. New Shell sessions use it; agents start in the default shell.')}>
         <input
+          id="shell-command"
+          className="agent-command"
           value={draft}
           placeholder={windows ? 'powershell.exe -NoLogo' : '$SHELL -l'}
           spellCheck={false}
@@ -1516,8 +1381,7 @@ function ShellRow(props: { settings: AppSettings | undefined; update: Update }) 
           onBlur={() => save(draft)}
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
         />
-      </label>
-      <p className="hint">{t('The shell that Shell sessions run, with its arguments. Put a path with spaces in quotes. New Shell sessions use it; agents start in the default shell.')}</p>
+      </SettingRow>
     </li>
   )
 }
@@ -1532,32 +1396,24 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
   const save = () => props.update((s) => setVendorCommand(s, vendor, draft))
   return (
     <li className="agent-row" {...settingTarget(`agent-${vendor}`)}>
-      <label>
-        <span className="agent-name">{vendorProgram(vendor)}</span>
-        <input
-          value={draft}
-          placeholder={vendorById(vendor).command}
-          spellCheck={false}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={save}
-          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-        />
-      </label>
-      <div className="agent-status">
-        <SignInNote vendor={vendor} command={command} check={check} />
-        <button className="mini" onClick={recheck} disabled={!check}>
-          {t('Check again')}
-        </button>
-      </div>
-      {updateVersion && updateLine && (
-        <p className="hint agent-update" role="note">
-          {t('{agent} {version} is available.', { agent: vendorProgram(vendor), version: updateVersion })} {t('Type this in a terminal:')} <code>{updateLine}</code>{' '}
-          <CopyTextButton label="Copy command" read={() => updateLine} />
-        </p>
-      )}
-      <ShownInList vendor={vendor} settings={props.settings} update={props.update} />
-      {hasAccounts(vendor) && <AccountRows vendor={vendor} settings={props.settings} update={props.update} />}
-      <EnvField vendor={vendor} settings={props.settings} update={props.update} />
+      <SettingRow name={vendorProgram(vendor)} htmlFor={`agent-command-${vendor}`}
+        state={<SignInNote vendor={vendor} command={command} check={check} />}
+        below={<>
+          {updateVersion && updateLine && (
+            <p className="hint agent-update" role="note">
+              {t('{agent} {version} is available.', { agent: vendorProgram(vendor), version: updateVersion })} {t('Type this in a terminal:')} <code>{updateLine}</code>{' '}
+              <CopyTextButton label="Copy command" read={() => updateLine} />
+            </p>
+          )}
+          <ShownInList vendor={vendor} settings={props.settings} update={props.update} />
+          {hasAccounts(vendor) && <AccountRows vendor={vendor} settings={props.settings} update={props.update} />}
+          <EnvField vendor={vendor} settings={props.settings} update={props.update} />
+        </>}>
+        <div className="update-row">
+          <AgentCommandField vendor={vendor} value={draft} onChange={setDraft} onSave={save} />
+          <button className="mini" onClick={recheck} disabled={!check}>{t('Check again')}</button>
+        </div>
+      </SettingRow>
     </li>
   )
 }
@@ -1565,8 +1421,7 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
 function FontFamilySetting(props: { id: string; label: string; value?: string; placeholder: string; save: (value: string) => void }) {
   const [draft, setDraft] = useState<string | null>(null)
   return (
-    <div className="setting" {...settingTarget(props.id)}>
-      <label className="setting-name" htmlFor={props.id}>{t(props.label)}</label>
+    <SettingRow {...settingTarget(props.id)} name={t(props.label)} htmlFor={props.id}>
       <div className="stepper">
         <input
           id={props.id}
@@ -1585,7 +1440,7 @@ function FontFamilySetting(props: { id: string; label: string; value?: string; p
         />
         {props.value && <button className="link" onClick={() => props.save('')}>{t('Reset')}</button>}
       </div>
-    </div>
+    </SettingRow>
   )
 }
 
@@ -1605,10 +1460,7 @@ function TerminalGroup(props: { settings: AppSettings | undefined; update: Updat
   return (
     <>
       <h2>{t('Terminal')}</h2>
-      <div className="setting" {...settingTarget('terminal-text-size')}>
-        <span className="setting-name" id="font-label">
-          {t('Terminal text size')}
-        </span>
+      <SettingRow {...settingTarget('terminal-text-size')} name={t('Terminal text size')} nameId="font-label">
         <div className="stepper" role="group" aria-labelledby="font-label">
           <button aria-label={t('Smaller')} title={t('Smaller')} disabled={size <= TERMINAL_FONT_SIZE.min} onClick={() => setSize(size - 1)}>
             −
@@ -1639,12 +1491,10 @@ function TerminalGroup(props: { settings: AppSettings | undefined; update: Updat
             </button>
           )}
         </div>
-      </div>
+      </SettingRow>
       <TerminalLookSettings settings={props.settings} update={props.update} />
-      <div className="setting" {...settingTarget('terminal-scrollback')}>
-        <span className="setting-name" id="scrollback-label">
-          {t('Terminal scrollback')}
-        </span>
+      <SettingRow {...settingTarget('terminal-scrollback')} name={t('Terminal scrollback')} nameId="scrollback-label"
+        note={t('Each terminal keeps this many lines to scroll back to. More use more memory.')}>
         <div className="segmented" role="radiogroup" aria-labelledby="scrollback-label">
           {TERMINAL_SCROLLBACK_CHOICES.map((lines) => (
             <button
@@ -1658,34 +1508,15 @@ function TerminalGroup(props: { settings: AppSettings | undefined; update: Updat
             </button>
           ))}
         </div>
-      </div>
-      <p className="hint setting-note">{t('Each terminal keeps this many lines to scroll back to. More use more memory.')}</p>
-      <div className="setting" {...settingTarget('terminal-clipboard')}>
-        <span className="setting-name">{t('Terminal clipboard')}</span>
-        <div className="checks">
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={terminalClipboardWrites(props.settings)}
-              onChange={(e) => props.update((s) => updateSettings(s, { terminalClipboardWrites: e.target.checked }))}
-            />
-            {t('Let programs in a terminal copy to the clipboard (OSC 52)')}
-          </label>
-        </div>
-      </div>
-      <p className="hint setting-note">{t('Editors, tmux and agents copy this way. They can never read the clipboard.')}</p>
+      </SettingRow>
+      <SwitchRow {...settingTarget('terminal-clipboard')} name={t('Terminal clipboard')} says={t('Let programs in a terminal copy to the clipboard (OSC 52)')}
+        note={t('Editors, tmux and agents copy this way. They can never read the clipboard.')}
+        checked={terminalClipboardWrites(props.settings)}
+        onChange={(on) => props.update((s) => updateSettings(s, { terminalClipboardWrites: on }))} />
       {window.oyakata.platform === 'darwin' && (
-        <div className="setting" {...settingTarget('terminal-yen-key')}>
-          <span className="setting-name">{t('Japanese yen key')}</span>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={props.settings?.terminalYenBackslash === true}
-              onChange={(e) => props.update((s) => updateSettings(s, { terminalYenBackslash: e.target.checked }))}
-            />
-            {t('Send a backslash from the yen key in terminals')}
-          </label>
-        </div>
+        <SwitchRow {...settingTarget('terminal-yen-key')} name={t('Japanese yen key')} says={t('Send a backslash from the yen key in terminals')}
+          checked={props.settings?.terminalYenBackslash === true}
+          onChange={(on) => props.update((s) => updateSettings(s, { terminalYenBackslash: on }))} />
       )}
     </>
   )
@@ -1724,8 +1555,7 @@ function TerminalLookSettings(props: { settings: AppSettings | undefined; update
   const step = TERMINAL_LINE_HEIGHT.step
   return (
     <>
-      <div className="setting" {...settingTarget('terminal-color-theme')}>
-        <label className="setting-name" htmlFor="terminal-color-theme">{t('Terminal color theme')}</label>
+      <SettingRow {...settingTarget('terminal-color-theme')} name={t('Terminal color theme')} htmlFor="terminal-color-theme">
         <div className="stepper">
           <select id="terminal-color-theme" value={choice} onChange={(event) => {
             const terminalColorTheme = event.currentTarget.value as TerminalColorTheme | 'match'
@@ -1746,13 +1576,10 @@ function TerminalLookSettings(props: { settings: AppSettings | undefined; update
           }} />
           {themeError && <span role="status">{t('Could not read the theme colors.')}</span>}
         </div>
-      </div>
+      </SettingRow>
       <FontFamilySetting id="terminal-font" label="Terminal font" value={props.settings?.terminalFontFamily}
         placeholder={TERMINAL_FONT_FAMILY_DEFAULT} save={(terminalFontFamily) => props.update((s) => updateSettings(s, { terminalFontFamily }))} />
-      <div className="setting" {...settingTarget('terminal-line-spacing')}>
-        <span className="setting-name" id="term-line-label">
-          {t('Terminal line spacing')}
-        </span>
+      <SettingRow {...settingTarget('terminal-line-spacing')} name={t('Terminal line spacing')} nameId="term-line-label">
         <div className="stepper" role="group" aria-labelledby="term-line-label">
           <button aria-label={t('Less')} title={t('Less')} disabled={look.lineHeight <= TERMINAL_LINE_HEIGHT.min} onClick={() => setHeight(look.lineHeight - step)}>
             −
@@ -1767,11 +1594,8 @@ function TerminalLookSettings(props: { settings: AppSettings | undefined; update
             </button>
           )}
         </div>
-      </div>
-      <div className="setting" {...settingTarget('terminal-padding')}>
-        <span className="setting-name" id="term-padding-label">
-          {t('Terminal padding')}
-        </span>
+      </SettingRow>
+      <SettingRow {...settingTarget('terminal-padding')} name={t('Terminal padding')} nameId="term-padding-label">
         <div className="stepper" role="group" aria-labelledby="term-padding-label">
           <button aria-label={t('Less')} title={t('Less')} disabled={look.padding <= TERMINAL_PADDING.min} onClick={() => setPadding(look.padding - TERMINAL_PADDING.step)}>
             −
@@ -1786,13 +1610,10 @@ function TerminalLookSettings(props: { settings: AppSettings | undefined; update
             </button>
           )}
         </div>
-      </div>
-      <div className="setting" {...settingTarget('terminal-cursor')}>
-        <span className="setting-name" id="term-cursor-label">
-          {t('Terminal cursor')}
-        </span>
+      </SettingRow>
+      <SettingRow {...settingTarget('terminal-cursor')} name={t('Terminal cursor')} nameId="term-cursor-label">
         <div className="stepper">
-        <div className="segmented" role="radiogroup" aria-labelledby="term-cursor-label">
+          <div className="segmented" role="radiogroup" aria-labelledby="term-cursor-label">
           {TERMINAL_CURSOR_CHOICES.map((choice) => (
             <button
               key={choice.id}
@@ -1810,7 +1631,7 @@ function TerminalLookSettings(props: { settings: AppSettings | undefined; update
           {t('Blink')}
         </label>
         </div>
-      </div>
+      </SettingRow>
     </>
   )
 }
