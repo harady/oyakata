@@ -22,7 +22,9 @@ mkdirSync(sender)
 // both, and the terminal then has every row as the wrapped rest of the one before.
 const drawn = ['beside', 'unbroken'].includes(process.argv[2]) ? process.argv[2] : 'plain'
 // With the argument go-on: the request to go on (the app's own words as well), left by an earlier run.
-const left = process.argv[2] === 'go-on' ? 'Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.' : '[Oyakata: a message from the session "Earlier" (Claude), another agent, not the person you work for.] Left in the box by an earlier run.'
+// With go-on-former: the same request as the Japanese screen worded it before it named the app Oyakata.
+const former = '親方が再起動したため、作業が途中で止まりました。止まったところから続けてください。'
+const left = process.argv[2] === 'go-on-former' ? former : process.argv[2] === 'go-on' ? 'Oyakata restarted while you were working, so your work stopped partway. Please continue from where you left off.' : '[Oyakata: a message from the session "Earlier" (Claude), another agent, not the person you work for.] Left in the box by an earlier run.'
 const script = join(userData, 'stand-in.mjs')
 writeFileSync(script, String.raw`
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
