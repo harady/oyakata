@@ -36,7 +36,7 @@ body { -webkit-text-size-adjust: 100%; }
 .phone-new-form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
 .phone-new-form select, .phone-new-form textarea { font: inherit; font-size: 16px; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
 .phone-new-form .warn { color: var(--ask); margin: 0; }
-.phone-start { border: 0; border-radius: 8px; background: var(--accent); color: #fff; font: inherit; font-weight: 700; padding: 12px; }
+.phone-start { border: 0; border-radius: 8px; background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 700; padding: 12px; }
 .phone-start:disabled { opacity: 0.5; }
 
 /* "Your turn" on the phone (see turnAnswer.tsx and styles.css): above the list, sized for a finger. */
@@ -50,7 +50,7 @@ body { -webkit-text-size-adjust: 100%; }
 .phone-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-size: 13px; line-height: 1.5; }
 .phone-offer p { flex: 1 1 100%; margin: 0; }
 .phone-offer button { min-height: 40px; border-radius: 8px; padding: 0 14px; font: inherit; }
-.phone-offer-yes { border: 0; background: var(--accent); color: #fff; font-weight: 700; }
+.phone-offer-yes { border: 0; background: var(--accent); color: var(--on-accent); font-weight: 700; }
 .phone-offer-no { border: 1px solid var(--line); background: var(--field); color: var(--ink); }
 
 /* The settings page, reached from the gear at the head of the list. */
