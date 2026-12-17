@@ -60,3 +60,12 @@ test('a phone marks only the finished turn it was shown as read', () => {
   assert.equal(phoneMayMarkRead(sessions, 'done', 9), false, 'it has answered anew since')
   for (const id of ['asks', 'works', 'read', 'agents', 'nothing']) assert.equal(phoneMayMarkRead(sessions, id, 10), false, id)
 })
+
+test('"Your turn" goes by when the person\'s own turn ended, not by what came after; a question by when it was asked', () => {
+  const state = stateOf([session('desk', { unread: true, lastActiveAt: 30, yourTurnAt: 10 }), session('other', { unread: true, lastActiveAt: 20 }), session('asks', { unread: true, lastActiveAt: 40, yourTurnAt: 5 })])
+  const statusOf = (id: string) => (id === 'asks' ? 'needs-approval' as const : 'waiting' as const)
+  const expected = [['desk', 10], ['other', 20], ['asks', 40]]
+  assert.deepEqual(yourTurnItems(state, statusOf).map((i) => [i.session.id, i.since]), expected)
+  assert.deepEqual(phoneTurns(mobileSnapshot(state, statusOf, 'en').sessions).map((s) => [s.id, s.since]), expected)
+})
+

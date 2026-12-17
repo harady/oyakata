@@ -384,3 +384,13 @@ test('the folders of past conversations: newest first, each once, no scheduled r
   )
   assert.deepEqual(foldersOfConversations([]), [])
 })
+
+test('the latest turns as of a time leave out what was written after it', () => {
+  const text = lines(
+    { ...user('Ship it?'), timestamp: '2026-12-01T10:00:00.000Z' }, { ...reply('Yes, shipped.'), timestamp: '2026-12-01T10:01:00.000Z' },
+    { ...user('An errand from another session'), timestamp: '2026-12-01T10:05:00.000Z' }, { ...reply('Errand done.'), timestamp: '2026-12-01T10:06:00.000Z' },
+  )
+  const until = Date.parse('2026-12-01T10:01:00.500Z')
+  assert.deepEqual(latestTurnsOf('claude', text, true, 1, undefined, until), [{ who: 'agent', text: 'Yes, shipped.' }])
+  assert.deepEqual(latestTurnsOf('claude', text, true, 1), [{ who: 'agent', text: 'Errand done.' }])
+})

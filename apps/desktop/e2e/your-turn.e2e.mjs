@@ -8,7 +8,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { giveCue, tempFolder } from './testData.mjs'
@@ -198,6 +198,21 @@ try {
   check('Ctrl+Enter in the jump palette opens it', await until(page, async () => (await box.count()) === 1 && (await palette.count()) === 0))
   await box.locator('.turn-row').getByRole('button', { name: 'Open', exact: true }).click()
   check('"Open" shows the session in its pane', await until(page, async () => (await box.count()) === 0 && (await tab('First to wait').getAttribute('class')).includes('on')))
+
+  // What the session answers afterwards, to another session, is not what "Your turn" shows.
+  await tab('Main work').click()
+  cue('s_first', 'turn')
+  check('a turn of yours waits again', await until(page, async () => (await turn.count()) === 1))
+  const later = new Date(Date.now() + 60_000).toISOString()
+  appendFileSync(
+    join(userData, 'claude-home', 'projects', 'stand-in', `${conversations.s_first}.jsonl`),
+    [
+      { type: 'user', timestamp: later, message: { role: 'user', content: 'An errand from another session' } },
+      { type: 'assistant', timestamp: later, message: { role: 'assistant', content: [{ type: 'text', text: 'The errand is done.' }] } },
+    ].map((line) => JSON.stringify(line)).join('\n') + '\n',
+  )
+  await turn.click()
+  check('it shows the answer to you, not the later one', await until(page, async () => (await box.locator('.turn-last').innerText()).includes('Which one should I use?')), await box.locator('.turn-last').innerText().catch(() => ''))
 } finally {
   await app.close().catch(() => {})
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { attentionMarks, delegated, goalChanged, noteState, noteStatus, reviewAsked, startAttention } from './main/attention.ts'
+import { attentionMarks, delegated, goalChanged, noteState, noteStatus, reviewAsked, seen, startAttention, turnEndedAt } from './main/attention.ts'
 
 test('completion and approval requests use their chosen delivery and keep unread marks', () => {
   const systemNotifications: string[] = []
@@ -83,3 +83,25 @@ test('a review a person starts in a Codex chat is theirs', () => {
   assert.equal(nextTurnIsThePersons('review', () => reviewAsked('review', 'failed')), true)
   assert.equal(nextTurnIsThePersons('review', () => reviewAsked('review', 'busy')), false)
 })
+
+test('the end of the person\'s turn is kept while unread, whatever another agent asks for after', () => {
+  startAttention({ looking: () => false, notify: () => {}, sound: () => {}, changed: () => {}, language: () => 'en' })
+  noteState({ sessions: [{ id: 'desk', title: 'desk', vendor: 'claude', cwd: '/fixture' }, { id: 'untimed', title: 'untimed', vendor: 'grok', cwd: '/fixture' }] })
+  const turn = (id: string) => {
+    noteStatus(id, 'waiting', 'working', true)
+    noteStatus(id, 'working', 'waiting', true)
+  }
+  delegated.personPrompted('desk')
+  turn('desk')
+  const ended = turnEndedAt('desk')
+  assert.equal(typeof ended, 'number')
+  delegated.asked('desk')
+  turn('desk')
+  assert.equal(turnEndedAt('desk'), ended)
+  seen(['desk'])
+  assert.equal(turnEndedAt('desk'), undefined)
+  delegated.personPrompted('untimed')
+  turn('untimed')
+  assert.equal(turnEndedAt('untimed'), undefined)
+})
+

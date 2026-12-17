@@ -7,6 +7,7 @@
 //
 // This is what the page is sent, and the rules the app holds it to.
 
+import { turnSince } from './yourTurn.ts'
 import { folderName, hasChatView, recentFolders, vendorById, VENDORS, type AppState, type VendorId } from './index.ts'
 import type { SessionStatus } from './status.ts'
 import type { KeyStep } from './agentPrompts.ts'
@@ -207,7 +208,7 @@ export function mobileSnapshot(state: AppState, statusOf: (sessionId: string) =>
         status: statusOf(s.id),
         unread: Boolean(s.unread),
         ...(s.unread && s.unreadForAgent ? { forAgent: true as const } : {}),
-        since: s.lastActiveAt ?? s.createdAt,
+        since: turnSince(s, statusOf(s.id)),
         hasChat: hasChatView(s.vendor),
         ...(s.vendorSessionId ? { vendorSessionId: s.vendorSessionId } : {}),
       }),

@@ -81,6 +81,11 @@ export interface Session {
   unread?: true
   /** With `unread`: what it finished was a turn another agent asked for (see delegatedTurns.ts), not one of the person's. */
   unreadForAgent?: true
+  /**
+   * With `unread`: when the latest turn of the person's they have not looked at ended. "Your turn"
+   * shows the answer up to then, whatever other agents have asked for since.
+   */
+  yourTurnAt?: number
   /** The last to speak to it was another agent, not a person (see delegatedTurns.ts). */
   askedByAgent?: true
   /** Put away: not listed with the others and in no workbench, kept to come back to. */
@@ -936,7 +941,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = (s.sessions as Session[]).filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, clearedAt, account, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, foldedAt, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, askedByAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, chosenPermission, ...rest } = x as Session & {
+    const { vendorSessionId, clearedAt, account, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, foldedAt, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, yourTurnAt, askedByAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, chosenPermission, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -963,6 +968,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
       if (unread === true) {
         out.unread = true
         if (unreadForAgent === true) out.unreadForAgent = true
+        else if (typeof yourTurnAt === 'number' && Number.isFinite(yourTurnAt) && yourTurnAt > 0) out.yourTurnAt = yourTurnAt
       }
     }
     if (typeof lastActiveAt === 'number' && Number.isFinite(lastActiveAt) && lastActiveAt > 0) out.lastActiveAt = lastActiveAt
