@@ -186,6 +186,30 @@ try {
   await bots.locator('.section-toggle').click()
   await page.locator('.side-section[aria-label="Workbenches"] .section-toggle').click()
 
+  // Shown in another window, the bot is put in order there as its row does here.
+  await page.locator('.side-section[aria-label="Workbenches"] .workbench', { hasText: 'Main' }).click()
+  await until(async () => (await row.getAttribute('aria-current')) === null)
+  const opened = app.waitForEvent('window')
+  await page.evaluate((id) => window.oyakata.openWindow(id), bot.workbenchId)
+  const other = await opened
+  await other.waitForSelector('.sidebar')
+  const otherWork = other.locator('.pane').nth(1).locator('.tab', { hasText: 'Work' })
+  const otherFront = () => other.locator('.pane').first().locator('.tab.on').innerText().catch(() => '')
+  check('another window shows the bot', await until(async () => (await otherWork.count()) === 1))
+  await otherWork.hover()
+  await otherWork.getByRole('button', { name: 'Close tab Work' }).click()
+  await other.locator('.pane').first().getByRole('button', { name: 'New session in this pane' }).click()
+  check('there, something else is put in front of its conversation', await until(async () => !(await otherFront()).includes('News')), await otherFront())
+  await underRow.click()
+  check('its work picked here opens there beside the conversation', await until(async () => (await otherWork.count()) === 1), String(await other.locator('.pane').count()))
+  check('and brings the conversation in front there', await until(async () => (await otherFront()).includes('News')), await otherFront())
+  await other.locator('.pane').first().getByRole('button', { name: 'New session in this pane' }).click()
+  await until(async () => !(await otherFront()).includes('News'))
+  await row.click()
+  check('its row clicked here brings the conversation in front there too', await until(async () => (await otherFront()).includes('News')), await otherFront())
+  await other.close()
+  check('the other window closed, the bot is in this one again', await until(async () => !((await row.getAttribute('title')) ?? '').includes('another window')))
+
   // Away and back.
   await page.locator('.side-section[aria-label="Workbenches"] .workbench', { hasText: 'Main' }).click()
   check('another workbench can be switched to', await until(async () => (await row.getAttribute('aria-current')) === null))

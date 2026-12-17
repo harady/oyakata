@@ -814,7 +814,12 @@ export function App() {
   const openBot = (id: string, given?: Bot, work?: string) => {
     const bot = given ?? bots.find((b) => b.id === id)
     if (!bot) return
-    if (elsewhere.has(bot.workbenchId)) return work ? window.oyakata.showSessionInWindow(bot.workbenchId, work) : window.oyakata.openWindow(bot.workbenchId)
+    // Its workbench is shown in another window: that window comes forward and puts it in order the
+    // same way (see showSessionRef and goTo).
+    if (elsewhere.has(bot.workbenchId)) {
+      const shown = work ?? bot.homeSessionId
+      return shown ? window.oyakata.showSessionInWindow(bot.workbenchId, shown) : window.oyakata.openWindow(bot.workbenchId)
+    }
     update((s) => {
       const opened = withBotWorkbench(s, bot)
       return setActiveWorkbench(work ? showBotWork(opened, bot, work) : opened, bot.workbenchId)
@@ -1408,6 +1413,17 @@ export function App() {
   const turnCount = turns.length + itemAsks.length
 
   showSessionRef.current = (id, highlight = false) => {
+    // A bot's conversation opens as its row opens it, also one made only now (asked from another
+    // window, which may have told of it before this one has heard).
+    const home = bots.find((b) => b.homeSessionId === id)
+    if (home) return openBot(home.id, home)
+    if (!state.sessions.some((s) => s.id === id)) {
+      void window.oyakata.bots().then((list) => {
+        const bot = list.find((b) => b.homeSessionId === id)
+        if (bot) openBot(bot.id, bot)
+      }, () => {})
+      return
+    }
     // Archived since it was notified: brought back to the list first, as clicking it in the archive does.
     if (state.sessions.find((s) => s.id === id)?.archived) update((s) => unarchiveSession(s, id))
     const holding = state.workbenches.find((w) => w.id === state.activeWorkbenchId && paneHolding(w.layout, id)) ?? state.workbenches.find((w) => paneHolding(w.layout, id))
@@ -1544,6 +1560,16 @@ export function App() {
     const target = state.workbenches.find((w) => w.id === workbenchId) ?? wb
     // Its workbench is in another window: that window comes to the front, and shows it.
     if (target.id !== wb.id && elsewhere.has(target.id)) return window.oyakata.showSessionInWindow(target.id, id, highlight)
+    // In a bot's workbench, as when its row is picked: its conversation in front, the rest of its
+    // work beside it (not over the conversation in the focused pane).
+    const bot = bots.find((b) => b.workbenchId === target.id)
+    if (bot && state.sessions.some((s) => s.id === id)) {
+      if (highlight) setJumpArrival((last) => ({ id, count: (last?.count ?? 0) + 1 }))
+      openBot(bot.id, bot, id === bot.homeSessionId ? undefined : id)
+      setFocusedPaneId(paneHolding(target.layout, id)?.id ?? null)
+      focusView(id)
+      return
+    }
     if (highlight) setJumpArrival((last) => ({ id, count: (last?.count ?? 0) + 1 }))
     const holder = paneHolding(target.layout, id)
     update((s) => updateLayout(target.id === s.activeWorkbenchId ? s : setActiveWorkbench(s, target.id), target.id, (l) => (holder ? activateTab(l, holder.id, id) : setPaneSession(l, focusedId, id))))
