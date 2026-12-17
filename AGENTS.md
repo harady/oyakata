@@ -14,7 +14,7 @@ Everything committed here is public. Never commit:
 - internal URLs, private repository names or links to private dashboards;
 - absolute local paths, such as `C:\Users\<name>\...`;
 - API keys, tokens, `.env` files or credentials of any kind;
-- screenshots or logs that show real account data, real usage numbers or private project names;
+- screenshots or logs that show real account data, real usage numbers, private project names or the name of the computer they were taken on (a check names it Test PC; take screenshots in a check, never of an everyday app);
 - names of unrelated private projects used as examples. Use neutral examples such as "frontend", "api" or "docs".
 
 If a task needs context that is private, keep it out of the repository and describe it in generic terms.
