@@ -73,7 +73,7 @@ export function YourTurn(props: {
                       item={item}
                       askerGone={!asker}
                       autoFocus
-                      answer={(given) => answerOnComputer(item.n, asker, given)}
+                      answer={(given) => answerOnComputer(item.n, item.ask.at, asker, given)}
                       onAnswering={() => {
                         hold(item)
                         setPicked(row.key)
@@ -138,8 +138,8 @@ export function YourTurn(props: {
  * The person's answer to item n's question, given on the computer: kept on the item, then typed to
  * the session that asked (`asker`, while it is there), and whether that went noted on the item.
  */
-export async function answerOnComputer(n: number, asker: Session | undefined, given: ItemAnswerGiven): Promise<ItemAnswerDone> {
-  const kept = await window.oyakata.answerItem(n, given)
+export async function answerOnComputer(n: number, askedAt: number, asker: Session | undefined, given: ItemAnswerGiven): Promise<ItemAnswerDone> {
+  const kept = await window.oyakata.answerItem(n, given, askedAt)
   if (!kept.ok) return kept
   const sent = asker ? await (async () => (await takeUp(asker)) && (await terminals.sendMessage(asker.id, kept.message, asker.vendor)))().catch(() => false) : false
   window.oyakata.itemAnswerSent(n, sent)

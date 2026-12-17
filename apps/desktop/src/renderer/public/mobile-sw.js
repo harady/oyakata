@@ -85,6 +85,7 @@ self.addEventListener('push', (event) => {
     // Not a note from the computer: shown as a plain one.
   }
   const session = typeof note.session === 'string' ? note.session : ''
+  const item = typeof note.item === 'number' ? note.item : null
   event.waitUntil(
     (async () => {
       // Notes of sessions looked at or answered since, elsewhere.
@@ -96,10 +97,10 @@ self.addEventListener('push', (event) => {
       const instead = await wordsInstead()
       await self.registration.showNotification(!instead && typeof note.title === 'string' && note.title ? note.title : 'Oyakata', {
         body: instead ? String(instead.body || '') : typeof note.body === 'string' ? note.body : '',
-        // One note a session: a newer one takes its place.
-        tag: session ? `session:${session}` : 'oyakata',
+        // One note a session (or an item's question): a newer one takes its place.
+        tag: session ? `session:${session}` : item !== null ? `item:${item}` : 'oyakata',
         renotify: true,
-        data: { session, shownAt: Date.now() },
+        data: { session, item, shownAt: Date.now() },
       })
     })(),
   )
@@ -107,8 +108,11 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
-  const session = event.notification.data && event.notification.data.session
-  const hash = session ? `#session=${encodeURIComponent(session)}` : ''
+  const data = event.notification.data || {}
+  const session = data.session
+  // An item's question is answered in "Your turn", whatever chat the page shows.
+  const item = !session && typeof data.item === 'number' ? data.item : null
+  const hash = session ? `#session=${encodeURIComponent(session)}` : item !== null ? `#item=${item}` : ''
   event.waitUntil(
     (async () => {
       const pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
@@ -116,7 +120,7 @@ self.addEventListener('notificationclick', (event) => {
       if (page) {
         // The page is open: brought in front, and told which session (it keeps its connection).
         await page.focus()
-        page.postMessage({ kind: 'open-session', session })
+        page.postMessage(item !== null ? { kind: 'open-item', item } : { kind: 'open-session', session })
         return
       }
       await self.clients.openWindow(`/${hash}`)

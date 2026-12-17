@@ -33,6 +33,9 @@ function windowForPhone(sessionId: string): AppWindow | null {
  * Does what a phone asked in a session's terminal, through a window's page; whether it was done.
  * A message from another session not typed in: `notTyped` hears why, as the page says.
  */
+/** How long an item's answer to a session started for it may take to go: its agent is waited for up to 90 s (see sendForPhone). */
+export const ANSWER_START_MS = 120_000
+
 export function phoneAct(sessionId: string, act: MobileAct | SessionMailAct | SessionCommandAct, notTyped?: (why: MailNotNow) => void): Promise<boolean> {
   return actInWindow(sessionId, act, PHONE_ACT_MS, notTyped).then((ok) => ok === true)
 }

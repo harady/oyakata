@@ -26,7 +26,8 @@ export function usePhoneActs(stateRef: RefObject<AppState | null>) {
             const doing = doPhoneAct(a.sessionId, a.act).catch(() => false as const)
             // One typed into Claude Code's turn under way is done once seen sent, which may take
             // minutes (a screen of its own over its input box): the acts after it go meanwhile.
-            if (a.act.kind === 'mail' && a.act.midTurn) void doing.then(report)
+            // So does one sent once the agent it starts is ready, told whether it went (an item's answer).
+            if ((a.act.kind === 'mail' && a.act.midTurn) || (a.act.kind === 'message' && a.act.untilSent)) void doing.then(report)
             else report(await doing)
           }
         }
@@ -45,7 +46,9 @@ export function usePhoneActs(stateRef: RefObject<AppState | null>) {
     if (act.kind === 'message') {
       if (act.start && !waitingFirstMessage(sessionId)) {
         if ((await window.oyakata.missingFolders([session.cwd])).length) return false
-        // Taken now and kept until the agent is ready, which may be longer than the phone waits.
+        // Taken now and kept until the agent is ready, which may be longer than the phone waits; an
+        // item's answer is told whether it went.
+        if (act.untilSent) return new Promise<boolean>((sent) => terminals.startToSend(session, act.text, act.attachments ?? [], sent))
         terminals.startToSend(session, act.text, act.attachments ?? [])
         return true
       }

@@ -14,7 +14,7 @@
 import { _electron as electron } from 'playwright-core'
 import { createServer, get } from 'node:http'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -48,6 +48,8 @@ if (args[0] === 'auth' || args.includes('--version')) {
   process.exit(0)
 }
 const arg = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
+// Told to by the check (a file of this name), it fails to start, as an agent may.
+if (existsSync(join(process.env.CLAUDE_CONFIG_DIR, 'fail-to-start'))) process.exit(1)
 const id = arg('--resume') ?? arg('--session-id') ?? 'none'
 const hooks = arg('--settings') ? JSON.parse(readFileSync(arg('--settings'), 'utf8')).hooks ?? {} : {}
 const post = (name, body = {}) => {
@@ -62,6 +64,8 @@ if (!existsSync(file)) {
   writeFileSync(file, '')
   say('Hello from the agent')
 }
+// Where the app's command answers, for the check to ask as this session (oyakata item).
+if (process.env.OYAKATA_CLI_URL) writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'where-' + process.env.OYAKATA_SESSION_ID + '.json'), JSON.stringify({ url: process.env.OYAKATA_CLI_URL, session: process.env.OYAKATA_SESSION_ID }))
 process.stdout.write('\\x1b[?2004h' + 'stand-in agent ready\\r\\n')
 void post('SessionStart')
 process.stdin.setRawMode?.(true)
@@ -73,6 +77,7 @@ process.stdin.on('data', (d) => {
     const text = buf.slice(0, at).replace(/\\x1b\\[20[01]~/g, '').trim()
     buf = buf.slice(at + 1)
     if (!text) continue
+    if (text === 'quit') process.exit(0)
     void (async () => {
       await post('UserPromptSubmit', { prompt: text })
       line({ type: 'user', message: { role: 'user', content: text } })
@@ -633,6 +638,74 @@ try {
   await phone.evaluate(() => window.notesShown.push({ data: { session: 's_build', shownAt: 1 }, close() { window.notesShown = window.notesShown.filter((n) => n !== this) } }))
   await page.locator('.sidebar .session', { hasText: 'Build' }).first().click()
   check('looked at on the computer, its note goes from the phone', await until(async () => !(await notesShown()).includes('s_build')), await notesShown())
+
+  // An item's question, asked by a session, waits in "Your turn" on the phone too, and is answered there.
+  const whereFile = join(userData, 'claude-home', `where-${build.id}.json`)
+  check('the session can use the app’s command', await until(async () => existsSync(whereFile), 20_000))
+  const where = JSON.parse(readFileSync(whereFile, 'utf8'))
+  const asBuild = async (...args) => (await fetch(where.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: where.session, args }) })).json()
+  await asBuild('item', 'add', 'Release 2.0')
+  const askedItem = await asBuild('item', 'ask', '1', 'Ship it tonight?', '--choice', 'Tonight', '--choice', 'Tomorrow', '--recommend', '2', '--detail', 'All checks passed.')
+  check('an item asks the person', askedItem.ok, askedItem.message)
+  const itemRow = turns.locator('li', { hasText: 'Release 2.0' })
+  check('its question is in "Your turn" on the phone, with its choices', await until(async () => (await itemRow.locator('.item-question').innerText().catch(() => '')) === 'Ship it tonight?' &&
+    (await itemRow.locator('.item-choices button').allInnerTexts()).join('|') === 'Tonight|Tomorrow · Recommended', 20_000), await turns.innerText().catch(() => 'no list'))
+  {
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
+      w.webContents.invalidate()
+      await new Promise((r) => setTimeout(r, 300))
+      return (await w.webContents.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shotsDir, 'mobile-6-phone-item-question.png'), Buffer.from(png, 'base64'))
+  }
+  // Its note tapped while another chat is open: the chat closes, and the question is shown in "Your turn".
+  await phone.evaluate(() => (location.hash = 'session=s_docs'))
+  check('(another chat open)', await until(async () => (await phone.locator('.phone-chat-title').innerText().catch(() => '')) === 'Docs renamed'))
+  await phone.evaluate(() => (location.hash = 'item=1'))
+  check('a note of the question tapped then shows it in "Your turn", the chat closed', await until(async () => (await phone.locator('.phone-chat').count()) === 0 &&
+    (await turns.locator('li.open', { hasText: 'Release 2.0' }).count()) === 1) && !(await phone.evaluate(() => location.hash)).includes('item'))
+  const itemsFile = () => JSON.parse(readFileSync(join(userData, 'items.json'), 'utf8')).items
+  const firstAskAt = itemsFile()[0]?.ask?.at
+  await itemRow.locator('.item-choices button', { hasText: 'Tomorrow' }).click()
+  check('a choice tapped there reaches the session that asked', await until(async () => (await ask(`/api/last?session=${build.id}`, withToken())).body.includes('Tomorrow'), 20_000))
+  const itemsKept = () => JSON.parse(readFileSync(join(userData, 'items.json'), 'utf8')).items
+  check('and is kept on the item, which is in progress again', await until(async () => itemsKept()[0]?.answer?.text === 'Tomorrow' && itemsKept()[0]?.state === 'active' && JSON.stringify(itemsKept()[0]?.log).includes('The answer was sent')))
+  check('and the question leaves "Your turn" on the phone', await until(async () => (await turns.locator('li', { hasText: 'Release 2.0' }).count()) === 0))
+  const again = JSON.parse((await ask('/api/item-answer', asJson({ n: 1, answer: { choice: 0 } }))).body)
+  check('a second answer to it is refused, saying so', again.ok === false && /answered or taken back already/.test(again.error), JSON.stringify(again))
+  // Asked again: an answer chosen on the page as it showed the earlier question does not go to the new one.
+  await new Promise((r) => setTimeout(r, 20))
+  check('the item asks again', (await asBuild('item', 'ask', '1', 'Which branch?', '--choice', 'main', '--choice', 'next')).ok)
+  const stale = JSON.parse((await ask('/api/item-answer', asJson({ n: 1, answer: { choice: 0 }, at: firstAskAt }))).body)
+  check('an answer to the earlier question is refused for the new one', typeof firstAskAt === 'number' && stale.ok === false && itemsFile()[0]?.ask?.question === 'Which branch?' && !itemsFile()[0]?.answer?.text?.includes('main'), JSON.stringify(stale))
+  // The session that asked has ended since: it is started to take the answer, and what is told is whether it went.
+  const statusOf = async () => JSON.parse((await ask('/api/sessions', withToken())).body).sessions.find((s) => s.id === build.id)?.status
+  const endBuild = async () => {
+    await ask('/api/act', asJson({ session: build.id, act: { kind: 'message', text: 'quit' } }))
+    return until(async () => (await statusOf()) === 'exited', 20_000)
+  }
+  check('(the session that asked ends)', await endBuild(), String(await statusOf()))
+  const branchRow = turns.locator('li', { hasText: 'Release 2.0' })
+  await until(async () => (await branchRow.locator('.item-question').innerText().catch(() => '')) === 'Which branch?', 20_000)
+  if (!(await branchRow.locator('.item-choices').count())) await branchRow.locator('.turn-pick').click()
+  await branchRow.locator('.item-choices button', { hasText: 'next' }).click()
+  const logOf = () => JSON.stringify(itemsFile()[0]?.log ?? [])
+  check('answered while it was not running, it is started and the answer reaches it', await until(async () => (await ask(`/api/last?session=${build.id}`, withToken())).body.includes('next'), 60_000))
+  check('the item says it was started to take it, then that it was sent', await until(async () => /started to take the answer.*The answer was sent/.test(logOf()), 20_000), logOf())
+  check('and the question leaves "Your turn" on the phone once it went', await until(async () => (await branchRow.count()) === 0, 20_000))
+  // Once more, the session failing to start: the phone keeps the question, saying the answer did not go.
+  check('the item asks once more', (await asBuild('item', 'ask', '1', 'Which tag?', '--choice', 'v2', '--choice', 'v2.0')).ok)
+  writeFileSync(join(claudeHome, 'fail-to-start'), '')
+  check('(the session that asked ends again)', await endBuild(), String(await statusOf()))
+  const tagRow = turns.locator('li', { hasText: 'Release 2.0' })
+  await until(async () => (await tagRow.locator('.item-question').innerText().catch(() => '')) === 'Which tag?', 20_000)
+  if (!(await tagRow.locator('.item-choices').count())) await tagRow.locator('.turn-pick').click()
+  await tagRow.locator('.item-choices button', { hasText: 'v2.0' }).click()
+  check('when the started session cannot take it, the phone keeps the question and says the answer did not go', await until(async () => /could not be reached/.test(await tagRow.locator('.item-note.error').innerText().catch(() => '')), 120_000), await turns.innerText().catch(() => 'no list'))
+  const lastTwo = () => (itemsFile()[0]?.log ?? []).slice(-2).map((e) => e.what).join(' | ')
+  check('and the item says it was started to take it, then that it could not be sent', /started to take the answer \| The answer could not be sent/.test(lastTwo()), lastTwo())
+  rmSync(join(claudeHome, 'fail-to-start'))
 
   // Removed on the computer, the phone is let in no more.
   await page.getByRole('button', { name: 'Settings' }).click()

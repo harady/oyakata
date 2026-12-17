@@ -10,6 +10,7 @@
 import { turnSince } from './yourTurn.ts'
 import { folderName, hasChatView, recentFolders, vendorById, VENDORS, type AppState, type VendorId } from './index.ts'
 import type { SessionStatus } from './status.ts'
+import { itemAsks, type Item } from './items.ts'
 import type { KeyStep } from './agentPrompts.ts'
 import type { ApprovalAnswer } from './approval.ts'
 import type { ChatAttachment } from './chat.ts'
@@ -47,10 +48,12 @@ export interface MobileSession {
  * send a message, type keys (answering a question or a plan), or stop the turn (Esc).
  * A message may carry photos the phone sent before (see /api/photo), by the ids it was given; the app
  * turns them into `attachments`, files of its own, and never takes a path from a phone. `start`, which
- * only the app itself says: the session is not running, so it is started for the message.
+ * only the app itself says: the session is not running, so it is started for the message. `untilSent`,
+ * the app's too: the page says whether it went once it did or did not (an item's answer), not as
+ * soon as it takes it to send once the agent is ready.
  */
 export type MobileAct =
-  | { kind: 'message'; text: string; photos?: string[]; attachments?: ChatAttachment[]; start?: true }
+  | { kind: 'message'; text: string; photos?: string[]; attachments?: ChatAttachment[]; start?: true; untilSent?: true }
   | { kind: 'keys'; steps: KeyStep[] }
   | { kind: 'escape' }
 
@@ -125,6 +128,40 @@ export interface MobileSnapshot {
   can?: string[]
   /** How this app and its phones talk (PHONE_WAY), and the oldest page it still talks with. */
   way?: { now: number; oldestPage: number }
+  /** The items' questions waiting for the person (see items.ts), the longest waiting first; absent from an app without items. */
+  asks?: MobileItemAsk[]
+}
+
+/** An item's question as a phone shows it in Your turn: answered there, as on the computer. */
+export interface MobileItemAsk {
+  n: number
+  title: string
+  question: string
+  detail?: string
+  choices: string[]
+  recommended?: number
+  /** The session that asked, and its name while it is there. */
+  by: string
+  byTitle?: string
+  at: number
+}
+
+/** The questions a phone is shown, from the items. */
+export function mobileItemAsks(items: readonly Item[], titleOf: (sessionId: string) => string | undefined): MobileItemAsk[] {
+  return itemAsks(items).map(({ n, title, ask }) => {
+    const byTitle = titleOf(ask.by)
+    return {
+      n,
+      title,
+      question: ask.question,
+      ...(ask.detail ? { detail: ask.detail } : {}),
+      choices: ask.choices,
+      ...(ask.recommended !== undefined ? { recommended: ask.recommended } : {}),
+      by: ask.by,
+      ...(byTitle ? { byTitle } : {}),
+      at: ask.at,
+    }
+  })
 }
 
 /**
@@ -132,7 +169,7 @@ export interface MobileSnapshot {
  * of different versions as a rule when a relay serves the page: add a name here with each new thing
  * a page asks for, and have the page offer it only where phoneFeatures has it.
  */
-export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read'] as const
+export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items'] as const
 export type PhoneFeature = (typeof PHONE_FEATURES)[number]
 
 /**
