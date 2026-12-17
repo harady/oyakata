@@ -364,11 +364,6 @@ export function NewSessionPage(props: {
               </button>
             </div>
           </section>
-          {/* A session that keeps its role and memory: made from here, as there is no list of them until the first. */}
-          <p className="new-bot">
-            <button className="link-button" onClick={props.onNewBot}>{t('Create a bot')}</button>
-            <span>{t('A session that keeps its role and what it learns from one conversation to the next.')}</span>
-          </p>
         </div>
       </div>
       {dropping && (
@@ -516,6 +511,12 @@ export function NewSessionPage(props: {
           </span>
         </div>
       </div>
+      {/* A session that keeps its role and memory: made from here, as there is no list of them until the first.
+          Below the message box, so the keyboard goes from the box back to the folders as before. */}
+      <p className="new-bot">
+        <button className="link-button" onClick={props.onNewBot}>{t('Create a bot')}</button>
+        <span>{t('A session that keeps its role and what it learns from one conversation to the next.')}</span>
+      </p>
     </div>
   )
 }
