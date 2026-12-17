@@ -9,11 +9,12 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 import { command } from './commandKey.mjs'
+import { captureWindow } from './captureWindow.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -59,18 +60,35 @@ const shape = (n) =>
   n.kind === 'pane'
     ? (n.sessionId ?? '_').replace('s_', '')
     : `${n.direction === 'row' ? 'row' : 'col'}(${n.children.map(shape).join(' ')})`
-const settle = (page) => page.waitForTimeout(900)
+const stateText = () => readFileSync(join(userData, 'state.json'), 'utf8')
+/** Waits until the panes, tabs and sidebar stand still and what is saved no longer changes, for five looks in a row (5 s at most). */
+const settle = async (page) => {
+  const look = async () =>
+    (await page.evaluate(() =>
+      [...document.querySelectorAll('.sidebar, .pane, .pane .tab')].map((el) => {
+        const { x, y, width, height } = el.getBoundingClientRect()
+        return [el.className, x, y, width, height].join()
+      }).join('\n'))) + stateText()
+  let before = await look()
+  for (let same = 0, i = 0; same < 5 && i < 125; i++) {
+    await page.waitForTimeout(40)
+    const now = await look()
+    same = now === before ? same + 1 : 0
+    before = now
+  }
+}
 /** The saved layout's shape once it matches `want`, or what it is after 5 s: the state file is written a moment after the screen changes, later on a busy computer. */
-const savedShape = async (want) => {
+const savedShape = (want) => savedAs(shape, (got) => got === want)
+const savedAs = async (read, right) => {
   let got = ''
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 100; i++) {
     try {
-      got = shape(saved())
+      got = read(saved())
     } catch {
       got = '(unreadable)'
     }
-    if (got === want) return got
-    await new Promise((r) => setTimeout(r, 100))
+    if (right(got)) return got
+    await new Promise((r) => setTimeout(r, 50))
   }
   return got
 }
@@ -81,13 +99,7 @@ let page = await app.firstWindow()
 const shot = async (name, region) => {
   const rect = await region?.boundingBox()
   const area = rect && { x: Math.floor(rect.x), y: Math.floor(rect.y), width: Math.ceil(rect.width), height: Math.ceil(rect.height) }
-  const b64 = await app.evaluate(async ({ BrowserWindow }, area) => {
-    const wc = BrowserWindow.getAllWindows()[0].webContents
-    wc.invalidate()
-    await new Promise((r) => setTimeout(r, 400))
-    return (await wc.capturePage(area)).toPNG().toString('base64')
-  }, area)
-  writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
+  await captureWindow(app, join(shotsDir, name), area)
 }
 
 try {
@@ -205,8 +217,9 @@ try {
   // The window's size is saved for the next launch.
   // (A test run does not restore it: it always starts off screen at the default size.)
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1000, 700))
-  await page.waitForTimeout(1000)
-  const place = JSON.parse(readFileSync(join(userData, 'window.json'), 'utf8')).windows?.[0] ?? {}
+  const placeSaved = () => JSON.parse(readFileSync(join(userData, 'window.json'), 'utf8')).windows?.[0] ?? {}
+  for (let i = 0; i < 100 && !(existsSync(join(userData, 'window.json')) && placeSaved().width === 1000); i++) await page.waitForTimeout(50)
+  const place = placeSaved()
   check('the window size is saved for the next launch', place.width === 1000 && place.height === 700, JSON.stringify(place))
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1400, 900))
 
@@ -214,7 +227,8 @@ try {
   await app.close()
   app = await launch()
   page = await app.firstWindow()
-  await page.waitForSelector('.pane')
+  // Once all its terminals are back, what it saves on starting has been saved too.
+  await page.waitForFunction(() => document.querySelectorAll('.pane .xterm').length === 4, null, { timeout: 15_000 }).catch(() => {})
   await settle(page)
   check('the layout comes back after a restart', shape(saved()) === layoutBefore && (await page.locator('.pane').count()) === 4, layoutBefore)
   check('the sidebar width comes back after a restart', (await sidebarWidth()) === sideSet, `${await sidebarWidth()} px`)
@@ -236,8 +250,10 @@ try {
   const evenItem = page.getByRole('menuitem', { name: 'Make the panes the same size' })
   check('the pane’s options offer to make the panes the same size', (await evenItem.count()) === 1)
   await evenItem.click()
+  const even = '[[0.5,0.5],[0.5,0.5]]'
+  const savedSizes = (right) => savedAs((layout) => JSON.stringify(sizesOf(layout)), right)
+  check('it does (two rows half and half, the two panes in the first half and half)', uneven !== even && (await savedSizes((got) => got === even)) === even, `${uneven} → ${JSON.stringify(sizesOf(saved()))}`)
   await settle(page)
-  check('it does (two rows half and half, the two panes in the first half and half)', JSON.stringify(sizesOf(saved())) === '[[0.5,0.5],[0.5,0.5]]', `${uneven} → ${JSON.stringify(sizesOf(saved()))}`)
   const widths = await page.evaluate(() => [...document.querySelectorAll('.split-row > .split-child')].slice(0, 2).map((el) => Math.round(el.getBoundingClientRect().width)))
   check('and the panes show as wide as each other', Math.abs(widths[0] - widths[1]) <= 2, widths.join(' / '))
   // Uneven again by a drag; the key evens them out too.
@@ -247,11 +263,10 @@ try {
   await page.mouse.move(border.x + border.width / 2 - 150, border.y + border.height / 2, { steps: 6 })
   await page.mouse.up()
   await settle(page)
-  check('(dragged uneven again)', JSON.stringify(sizesOf(saved())) !== '[[0.5,0.5],[0.5,0.5]]')
+  check('(dragged uneven again)', (await savedSizes((got) => got !== even)) !== even)
   await page.locator('.pane').first().click()
   await page.keyboard.press(command('Control+Shift+B'))
-  await settle(page)
-  check('Ctrl+Shift+B makes them the same size', JSON.stringify(sizesOf(saved())) === '[[0.5,0.5],[0.5,0.5]]', JSON.stringify(sizesOf(saved())))
+  check('Ctrl+Shift+B makes them the same size', (await savedSizes((got) => got === even)) === even, JSON.stringify(sizesOf(saved())))
 
   // A tab dragged to the outer edge of the whole layout makes a pane across all of it; elsewhere nothing changes.
   const dragToEdge = async (title, edge) => {

@@ -39,7 +39,7 @@ const until = async (fn, ms = 20_000) => {
   const end = Date.now() + ms
   while (Date.now() < end) {
     if (await fn()) return true
-    await sleep(200)
+    await sleep(50)
   }
   return false
 }
@@ -99,7 +99,7 @@ const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !==
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_FOLD_AFTER_MS: '1500', CLAUDE_CONFIG_DIR: join(userData, 'claude-home') },
+  env: { ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_FOLD_AFTER_MS: '1500', OYAKATA_SCHEDULED_WAITING_LOOK_MS: '1000', CLAUDE_CONFIG_DIR: join(userData, 'claude-home') },
 })
 const lookAt = (at) => app.evaluate((_e, at) => globalThis.oyakataLookAtScheduled(at), at)
 // Captured by Electron itself after a repaint: CDP screenshots of an off-screen window can be stale.
@@ -356,8 +356,11 @@ try {
   if (process.platform !== 'linux') {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close())
     check('the window closed, its page is folded', await until(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length === 0)))
+    // The two started just before count as at work for 10 seconds, and no third starts meanwhile. The
+    // app looks at what waits again by itself, every second here (WAITING_LOOK_MS).
     await lookAt(tomorrowAt(14, 0, 10))
-    check('folded, it still starts a session', await until(() => runs().at(-1)?.status === 'started' && runs().length === 5, 40_000), JSON.stringify(runs().at(-1)))
+    const waited = runs().length === 4
+    check('folded, it still starts a session', await until(() => runs().at(-1)?.status === 'started' && runs().length === 5, 40_000), `${waited ? 'waited for room' : 'had room at once'} ${JSON.stringify(runs().at(-1))}`)
     check('which is given its prompt', await until(() => ran() === 3, 40_000), String(ran()))
     // (Made unseen; a test run's windows are all shown off screen, so that is not looked at here.)
   }
