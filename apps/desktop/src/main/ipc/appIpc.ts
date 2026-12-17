@@ -72,6 +72,8 @@ import { registerPtyIpc } from './ptyIpc'
 import { registerPullRequestsIpc } from './pullRequestsIpc'
 import { registerScheduledIpc } from './scheduledIpc'
 import { registerItemsIpc } from './itemsIpc'
+import { registerBotsIpc } from './botsIpc'
+import { botSessionStarting } from '../bots'
 import { registerStreamIpc } from './streamIpc'
 import { registerUpdateIpc } from './updateIpc'
 import { registerWorktreeIpc } from './worktreeIpc'
@@ -278,6 +280,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   })
   registerScheduledIpc(ipcMain)
   registerItemsIpc(ipcMain)
+  registerBotsIpc(ipcMain)
   // A test run looks at the tasks when it says, as if that much time had gone by (from the main
   // process, so it can while the window is folded).
   if (hiddenWindow) (globalThis as { oyakataLookAtScheduled?: (at: number) => Promise<void> }).oyakataLookAtScheduled = lookAtScheduledTasks
@@ -536,7 +539,12 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     }
     // Taken up from the session host, it is drawn from what it printed lately.
     addViewer(req.sessionId, e.sender.id, !!req.adopt)
-    const start = (): Promise<SpawnReply> => (req.adopt ? adoptSession(req) : req.stream ? startStream(req) : startTerminal(req))
+    const start = (): Promise<SpawnReply> => {
+      if (req.adopt) return adoptSession(req)
+      // A bot's conversation reads its role and memory from its folder as it starts: written now.
+      botSessionStarting(req.sessionId)
+      return req.stream ? startStream(req) : startTerminal(req)
+    }
     // Its last run told to stop and not ended yet: started once that has, never beside it (its
     // files may be being put back meanwhile).
     const last = req.adopt ? undefined : ending.get(req.sessionId)
