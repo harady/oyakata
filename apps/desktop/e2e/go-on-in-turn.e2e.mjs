@@ -119,6 +119,23 @@ try {
   // The one shown in the second window, ready first, goes first.
   assert(await until(() => askedAt(other) > 0, 30_000), `the session shown in the second window should be asked to go on: ${runs(other)}`)
   assert(!askedAt(behind) && !askedAt(beside), 'nothing else should be asked with it')
+  assert(await until(() => runs(behind) && runs(beside)), 'both hidden sessions have started')
+  // Hold the clock one millisecond short of the gap. Wait for actual requests from
+  // both hidden sessions, including a retry after the first one refreshes the room.
+  await app.evaluate(({ ipcMain }, at) => {
+    Date.now = () => at
+    const turn = ipcMain._invokeHandlers.get('go-on:turn')
+    const attempts = globalThis.attempts = new Map()
+    ipcMain.removeHandler('go-on:turn')
+    ipcMain.handle('go-on:turn', (event, id, ...args) => {
+      attempts.set(id, (attempts.get(id) ?? 0) + 1)
+      return turn(event, id, ...args)
+    })
+  }, grantedAt(other) + GAP_MS - 1)
+  const retried = (ids) => app.evaluate((_, ids) => ids.every((id) => globalThis.attempts.get(id) >= 2), ids)
+  assert(await until(() => retried([behind.id, beside.id])), 'both hidden sessions are ready and waiting')
+  assert(!grantedAt(behind) && !grantedAt(beside), 'neither gets a turn just before the gap')
+  await advanceMainTime(app, 1)
   // One of the two no window shows, ready since, goes next: not held back by the one shown waiting
   // on a choice, and not before a while after the other window's (the windows share the turns).
   const firstBehind = () => [behind, beside].find((s) => askedAt(s) > 0)
@@ -130,10 +147,9 @@ try {
   console.log(`Sessions of the two windows were granted turns ${Math.round(elapsed / 1000)} s apart, the one waiting on a choice holding none back.`)
   // No room on the computer now: the last waits past the gap.
   room(0.99)
-  // The first gap ran in real time. For the busy period, elapse the next gap on the main
-  // process's clock and leave the renderer polling for its turn while the room is low.
   await advanceMainTime(app, GAP_MS)
-  await new Promise((done) => setTimeout(done, 5000))
+  await app.evaluate(() => globalThis.attempts.clear())
+  assert(await until(() => retried([last.id])), 'the last keeps asking with no room')
   assert.equal(grantedAt(last), 0, 'the last should get no turn while the computer has no room')
   assert.equal(askedAt(last), 0, 'the last should wait while the computer has no room')
   // Still no room, but it has waited as long as one may for it (ROOM_WAIT_MAX_MS in
