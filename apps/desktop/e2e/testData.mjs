@@ -39,6 +39,16 @@ const PREFIX = 'oyakata-e2e-'
 /** The computer's temporary folder, where checks make theirs (taken before a check moves its own). */
 const BASE = tmpdir()
 const mine = []
+// The app lists and shows what it finds in the agents' own folders (conversations, the folders
+// they were held in), and a check's screenshots can be seen by anyone. So a check never looks in
+// this computer's: each agent's folder is one of the check's own, empty until the check writes
+// there (and left unmade when it does not). A check that needs something in one names its own.
+if (entry.endsWith('.mjs') && entry !== 'run-all.mjs') {
+  const homes = join(BASE, `${PREFIX}homes-${process.pid}-${randomUUID().slice(0, 8)}`)
+  for (const [name, folder] of [['CLAUDE_CONFIG_DIR', 'claude'], ['CODEX_HOME', 'codex'], ['GROK_HOME', 'grok'], ['OYAKATA_ANTIGRAVITY_HOME', 'antigravity'], ['OYAKATA_SCRATCH_ROOT', 'scratch']]) {
+    process.env[name] = join(homes, folder)
+  }
+}
 // The OS closes these connections when the check dies, even on a forced exit.
 // Loopback works across platforms and survives a test removing its data folder.
 // The listener and its connections must not keep the check itself running.
