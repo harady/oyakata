@@ -146,7 +146,8 @@ try {
         const was = el.scrollTop
         el.scrollTop -= Math.round(el.clientHeight * 0.9)
         el.dispatchEvent(new Event('scroll'))
-        await new Promise((r) => setTimeout(r, 20))
+        // Yield to the scroll handler and the observer between wheel steps.
+        await scheduler.yield()
         if (window.asked.length > asked || el.scrollTop === was) return
       }
     })
