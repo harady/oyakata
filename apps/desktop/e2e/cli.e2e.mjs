@@ -183,8 +183,8 @@ const check = (name, ok, detail = '') => {
 }
 const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
 // Positive save checks can proceed as soon as the asynchronously written state matches.
-const waitForSaved = async (matches) => {
-  const end = Date.now() + 5000
+const waitForSaved = async (matches, timeout = 5000) => {
+  const end = Date.now() + timeout
   do {
     if (matches()) return true
     await new Promise((resolve) => setTimeout(resolve, 50))
@@ -494,12 +494,15 @@ try {
   // draws by timers too, so what it shows is not read meanwhile: what the agent got is.)
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100)
   await page.keyboard.press('Enter')
-  for (let minutes = 0; minutes < 20 && !receivedIn(trustDir2)().includes('Now it goes'); minutes++) {
-    await page.waitForTimeout(500)
+  const answerInput = receivedIn(trustDir2)
+  const delivered = () => answerInput().includes('Now it goes')
+  // The stand-in runs on real time. Let it record Enter before advancing the paused page.
+  await waitForSaved(() => answerInput().includes('\r'))
+  for (let minutes = 0; minutes < 20 && !delivered(); minutes++) {
     await page.clock.fastForward('01:00')
+    if (await waitForSaved(delivered, 100)) break
   }
-  const answeredDeadline = Date.now() + 5_000
-  while (!receivedIn(trustDir2)().includes('Now it goes') && Date.now() < answeredDeadline) await page.waitForTimeout(100)
+  await waitForSaved(delivered)
   await page.clock.resume()
   const answered = await waitForText(/Trusted\./)
   const answeredStatus = await page.locator('.sidebar .session', { hasText: 'Answered' }).locator('.status').getAttribute('class').catch(() => '')
