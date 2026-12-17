@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { answerApproval, onApprovals, pendingApprovals } from './main/approvals.ts'
+import { answerApproval, leaveAll, onApprovals, pendingApprovals } from './main/approvals.ts'
 import { streamEnded, streamStarted } from './main/claudeStreamSessions.ts'
 import type { Terminal } from './main/sessionHost.ts'
 
@@ -11,11 +11,16 @@ function chat(id: string) {
   onApprovals({ request: () => {}, cleared: () => {} })
   const feed = streamStarted(id, terminal, () => {}, () => {})
   const say = (o: Record<string, unknown>) => feed(JSON.stringify(o) + '\n')
+  const request = (requestId: string, toolName = 'Write', input: Record<string, unknown> = { file_path: 'a.txt', content: 'a' }, agentId?: string) => ({
+    type: 'control_request',
+    request_id: requestId,
+    request: { subtype: 'can_use_tool', tool_name: toolName, input, ...(agentId ? { agent_id: agentId } : {}) },
+  })
   return {
     say,
     told,
-    ask: (requestId: string, toolName = 'Write', input: Record<string, unknown> = { file_path: 'a.txt', content: 'a' }, agentId?: string) =>
-      say({ type: 'control_request', request_id: requestId, request: { subtype: 'can_use_tool', tool_name: toolName, input, ...(agentId ? { agent_id: agentId } : {}) } }),
+    request,
+    ask: (requestId: string, toolName?: string, input?: Record<string, unknown>, agentId?: string) => say(request(requestId, toolName, input, agentId)),
     answers: () =>
       written
         .map((line) => JSON.parse(line))
@@ -101,5 +106,40 @@ test('a turn that ends with a request open allows nothing, and does not say the 
   assert.deepEqual(answer!.slice(0, 2), ['left', 'deny'])
   assert.match(answer![2], /^Nobody answered this in Oyakata.*The user did not decline it/)
   assert.deepEqual(c.open(), [])
+  c.end()
+})
+
+test('as the app goes and leaves the sessions running, what they asked is left unanswered', () => {
+  const c = chat('left')
+  c.ask('kept')
+  leaveAll()
+  assert.deepEqual(c.answers(), [])
+  assert.deepEqual(c.open(), [])
+  c.end()
+})
+
+test('a chat taken up asks again what Claude Code says it still waits for, each once', () => {
+  const c = chat('taken-up')
+  // Asked as the hello's answer comes: named there too.
+  c.ask('live')
+  c.say({ type: 'control_response', response: { subtype: 'success', request_id: 'hello-2', response: {}, pending_permission_requests: [c.request('live'), c.request('kept')] } })
+  const [shown] = c.open()
+  assert.deepEqual([shown?.followingApprovals?.length, c.open().length], [1, 1])
+  answerApproval(shown!.id, { behavior: 'allow' })
+  answerApproval(c.open()[0]!.id, { behavior: 'deny' })
+  assert.deepEqual(c.answers().map(([id, behavior]) => [id, behavior]), [['live', 'allow'], ['kept', 'deny']])
+  assert.deepEqual(c.open(), [])
+  c.end()
+})
+
+test('a background subagent’s question named in the hello’s answer is asked again, and outlives the turn', () => {
+  const c = chat('taken-up-subagent')
+  c.say({ type: 'control_response', response: { subtype: 'success', request_id: 'hello-2', response: {}, pending_permission_requests: [c.request('agent-ask', undefined, undefined, 'a1b2')] } })
+  assert.equal(c.open().length, 1)
+  c.say({ type: 'result', subtype: 'success', is_error: false })
+  assert.equal(c.open().length, 1)
+  assert.deepEqual(c.answers(), [])
+  answerApproval(c.open()[0]!.id, { behavior: 'allow' })
+  assert.deepEqual(c.answers().map(([id, behavior]) => [id, behavior]), [['agent-ask', 'allow']])
   c.end()
 })

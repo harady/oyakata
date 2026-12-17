@@ -362,13 +362,20 @@ export function createSessionRuntime() {
       endedAgents.delete(req.sessionId)
       markTails.delete(req.sessionId)
       let replayClaudeTasks = req.adopt && req.vendor === 'claude'
+      let replayCodexAsks = req.adopt && req.vendor === 'codex'
       p.onData((data, again, size) => {
         if (streamed) {
           if (!again) streamed(data)
           // When taking over a live Claude process, recover its task rows from the host's recent
-          // output without replaying approvals or old replies into the chat.
+          // output without replaying approvals or old replies into the chat. What it still asks
+          // comes in its answer to the hello it is sent again (see claudeStreamSessions.ts).
           else if (replayClaudeTasks) {
             replayClaudeTasks = false
+            streamed(data, true)
+          }
+          // A live Codex app-server: what it asked and has not had answered is asked again.
+          else if (replayCodexAsks) {
+            replayCodexAsks = false
             streamed(data, true)
           }
           return

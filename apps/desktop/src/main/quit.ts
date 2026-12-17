@@ -2,7 +2,7 @@
 // stopped, written or left to the session host once it was agreed to.
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { createConnection } from 'node:net'
-import { releaseAll } from './approvals'
+import { leaveAll, releaseAll } from './approvals'
 import { stateWriteOnItsWay, writeStateNow } from './appState'
 import { stopAsks } from './ask'
 import { unwatchAllChats } from './chatWatch'
@@ -233,7 +233,7 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
       writeStateNow()
       stopTray()
       ptys.clear()
-      releaseAll()
+      leaveAll()
       hookSetup.ownHookServer?.close()
       stopAllCodexWatches()
       stopWatchingClaudeNames()

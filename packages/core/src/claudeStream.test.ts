@@ -483,6 +483,20 @@ test('reads the agent’s plan, and answers it', () => {
   assert.deepEqual(JSON.parse(claudePlanAnswerLine(plan, { approve: false, feedback: ' Use a.txt ' })).response.response, { behavior: 'deny', message: 'Use a.txt' })
 })
 
+test('its answer to a hello sent again names what it still waits for, which is read as asked', () => {
+  const open = { type: 'control_request', request_id: 'r-open', request: { subtype: 'can_use_tool', tool_name: 'Write', input: { file_path: 'a.txt', content: 'a' }, tool_use_id: 'toolu_open' } }
+  const answer = (pending: unknown, subtype = 'success') =>
+    parseClaudeStreamLine(JSON.stringify({ type: 'control_response', response: { subtype, request_id: 'hello-2', response: { commands: [] }, pending_permission_requests: pending, pending_user_dialog_requests: [] } }))
+  const events = answer([open, { type: 'control_request' }, 'not one'])
+  assert.deepEqual(events.map((e) => e.kind), ['control-response', 'commands', 'permission'])
+  assert.deepEqual(events[2], { kind: 'permission', requestId: 'r-open', toolName: 'Write', toolUseId: 'toolu_open', input: { file_path: 'a.txt', content: 'a' }, suggestions: [] })
+  // An older Claude Code answers a second hello with an error, and may name them there.
+  assert.deepEqual(answer([open], 'error').map((e) => e.kind), ['control-response', 'permission'])
+  // None open, or a Claude Code that says nothing of them.
+  assert.deepEqual(answer([]).map((e) => e.kind), ['control-response', 'commands'])
+  assert.deepEqual(answer(undefined).map((e) => e.kind), ['control-response', 'commands'])
+})
+
 test('a request says which subagent asks, when one does', () => {
   assert.equal((one(CAN_USE_BASH) as { agentId?: string }).agentId, undefined)
   const asked = JSON.parse(CAN_USE_BASH)

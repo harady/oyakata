@@ -161,6 +161,16 @@ export function releaseAll(): void {
   for (const id of [...pending.keys()]) removePending(id, (p) => p.answer(null), false)
 }
 
+/**
+ * The app goes and leaves the sessions running (see leaveSessionHost): what they asked is left
+ * unanswered, for the app that takes them up to ask again. A chat's agent says what it still waits
+ * for (see claudeStreamSessions.ts and codexAppServerSessions.ts); a hook's request is let go by the
+ * host, and the agent's own screen asks it.
+ */
+export function leaveAll(): void {
+  for (const id of [...pending.keys()]) removePending(id, undefined, false)
+}
+
 /** Questions still open, for a window that loads after they arrived. */
 export function pendingApprovals(): ApprovalRequest[] {
   const sessions = new Set(Array.from(pending.values(), (p) => p.request.sessionId))

@@ -160,7 +160,7 @@ export function codexServerStarted(
   onFailed: (message: string) => void,
   onFollowUpSent: () => void,
   retained?: { id: string; cwd: string },
-): (data: string) => void {
+): (data: string, again?: boolean) => void {
   const showQueued = (pending: boolean) => page('stream:event', sessionId, { kind: 'send-queued', pending } satisfies ClaudeStreamEvent)
   const approvalIds = new Map<string | number, string>()
   const s: CodexSession = {
@@ -319,10 +319,28 @@ export function codexServerStarted(
     }).finally(() => { recovering = undefined })
     void s.recoverThread()
   }
-  return (data) => {
+  /**
+   * Taken up as it runs: of what it printed lately (`again`), what it asked and has not said is
+   * settled (it says `serverRequest/resolved` for each, answered or taken back as its turn ends),
+   * and the turn it is in, if that has not ended. Those are read as if they came now: asked again.
+   */
+  const stillOpen = (data: string): string[] => {
+    const asks = new Map<string | number, string>()
+    let turn: string | null = null
+    for (const line of new JsonLineSplitter(CODEX_OVERLONG_LINE).push(data)) {
+      for (const event of parseCodexServerLine(line)) {
+        if (event.kind === 'approval' || event.kind === 'permissions' || event.kind === 'question') asks.set(event.rpcId, line)
+        else if (event.kind === 'request-resolved') asks.delete(event.rpcId)
+        else if (event.kind === 'turn-start' && !event.subagent) turn = line
+        else if (event.kind === 'turn-end' && !event.subagent) turn = null
+      }
+    }
+    return [...(turn ? [turn] : []), ...asks.values()]
+  }
+  return (data, again = false) => {
     if (sessions.get(sessionId) !== s) return
     let tasksChanged = false
-    for (const line of s.lines.push(data)) {
+    for (const line of again ? stillOpen(data) : s.lines.push(data)) {
       for (const event of parseCodexServerLine(line)) {
         if (s.tasks.accept(event)) tasksChanged = true
         // An agent it started: its turns and its reply are its task's, not the chat's.
