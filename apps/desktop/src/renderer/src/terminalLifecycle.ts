@@ -13,6 +13,7 @@ import {
   claudeStreamPlan,
   claudeResumeAgainMs,
   planLaunch,
+  isSessionConversationId,
   isValidVendorSessionId,
   runsChatOnly,
   usesAcp,
@@ -349,7 +350,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
   // Codex and agents over ACP name their conversation; it is continued once they have.
   const codex = usesCodexAppServer(session)
   const named = codex || usesAcp(session)
-  const conversation = isValidVendorSessionId(session.vendorSessionId) ? session.vendorSessionId : undefined
+  const conversation = isSessionConversationId(session.vendor, session.vendorSessionId) ? session.vendorSessionId : undefined
   const fork = named && !conversation && isValidVendorSessionId(session.forkOf) ? session.forkOf : undefined
   const beforeTurn = fork ? session.forkAt : undefined
   const options = startLaunchOptions(session)

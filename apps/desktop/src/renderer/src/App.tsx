@@ -20,7 +20,7 @@ import {
   continueInChat,
   continueInTerminal,
   forkCodexChat,
-  acpForksChat,
+  acpCopiesForTerminal,
   claudeStreamLiveChange,
   codexTurnOverrides,
   acpLiveChange,
@@ -1298,8 +1298,8 @@ export function App() {
         return
       }
       if (form === 'terminal') {
-        if (!acpForksChat(session.vendor)) return update((s) => continueInTerminal(s, session.id)?.state ?? s)
-        // Antigravity's terminal has no option to copy: the chat's agent makes the copy first.
+        if (!acpCopiesForTerminal(session.vendor)) return update((s) => continueInTerminal(s, session.id)?.state ?? s)
+        // The chat's agent makes the copy before the terminal opens it.
         void window.oyakata.acpCopyConversation(session.id).then((copy) => {
           if (copy) update((s) => continueInTerminal(s, session.id, undefined, copy)?.state ?? s)
           else window.alert(t('The conversation could not be copied.'))

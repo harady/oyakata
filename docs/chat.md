@@ -1,6 +1,6 @@
 # Using the chat
 
-A Claude Code or Codex session starts as a **chat** or in a **terminal**. One started in a terminal can be shown as a chat or as its terminal, both views of the same running agent; one started as a chat continues in a terminal in a new tab. Grok Build and Antigravity sessions start as one or the other. This page covers the chat. For which agents have a chat, see [Supported agents](agents.md); for the keys, see [Keyboard shortcuts](keyboard-shortcuts.md). On macOS, use Cmd where this page says Ctrl.
+A Claude Code or Codex session starts as a **chat** or in a **terminal**. One started in a terminal can be shown as a chat or as its terminal, both views of the same running agent; one started as a chat continues in a terminal in a new tab. Grok Build, Antigravity and OpenCode sessions start as one or the other. This page covers the chat. For which agents have a chat, see [Supported agents](agents.md); for the keys, see [Keyboard shortcuts](keyboard-shortcuts.md). On macOS, use Cmd where this page says Ctrl.
 
 ## Send a message
 
@@ -53,7 +53,7 @@ A session started as a chat has no terminal of its own. **Continue in terminal**
 
 ## What differs between agents
 
-| | Claude Code | Codex | Grok Build, Antigravity |
+| | Claude Code | Codex | Grok Build, Antigravity, OpenCode |
 | --- | --- | --- | --- |
 | Chat and terminal | Starts as either; see above | Starts as either; see above | A session starts as one or the other (see [Supported agents](agents.md)) |
 | A message sent mid-turn (default settings) | Added to the running turn after the current step; **Ctrl+Enter** queues the message with its attachments | Added to the running turn; **Queue** holds it for the next turn | Queued until the turn ends; **Interrupt & send** stops the current step and sends it |

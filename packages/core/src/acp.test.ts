@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   acpAgentArgs,
+  acpStartLaunch,
   acpCarriesPermission,
   acpLiveChange,
   acpLiveModes,
@@ -137,6 +138,10 @@ test('what the app sends', () => {
 })
 
 test('which agents run over ACP, and how they start', () => {
+  assert.deepEqual(acpAgentArgs('opencode'), ['acp'])
+  assert.equal(usesAcp({ vendor: 'opencode', chatOnly: true }), true)
+  assert.equal(usesAcp({ vendor: 'opencode' }), false)
+  assert.deepEqual(acpStartLaunch({ vendor: 'opencode', chatOnly: true }, { permission: 'bypassPermissions' }), {})
   assert.deepEqual(acpAgentArgs('antigravity'), ['acp'])
   // Bypass permissions is the one mode `agy acp` takes as a flag (CLI 1.5.25). The others are
   // session modes, set after the session opens; a mode it does not list is not sent.

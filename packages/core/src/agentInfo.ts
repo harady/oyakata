@@ -26,6 +26,8 @@ export interface ContextUsage {
 }
 
 export interface AgentInfo {
+  /** Select menus reported by the running ACP session. */
+  acpOptions?: import('./acp.ts').AcpSelectOption[]
   /** The model's ID, as the agent names it. */
   model?: string
   /** The model's name for people, when the agent gives one. */

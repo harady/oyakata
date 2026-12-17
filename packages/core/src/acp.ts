@@ -41,6 +41,7 @@ export type AcpUpdate =
       rawInput?: unknown
     }
   | { type: 'plan'; entries: { content: string; status: 'pending' | 'in_progress' | 'completed' }[] }
+  | { type: 'config'; options: AcpSelectOption[] }
   | { type: 'usage'; used: number; size: number }
   | { type: 'mode'; modeId: string }
   | { type: 'title'; title: string }
@@ -48,7 +49,7 @@ export type AcpUpdate =
   | { type: 'commands'; commands: { name: string; description?: string }[] }
 
 export type AcpEvent =
-  | { kind: 'response'; id: RpcId; result?: unknown; error?: string }
+  | { kind: 'response'; id: RpcId; result?: unknown; error?: string; authRequired?: true }
   | { kind: 'update'; sessionId: string; update: AcpUpdate }
   | {
       kind: 'permission'
@@ -98,8 +99,8 @@ export function parseAcpLine(line: string): AcpEvent[] {
   const id = rpcIdOf(o.id)
   if (!method) {
     if (id === undefined) return []
-    const error = isRecord(o.error) ? acpErrorText(o.error) : undefined
-    return [error !== undefined ? { kind: 'response', id, error } : { kind: 'response', id, result: o.result }]
+    if (!isRecord(o.error)) return [{ kind: 'response', id, result: o.result }]
+    return [{ kind: 'response', id, error: acpErrorText(o.error), ...(o.error.code === -32000 ? { authRequired: true } : {}) }]
   }
   const params = isRecord(o.params) ? o.params : {}
   if (id !== undefined) {
@@ -160,8 +161,37 @@ function madeImageFiles(rawOutput: unknown): string[] {
   return path ? [path] : []
 }
 
+export interface AcpSelectOption {
+  id: string
+  name: string
+  current: string
+  choices: { value: string; name: string }[]
+}
+
+/** The choices offered by this session, including options grouped by provider. */
+export function acpSelectOptions(raw: unknown): AcpSelectOption[] {
+  if (!Array.isArray(raw)) return []
+  const options: AcpSelectOption[] = []
+  for (const item of raw) {
+    if (!isRecord(item) || item.type !== 'select' || typeof item.id !== 'string' || !['model', 'mode', 'effort'].includes(item.id) ||
+        typeof item.name !== 'string' || typeof item.currentValue !== 'string' || !Array.isArray(item.options)) continue
+    const choices: AcpSelectOption['choices'] = []
+    for (const group of item.options) {
+      for (const choice of isRecord(group) && Array.isArray(group.options) ? group.options : [group]) {
+        if (isRecord(choice) && typeof choice.value === 'string' && typeof choice.name === 'string') {
+          choices.push({ value: choice.value, name: choice.name })
+        }
+      }
+    }
+    if (choices.length) options.push({ id: item.id, name: item.name, current: item.currentValue, choices })
+  }
+  return options
+}
+
 function sessionUpdate(u: Record<string, unknown>): AcpUpdate | null {
   switch (u.sessionUpdate) {
+    case 'config_option_update':
+      return Array.isArray(u.configOptions) ? { type: 'config', options: acpSelectOptions(u.configOptions) } : null
     case 'user_message_chunk':
     case 'agent_message_chunk':
     case 'agent_thought_chunk': {

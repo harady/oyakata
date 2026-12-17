@@ -14,7 +14,7 @@ Guiding principle: **don't invent new interaction patterns.** Start from interac
 | 8 | Familiar tab behavior | Tabs behave the way people already expect. No novel behavior. |
 | 9 | Usage on one screen | Subscription usage and remaining quota for every vendor in one place, where the vendor offers a way to read it. |
 | 10 | Simple menus and settings | A short, grouped settings screen. No long lists of options and no hand-edited JSON. |
-| 11 | Deep support for each of the four vendors | Claude Code, Codex, Grok Build and Antigravity each get a chat view, model and effort selection, resume, signed-out detection and approval prompts. Other CLIs (Gemini, Cursor, OpenCode, ...) run in the terminal view and should be easy to add. |
+| 11 | Deep support for each of the four vendors | Claude Code, Codex, Grok Build and Antigravity each get a chat view, model and effort selection, resume, signed-out detection and approval prompts. OpenCode supports chat over ACP. Other CLIs (Gemini, Cursor, ...) run in the terminal view and should be easy to add. |
 | 12 | Always able to go back to the vendor's app | Oyakata never moves, copies or rewrites a vendor's conversations or settings, and keeps only its layout and session IDs. Any conversation can be continued in the vendor's own app at any time. Closing or removing Oyakata leaves the vendor apps working as before. |
 
 ## Design notes

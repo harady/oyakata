@@ -56,7 +56,7 @@ export function signInAfter(all: SignInNeeds, sessionId: string, vendor: VendorI
 
 /** The agent's own command that signs in, in a terminal; null for an agent not offered one. */
 export function signInCommand(vendor: VendorId, command: string): string | null {
-  if (vendor === 'claude') return `${command} auth login`
+  if (vendor === 'claude' || vendor === 'opencode') return `${command} auth login`
   if (vendor === 'codex') return `${command} login`
   return null
 }
