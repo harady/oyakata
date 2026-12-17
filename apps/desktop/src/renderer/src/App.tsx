@@ -1632,6 +1632,11 @@ export function App() {
     const bot = bots.find((b) => b.id === id)
     const now = stateRef.current
     if (!bot || !now) return
+    // Shown in another window, its files are that window's to ask about: it is removed from there.
+    if (elsewhere.has(bot.workbenchId)) {
+      window.alert(t('"{name}" is open in another window. Remove it from that window.', { name: bot.name }))
+      return window.oyakata.openWindow(bot.workbenchId)
+    }
     const atWork = botWorkSessions(now, bot, window.oyakata.platform).filter((s) => ['working', 'background', 'needs-approval'].includes(sessionStatus(s.id))).length
     const open = itemsOf(items, bot.id).open.length
     const words = [

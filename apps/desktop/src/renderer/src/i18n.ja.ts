@@ -352,6 +352,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Remove bot…': 'ボットを削除…',
   '{name} is in the middle of a turn. Start a new conversation anyway? This one stops and is put away.': '{name} はターンの途中です。それでも新しい会話を始めますか？ 今の会話は止めて、アーカイブします。',
   'Remove the bot "{name}"?': 'ボット「{name}」を削除しますか？',
+  '"{name}" is open in another window. Remove it from that window.': '「{name}」はほかのウィンドウで開いています。そのウィンドウから削除してください。',
   'Its open items ({n}) are canceled.': '未完了の案件（{n} 件）はキャンセルになります。',
   'The sessions it started that are at work ({n}) go on.': 'ボットが起こして作業中のセッション（{n} つ）は、そのまま続きます。',
   'Its conversation is put away. Its folder, with its role and memory, is kept:': '会話はアーカイブします。役目と覚えたことの入ったフォルダは残します：',

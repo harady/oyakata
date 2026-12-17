@@ -191,7 +191,7 @@ try {
   // Shown in another window, the bot is put in order there as its row does here.
   await page.locator('.side-section[aria-label="Workbenches"] .workbench', { hasText: 'Main' }).click()
   await until(async () => (await row.getAttribute('aria-current')) === null)
-  const opened = app.waitForEvent('window')
+  const opened = app.waitForEvent('window', { timeout: 60_000 })
   await page.evaluate((id) => window.oyakata.openWindow(id), bot.workbenchId)
   const other = await opened
   await other.waitForSelector('.sidebar')
@@ -209,6 +209,16 @@ try {
   await until(async () => !(await otherFront()).includes('News'))
   await row.click()
   check('its row clicked here brings the conversation in front there too', await until(async () => (await otherFront()).includes('News')), await otherFront())
+  // Removed from here, it is sent to the window that shows it, which asks about its files.
+  await page.evaluate(() => {
+    window.alert = (message) => { window.removeNote = message }
+    window.confirm = (message) => { window.removeAsked = message; return true }
+  })
+  await row.click({ button: 'right' })
+  await page.locator('.options-menu.tab-menu').getByRole('menuitem', { name: 'Remove bot…' }).click()
+  const note = async () => String(await page.evaluate(() => window.removeNote ?? ''))
+  check('removing it here says to do it from the window that shows it', await until(async () => (await note()).includes('another window')), await note())
+  check('and removes nothing here', (await page.evaluate(() => window.removeAsked)) === undefined && (await row.count()) === 1)
   await other.close()
   check('the other window closed, the bot is in this one again', await until(async () => !((await row.getAttribute('title')) ?? '').includes('another window')))
 
