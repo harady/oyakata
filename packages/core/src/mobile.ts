@@ -169,7 +169,12 @@ export function mobileItemAsks(items: readonly Item[], titleOf: (sessionId: stri
  * of different versions as a rule when a relay serves the page: add a name here with each new thing
  * a page asks for, and have the page offer it only where phoneFeatures has it.
  */
-export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items'] as const
+export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands'] as const
+/** Only what the picker shows and inserts. The project and any preview address stay on the computer. */
+export interface MobileQuickCommand {
+  name: string
+  command: string
+}
 export type PhoneFeature = (typeof PHONE_FEATURES)[number]
 
 /**

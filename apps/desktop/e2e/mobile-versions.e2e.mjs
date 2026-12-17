@@ -57,7 +57,14 @@ writeFileSync(
     sessions: [{ id: 's_web', vendor: 'claude', cwd: work, title: 'Web', createdAt: 1, lastActiveAt: Date.now() - 3_600_000, vendorSessionId: conversation }],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }],
     activeWorkbenchId: 'wb_main',
-    settings: { mobile: true, commands: { claude: `node '${agent}'` } },
+    settings: {
+      mobile: true, commands: { claude: `node '${agent}'` },
+      quickCommands: {
+        quick_web: { folder: work, name: 'Check layout', command: 'Review the latest layout', previewUrl: 'http://localhost:3000' },
+        quick_all: { global: true, name: 'Summarize', command: 'Summarize this change' },
+        quick_elsewhere: { folder: join(userData, 'api'), name: 'Other project', command: 'Look at the API' },
+      },
+    },
   }),
 )
 
@@ -87,6 +94,7 @@ const APPS = {
   '0.1.7': { unknown: SINCE_017, says: unsaid },
   '0.1.8': { unknown: SINCE_017.slice(2), says: unsaid },
   '0.1.9': { unknown: ['/api/device', '/api/unpair'], says: unsaid },
+  '0.1.12': { unknown: [], says: (s) => ({ ...s, can: s.can.filter((c) => c !== 'quick-commands') }) },
   '0.1.10, turns waiting': { unknown: ['/api/read'], says: (s) => waiting({ ...s, can: s.can.filter((c) => c !== 'mark-read') }) },
   'this one, turns waiting': { unknown: [], says: (s) => waiting(s) },
   'a much later one': { unknown: [], says: (s) => ({ ...s, way: { now: 9, oldestPage: 9 } }) },
@@ -99,6 +107,7 @@ let cut = false
 const proxy = createServer((req, res) => {
   const url = new URL(req.url, 'http://phone')
   asked.push(url.pathname)
+  if (url.pathname === '/api/composer') asked.push(url.searchParams.get('kind'))
   if (cut && url.pathname === '/api/events') return res.destroy()
   if (current.unknown.includes(url.pathname)) return res.writeHead(404, { 'content-type': 'application/json' }).end('{"error":"Not found"}')
   if (url.pathname === '/api/read') {
@@ -221,10 +230,30 @@ try {
   check('still not to write to a session that is not running', !(await box.isEnabled()))
   check('what it had is still there', (await photo.count()) === 1 && (await changes.count()) === 1)
 
-  // Updated to this version, with the chat open.
-  become('this one')
+  become('0.1.12')
   check('updated again, it offers the rest, with the chat open', await until(() => box.isEnabled()) && (await note()).includes('Your message starts it again'), await note())
   check('and what it had', (await photo.count()) === 1 && (await changes.count()) === 1)
+  await box.fill('/')
+  const choices = chat.locator('.picker [role=option]')
+  check('an older app still offers slash commands', await until(async () => await choices.count() > 0))
+  await shot('mobile-quick-before.png')
+  check('it is never asked for saved lines', !asked.includes('quick-commands') && !(await chat.innerText()).includes('Check layout'))
+
+  // Updated while the picker is open.
+  const savedLines = phone.waitForResponse((res) => res.url().includes('kind=quick-commands')).then((res) => res.json()).catch(() => null)
+  become('this one')
+  const layout = choices.filter({ hasText: 'Check layout' })
+  check('the project and global quick commands appear', await until(() => layout.isVisible()) && await choices.filter({ hasText: 'Summarize this change' }).isVisible())
+  check('another project stays out', !(await chat.innerText()).includes('Other project'))
+  const list = (await savedLines)?.items
+  check('only the names and lines reached the phone', list?.length === 2 && list.every((item) => Object.keys(item).sort().join() === 'command,name'))
+  await shot('mobile-quick-after.png')
+  await box.fill('/latest')
+  check('a word in the saved line finds it', await until(async () => await choices.count() === 1 && await layout.isVisible()))
+  await layout.click({ timeout: 5000 })
+  check('a tap inserts the line without sending it', (await box.inputValue()).trim() === 'Review the latest layout' && !asked.includes('/api/act'))
+  await shot('mobile-quick-draft.png')
+  await box.fill('')
   await phone.goBack()
   await phone.locator('.phone-gear').click()
   await phone.locator('.phone-computer').waitFor()
