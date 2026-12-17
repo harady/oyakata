@@ -36,6 +36,7 @@ import {
   type SetupStep,
   type VendorAccount,
 } from '@oyakata/core'
+import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
 import { PaneTabStrip, sharedTitlePrefixes } from './paneTabStrip'
 import { SessionOptionsChips } from './agents'
@@ -181,83 +182,84 @@ export function LayoutView(props: PaneProps & { node: LayoutNode }) {
     // Tabs of sessions and pages no longer there are left out; files stay.
     const tabIds = tabsOf(node).filter((id) => isFileTab(id) || isHtmlPreviewTab(id) || isScheduledTab(id) || (isWebTab(id) ? props.pagesById.has(webTabPage(id)) : props.sessionsById.has(id)))
     return (
-      <Pane
-        key={node.id}
-        paneId={node.id}
-        workbenchId={props.workbenchId}
-        session={session}
-        commandPreviews={session && showsChat(session) ? props.commandPreviewsFor(session.id, node.id) : null}
-        tabIds={tabIds}
-        pinnedTabs={node.pinnedTabs ?? []}
-        onPinTab={(id, pinned) => props.onPinTab(node.id, id, pinned)}
-        shownFile={node.sessionId && (isFileTab(node.sessionId) || isHtmlPreviewTab(node.sessionId)) ? node.sessionId : null}
-        shownPage={node.sessionId && isWebTab(node.sessionId) && props.pagesById.has(webTabPage(node.sessionId)) ? node.sessionId : null}
-        shownScheduled={!!node.sessionId && isScheduledTab(node.sessionId)}
-        scheduled={{ folders: props.folders, chosen: props.scheduledChosen, onChoose: props.onChooseScheduled, onOpenSession: props.onOpenSession, commandFor: props.commandFor }}
-        pagesById={props.pagesById}
-        recentLocalPages={props.recentLocalPages}
-        browserProfiles={props.browserProfiles}
-        onBrowserProfile={props.onBrowserProfile}
-        onVisitBrowserAddress={props.onVisitBrowserAddress}
-        onNewBrowserTab={props.onNewBrowserTab}
-        pageNotes={props.pageNotes}
-        previewFiles={props.previewFiles}
-        onKeepFile={props.onKeepFile}
-        jumpArrival={props.jumpArrival}
-        folderOfFile={props.folderOfFile}
-        referenceFile={props.referenceFile}
-        tabs={tabsOf(node).flatMap((id) => props.sessionsById.get(id) ?? [])}
-        statusOf={props.statusOf}
-        status={session ? props.statusOf(session.id) : 'not-started'}
-        focused={node.id === props.focusedId}
-        drag={props.drag}
-        onFocus={() => props.onFocus(node.id)}
-        onDragStart={props.onDragStart}
-        onDragEnd={props.onDragEnd}
-        onDrop={(side) => props.onDrop(node.id, side)}
-        onTabDrop={(index) => props.onTabDrop(node.id, index)}
-        onActivate={(sessionId) => props.onActivate(node.id, sessionId)}
-        onCloseTab={(sessionId) => props.onCloseTab(node.id, sessionId)}
-        onMoveToWindow={props.onMoveToWindow}
-        onMoveBack={props.onMoveBack}
-        onOpenShell={(sessionId, side, windowsShell) => props.onOpenShell(node.id, sessionId, side, windowsShell)}
-        searchRequest={session && props.search?.sessionId === session.id ? props.search.n : 0}
-        onCloseSearch={props.onCloseSearch}
-        onCloseOtherTabs={(sessionId) => props.onCloseOtherTabs(node.id, sessionId)}
-        onCloseTabsBeside={(sessionId, side) => props.onCloseTabsBeside(node.id, sessionId, side)}
-        canClosePane={props.canClosePane}
-        onEvenPanes={props.onEvenPanes}
-        onSplit={(side) => props.onSplit(node.id, side)}
-        onClose={() => props.onClose(node.id)}
-        onNewHere={() => props.onNewHere(node.id)}
-        onNewLike={(session) => props.onNewLike(node.id, session)}
-        onAskAgent={props.onAskAgent}
-        onNewTabSearch={(mode, query) => props.onNewTabSearch(node.id, mode, query)}
-        onNewShellDraft={() => props.onNewShellDraft(node.id)}
-        draft={props}
-        onStartFresh={props.onStartFresh}
-        onSignIn={props.onSignIn}
-        onRewind={props.onRewind}
-        onUndoClear={props.onUndoClear}
-        openSessionNamed={props.openSessionNamed}
-        onSetupRetry={props.onSetupRetry}
-        onSetupSkip={props.onSetupSkip}
-        onSetupAllow={props.onSetupAllow}
-        onQuickCommands={props.onQuickCommands}
-        onContinueIn={props.onContinueIn}
-        onHandOff={props.onHandOff}
-        commandFor={props.commandFor}
-        shownFor={props.shownFor}
-        recentModels={props.recentModels}
-        onApplyOptions={props.onApplyOptions}
-        onSetView={props.onSetView}
-        onRename={props.onRename}
-        onToggleChatPin={props.onToggleChatPin}
-        folderGone={session ? props.folderGone(session) : false}
-        onRemove={props.onRemove}
-        onMakeWorktreeAgain={props.onMakeWorktreeAgain}
-        onMoveFolder={props.onMoveFolder}
-      />
+      <ErrorBoundary key={node.id} place="pane" resetKey={node.sessionId}>
+        <Pane
+          paneId={node.id}
+          workbenchId={props.workbenchId}
+          session={session}
+          commandPreviews={session && showsChat(session) ? props.commandPreviewsFor(session.id, node.id) : null}
+          tabIds={tabIds}
+          pinnedTabs={node.pinnedTabs ?? []}
+          onPinTab={(id, pinned) => props.onPinTab(node.id, id, pinned)}
+          shownFile={node.sessionId && (isFileTab(node.sessionId) || isHtmlPreviewTab(node.sessionId)) ? node.sessionId : null}
+          shownPage={node.sessionId && isWebTab(node.sessionId) && props.pagesById.has(webTabPage(node.sessionId)) ? node.sessionId : null}
+          shownScheduled={!!node.sessionId && isScheduledTab(node.sessionId)}
+          scheduled={{ folders: props.folders, chosen: props.scheduledChosen, onChoose: props.onChooseScheduled, onOpenSession: props.onOpenSession, commandFor: props.commandFor }}
+          pagesById={props.pagesById}
+          recentLocalPages={props.recentLocalPages}
+          browserProfiles={props.browserProfiles}
+          onBrowserProfile={props.onBrowserProfile}
+          onVisitBrowserAddress={props.onVisitBrowserAddress}
+          onNewBrowserTab={props.onNewBrowserTab}
+          pageNotes={props.pageNotes}
+          previewFiles={props.previewFiles}
+          onKeepFile={props.onKeepFile}
+          jumpArrival={props.jumpArrival}
+          folderOfFile={props.folderOfFile}
+          referenceFile={props.referenceFile}
+          tabs={tabsOf(node).flatMap((id) => props.sessionsById.get(id) ?? [])}
+          statusOf={props.statusOf}
+          status={session ? props.statusOf(session.id) : 'not-started'}
+          focused={node.id === props.focusedId}
+          drag={props.drag}
+          onFocus={() => props.onFocus(node.id)}
+          onDragStart={props.onDragStart}
+          onDragEnd={props.onDragEnd}
+          onDrop={(side) => props.onDrop(node.id, side)}
+          onTabDrop={(index) => props.onTabDrop(node.id, index)}
+          onActivate={(sessionId) => props.onActivate(node.id, sessionId)}
+          onCloseTab={(sessionId) => props.onCloseTab(node.id, sessionId)}
+          onMoveToWindow={props.onMoveToWindow}
+          onMoveBack={props.onMoveBack}
+          onOpenShell={(sessionId, side, windowsShell) => props.onOpenShell(node.id, sessionId, side, windowsShell)}
+          searchRequest={session && props.search?.sessionId === session.id ? props.search.n : 0}
+          onCloseSearch={props.onCloseSearch}
+          onCloseOtherTabs={(sessionId) => props.onCloseOtherTabs(node.id, sessionId)}
+          onCloseTabsBeside={(sessionId, side) => props.onCloseTabsBeside(node.id, sessionId, side)}
+          canClosePane={props.canClosePane}
+          onEvenPanes={props.onEvenPanes}
+          onSplit={(side) => props.onSplit(node.id, side)}
+          onClose={() => props.onClose(node.id)}
+          onNewHere={() => props.onNewHere(node.id)}
+          onNewLike={(session) => props.onNewLike(node.id, session)}
+          onAskAgent={props.onAskAgent}
+          onNewTabSearch={(mode, query) => props.onNewTabSearch(node.id, mode, query)}
+          onNewShellDraft={() => props.onNewShellDraft(node.id)}
+          draft={props}
+          onStartFresh={props.onStartFresh}
+          onSignIn={props.onSignIn}
+          onRewind={props.onRewind}
+          onUndoClear={props.onUndoClear}
+          openSessionNamed={props.openSessionNamed}
+          onSetupRetry={props.onSetupRetry}
+          onSetupSkip={props.onSetupSkip}
+          onSetupAllow={props.onSetupAllow}
+          onQuickCommands={props.onQuickCommands}
+          onContinueIn={props.onContinueIn}
+          onHandOff={props.onHandOff}
+          commandFor={props.commandFor}
+          shownFor={props.shownFor}
+          recentModels={props.recentModels}
+          onApplyOptions={props.onApplyOptions}
+          onSetView={props.onSetView}
+          onRename={props.onRename}
+          onToggleChatPin={props.onToggleChatPin}
+          folderGone={session ? props.folderGone(session) : false}
+          onRemove={props.onRemove}
+          onMakeWorktreeAgain={props.onMakeWorktreeAgain}
+          onMoveFolder={props.onMoveFolder}
+        />
+      </ErrorBoundary>
     )
   }
   return (

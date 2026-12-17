@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client'
 import '@xterm/xterm/css/xterm.css'
 import './styles.css'
 import { App } from './App'
+import { ErrorBoundary } from './errorBoundary'
+import { watchPageProblems } from './pageProblems'
 import { startSpinning } from './spin'
 
 // The first paint, before the saved state is read, in the theme the window was made in (it
@@ -29,9 +31,12 @@ if (params.get('test') === '1') {
   }
 }
 
+watchPageProblems()
 startSpinning()
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary place="app">
+      <App />
+    </ErrorBoundary>
   </StrictMode>,
 )
