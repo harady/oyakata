@@ -2,7 +2,7 @@
 // itself, or as its bot when it is a bot's conversation; links name sessions as `session send`
 // does, or web addresses.
 
-import { findSession, itemListText, itemShowText, parseItemUntil, parseState, type CliReply, type ItemActor, type ItemOwner, type ItemRequest } from '@oyakata/core'
+import { changeItem, findSession, itemListText, itemShowText, parseItemUntil, parseState, type CliReply, type ItemActor, type ItemOwner, type ItemRequest } from '@oyakata/core'
 import { appState } from './appState'
 import { botOfSession, listBots } from './bots'
 import { allItems, changeKeptItem } from './items'
@@ -53,8 +53,23 @@ export function itemCommand(sessionId: string, request: ItemRequest): CliReply {
     if (until === null) return { ok: false, message: `oyakata: --until "${request.until}" is not a time it can take: a date and time (2026-12-20 15:00), or 30m, 2h, 3d from now` }
     change = { ...change, until }
   }
-  const bot = botOfSession(sessionId)
-  const actor: ItemActor = bot ? { session: sessionId, bot: bot.id } : { session: sessionId }
-  const result = changeKeptItem(request.n, change, actor)
+  const result = changeKeptItem(request.n, change, actorOf(sessionId))
   return result.ok ? { ok: true, message: result.said } : { ok: false, message: result.error }
+}
+
+function actorOf(sessionId: string): ItemActor {
+  const bot = botOfSession(sessionId)
+  return bot ? { session: sessionId, bot: bot.id } : { session: sessionId }
+}
+
+/** Why `session new --item n` may not link its session to item n, asked before the session starts; null when it may. */
+export function itemLinkRefusal(callerId: string, n: number): CliReply | null {
+  const tried = changeItem(allItems(), n, { kind: 'link', sessions: [callerId], urls: [] }, actorOf(callerId), { now: Date.now(), working: () => false })
+  return tried.ok ? null : { ok: false, message: tried.error }
+}
+
+/** Links a session `session new --item n` started to item n, as the session that started it; what to add to its answer. */
+export function linkStartedToItem(callerId: string, startedId: string, n: number): string {
+  const linked = changeKeptItem(n, { kind: 'link', sessions: [startedId], urls: [] }, actorOf(callerId))
+  return linked.ok ? `Linked it to item ${n}.` : `It could not be linked to item ${n}: ${linked.error.replace(/^oyakata: /, '')}`
 }

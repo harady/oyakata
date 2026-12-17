@@ -37,7 +37,7 @@ import { runAsk } from './ask'
 import { inspectWorktrees } from './cliWorktrees'
 import { prepareFileCommand } from './cliFiles'
 import { scheduleCommand } from './cliSchedule'
-import { itemCommand } from './cliItems'
+import { itemCommand, itemLinkRefusal, linkStartedToItem } from './cliItems'
 import { isFullPath } from './pathChecks'
 
 /** Writes the launchers and the script. Returns the folder to put on PATH, or null if it cannot be written. */
@@ -186,7 +186,10 @@ export function handleCli(
   // The window's answer; a session it started is then told of (its report, its first message).
   const fromWindow = (request: WindowCliRequest): Promise<CliReply> =>
     askWindow(request, sessionId, ask).then((reply) => {
-      if (request.kind === 'session-new' && reply.ok && reply.started) started(reply.started, sessionId, request)
+      if (request.kind === 'session-new' && reply.ok && reply.started) {
+        started(reply.started, sessionId, request)
+        if (request.item !== undefined) return { ok: true, message: `${reply.message}\n${linkStartedToItem(sessionId, reply.started, request.item)}` }
+      }
       return { ok: reply.ok, message: reply.message }
     })
   if (parsed.kind === 'open') {
@@ -196,6 +199,11 @@ export function handleCli(
     const file = isAbsolute(parsed.file) ? resolve(parsed.file) : resolve(from!, parsed.file)
     if (isNetworkPath(file)) return Promise.resolve({ ok: false, message: 'oyakata: the file cannot be on the network' })
     return isFile(file).then((there) => (there ? fromWindow({ ...parsed, file }) : { ok: false, message: `oyakata: not a file that is there: ${file}` }))
+  }
+  // Checked before it starts: a session is not started for an item it could not be linked to.
+  if (parsed.kind === 'session-new' && parsed.item !== undefined) {
+    const refused = itemLinkRefusal(sessionId, parsed.item)
+    if (refused) return Promise.resolve(refused)
   }
   if (parsed.kind === 'session-new' && parsed.cwd !== undefined) {
     // A folder given as it is typed in a shell: from where the command runs. It must be there.

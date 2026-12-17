@@ -130,6 +130,15 @@ try {
   check('after the app starts again, the items are there and numbers go on', third.ok && third.message === 'Added item 3: Next release' && saved().items.length === 3, third.message)
   const all = await caller('s_owner')('item', 'list', '--all', '--json')
   check('list --all --json gives every item', all.ok && JSON.parse(all.message).map((i) => `${i.n}:${i.state}`).join(',') === '3:planned,2:canceled,1:done', all.message.slice(0, 200))
+
+  // A session started for an item is linked to it; one the caller could not link is not started.
+  const sessionCount = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.length
+  const before = sessionCount()
+  const refused = await caller('s_helper')('session', 'new', '--agent', 'claude', '--name', 'Not for it', '--item', '3')
+  check('session new --item is refused for an item the caller may not link, before it starts', !refused.ok && /not this session's to change/.test(refused.message) && sessionCount() === before, refused.message)
+  const started = await caller('s_owner')('session', 'new', '--agent', 'claude', '--name', 'Release notes', '--item', '3')
+  const third3 = () => saved().items.find((i) => i.n === 3)
+  check('session new --item links the session it starts to the item', started.ok && /Linked it to item 3\./.test(started.message) && third3()?.links.sessions.length === 1 && third3()?.links.sessions[0] !== 's_owner', started.message)
 } finally {
   await closeApp(app)
 }
