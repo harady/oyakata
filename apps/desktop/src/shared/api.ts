@@ -626,7 +626,8 @@ export interface OyakataApi {
   items(): Promise<Item[]>
   onItemsChanged(listener: (items: Item[]) => void): () => void
   /** The person's answer to an item's question: kept on it, then for the window to give to `sessionId` as `message`. */
-  answerItem(n: number, answer: { choice: number } | { text: string }): Promise<{ ok: true; sessionId: string; message: string } | { ok: false; error: string }>
+  /** `askedAt`: the time of the question answered, so an answer meant for an earlier one is not taken. */
+  answerItem(n: number, answer: { choice: number } | { text: string }, askedAt: number): Promise<{ ok: true; sessionId: string; message: string } | { ok: false; error: string }>
   /** Whether the answer reached the session that asked (said in the item's log). */
   itemAnswerSent(n: number, sent: boolean): void
   /** Adds a task or replaces the one with its ID; null when it is not a valid task. */

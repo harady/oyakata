@@ -656,6 +656,14 @@ try {
     })
     writeFileSync(join(shotsDir, 'mobile-6-phone-item-question.png'), Buffer.from(png, 'base64'))
   }
+  // Its note tapped while another chat is open: the chat closes, and the question is shown in "Your turn".
+  await phone.evaluate(() => (location.hash = 'session=s_docs'))
+  check('(another chat open)', await until(async () => (await phone.locator('.phone-chat-title').innerText().catch(() => '')) === 'Docs renamed'))
+  await phone.evaluate(() => (location.hash = 'item=1'))
+  check('a note of the question tapped then shows it in "Your turn", the chat closed', await until(async () => (await phone.locator('.phone-chat').count()) === 0 &&
+    (await turns.locator('li.open', { hasText: 'Release 2.0' }).count()) === 1) && !(await phone.evaluate(() => location.hash)).includes('item'))
+  const itemsFile = () => JSON.parse(readFileSync(join(userData, 'items.json'), 'utf8')).items
+  const firstAskAt = itemsFile()[0]?.ask?.at
   await itemRow.locator('.item-choices button', { hasText: 'Tomorrow' }).click()
   check('a choice tapped there reaches the session that asked', await until(async () => (await ask(`/api/last?session=${build.id}`, withToken())).body.includes('Tomorrow'), 20_000))
   const itemsKept = () => JSON.parse(readFileSync(join(userData, 'items.json'), 'utf8')).items
@@ -663,6 +671,11 @@ try {
   check('and the question leaves "Your turn" on the phone', await until(async () => (await turns.locator('li', { hasText: 'Release 2.0' }).count()) === 0))
   const again = JSON.parse((await ask('/api/item-answer', asJson({ n: 1, answer: { choice: 0 } }))).body)
   check('a second answer to it is refused, saying so', again.ok === false && /answered or taken back already/.test(again.error), JSON.stringify(again))
+  // Asked again: an answer chosen on the page as it showed the earlier question does not go to the new one.
+  await new Promise((r) => setTimeout(r, 20))
+  check('the item asks again', (await asBuild('item', 'ask', '1', 'Which branch?', '--choice', 'main', '--choice', 'next')).ok)
+  const stale = JSON.parse((await ask('/api/item-answer', asJson({ n: 1, answer: { choice: 0 }, at: firstAskAt }))).body)
+  check('an answer to the earlier question is refused for the new one', typeof firstAskAt === 'number' && stale.ok === false && itemsFile()[0]?.ask?.question === 'Which branch?' && !itemsFile()[0]?.answer?.text?.includes('main'), JSON.stringify(stale))
 
   // Removed on the computer, the phone is let in no more.
   await page.getByRole('button', { name: 'Settings' }).click()

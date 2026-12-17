@@ -97,7 +97,7 @@ const api: OyakataApi = {
   },
   scheduledTasks: () => ipcRenderer.invoke('scheduled:list'),
   items: () => ipcRenderer.invoke('items:list'),
-  answerItem: (n, answer) => ipcRenderer.invoke('items:answer', n, answer),
+  answerItem: (n, answer, askedAt) => ipcRenderer.invoke('items:answer', n, answer, askedAt),
   itemAnswerSent: (n, sent) => ipcRenderer.send('items:answer-sent', n, sent),
   onItemsChanged: (listener) => {
     const handler = (_e: unknown, items: Item[]) => listener(items)

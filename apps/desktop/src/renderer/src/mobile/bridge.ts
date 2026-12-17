@@ -95,8 +95,8 @@ async function post(path: string, body: unknown): Promise<{ ok?: boolean } | nul
 }
 
 /** The person's answer to an item's question: kept on the item by the computer, and typed to the session that asked. */
-export async function answerPhoneItem(n: number, given: ItemAnswerGiven): Promise<ItemAnswerDone> {
-  const r = (await post('/api/item-answer', { n, answer: given })) as { ok?: boolean; sent?: boolean; error?: unknown } | null
+export async function answerPhoneItem(n: number, askedAt: number, given: ItemAnswerGiven): Promise<ItemAnswerDone> {
+  const r = (await post('/api/item-answer', { n, answer: given, at: askedAt })) as { ok?: boolean; sent?: boolean; error?: unknown } | null
   if (!r) return { ok: false, error: 'The answer could not be sent. Try again.' }
   return r.ok === true ? { ok: true, sent: r.sent === true } : { ok: false, error: typeof r.error === 'string' ? r.error : 'The answer could not be sent. Try again.' }
 }

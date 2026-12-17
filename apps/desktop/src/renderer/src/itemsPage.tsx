@@ -38,14 +38,20 @@ function timeText(at: number): string {
 
 const SENT = 'The answer was sent to the session that asked'
 const NOT_SENT = 'The answer could not be sent to the session that asked; it is kept here'
+const STARTED = 'The session that asked was not running; it was started to take the answer'
+const MERGED: Record<string, string> = {
+  [SENT]: ' (sent to the session that asked)',
+  [NOT_SENT]: ' (it could not be sent to the session that asked)',
+  [STARTED]: ' (the session that asked was started to take it)',
+}
 
 /** The log as shown, newest first: an answer and whether it was sent are one line. */
 function logLines(log: Item['log']): { at: number; by: string; what: string }[] {
   const lines: { at: number; by: string; what: string }[] = []
   for (const entry of log) {
     const last = lines.at(-1)
-    if (last && last.what.startsWith('Answered: ') && (entry.what === SENT || entry.what === NOT_SENT)) {
-      last.what += entry.what === SENT ? ' (sent to the session that asked)' : ' (it could not be sent to the session that asked)'
+    if (last && last.what.startsWith('Answered: ') && Object.hasOwn(MERGED, entry.what)) {
+      last.what += MERGED[entry.what]
       continue
     }
     lines.push({ ...entry })
@@ -134,7 +140,7 @@ function ItemRow(props: {
           {item.goal && <p><span className="items-label">{t('Goal')}</span> {item.goal}</p>}
           {item.waitingFor?.until !== undefined && <p><span className="items-label">{t('Until')}</span> {timeText(item.waitingFor.until)}</p>}
           {item.ask && (
-            <ItemAnswer key={item.ask.at} item={{ n: item.n, ask: item.ask }} askerGone={!asker} answer={(given) => answerOnComputer(item.n, asker, given)} onAnswering={() => {}} onSettled={() => {}} />
+            <ItemAnswer key={item.ask.at} item={{ n: item.n, ask: item.ask }} askerGone={!asker} answer={(given) => answerOnComputer(item.n, item.ask!.at, asker, given)} onAnswering={() => {}} onSettled={() => {}} />
           )}
           {item.answer && (
             <p><span className="items-label">{t('Your answer')}</span> {item.answer.text} <span className="items-at">{timeText(item.answer.at)}</span></p>

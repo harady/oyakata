@@ -88,7 +88,7 @@ export interface MobileHooks {
    * The person's answer to an item's question from a phone: kept on the item, then typed to the
    * session that asked (started if it is not running); whether it got there.
    */
-  answerItem(n: number, answer: { choice: number } | { text: string }): Promise<{ ok: true; sent: boolean } | { ok: false; error: string }>
+  answerItem(n: number, answer: { choice: number } | { text: string }, askedAt?: number): Promise<{ ok: true; sent: boolean } | { ok: false; error: string }>
   /** The sessions a phone shows as a chat now (an approval that waits for a chat waits for these too). */
   chatsShown(deviceId: string, sessionIds: string[]): void
   /** The answer a session's conversation ends with; empty when there is none to read. */
@@ -604,10 +604,11 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     return send(res, 200, { ok: hooks.answerApproval(body.id, answer) })
   }
   if (req.method === 'POST' && url === '/api/item-answer' && hooks) {
-    const body = (await readBody(req, 64 * 1024)) as { n?: unknown; answer?: unknown } | null
+    const body = (await readBody(req, 64 * 1024)) as { n?: unknown; answer?: unknown; at?: unknown } | null
     const answer = parseItemAnswer(body?.answer)
     if (typeof body?.n !== 'number' || !Number.isInteger(body.n) || !answer) return send(res, 400, { error: 'Not an answer.' })
-    return send(res, 200, await hooks.answerItem(body.n, answer))
+    // The question's time names which of the item's questions it answers.
+    return send(res, 200, await hooks.answerItem(body.n, answer, typeof body.at === 'number' ? body.at : undefined))
   }
   if (req.method === 'POST' && url === '/api/shown' && hooks) {
     const body = (await readBody(req)) as { sessions?: unknown } | null

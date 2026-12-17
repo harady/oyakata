@@ -72,6 +72,7 @@ import { registerPtyIpc } from './ptyIpc'
 import { registerPullRequestsIpc } from './pullRequestsIpc'
 import { registerScheduledIpc } from './scheduledIpc'
 import { registerItemsIpc } from './itemsIpc'
+import { itemAnswerNotSent } from '../items'
 import { registerBotsIpc } from './botsIpc'
 import { botSessionStarting } from '../bots'
 import { registerStreamIpc } from './streamIpc'
@@ -262,6 +263,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.on('phone:message-not-sent', (_e, sessionId: unknown) => {
     if (typeof sessionId !== 'string') return
     phoneUnsentAt.set(sessionId, Date.now())
+    itemAnswerNotSent(sessionId)
     mobileChanged()
   })
   ipcMain.on('phone:act-done', (_e, n: unknown, ok: unknown, why: unknown) => {

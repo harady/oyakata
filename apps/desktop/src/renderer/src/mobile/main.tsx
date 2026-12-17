@@ -204,17 +204,18 @@ function App() {
     setOpen(id)
   }
 
-  // Opened at a session (`#session=…`, from a tapped note), or told so by a note tapped while open.
+  // Opened at a session or an item's question (`#session=…`, `#item=…`, from a tapped note), or told so by a note tapped while open.
   useEffect(() => {
     const fromAddress = () => {
       const id = /(?:^|[#&])session=([A-Za-z0-9_-]{1,80})/.exec(location.hash)?.[1]
-      if (!id) return
+      const item = /(?:^|[#&])item=(\d{1,9})/.exec(location.hash)?.[1]
+      if (!id && !item) return
       history.replaceState(null, '', location.pathname)
-      setNoted(id)
+      setNoted(id ?? notedItem(Number(item)))
     }
     fromAddress()
     window.addEventListener('hashchange', fromAddress)
-    const stop = onNoteTapped(setNoted)
+    const stop = onNoteTapped(setNoted, (n) => setNoted(notedItem(n)))
     return () => {
       window.removeEventListener('hashchange', fromAddress)
       stop()
@@ -246,6 +247,16 @@ function App() {
   useEffect(() => {
     if (!noted || !listed) return
     setNoted(null)
+    const item = notedItemOf(noted)
+    if (item !== null) {
+      // An item's question: "Your turn" with it in front (a chat open over it is closed).
+      const ask = asks.find((a) => a.n === item)
+      if (ask) setPicked(askKey(ask))
+      setStarting(false)
+      setSettings(false)
+      setOpen(null)
+      return
+    }
     if (!turns.some((s) => s.id === noted)) return show(noted)
     setPicked(noted)
     setStarting(false)
@@ -383,6 +394,10 @@ function StatusBadge(props: { status: MobileSession['status'] }) {
 /** Right after the rows of "Your turn" moved, a tap may be the second one on a row that has gone. */
 const ROWS_SETTLE_MS = 500
 const turnKey = (s: MobileSession) => `${s.id} ${s.since}`
+const askKey = (a: MobileItemAsk) => `item:${a.n}:${a.at}`
+/** A tapped note of an item's question, kept where a tapped note's session is (session ids have no colon). */
+const notedItem = (n: number) => `item:${n}`
+const notedItemOf = (noted: string): number | null => (noted.startsWith('item:') ? Number(noted.slice(5)) : null)
 
 /** The sessions waiting for the person, one open at a time with the way to answer it (see turnAnswer.tsx). */
 function PhoneTurns(props: {
@@ -399,7 +414,6 @@ function PhoneTurns(props: {
   // until then, as on the computer (yourTurn.tsx), so what became of the answer can be seen.
   const [held, setHeld] = useState<ReadonlyMap<number, MobileItemAsk>>(new Map())
   const asks = [...props.asks, ...[...held.values()].filter((h) => !props.asks.some((a) => a.n === h.n))]
-  const askKey = (a: MobileItemAsk) => `item:${a.n}:${a.at}`
   const open = props.turns.find((s) => s.id === props.picked) ?? (asks.find((a) => askKey(a) === props.picked) ? null : props.turns[0])
   const openAsk = open ? null : (asks.find((a) => askKey(a) === props.picked) ?? asks[0])
   const now = Date.now()
@@ -460,7 +474,7 @@ function PhoneTurns(props: {
               <ItemAnswer
                 key={askKey(a)}
                 item={{ n: a.n, ask: a }}
-                answer={(given) => answerPhoneItem(a.n, given)}
+                answer={(given) => answerPhoneItem(a.n, a.at, given)}
                 onAnswering={() => {
                   setHeld((was) => new Map(was).set(a.n, a))
                   props.onPick(askKey(a))

@@ -76,7 +76,7 @@ import { watchClaudeNames } from './claudeNames'
 import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage } from './usage'
 import { startScheduledTasks } from './scheduledTasks'
-import { allItems, answerKeptItem, cancelBotItems, itemAnswerSent, itemsSessionStartedWork, onItemsChanged, startItems } from './items'
+import { allItems, answerKeptItem, cancelBotItems, itemAnswerSent, itemAnswerStarting, itemsSessionStartedWork, onItemsChanged, startItems } from './items'
 import { onBotRemoved, startBots } from './bots'
 import { initMobile, mobileApproval, mobileChanged, mobilePush, mobilePushItem, mobileStatus, startMobile } from './mobile'
 import { initRelay, relayAfterSleep, relayStatus, setRelay } from './relay'
@@ -728,13 +728,16 @@ app.whenReady().then(async () => {
         return [...streamCommands(sessionId), ...acpCommands(sessionId), ...discoveredCommands(session.vendor, session.cwd, session.account?.folder)]
       },
       changes: (sessionId, file) => phoneChanges(sessionById(sessionId)?.cwd, file),
-      answerItem: async (n, answer) => {
-        const kept = answerKeptItem(n, answer)
+      answerItem: async (n, answer, askedAt) => {
+        const kept = answerKeptItem(n, answer, askedAt)
         if (!kept.ok) return kept
         const status = statuses.get(kept.sessionId)?.status ?? 'not-started'
         const there = !!sessionById(kept.sessionId)
-        const sent = there && (await phoneAct(kept.sessionId, { kind: 'message', text: kept.message, ...(status === 'not-started' || status === 'exited' ? { start: true as const } : {}) }).catch(() => false))
-        itemAnswerSent(n, sent)
+        // Not running, it is started: the window says it will send once the agent is ready, and tells if it did not.
+        const starts = status === 'not-started' || status === 'exited'
+        const sent = there && (await phoneAct(kept.sessionId, { kind: 'message', text: kept.message, ...(starts ? { start: true as const } : {}) }).catch(() => false))
+        if (sent && starts) itemAnswerStarting(n, kept.sessionId)
+        else itemAnswerSent(n, sent)
         return { ok: true, sent }
       },
       answerApproval: (id, answer) => {

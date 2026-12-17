@@ -75,12 +75,13 @@ function save(items: Item[]): void {
  * The person's answer to item n's question (a choice's number or their own words), kept on the item.
  * Then what to type to the session that asked; it is told whether that went with itemAnswerSent.
  */
-export function answerKeptItem(n: unknown, answer: unknown): { ok: true; sessionId: string; message: string } | { ok: false; error: string } {
+export function answerKeptItem(n: unknown, answer: unknown, askedAt?: unknown): { ok: true; sessionId: string; message: string } | { ok: false; error: string } {
   const given = parseItemAnswer(answer)
   const item = typeof n === 'number' ? saved.items.find((i) => i.n === n) : undefined
   const ask = item?.ask
   const gone = { ok: false as const, error: 'This question was answered or taken back already.' }
-  if (!item || !ask || !given) return gone
+  // The question answered is the one shown (`askedAt`): an older one's choices are not taken for a newer question.
+  if (!item || !ask || !given || (askedAt !== undefined && askedAt !== ask.at)) return gone
   const result = changeKeptItem(item.n, { kind: 'answer', ...given }, 'person')
   if (!result.ok) return gone
   return { ok: true, sessionId: ask.by, message: itemAnswerMessage(item, ask.question, result.item.answer!.text) }
@@ -91,8 +92,30 @@ export function itemAnswerSent(n: number, sent: boolean): void {
   changeKeptItem(n, { kind: 'note', text: sent ? 'The answer was sent to the session that asked' : 'The answer could not be sent to the session that asked; it is kept here' }, 'person')
 }
 
+/**
+ * Answers on their way to a session that was not running, by session: it is started, and takes the
+ * answer once its agent is ready. Told it did not (itemAnswerNotSent), the item says so; the
+ * session starting the turn the answer begins is taken as its having gone.
+ */
+const answersStarting = new Map<string, number>()
+
+/** An answer to item n is to go to `sessionId`, which is being started to take it. */
+export function itemAnswerStarting(n: number, sessionId: string): void {
+  answersStarting.set(sessionId, n)
+  changeKeptItem(n, { kind: 'note', text: 'The session that asked was not running; it was started to take the answer' }, 'person')
+}
+
+/** A message to `sessionId` could not be given (see sendForPhone): an answer on its way there was not sent. */
+export function itemAnswerNotSent(sessionId: string): void {
+  const n = answersStarting.get(sessionId)
+  if (n === undefined) return
+  answersStarting.delete(sessionId)
+  itemAnswerSent(n, false)
+}
+
 /** A session started work: the planned or waiting items it links to are in progress. */
 export function itemsSessionStartedWork(sessionId: string): void {
+  answersStarting.delete(sessionId)
   if (!file) return
   const moved = itemsWorkStarted(saved.items, sessionId, Date.now())
   if (moved.changed.length) save(moved.items)

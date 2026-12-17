@@ -8,7 +8,7 @@ import { allItems, answerKeptItem, itemAnswerSent } from '../items'
  */
 export function registerItemsIpc(ipcMain: IpcMain): void {
   ipcMain.handle('items:list', () => allItems())
-  ipcMain.handle('items:answer', (_e, n: unknown, answer: unknown) => answerKeptItem(n, answer))
+  ipcMain.handle('items:answer', (_e, n: unknown, answer: unknown, askedAt: unknown) => answerKeptItem(n, answer, askedAt))
   ipcMain.on('items:answer-sent', (_e, n: unknown, sent: unknown) => {
     if (typeof n === 'number') itemAnswerSent(n, sent === true)
   })
