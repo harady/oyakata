@@ -497,6 +497,13 @@ test('its answer to a hello sent again names what it still waits for, which is r
   assert.deepEqual(answer(undefined).map((e) => e.kind), ['control-response', 'commands'])
 })
 
+test('a request says which subagent asks, when one does', () => {
+  assert.equal((one(CAN_USE_BASH) as { agentId?: string }).agentId, undefined)
+  const asked = JSON.parse(CAN_USE_BASH)
+  asked.request.agent_id = 'a1b2'
+  assert.equal((one(JSON.stringify(asked)) as { agentId?: string }).agentId, 'a1b2')
+})
+
 test('a request Claude Code takes back is read', () => {
   assert.deepEqual(parseClaudeStreamLine('{"type":"control_cancel_request","request_id":"r-bash"}'), [{ kind: 'ask-withdrawn', requestId: 'r-bash' }])
   assert.deepEqual(parseClaudeStreamLine('{"type":"control_cancel_request"}'), [])

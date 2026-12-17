@@ -6,19 +6,21 @@ import type { Terminal } from './main/sessionHost.ts'
 
 function chat(id: string) {
   const written: string[] = []
-  const terminal = { pid: 1, write: (data: string) => void written.push(data) } as unknown as Terminal
+  const told: string[] = []
+  const terminal = { pid: 1, write: (data: string) => void written.push(data), statusHook: (e: { name: string; agentId?: string }) => void told.push(`${e.name} ${e.agentId}`) } as unknown as Terminal
   onApprovals({ request: () => {}, cleared: () => {} })
   const feed = streamStarted(id, terminal, () => {}, () => {})
   const say = (o: Record<string, unknown>) => feed(JSON.stringify(o) + '\n')
-  const request = (requestId: string, toolName = 'Write', input: Record<string, unknown> = { file_path: 'a.txt', content: 'a' }) => ({
+  const request = (requestId: string, toolName = 'Write', input: Record<string, unknown> = { file_path: 'a.txt', content: 'a' }, agentId?: string) => ({
     type: 'control_request',
     request_id: requestId,
-    request: { subtype: 'can_use_tool', tool_name: toolName, input },
+    request: { subtype: 'can_use_tool', tool_name: toolName, input, ...(agentId ? { agent_id: agentId } : {}) },
   })
   return {
     say,
+    told,
     request,
-    ask: (requestId: string, toolName?: string, input?: Record<string, unknown>) => say(request(requestId, toolName, input)),
+    ask: (requestId: string, toolName?: string, input?: Record<string, unknown>, agentId?: string) => say(request(requestId, toolName, input, agentId)),
     answers: () =>
       written
         .map((line) => JSON.parse(line))
@@ -72,6 +74,28 @@ test('a request taken back leaves the chat with no answer sent, and the next one
   c.say({ type: 'control_cancel_request', request_id: 'second' })
   assert.deepEqual(c.open(), [])
   c.end()
+})
+
+test('what a subagent in the background asks outlives the turn, and still needs the person', () => {
+  const c = chat('background')
+  c.ask('own')
+  c.ask('theirs', 'Write', { file_path: 'b.txt', content: 'b' }, 'agent-1')
+  c.say({ type: 'result', subtype: 'success', is_error: false })
+  assert.deepEqual(c.answers().map(([id, behavior]) => [id, behavior]), [['own', 'deny']])
+  assert.equal(c.open().length, 1)
+  assert.deepEqual(c.told, ['PermissionRequest agent-1'])
+  assert.equal(answerApproval(c.open()[0]!.id, { behavior: 'allow' }), true)
+  assert.deepEqual(c.answers().at(-1)!.slice(0, 2), ['theirs', 'allow'])
+  // Answered: the next turn's end leaves the session done.
+  c.say({ type: 'result', subtype: 'success', is_error: false })
+  assert.equal(c.told.length, 1)
+  // Stopped with the subagent: taken back. Gone with its process: let go of.
+  c.ask('stopped', 'Write', undefined, 'agent-2')
+  c.say({ type: 'control_cancel_request', request_id: 'stopped' })
+  assert.deepEqual(c.open(), [])
+  c.ask('left', 'Write', undefined, 'agent-3')
+  c.end()
+  assert.deepEqual(c.open(), [])
 })
 
 test('a turn that ends with a request open allows nothing, and does not say the user declined', () => {
