@@ -51,6 +51,7 @@ import {
   keysForPlatform,
   SHORTCUTS,
   shortcutKeysNow,
+  isClosed,
 } from '@oyakata/core'
 import * as terminals from './terminalPool'
 import { AgentMark, BranchIcon } from './agentMark'
@@ -65,7 +66,7 @@ import { useDetachedWorktreePaths } from './gitHead'
 import { ScheduledTaskLinks } from './scheduled'
 import { BotFace } from './bots'
 import { SubagentDialog } from './subagentDialog'
-import { AttentionBadge, AttentionDot, ClockIcon, PinIcon, PullRequestBadge, StatusBadge, WindowIcon } from './badges'
+import { AttentionBadge, AttentionDot, ClockIcon, ListIcon, PinIcon, PullRequestBadge, StatusBadge, WindowIcon } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
 import { askToRemove, showsChat } from './appHelpers'
 import { DRAG_TYPE } from './appTypes'
@@ -155,6 +156,8 @@ function SidebarLists(props: {
   onRemoveBot: (id: string) => void
   /** Opens the scheduled tasks' page, choosing a task when given. */
   onScheduled: (taskId?: string) => void
+  /** Opens the items' page; offered once there is an item. */
+  onItems: () => void
   /** How many sessions wait for the person, and the way to answer them in turn. */
   turns: number
   onYourTurn: () => void
@@ -204,6 +207,8 @@ function SidebarLists(props: {
   const closeBotMenu = useCallback(() => setBotMenu(null), [])
   const menuBot = botMenu ? props.bots.find((b) => b.id === botMenu.botId) : undefined
   const [showScheduledTasks, setShowScheduledTasks] = useState(false)
+  const allItems = useItems()
+  const openItems = allItems.filter((i) => !isClosed(i)).length
   // The subagent whose conversation is open to read.
   const [readingChild, setReadingChild] = useState<{ sessionId: string; child: AgentChild } | null>(null)
   const [listView, setListView] = useState<ListView>(loadListView)
@@ -636,6 +641,13 @@ function SidebarLists(props: {
         </button>
       </div>
       {showScheduledTasks && <ScheduledTaskLinks chosen={props.selectedScheduledTask} onChoose={props.onScheduled} />}
+      {allItems.length > 0 ? (
+        <button className="side-nav" onClick={props.onItems}>
+          <ListIcon />
+          {t('Items')}
+          {openItems > 0 && <span className="side-nav-count">{openItems}</span>}
+        </button>
+      ) : null}
       {readingChild && (
         <SubagentDialog sessionId={readingChild.sessionId} agentId={readingChild.child.id}
           title={readingChild.child.description || readingChild.child.type || t('Subagent')} done={!!readingChild.child.done}

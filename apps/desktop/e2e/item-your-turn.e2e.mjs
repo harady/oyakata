@@ -109,7 +109,8 @@ try {
   check('it shows as the item, with the session that asked', await until(async () => (await row.locator('.turn-title').innerText()) === 'Release 1.2' && (await row.locator('.turn-meta').innerText()).includes('Release lead')), await row.innerText().catch(() => ''))
   check('with its question and what was added', (await box.locator('.item-question').innerText()) === 'Publish today?' && (await box.locator('.item-detail').innerText()).includes('one review is open'))
   const choices = box.locator('.item-choices button')
-  check('its choices are buttons, the recommended one marked', (await choices.count()) === 2 && (await choices.nth(1).innerText()).includes('Recommended') && (await choices.nth(1).getAttribute('class')) === 'primary', (await choices.allInnerTexts()).join(' | '))
+  check('its choices are buttons of one size, the recommended one marked', (await choices.count()) === 2 && (await choices.nth(1).innerText()).includes('Recommended') && (await choices.nth(1).getAttribute('class')).includes('item-choice-recommended') &&
+    (await choices.nth(0).evaluate((b) => getComputedStyle(b).fontSize)) === (await choices.nth(1).evaluate((b) => getComputedStyle(b).fontSize)), (await choices.allInnerTexts()).join(' | '))
   await shot('item-your-turn.png')
 
   await choices.nth(1).click()
@@ -143,10 +144,19 @@ try {
   check('its conversation adds an item', byBot.ok, byBot.message)
   const botItem = () => items().find((i) => i.title === 'Weekly notes')
   check('which the bot owns', botItem()?.owner?.bot === 'bot_releaser', JSON.stringify(botItem()?.owner))
+  // The items' page shows one bot's items when asked; once that bot is gone, all of them again.
+  await page.keyboard.press('Escape')
+  await page.locator('.sidebar .side-nav', { hasText: 'Items' }).click()
+  const filter = page.locator('.items-page select')
+  const titles = async () => (await page.locator('.items-page .items-title').allTextContents()).sort().join(',')
+  check('the items can be shown by their bot', await until(async () => (await filter.count()) === 1))
+  await filter.selectOption({ label: 'Releaser' })
+  check('showing only that bot’s', await until(async () => (await titles()) === 'Weekly notes'), await titles())
   const removed = await page.evaluate(() => window.oyakata.removeBot('bot_releaser'))
   check('the bot is removed', removed.ok, removed.error)
   check('removing the bot cancels its open items, saying why', await until(() => botItem()?.state === 'canceled' && JSON.stringify(botItem()?.log).includes('the bot was removed')), JSON.stringify(botItem()?.log.slice(-1)))
   check('and leaves the others as they were', items().find((i) => i.title === 'Release 1.2')?.state === 'waiting')
+  check('the page shows them all again, with no filter left', await until(async () => (await filter.count()) === 0 && (await titles()) === 'Release 1.2,Weekly notes'), await titles())
 
   // An answer that cannot be given to the session that asked (removed since) is kept on the item,
   // and its row stays to say so: the item's change must not take the row, and the word, with it.
@@ -165,6 +175,27 @@ try {
   check('and its row stays, saying it could not be given', await until(async () => (await gone.locator('[role="alert"]').innerText().catch(() => '')).includes('could not be reached')), await gone.innerText().catch(() => 'row gone'))
   check('its choices can no longer be pressed', await gone.locator('.item-choices button').first().isDisabled())
   check('and the item’s log says so', JSON.stringify(items().find((i) => i.title === 'Docs pass')?.log).includes('could not be sent'))
+
+  // The items' page: a tab, opened from the sidebar, with the items in groups by state.
+  await oyakata('item', 'ask', '1', 'Ship the notes?', '--choice', 'Yes', '--choice', 'Not yet', '--recommend', '1', '--detail', 'The changelog is written.')
+  await page.keyboard.press('Escape')
+  await page.locator('.sidebar .side-nav', { hasText: 'Items' }).click()
+  const itemsPage = page.locator('.items-page')
+  check('the items open as a tab', await until(async () => (await page.locator('.pane .tab.items-tab.on').count()) === 1 && (await itemsPage.count()) === 1))
+  const groups = async () => (await itemsPage.locator('.items-group summary').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim()).join(' | ')
+  check('in groups by state, with their counts', await until(async () => (await groups()) === 'Your turn 1 | In progress 1 | Closed items 1'), await groups())
+  check('the first groups open, the closed ones folded', await itemsPage.locator('.items-group').nth(0).evaluate((d) => d.open) && !(await itemsPage.locator('.items-group').nth(2).evaluate((d) => d.open)))
+  const release = itemsPage.locator('.items-row', { hasText: 'Release 1.2' })
+  check('a row says its question and its owner', (await release.locator('.items-said').innerText()) === 'Ship the notes?' && (await release.locator('.items-owner').innerText()) === 'Release lead')
+  await release.locator('.items-pick').click()
+  check('opened, it shows the question with its choices, the last answer and the log', await until(async () => (await release.locator('.item-question').innerText().catch(() => '')) === 'Ship the notes?' &&
+    (await release.locator('.item-choices button').count()) === 2 && (await release.locator('.items-detail').innerText()).includes('Neither: start with the breaking change') && (await release.locator('.items-log li').count()) > 3), await release.innerText())
+  const logText = await release.locator('.items-log').innerText()
+  check('an answer and its sending are one line of the log, today’s with the time only', /Answered: After the review \(sent to the session that asked\)/.test(logText) && !logText.includes('The answer was sent') && !logText.includes(String(new Date().getFullYear())), logText)
+  await shot('items-page.png')
+  await release.locator('.item-choices button', { hasText: 'Yes' }).click()
+  check('its question is answered there, and reaches the session that asked', await until(() => typedText().includes('Answer: Yes') && items()[0]?.answer?.text === 'Yes'), typedText().slice(-120))
+  check('the item moves on to In progress, still open', await until(async () => (await groups()).startsWith('In progress 2') && (await release.locator('.items-detail').count()) === 1), await groups())
 } finally {
   await closeApp(app)
 }

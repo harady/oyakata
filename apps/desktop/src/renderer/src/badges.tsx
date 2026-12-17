@@ -117,6 +117,15 @@ export function TabStatus(props: { status: SessionStatus }) {
   )
 }
 
+/** A short list: the items' mark, in the sidebar and on their page's tab. */
+export function ListIcon(props: { className?: string }) {
+  return (
+    <svg className={props.className} width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+      <path d="M2 3h8M2 6h8M2 9h5" fill="none" stroke="currentColor" strokeLinecap="round" />
+    </svg>
+  )
+}
+
 /** A clock: the scheduled tasks' mark, in the sidebar and on their page's tab. */
 export function ClockIcon(props: { className?: string }) {
   return (

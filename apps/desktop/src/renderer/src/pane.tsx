@@ -8,6 +8,8 @@ import {
   isWebTab,
   isScheduledTab,
   SCHEDULED_TAB,
+  isItemsTab,
+  ITEMS_TAB,
   webTabPage,
   type BrowserPage,
   type BrowserProfile,
@@ -54,11 +56,12 @@ import { handOffTargets } from './handoff'
 import { HtmlPreview } from './htmlPreview'
 import { FileEditor } from './fileEditor'
 import { ScheduledPage } from './scheduled'
+import { ItemsPage } from './itemsPage'
 import { matchAppShortcut } from './shortcutChoices'
 import { SignInBar } from './signIn'
 import { UsageLimitBar } from './usageLimit'
 import { WorktreeSetupBar } from './worktreeSetupBar'
-import { ClockIcon, PinIcon, TabStatus } from './badges'
+import { ClockIcon, ListIcon, PinIcon, TabStatus } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
 import { showsChat } from './appHelpers'
 import { Divider } from './chrome'
@@ -191,7 +194,7 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
   if (node.kind === 'pane') {
     const session = node.sessionId ? (props.sessionsById.get(node.sessionId) ?? null) : null
     // Tabs of sessions and pages no longer there are left out; files stay.
-    const tabIds = tabsOf(node).filter((id) => isFileTab(id) || isHtmlPreviewTab(id) || isScheduledTab(id) || (isWebTab(id) ? props.pagesById.has(webTabPage(id)) : props.sessionsById.has(id)))
+    const tabIds = tabsOf(node).filter((id) => isFileTab(id) || isHtmlPreviewTab(id) || isScheduledTab(id) || isItemsTab(id) || (isWebTab(id) ? props.pagesById.has(webTabPage(id)) : props.sessionsById.has(id)))
     return (
       // A failed pane has none of its own buttons, so closing it is offered in its place.
       <ErrorBoundary key={node.id} place="pane" resetKey={node.sessionId} onClose={props.canClosePane || tabIds.length > 0 ? () => props.onClose(node.id) : undefined}>
@@ -206,6 +209,8 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           shownFile={node.sessionId && (isFileTab(node.sessionId) || isHtmlPreviewTab(node.sessionId)) ? node.sessionId : null}
           shownPage={node.sessionId && isWebTab(node.sessionId) && props.pagesById.has(webTabPage(node.sessionId)) ? node.sessionId : null}
           shownScheduled={!!node.sessionId && isScheduledTab(node.sessionId)}
+          shownItems={!!node.sessionId && isItemsTab(node.sessionId)}
+          items={{ sessions: [...props.sessionsById.values()], onOpenSession: props.onOpenSession }}
           scheduled={{ folders: props.folders, chosen: props.scheduledChosen, onChoose: props.onChooseScheduled, onOpenSession: props.onOpenSession, commandFor: props.commandFor }}
           pagesById={props.pagesById}
           recentLocalPages={props.recentLocalPages}
@@ -499,6 +504,9 @@ export function Pane(props: {
   /** The scheduled tasks' page is the shown tab. */
   shownScheduled: boolean
   scheduled: Parameters<typeof ScheduledPage>[0]
+  /** The items' page is the shown tab. */
+  shownItems: boolean
+  items: Parameters<typeof ItemsPage>[0]
   pagesById: ReadonlyMap<string, BrowserPage>
   recentLocalPages?: readonly string[]
   browserProfiles?: readonly BrowserProfile[]
@@ -541,7 +549,7 @@ export function Pane(props: {
   // The tab shown: a session's, a file's, or a page's.
   const shownFile = props.shownFile
   const shownPage = props.shownPage
-  const shownTab = shownFile ?? shownPage ?? (props.shownScheduled ? SCHEDULED_TAB : null) ?? session?.id ?? null
+  const shownTab = shownFile ?? shownPage ?? (props.shownScheduled ? SCHEDULED_TAB : null) ?? (props.shownItems ? ITEMS_TAB : null) ?? session?.id ?? null
   // Two or more tabs: one of them can be dragged to an edge of this same pane to split it off.
   const tabbed = props.tabIds.length > 1
   // The New session page: nothing runs until it is started.
@@ -772,10 +780,38 @@ export function Pane(props: {
     )
   }
 
-  /** One tab of the row: a session, a file (see fileTab), a page (see webTab) or the scheduled tasks' page. */
+  /** The items' page's tab. */
+  const itemsTab = (id: string, i: number) => {
+    const on = id === shownTab
+    return (
+      <div
+        key={id}
+        role="tab"
+        aria-selected={on}
+        tabIndex={on ? 0 : -1}
+        className={`tab items-tab ${on ? 'on' : ''} ${tabDropAt === i ? 'drop-before' : ''}`}
+        onClick={() => props.onActivate(id)}
+        {...paneMenuEvents(id)}
+        onMouseDown={(e) => {
+          // Middle click closes the tab.
+          if (e.button === 1) {
+            e.preventDefault()
+            props.onCloseTab(id)
+          }
+        }}
+      >
+        <ListIcon className="file-tab-icon" />
+        <span className="tab-title">{t('Items')}</span>
+        <TabEnd pinned={props.pinnedTabs.includes(id)} title={t('Items')} onClose={() => props.onCloseTab(id)} />
+      </div>
+    )
+  }
+
+  /** One tab of the row: a session, a file (see fileTab), a page (see webTab) or the scheduled tasks' or the items' page. */
   const renderTab = (id: string, i: number) => {
     if (isFileTab(id) || isHtmlPreviewTab(id)) return fileTab(id, i)
     if (isScheduledTab(id)) return scheduledTab(id, i)
+    if (isItemsTab(id)) return itemsTab(id, i)
     if (isWebTab(id)) return webTab(id, i)
     const tab = tabById.get(id)
     if (!tab) return null
@@ -953,7 +989,7 @@ export function Pane(props: {
           onClose={closeTabMenu}
         />
       )}
-      {shownFile || shownPage || props.shownScheduled ? (
+      {shownFile || shownPage || props.shownScheduled || props.shownItems ? (
         <>
           <header ref={headRef} className={`pane-head tabbed ${tabDropAt !== null ? 'tab-drop' : ''}`} {...rowDrop} onClick={headClick}>
             {tabStrip}
@@ -996,6 +1032,8 @@ export function Pane(props: {
             </div>
           ) : props.shownScheduled ? (
             <ScheduledPage {...props.scheduled} />
+          ) : props.shownItems ? (
+            <ItemsPage {...props.items} />
           ) : null}
         </>
       ) : session ? (
