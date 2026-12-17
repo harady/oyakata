@@ -1044,6 +1044,11 @@ export const ja: Readonly<Record<string, string>> = {
   'New worktrees': '新規ワークツリー',
   'Worktree creation failed': 'ワークツリーの作成に失敗しました',
   'Retry': '再試行',
+  'This pane hit an error.': 'このペインでエラーが発生しました。',
+  'The sidebar hit an error.': 'サイドバーでエラーが発生しました。',
+  'The right sidebar hit an error.': '右側のサイドバーでエラーが発生しました。',
+  'Oyakata hit an error.': 'Oyakata でエラーが発生しました。',
+  'The rest of the app is still running.': 'アプリの残りの部分はまだ実行されています。',
   'Could not create the worktree.': 'ワークツリーを作成できませんでした。',
   'Could not create the worktree: {error}': 'ワークツリーを作成できませんでした：{error}',
   'Stop and remove "{title}"? Its worktree and the branch {branch} are deleted too.':
