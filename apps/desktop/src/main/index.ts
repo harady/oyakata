@@ -233,13 +233,19 @@ function phoneChatOf(sessionId: string): { vendor: 'claude' | 'codex'; vendorSes
   return s && (s.vendor === 'claude' || s.vendor === 'codex') && s.vendorSessionId ? { vendor: s.vendor, vendorSessionId: s.vendorSessionId } : null
 }
 
+/**
+ * The computer's name, as a phone's page shows it. A check's screenshots can be seen by anyone (on
+ * the GitHub runner) and would show the name of the computer they were taken on: a check gets one made up.
+ */
+const computerName = () => (hiddenWindow ? 'Test PC' : hostname())
+
 /** What a phone is shown: the sessions as the state has them, with their status here. */
 function phoneSnapshot(): MobileSnapshot {
   const state = parseState(appState())
   if (!state) return { sessions: [], language: ui.language, start: { folders: [], agents: [] }, ...PHONE_SAYS }
   const shown = mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', ui.language)
   for (const s of shown.sessions) if (phoneUnsentAt.has(s.id)) s.unsentAt = phoneUnsentAt.get(s.id)
-  return { ...shown, computer: { name: hostname(), version: app.getVersion() } }
+  return { ...shown, computer: { name: computerName(), version: app.getVersion() } }
 }
 
 /**
