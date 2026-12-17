@@ -9,7 +9,7 @@
 import { defaultTitle, renameSession, renameWorkbench, setSessionNote, updateLayout, type AppState, type Session, type SessionView, type VendorId, type Workbench } from './index.ts'
 import { VENDORS } from './vendors.ts'
 import { cleanName, cleanNote, NAME_MAX, NOTE_MAX } from './names.ts'
-import { activateTab, fileTabId, paneHolding, sessionsInLayout, setPaneSession, tabsOf } from './layout.ts'
+import { activateTab, fileTabId, paneHolding, panesOf, sessionsInLayout, setPaneSession, tabsOf } from './layout.ts'
 import { PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { chatInput } from './chat.ts'
 import type { SessionWorktree } from './worktrees.ts'
@@ -670,11 +670,12 @@ export function sessionNewRefusal(recent: readonly { at: number; by: string }[],
  * Adds a session started from another one (`oyakata session new`): unread, so it stands out,
  * named after who started it, and placed as a tab beside the caller in the workbench showing
  * it, without changing what is shown there. Not shown anywhere when no workbench shows the caller.
+ * `apart`: in another pane of that workbench than the caller's, where there is one (a bot's work, beside its conversation).
  */
 export function addStartedSession(
   state: AppState,
   callerId: string,
-  input: { id: string; vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; worktree?: SessionWorktree; now: number; view?: SessionView },
+  input: { id: string; vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; worktree?: SessionWorktree; now: number; view?: SessionView; apart?: boolean },
 ): { state: AppState; session: Session } {
   const caller = state.sessions.find((s) => s.id === callerId)
   const launch = input.vendor !== 'shell' ? withoutForbiddenPermission(state.settings, input.launch) : undefined
@@ -698,7 +699,13 @@ export function addStartedSession(
   let next: AppState = { ...state, sessions: [...state.sessions, session] }
   const wb = workbenchForSession(state, callerId)
   const holder = wb ? paneHolding(wb.layout, callerId) : null
-  if (wb && holder) {
+  const other = wb && holder && input.apart ? panesOf(wb.layout).find((p) => p.id !== holder.id) : undefined
+  if (wb && other) {
+    next = updateLayout(next, wb.id, (l) => {
+      const placed = setPaneSession(l, other.id, session.id, tabsOf(other).length)
+      return other.sessionId ? activateTab(placed, other.id, other.sessionId) : placed
+    })
+  } else if (wb && holder) {
     next = updateLayout(next, wb.id, (l) => {
       const placed = setPaneSession(l, holder.id, session.id, tabsOf(holder).indexOf(callerId) + 1)
       return holder.sessionId ? activateTab(placed, holder.id, holder.sessionId) : placed

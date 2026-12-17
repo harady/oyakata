@@ -28,6 +28,12 @@ What Oyakata does today, by topic. The [README](../README.md) has the short vers
 - Shell sessions can use the shell and arguments you choose.
 - A session whose folder is not there (moved, renamed, on a drive not connected) does not start elsewhere: it starts by itself when the folder is back, or you choose where the folder is now and its conversation goes on.
 
+## Bots
+
+- A bot is a session that keeps a role, and what it learns, from one conversation to the next. Make one with **Create a bot** at the bottom of the New session page, or the **＋** of the Bots group: its name, its role, the folders it works in, and its agent (Claude Code or Codex) with a model, effort and permission mode.
+- Each bot has a folder of its own in the app's data folder (`bots/<name>`), where its conversations start. Oyakata writes the bot's role into `AGENTS.md` there, and `CLAUDE.md`, which brings that and the memory into Claude Code, each time a conversation starts, so a bot cannot change its own role. The bot keeps what it learns in `MEMORY.md`. As with any folder, a Claude Code chat asks once whether you trust it.
+- Once there is a bot, the **Bots** group sits above the workbenches. A row shows the bot's initial on its colour and its name; under it, whether it is paused, its note, or how many of its sessions are at work. Clicking it opens the bot's own workbench: its conversation on the left, and the sessions it starts (`oyakata session new`) as tabs on the right, also listed under its row. That workbench is not listed among the workbenches, and the conversation is not among the projects' sessions. A workbench or conversation you closed or put away comes back when you open the bot again.
+
 ## Status and notifications
 
 - Claude Code, Codex and Grok Build sessions show whether they are working, need approval or are waiting for you; Antigravity sessions in a terminal show an estimate from terminal activity (and start with the model, effort and mode chosen, continuing the folder's latest conversation after a restart); subagents an agent runs are listed under its session while they work, and afterwards to read what they did (two or more finished ones take one line, opened by a click).

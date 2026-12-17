@@ -130,6 +130,9 @@ import {
   resizeSplit,
   setActiveWorkbench,
   wakeWorkbench,
+  withBotWorkbench,
+  botConversationIds,
+  type Bot,
   setPaneCollapsed,
   setPaneSession,
   setVendorSessionId,
@@ -166,6 +169,7 @@ import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
 import { CodexWorktreeDialog } from './codexWorktree'
+import { CreateBotDialog, useBots } from './bots'
 import { OPEN_CHIP_EVENT, setSkippingAllowed } from './agents'
 import { askAside } from './sideQuestion'
 import { useAppShortcuts } from './appMenu'
@@ -292,6 +296,11 @@ export function App() {
     }
   }, [completeEditorJump, editorJump, state])
   const [showSettings, setShowSettings] = useState(false)
+  const bots = useBots()
+  const [creatingBot, setCreatingBot] = useState(false)
+  // The bots' conversations: what they start goes in the pane beside them (see addStartedSession).
+  const botConversations = useRef<ReadonlySet<string>>(new Set())
+  botConversations.current = botConversationIds(bots)
   const [codexWorktreeSession, setCodexWorktreeSession] = useState<Session | null>(null)
   const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | 'contents' | 'activity' | 'resources' | 'turn' | null>(null)
   const [paletteQuery, setPaletteQuery] = useState('')
@@ -631,7 +640,7 @@ export function App() {
     }
   }, [])
   usePhoneActs(stateRef)
-  useCliRequests(stateRef, update, setCliChanges)
+  useCliRequests(stateRef, update, setCliChanges, botConversations)
   const { claudeNamesRef } = useAgentNames(state, update)
 
   // Esc in a chat stops that chat's agent while it works, whichever pane has the focus. It
@@ -788,6 +797,14 @@ export function App() {
   const switchWorkbench = (id: string) => {
     if (elsewhere.has(id)) return window.oyakata.openWindow(id)
     update((s) => setActiveWorkbench(s, id))
+    setFocusedPaneId(null)
+  }
+  /** Opens a bot's workbench with its conversation, each made again where it was closed or removed. */
+  const openBot = (id: string, given?: Bot) => {
+    const bot = given ?? bots.find((b) => b.id === id)
+    if (!bot) return
+    if (elsewhere.has(bot.workbenchId)) return window.oyakata.openWindow(bot.workbenchId)
+    update((s) => setActiveWorkbench(withBotWorkbench(s, bot), bot.workbenchId))
     setFocusedPaneId(null)
   }
   const newWorkbench = () => {
@@ -1129,6 +1146,7 @@ export function App() {
     onDraftWorktree: (session: Session, on: boolean) => update((s) => updateDraft(s, session.id, { useWorktree: on })),
     onDraftStart: createDraftStart({ stateRef, update, worktreeAttempts, keepWorktreeAttempt }),
     onDraftCancel: (session: Session) => update((s) => removeSession(s, session.id)),
+    onNewBot: () => setCreatingBot(true),
     // A step of setting the agent up, in a terminal tab beside the page: typed, never entered.
     onDraftSetup: async (session: Session, step: SetupStep) => {
       const line = setupLine(session.vendor, step, window.oyakata.platform, vendorCommand(stateRef.current?.settings, session.vendor))
@@ -1764,6 +1782,9 @@ export function App() {
             update={update}
             onNewWorkbench={newWorkbench}
             onSwitchWorkbench={switchWorkbench}
+            bots={bots}
+            onOpenBot={(id) => openBot(id)}
+            onNewBot={() => setCreatingBot(true)}
             onSettings={() => setShowSettings(true)}
           />
         </ErrorBoundary>
@@ -1818,6 +1839,14 @@ export function App() {
       <ImageViewer />
       <MediaViewer />
       {codexWorktreeSession && <CodexWorktreeDialog session={codexWorktreeSession} onClose={() => setCodexWorktreeSession(null)} />}
+      {creatingBot && (
+        <CreateBotDialog vendor={defaultVendor(state.settings)} commandFor={(vendor) => vendorCommand(state.settings, vendor)}
+          onClose={() => setCreatingBot(false)}
+          onCreated={(bot) => {
+            setCreatingBot(false)
+            openBot(bot.id, bot)
+          }} />
+      )}
       {overlay === 'shortcuts' && <ShortcutSheet choices={state.settings?.shortcutKeys} onChoose={(shortcutKeys) => update((s) => updateSettings(s, { shortcutKeys }))} onClearUnread={window.oyakata.clearUnread} onClose={() => setOverlay(null)} />}
       {overlay === 'resources' && (
         <SessionResources

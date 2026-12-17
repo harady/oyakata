@@ -1,0 +1,111 @@
+// Bots on the page: the list of them (kept by the main process, see main/bots.ts), the face each
+// is shown with, and the dialog that makes one. Their rows are in the sidebar (sidebar.tsx).
+
+import { useEffect, useRef, useState } from 'react'
+import { BOT_NAME_MAX, BOT_PROJECTS_MAX, BOT_ROLE_MAX, BOT_VENDORS, folderName, hasLaunchOptions, vendorById, type Bot, type LaunchOptions, type VendorId } from '@oyakata/core'
+import { LaunchOptionFields, useAgentCheck } from './agents'
+import { t } from './i18n'
+
+/** The bots made, as the main process keeps them: read again each time they change. */
+export function useBots(): Bot[] {
+  const [bots, setBots] = useState<Bot[]>([])
+  useEffect(() => {
+    let asked = 0
+    const read = () => {
+      const n = ++asked
+      void window.oyakata.bots().then(
+        (list) => { if (n === asked) setBots(list) },
+        () => {},
+      )
+    }
+    read()
+    const stop = window.oyakata.onBotsChanged(read)
+    return () => {
+      asked = -1
+      stop()
+    }
+  }, [])
+  return bots
+}
+
+/** A bot's face: the first letter of its name on its colour. */
+export function BotFace({ bot }: { bot: Pick<Bot, 'name' | 'color'> }) {
+  const initial = [...bot.name.trim()][0]?.toLocaleUpperCase() ?? '?'
+  return <span className="bot-face" data-color={bot.color} aria-hidden="true">{initial}</span>
+}
+
+function BotLaunchFields(props: { vendor: VendorId; command: string; value: LaunchOptions; onChange: (value: LaunchOptions) => void }) {
+  const { check } = useAgentCheck(props.vendor, props.command, undefined)
+  return <LaunchOptionFields vendor={props.vendor} check={check} value={props.value} onChange={props.onChange} />
+}
+
+/** The words the main process gives for a bot it could not make, said in the page's language. */
+const REFUSALS = new Set(['Give the bot a name.', 'Another bot has this name.', 'This agent cannot be a bot yet.'])
+
+/**
+ * Makes a bot: its name, its role, the folders it works in, its agent and how that starts. The
+ * rest (its limits, from the stage where it wakes by itself) keeps the usual values.
+ */
+export function CreateBotDialog(props: { vendor: VendorId; commandFor: (vendor: VendorId) => string; onClose: () => void; onCreated: (bot: Bot) => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [name, setName] = useState('')
+  const [role, setRole] = useState('')
+  const [projects, setProjects] = useState<string[]>([])
+  const [vendor, setVendor] = useState<VendorId>(BOT_VENDORS.includes(props.vendor) ? props.vendor : BOT_VENDORS[0]!)
+  const [launch, setLaunch] = useState<LaunchOptions>({})
+  const [error, setError] = useState('')
+  const [making, setMaking] = useState(false)
+  useEffect(() => { dialog.current?.showModal() }, [])
+
+  const addFolder = async () => {
+    const folder = await window.oyakata.pickFolder()
+    if (folder) setProjects((list) => (list.includes(folder) ? list : [...list, folder].slice(0, BOT_PROJECTS_MAX)))
+  }
+  const create = async () => {
+    if (making) return
+    if (!name.trim()) return setError(t('Give the bot a name.'))
+    setMaking(true)
+    setError('')
+    const made = await window.oyakata.createBot({ name, role, projects, vendor, launch }).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }))
+    if (made.ok) return props.onCreated(made.bot)
+    setMaking(false)
+    setError(REFUSALS.has(made.error) ? t(made.error) : made.error)
+  }
+
+  return (
+    <dialog ref={dialog} className="modal create-bot" aria-labelledby="create-bot-title" onCancel={(e) => { e.preventDefault(); if (!making) props.onClose() }}>
+      <header className="modal-head"><h1 id="create-bot-title">{t('Create a bot')}</h1></header>
+      <p className="hint">{t('A bot keeps its role and what it learns from one conversation to the next.')}</p>
+      <label>
+        {t('Name')}
+        <input autoFocus value={name} maxLength={BOT_NAME_MAX} placeholder={t('News desk')} onChange={(e) => { setName(e.target.value); setError('') }} />
+      </label>
+      <label>
+        {t('Role')}
+        <textarea rows={4} value={role} maxLength={BOT_ROLE_MAX} placeholder={t('Each morning, look for updates to the tools we use and sum up the ones that matter to us.')} onChange={(e) => setRole(e.target.value)} />
+      </label>
+      <div className="create-bot-folders" role="group" aria-label={t('Folders it works in')}>
+        <span className="field-name">{t('Folders it works in')}</span>
+        {projects.map((p) => (
+          <span key={p} className="create-bot-folder" title={p}>
+            {folderName(p)}
+            <button type="button" aria-label={t('Remove {folder}', { folder: folderName(p) })} onClick={() => setProjects((list) => list.filter((x) => x !== p))}>×</button>
+          </span>
+        ))}
+        {projects.length < BOT_PROJECTS_MAX && <button type="button" onClick={() => void addFolder()}>{t('Add folder…')}</button>}
+      </div>
+      <label>
+        {t('Agent')}
+        <select value={vendor} onChange={(e) => { setVendor(e.target.value as VendorId); setLaunch({}) }}>
+          {BOT_VENDORS.map((v) => <option key={v} value={v}>{vendorById(v).label}</option>)}
+        </select>
+      </label>
+      {hasLaunchOptions(vendor) && <BotLaunchFields vendor={vendor} command={props.commandFor(vendor)} value={launch} onChange={setLaunch} />}
+      {error && <p role="alert" className="create-bot-error">{error}</p>}
+      <footer>
+        <button disabled={making} onClick={props.onClose}>{t('Cancel')}</button>
+        <button className="primary" disabled={making} onClick={() => void create()}>{t(making ? 'Creating…' : 'Create')}</button>
+      </footer>
+    </dialog>
+  )
+}

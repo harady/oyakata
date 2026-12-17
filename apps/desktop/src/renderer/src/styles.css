@@ -259,6 +259,16 @@ button { cursor: pointer; }
 .wb-dot[data-color='teal'], .window-band[data-color='teal'] { --wb-color: #14b8a6; }
 .wb-dot[data-color='red'], .window-band[data-color='red'] { --wb-color: #ef4444; }
 .wb-dot[data-color='yellow'], .window-band[data-color='yellow'] { --wb-color: #eab308; }
+/* A bot's face: its initial on its colour (the same colours as the workbenches'). */
+.bot-face { width: 22px; height: 22px; border-radius: 6px; flex: none; display: grid; place-items: center; color: #fff; font-size: 12px; font-weight: 700; background: var(--wb-color, var(--muted)); }
+.bot-face[data-color='orange'] { --wb-color: #f59e0b; }
+.bot-face[data-color='violet'] { --wb-color: #8b5cf6; }
+.bot-face[data-color='green'] { --wb-color: #10b981; }
+.bot-face[data-color='blue'] { --wb-color: #3b82f6; }
+.bot-face[data-color='pink'] { --wb-color: #ec4899; }
+.bot-face[data-color='teal'] { --wb-color: #14b8a6; }
+.bot-face[data-color='red'] { --wb-color: #ef4444; }
+.bot-face[data-color='yellow'] { --wb-color: #eab308; }
 /* A thin band along the window's top edge in its workbench's colour: Alt+Tab shows the window big enough to tell by it. */
 .window-band { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 60; pointer-events: none; background: var(--wb-color, transparent); }
 .wb-colors { display: flex; gap: 6px; padding: 6px 10px; }
@@ -653,6 +663,18 @@ button.p-branch:hover { text-decoration: underline; }
 .codex-worktree dt { font-weight: 600; }
 .codex-worktree dd { margin: 3px 0 0; overflow-wrap: anywhere; }
 .codex-worktree footer { display: flex; justify-content: flex-end; gap: 8px; }
+.create-bot { color: var(--ink); }
+.create-bot::backdrop { background: var(--backdrop); }
+.create-bot label, .create-bot-folders { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+.create-bot input, .create-bot select, .create-bot textarea { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); color: var(--ink); font: inherit; font-size: 13px; }
+.create-bot textarea { resize: vertical; line-height: 1.5; }
+.create-bot-folders { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; }
+.create-bot-folders .field-name { flex: 0 0 100%; }
+.create-bot-folder { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); font-size: 13px; }
+.create-bot-folder button { border: 0; background: transparent; color: var(--muted); padding: 0 4px; border-radius: 4px; }
+.create-bot .launch-options { margin-top: 10px; }
+.create-bot-error { color: var(--ask); }
+.create-bot footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .browser-site-data { width: min(430px, calc(100vw - 32px)); color: var(--ink); }
 .browser-site-data::backdrop { background: var(--backdrop); }
 .browser-site-origin { overflow-wrap: anywhere; }
@@ -1143,6 +1165,11 @@ button.p-branch:hover { text-decoration: underline; }
 .workbench { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; border: 0; background: transparent; border-radius: 8px; padding: 5px 8px; text-align: left; }
 .workbench-list li.on .workbench { color: var(--accent); font-weight: 700; }
 .wb-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A bot's row: its face, its name and, under it, what it is doing. */
+.workbench.bot { gap: 8px; }
+.bot-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.bot-text .wb-name { flex: none; }
+.bot-line { font-size: 11px; line-height: 1.3; color: var(--muted); font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* A workbench shown in another window: a quiet window beside its name (choosing it goes there). */
 .wb-elsewhere { flex: none; align-self: center; color: var(--muted); }
 /* A workbench's sessions: folded, a count (and the attention badge); opened, its sessions under it. */
@@ -1306,6 +1333,8 @@ button.p-branch:hover { text-decoration: underline; }
 .new-scroll { flex: 1; min-height: 0; overflow: auto; padding: 16px 12px 8px; }
 .new-picks { margin-inline: auto; max-width: 640px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; align-items: start; }
 .new-guidance { grid-column: 1 / -1; margin: 0 4px; font-size: 16px; font-weight: 600; line-height: 1.4; }
+.new-bot { grid-column: 1 / -1; margin: 4px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 12px; color: var(--muted); }
+.new-bot .link-button { padding: 0; text-decoration: underline; color: var(--ink); }
 .new-card h3 { margin: 0 0 6px 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .pick-list { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 4px; }
 .pick-filter { width: 100%; padding: 6px 8px; margin-bottom: 5px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: inherit; font: inherit; }

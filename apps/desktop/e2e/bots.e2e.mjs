@@ -1,0 +1,169 @@
+// End-to-end check of bots: made from the New session page, a bot is listed in a group of its own
+// above the workbenches, and opens its workbench with its conversation in the first pane, started
+// in its own folder, where its role was written. The sessions it starts go in the pane beside its
+// conversation and are listed under it. Its workbench and conversation are in no other list.
+//
+//   pnpm build && node e2e/bots.e2e.mjs
+//
+// No real agent is started: Claude Code's command is a stand-in that speaks its stream mode and,
+// told "work", starts a session with `oyakata session new` as a bot would. Hidden like layout.e2e.mjs.
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { delimiter, dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { tempFolder } from './testData.mjs'
+import { captureWindow } from './captureWindow.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const repo = resolve(appDir, '../..')
+const shotsDir = join(repo, '.scratch', 'e2e')
+mkdirSync(shotsDir, { recursive: true })
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const until = async (test, ms = 20_000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(150)) if (await test()) return true
+  return false
+}
+const read = (file) => {
+  try {
+    return readFileSync(file, 'utf8')
+  } catch {
+    return ''
+  }
+}
+
+const data = tempFolder()
+const work = join(data, 'work')
+mkdirSync(work, { recursive: true })
+
+/** Claude Code in its stream mode, as far as a chat needs; "work" starts a session as a bot would. */
+writeFileSync(join(data, 'stand-in.mjs'), `import { appendFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { join } from 'node:path'
+const args = process.argv.slice(2)
+if (args[0] === 'auth' || args.includes('--version')) {
+  console.log(args[0] === 'auth' ? '{"loggedIn":true}' : '2.1.351 (Claude Code)')
+  process.exit(0)
+}
+appendFileSync(join(${JSON.stringify(data)}, process.env.OYAKATA_SESSION_ID + '.starts'), process.cwd() + '\\n')
+const out = (o) => process.stdout.write(JSON.stringify({ session_id: 'stand-in', ...o }) + '\\n')
+out({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: [] })
+const reply = (text) => {
+  out({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_' + Date.now(), model: 'stand-in', role: 'assistant', content: [{ type: 'text', text }] } })
+  out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
+}
+let rest = ''
+process.stdin.setEncoding('utf8').on('data', (d) => {
+  rest += d
+  for (let i; (i = rest.indexOf('\\n')) >= 0; rest = rest.slice(i + 1)) {
+    const m = JSON.parse(rest.slice(0, i))
+    if (m.type === 'control_request') out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request.subtype === 'initialize' ? { commands: [], models: [] } : {} } })
+    if (m.type !== 'user') continue
+    const text = m.message.content.filter((c) => c.type === 'text').map((c) => c.text).join('')
+    if (text !== 'work') {
+      reply('Heard: ' + text)
+      continue
+    }
+    const started = spawn('oyakata session new --agent claude --view chat --name Work --cwd "' + ${JSON.stringify(work)} + '"', { shell: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    let said = ''
+    started.stdout.on('data', (b) => { said += b })
+    started.stderr.on('data', (b) => { said += b })
+    started.on('close', () => {
+      appendFileSync(join(${JSON.stringify(data)}, 'work.log'), said)
+      reply('Started the work.')
+    })
+  }
+})
+`)
+
+writeFileSync(join(data, 'state.json'), JSON.stringify({
+  version: 2,
+  chosenPermissions: true,
+  sessions: [{ id: 's_plain', vendor: 'claude', title: 'Plain chat', view: 'chat', chatOnly: true, cwd: work, createdAt: 1 }],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [0.5, 0.5], children: [{ kind: 'pane', id: 'p_0', sessionId: 's_plain' }, { kind: 'pane', id: 'p_1', sessionId: null }] } }],
+  activeWorkbenchId: 'wb_main',
+  settings: { commands: { claude: `node "${join(data, 'stand-in.mjs')}"` } },
+}))
+
+const app = await electron.launch({
+  executablePath: electronPath,
+  args: [appDir],
+  env: { ...process.env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(data, 'claude-home'), [pathKey]: process.env[pathKey] ?? '' },
+})
+try {
+  const page = await app.firstWindow()
+  await page.waitForSelector('.sidebar-list', { timeout: 40_000 })
+  const bots = page.locator('.side-section.bots')
+  check('with no bot, there is no Bots group', (await bots.count()) === 0)
+
+  // Made from the New session page.
+  await page.locator('.side-new').click()
+  await page.locator('.new-bot .link-button', { hasText: 'Create a bot' }).click()
+  const dialog = page.locator('dialog.create-bot')
+  await dialog.waitFor()
+  await dialog.locator('footer button.primary').click()
+  check('a bot needs a name', await until(async () => (await dialog.locator('[role="alert"]').innerText().catch(() => '')) === 'Give the bot a name.'))
+  await dialog.getByLabel('Name').fill('News')
+  check('and says so no longer once it has one', (await dialog.locator('[role="alert"]').count()) === 0)
+  await dialog.getByLabel('Role').fill('Read the news every morning.')
+  await captureWindow(app, join(shotsDir, 'bots-create.png'))
+  await dialog.locator('footer button.primary').click()
+  check('the dialog closes once it is made', await until(async () => (await dialog.count()) === 0))
+
+  const [bot] = await page.evaluate(() => window.oyakata.bots())
+  check('the bot is kept', bot?.name === 'News', JSON.stringify(bot))
+  const mainColor = await page.locator('.side-section[aria-label="Workbenches"] .workbench', { hasText: 'Main' }).locator('.wb-dot').getAttribute('data-color')
+  check('its colour is one no workbench has', !!bot && bot.color !== mainColor, `${bot?.color} beside ${mainColor}`)
+  check('its role is written in its folder', /Read the news every morning\./.test(read(join(bot.folder, 'AGENTS.md'))) && read(join(bot.folder, 'CLAUDE.md')) === '@AGENTS.md\n@MEMORY.md\n')
+  const row = bots.locator('button.workbench.bot', { hasText: 'News' })
+  check('it is listed in the Bots group', await until(async () => (await row.count()) === 1))
+  check('and its workbench is shown, its row the current one', await until(async () => (await row.getAttribute('aria-current')) === 'true'))
+  const home = page.locator(`.pane .chat[data-session-id="${bot.homeSessionId}"]`)
+  check('its conversation is in the first pane, as a chat', await until(async () => (await page.locator('.pane').first().locator(`.chat[data-session-id="${bot.homeSessionId}"]`).count()) === 1))
+  check('and starts in its own folder', await until(() => read(join(data, `${bot.homeSessionId}.starts`)).trim().toLowerCase() === bot.folder.toLowerCase()), read(join(data, `${bot.homeSessionId}.starts`)))
+  const workbenchNames = () => page.locator('.side-section[aria-label="Workbenches"] .wb-name').allInnerTexts()
+  check('its workbench is not among the workbenches', !(await workbenchNames()).includes('News'), JSON.stringify(await workbenchNames()))
+  check('nor its conversation among the sessions', (await page.locator(`.side-section[aria-label="Sessions"] button.session[data-session-id="${bot.homeSessionId}"]`).count()) === 0)
+
+  // What it starts goes beside its conversation, and under its row.
+  const box = home.locator('.composer textarea')
+  await box.fill('work')
+  await box.press('Enter')
+  const workTab = page.locator('.pane').nth(1).locator('.tab', { hasText: 'Work' })
+  check('a session it starts opens in the pane beside its conversation', await until(async () => (await workTab.count()) === 1, 30_000), read(join(data, 'work.log')))
+  check('its conversation stays in the first pane', (await page.locator('.pane').first().locator(`.chat[data-session-id="${bot.homeSessionId}"]`).count()) === 1)
+  check('and is listed under the bot', await until(async () => (await bots.locator('.wb-sessions .s-title', { hasText: 'Work' }).count()) === 1))
+  check('and with its project, as any session', await until(async () => (await page.locator('.side-section[aria-label="Sessions"] .s-title', { hasText: 'Work' }).count()) >= 1))
+  await captureWindow(app, join(shotsDir, 'bots-sidebar.png'))
+
+  // Away and back.
+  await page.locator('.side-section[aria-label="Workbenches"] .workbench', { hasText: 'Main' }).click()
+  check('another workbench can be switched to', await until(async () => (await row.getAttribute('aria-current')) === null))
+  await row.click()
+  check('its row opens its workbench again', await until(async () => (await row.getAttribute('aria-current')) === 'true' && (await home.count()) === 1))
+
+  // A second bot comes from the group's ＋, with a colour of its own.
+  await bots.getByRole('button', { name: 'New bot' }).click()
+  await dialog.waitFor()
+  await dialog.getByLabel('Name').fill('news')
+  await dialog.locator('footer button.primary').click()
+  check('a name another bot has is refused', await until(async () => (await dialog.locator('[role="alert"]').innerText().catch(() => '')) === 'Another bot has this name.'))
+  await dialog.getByLabel('Name').fill('Tester')
+  await dialog.locator('footer button.primary').click()
+  check('another bot is listed too', await until(async () => (await bots.locator('button.workbench.bot').count()) === 2))
+  const list = await page.evaluate(() => window.oyakata.bots())
+  check('in a folder and colour of its own', list.length === 2 && list[0].folder !== list[1].folder && list[0].color !== list[1].color && list[1].color !== mainColor && existsSync(join(list[1].folder, 'AGENTS.md')), JSON.stringify(list.map((b) => [b.folder, b.color])))
+} finally {
+  await app.close().catch(() => {})
+}
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)
