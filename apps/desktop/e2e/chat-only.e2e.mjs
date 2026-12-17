@@ -529,7 +529,12 @@ try {
     window.__replyFaded && [0, 1, 2, 3, 4].every((i) => !CSS.highlights.get(`reply-fade-${i}`)?.size))))
   await page.emulateMedia({ reducedMotion: null })
   writeFileSync(finishHello, '')
-  check('then from the conversation file, once', await until(async () => (await page.locator('.chat-list').innerText()).includes('This reply came in pieces.') && (await page.locator('.chat-streaming').count()) === 0))
+  // Read one render. Between two calls the streaming text can disappear before
+  // the conversation file supplies the saved turn.
+  check('then from the conversation file, once', await until(() => page.evaluate(() =>
+    !document.querySelector('.chat-streaming') &&
+    document.querySelector('.chat-list')?.innerText.includes('This reply came in pieces.') &&
+    [...document.querySelectorAll('.chat-user')].some((row) => row.innerText.includes('hello')))))
   check('the message shows as the user’s', (await page.locator('.chat-user', { hasText: 'hello' }).count()) === 1)
   await page.waitForTimeout(500)
   const text = await page.locator('.chat-list').innerText()
