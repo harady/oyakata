@@ -71,6 +71,14 @@ function save(items: Item[]): void {
   for (const listener of listeners) listener(saved.items)
 }
 
+/** Cancels the open items a bot owned, once the bot is removed: nobody else would move them. */
+export function cancelBotItems(botId: string): void {
+  for (const item of saved.items) {
+    if (isClosed(item) || item.owner === 'person' || !('bot' in item.owner) || item.owner.bot !== botId) continue
+    changeKeptItem(item.n, { kind: 'cancel', reason: 'the bot was removed' }, 'person')
+  }
+}
+
 /** Makes a change to item `n` (0 for a new one) as `actor`, and keeps it. */
 export function changeKeptItem(n: number, change: ItemChange, actor: ItemActor): ItemChangeResult {
   const number = change.kind === 'add' ? nextItemNumber(saved.items, saved.lastN) : n

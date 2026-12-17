@@ -1,7 +1,8 @@
 // End-to-end check of an item's question in "Your turn": asked with `oyakata item ask`, it is
 // counted at the top of the sidebar, shown with its choices as buttons (the recommended one
 // marked), and answered with one of them or in the person's own words. The answer is kept on the
-// item and given to the session that asked as the person's words.
+// item and given to the session that asked as the person's words. A bot's conversation adds items
+// as the bot, and removing the bot cancels them.
 //
 //   pnpm build && node e2e/item-your-turn.e2e.mjs
 //
@@ -25,7 +26,8 @@ const work = join(userData, 'work')
 mkdirSync(work)
 mkdirSync(join(userData, 'claude-home'), { recursive: true })
 
-const where = join(userData, 'where.json')
+const whereOf = (id) => join(userData, `where-${id}.json`)
+const where = whereOf('s_lead')
 const typed = join(userData, 'typed.txt')
 const agent = join(userData, 'stand-in-claude.mjs')
 writeFileSync(
@@ -36,12 +38,14 @@ if (args[0] === 'auth' || args.includes('--version')) {
   console.log(args[0] === 'auth' ? '{"loggedIn":true}' : '2.1.0 (Claude Code)')
   process.exit(0)
 }
-if (process.env.OYAKATA_CLI_URL) writeFileSync(${JSON.stringify(where)}, JSON.stringify({ url: process.env.OYAKATA_CLI_URL, session: process.env.OYAKATA_SESSION_ID }))
+if (process.env.OYAKATA_CLI_URL) writeFileSync(${JSON.stringify(userData)} + '/where-' + process.env.OYAKATA_SESSION_ID + '.json', JSON.stringify({ url: process.env.OYAKATA_CLI_URL, session: process.env.OYAKATA_SESSION_ID }))
 process.stdout.write('stand-in agent ready\\r\\n> ')
 process.stdin.setRawMode?.(true)
 process.stdin.on('data', (d) => appendFileSync(${JSON.stringify(typed)}, d))
 `,
 )
+// "Other work" is a bot's conversation.
+writeFileSync(join(userData, 'bots.json'), JSON.stringify({ bots: [{ id: 'bot_releaser', name: 'Releaser', folder: join(userData, 'bots', 'releaser'), vendor: 'claude', workbenchId: 'wb', homeSessionId: 's_other', createdAt: 1 }] }))
 const session = (id, title, at) => ({ id, vendor: 'claude', cwd: work, title, createdAt: at, launch: { permission: 'bypassPermissions' }, chosenPermission: 'bypassPermissions' })
 writeFileSync(
   join(userData, 'state.json'),
@@ -130,6 +134,19 @@ try {
   check('a new question shows again', await until(async () => (await turn.count()) === 1))
   await oyakata('item', 'set', '1', '--waiting', 'the tag to be signed')
   check('one taken back leaves Your turn', await until(async () => (await turn.count()) === 0))
+
+  // A bot's conversation acts as the bot: the items it adds are the bot's, and go when the bot does.
+  check('the bot’s conversation is running', await until(() => existsSync(whereOf('s_other')), 20_000))
+  const bot = JSON.parse(readFileSync(whereOf('s_other'), 'utf8'))
+  const asBot = async (...args) => (await fetch(bot.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: bot.session, args, cwd: work }) })).json()
+  const byBot = await asBot('item', 'add', 'Weekly notes')
+  check('its conversation adds an item', byBot.ok, byBot.message)
+  const botItem = () => items().find((i) => i.title === 'Weekly notes')
+  check('which the bot owns', botItem()?.owner?.bot === 'bot_releaser', JSON.stringify(botItem()?.owner))
+  const removed = await page.evaluate(() => window.oyakata.removeBot('bot_releaser'))
+  check('the bot is removed', removed.ok, removed.error)
+  check('removing the bot cancels its open items, saying why', await until(() => botItem()?.state === 'canceled' && JSON.stringify(botItem()?.log).includes('the bot was removed')), JSON.stringify(botItem()?.log.slice(-1)))
+  check('and leaves the others as they were', items().find((i) => i.title === 'Release 1.2')?.state === 'waiting')
 } finally {
   await closeApp(app)
 }
