@@ -11,6 +11,7 @@ import { join } from 'node:path'
 import { webContents, type WebContents } from 'electron'
 import { BROWSER_ACCESS_WAIT_MS, BROWSER_SNAPSHOT_MAX, type BrowserAccessRequest, type BrowserCommand, type CliReply } from '@oyakata/core'
 import { isBrowserSession } from './browser'
+import { removeFolderSync } from './removeFolder'
 
 interface Setup {
   /** Where each session's pictures go. */
@@ -259,7 +260,7 @@ export function releaseBrowser(sessionId: string): void {
   const m = marks.get(sessionId)
   if (m?.timer) clearTimeout(m.timer)
   marks.delete(sessionId)
-  if (setup) rmSync(join(setup.folder(), safe(sessionId)), { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
+  if (setup) removeFolderSync(join(setup.folder(), safe(sessionId)), 3)
 }
 
 /** At start-up: the pictures of sessions that ended while the app was not there to see it go. */
@@ -269,7 +270,7 @@ export function sweepBrowserPictures(isRunning: (sessionId: string) => boolean):
   for (const name of readdirSync(setup.folder())) {
     if (keep.has(name) || isRunning(name)) continue
     try {
-      rmSync(join(setup.folder(), name), { recursive: true, force: true })
+      removeFolderSync(join(setup.folder(), name))
     } catch {
       // Left for the next start.
     }
