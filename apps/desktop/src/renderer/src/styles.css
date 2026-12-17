@@ -314,6 +314,8 @@ button { cursor: pointer; }
 .split-child.collapsed, .split-child.collapsed > .pane { flex: 0 0 auto; }
 .pane.collapsed > :not(.pane-head, .options-menu) { display: none; }
 .pane.collapsed > .pane-head { border-bottom: 0; cursor: pointer; }
+/* Behind a maximized pane: kept as they are, out of sight. */
+.split-child.away { display: none; }
 .divider { flex: 0 0 6px; position: relative; }
 .divider-row { cursor: col-resize; }
 .divider-column { cursor: row-resize; }

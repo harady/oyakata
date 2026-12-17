@@ -179,6 +179,27 @@ try {
   await settle(page)
   check('the same button opens it again', Math.abs((await height(top)) - topWas) <= 1, `${await height(top)} px`)
 
+  // One pane fills the workbench; the others are only out of sight.
+  const boxOf = async (locator) => JSON.stringify(await locator.boundingBox())
+  const [topBox, root] = [await boxOf(top), await page.locator('.layout-root').boundingBox()]
+  const [stored, all] = [JSON.stringify(saved()), await page.locator('.pane').count()]
+  await top.getByRole('button', { name: 'Maximize' }).click()
+  await settle(page)
+  const full = await top.boundingBox()
+  check('a maximized pane fills the workbench and the others are hidden', full.width >= root.width - 14 && full.height >= root.height - 14 &&
+    (await page.locator('.pane:visible').count()) === 1 && (await page.locator('.pane').count()) === all, `${Math.round(full.width)}x${Math.round(full.height)}`)
+  await shot('2-maximized.png')
+  await top.getByRole('button', { name: 'Restore' }).click()
+  await settle(page)
+  check('the same button shows them all as they were', (await boxOf(top)) === topBox && (await page.locator('.pane:visible').count()) === all && JSON.stringify(saved()) === stored, await boxOf(top))
+  await top.getByRole('button', { name: 'Maximize' }).click()
+  await page.locator('.sidebar .session', { hasText: 'Shell beta' }).click()
+  await settle(page)
+  check('going to a session in another pane shows them all again', (await page.locator('.pane:visible').count()) === all && (await top.getByRole('button', { name: 'Maximize' }).count()) === 1)
+  await top.locator('.tab', { hasText: 'Shell alpha' }).click()
+  await settle(page)
+  check('and coming back does not maximize it again', (await page.locator('.pane:visible').count()) === all)
+
   const gamma = page.locator('.pane', { has: page.locator('.tab-title', { hasText: 'Shell gamma' }) })
   const gBox = await gamma.boundingBox()
   await page.locator('.session', { hasText: 'Shell delta' }).dragTo(gamma, {

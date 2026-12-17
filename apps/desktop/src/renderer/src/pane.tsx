@@ -17,6 +17,7 @@ import {
   isHtmlPreviewTab,
   fileTabPath,
   isFileTab,
+  panesOf,
   tabsOf,
   hasChatView,
   hasLaunchOptions,
@@ -116,6 +117,10 @@ type PaneProps = {
   onClose: (paneId: string) => void
   /** Collapses a pane to its header row, or opens it again. */
   onCollapse: (paneId: string, collapsed: boolean) => void
+  /** The pane that fills the workbench for now, the others hidden behind it; or none. */
+  maximized: string | null
+  /** Makes a pane fill the workbench, or (null) shows them all again. */
+  onMaximize: (paneId: string | null) => void
   onResize: (splitId: string, index: number, delta: number, other: number) => void
   onStartFresh: (session: Session) => void
   /** Takes a chat back to before one of its messages (see rewindConversation), that message put back in its box. */
@@ -233,8 +238,11 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           onEvenPanes={props.onEvenPanes}
           onSplit={(side) => props.onSplit(node.id, side)}
           onClose={() => props.onClose(node.id)}
-          collapsed={!!node.collapsed}
-          collapsible={!!collapsible && tabIds.length > 0}
+          hidden={!!props.maximized && props.maximized !== node.id}
+          maximized={props.maximized === node.id}
+          onMaximize={(on) => props.onMaximize(on ? node.id : null)}
+          collapsed={!props.maximized && !!node.collapsed}
+          collapsible={!props.maximized && !!collapsible && tabIds.length > 0}
           onCollapse={(collapsed) => props.onCollapse(node.id, collapsed)}
           onNewHere={() => props.onNewHere(node.id)}
           onNewLike={(session) => props.onNewLike(node.id, session)}
@@ -272,14 +280,16 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
   const collapsed = node.children.map((c) => node.direction === 'column' && c.kind === 'pane' && !!c.collapsed)
   // What the open ones share: their sizes are of this, so they fill the room together.
   const open = node.sizes.reduce((sum, size, i) => sum + (collapsed[i] ? 0 : size), 0)
+  // With a pane maximized, only the way down to it takes room; the rest stays, out of sight.
+  const shown = props.maximized ? node.children.findIndex((c) => panesOf(c).some((p) => p.id === props.maximized)) : -1
   return (
     <div className={`split split-${node.direction}`}>
       {node.children.map((child, i) => {
         // The border before a child moves between it and the nearest open one before it.
         const above = collapsed[i] || i === 0 ? -1 : collapsed.lastIndexOf(false, i - 1)
         return (
-          <SplitChild key={child.id} size={collapsed[i] ? null : node.sizes[i]! / open}>
-            {i > 0 && (above >= 0 ? (
+          <SplitChild key={child.id} away={!!props.maximized && i !== shown} size={props.maximized ? 1 : collapsed[i] ? null : node.sizes[i]! / open}>
+            {i > 0 && !props.maximized && (above >= 0 ? (
               <Divider
                 direction={node.direction}
                 onResize={(delta) => props.onResize(node.id, above, delta * open, i)}
@@ -294,9 +304,9 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
 }
 
 /** A split's child, with its share of the room; null for a collapsed one, as tall as its header. */
-function SplitChild(props: { size: number | null; children: ReactNode }) {
+function SplitChild(props: { size: number | null; away: boolean; children: ReactNode }) {
   return (
-    <div className={`split-child${props.size === null ? ' collapsed' : ''}`} style={props.size === null ? undefined : { flex: `${props.size} 1 0` }}>
+    <div className={`split-child${props.size === null ? ' collapsed' : ''}${props.away ? ' away' : ''}`} style={props.size === null ? undefined : { flex: `${props.size} 1 0` }}>
       {props.children}
     </div>
   )
@@ -431,6 +441,10 @@ export function Pane(props: {
   /** Whether it can be: it lies above or below an open one. */
   collapsible: boolean
   onCollapse: (collapsed: boolean) => void
+  /** Behind a maximized pane, out of sight. */
+  hidden: boolean
+  maximized: boolean
+  onMaximize: (maximized: boolean) => void
   /** The ＋: the New session page in this pane (a new tab when it holds sessions). */
   onNewHere: () => void
   onNewLike: (session: Session) => void
@@ -561,10 +575,11 @@ export function Pane(props: {
   const acceptsDrop = props.drag !== null && (!isSource || tabbed)
   // A chat-only session (Claude Code's stream mode) is always a chat: it has no terminal.
   const chat = showsChat(session)
-  // Back from the chat, or opened again: the terminal was hidden, so fit and redraw it.
+  // Back from the chat, or in sight again: the terminal was hidden, so fit and redraw it.
+  const outOfSight = props.collapsed || props.hidden
   useEffect(() => {
-    if (session && !session.draft && !chat && !props.collapsed) terminals.showSession(session.id)
-  }, [chat, session, props.collapsed])
+    if (session && !session.draft && !chat && !outOfSight) terminals.showSession(session.id)
+  }, [chat, session, outOfSight])
   const startDrag = (e: ReactDragEvent<HTMLElement>, sessionId: string) => {
     e.stopPropagation()
     e.dataTransfer.setData(DRAG_TYPE, sessionId)
@@ -634,12 +649,20 @@ export function Pane(props: {
     ...(props.canClosePane ? [{ label: t('Make the panes the same size'), run: props.onEvenPanes }] : []),
   ]
   const collapseLabel = props.collapsed ? t('Expand') : t('Collapse')
+  const maximizeLabel = props.maximized ? t('Restore') : t('Maximize')
   const paneButtons = (
     <>
     {(props.collapsible || props.collapsed) && (
       <button className="mini icon pane-collapse" title={collapseLabel} aria-label={collapseLabel} onClick={() => props.onCollapse(!props.collapsed)}>
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
           <path d={props.collapsed ? 'M2.5 4.5 6 8l3.5-3.5' : 'M2.5 7.5 6 4l3.5 3.5'} fill="none" stroke="currentColor" strokeWidth="1.5" />
+        </svg>
+      </button>
+    )}
+    {props.canClosePane && (
+      <button className="mini icon pane-maximize" title={maximizeLabel} aria-label={maximizeLabel} onClick={() => props.onMaximize(!props.maximized)}>
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path d={props.maximized ? 'M2 4.5h5.5V10H2z M4.5 4.5V2H10v5.5H7.5' : 'M2 2h8v8H2z'} fill="none" stroke="currentColor" strokeWidth="1.25" />
         </svg>
       </button>
     )}
