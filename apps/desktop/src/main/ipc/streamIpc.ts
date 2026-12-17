@@ -64,7 +64,8 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     const items: unknown[] = Array.isArray(config) ? config.slice(0, 4) : []
     const clean = items.filter((c): c is { configId: string; value: string } => {
       const { configId, value } = (c ?? {}) as { configId?: unknown; value?: unknown }
-      return typeof configId === 'string' && ids.includes(configId) && isValidOptionValue(value)
+      return typeof configId === 'string' && ids.includes(configId) &&
+        (vendor === 'opencode' ? typeof value === 'string' && value.length <= 512 : isValidOptionValue(value))
     })
     if (clean.length !== items.length) return false
     if (mode !== undefined && (typeof mode !== 'string' || !acpLiveModes(vendor).includes(mode))) return false

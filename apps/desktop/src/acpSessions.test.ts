@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ChatAttachment, ChatEntry } from '@oyakata/core'
-import { acpAskAside, acpCancel, acpCommandNames, acpEnded, acpSend, acpStarted, acpWatch } from './main/acpSessions.ts'
+import { acpAskAside, acpCancel, acpCommandNames, acpEnded, acpSend, acpSetOptions, acpStarted, acpWatch } from './main/acpSessions.ts'
 import { onApprovals, pendingApprovals } from './main/approvals.ts'
 import type { Terminal } from './main/sessionHost.ts'
 
@@ -30,13 +30,41 @@ function fakeTerminal() {
 
 const rpc = (o: Record<string, unknown>) => JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n'
 
+test('OpenCode accepts only choices from this session and follows changes reported by the agent', () => {
+  const { terminal, sent } = fakeTerminal()
+  const id = 's_open'
+  const current: string[] = []
+  const feed = acpStarted(id, terminal, { vendor: 'opencode', cwd: '/repo', version: '0.1.0' }, {
+    onSession: () => {}, onStatus: () => {}, onCommands: () => {}, onFailed: (m) => assert.fail(m),
+    onInfo: (info) => { if (info.acpOptions) current.push(info.acpOptions[0]?.current ?? '') },
+  })
+  const config = (currentValue: string) => [{
+    id: 'effort', name: 'Effort', type: 'select', currentValue,
+    options: [{ value: 'low', name: 'Low' }, { value: 'high', name: 'High' }],
+  }]
+  const change = (value: string) => acpSetOptions(id, { config: [{ configId: 'effort', value }] })
+  try {
+    feed(rpc({ id: sent().at(-1)!.id, result: { protocolVersion: 1 } }))
+    feed(rpc({ id: sent().at(-1)!.id, result: { sessionId: 'ses_1', configOptions: config('low') } }))
+    assert.equal(change('unlisted'), false)
+    assert.equal(change('high'), true)
+    assert.deepEqual(current, ['low'])
+    feed(rpc({ id: sent().at(-1)!.id, result: { configOptions: config('high') } }))
+    feed(rpc({ method: 'session/update', params: { sessionId: 'ses_1', update: { sessionUpdate: 'config_option_update', configOptions: [] } } }))
+    assert.deepEqual(current, ['low', 'high', ''])
+    assert.equal(change('low'), false)
+  } finally {
+    acpEnded(id, terminal)
+  }
+})
+
 test('mid-turn sends queue behind the active turn, notify queued state, and keep turn order', async () => {
   const { terminal, sent } = fakeTerminal()
   const statuses: string[] = []
   const queuedEvents: boolean[] = []
   const watched: { entries: ChatEntry[]; reset: boolean }[] = []
 
-  const feed = acpStarted('s_queue', terminal, { cwd: '/repo', version: '0.1.0' }, {
+  const feed = acpStarted('s_queue', terminal, { vendor: 'antigravity', cwd: '/repo', version: '0.1.0' }, {
     onSession: () => {},
     onStatus: (e) => statuses.push(e.name),
     onInfo: () => {},
@@ -109,7 +137,7 @@ test('pre-open queued messages run one turn at a time, and cancelling a turn dra
   const { terminal, sent } = fakeTerminal()
   const queuedEvents: boolean[] = []
 
-  const feed = acpStarted('s_pre', terminal, { cwd: '/repo', version: '0.1.0' }, {
+  const feed = acpStarted('s_pre', terminal, { vendor: 'antigravity', cwd: '/repo', version: '0.1.0' }, {
     onSession: () => {},
     onStatus: () => {},
     onInfo: () => {},
@@ -164,7 +192,7 @@ for (const takes of [false, true]) {
     writeFileSync(png, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'))
     const id = `s_img_${takes}`
     const { terminal, sent } = fakeTerminal()
-    const feed = acpStarted(id, terminal, { cwd: '/repo', version: '0.1.0' }, {
+    const feed = acpStarted(id, terminal, { vendor: 'antigravity', cwd: '/repo', version: '0.1.0' }, {
       onSession: () => {},
       onStatus: () => {},
       onInfo: () => {},
@@ -187,7 +215,7 @@ for (const takes of [false, true]) {
 
 test('the commands an agent takes are known only once it has said them', () => {
   const { terminal, sent } = fakeTerminal()
-  const feed = acpStarted('s_names', terminal, { cwd: '/repo', version: '0.1.0' }, { onSession: () => {}, onStatus: () => {}, onInfo: () => {}, onCommands: () => {}, onFailed: () => {} })
+  const feed = acpStarted('s_names', terminal, { vendor: 'antigravity', cwd: '/repo', version: '0.1.0' }, { onSession: () => {}, onStatus: () => {}, onInfo: () => {}, onCommands: () => {}, onFailed: () => {} })
   assert.equal(acpCommandNames('s_names'), null)
   feed(rpc({ id: sent().find((m) => m.method === 'initialize')!.id, result: { protocolVersion: 1 } }))
   feed(rpc({ id: sent().find((m) => m.method === 'session/new')!.id, result: { sessionId: 'acp-5' } }))
@@ -203,7 +231,7 @@ function openChat(id: string) {
   const statuses: string[] = []
   const failed: string[] = []
   let shown: ChatEntry[] = []
-  const feed = acpStarted(id, terminal, { cwd: '/repo', version: '0.1.0' }, {
+  const feed = acpStarted(id, terminal, { vendor: 'antigravity', cwd: '/repo', version: '0.1.0' }, {
     onSession: () => {},
     onStatus: (e) => statuses.push(e.name),
     onInfo: () => {},
@@ -296,7 +324,7 @@ function readBackWithMode(id: string, modeOptional: boolean) {
   const { terminal, sent } = fakeTerminal()
   const failures: string[] = []
   const opened: string[] = []
-  const feed = acpStarted(id, terminal, { cwd: '/repo', resume: 'acp-9', mode: 'agent', ...(modeOptional ? { modeOptional } : {}), version: '0.1.0' }, {
+  const feed = acpStarted(id, terminal, { vendor: 'grok', cwd: '/repo', resume: 'acp-9', mode: 'agent', ...(modeOptional ? { modeOptional } : {}), version: '0.1.0' }, {
     onSession: (acpId) => opened.push(acpId),
     onStatus: () => {},
     onInfo: () => {},
@@ -324,7 +352,7 @@ test('a mode that only undoes a remembered one is let be when the agent refuses 
 test('a chat that forks asks the agent to copy the session, then loads the copy and opens it', () => {
   const { terminal, sent } = fakeTerminal()
   const opened: string[] = []
-  const feed = acpStarted('s_fork', terminal, { cwd: '/repo', fork: 'acp-1', version: '0.1.0' }, { onSession: (id) => opened.push(id), onStatus: () => {}, onInfo: () => {}, onCommands: () => {}, onFailed: (m) => assert.fail(m) })
+  const feed = acpStarted('s_fork', terminal, { vendor: 'antigravity', cwd: '/repo', fork: 'acp-1', version: '0.1.0' }, { onSession: (id) => opened.push(id), onStatus: () => {}, onInfo: () => {}, onCommands: () => {}, onFailed: (m) => assert.fail(m) })
   feed(rpc({ id: sent().find((m) => m.method === 'initialize')!.id, result: { protocolVersion: 1 } }))
   const fork = sent().find((m) => m.method === 'session/fork')!
   assert.equal((fork.params as { sessionId: string }).sessionId, 'acp-1')
@@ -340,7 +368,7 @@ test('a permission waits for the person past nine minutes, and stopping the turn
   mock.timers.enable({ apis: ['setTimeout'] })
   onApprovals({ request: () => {}, cleared: () => {} })
   const { terminal, sent } = fakeTerminal()
-  const feed = acpStarted('s_ask', terminal, { cwd: '/repo', version: '0.1.0' }, {
+  const feed = acpStarted('s_ask', terminal, { vendor: 'antigravity', cwd: '/repo', version: '0.1.0' }, {
     onSession: () => {}, onStatus: () => {}, onInfo: () => {}, onCommands: () => {}, onQueued: () => {},
     onFailed: (m) => assert.fail(`unexpected failure: ${m}`),
   })

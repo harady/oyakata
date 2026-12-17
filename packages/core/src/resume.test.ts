@@ -61,6 +61,18 @@ test('setVendorSessionId stores, replaces and forgets', () => {
   assert.equal('vendorSessionId' in setVendorSessionId(stored, s.id, null).sessions[0]!, false)
 })
 
+test('only OpenCode keeps its ACP ID through a restart', () => {
+  const { state, session: s } = addSession(createInitialState(), { vendor: 'opencode', cwd: '/w' })
+  const id = 'ses_123abcABC'
+  const saved = setVendorSessionId(state, s.id, id)
+  assert.equal(parseState(saved)?.sessions[0]?.vendorSessionId, id)
+  for (const invalid of ['ses_', 'ses_1/other', 'ses_one two', ID]) {
+    assert.equal(setVendorSessionId(saved, s.id, invalid), saved)
+  }
+  const other = addSession(createInitialState(), { vendor: 'claude', cwd: '/w' })
+  assert.equal(setVendorSessionId(other.state, other.session.id, id), other.state)
+})
+
 test('Codex session files are matched to the launch that created them', () => {
   const line = JSON.stringify({
     timestamp: '2026-01-02T03:04:06.000Z',

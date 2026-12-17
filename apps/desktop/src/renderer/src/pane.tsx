@@ -40,7 +40,7 @@ import {
 import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
 import { PaneTabStrip, sharedTitlePrefixes } from './paneTabStrip'
-import { SessionOptionsChips } from './agents'
+import { AcpSessionOptions, SessionOptionsChips } from './agents'
 import { PaneLocation } from './paneLocation'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark } from './agentMark'
@@ -1129,6 +1129,7 @@ export function Pane(props: {
                 onAskAgent={(message) => props.onAskAgent(session, message)}
                 onOpenShell={canOpenShell ? () => props.onOpenShell(session.id) : undefined} />
               {session.account && <span className="pane-account" title={`${t('Account')}: ${session.account.folder}`}>{session.account.name}</span>}
+              {session.vendor === 'opencode' && session.chatOnly && <AcpSessionOptions sessionId={session.id} />}
               {hasLaunchOptions(session.vendor) && (
                 <SessionOptionsChips
                   session={session}

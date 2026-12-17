@@ -230,7 +230,7 @@ import { forgetClosedPages, parseBrowserPages, parseRecentLocalPages, type Brows
 import { parsePageNotes, type PageNote } from './pageNotes.ts'
 export { newId } from './ids.ts'
 import { newId } from './ids.ts'
-import { isValidVendorSessionId } from './resume.ts'
+import { isSessionConversationId, isValidVendorSessionId } from './resume.ts'
 import { acpAgentArgs, acpForksChat, acpStartLaunch, usesAcp } from './acpAgents.ts'
 import { cleanLaunchOptions, handOffPermission, type LaunchOptions } from './launch.ts'
 import { newSessionViewFields, parseSettings, permissionAfterFolderPick, permissionFolderKey, windowsShellPreset, withoutForbiddenPermission, type AppSettings, type WindowsShellPreset } from './settings.ts'
@@ -989,7 +989,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     if (launchChecked === true || out.launchedFrom) out.launchChecked = true
     if (typeof note === 'string' && cleanNote(note)) out.note = cleanNote(note)
     if (typeof chosenPermission === 'string' && /^[\w-]{1,40}$/.test(chosenPermission)) out.chosenPermission = chosenPermission
-    if (isValidVendorSessionId(vendorSessionId)) out.vendorSessionId = vendorSessionId
+    if (isSessionConversationId(out.vendor, vendorSessionId)) out.vendorSessionId = vendorSessionId
     if (out.vendor === 'claude' && out.vendorSessionId && typeof clearedAt === 'number' && Number.isFinite(clearedAt) && clearedAt > 0) out.clearedAt = clearedAt
     const cleanedAccount = hasAccounts(out.vendor) ? cleanAccount(account) : undefined
     if (cleanedAccount) out.account = cleanedAccount

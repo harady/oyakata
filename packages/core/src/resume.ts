@@ -26,6 +26,11 @@ export function isValidVendorSessionId(id: unknown): id is string {
   return typeof id === 'string' && SESSION_ID.test(id)
 }
 
+/** The conversation ID in saved sessions and ACP requests. Other vendors use UUIDs. */
+export function isSessionConversationId(vendor: VendorId, id: unknown): id is string {
+  return vendor === 'opencode' ? typeof id === 'string' && /^ses_[A-Za-z0-9]{1,100}$/.test(id) : isValidVendorSessionId(id)
+}
+
 export function canResume(vendor: VendorId): boolean {
   return vendorSupports(vendor, 'resume')
 }
@@ -140,10 +145,10 @@ export function undoClear(state: AppState, sessionId: string): AppState {
  * same one, a session that had cleared its conversation is in one again.
  */
 export function setVendorSessionId(state: AppState, sessionId: string, vendorSessionId: string | null): AppState {
-  if (vendorSessionId !== null && !isValidVendorSessionId(vendorSessionId)) return state
   let changed = false
   const sessions = state.sessions.map((s) => {
     if (s.id !== sessionId || ((s.vendorSessionId ?? null) === vendorSessionId && !s.forkOf && !s.clearedAt)) return s
+    if (vendorSessionId !== null && !isSessionConversationId(s.vendor, vendorSessionId)) return s
     changed = true
     const next: Session = { ...s }
     delete next.forkOf

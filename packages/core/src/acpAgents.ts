@@ -9,6 +9,7 @@ import type { LaunchOptions } from './launch.ts'
 
 /** How each vendor's CLI is started as an ACP agent, with the options chosen for the session. */
 const ACP_COMMANDS: Partial<Record<VendorId, (options?: LaunchOptions) => string[]>> = {
+  opencode: () => ['acp'],
   // Antigravity CLI 1.5.25: `agy acp` ("Start the Agent Client Protocol (ACP) stdio server").
   // `--dangerously-skip-permissions` auto-approves every tool request. Plan, Accept edits and Auto
   // are not flags of this command: the session lists them and `session/set_mode` sets one.
@@ -149,6 +150,7 @@ export function acpLiveChange(vendor: VendorId, before: LaunchOptions | undefine
 /** The config option IDs a running ACP chat may be told (see acpLiveChange), to check what the page asks for. */
 export function acpLiveConfigIds(vendor: VendorId): readonly string[] {
   const ids = ACP_CONFIG[vendor]
+  if (vendor === 'opencode') return ['model', 'mode', 'effort']
   return ids ? [ids.model, ids.effort] : []
 }
 
@@ -159,6 +161,7 @@ export function acpLiveModes(vendor: VendorId): readonly string[] {
 
 /** The permission modes a chat of an ACP agent can really carry; one not listed here carries any. */
 const ACP_PERMISSIONS: Partial<Record<VendorId, readonly string[]>> = {
+  opencode: [], // Its primary agents are advertised at runtime, independently of permissions.
   // Never asking is its flag, the others a session mode (acpSessionMode); it also asks by default.
   antigravity: ['acceptEdits', 'auto', 'plan', 'bypassPermissions'],
   // Grok Build: it asks, plans (a mode), or never asks (its flag).

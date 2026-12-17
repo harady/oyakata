@@ -33,6 +33,7 @@ import {
   acpNewSessionLine,
   acpPromptImages,
   acpPromptLine,
+  acpSelectOptions,
   acpSetConfigLine,
   acpSetModeLine,
   acpTurnEndStatus,
@@ -41,6 +42,7 @@ import {
   reduceAcpChat,
   type AcpChat,
   type AcpUpdate,
+  type AcpSelectOption,
   type AcpConfigChange,
   type AcpLiveChange,
   type AgentInfo,
@@ -48,6 +50,7 @@ import {
   type ChatEntry,
   type ChatItem,
   type CommandItem,
+  type VendorId,
 } from '@oyakata/core'
 import { holdStreamApproval, releaseSession } from './approvals.ts'
 import { acpImageAddresses } from './chatImages.ts'
@@ -77,6 +80,8 @@ interface AcpSession {
   /** Whether the agent has said its commands yet: an empty list before is not "none". */
   commandsSaid?: true
   onQueued?: (pending: boolean) => void
+  options?: AcpSelectOption[]
+  reportOptions?: (options: AcpSelectOption[]) => void
   flush: ReturnType<typeof setTimeout> | null
   /** A command of the app's own is being answered (see acpAskAside): its answer so far, and how to give up on it. */
   aside: { said: string; giveUp: () => void } | null
@@ -136,6 +141,7 @@ export function acpCommands(sessionId: string): CommandItem[] {
 }
 
 export interface AcpStart {
+  vendor: VendorId
   cwd: string
   /** The session's own, to load; unset opens a new one. */
   resume?: string
@@ -201,7 +207,14 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     prompt(sessionId, m.text, m.images)
     return true
   }
-  const opened = (acpSessionId: string) => {
+  if (start.vendor === 'opencode') {
+    s.reportOptions = (options) => {
+      s.options = options
+      on.onInfo({ acpOptions: options })
+    }
+  }
+  const opened = (acpSessionId: string, result: unknown) => {
+    s.reportOptions?.(acpSelectOptions((result as { configOptions?: unknown } | null)?.configOptions))
     const go = () => {
       s.acpSessionId = acpSessionId
       on.onSession(acpSessionId)
@@ -236,7 +249,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
             if (typeof copy !== 'string') return on.onFailed(err ?? 'The agent did not copy the conversation')
             request(
               (id) => acpLoadSessionLine(id, copy, start.cwd),
-              (_res, loadErr) => (loadErr ? on.onFailed(loadErr) : opened(copy)),
+              (loaded, loadErr) => (loadErr ? on.onFailed(loadErr) : opened(copy, loaded)),
             )
           },
         )
@@ -245,14 +258,14 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
         // Loading replays the history as updates, which fill the chat; then the answer comes.
         request(
           (id) => acpLoadSessionLine(id, resume, start.cwd),
-          (_res, err) => (err ? on.onFailed(err) : opened(resume)),
+          (result, err) => (err ? on.onFailed(err) : opened(resume, result)),
         )
       } else {
         request(
           (id) => acpNewSessionLine(id, start.cwd),
           (result, err) => {
             const id = (result as { sessionId?: unknown } | undefined)?.sessionId
-            if (typeof id === 'string') opened(id)
+            if (typeof id === 'string') opened(id, result)
             else on.onFailed(err ?? 'The agent did not open a session')
           },
         )
@@ -315,11 +328,16 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
           case 'response': {
             const then = s.answers.get(event.id)
             s.answers.delete(event.id)
-            then?.(event.result, event.error)
+            const error = event.authRequired && start.vendor === 'opencode'
+              ? `${event.error}. Run opencode auth login in a terminal to sign in.`
+              : event.error
+            then?.(event.result, error)
             break
           }
           case 'update':
-            if (event.update.type === 'usage') {
+            if (event.update.type === 'config') {
+              s.reportOptions?.(event.update.options)
+            } else if (event.update.type === 'usage') {
               const { used, size } = event.update
               const context = { used, size, percent: Math.max(0, Math.min(100, Math.round((used / size) * 100))) }
               s.context = context
@@ -432,10 +450,15 @@ export function acpSetOptions(sessionId: string, change: AcpLiveChange): boolean
   const s = sessions.get(sessionId)
   if (!s || !s.acpSessionId) return false
   const acpSessionId = s.acpSessionId
+  if (s.reportOptions && change.config.some((c) => !s.options?.some((option) =>
+    option.id === c.configId && option.choices.some((choice) => choice.value === c.value)))) return false
   const ask = (line: (id: number) => string) => {
     const id = s.nextId++
     // An answer that refuses one is let be, as when it opens: the session goes on with what it has.
-    s.answers.set(id, () => {})
+    s.answers.set(id, (result) => {
+      const options = (result as { configOptions?: unknown } | null)?.configOptions
+      if (Array.isArray(options)) s.reportOptions?.(acpSelectOptions(options))
+    })
     s.p.write(line(id) + '\n')
   }
   for (const c of change.config) ask((id) => acpSetConfigLine(id, acpSessionId, c.configId, c.value))

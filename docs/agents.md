@@ -7,10 +7,10 @@ How much Oyakata can show for an agent depends on the agent. There are three lev
 | Level | What you get |
 | --- | --- |
 | **Chat and terminal** | The session starts as a chat or in a terminal. A terminal session can also be shown as a chat, and a chat continues in a terminal in a new tab ([Using the chat](chat.md#move-between-chat-and-terminal)). Its status, model, permission mode and usage are read from the agent itself. A restart goes on with the same conversation. |
-| **Chat or terminal** | The session starts in a terminal, or as a chat with no terminal, using the agent's own protocol for editors (the Agent Client Protocol). Its status is shown (a chat is told by the agent; in a terminal, Grok Build's is read from its conversation record and Antigravity's is estimated), and so is its usage. What a restart continues depends on the agent. |
+| **Chat or terminal** | The session starts in a terminal, or as a chat with no terminal, using the agent's own protocol for editors (the Agent Client Protocol). Its status is shown (a chat is told by the agent; in a terminal, Grok Build's is read from its conversation record and Antigravity's and OpenCode's are estimated). Grok Build and Antigravity also report subscription usage. What a restart continues depends on the agent. |
 | **Terminal only** | The session runs in a terminal. Its status is a guess from the terminal output (**Working** after you press Enter, **Done** once the output stops for a few seconds), a restart does not continue the conversation, and there is no chat view or model options. |
 
-A program in the third level is offered in the new session list once it is found on this computer. One that is not found is listed under **Other agents** there as **Not installed**.
+OpenCode or a program in the third level is offered in the new session list once it is found on this computer. One that is not found is listed under **Other agents** there as **Not installed**.
 
 ## The agents
 
@@ -23,7 +23,7 @@ The list is in the order the app shows it (`packages/core/src/vendors.ts`).
 | Grok Build | `grok` | Chat or terminal | [Overview](https://docs.grok.com/build/overview) · sign in with `grok` |
 | Antigravity | `agy` | Chat or terminal | [Get started](https://antigravity.google/docs/getting-started?tab=cli) · sign in with `agy` |
 | GitHub Copilot | `copilot` | Terminal only | [Install](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) |
-| OpenCode | `opencode` | Terminal only | [Docs](https://opencode.ai/docs/) |
+| OpenCode | `opencode` | Chat or terminal | [ACP setup](https://opencode.ai/docs/cli/acp/) · `opencode auth login` |
 | Gemini CLI | `gemini` | Terminal only | [Repository](https://github.com/google-gemini/gemini-cli) |
 | Cursor CLI | `cursor-agent` | Terminal only | [Grok Build overview](https://docs.grok.com/build/overview) (see the note) |
 | Goose | `goose` | Terminal only | [Repository](https://github.com/aaif-goose/goose) |
@@ -50,6 +50,7 @@ The list is in the order the app shows it (`packages/core/src/vendors.ts`).
 
 Notes:
 
+- **OpenCode.** For a provider that needs sign-in, run `opencode auth login` in a terminal first. A chat runs `opencode acp` and loads the conversation on restart. Choose the model, mode and effort from the options the running agent offers.
 - **Gemini CLI.** Its free sign-in moved to Antigravity, so Antigravity is listed first. Gemini CLI keeps working with an API key.
 - **Cursor CLI** has become Grok Build. For a new install, use Grok Build; this row is for a `cursor-agent` already on this computer.
 - **Kimi Code** replaces the earlier `kimi-cli`; both start with `kimi`.

@@ -30,6 +30,7 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
 const sentLog = join(userData, 'sent.log')
 const historyFile = join(userData, 'history.json')
+const OPEN_SESSION = 'ses_sampleOpenCode123'
 const SESSION = '0a0b0c0d-2222-7222-8333-944455566677'
 // The ID the agent gives a copy of it: a UUID, as only such an ID is kept.
 const COPY = '0a0b0c0d-3333-7333-8333-944455566677'
@@ -46,13 +47,20 @@ writeFileSync(
   fake,
   `import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 const args = process.argv.slice(2)
+const openCode = args.includes('--opencode')
+const sessionId = openCode ? '${OPEN_SESSION}' : '${SESSION}'
+const historyPath = ${JSON.stringify(historyFile)} + (openCode ? '.open' : '')
+const configOptions = [
+  { id: 'model', name: 'Model', type: 'select', currentValue: 'sample/small', options: [{ group: 'sample', name: 'Sample', options: [{ value: 'sample/small', name: 'Small model' }, { value: 'sample/large', name: 'Large model' }] }] },
+  { id: 'mode', name: 'Mode', type: 'select', currentValue: 'build', options: [{ value: 'build', name: 'Build' }, { value: 'plan', name: 'Plan' }] },
+]
 appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify(args) + '\\n')
 const out = (o) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\\n')
-const update = (u) => out({ method: 'session/update', params: { sessionId: '${SESSION}', update: u } })
-const history = existsSync(${JSON.stringify(historyFile)}) ? JSON.parse(readFileSync(${JSON.stringify(historyFile)}, 'utf8')) : []
+const update = (u) => out({ method: 'session/update', params: { sessionId, update: u } })
+const history = existsSync(historyPath) ? JSON.parse(readFileSync(historyPath, 'utf8')) : []
 const remember = (role, text) => {
   history.push({ role, text })
-  writeFileSync(${JSON.stringify(historyFile)}, JSON.stringify(history))
+  writeFileSync(historyPath, JSON.stringify(history))
 }
 let held = null
 const asked = new Map()
@@ -76,14 +84,19 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
     appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify(m) + '\\n')
     if (m.method === 'initialize') out({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } })
     else if (m.method === 'session/new') {
-      out({ id: m.id, result: { sessionId: '${SESSION}' } })
+      out({ id: m.id, result: { sessionId, ...(openCode ? { configOptions } : {}) } })
       update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Summarize the conversation so far' }, { name: 'context', description: 'Show the context used' }, { name: '/review', description: 'Review the changes' }] })
     }
     else if (m.method === 'session/fork') out({ id: m.id, result: { sessionId: '${COPY}' } })
+    else if (openCode && m.method === 'session/set_config_option') {
+      const option = configOptions.find((o) => o.id === m.params.configId)
+      option.currentValue = m.params.value
+      out({ id: m.id, result: { configOptions } })
+    }
     else if (m.method === 'session/set_mode' || m.method === 'session/set_config_option') out({ id: m.id, result: {} })
     else if (m.method === 'session/load') {
       for (const h of history) update({ sessionUpdate: h.role === 'user' ? 'user_message_chunk' : 'agent_message_chunk', content: { type: 'text', text: h.text } })
-      out({ id: m.id, result: null })
+      out({ id: m.id, result: openCode ? { configOptions } : null })
     } else if (m.method === 'session/cancel') {
       if (held) {
         held.stop()
@@ -94,10 +107,12 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
       const text = m.params.prompt.filter((p) => p.type === 'text').map((p) => p.text).join('').split('\\n').pop()
       remember('user', text)
       update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Thinking' } })
-      if (text === 'run') {
+      if (openCode && text === 'sign-in test') {
+        out({ id: m.id, error: { code: -32000, message: 'Authentication required' } })
+      } else if (text === 'run') {
         update({ sessionUpdate: 'tool_call', toolCallId: 'call_1', status: 'pending', kind: 'execute', title: 'echo hi > c.txt' })
         asked.set(50, m.id)
-        out({ id: 50, method: 'session/request_permission', params: { sessionId: '${SESSION}', toolCall: { toolCallId: 'call_1', kind: 'execute', title: 'echo hi > c.txt', rawInput: { CommandLine: 'echo hi > c.txt' } }, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }] } })
+        out({ id: 50, method: 'session/request_permission', params: { sessionId, toolCall: { toolCallId: 'call_1', kind: 'execute', title: 'echo hi > c.txt', rawInput: { CommandLine: 'echo hi > c.txt' } }, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }] } })
       } else if (text === 'draw') {
         // An image file read (its data comes back), and an image made (the file it was saved to).
         update({ sessionUpdate: 'tool_call', toolCallId: 'call_read', status: 'pending', kind: 'read', title: 'read_file' })
@@ -140,7 +155,7 @@ const writeState = (extra = {}) =>
       sessions: [{ id: 's_agy', vendor: 'antigravity', cwd: work, title: 'Antigravity chat only', createdAt: 1, view: 'chat', chatOnly: true, ...extra }],
       workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_agy' } }],
       activeWorkbenchId: 'wb_main',
-      settings: { commands: { antigravity: `node '${fake}'` } },
+      settings: { commands: { antigravity: `node '${fake}'`, opencode: `node '${fake}' --opencode` } },
     }),
   )
 writeState({ launch: { model: 'm-low', effort: 'low', permission: 'plan' } })
@@ -489,6 +504,34 @@ try {
   const rra = reloadedText.indexOf('Got it: attached mid-turn.')
   check('reopening preserves the exact order of mid-turn queued and attached messages',
     rq1 >= 0 && rq1 < rr1 && rr1 < rq2 && rq2 < rr2 && rr2 < ra && ra < rra)
+
+  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  const openDraft = page.locator('.new-page')
+  await openDraft.getByRole('radio', { name: /OpenCode/ }).click()
+  await openDraft.locator('[aria-label="Folder"] .pick-item').first().click()
+  check('OpenCode offers terminal sign-in before starting', await openDraft.getByRole('button', { name: 'Sign in', exact: true }).isVisible())
+  check('OpenCode still offers the terminal', await openDraft.getByRole('button', { name: /Start in the terminal/ }).isVisible())
+  await captureWindow(app, join(shotsDir, 'opencode-new-session.png'))
+  await openDraft.getByRole('textbox').fill('hello OpenCode')
+  await openDraft.getByRole('button', { name: /Start chat/ }).click()
+  const openChat = page.locator('.chat-list')
+  check('OpenCode replies over its ACP command', await until(async () => (await openChat.innerText()).includes('Got it: hello OpenCode.')) && runs().some((args) => args.join(' ') === '--opencode acp'))
+  await page.getByRole('button', { name: 'Small model', exact: true }).click()
+  await page.getByRole('menuitemradio', { name: 'Large model', exact: true }).click()
+  check('the chip follows the model acknowledged by the session', await until(async () => page.getByRole('button', { name: 'Large model', exact: true }).isVisible()))
+  await page.getByRole('button', { name: 'Build', exact: true }).click()
+  await page.getByRole('menuitemradio', { name: 'Plan', exact: true }).click()
+  check('the selected primary agent goes to this session', await until(() => sent().some((m) => m.method === 'session/set_config_option' && m.params.sessionId === OPEN_SESSION && m.params.configId === 'mode' && m.params.value === 'plan')))
+  await page.getByRole('button', { name: 'Plan', exact: true }).waitFor()
+  await captureWindow(app, join(shotsDir, 'opencode-acp-chat.png'))
+  const openBox = page.locator('.composer textarea')
+  await openBox.fill('sign-in test')
+  await openBox.press('Enter')
+  check('an authentication error explains how to sign in from a terminal', await until(async () => (await openChat.innerText()).includes('opencode auth login')))
+  await app.close()
+  app = await launch()
+  page = await app.firstWindow()
+  check('OpenCode reloads its own session and history after restart', await until(async () => sent().some((m) => m.method === 'session/load' && m.params.sessionId === OPEN_SESSION) && (await page.locator('.chat-list').innerText()).includes('Got it: hello OpenCode.'), 40000))
 } finally {
   await app.close().catch(() => {})
 }

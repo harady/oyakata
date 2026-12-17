@@ -49,8 +49,7 @@ export interface Vendor {
   /** Command started in the session's folder. Empty means a plain shell. */
   command: string
   /**
-   * A CLI the app only starts in a terminal: its status is told from the terminal, it is not
-   * continued after a restart, and it has no chat view or options. Offered once it is found.
+   * A CLI offered once its program is found on this computer.
    */
   extra?: true
   /** The vendor's own page on installing its CLI and signing in, for someone who has not yet. */
@@ -82,7 +81,7 @@ export const VENDORS: readonly Vendor[] = [
     // https://antigravity.google/docs/getting-started?tab=cli
     install: { windows: 'irm https://antigravity.google/cli/install.ps1 | iex', others: 'curl -fsSL https://antigravity.google/cli/install.sh | bash' } },
   { id: 'copilot', label: 'GitHub Copilot', command: 'copilot', extra: true },
-  { id: 'opencode', label: 'OpenCode', command: 'opencode', extra: true },
+  { id: 'opencode', label: 'OpenCode', command: 'opencode', extra: true, signIn: 'opencode auth login', setupUrl: 'https://opencode.ai/docs/cli/acp/' },
   // Its free sign-in moved to Antigravity (listed before the other CLIs); it keeps working with an API key.
   { id: 'gemini', label: 'Gemini CLI', command: 'gemini', extra: true },
   // Its maker's command-line agent has become Grok Build, so no setup page or install command is
