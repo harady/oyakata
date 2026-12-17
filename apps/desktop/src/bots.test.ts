@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { botOfSession, botSessionStarting, createBot, isBotFolder, listBots, newBotConversation, onBotRemoved, removeBot, startBots, updateBot } from './main/bots.ts'
+import { botOfSession, botSessionStarting, createBot, listBots, newBotConversation, onBotRemoved, removeBot, startBots, updateBot } from './main/bots.ts'
 
 // The bots are kept once per process, so this file holds a single story.
 test('a bot is made with its folder, keeps its role there at each start, and outlives a restart; removed, its folder stays', () => {
@@ -26,9 +26,6 @@ test('a bot is made with its folder, keeps its role there at each start, and out
     assert.equal(readFileSync(join(bot.folder, 'CLAUDE.md'), 'utf8'), '@AGENTS.md\n@MEMORY.md\n')
     assert.ok(existsSync(join(bot.folder, 'MEMORY.md')))
     assert.ok(existsSync(join(bot.folder, 'memory')))
-    assert.ok(isBotFolder(bot.folder))
-    assert.ok(isBotFolder(`${bot.folder}/`))
-    assert.equal(isBotFolder(project), false)
     assert.deepEqual(createBot({ name: 'NEWS', vendor: 'codex' }), { ok: false, error: 'Another bot has this name.' })
 
     // Its conversation with the person is its own; it writes its role again as it starts, and leaves its memory as the bot wrote it.
@@ -62,7 +59,6 @@ test('a bot is made with its folder, keeps its role there at each start, and out
     assert.deepEqual(removed, [bot.id])
     assert.deepEqual(listBots(), [])
     assert.ok(existsSync(join(bot.folder, 'MEMORY.md')))
-    assert.equal(isBotFolder(bot.folder), false)
     const again = createBot({ name: 'News', vendor: 'codex' })
     assert.ok(again.ok)
     assert.equal(again.bot.folder, join(data, 'bots', 'news-2'))

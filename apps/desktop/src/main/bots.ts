@@ -171,12 +171,3 @@ export function botSessionStarting(sessionId: string): boolean {
   }
   return true
 }
-
-/** Whether a folder is a bot's own: Oyakata made it and wrote what is in it, so its agent need not ask to trust it. */
-export function isBotFolder(path: string): boolean {
-  const norm = (p: string) => {
-    const plain = p.replace(/[\\/]+$/, '').replace(/\\/g, '/')
-    return process.platform === 'win32' ? plain.toLowerCase() : plain
-  }
-  return bots.some((b) => norm(b.folder) === norm(path))
-}
