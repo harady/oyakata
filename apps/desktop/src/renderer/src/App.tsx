@@ -161,6 +161,7 @@ import {
   type VendorAccount,
 } from '@oyakata/core'
 import { insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
+import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
 import { CodexWorktreeDialog } from './codexWorktree'
@@ -1680,67 +1681,69 @@ export function App() {
       />
       <div className="body" style={{ gridTemplateColumns: side.open ? `${sidebarWidth}px 1fr ${sideWidth(side)}px` : `${sidebarWidth}px 1fr` }}>
         <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />
-        <Sidebar
-          state={state}
-          statuses={statuses}
-          worktreeAttempts={worktreeAttempts}
-          onShowDraft={(id) => showSessionRef.current(id)}
-          elsewhere={elsewhere}
-          onGoTo={goTo}
-          onDropFiles={(id, files, workbenchId) => {
-            attachDroppedFiles(id, files)
-            if (workbenchId) goTo(id, workbenchId)
-            else showSessionRef.current(id)
-          }}
-          onNew={(cwd) => openNew({ cwd })}
-          onScheduled={openScheduled}
-          turns={turns.length}
-          onYourTurn={() => setOverlay('turn')}
-          shownSessionIds={new Set(panesOf(wb.layout).flatMap((p) => (p.sessionId ? [p.sessionId] : [])))}
-          focusedSessionId={findPane(wb.layout, focusedId)?.sessionId ?? null}
-          selectedScheduledTask={panesOf(wb.layout).some((p) => p.sessionId === SCHEDULED_TAB) ? scheduledChosen : null}
-          onShow={(id, split) => {
-            // Already held by a pane here: show that tab. Otherwise open it as a tab in the focused pane.
-            const holder = paneHolding(wb.layout, id)
-            if (split && holder?.sessionId !== id && findPane(wb.layout, focusedId)?.sessionId) {
-              const splitBeside = (l: LayoutNode) => dropSession(l, id, focusedId, 'right', paneHolding(l, id)?.id)
-              const next = splitBeside(wb.layout)
-              const pane = paneHolding(next, id)
-              if (next !== wb.layout && pane) {
-                changeLayout((l) => l === wb.layout ? next : splitBeside(l))
-                setFocusedPaneId(pane.id)
-                focusView(id)
-                return
+        <ErrorBoundary place="sidebar">
+          <Sidebar
+            state={state}
+            statuses={statuses}
+            worktreeAttempts={worktreeAttempts}
+            onShowDraft={(id) => showSessionRef.current(id)}
+            elsewhere={elsewhere}
+            onGoTo={goTo}
+            onDropFiles={(id, files, workbenchId) => {
+              attachDroppedFiles(id, files)
+              if (workbenchId) goTo(id, workbenchId)
+              else showSessionRef.current(id)
+            }}
+            onNew={(cwd) => openNew({ cwd })}
+            onScheduled={openScheduled}
+            turns={turns.length}
+            onYourTurn={() => setOverlay('turn')}
+            shownSessionIds={new Set(panesOf(wb.layout).flatMap((p) => (p.sessionId ? [p.sessionId] : [])))}
+            focusedSessionId={findPane(wb.layout, focusedId)?.sessionId ?? null}
+            selectedScheduledTask={panesOf(wb.layout).some((p) => p.sessionId === SCHEDULED_TAB) ? scheduledChosen : null}
+            onShow={(id, split) => {
+              // Already held by a pane here: show that tab. Otherwise open it as a tab in the focused pane.
+              const holder = paneHolding(wb.layout, id)
+              if (split && holder?.sessionId !== id && findPane(wb.layout, focusedId)?.sessionId) {
+                const splitBeside = (l: LayoutNode) => dropSession(l, id, focusedId, 'right', paneHolding(l, id)?.id)
+                const next = splitBeside(wb.layout)
+                const pane = paneHolding(next, id)
+                if (next !== wb.layout && pane) {
+                  changeLayout((l) => l === wb.layout ? next : splitBeside(l))
+                  setFocusedPaneId(pane.id)
+                  focusView(id)
+                  return
+                }
               }
-            }
-            if (holder) {
-              changeLayout((l) => activateTab(l, holder.id, id))
-              setFocusedPaneId(holder.id)
-            } else {
-              changeLayout((l) => setPaneSession(l, focusedId, id))
-            }
-            if (split) focusView(id)
-          }}
-          onRemove={(id) => void removeWithWorktree(id)}
-          onRemoveMany={(ids) => void removeSelectedWithWorktrees(ids)}
-          onRemoveWorkbench={removeWorkbenchWithConfirmation}
-          onArchive={(ids) => void archiveWithWorktree(ids)}
-          onUnarchive={(id) => update((s) => unarchiveSession(s, id))}
-          folderGone={folderGone}
-          pullRequestOf={pullRequestOf}
-          checksOf={checksOf}
-          onFixChecks={fixChecks}
-          autoFixOn={(s) => autoFixIds.has(s.id)}
-          onToggleAutoFix={(s) => setAutoFixIds((was) => { const next = new Set(was); if (!next.delete(s.id)) next.add(s.id); return next })}
-          onPullRequestState={updatePullRequestState}
-          onPullRequestChanged={changePullRequest}
-          onDragStart={(id) => startTabDrag({ sessionId: id, fromPaneId: null })}
-          onDragEnd={endTabDrag}
-          update={update}
-          onNewWorkbench={newWorkbench}
-          onSwitchWorkbench={switchWorkbench}
-          onSettings={() => setShowSettings(true)}
-        />
+              if (holder) {
+                changeLayout((l) => activateTab(l, holder.id, id))
+                setFocusedPaneId(holder.id)
+              } else {
+                changeLayout((l) => setPaneSession(l, focusedId, id))
+              }
+              if (split) focusView(id)
+            }}
+            onRemove={(id) => void removeWithWorktree(id)}
+            onRemoveMany={(ids) => void removeSelectedWithWorktrees(ids)}
+            onRemoveWorkbench={removeWorkbenchWithConfirmation}
+            onArchive={(ids) => void archiveWithWorktree(ids)}
+            onUnarchive={(id) => update((s) => unarchiveSession(s, id))}
+            folderGone={folderGone}
+            pullRequestOf={pullRequestOf}
+            checksOf={checksOf}
+            onFixChecks={fixChecks}
+            autoFixOn={(s) => autoFixIds.has(s.id)}
+            onToggleAutoFix={(s) => setAutoFixIds((was) => { const next = new Set(was); if (!next.delete(s.id)) next.add(s.id); return next })}
+            onPullRequestState={updatePullRequestState}
+            onPullRequestChanged={changePullRequest}
+            onDragStart={(id) => startTabDrag({ sessionId: id, fromPaneId: null })}
+            onDragEnd={endTabDrag}
+            update={update}
+            onNewWorkbench={newWorkbench}
+            onSwitchWorkbench={switchWorkbench}
+            onSettings={() => setShowSettings(true)}
+          />
+        </ErrorBoundary>
         <main className="layout-root">
           <EditorJumpContext.Provider value={{
             request: editorJump,
@@ -1769,21 +1772,23 @@ export function App() {
           ))}
           {drag && edgeOver && <div className={`edge-shadow edge-shadow-${edgeOver}`} aria-hidden="true" />}
         </main>
-        {side.open && <RightSidebar
-          folder={sideFolder}
-          busy={sideBusy}
-          onOpenFile={openFileTab}
-          onPreviewHtml={previewHtmlBeside}
-          history={historyProps}
-          notes={sideNotes}
-          onAskToResolve={sideFolder && shownSession && shownSession.vendor !== 'shell' ? (paths) => draftForAgent(shownSession,
-            ['Review and resolve the Git conflicts in this checkout.',
-              'Use git status to check the operation and inspect the base, current, and incoming versions before editing.',
-              'Preserve unrelated changes. Leave the merge or rebase in progress and explain the proposed resolutions.',
-              'Conflicting files:', ...paths.map((path) => JSON.stringify(path))].join('\n')) : undefined}
-          reviewSessionId={sideFolder && shownSession && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
-          draftSessionId={sideFolder && (shownSession?.vendor === 'claude' || shownSession?.vendor === 'codex') ? shownSession.id : undefined}
-        />}
+        {side.open && <ErrorBoundary place="right-sidebar">
+          <RightSidebar
+            folder={sideFolder}
+            busy={sideBusy}
+            onOpenFile={openFileTab}
+            onPreviewHtml={previewHtmlBeside}
+            history={historyProps}
+            notes={sideNotes}
+            onAskToResolve={sideFolder && shownSession && shownSession.vendor !== 'shell' ? (paths) => draftForAgent(shownSession,
+              ['Review and resolve the Git conflicts in this checkout.',
+                'Use git status to check the operation and inspect the base, current, and incoming versions before editing.',
+                'Preserve unrelated changes. Leave the merge or rebase in progress and explain the proposed resolutions.',
+                'Conflicting files:', ...paths.map((path) => JSON.stringify(path))].join('\n')) : undefined}
+            reviewSessionId={sideFolder && shownSession && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
+            draftSessionId={sideFolder && (shownSession?.vendor === 'claude' || shownSession?.vendor === 'codex') ? shownSession.id : undefined}
+          />
+        </ErrorBoundary>}
         <BrowserLayer pages={shownPages} openPages={state.browserPages} profiles={state.settings?.browserProfiles} cleanUserAgent={state.settings?.cleanBrowserUserAgent === true} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
       </div>
       <UsageBar state={state} update={update} />
