@@ -1,18 +1,22 @@
-// An item's question in "Your turn": the question, what the asker added, its choices as buttons
-// (the recommended one marked) and a box for an answer of the person's own. The answer is kept on
-// the item first (by the main process), then given to the session that asked as the person's words.
+// An item's question in "Your turn", on the computer and on the phone: the question, what the asker
+// added, its choices as buttons (the recommended one marked) and a box for an answer of the
+// person's own. The answer is kept on the item first, then given to the session that asked as the
+// person's words: `answer` does both, where the page is.
 
 import { useState, type KeyboardEvent } from 'react'
-import type { Item, ItemAsk, Session } from '@oyakata/core'
+import type { ItemAsk } from '@oyakata/core'
 import { t } from './i18n'
 import { useSendWithModifierEnter } from './sendKeyChoice'
 
+export type ItemAnswerGiven = { choice: number } | { text: string }
+/** Kept on the item, and whether it reached the session that asked; or why it was not kept. */
+export type ItemAnswerDone = { ok: true; sent: boolean } | { ok: false; error: string }
+
 export function ItemAnswer(props: {
-  item: Item & { ask: ItemAsk }
-  /** The session that asked, while it is there. */
-  asker?: Session
-  /** Gives the answer to the asking session; whether it went. */
-  send: (session: Session, text: string) => Promise<boolean>
+  item: { n: number; ask: Pick<ItemAsk, 'question' | 'detail' | 'choices' | 'recommended'> }
+  /** The session that asked is gone: the answer can only be kept. */
+  askerGone?: boolean
+  answer: (given: ItemAnswerGiven) => Promise<ItemAnswerDone>
   /**
    * The answer is being kept and sent. Keeping it takes the question off the item at once, so the
    * row must be held until `onSettled` (sent or not), or what went wrong would go with it.
@@ -21,7 +25,7 @@ export function ItemAnswer(props: {
   onSettled: (sent: boolean) => void
   autoFocus?: boolean
 }) {
-  const { item, asker } = props
+  const { item } = props
   const { ask } = item
   const [own, setOwn] = useState('')
   const [busy, setBusy] = useState(false)
@@ -30,20 +34,19 @@ export function ItemAnswer(props: {
   const [kept, setKept] = useState(false)
   const modifierSends = useSendWithModifierEnter()
 
-  const answer = async (given: { choice: number } | { text: string }) => {
+  const answer = async (given: ItemAnswerGiven) => {
     setBusy(true)
     setError('')
     props.onAnswering()
     let sent = false
     try {
-      const answered = await window.oyakata.answerItem(item.n, given)
-      if (!answered.ok) {
-        setError(t(answered.error))
+      const done = await props.answer(given).catch((): ItemAnswerDone => ({ ok: false, error: 'The answer could not be sent. Try again.' }))
+      if (!done.ok) {
+        setError(t(done.error))
         return
       }
       setKept(true)
-      sent = asker ? await props.send(asker, answered.message).catch(() => false) : false
-      window.oyakata.itemAnswerSent(item.n, sent)
+      sent = done.sent
       if (!sent) setError(t('Your answer is kept on the item, but the session that asked could not be reached.'))
     } finally {
       setBusy(false)
@@ -63,7 +66,7 @@ export function ItemAnswer(props: {
       {ask.detail && <p className="item-detail">{ask.detail}</p>}
       <div className="item-choices" role="group" aria-label={t('Choices')}>
         {ask.choices.map((choice, i) => (
-          <button key={i} type="button" className={ask.recommended === i ? 'primary' : 'mini'} disabled={busy || kept} autoFocus={props.autoFocus && i === (ask.recommended ?? 0)} onClick={() => void answer({ choice: i })}>
+          <button key={i} type="button" className={ask.recommended === i ? 'mini item-choice-recommended' : 'mini'} disabled={busy || kept} autoFocus={props.autoFocus && i === (ask.recommended ?? 0)} onClick={() => void answer({ choice: i })}>
             {choice}
             {ask.recommended === i && <span className="item-recommended"> · {t('Recommended')}</span>}
           </button>
@@ -74,7 +77,7 @@ export function ItemAnswer(props: {
         <textarea rows={1} value={own} disabled={busy || kept} placeholder={t('Or answer in your own words')} aria-label={t('Answer in your own words')} onChange={(e) => setOwn(e.target.value)} onKeyDown={onKeyDown} />
         <button type="button" className="mini" disabled={busy || kept || !own.trim()} onClick={() => void answer({ text: own })}>{t('Send')}</button>
       </div>
-      {!asker && <p className="item-note">{t('The session that asked is gone. Your answer is kept on the item.')}</p>}
+      {props.askerGone && <p className="item-note">{t('The session that asked is gone. Your answer is kept on the item.')}</p>}
       {error && <p className="item-note error" role="alert">{error}</p>}
     </div>
   )

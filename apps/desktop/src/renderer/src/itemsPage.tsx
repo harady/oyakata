@@ -1,12 +1,13 @@
 // The items' page, a tab like the scheduled tasks' page: every item in groups by state (the ones
-// that need the person first), filtered by the bot that owns them. An item opens to its goal,
-// its question and answer, its links and its log. A question is answered in Your turn, the one
-// place for answers.
+// that need the person first), filtered by the bot that owns them. An item opens to its goal, its
+// question (answered there, with the same part as in Your turn), its answer, its links and its log.
 
 import { useEffect, useState } from 'react'
 import { isClosed, sortItems, type Bot, type Item, type ItemOwner, type Session } from '@oyakata/core'
 import { t } from './i18n'
 import { useItems } from './items'
+import { ItemAnswer } from './itemAnswer'
+import { answerOnComputer } from './yourTurn'
 
 type Group = { key: string; label: string; open: boolean; has: (item: Item) => boolean }
 
@@ -29,12 +30,32 @@ function useBots(): Bot[] {
   return bots
 }
 
-const timeText = (at: number) => new Date(at).toLocaleString()
+/** A time: only the time of day when it is today. */
+function timeText(at: number): string {
+  const when = new Date(at)
+  return when.toDateString() === new Date().toDateString() ? when.toLocaleTimeString() : when.toLocaleString()
+}
+
+const SENT = 'The answer was sent to the session that asked'
+const NOT_SENT = 'The answer could not be sent to the session that asked; it is kept here'
+
+/** The log as shown, newest first: an answer and whether it was sent are one line. */
+function logLines(log: Item['log']): { at: number; by: string; what: string }[] {
+  const lines: { at: number; by: string; what: string }[] = []
+  for (const entry of log) {
+    const last = lines.at(-1)
+    if (last && last.what.startsWith('Answered: ') && (entry.what === SENT || entry.what === NOT_SENT)) {
+      last.what += entry.what === SENT ? ' (sent to the session that asked)' : ' (it could not be sent to the session that asked)'
+      continue
+    }
+    lines.push({ ...entry })
+  }
+  return lines.reverse()
+}
 
 export function ItemsPage(props: {
   sessions: readonly Session[]
   onOpenSession: (sessionId: string) => void
-  onYourTurn: () => void
 }) {
   const items = useItems()
   const bots = useBots()
@@ -73,7 +94,7 @@ export function ItemsPage(props: {
               <ul>
                 {inGroup.map((item) => (
                   <ItemRow key={item.n} item={item} open={opened === item.n} onToggle={() => setOpened(opened === item.n ? null : item.n)}
-                    ownerName={ownerName} byName={byName} sessionTitle={sessionTitle} onOpenSession={props.onOpenSession} onYourTurn={props.onYourTurn} />
+                    ownerName={ownerName} byName={byName} sessions={props.sessions} onOpenSession={props.onOpenSession} />
                 ))}
               </ul>
             </details>
@@ -90,11 +111,12 @@ function ItemRow(props: {
   onToggle: () => void
   ownerName: (owner: ItemOwner) => string
   byName: (by: string) => string
-  sessionTitle: (id: string) => string | undefined
+  sessions: readonly Session[]
   onOpenSession: (sessionId: string) => void
-  onYourTurn: () => void
 }) {
   const { item } = props
+  const sessionTitle = (id: string) => props.sessions.find((s) => s.id === id)?.title
+  const asker = item.ask ? props.sessions.find((s) => s.id === item.ask!.by) : undefined
   // What the row says after its title: the question, or what it waits for, or how it ended.
   const said = item.ask?.question ?? (item.waitingFor ? t('Waits for {what}', { what: item.waitingFor.text }) : item.result)
   return (
@@ -110,16 +132,7 @@ function ItemRow(props: {
           {item.goal && <p><span className="items-label">{t('Goal')}</span> {item.goal}</p>}
           {item.waitingFor?.until !== undefined && <p><span className="items-label">{t('Until')}</span> {timeText(item.waitingFor.until)}</p>}
           {item.ask && (
-            <div className="items-ask">
-              <p className="item-question">{item.ask.question}</p>
-              {item.ask.detail && <p className="item-detail">{item.ask.detail}</p>}
-              <ol>
-                {item.ask.choices.map((choice, i) => (
-                  <li key={i}>{choice}{item.ask!.recommended === i && <span className="item-recommended"> · {t('Recommended')}</span>}</li>
-                ))}
-              </ol>
-              <button type="button" className="primary" onClick={props.onYourTurn}>{t('Answer in Your turn')}</button>
-            </div>
+            <ItemAnswer key={item.ask.at} item={{ n: item.n, ask: item.ask }} askerGone={!asker} answer={(given) => answerOnComputer(item.n, asker, given)} onAnswering={() => {}} onSettled={() => {}} />
           )}
           {item.answer && (
             <p><span className="items-label">{t('Your answer')}</span> {item.answer.text} <span className="items-at">{timeText(item.answer.at)}</span></p>
@@ -128,14 +141,14 @@ function ItemRow(props: {
           {(item.links.sessions.length > 0 || item.links.urls.length > 0) && (
             <div className="items-links">
               {item.links.sessions.map((id) => {
-                const title = props.sessionTitle(id)
+                const title = sessionTitle(id)
                 return title ? <button key={id} type="button" className="mini" onClick={() => props.onOpenSession(id)}>{title}</button> : null
               })}
               {item.links.urls.map((url) => <a key={url} href={url} target="_blank" rel="noreferrer">{url}</a>)}
             </div>
           )}
           <ol className="items-log" aria-label={t('Log')}>
-            {[...item.log].reverse().map((entry, i) => (
+            {logLines(item.log).map((entry, i) => (
               <li key={i}><span className="items-at">{timeText(entry.at)}</span> {props.byName(entry.by)}: {entry.what}</li>
             ))}
           </ol>

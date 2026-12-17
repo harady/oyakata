@@ -2248,9 +2248,9 @@ export const ja: Readonly<Record<string, string>> = {
   'No items yet. An agent keeps work you care about here with oyakata item, and asks you about it in Your turn.': 'まだ案件はありません。エージェントが oyakata item で大事な仕事をここに残し、あなたの番で問いを出します。',
   'Waits for {what}': '{what}を待っています',
   Until: '期限',
-  'Answer in Your turn': 'あなたの番で答える',
   'Your answer': 'あなたの答え',
   Why: '理由',
   Result: '結果',
   Log: '記録',
+  'The answer could not be sent. Try again.': '答えを送れませんでした。もう一度お試しください。',
 }

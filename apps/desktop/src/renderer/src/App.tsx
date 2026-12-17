@@ -1082,7 +1082,6 @@ export function App() {
     scheduledChosen,
     onChooseScheduled: setScheduledChosen,
     onOpenSession: (id: string) => showSessionRef.current(id),
-    onYourTurn: () => setOverlay('turn'),
     sessionsById,
     folders,
     onNewHere: (paneId: string) => openNew({ paneId }),
