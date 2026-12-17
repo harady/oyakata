@@ -460,12 +460,23 @@ export function firstPromptOf(vendor: HistoryVendor, head: string, whole: boolea
 }
 
 /**
- * The latest turns of a conversation (at most `count`, the oldest first), from the tail of its
- * file, each cut to `chars` characters.
+ * Whether a line says it was written at `time` or before: Claude Code and Codex say `timestamp`,
+ * Antigravity `created_at`. A line that gives no time does not say so.
  */
-export function latestTurnsOf(vendor: HistoryVendor, tail: string, whole: boolean, count = 6, chars = TURN_CHARS): PastTurn[] {
+function writtenBy(line: string, time: number): boolean {
+  const o = parse(line)
+  return !!o && Date.parse(str(o.timestamp) || str(o.created_at)) <= time
+}
+
+/**
+ * The latest turns of a conversation (at most `count`, the oldest first), from the tail of its
+ * file, each cut to `chars` characters. With `until`, the latest as of that time.
+ */
+export function latestTurnsOf(vendor: HistoryVendor, tail: string, whole: boolean, count = 6, chars = TURN_CHARS, until?: number): PastTurn[] {
   const turns: PastTurn[] = []
   const lines = wholeLines(tail, 'tail', whole)
+  // Lines with no time of their own lie among later ones too: they go with them.
+  if (until !== undefined) while (lines.length && !writtenBy(lines[lines.length - 1]!, until)) lines.pop()
   if (vendor === 'grok' || vendor === 'antigravity') {
     for (let i = lines.length - 1; i >= 0 && turns.length < count; i--) {
       const turn = turnOfLine(vendor, lines[i]!)

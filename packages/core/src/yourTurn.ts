@@ -4,7 +4,7 @@
 // news for the agents; see delegatedTurns.ts). The one that has waited longest comes first.
 
 import { jumpItems, type JumpItem } from './jumpPalette.ts'
-import type { AppState } from './index.ts'
+import type { AppState, Session } from './index.ts'
 import type { MobileSession } from './mobile.ts'
 import type { SessionStatus } from './status.ts'
 
@@ -20,6 +20,14 @@ export interface TurnItem extends JumpItem {
 export function isPersonsTurn(status: SessionStatus, unread: boolean, forAgent = false): boolean {
   if (status === 'needs-approval') return true
   return unread && !forAgent && (status === 'waiting' || status === 'quiet')
+}
+
+/**
+ * The time "Your turn" goes by for a session: when the turn of the person's they have not looked at
+ * ended, if the app kept that, else when it last changed. A question waits from when it was asked.
+ */
+export function turnSince(session: Pick<Session, 'yourTurnAt' | 'lastActiveAt' | 'createdAt'>, status: SessionStatus): number {
+  return (status === 'needs-approval' ? undefined : session.yourTurnAt) ?? session.lastActiveAt ?? session.createdAt
 }
 
 /** Whether a note a phone was sent of a session still says something: nobody has looked at it yet, nor answered it. */
@@ -52,6 +60,6 @@ export function phoneMayMarkRead(sessions: readonly MobileSession[], sessionId: 
 export function yourTurnItems(state: AppState, statusOf: (sessionId: string) => SessionStatus): TurnItem[] {
   return jumpItems(state, statusOf, '', null)
     .filter((item) => item.session.vendor !== 'shell' && isPersonsTurn(item.status, !!item.session.unread, !!item.session.unreadForAgent))
-    .map((item) => ({ ...item, since: item.session.lastActiveAt ?? item.session.createdAt }))
+    .map((item) => ({ ...item, since: turnSince(item.session, item.status) }))
     .sort((a, b) => a.since - b.since)
 }

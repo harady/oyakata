@@ -10,9 +10,11 @@ import { sessionConversationFile } from './sessionConversationFile.ts'
 
 /** How much of the end of a conversation's file is read: enough for its latest turns past long tool output. */
 const READ_BYTES = 1024 * 1024
+/** How much to read for an answer that later turns have followed. */
+const EARLIER_BYTES = 8 * 1024 * 1024
 
 /** The latest `last` turns of a session's conversation; null when its file is not found or cannot be read. */
-async function readTurns(session: Session, last: number, since?: { file?: string; size: number }): Promise<PastTurn[] | null> {
+async function readTurns(session: Session, last: number, since?: { file?: string; size: number }, until?: number): Promise<PastTurn[] | null> {
   const found = sessionConversationFile(session)
   if (!found) return null
   const { vendor, file } = found
@@ -21,10 +23,10 @@ async function readTurns(session: Session, last: number, since?: { file?: string
     try {
       const size = (await handle.stat()).size
       const start = since && since.file === file && since.size <= size ? since.size : 0
-      const n = Math.min(READ_BYTES, size - start)
+      const n = Math.min(until === undefined ? READ_BYTES : EARLIER_BYTES, size - start)
       const buf = Buffer.alloc(n)
       const { bytesRead } = await handle.read(buf, 0, n, size - n)
-      return latestTurnsOf(vendor, buf.subarray(0, bytesRead).toString('utf8'), n >= size - start, last, since ? READ_BYTES : SESSION_READ_TURN_CHARS)
+      return latestTurnsOf(vendor, buf.subarray(0, bytesRead).toString('utf8'), n >= size - start, last, since ? READ_BYTES : SESSION_READ_TURN_CHARS, until)
     } finally {
       await handle.close()
     }
@@ -40,11 +42,15 @@ export async function readSession(session: Session, status: SessionStatus | unde
   return { ok: true, message: sessionReadText(session, status, turns) }
 }
 
-/** A session's last answer, if its conversation can be read and ends with one. */
-export async function lastAnswer(session: Session): Promise<string | undefined> {
+/**
+ * A session's last answer, if its conversation can be read and ends with one. With `until`, the one
+ * it ended with at that time, or the latest if that is no longer within reach.
+ */
+export async function lastAnswer(session: Session, until?: number): Promise<string | undefined> {
   if (sessionReadRefusal(session)) return undefined
-  const turns = await readTurns(session, 1)
-  return turns ? lastAnswerOf(turns) : undefined
+  const turns = await readTurns(session, 1, undefined, until)
+  const answer = turns ? lastAnswerOf(turns) : undefined
+  return answer === undefined && until !== undefined ? lastAnswer(session) : answer
 }
 
 /** Bind a wait to new transcript records, even if the last turn before delivery had an answer. */

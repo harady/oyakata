@@ -40,6 +40,10 @@ let settings: AppSettings | undefined
 const unread = new Set<string>()
 /** Of the unread, the sessions whose last finished turn was for another agent (the person's "Your turn" leaves them out). */
 const forAgent = new Set<string>()
+/** Of the unread, when the person's latest turn ended (see Session.yourTurnAt). */
+const yourTurnAt = new Map<string, number>()
+/** The agents whose conversations say when each line was written, so an earlier answer can be read. */
+const TIMED: readonly VendorId[] = ['claude', 'codex', 'antigravity']
 const lastActive = new Map<string, number>()
 const lastNotified = new Map<string, number>()
 /** Sessions at work for another agent (see sessionMail.ts, which says so). */
@@ -91,12 +95,14 @@ export function noteState(state: unknown): void {
       if (x.unread === true) {
         unread.add(id)
         if (x.unreadForAgent === true) forAgent.add(id)
+        else if (typeof x.yourTurnAt === 'number' && Number.isFinite(x.yourTurnAt)) yourTurnAt.set(id, x.yourTurnAt)
       }
       if (typeof x.lastActiveAt === 'number' && Number.isFinite(x.lastActiveAt)) lastActive.set(id, x.lastActiveAt)
     }
     // Archive clears the mark. Undo can put back the mark the session had before archiving.
     if (x.archived === true && unread.delete(id)) {
       forAgent.delete(id)
+      yourTurnAt.delete(id)
       changed = true
     }
     if (wasArchived && x.archived !== true && x.unread === true && !unread.has(id)) {
@@ -112,6 +118,7 @@ export function noteState(state: unknown): void {
     lastActive.delete(id)
     delegated.forget(id)
     forAgent.delete(id)
+    yourTurnAt.delete(id)
     if (unread.delete(id)) changed = true
   }
   known = true
@@ -126,7 +133,12 @@ export function withAttention<T>(state: T): T {
 }
 
 export function attentionMarks(): AttentionMarks {
-  return { unread: [...unread], forAgent: [...forAgent], askedByAgent: delegated.kept(), lastActive: Object.fromEntries(lastActive) }
+  return { unread: [...unread], forAgent: [...forAgent], askedByAgent: delegated.kept(), lastActive: Object.fromEntries(lastActive), yourTurnAt: Object.fromEntries(yourTurnAt) }
+}
+
+/** When the person's latest turn they have not looked at ended, if kept. */
+export function turnEndedAt(sessionId: string): number | undefined {
+  return yourTurnAt.get(sessionId)
 }
 
 /** A person changes a Codex chat's goal. One set, reworded or resumed puts it to work for them, with no prompt. */
@@ -159,6 +171,10 @@ export function noteStatus(sessionId: string, before: SessionStatus, after: Sess
       if (forAgentTurn) forAgent.add(sessionId)
       changed = true
     } else if (!forAgentTurn && forAgent.delete(sessionId)) changed = true
+    if (reason === 'finished' && !forAgentTurn && TIMED.includes(session.vendor)) {
+      yourTurnAt.set(sessionId, Date.now())
+      changed = true
+    }
     // Its end is news for the agents; what it asks of the person is not.
     if (!(forAgentTurn && reason === 'finished')) notifyOf(sessionId, session, reason)
   }
@@ -188,6 +204,7 @@ export function setUnread(sessionId: string, on: boolean): void {
   // Marked by the person: theirs, whatever the turn was.
   if (on ? unread.has(sessionId) && !forAgent.has(sessionId) : !unread.has(sessionId)) return
   forAgent.delete(sessionId)
+  yourTurnAt.delete(sessionId)
   if (on) unread.add(sessionId)
   else unread.delete(sessionId)
   hooks?.changed()
@@ -198,6 +215,7 @@ export function clearUnread(): void {
   if (!unread.size) return
   unread.clear()
   forAgent.clear()
+  yourTurnAt.clear()
   hooks?.changed()
 }
 
@@ -206,6 +224,7 @@ export function seen(sessionIds: readonly string[]): void {
   let changed = false
   for (const id of sessionIds) {
     forAgent.delete(id)
+    yourTurnAt.delete(id)
     if (unread.delete(id)) changed = true
   }
   if (changed) hooks?.changed()

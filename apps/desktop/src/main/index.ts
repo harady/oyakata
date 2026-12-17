@@ -63,7 +63,7 @@ import { startHookServer } from '../host/hookServer'
 import { startTelemetry } from './telemetry'
 import { proxyFromEnv } from './proxyFromEnv'
 import { startKeepAwake } from './keepAwake'
-import { delegated, noteStatus, setUnread, startAttention } from './attention'
+import { delegated, noteStatus, setUnread, startAttention, turnEndedAt } from './attention'
 import { handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
 import { terminalReadCommand } from './terminalRead'
@@ -691,7 +691,7 @@ app.whenReady().then(async () => {
       pendingApprovals: () => pendingApprovals(),
       lastAnswer: async (sessionId) => {
         const session = sessionById(sessionId)
-        return (session && (await lastAnswer(session))) ?? ''
+        return (session && (await lastAnswer(session, statuses.get(sessionId)?.status === 'needs-approval' ? undefined : turnEndedAt(sessionId)))) ?? ''
       },
       composerList: async (sessionId, kind) => {
         const session = sessionById(sessionId)

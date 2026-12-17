@@ -184,3 +184,12 @@ test('the cleanup window takes only the days it offers, and anything else is the
   assert.equal(cleanupDays(90), 90)
   for (const bad of [0, 1, -5, 30.5, 365, '7', null, undefined, NaN]) assert.equal(cleanupDays(bad), 30)
 })
+
+test('when the person\'s turn ended is kept only while the session waits for them', () => {
+  const marked = withAttentionMarks(stateWith(session('a', 1)), { unread: ['a'], lastActive: {}, yourTurnAt: { a: 7 } })
+  assert.equal(marked.sessions[0]!.yourTurnAt, 7)
+  assert.equal(parseState(JSON.parse(JSON.stringify(marked)))!.sessions[0]!.yourTurnAt, 7)
+  assert.equal(setSessionUnread(marked, 'a', false).sessions[0]!.yourTurnAt, undefined)
+  assert.equal(archiveSession(marked, 'a').sessions[0]!.yourTurnAt, undefined)
+  assert.equal(withAttentionMarks(marked, { unread: [], lastActive: {}, yourTurnAt: { a: 7 } }).sessions[0]!.yourTurnAt, undefined)
+})

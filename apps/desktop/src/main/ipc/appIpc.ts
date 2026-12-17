@@ -15,7 +15,7 @@ import { answerBrowserAccess, pendingBrowserAccess } from '../agentBrowser'
 import { appState, keepState, savedSettings, sessionById, statePath } from '../appState'
 import { lastAnswer } from '../sessionRead'
 import { saveAttachment } from '../attachments'
-import { clearUnread, setUnread } from '../attention'
+import { clearUnread, setUnread, turnEndedAt } from '../attention'
 import { chatImageFile, chatImagePath, grokImageNamed } from '../chatImages'
 import { readCodexInfo } from '../chatWatch'
 import { codexServerPermissions } from '../codexAppServerSessions'
@@ -592,7 +592,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('approval:pending', () => pendingApprovals())
   ipcMain.handle('session:lastAnswer', async (_e, id: unknown) => {
     const session = typeof id === 'string' ? sessionById(id) : undefined
-    return (session && (await lastAnswer(session))) ?? ''
+    // A question is read with what was said just now; a finished turn, as the person's own ended.
+    return (session && (await lastAnswer(session, statuses.get(session.id)?.status === 'needs-approval' ? undefined : turnEndedAt(session.id)))) ?? ''
   })
   // The value of a secret goes by this channel and no other: to the file, never to a reply or a log.
   ipcMain.handle('secret:pending', () => pendingSecrets())

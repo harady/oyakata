@@ -6,6 +6,13 @@
 import { clearSession } from './layout.ts'
 import type { AppState, Session, SessionStatus } from './index.ts'
 
+/** Sets when the person's turn ended, or forgets it. */
+function withTurnAt(s: Session, at: number | undefined): Session {
+  if (s.yourTurnAt === at) return s
+  const { yourTurnAt: _yourTurnAt, ...rest } = s
+  return at === undefined ? rest : { ...rest, yourTurnAt: at }
+}
+
 function updateSession(state: AppState, id: string, fn: (s: Session) => Session): AppState {
   let changed = false
   const sessions = state.sessions.map((s) => {
@@ -36,7 +43,8 @@ export function setSessionPinned(state: AppState, id: string, pinned: boolean): 
  * turn unless `forAgent` says the turn was another agent's (see delegatedTurns.ts).
  */
 export function setSessionUnread(state: AppState, id: string, unread: boolean, forAgent = false): AppState {
-  return updateSession(state, id, (s) => (s.archived && unread ? s : withFlag(withFlag(s, 'unread', unread), 'unreadForAgent', unread && forAgent)))
+  // Marked by hand, there is no one turn to show: the latest.
+  return updateSession(state, id, (s) => (s.archived && unread ? s : withTurnAt(withFlag(withFlag(s, 'unread', unread), 'unreadForAgent', unread && forAgent), unread ? s.yourTurnAt : undefined)))
 }
 
 /**
@@ -45,7 +53,7 @@ export function setSessionUnread(state: AppState, id: string, unread: boolean, f
  */
 export function archiveSession(state: AppState, id: string, now = Date.now()): AppState {
   const next = updateSession(state, id, (s) => {
-    const put = withFlag(withFlag(withFlag(withFlag(s, 'archived', true), 'pinned', false), 'unread', false), 'unreadForAgent', false)
+    const put = withTurnAt(withFlag(withFlag(withFlag(withFlag(s, 'archived', true), 'pinned', false), 'unread', false), 'unreadForAgent', false), undefined)
     return put === s ? s : { ...put, archivedAt: now }
   })
   if (next === state) return state
@@ -115,6 +123,8 @@ export interface AttentionMarks {
   /** Those another agent was the last to speak to (see delegatedTurns.ts). */
   askedByAgent?: readonly string[]
   lastActive: Readonly<Record<string, number>>
+  /** Of the unread, when the person's latest turn ended (see Session.yourTurnAt). */
+  yourTurnAt?: Readonly<Record<string, number>>
 }
 
 /**
@@ -131,6 +141,7 @@ export function withAttentionMarks(state: AppState, marks: AttentionMarks): AppS
     let next = withFlag(s, 'unread', unread.has(s.id) && !s.archived)
     next = withFlag(next, 'unreadForAgent', next.unread === true && forAgent.has(s.id))
     next = withFlag(next, 'askedByAgent', askedByAgent.has(s.id))
+    next = withTurnAt(next, next.unread && !next.unreadForAgent ? marks.yourTurnAt?.[s.id] : undefined)
     const at = marks.lastActive[s.id]
     if (typeof at === 'number' && Number.isFinite(at) && at !== next.lastActiveAt) next = { ...next, lastActiveAt: at }
     if (next !== s) changed = true
