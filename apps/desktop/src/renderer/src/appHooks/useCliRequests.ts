@@ -5,7 +5,7 @@ import { t } from '../i18n'
 import { noteOlderBase } from '../worktreeSetupBar'
 import { setUpWorktree } from './setUpWorktree'
 
-export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn: (s: AppState) => AppState) => void, setCliChanges: Dispatch<SetStateAction<ReadonlyMap<string, OpenChangeRequest>>>) {
+export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn: (s: AppState) => AppState) => void, setCliChanges: Dispatch<SetStateAction<ReadonlyMap<string, OpenChangeRequest>>>, botConversations: RefObject<ReadonlySet<string>>) {
   // `oyakata session rename` and `oyakata workbench rename`, run inside a session.
   useEffect(
     () =>
@@ -146,7 +146,8 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     }
     const launch = vendor === 'shell' ? undefined : { ...latestDefaults, ...(finalPermission.permission ? { permission: finalPermission.permission } : {}) }
     const view = newSessionView(latest.settings, vendor, request.view)
-    const input = { id: newId('s'), vendor, cwd, title: request.name, launch, worktree, now: Date.now(), view }
+    // A bot's work goes beside its conversation, in its workbench's other pane.
+    const input = { id: newId('s'), vendor, cwd, title: request.name, launch, worktree, now: Date.now(), view, apart: botConversations.current?.has(callerId) === true }
     const { session } = addStartedSession(stateRef.current ?? current, callerId, input)
     update((s) => addStartedSession(s, callerId, input).state)
     if (olderBase) noteOlderBase(session.id, olderBase)

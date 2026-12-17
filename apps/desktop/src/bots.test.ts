@@ -12,7 +12,7 @@ test('a bot is made with its folder, keeps its role there at each start, and out
   mkdirSync(project)
   let changes = 0
   try {
-    startBots(data, () => changes++)
+    startBots(data, () => changes++, () => ['orange', 'violet'])
     assert.deepEqual(listBots(), [])
 
     assert.deepEqual(createBot({ name: 'News', vendor: 'claude', projects: [join(data, 'nowhere')] }), { ok: false, error: `The folder is not there: ${join(data, 'nowhere')}` })
@@ -22,6 +22,8 @@ test('a bot is made with its folder, keeps its role there at each start, and out
     assert.match(bot.id, /^bot_/)
     assert.equal(bot.folder, join(data, 'bots', 'news'))
     assert.equal(changes, 1)
+    // A colour no workbench has.
+    assert.equal(bot.color, 'green')
     assert.match(readFileSync(join(bot.folder, 'AGENTS.md'), 'utf8'), /Read the news\./)
     assert.equal(readFileSync(join(bot.folder, 'CLAUDE.md'), 'utf8'), '@AGENTS.md\n@MEMORY.md\n')
     assert.ok(existsSync(join(bot.folder, 'MEMORY.md')))

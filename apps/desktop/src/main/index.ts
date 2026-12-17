@@ -39,6 +39,7 @@ import {
   keepAwakeMode,
   subagentDescription,
   subagentMetaPath,
+  isWorkbenchColor,
 } from '@oyakata/core'
 import { noteSubagentRecord } from './subagentRecords'
 import { logsFolder, startLog } from './appLog'
@@ -732,7 +733,10 @@ app.whenReady().then(async () => {
     })
   }
   // Read before any page asks for them; each page is told when they change.
-  startBots(app.getPath('userData'), () => send('bots:changed'))
+  startBots(app.getPath('userData'), () => send('bots:changed'), () => {
+    const workbenches = (appState() as { workbenches?: { color?: unknown }[] } | null)?.workbenches
+    return (Array.isArray(workbenches) ? workbenches : []).flatMap((w) => (isWorkbenchColor(w?.color) ? [w.color] : []))
+  })
   registerIpc(draftAttachments)
   startTelemetry(appState)
   // Each page is told when the items change.

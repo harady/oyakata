@@ -38,7 +38,11 @@ import {
   sessionsInLayout,
   setWorkbenchColor,
   workbenchesShowing,
+  botSessionTest,
+  botWorkbenchIds,
+  botWorkSessions,
   type AppState,
+  type Bot,
   type PullRequest,
   type PullRequestCheck,
   type Session,
@@ -52,12 +56,14 @@ import * as terminals from './terminalPool'
 import { AgentMark, BranchIcon } from './agentMark'
 import { ArchivedView } from './archivedView'
 import { t } from './i18n'
+import { itemsOf, useItems } from './items'
 import { ChecksMark, PullRequestActivityDialog } from './checks'
 import { PullRequestMergeDialog, PullRequestReviewersDialog } from './pullRequestLand'
 import { GitHubIssuesDialog } from './githubIssues'
 import { ProjectPullRequestsDialog } from './projectPullRequests'
 import { useDetachedWorktreePaths } from './gitHead'
 import { ScheduledTaskLinks } from './scheduled'
+import { BotFace } from './bots'
 import { SubagentDialog } from './subagentDialog'
 import { AttentionBadge, AttentionDot, ClockIcon, PinIcon, PullRequestBadge, StatusBadge, WindowIcon } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
@@ -135,6 +141,14 @@ function SidebarLists(props: {
   onPullRequestChanged: (root: string, branch: string, was: PullRequest, now: PullRequest) => void
   /** Opens the New session page, with this folder chosen when given (a project's ＋). */
   onNew: (cwd?: string) => void
+  /** The bots made: listed in a group of their own, their workbenches and conversations out of the other lists. */
+  bots: readonly Bot[]
+  /**
+   * Opens a bot's workbench (made again if it was removed), with `work` (one of its sessions) shown
+   * beside its conversation; and the dialog that makes one.
+   */
+  onOpenBot: (id: string, work?: string) => void
+  onNewBot: () => void
   /** Opens the scheduled tasks' page, choosing a task when given. */
   onScheduled: (taskId?: string) => void
   /** How many sessions wait for the person, and the way to answer them in turn. */
@@ -276,8 +290,12 @@ function SidebarLists(props: {
     saveListView(view)
   }
   const statusOf = (id: string) => props.statuses[id] ?? terminals.statusOf(id)
+  const items = useItems()
   // Drafts (New session pages) are listed once they start; archived sessions go at the end, folded.
-  const { listed, archived } = listedSessions(props.state.sessions)
+  // A bot's conversations are listed under it (see the Bots group), not with the projects.
+  const isBotSession = botSessionTest(props.bots, window.oyakata.platform)
+  const { listed: allListed, archived } = listedSessions(props.state.sessions)
+  const listed = props.bots.length ? allListed.filter((s) => !isBotSession(s)) : allListed
   const hideDetached = hidesDetachedWorktrees(props.state.settings)
   const detachedWorktrees = useDetachedWorktreePaths(listed, hideDetached)
   const worktreeDrafts = props.state.sessions.filter((s) => s.draft && props.worktreeAttempts.has(s.id))
@@ -378,7 +396,10 @@ function SidebarLists(props: {
   const listContext = { platform: window.oyakata.platform, statusOf, detachedWorktrees, hideDetached, startOfToday: new Date().setHours(0, 0, 0, 0) }
   const groups = groupSessions(listed, listView, listContext)
   const workbenchSort = props.state.settings?.workbenchSort
-  const orderedNow = listedWorkbenches(props.state)
+  const botWorkbenches = botWorkbenchIds(props.bots)
+  const orderedNow = listedWorkbenches(props.state).filter((w) => !botWorkbenches.has(w.id))
+  // The bot whose workbench is shown: named by its group when that is folded, not by the workbenches'.
+  const shownBot = props.bots.find((b) => b.workbenchId === activeWorkbench(props.state).id)
   const held = workbenchSort === 'recent' && heldWorkbenches
   const workbenchOrder = held ? [...orderedNow].sort((a, b) => Number(!!a.asleep) - Number(!!b.asleep) || held.indexOf(a.id) - held.indexOf(b.id)) : orderedNow
   const asleepCount = workbenchOrder.filter((w) => w.asleep).length
@@ -556,6 +577,35 @@ function SidebarLists(props: {
     return event.clientY >= box.top + box.height / 2
   }
 
+  /** A workbench's sessions, listed under its row (or a bot's). */
+  /** `onShow`: what a click on a session does, instead of showing it in this workbench. */
+  const workbenchSessionList = (inIt: readonly Session[], w: Workbench, onShow?: (id: string) => void) => (
+      <ul className="sessions" aria-label={t('Sessions in {name}', { name: w.name })}>
+        {nestStartedSessions(inIt).map(({ session: s, depth: startedDepth }) => (
+          <li key={s.id} className={startedDepth ? "started-here" : undefined} style={startedDepth ? ({ "--depth": startedDepth } as CSSProperties) : undefined}>
+            <button
+              className={`session ${s.unread ? 'unread' : ''}`}
+              data-session-id={s.id}
+              data-vendor={s.vendor}
+              title={`${s.title}\n${t('Click to show it in this workbench')}`}
+              aria-keyshortcuts="Shift+F10 ContextMenu"
+              {...fileDrop(s, w.id)}
+              onClick={() => (onShow ? onShow(s.id) : props.onGoTo(s.id, w.id))}
+              onKeyDown={(e) => sessionKeys(e, s.id)}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
+              }}
+            >
+              <AgentMark vendor={s.vendor} size={14} />
+              <span className="s-title">{s.title}</span>
+              <StatusBadge status={statusOf(s.id)} short />
+            </button>
+          </li>
+        ))}
+      </ul>
+  )
+
   return (
     <div className="sidebar-list">
       {props.turns > 0 && (
@@ -585,6 +635,60 @@ function SidebarLists(props: {
           onClose={() => setReadingChild(null)} />
       )}
 
+      {/* Bots: sessions that keep a role and a memory. Shown once there is one. */}
+      {props.bots.length > 0 && (
+        <section className="side-section bots" aria-label={t('Bots')}>
+          <div className="section-head">
+            <button className="section-toggle" aria-expanded={!isFolded('section:bots')} onClick={() => toggleFolded('section:bots')}>
+              <span className="chevron" aria-hidden="true">{isFolded('section:bots') ? '›' : '⌄'}</span>
+              <span className="section-name">{t('Bots')}</span>
+              {isFolded('section:bots') && shownBot && <span className="section-current">{shownBot.name}</span>}
+            </button>
+            <button className="head-action" title={t('New bot')} aria-label={t('New bot')} onClick={props.onNewBot}>＋</button>
+          </div>
+          {!isFolded('section:bots') && (
+            <ul className="workbench-list bot-list">
+              {props.bots.map((b) => {
+                const w = props.state.workbenches.find((x) => x.id === b.workbenchId)
+                const home = props.state.sessions.find((s) => s.id === b.homeSessionId)
+                const work = botWorkSessions(props.state, b, window.oyakata.platform)
+                // Its work is shown under it at first, as it is in its workbench.
+                const open = !isFolded(`fold:bot:${b.id}`)
+                const atWork = work.filter((s) => ['working', 'background'].includes(statusOf(s.id))).length
+                const own = itemsOf(items, b.id)
+                // One line under its name: its question for you first, then why it is stopped, then what it does.
+                const line = own.ask?.ask?.question || (b.paused ? t('Paused') : home?.note || (atWork ? t('{n} at work', { n: atWork }) : ''))
+                return (
+                  <Fragment key={b.id}>
+                    <li className={w && w.id === props.state.activeWorkbenchId ? 'on' : ''}>
+                      <button className="wb-twisty chevron" aria-expanded={open} disabled={!work.length}
+                        aria-label={open ? t('Hide its sessions') : t('Show its sessions')} title={open ? t('Hide its sessions') : t('Show its sessions')}
+                        onClick={() => toggleFolded(`fold:bot:${b.id}`)}>
+                        {work.length ? (open ? '⌄' : '›') : ''}
+                      </button>
+                      <button className="workbench bot" data-bot-id={b.id}
+                        aria-current={w && w.id === props.state.activeWorkbenchId ? 'true' : undefined}
+                        title={props.elsewhere.has(b.workbenchId) ? t('Open in another window. Click to go to it.') : t('Click to open its conversation')}
+                        onClick={() => props.onOpenBot(b.id)}>
+                        <BotFace bot={b} />
+                        <span className="bot-text">
+                          <span className="wb-name">{b.name}</span>
+                          {line && <span className={own.ask ? 'bot-line asks' : 'bot-line'}>{line}</span>}
+                        </span>
+                        {props.elsewhere.has(b.workbenchId) && <WindowIcon className="wb-elsewhere" label={t('In another window')} />}
+                        {own.open.length > 0 && <span className="wb-count" title={t('{n} open items', { n: own.open.length })}>{own.open.length}</span>}
+                        {w && <AttentionBadge summary={workbenchAttention(w, statusOf)} />}
+                      </button>
+                    </li>
+                    {open && w && work.length > 0 && <li className="wb-sessions">{workbenchSessionList(work, w, (id) => props.onOpenBot(b.id, id))}</li>}
+                  </Fragment>
+                )
+              })}
+            </ul>
+          )}
+        </section>
+      )}
+
       {/* Workbenches: saved views of the sessions. Oyakata's own; neither reference app has them. */}
       <section className="side-section" aria-label={t('Workbenches')}>
         <div className="section-head">
@@ -593,7 +697,7 @@ function SidebarLists(props: {
               {isFolded('section:workbenches') ? '›' : '⌄'}
             </span>
             <span className="section-name">{t('Workbenches')}</span>
-            {isFolded('section:workbenches') && <span className="section-current">{activeWorkbench(props.state).name}</span>}
+            {isFolded('section:workbenches') && !shownBot && <span className="section-current">{activeWorkbench(props.state).name}</span>}
           </button>
           <WorkbenchSortMenu sort={workbenchSort}
             onPick={(sort) => {
@@ -611,7 +715,7 @@ function SidebarLists(props: {
         </div>
         {!isFolded('section:workbenches') && (
           <ul className="workbench-list"
-            onPointerEnter={() => { if (workbenchSort === 'recent') setHeldWorkbenches(listedWorkbenches(props.state).map((w) => w.id)) }}
+            onPointerEnter={() => { if (workbenchSort === 'recent') setHeldWorkbenches(orderedNow.map((w) => w.id)) }}
             onPointerLeave={() => setHeldWorkbenches(null)}>
             {workbenchRows.map((w) => {
               // Those asleep are behind this, as a project's quiet sessions are.
@@ -724,30 +828,7 @@ function SidebarLists(props: {
               </li>
               {open && inIt.length > 0 && (
                 <li className="wb-sessions">
-                  <ul className="sessions" aria-label={t('Sessions in {name}', { name: w.name })}>
-                    {nestStartedSessions(inIt).map(({ session: s, depth: startedDepth }) => (
-                      <li key={s.id} className={startedDepth ? "started-here" : undefined} style={startedDepth ? ({ "--depth": startedDepth } as CSSProperties) : undefined}>
-                        <button
-                          className={`session ${s.unread ? 'unread' : ''}`}
-                          data-session-id={s.id}
-                          data-vendor={s.vendor}
-                          title={`${s.title}\n${t('Click to show it in this workbench')}`}
-                          aria-keyshortcuts="Shift+F10 ContextMenu"
-                          {...fileDrop(s, w.id)}
-                          onClick={() => props.onGoTo(s.id, w.id)}
-                          onKeyDown={(e) => sessionKeys(e, s.id)}
-                          onContextMenu={(e) => {
-                            e.preventDefault()
-                            setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
-                          }}
-                        >
-                          <AgentMark vendor={s.vendor} size={14} />
-                          <span className="s-title">{s.title}</span>
-                          <StatusBadge status={statusOf(s.id)} short />
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
+                  {workbenchSessionList(inIt, w)}
                 </li>
               )}
               </Fragment>

@@ -130,6 +130,10 @@ import {
   resizeSplit,
   setActiveWorkbench,
   wakeWorkbench,
+  withBotWorkbench,
+  showBotWork,
+  botConversationIds,
+  type Bot,
   setPaneCollapsed,
   setPaneSession,
   setVendorSessionId,
@@ -166,6 +170,7 @@ import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
 import { CodexWorktreeDialog } from './codexWorktree'
+import { CreateBotDialog, useBots } from './bots'
 import { OPEN_CHIP_EVENT, setSkippingAllowed } from './agents'
 import { askAside } from './sideQuestion'
 import { useAppShortcuts } from './appMenu'
@@ -293,6 +298,11 @@ export function App() {
     }
   }, [completeEditorJump, editorJump, state])
   const [showSettings, setShowSettings] = useState(false)
+  const bots = useBots()
+  const [creatingBot, setCreatingBot] = useState(false)
+  // The bots' conversations: what they start goes in the pane beside them (see addStartedSession).
+  const botConversations = useRef<ReadonlySet<string>>(new Set())
+  botConversations.current = botConversationIds(bots)
   const [codexWorktreeSession, setCodexWorktreeSession] = useState<Session | null>(null)
   const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | 'contents' | 'activity' | 'resources' | 'turn' | null>(null)
   const [paletteQuery, setPaletteQuery] = useState('')
@@ -633,7 +643,7 @@ export function App() {
     }
   }, [])
   usePhoneActs(stateRef)
-  useCliRequests(stateRef, update, setCliChanges)
+  useCliRequests(stateRef, update, setCliChanges, botConversations)
   const { claudeNamesRef } = useAgentNames(state, update)
 
   // Esc in a chat stops that chat's agent while it works, whichever pane has the focus. It
@@ -790,6 +800,25 @@ export function App() {
   const switchWorkbench = (id: string) => {
     if (elsewhere.has(id)) return window.oyakata.openWindow(id)
     update((s) => setActiveWorkbench(s, id))
+    setFocusedPaneId(null)
+  }
+  /**
+   * Opens a bot's workbench with its conversation in front, each made again where it was closed or
+   * removed; and `work`, one of its sessions, beside it.
+   */
+  const openBot = (id: string, given?: Bot, work?: string) => {
+    const bot = given ?? bots.find((b) => b.id === id)
+    if (!bot) return
+    // Its workbench is shown in another window: that window comes forward and puts it in order the
+    // same way (see showSessionRef and goTo).
+    if (elsewhere.has(bot.workbenchId)) {
+      const shown = work ?? bot.homeSessionId
+      return shown ? window.oyakata.showSessionInWindow(bot.workbenchId, shown) : window.oyakata.openWindow(bot.workbenchId)
+    }
+    update((s) => {
+      const opened = withBotWorkbench(s, bot)
+      return setActiveWorkbench(work ? showBotWork(opened, bot, work) : opened, bot.workbenchId)
+    })
     setFocusedPaneId(null)
   }
   const newWorkbench = () => {
@@ -1131,6 +1160,7 @@ export function App() {
     onDraftWorktree: (session: Session, on: boolean) => update((s) => updateDraft(s, session.id, { useWorktree: on })),
     onDraftStart: createDraftStart({ stateRef, update, worktreeAttempts, keepWorktreeAttempt }),
     onDraftCancel: (session: Session) => update((s) => removeSession(s, session.id)),
+    onNewBot: () => setCreatingBot(true),
     // A step of setting the agent up, in a terminal tab beside the page: typed, never entered.
     onDraftSetup: async (session: Session, step: SetupStep) => {
       const line = setupLine(session.vendor, step, window.oyakata.platform, vendorCommand(stateRef.current?.settings, session.vendor))
@@ -1378,6 +1408,17 @@ export function App() {
   const turnCount = turns.length + itemAsks.length
 
   showSessionRef.current = (id, highlight = false) => {
+    // A bot's conversation opens as its row opens it, also one made only now (asked from another
+    // window, which may have told of it before this one has heard).
+    const home = bots.find((b) => b.homeSessionId === id)
+    if (home) return openBot(home.id, home)
+    if (!state.sessions.some((s) => s.id === id)) {
+      void window.oyakata.bots().then((list) => {
+        const bot = list.find((b) => b.homeSessionId === id)
+        if (bot) openBot(bot.id, bot)
+      }, () => {})
+      return
+    }
     // Archived since it was notified: brought back to the list first, as clicking it in the archive does.
     if (state.sessions.find((s) => s.id === id)?.archived) update((s) => unarchiveSession(s, id))
     const holding = state.workbenches.find((w) => w.id === state.activeWorkbenchId && paneHolding(w.layout, id)) ?? state.workbenches.find((w) => paneHolding(w.layout, id))
@@ -1514,6 +1555,16 @@ export function App() {
     const target = state.workbenches.find((w) => w.id === workbenchId) ?? wb
     // Its workbench is in another window: that window comes to the front, and shows it.
     if (target.id !== wb.id && elsewhere.has(target.id)) return window.oyakata.showSessionInWindow(target.id, id, highlight)
+    // In a bot's workbench, as when its row is picked: its conversation in front, the rest of its
+    // work beside it (not over the conversation in the focused pane).
+    const bot = bots.find((b) => b.workbenchId === target.id)
+    if (bot && state.sessions.some((s) => s.id === id)) {
+      if (highlight) setJumpArrival((last) => ({ id, count: (last?.count ?? 0) + 1 }))
+      openBot(bot.id, bot, id === bot.homeSessionId ? undefined : id)
+      setFocusedPaneId(paneHolding(target.layout, id)?.id ?? null)
+      focusView(id)
+      return
+    }
     if (highlight) setJumpArrival((last) => ({ id, count: (last?.count ?? 0) + 1 }))
     const holder = paneHolding(target.layout, id)
     update((s) => updateLayout(target.id === s.activeWorkbenchId ? s : setActiveWorkbench(s, target.id), target.id, (l) => (holder ? activateTab(l, holder.id, id) : setPaneSession(l, focusedId, id))))
@@ -1768,6 +1819,9 @@ export function App() {
             update={update}
             onNewWorkbench={newWorkbench}
             onSwitchWorkbench={switchWorkbench}
+            bots={bots}
+            onOpenBot={(id, work) => openBot(id, undefined, work)}
+            onNewBot={() => setCreatingBot(true)}
             onSettings={() => setShowSettings(true)}
           />
         </ErrorBoundary>
@@ -1822,6 +1876,14 @@ export function App() {
       <ImageViewer />
       <MediaViewer />
       {codexWorktreeSession && <CodexWorktreeDialog session={codexWorktreeSession} onClose={() => setCodexWorktreeSession(null)} />}
+      {creatingBot && (
+        <CreateBotDialog vendor={defaultVendor(state.settings)} commandFor={(vendor) => vendorCommand(state.settings, vendor)}
+          onClose={() => setCreatingBot(false)}
+          onCreated={(bot) => {
+            setCreatingBot(false)
+            openBot(bot.id, bot)
+          }} />
+      )}
       {overlay === 'shortcuts' && <ShortcutSheet choices={state.settings?.shortcutKeys} onChoose={(shortcutKeys) => update((s) => updateSettings(s, { shortcutKeys }))} onClearUnread={window.oyakata.clearUnread} onClose={() => setOverlay(null)} />}
       {overlay === 'resources' && (
         <SessionResources
