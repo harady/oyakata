@@ -251,6 +251,8 @@ export function App() {
   const rewinding = useRef(new Set<string>())
   const [focusedPaneId, setFocusedPaneId] = useState<string | null>(null)
   const [jumpArrival, setJumpArrival] = useState<{ id: string; count: number } | null>(null)
+  // The maximized pane of each workbench, for as long as the app runs: not saved.
+  const [maximized, setMaximized] = useState<ReadonlyMap<string, string>>(new Map())
   useEffect(() => {
     if (!jumpArrival) return
     const timeout = window.setTimeout(() => setJumpArrival(null), 1000)
@@ -710,6 +712,15 @@ export function App() {
   const pagesById = new Map((state.browserPages ?? []).map((p) => [p.id, p]))
   const shownPages = webTabsIn(wb.layout).flatMap((id) => pagesById.get(webTabPage(id)) ?? [])
   const focusedId = activePane.id
+  // One pane at a time has the keyboard, so it is the only one that can fill the workbench: gone
+  // to another (a session opened elsewhere, a split), all are shown again.
+  const maximizedPane = maximized.get(wb.id) === focusedId && panesOf(wb.layout).length > 1 ? focusedId : null
+  // Forgotten then, so that coming back to that pane later does not hide the others again.
+  if (maximized.has(wb.id) && !maximizedPane) {
+    const next = new Map(maximized)
+    next.delete(wb.id)
+    setMaximized(next)
+  }
   const changeLayout = (fn: (layout: LayoutNode) => LayoutNode) => update((s) => updateLayout(s, wb.id, fn))
   /** Dropped here: a tab of another window leaves that one. */
   const dropped = () => {
@@ -1214,6 +1225,16 @@ export function App() {
     },
     onResize: (splitId: string, index: number, delta: number, other: number) => changeLayout((l) => resizeSplit(l, splitId, index, delta, other)),
     onCollapse: (paneId: string, collapsed: boolean) => changeLayout((l) => setPaneCollapsed(l, paneId, collapsed)),
+    maximized: maximizedPane,
+    onMaximize: (paneId: string | null) => {
+      setMaximized((was) => {
+        const next = new Map(was)
+        if (paneId) next.set(wb.id, paneId)
+        else next.delete(wb.id)
+        return next
+      })
+      if (paneId) setFocusedPaneId(paneId)
+    },
     onHandOff: async (session: Session, vendor: VendorId) => {
       // Asked for while it is answering, it goes through once the turn ends. The brief is read
       // first, so the new session is opened with everything it needs.
