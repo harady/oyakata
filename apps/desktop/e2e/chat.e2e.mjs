@@ -12,7 +12,6 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { advancePageTime } from './testClock.mjs'
 import { captureWindow } from './captureWindow.mjs'
 import { tempFolder } from './testData.mjs'
 import { command } from './commandKey.mjs'
@@ -186,6 +185,10 @@ function openSelector(kind, text) {
     void post('PermissionRequest', { tool_name: 'ExitPlanMode', tool_input: { plan: '# Plan\\n\\n1. Add a greeting\\n2. Check it' } })
   }
 }
+// The third choice of a plan is a field: the words appear on its line as they are typed.
+function drawPlanWords() {
+  process.stdout.write('\\x1b[1A\\r\\x1b[K ❯ 3. ' + (planWords || PLAN_CHOICES[2]) + '\\r\\n')
+}
 function closeSelector(words) {
   selector = null
   planWords = null
@@ -223,13 +226,15 @@ process.stdin.on('data', (d) => {
   }
   if (selector === 'ask' && /^[1-3]$/.test(d)) return closeSelector('Answered: ' + (COLORS[Number(d) - 1] ?? 'something'))
   if (selector === 'plan' && planWords === null && /^[1-3]$/.test(d)) {
-    if (d === '3') planWords = ''
-    else closeSelector('Plan: ' + PLAN_CHOICES[Number(d) - 1])
+    if (d !== '3') return closeSelector('Plan: ' + PLAN_CHOICES[Number(d) - 1])
+    planWords = ''
+    drawPlanWords()
     return
   }
   if (selector === 'plan' && planWords !== null) {
     if (d === '\\r') return closeSelector('Plan feedback: ' + planWords)
     planWords += d.replace(/\\x1b\\[20[01]~/g, '')
+    drawPlanWords()
     return
   }
   // Esc while it compacts would stop that; noted, for the check that none comes.
@@ -434,7 +439,7 @@ process.stdin.on('data', (d) => {
       box('')
       continue
     }
-    if (text === 'ask color' || text === 'make a plan') {
+    if (text === 'ask color' || text === 'make a plan' || text === 'make another plan') {
       openSelector(text === 'ask color' ? 'ask' : 'plan', text)
       continue
     }
@@ -551,6 +556,14 @@ const soon = async (fn, ms = 5_000) => {
   }
 }
 
+/** What an action opened outside the app (kept in a test run, never opened), once it has. */
+const openedBy = async (act) => {
+  await app.evaluate(() => { globalThis.oyakataTestOpened = undefined })
+  await act()
+  const opened = () => app.evaluate(() => globalThis.oyakataTestOpened)
+  await soon(async () => Boolean(await opened()))
+  return opened()
+}
 
 // Terminal or chat is chosen from the tab's right-click menu.
 const tabMenuItems = async () => {
@@ -688,8 +701,7 @@ try {
   check('a block without a language has the button on hover', (await copiedText()).trim() === 'pnpm test')
   await blocks.first().hover()
   await shot('chat-6-code.png')
-  await page.waitForTimeout(500)
-  check('the view is saved with the session', saved().sessions[0].view === 'chat')
+  check('the view is saved with the session', await soon(() => saved().sessions[0].view === 'chat'))
   await shot('chat-1-history.png')
 
   // Shift+Enter is a new line; Enter sends.
@@ -723,13 +735,7 @@ try {
   if (process.env.LOC_SHOT) {
     await folderChip.click()
     await page.locator('.loc-menu').waitFor()
-    const png = await app.evaluate(async ({ BrowserWindow }) => {
-      const wc = BrowserWindow.getAllWindows()[0].webContents
-      wc.invalidate()
-      await new Promise((r) => setTimeout(r, 400))
-      return (await wc.capturePage()).toPNG().toString('base64')
-    })
-    ;(await import('node:fs')).writeFileSync(process.env.LOC_SHOT, Buffer.from(png, 'base64'))
+    await captureWindow(app, process.env.LOC_SHOT)
     await page.keyboard.press('Escape')
   }
   await showAdd()
@@ -770,6 +776,7 @@ try {
   await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 })
   await box.fill('Check the tests')
   await box.press('Enter')
+  const queuedAt = Date.now()
   const sentCard = chat.locator('.chat-sent-card')
   await sentCard.waitFor({ timeout: 5_000 })
   await sentCard.getByRole('button', { name: 'Edit', exact: true }).click()
@@ -803,17 +810,20 @@ try {
   // The chat leaves the page (the terminal is shown) and comes back: the message is still kept,
   // with its cancel button, and has not been handed to the agent meanwhile.
   await showAs('Terminal')
-  await page.waitForTimeout(500)
+  await chat.waitFor({ state: 'detached', timeout: 5_000 })
   await showAs('Chat')
   check('a kept message stays kept while the chat is not on the page', (await sentCard.count()) === 1 && (await sentCard.getByRole('button', { name: 'Cancel queued message' }).count()) === 1 && !existsSync(join(claudeConfig, 'queued-input')))
   // Claude Code cannot give a queued message back, so the app keeps it itself while the turn
-  // goes on: the agent has not been given it yet.
-  await page.waitForTimeout(1_500)
+  // goes on: the agent has not been given it yet, seconds after it was sent.
+  await page.waitForTimeout(Math.max(0, queuedAt + 3_000 - Date.now()))
   check('a message typed while the agent works is kept by the app, not handed over yet', !existsSync(join(claudeConfig, 'queued-input')))
   // The turn ends while the terminal is shown: the kept message is handed over all the same, once.
   await showAs('Terminal')
+  await chat.waitFor({ state: 'detached', timeout: 5_000 })
   writeFileSync(join(claudeConfig, 'busy-done'), '')
-  await page.waitForTimeout(3_000)
+  check('a kept message goes to the agent when the turn ends, the chat not on the page', await page
+    .waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('got: Also check the tests'), null, { timeout: 15_000 })
+    .then(() => true, () => false))
   await showAs('Chat')
   await chat.getByText('Echo: Also check the tests').waitFor({ timeout: 15_000 })
   const shown = await chat.locator('.chat-user-text').allInnerTexts()
@@ -879,17 +889,16 @@ try {
   const tookIn = (text) => chat.getByText(`Took in mid-turn: ${text}`).waitFor({ timeout: 6_000 }).then(() => true, () => false)
   check('Steer hands the message into the running turn, and the agent takes it in', await tookIn('Change of plan'))
   check('which shows in the conversation, with nothing left waiting above the box', await soon(async () => (await chat.locator('.chat-user-text', { hasText: 'Change of plan' }).count()) === 1 && (await chat.locator('.chat-sent-card').count()) === 0))
-  // Longer than a stop used to wait for its message to arrive.
-  await page.waitForTimeout(2_500)
-  const interruptions = () => chat.locator('.chat-notice', { hasText: 'Interrupted' }).count()
-  const stillWorking = async () => (await page.locator('.pane .tab-status.ts-working').count()) === 1 && (await chat.getByText(/^Steered in:/).count()) === 0
-  check('without stopping the turn: no Esc, no interruption, and it goes on', (await interruptions()) === 0 && (await stillWorking()), String(await interruptions()))
   // Ctrl+Enter does the same with the message in the box: not kept above it, nor stopping the turn.
   await box.fill('One more thing')
   await box.press(command('Control+Enter'))
   check('Ctrl+Enter sends a message into the running turn too', await tookIn('One more thing'))
+  // Longer than a stop used to wait for its message to arrive.
   await page.waitForTimeout(2_500)
-  check('without stopping it either, and without keeping it above the box', (await interruptions()) === 0 && (await stillWorking()) && (await chat.locator('.chat-sent-card').count()) === 0)
+  const interruptions = () => chat.locator('.chat-notice', { hasText: 'Interrupted' }).count()
+  const stillWorking = async () => (await page.locator('.pane .tab-status.ts-working').count()) === 1 && (await chat.getByText(/^Steered in:/).count()) === 0
+  check('neither stops the turn: no Esc, no interruption, and it goes on', (await interruptions()) === 0 && (await stillWorking()), String(await interruptions()))
+  check('and nothing is kept above the box', (await chat.locator('.chat-sent-card').count()) === 0)
   check('the cancelled messages never reached the agent', (await chat.locator('.chat-user-text', { hasText: 'Cancel me' }).count()) === 0 && (await chat.getByText(/Echo: Cancel me|Took in mid-turn: Cancel me/).count()) === 0)
   await shot('chat-26-sent-now.png')
   writeFileSync(join(claudeConfig, 'busy-done'), '')
@@ -913,7 +922,8 @@ try {
   check('nor does Ctrl+Shift+Enter stop it', !existsSync(join(claudeConfig, 'compact-escaped')))
   await shot('chat-27-compacting.png')
   writeFileSync(join(claudeConfig, 'compact-done'), '')
-  await chat.getByText('Echo: And then this').waitFor({ timeout: 15_000 }).catch(() => {})
+  // Handed over while it compacted, the message is taken in as that turn ends.
+  check('the message sent meanwhile reaches the agent once it is done', await chat.getByText('Took in: And then this', { exact: true }).waitFor({ timeout: 15_000 }).then(() => true, () => false), (await chat.locator('.chat-list .md').allInnerTexts()).slice(-3).join(' | '))
   check('once done and recorded, the /compact shows once and nothing waits', await soon(async () => (await compactAsked.count()) === 1 && (await chat.locator('.chat-compaction').count()) === 1 && (await cards.count()) === 0), await compactShown())
   // While one begun some other way goes on, a /compact sent here has not begun: it waits.
   await page.locator('.pane .tab-status.ts-working').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {})
@@ -1350,8 +1360,7 @@ try {
   const expectedPathItems = ['Open file', ...editorActions, revealFile, 'Attach to chat', 'Copy', 'Copy path', 'Copy relative path', 'Copy file name']
   check('right-click on a path offers each available editor with the other file actions', pathItems.join(',') === expectedPathItems.join(','), pathItems.join(','))
   await shot('chat-25b-path-menu.png')
-  await pathMenu.getByText(revealFile, { exact: true }).click()
-  const revealed = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
+  const revealed = await openedBy(() => pathMenu.getByText(revealFile, { exact: true }).click())
   check('Reveal shows it there', revealed?.how === 'shown in its folder' && /chat\.ts$/.test(revealed.path), JSON.stringify(revealed))
   for (const editor of fileEditors) {
     await pathsReply.locator('.file-link').nth(1).click({ button: 'right' })
@@ -1407,11 +1416,9 @@ try {
   check('a link to a file by its drive path, and a program’s path, can be clicked', fileLinks.length === 2 && fileLinks[0] === 'the notes', fileLinks.join(' | '))
   check('a web link stays a web link', (await linksReply.locator('a[href="https://example.com/a.md"]').count()) === 1)
   check('another computer’s share is not offered', (await linksReply.locator('.file-link', { hasText: 'a share' }).count()) === 0)
-  await linksReply.locator('.file-link').first().click()
-  const openedNotes = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
+  const openedNotes = await openedBy(() => linksReply.locator('.file-link').first().click())
   check('the notes open', openedNotes?.how === 'opened' && /notes\.md$/.test(openedNotes.path), JSON.stringify(openedNotes))
-  await linksReply.locator('.file-link').nth(1).click()
-  const openedTool = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
+  const openedTool = await openedBy(() => linksReply.locator('.file-link').nth(1).click())
   check('a program is only shown in its folder', openedTool?.how === 'shown in its folder' && /tool\.cmd$/.test(openedTool.path), JSON.stringify(openedTool))
 
   const guide = linksReply.getByRole('link', { name: 'the guide', exact: true })
@@ -1527,11 +1534,9 @@ try {
   check('Ctrl+W closes the image and nothing behind it', await viewer.waitFor({ state: 'detached', timeout: 3_000 }).then(() => true, () => false) && (await page.locator('[role="tab"]').count()) === tabsBefore)
   check('and the keyboard goes back to the link that opened it', await imagesReply.locator('.file-link').first().evaluate((el) => el === document.activeElement))
   await imagesReply.locator('.file-link').first().click()
-  await viewer.getByRole('button', { name: 'Open in another app' }).click()
-  const openedImage = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
+  const openedImage = await openedBy(() => viewer.getByRole('button', { name: 'Open in another app' }).click())
   check('Open in another app opens it as any other file', openedImage?.how === 'opened' && /shot\.png$/.test(openedImage.path), JSON.stringify(openedImage))
-  await imagesReply.locator('.file-link').nth(1).click()
-  const openedHuge = await page.waitForTimeout(800).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
+  const openedHuge = await openedBy(() => imagesReply.locator('.file-link').nth(1).click())
   check('an image too large to show opens in another app', openedHuge?.how === 'opened' && /huge\.png$/.test(openedHuge.path) && (await page.getByRole('dialog', { name: 'huge.png' }).count()) === 0, JSON.stringify(openedHuge))
 
   // The / picker lists the agent's commands and the user's skills; typing narrows it, Enter picks.
@@ -1883,7 +1888,8 @@ try {
   await plan.getByRole('button', { name: 'Send', exact: true }).click()
   // The choice and the words are typed into the terminal a step at a time: slower when the computer is busy.
   check('feedback goes back to the agent through the third choice', await chat.getByText('Plan feedback: Keep it to one step').waitFor({ timeout: 25_000 }).then(() => true, () => false))
-  await box.fill('make a plan')
+  // In other words: the same ones again within a moment are taken as a key pressed twice.
+  await box.fill('make another plan')
   await box.press('Enter')
   await plan.getByRole('button', { name: 'Yes, manually approve edits' }).waitFor({ timeout: 15_000 })
   await plan.getByRole('button', { name: 'Yes, manually approve edits' }).click()
@@ -2112,6 +2118,18 @@ try {
     await page.clock.fastForward(15_000)
     await pollForRename()
   }
+  // Ends the turn of the case before, the words of it sent into the agent: from then on only the
+  // typing guard (15 seconds, by the page's clock) keeps the name back.
+  const settleRenameCase = async (act, expected) => {
+    await act()
+    const typedAt = await page.evaluate(() => Date.now())
+    if (!(await soon(() => readFileSync(join(claudeConfig, 'rename-case'), 'utf8') === 'settled', 15_000))) throw new Error('The rename fixture did not reach settled')
+    await page.locator(`.pane .tab-status.ts-${renameStatus.settled}`).waitFor({ timeout: 10_000 })
+    await page.clock.runFor(Math.max(0, typedAt + 13_000 - (await page.evaluate(() => Date.now()))))
+    await checkRenamePastes('not typed within 13 seconds of something typed there', expected)
+    await page.clock.fastForward(5_000)
+    await pollForRename()
+  }
   const before = renames().length
   await startRenameCase('run: oyakata session rename "Release prep"', 'ready')
   check('a name given with the oyakata command is also sent to Claude Code as /rename', await renamedTo('Release prep', 30), JSON.stringify(saved().sessions[0]))
@@ -2127,20 +2145,20 @@ try {
   await checkRenamePastes('not typed while a menu of its own is open', 'Release prep')
   await startRenameCase('run-busy: echo busy', 'busy')
   await checkRenamePastes('not typed while the agent works', 'Release prep')
-  const settledAt = Date.now()
-  await send('settle')
-  // Typed while the agent works, it is kept by the app: Send now hands it over.
-  await box.press(command('Control+Shift+Enter'))
+  await settleRenameCase(async () => {
+    await send('settle')
+    // Typed while the agent works, it is kept by the app: Send now hands it over.
+    await box.press(command('Control+Shift+Enter'))
+  }, 'Release prep')
   check('typed once the box is empty again and the turn is over', await renamedTo('Held back', 40), renames().join('|'))
-  check('but not within 15 seconds of something typed there', Date.now() - settledAt >= 14_000, String(Date.now() - settledAt))
   await startRenameCase('run-ask: oyakata session rename "Asked"', 'ask')
   await checkRenamePastes('not typed while the agent waits for an approval', 'Release prep|Held back')
   // Typed while the approval waits, it is kept by the app: the approval is answered, then Send now hands it over.
-  await box.fill('settle')
-  await box.press('Enter')
-  await chat.locator('.approval').getByRole('button', { name: 'No', exact: true }).click()
-  await box.press(command('Control+Shift+Enter'))
-  if (!(await soon(() => readFileSync(join(claudeConfig, 'rename-case'), 'utf8') === 'settled', 15_000))) throw new Error('The rename fixture did not reach settled')
+  await settleRenameCase(async () => {
+    await send('settle')
+    await chat.locator('.approval').getByRole('button', { name: 'No', exact: true }).click()
+    await box.press(command('Control+Shift+Enter'))
+  }, 'Release prep|Held back')
   check('typed once the approval is settled', await renamedTo('Asked', 40), renames().join('|'))
   check('each name was typed once', renames().slice(before).join('|') === 'Release prep|Held back|Asked', renames().join('|'))
 
@@ -2316,12 +2334,20 @@ try {
   app = await launch({ OYAKATA_STATUS_SOURCE: 'activity' })
   page = await app.firstWindow()
   await page.locator('.pane .tab.on', { hasText: 'Asked' }).waitFor({ timeout: 10_000 })
-  // Wait for the app to see the different name, before observing a full rename polling interval past
+  // The clock is in place before the page starts its timers, so the app's looks can be brought on.
+  await page.clock.install()
+  await page.reload()
+  await page.locator('.pane .tab.on', { hasText: 'Asked' }).waitFor({ timeout: 10_000 })
+  // Wait for the app to see the different name, before its looks at whether to send it, all past
   // the typing guard. (The agent's own screen is not drawn: the pane shows the chat.)
   await waitInPage(page, async (id) => (await window.oyakata.claudeNames()).current.some((name) => name.sessionId === id && name.name === 'oyakata-e2e-f4'),
     saved().sessions[0].vendorSessionId, 20_000)
-  await advancePageTime(page, 15_000)
-  await page.waitForTimeout(RENAME_POLL_MS)
+  await page.clock.fastForward(15_000)
+  // Each look may first have to draw the terminal out of sight, which takes a moment of its own.
+  for (let i = 0; i < 4; i++) {
+    await pollForRename()
+    await page.waitForTimeout(300)
+  }
   check('nothing is typed into a session whose status is only guessed', renames().length === unhookedFrom, renames().join('|'))
 } finally {
   await app.close().catch(() => {})
