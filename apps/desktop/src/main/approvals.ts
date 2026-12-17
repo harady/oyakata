@@ -140,6 +140,11 @@ export function dropApproval(id: string): void {
   removePending(id)
 }
 
+/** Nobody will answer this one any more: its agent is told so. */
+export function releaseApproval(id: string): void {
+  finish(id, null)
+}
+
 /**
  * The session moved on or stopped: its questions were answered elsewhere. `hooksOnly`: what its
  * stream asked stays. A hook says the session moved on, but it may come after the stream asked

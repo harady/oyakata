@@ -93,7 +93,7 @@ import {
 } from './sessionHost'
 import { electronRuntime } from './hostFiles'
 import { takeLoginShellEnv } from './loginShellEnv'
-import { isStreamSession, streamSend } from './claudeStreamSessions'
+import { isStreamSession, streamSend, streamStillAsks } from './claudeStreamSessions'
 import { chatKind, promptsTold } from './sessionKind'
 import {
   codexServerStartMail,
@@ -432,6 +432,7 @@ app.whenReady().then(async () => {
       send('agent:event', event)
       if (event.name === 'PreCompact' && event.sessionId && !event.agentId) mailCompacting(event.sessionId)
       if (event.sessionId) ptys.get(event.sessionId)?.statusHook(event)
+      if (event.sessionId && (event.name === 'Stop' || event.name === 'StopFailure')) streamStillAsks(event.sessionId)
       if (event.sessionId && !event.agentId) stopEndedSubagents(event.sessionId)
       if (event.name === 'SubagentStop' && event.sessionId && event.agentId) watchedSubagents.get(event.sessionId)?.running.delete(event.agentId)
       if (event.sessionId && event.name === 'SessionEnd') watchedSubagents.delete(event.sessionId)
