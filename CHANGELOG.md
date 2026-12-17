@@ -4,6 +4,23 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.13] - 2026-12-18
+
+### Added
+- Bots: a session that keeps a role, and what it learns, from one conversation to the next. **Create a bot** on the New session page, or the **＋** of the Bots group, asks for its name, role, folders, and agent (Claude Code or Codex) with a model, effort and permission mode. Each bot has a folder in the data folder where Oyakata writes its role (`AGENTS.md`, `CLAUDE.md`) and it keeps its memory (`MEMORY.md`). Bots are kept in `bots.json`.
+- The **Bots** group in the sidebar, once there is a bot: its colour, name, open items and what it is doing, with the sessions it started listed under it. Its menu (right-click, or Shift+F10) starts a new conversation, opens its settings, or removes it; a removed bot's folder is kept.
+- Items: work kept by the app with a title, a goal, one of six states, links, a log and at most one open question with choices. Agents use `oyakata item`, and `oyakata session new --item <n>` links the session it starts. Items are kept in `items.json`; closed items beyond the newest 200 move to `items-closed.jsonl`.
+- An item's open question is listed in **Your turn** and counted in the sidebar; the answer goes to the session that asked.
+- **Items** in the sidebar opens a tab with every item grouped by state, with a filter by bot.
+- A session linked to an item moves the item to in progress when it starts a turn.
+- OpenCode can be started as a chat over ACP, reopens its conversation after a restart, and opens a copy of it for **Continue in terminal**. Sign-in instructions show when authentication fails. OpenCode 1.19.6 is told to update or to use the terminal.
+- The model menu's first line is **Update <agent>** while a newer release of Claude Code, Codex or Antigravity is out.
+- The phone's page opens with no network. When it is out of reach, the list is faint, a band says when it was last seen, and sending and answering wait.
+- The phone's page shows the name of the computer it is connected to.
+
+### Changed
+- `oyakata guide` says when to keep an item and to ask on it with choices.
+
 ## [0.1.12] - 2026-12-18
 
 ### Added
