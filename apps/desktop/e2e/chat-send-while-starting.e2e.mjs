@@ -234,9 +234,9 @@ try {
   const received = (method) => linesOf(log).filter((l) => l.method === method)
 
   check('Claude Code is started', await until(() => received('started').length === 1, 30000))
+  await page.clock.install()
   await send('given to a start that ends')
   check('a message sent while it starts reaches its process', await until(() => received('user').length === 1))
-  await page.clock.install()
   writeFileSync(endNow, '')
   check('ended without taking it, the message shows as not delivered', await shownAsLost('given to a start that ends'))
 
