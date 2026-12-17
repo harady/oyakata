@@ -248,6 +248,7 @@ if (args.includes('--no-session-persistence')) {
           record({ type: 'user', uuid: 'wr' + n, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: call, content: 'File created successfully' }] } })
         }
         if (was === 'write') await reply((r.behavior === 'allow' ? 'Wrote it' : 'Did not write it') + (hookDecided ? ' (the hook decided: ' + hookSaid + ').' : ' (the hook left it).'))
+        if (was === 'background') await reply(r.behavior === 'allow' ? 'The background agent wrote it.' : 'The background agent was told: ' + r.message)
         if (was === 'plan') await reply(r.behavior === 'allow' ? 'Plan approved (' + (r.updatedPermissions?.[0]?.mode ?? 'as it was') + ').' : 'Back to planning: ' + r.message)
         continue
       }
@@ -330,6 +331,16 @@ if (args.includes('--no-session-persistence')) {
         // As Claude Code says a request failed on the sign-in; no hook reports the turn's end.
         out({ type: 'assistant', error: 'authentication_failed', parent_tool_use_id: null, message: { id: 'msg_x' + ++n, model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text: 'Login reached its time limit · Please run /login' }] } })
         out({ type: 'result', subtype: 'success', is_error: true, terminal_reason: 'completed' })
+        continue
+      }
+      if (text === 'background write') {
+        // A subagent in the background asks, and the session's own turn ends meanwhile.
+        const rid = 'r' + ++n
+        asked.set(rid, 'background')
+        const input = { file_path: 'later.txt', content: 'hi' }
+        await hook('PermissionRequest', { tool_name: 'Write', tool_input: input, agent_id: 'agent-bg', agent_type: 'general-purpose' })
+        out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'Write', input, tool_use_id: 'toolu_' + rid, agent_id: 'agent-bg' } })
+        await reply('It works in the background.')
         continue
       }
       if (text === 'ask' || text === 'ask two') {
@@ -888,6 +899,21 @@ try {
 
   await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
 
+  // A subagent in the background asks: the session's turns end, and its question waits.
+  const backgroundText = () => page.locator('.chat-list').innerText()
+  const statusWord = () => page.locator('.pane .tab.on .tab-status').first().getAttribute('title', { timeout: 2000 }).catch(() => 'not shown')
+  await box.fill('background write')
+  await box.press('Enter')
+  await until(async () => (await backgroundText()).includes('It works in the background.'))
+  const later = page.locator('.composer .approval').filter({ hasText: 'later.txt' })
+  await page.waitForTimeout(1500)
+  check('what a background agent asks stays when the turn ends', (await later.count()) === 1 && !(await backgroundText()).includes('was told'), (await backgroundText()).slice(-300))
+  check('and the session still needs the person', (await statusWord()) === 'Needs you', await statusWord())
+  await later.getByRole('button', { name: 'Yes', exact: true }).click()
+  check('allowing it then reaches the background agent', await until(async () => (await backgroundText()).includes('The background agent wrote it.')), (await backgroundText()).slice(-300))
+  check('and the session is done again', await until(async () => (await statusWord()) !== 'Needs you'), await statusWord())
+  await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
+
   await box.fill('write')
   await box.press('Enter')
   const allow = page.locator('.composer .approval').filter({ hasText: 'wants to use' })
@@ -1114,7 +1140,7 @@ try {
   const forkRecords = await copiedRecords(forkSource, writeRecord?.parentUuid)
   const oldTyped = page.locator('.chat-user').last()
   // The message before "write", once the chat has read the whole copy too.
-  check('the chat shows the whole copy', await until(async () => (await oldTyped.locator('.chat-user-text').first().innerText()).trim() === 'plan'))
+  check('the chat shows the whole copy', await until(async () => (await oldTyped.locator('.chat-user-text').first().innerText()).trim() === 'background write'))
   const oldText = (await oldTyped.locator('.chat-user-text').first().innerText()).trim()
   const oldMessage = forkRecords.find((r) => r.type === 'user' && JSON.stringify(r.message?.content ?? '').includes(oldText))
   await oldTyped.hover()

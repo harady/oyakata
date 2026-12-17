@@ -42,8 +42,8 @@ import {
   type CommandItem,
 } from '@oyakata/core'
 import type { StreamMcpOp, StreamMcpResult } from '../shared/api'
-import { holdStreamApproval, releaseSession } from './approvals'
-import { ClaudeTasks } from './claudeTasks'
+import { dropApproval, holdStreamApproval, releaseApproval, releaseSession } from './approvals.ts'
+import { ClaudeTasks } from './claudeTasks.ts'
 import type { Terminal } from './sessionHost'
 
 interface StreamSession {
@@ -64,6 +64,8 @@ interface StreamSession {
   tellPermission: (permission: string) => void
   /** Who waits for the answer to a request of the app's own (see streamMcp), by its id. */
   waiting: Map<string, (event: Extract<ClaudeStreamEvent, { kind: 'control-response' }>) => void>
+  /** The chat's approval for each thing it asked and still waits for, by its request. */
+  asked: Map<string, { approvalId: string; agentId?: string }>
 }
 
 const sessions = new Map<string, StreamSession>()
@@ -93,7 +95,7 @@ export function streamStarted(
   const tasks = new ClaudeTasks((line) => p.write(line), (list) => page('stream:tasks', sessionId, list))
   tasks.setVendorSession(vendorSessionId)
   const tellPermission = (permission: string) => page('agent:info', sessionId, { permission })
-  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks, commands: [], tellPermission, waiting: new Map() }
+  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks, commands: [], tellPermission, waiting: new Map(), asked: new Map() }
   sessions.set(sessionId, s)
   // Its answer names the skills and commands it takes, plugins' and MCP servers' among them, before
   // anything is sent. It answers each time it is asked, so one taken up is asked again.
@@ -133,20 +135,34 @@ export function streamStarted(
         const told = claudeStreamStatusLine(s.status, event)
         s.status = told.status
         if (told.payload) statusLine(told.payload)
-        // The turn ended (or was stopped): what it asked and was not answered goes with it.
-        if (event.kind === 'turn-end') releaseSession(sessionId)
+        // The turn ended (or was stopped): what it asked and was not answered goes with it. A subagent
+        // in the background works on past it, and Claude Code goes on waiting for what that one asked
+        // (it takes it back when the subagent is stopped).
+        if (event.kind === 'turn-end') {
+          for (const { approvalId, agentId } of [...s.asked.values()]) if (!agentId) releaseApproval(approvalId)
+          streamStillAsks(sessionId)
+        }
         // The window it compacts at goes with the model, so it is asked once for each.
         if (event.kind === 'turn-end' && s.status.repliedModel && s.contextAskedFor !== s.status.repliedModel) {
           s.contextAskedFor = s.status.repliedModel
           p.write(claudeContextUsageLine(`context-${randomBytes(6).toString('hex')}`) + '\n')
         }
+        if (event.kind === 'ask-withdrawn') {
+          const ask = s.asked.get(event.requestId)
+          s.asked.delete(event.requestId)
+          if (ask) dropApproval(ask.approvalId)
+        }
+        // One it asks again (see controlResponse) that is shown already.
+        if ((event.kind === 'question' || event.kind === 'plan' || event.kind === 'permission') && s.asked.has(event.requestId)) continue
         if (event.kind === 'question' || event.kind === 'plan' || event.kind === 'permission') {
           const request = claudeStreamApproval(`stream-${randomBytes(8).toString('hex')}`, sessionId, event)
           if (!request) {
             p.write(claudeDenyLine(event.requestId, 'Oyakata could not show this.') + '\n')
             continue
           }
+          s.asked.set(event.requestId, { approvalId: request.id, ...(event.agentId ? { agentId: event.agentId } : {}) })
           holdStreamApproval(request, (answer) => {
+            s.asked.delete(event.requestId)
             if (sessions.get(sessionId) !== s) return
             p.write(claudeStreamAnswerLine(event, request, answer) + '\n')
             // "Yes, and auto-accept edits", or a plan approved in a mode: it runs in that one now.
@@ -158,6 +174,16 @@ export function streamStarted(
     }
     if (tasksChanged) page('stream:tasks', sessionId, tasks.list())
   }
+}
+
+/**
+ * The session's turn ended. If a subagent in the background still asks something, the session needs
+ * the person, not "done". Said both when the stream and when its hook tells of the end: they arrive apart.
+ */
+export function streamStillAsks(sessionId: string): void {
+  const s = sessions.get(sessionId)
+  const ask = s && [...s.asked.values()].find((a) => a.agentId)
+  if (ask) s.p.statusHook({ name: 'PermissionRequest', sessionId: '', agentId: ask.agentId })
 }
 
 /** Its process ended. What it asked is let go of. */

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ChatAttachment, ChatEntry } from '@oyakata/core'
 import { acpAskAside, acpCancel, acpCommandNames, acpEnded, acpSend, acpStarted, acpWatch } from './main/acpSessions.ts'
+import { onApprovals, pendingApprovals } from './main/approvals.ts'
 import type { Terminal } from './main/sessionHost.ts'
 
 function fakeTerminal() {
@@ -333,4 +334,26 @@ test('a chat that forks asks the agent to copy the session, then loads the copy 
   assert.equal((load.params as { sessionId: string }).sessionId, 'acp-copy')
   feed(rpc({ id: load.id, result: {} }))
   assert.deepEqual(opened, ['acp-copy'])
+})
+
+test('a permission waits for the person past nine minutes, and stopping the turn answers it as cancelled', ({ mock }) => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  onApprovals({ request: () => {}, cleared: () => {} })
+  const { terminal, sent } = fakeTerminal()
+  const feed = acpStarted('s_ask', terminal, { cwd: '/repo', version: '0.1.0' }, {
+    onSession: () => {}, onStatus: () => {}, onInfo: () => {}, onCommands: () => {}, onQueued: () => {},
+    onFailed: (m) => assert.fail(`unexpected failure: ${m}`),
+  })
+  feed(rpc({ id: sent().find((m) => m.method === 'initialize')!.id as number, result: { protocolVersion: 1 } }))
+  feed(rpc({ id: sent().find((m) => m.method === 'session/new')!.id as number, result: { sessionId: 'acp-ask' } }))
+  assert.equal(acpSend('s_ask', 'write a file', []), true)
+  feed(rpc({ id: 77, method: 'session/request_permission', params: { sessionId: 'acp-ask', toolCall: { toolCallId: 't1', title: 'Write a.txt' }, options: [{ optionId: 'yes', name: 'Yes', kind: 'allow_once' }, { optionId: 'no', name: 'No', kind: 'reject_once' }] } }))
+  const answers = () => sent().filter((m) => m.id === 77)
+  mock.timers.tick(10 * 60 * 60_000)
+  assert.deepEqual(answers(), [])
+  assert.equal(pendingApprovals().filter((r) => r.sessionId === 's_ask').length, 1)
+  assert.equal(acpCancel('s_ask'), true)
+  assert.deepEqual(answers().map((m) => m.result), [{ outcome: { outcome: 'cancelled' } }])
+  assert.deepEqual(pendingApprovals().filter((r) => r.sessionId === 's_ask'), [])
+  acpEnded('s_ask', terminal)
 })

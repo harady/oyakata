@@ -62,12 +62,17 @@ export type ClaudeStreamEvent =
   /** Chat input held at the transport until a regular Codex turn can start. */
   | { kind: 'send-queued'; pending: boolean }
   | { kind: 'thinking-delta'; index: number; text: string }
-  /** A question the user has to answer, asked through `can_use_tool`. */
-  | { kind: 'question'; requestId: string; toolUseId?: string; input: Record<string, unknown>; questions: AskQuestion[] }
+  /**
+   * A question the user has to answer, asked through `can_use_tool`. `agentId`, here and below:
+   * the subagent that asks, when the session itself does not.
+   */
+  | { kind: 'question'; requestId: string; toolUseId?: string; agentId?: string; input: Record<string, unknown>; questions: AskQuestion[] }
   /** The agent's plan, which the user approves or sends back (ExitPlanMode), asked the same way. */
-  | { kind: 'plan'; requestId: string; toolUseId?: string; input: Record<string, unknown>; plan: string }
+  | { kind: 'plan'; requestId: string; toolUseId?: string; agentId?: string; input: Record<string, unknown>; plan: string }
   /** Any other tool Claude Code asks to use through `can_use_tool`. */
-  | { kind: 'permission'; requestId: string; toolName: string; toolUseId?: string; input: Record<string, unknown>; suggestions: unknown[] }
+  | { kind: 'permission'; requestId: string; toolName: string; toolUseId?: string; agentId?: string; input: Record<string, unknown>; suggestions: unknown[] }
+  /** Claude Code took back something it asked (the turn was stopped, or it was settled elsewhere). */
+  | { kind: 'ask-withdrawn'; requestId: string }
   | {
       kind: 'turn-end'
       sessionId?: string
@@ -136,6 +141,10 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
       return claudeTaskShellFile(o)
     case 'control_request':
       return controlRequest(o)
+    case 'control_cancel_request': {
+      const requestId = str(o.request_id)
+      return requestId ? [{ kind: 'ask-withdrawn', requestId }] : []
+    }
     case 'control_response':
       return controlResponse(o.response)
     case 'result':
@@ -192,15 +201,17 @@ function controlRequest(o: Record<string, unknown>): ClaudeStreamEvent[] {
   const input = isRecord(r.input) ? r.input : {}
   if (!toolName) return []
   const toolUseId = str(r.tool_use_id)
+  const agentId = str(r.agent_id)
+  const from = { ...(toolUseId ? { toolUseId } : {}), ...(agentId ? { agentId } : {}) }
   if (toolName === 'ExitPlanMode' && typeof input.plan === 'string') {
-    return [{ kind: 'plan', requestId, ...(toolUseId ? { toolUseId } : {}), input, plan: input.plan }]
+    return [{ kind: 'plan', requestId, ...from, input, plan: input.plan }]
   }
   if (toolName === 'AskUserQuestion') {
     const questions = parseAskQuestions(input)
-    if (questions.length) return [{ kind: 'question', requestId, ...(toolUseId ? { toolUseId } : {}), input, questions }]
+    if (questions.length) return [{ kind: 'question', requestId, ...from, input, questions }]
   }
   const suggestions = Array.isArray(r.permission_suggestions) ? r.permission_suggestions : []
-  return [{ kind: 'permission', requestId, toolName, ...(toolUseId ? { toolUseId } : {}), input, suggestions }]
+  return [{ kind: 'permission', requestId, toolName, ...from, input, suggestions }]
 }
 
 export type LiveMcpState = 'connected' | 'failed' | 'needs-auth' | 'pending' | 'disabled' | 'unknown'
@@ -230,15 +241,18 @@ function controlResponse(r: unknown): ClaudeStreamEvent[] {
   if (!isRecord(r)) return []
   const requestId = str(r.request_id)
   if (!requestId) return []
+  // Its answer to a hello names what it asked and still waits for (checked with Claude Code
+  // 2.1.351): a chat taken up as it runs, which says hello again, asks those again.
+  const open = Array.isArray(r.pending_permission_requests) ? r.pending_permission_requests.flatMap((o) => (isRecord(o) ? controlRequest(o) : [])) : []
   if (r.subtype === 'success') {
     // The answer about the context: the window Claude Code counts "how full" against is its `maxTokens`.
     const window = isRecord(r.response) && num(r.response.rawMaxTokens) ? num(r.response.maxTokens) : undefined
     const mcpServers = isRecord(r.response) && Array.isArray(r.response.mcpServers) ? claudeMcpServers(r.response.mcpServers) : undefined
     const answered: ClaudeStreamEvent[] = [{ kind: 'control-response', requestId, ok: true, ...(window ? { autoCompactWindow: window } : {}), ...(mcpServers ? { mcpServers } : {}) }]
     if (isRecord(r.response) && Array.isArray(r.response.commands)) answered.push({ kind: 'commands', commands: claudeSessionCommands(r.response.commands) })
-    return answered
+    return [...answered, ...open]
   }
-  return [{ kind: 'control-response', requestId, ok: false, error: str(r.error) ?? 'Failed' }]
+  return [{ kind: 'control-response', requestId, ok: false, error: str(r.error) ?? 'Failed' }, ...open]
 }
 
 /** At most this many are kept, and so much of each one's description. */
@@ -730,9 +744,16 @@ export function claudeStreamApproval(id: string, sessionId: string, ask: ClaudeS
   return request ? { ...request, answerInTerminal: false, viaStream: true } : null
 }
 
-/** The line that gives the user's answer back to the stream. No answer declines. */
+/**
+ * What the agent is told of something it asked that ended with no answer. It must not read as the
+ * user's no: an agent told so gives up work the user never refused.
+ */
+export const CLAUDE_NOT_ANSWERED = 'Nobody answered this in Oyakata before the turn or the session ended, so it did not go ahead. The user did not decline it. Ask again if it is still needed.'
+
+/** The line that gives the user's answer back to the stream. No answer allows nothing, and says that nobody answered. */
 export function claudeStreamAnswerLine(ask: ClaudeStreamAsk, request: ApprovalRequest, answer: ApprovalAnswer | null): string {
-  if (!answer || answer.behavior === 'deny') return claudeDenyLine(ask.requestId, 'The user declined this in Oyakata.')
+  if (!answer) return claudeDenyLine(ask.requestId, CLAUDE_NOT_ANSWERED)
+  if (answer.behavior === 'deny') return claudeDenyLine(ask.requestId, 'The user declined this in Oyakata.')
   if (ask.kind === 'question') {
     return answer.behavior === 'answer' ? claudeQuestionAnswerLine(ask, answer.selections) : claudeDenyLine(ask.requestId, 'The user did not answer.')
   }

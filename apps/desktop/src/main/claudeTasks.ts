@@ -25,7 +25,13 @@ export class ClaudeTasks {
   private readonly stops = new Map<string, StopRequest>()
   private vendorSessionId: string | undefined
 
-  constructor(private readonly write: (line: string) => void, private readonly publish: (tasks: ClaudeTask[]) => void) {}
+  private readonly write: (line: string) => void
+  private readonly publish: (tasks: ClaudeTask[]) => void
+
+  constructor(write: (line: string) => void, publish: (tasks: ClaudeTask[]) => void) {
+    this.write = write
+    this.publish = publish
+  }
 
   setVendorSession(id: unknown): void {
     if (isValidVendorSessionId(id)) this.vendorSessionId = id

@@ -483,6 +483,32 @@ test('reads the agent’s plan, and answers it', () => {
   assert.deepEqual(JSON.parse(claudePlanAnswerLine(plan, { approve: false, feedback: ' Use a.txt ' })).response.response, { behavior: 'deny', message: 'Use a.txt' })
 })
 
+test('its answer to a hello sent again names what it still waits for, which is read as asked', () => {
+  const open = { type: 'control_request', request_id: 'r-open', request: { subtype: 'can_use_tool', tool_name: 'Write', input: { file_path: 'a.txt', content: 'a' }, tool_use_id: 'toolu_open' } }
+  const answer = (pending: unknown, subtype = 'success') =>
+    parseClaudeStreamLine(JSON.stringify({ type: 'control_response', response: { subtype, request_id: 'hello-2', response: { commands: [] }, pending_permission_requests: pending, pending_user_dialog_requests: [] } }))
+  const events = answer([open, { type: 'control_request' }, 'not one'])
+  assert.deepEqual(events.map((e) => e.kind), ['control-response', 'commands', 'permission'])
+  assert.deepEqual(events[2], { kind: 'permission', requestId: 'r-open', toolName: 'Write', toolUseId: 'toolu_open', input: { file_path: 'a.txt', content: 'a' }, suggestions: [] })
+  // An older Claude Code answers a second hello with an error, and may name them there.
+  assert.deepEqual(answer([open], 'error').map((e) => e.kind), ['control-response', 'permission'])
+  // None open, or a Claude Code that says nothing of them.
+  assert.deepEqual(answer([]).map((e) => e.kind), ['control-response', 'commands'])
+  assert.deepEqual(answer(undefined).map((e) => e.kind), ['control-response', 'commands'])
+})
+
+test('a request says which subagent asks, when one does', () => {
+  assert.equal((one(CAN_USE_BASH) as { agentId?: string }).agentId, undefined)
+  const asked = JSON.parse(CAN_USE_BASH)
+  asked.request.agent_id = 'a1b2'
+  assert.equal((one(JSON.stringify(asked)) as { agentId?: string }).agentId, 'a1b2')
+})
+
+test('a request Claude Code takes back is read', () => {
+  assert.deepEqual(parseClaudeStreamLine('{"type":"control_cancel_request","request_id":"r-bash"}'), [{ kind: 'ask-withdrawn', requestId: 'r-bash' }])
+  assert.deepEqual(parseClaudeStreamLine('{"type":"control_cancel_request"}'), [])
+})
+
 test('what the stream asks becomes the chat’s approval, and its answer goes back to the stream', () => {
   const ask = one(ASK)
   const plan = one(PLAN)
@@ -502,7 +528,14 @@ test('what the stream asks becomes the chat’s approval, and its answer goes ba
   assert.equal(b.toolName, 'Bash')
   assert.deepEqual(JSON.parse(claudeStreamAnswerLine(bash, b, { behavior: 'allow' })).response.response, { behavior: 'allow', updatedInput: bash.input })
   // No answer (the app went, the turn ended) declines, so the agent does not wait.
-  assert.equal(JSON.parse(claudeStreamAnswerLine(bash, b, null)).response.response.behavior, 'deny')
+  // It says that nobody answered, never that the user declined: only the user's own No says so.
+  for (const [asked, request] of [[ask, q], [plan, p], [bash, b]] as const) {
+    const none = JSON.parse(claudeStreamAnswerLine(asked, request, null)).response.response
+    assert.equal(none.behavior, 'deny')
+    assert.match(none.message, /^Nobody answered this in Oyakata/)
+    const no = JSON.parse(claudeStreamAnswerLine(asked, request, { behavior: 'deny' })).response.response
+    assert.deepEqual(no, { behavior: 'deny', message: 'The user declined this in Oyakata.' })
+  }
   // The hook's reply says nothing for these: the stream gets the answer.
   assert.equal(permissionReply(q, { behavior: 'answer', selections: [] }), '{}')
 })
