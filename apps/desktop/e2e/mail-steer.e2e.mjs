@@ -15,7 +15,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { advanceMainTime } from './testClock.mjs'
+import { advanceMainTime, shortenMainWaits } from './testClock.mjs'
 import { closeApp, giveCue, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -28,6 +28,16 @@ const read = (who, what) => (existsSync(out(who, what)) ? readFileSync(out(who, 
 const cue = (who, what) => giveCue(out(who, 'cue'), what)
 const THREAD = '0a0b0c0d-2222-7222-8333-944455566677'
 const firstLongPrompt = 'please work long'
+
+// The app's own waits that this check has to see the end of, shorter here where it does (see
+// slowWaits), each in the place it has among the others: the command answers that its message is held
+// (ANSWER_WITHIN_MS in sessionMail.ts) before Codex's time to say it took one is over (STEER_ANSWER_MS
+// in codexAppServerSessions.ts), and a slow Codex says so only after that.
+const ANSWER_WITHIN_MS = 7_000
+const STEER_ANSWER_MS = 10_000
+const SHORT_ANSWER_WITHIN_MS = 1_500
+const SHORT_STEER_ANSWER_MS = 3_000
+const SLOW_REPLY_MS = 4_500
 
 // Codex's app-server, a stand-in: a turn whose message says "work long" lasts until the test says
 // 'finish'; any other ends at once. A message into the turn under way is taken, unless it says
@@ -99,15 +109,15 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', (d
       turn = 'compact-' + ++n
       out({ method: 'turn/started', params: { threadId: '${THREAD}', turn: { id: turn, status: 'inProgress' } } })
     } else if (m.method === 'turn/steer') {
-      // Taken, or refused, but said only after 12 seconds.
-      if (text.includes('slow answer')) setTimeout(() => out({ id: m.id, result: { turnId: m.params.expectedTurnId } }), 12_000)
+      // Taken, or refused, but said only after the app has stopped waiting for it.
+      if (text.includes('slow answer')) setTimeout(() => out({ id: m.id, result: { turnId: m.params.expectedTurnId } }), ${SLOW_REPLY_MS})
       else if (text.includes('slow refusal') || text.includes('refused late')) setTimeout(() => {
         const repliedAt = Date.now()
         out({ id: m.id, error: { code: -32600, message: 'no turn to steer' } })
         appendFileSync(${JSON.stringify(refusalLog)}, JSON.stringify({ id: m.id, repliedAt }) + '\\n')
-      }, 12_000)
-      // Never answered: the app-server stops 7 seconds later.
-      else if (text.includes('never answered')) setTimeout(() => process.exit(0), 7_000)
+      }, ${SLOW_REPLY_MS})
+      // Never answered: the app-server stops soon, well before the app stops waiting for it.
+      else if (text.includes('never answered')) setTimeout(() => process.exit(0), 2_000)
       // Neither taken nor refused, ever.
       else if (text.includes('no answer')) {
         /* nothing */
@@ -238,6 +248,17 @@ const as = (id, ...args) =>
     (e) => ({ ok: false, message: String(e) }),
   )
 const send = (from, to, message) => as(from, 'session', 'send', '--to', to, '--message', message)
+/** Codex's time to say it took one is short from here on (see SHORT_STEER_ANSWER_MS), or its own length again. */
+const shortSteerAnswer = (short) => shortenMainWaits(app, short ? { [STEER_ANSWER_MS]: SHORT_STEER_ANSWER_MS } : {})
+/** Sends one that is not taken in time: the command's own wait is short too, for it alone. */
+const sendUntaken = async (from, to, message) => {
+  await shortenMainWaits(app, { [ANSWER_WITHIN_MS]: SHORT_ANSWER_WITHIN_MS, [STEER_ANSWER_MS]: SHORT_STEER_ANSWER_MS })
+  try {
+    return await send(from, to, message)
+  } finally {
+    await shortSteerAnswer(true)
+  }
+}
 const pastes = (id) => read(id, 'paste').split('\n====\n').filter((p) => p.trim())
 const codexDeliveryNotices = (id) =>
   (read(id, 'paste').match(/your message to the session "Codex chat" \([^)]*\) has been typed in there now/g) ?? []).length
@@ -390,18 +411,18 @@ try {
   // it compacts the conversation, none goes in mid-turn: it goes once, after.
   await waitForCodexDone()
   const count = (method, words) => sent().filter((m) => m.method === method && textOf(m).includes(words)).length
-  const waitPastSteerDeadline = async (words) => {
-    const offer = () => sent().find((m) => m.method === 'turn/steer' && textOf(m).includes(words))
+  const waitPastSteerDeadline = async (words, method = 'turn/steer') => {
+    const offer = () => sent().find((m) => m.method === method && textOf(m).includes(words))
     if (!(await until(() => !!offer()))) throw new Error(`The stand-in did not receive the offer: ${words}`)
-    // Keep a full real reply deadline after the stand-in received the request. Time spent
+    // Keep a full reply deadline after the stand-in received the request. Time spent
     // waiting for the send command's response is already part of this interval.
-    const remaining = offer().receivedAt + 11_000 - Date.now()
+    const remaining = offer().receivedAt + SHORT_STEER_ANSWER_MS + 1_000 - Date.now()
     if (remaining > 0) await sleep(remaining)
   }
   const again = await send('s_lead', 'Codex chat', 'please work long again')
   check('another turn starts', again.ok && again.message === 'Sent to "Codex chat"', JSON.stringify(again))
   check('the Codex chat works again', await until(async () => (await statusOf('Codex chat')) === 'Working'), String(await statusOf('Codex chat')))
-  const slow = await send('s_helper', 'Codex chat', 'slow answer please')
+  const slow = await sendUntaken('s_helper', 'Codex chat', 'slow answer please')
   check('slow to say it took one: the command answers that it is held, for now', slow.ok && slow.message.startsWith('Held for "Codex chat"'), JSON.stringify(slow))
   // Mail can offer the next message once the first request times out. Queue it while the
   // first reply is still on its way, and observe both replies before ending the turn.
@@ -437,14 +458,15 @@ try {
 
   await waitForCodexDone()
   const pendingText = 'wait for start acknowledgement'
-  const heldAtRest = await send('s_helper', 'Codex chat', pendingText)
+  const heldAtRest = await sendUntaken('s_helper', 'Codex chat', pendingText)
   check('an idle Codex chat has not taken mail just because the turn request was written',
     heldAtRest.ok && heldAtRest.message.startsWith('Held for "Codex chat"') && count('turn/start', pendingText) === 1,
     JSON.stringify(heldAtRest))
   const heldOnDisk = () => hasMail(keptMail(), pendingText, true)
   check('unacknowledged mail is kept on disk', await until(heldOnDisk))
   const beforeAck = codexDeliveryNotices('s_helper')
-  await sleep(4000)
+  // Past the while the app waits for Codex to say it took it: not known then, and still not sent again.
+  await waitPastSteerDeadline(pendingText, 'turn/start')
   check('waiting for a reply does not send a second copy', count('turn/start', pendingText) === 1 && heldOnDisk())
   cue('codex', 'ack')
   check('the late acknowledgement settles it and tells the sender', await until(() => codexDeliveryNotices('s_helper') > beforeAck && !heldOnDisk(), 30_000))
@@ -512,12 +534,13 @@ try {
   await send('s_lead', 'Codex chat', 'please work long, before going')
   check('a long turn before the app goes', await until(async () => (await statusOf('Codex chat')) === 'Working', 20_000), String(await statusOf('Codex chat')))
   const toldInBeforeQuit = senders.map(codexDeliveryNotices)
-  const unansweredAtQuit = await send('s_helper', 'Codex chat', 'no answer at quit')
+  const unansweredAtQuit = await sendUntaken('s_helper', 'Codex chat', 'no answer at quit')
   check('one never answered for is held, for now', unansweredAtQuit.ok && unansweredAtQuit.message.startsWith('Held for "Codex chat"'), JSON.stringify(unansweredAtQuit))
   await waitPastSteerDeadline('no answer at quit')
   check('not said to have gone in, though not refused either', noNewDeliveryNotices(toldInBeforeQuit),
     `${senders.map(codexDeliveryNotices)} vs ${toldInBeforeQuit}`)
   // Another, its answer not come yet (a moment after it was given, well within the while), as the app goes.
+  await shortSteerAnswer(false)
   const goingSoon = send('s_other', 'Codex chat', 'no answer, the app going soon')
   check('the last offer is awaiting its reply when the app closes', await until(() => count('turn/steer', 'no answer, the app going soon') === 1))
   check('the app closes by itself with an offer awaiting', await closeApp(app, 'mail-steer quit'))
@@ -556,7 +579,7 @@ try {
   await send('s_lead', 'Codex chat', 'please work long, the last')
   check('a long turn once more', await until(async () => (await statusOf('Codex chat')) === 'Working', 20_000), String(await statusOf('Codex chat')))
   const toldInBeforeStop = senders.map(codexDeliveryNotices)
-  await send('s_helper', 'Codex chat', 'no answer, then it stops')
+  await sendUntaken('s_helper', 'Codex chat', 'no answer, then it stops')
   await waitPastSteerDeadline('no answer, then it stops')
   check(
     'neither unanswered message from before the restart is given again',
@@ -565,7 +588,8 @@ try {
   )
   check('neither sender is told it went in after the restart', noNewDeliveryNotices(toldInBeforeQuit),
     `${senders.map(codexDeliveryNotices)} vs ${toldInBeforeQuit}`)
-  // Given now, it is unanswered still when the app-server stops, 7 seconds on.
+  // Given now, it is unanswered still when the app-server stops, 2 seconds on.
+  await shortSteerAnswer(false)
   await send('s_other', 'Codex chat', 'never answered please')
   check(
     'one given just before its session stops, unanswered: its sender is told it was not delivered',
