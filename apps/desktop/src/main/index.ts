@@ -74,6 +74,7 @@ import { codexTurnEnded, startUsage } from './usage'
 import { startScheduledTasks } from './scheduledTasks'
 import { startItems } from './items'
 import { startItemCommands } from './cliItems'
+import { startBots } from './bots'
 import { initMobile, mobileApproval, mobilePush, mobileStatus, startMobile } from './mobile'
 import { initRelay, relayAfterSleep, relayStatus, setRelay } from './relay'
 import { keepWindowsAway, windowsToOpen } from './windowPlace'
@@ -730,6 +731,8 @@ app.whenReady().then(async () => {
       if (status.open && savedSettings().mobileRelay === true) setRelay(true)
     })
   }
+  // Read before any page asks for them; each page is told when they change.
+  startBots(app.getPath('userData'), () => send('bots:changed'))
   registerIpc(draftAttachments)
   startTelemetry(appState)
   // Each page is told when the tasks or their runs change.
