@@ -53,6 +53,12 @@ export function itemCommand(sessionId: string, request: ItemRequest): CliReply {
     if (until === null) return { ok: false, message: `oyakata: --until "${request.until}" is not a time it can take: a date and time (2026-12-20 15:00), or 30m, 2h, 3d from now` }
     change = { ...change, until }
   }
+  // The places held for sessions being started for this item are not given to other links.
+  const held = change.kind === 'link' ? (starting.get(request.n) ?? 0) : 0
+  if (change.kind === 'link' && held) {
+    const tried = changeItem(allItems(), request.n, { ...change, sessions: [...change.sessions, ...startingIds(held)] }, actorOf(sessionId), { now: Date.now(), working: () => false })
+    if (!tried.ok) return { ok: false, message: `${tried.error} (${held} of them held for sessions being started for it)` }
+  }
   const result = changeKeptItem(request.n, change, actorOf(sessionId))
   return result.ok ? { ok: true, message: result.said } : { ok: false, message: result.error }
 }
@@ -64,6 +70,8 @@ function actorOf(sessionId: string): ItemActor {
 
 /** Links held for sessions `session new --item` is starting, by item: each takes a place among its links until it is linked or not started. */
 const starting = new Map<number, number>()
+/** Stand-ins for the sessions being started, when counting an item's links; never a session's ID. */
+const startingIds = (count: number) => Array.from({ length: count }, (_, i) => `\0starting-${i}`)
 const release = (n: number) => {
   const left = (starting.get(n) ?? 0) - 1
   if (left > 0) starting.set(n, left)
@@ -77,8 +85,7 @@ const release = (n: number) => {
  */
 export function itemLinkRefusal(callerId: string, n: number): CliReply | null {
   const held = (starting.get(n) ?? 0) + 1
-  const newOnes = Array.from({ length: held }, (_, i) => `\0starting-${i}`)
-  const tried = changeItem(allItems(), n, { kind: 'link', sessions: newOnes, urls: [] }, actorOf(callerId), { now: Date.now(), working: () => false })
+  const tried = changeItem(allItems(), n, { kind: 'link', sessions: startingIds(held), urls: [] }, actorOf(callerId), { now: Date.now(), working: () => false })
   if (!tried.ok) return { ok: false, message: tried.error }
   starting.set(n, held)
   return null
