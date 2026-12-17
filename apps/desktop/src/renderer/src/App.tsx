@@ -1902,9 +1902,9 @@ export function App() {
             request: editorJump,
             complete: completeEditorJump,
           }}>
-            <WorkbenchViews active={wb} benches={state.workbenches} elsewhere={elsewhere} sessions={sessionsById}>
+            {(window as Window & { measureKeep?: boolean }).measureKeep ? <WorkbenchViews active={wb} benches={state.workbenches} elsewhere={elsewhere} sessions={sessionsById}>
               <LayoutView node={wb.layout} {...paneProps} />
-            </WorkbenchViews>
+            </WorkbenchViews> : <LayoutView node={wb.layout} {...paneProps} />}
           </EditorJumpContext.Provider>
           {/* While a tab is dragged: a thin band along each outer edge, where it makes a pane across the whole layout. */}
           {drag && (['left', 'right', 'top', 'bottom'] as const).map((edge) => (

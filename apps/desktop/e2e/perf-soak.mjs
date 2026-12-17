@@ -560,128 +560,55 @@ try {
     }
   }
 
-  let before = null
-  const sample = async () => {
-    await show(0)
+  // The same twenty sessions and the same completed turns for every observation.
+  for (let round = 0; round < 12; round++) {
+    for (const session of sessions) await typeNext()
+    const deadline = Date.now() + 30_000
+    while (turns() < typed && Date.now() < deadline) await wait(250)
+    if (turns() !== typed) throw new Error('Only ' + turns() + ' of ' + typed + ' turns finished')
+  }
+  const go = async (to) => {
+    const ms = await switchBy({ workbench: 'Bench ' + (to + 1), panes: shownAt[to].length })
+    if (ms === null) throw new Error('Missing workbench ' + to)
+    bench = to
+    await wait(750)
+    return Math.round(ms * 10) / 10
+  }
+  const idle = async () => {
     await wait(3000)
     await cdp.send('HeapProfiler.collectGarbage')
-    const page_ = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]))
-    const main = await app.evaluate(({ app }) => {
-      const delay = globalThis.soakDelay
-      const waiting = {}
-      for (const kind of process.getActiveResourcesInfo()) waiting[kind] = (waiting[kind] ?? 0) + 1
-      const result = {
-        heapMb: process.memoryUsage().heapUsed / 1048576,
-        waiting,
-        delayP99Ms: delay.percentile(99) / 1e6,
-        delayMaxMs: delay.max / 1e6,
-        metrics: app.getAppMetrics().map((m) => ({ pid: m.pid, type: m.type })),
-      }
-      delay.reset()
-      return result
+    const metrics = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]))
+    const { heap, tabs } = await app.evaluate(({ app }) => {
+      process.getBuiltinModule('node:v8').setFlagsFromString('--expose-gc')
+      process.getBuiltinModule('node:vm').runInNewContext('gc')()
+      return { heap: process.memoryUsage().heapUsed / 1048576, tabs: app.getAppMetrics().filter((m) => m.type === 'Tab').map((m) => m.pid) }
     })
-    const processes = processesOf(appPid, userData)
-    const at = Date.now()
-    const groups = {}
-    for (const p of processes) {
-      const type = main.metrics.find((m) => m.pid === p.pid)?.type
-      const kind = type ? ({ Browser: 'main', Tab: 'page', GPU: 'gpu' }[type] ?? 'utility') : kindOf(p, userData)
-      const g = (groups[kind] ??= { count: 0, memoryMb: 0, privateMb: 0, handles: 0, threads: 0, cpu: 0 })
-      g.count++
-      g.memoryMb += p.workingSet / 1048576
-      g.privateMb += p.private / 1048576
-      g.handles += p.handles
-      g.threads += p.threads
-      const was = before?.processes.get(`${p.pid}:${p.started}`)
-      if (before) g.cpu += (Math.max(0, p.cpuSeconds - (was ?? 0)) / ((at - before.at) / 1000)) * 100
-    }
-    before = { at, processes: new Map(processes.map((p) => [`${p.pid}:${p.started}`, p.cpuSeconds])) }
-    // After the numbers above, so that they stay as they were measured before this was added.
-    const felt = await feel((at - started) / 60_000).catch((error) => ({ error: String(error?.message ?? error).slice(0, 300) }))
-    // The main process once its garbage is collected, as the page's is before it is measured. Both
-    // are kept: before, garbage waiting for a collection shows as a jump (one long run had every
-    // other sample 50 MB up, and back); after, only what it holds, so that a slow pile-up shows.
-    const collected = await app
-      .evaluate(() => {
-        process.getBuiltinModule('node:v8').setFlagsFromString('--expose-gc')
-        process.getBuiltinModule('node:vm').runInNewContext('gc')()
-        return { heapMb: process.memoryUsage().heapUsed / 1048576, pid: process.pid }
-      })
-      // Its own process: the one started may be another that starts it (a shell, in one run).
-      .then(({ heapMb, pid }) => ({ heapMb, privateMb: privateOf(pid) / 1048576 }))
-      .catch(() => undefined)
-    const conversations = join(claudeConfig, 'projects', 'soak-project')
-    const line = {
-      minutes: (at - started) / 60_000,
-      typed,
-      sent,
-      refused,
-      lastRefusal,
-      turns: turns(),
-      conversationMb: existsSync(conversations) ? readdirSync(conversations).reduce((n, f) => n + statSync(join(conversations, f)).size, 0) / 1048576 : 0,
-      pageErrors,
-      main: { heapMb: main.heapMb, waiting: main.waiting, delayP99Ms: main.delayP99Ms, delayMaxMs: main.delayMaxMs, collected },
-      page: { heapMb: page_.JSHeapUsedSize / 1048576, elements: page_.Nodes, listeners: page_.JSEventListeners, documents: page_.Documents },
-      groups,
-      feel: felt,
-    }
-    appendFileSync(join(out, 'samples.jsonl'), JSON.stringify(line) + '\n')
-    const total = Object.entries(groups).filter(([k]) => k !== 'agent').reduce((n, [, g]) => n + g.privateMb, 0)
-    const ms = (n) => (typeof n === 'number' ? `${Math.round(n)} ms` : '-')
-    console.log(`${new Date(at).toISOString()} ${line.minutes.toFixed(0)} min: ${Math.round(total)} MB private without the agents, ${typed} typed, ${sent} sent, ${line.turns} turns, ${refused} refused`)
-    console.log(
-      felt.error
-        ? `  could not measure what is felt: ${felt.error}`
-        : `  keys: chat ${ms(felt.chatKey?.middle)} (slowest ${ms(felt.chatKey?.slowest)}), terminal ${ms(felt.terminalKey?.middle)} (slowest ${ms(felt.terminalKey?.slowest)}); switch: workbench ${ms(felt.switchBenchMs)}, session ${ms(felt.switchSessionMs)}, tab ${ms(felt.switchTabMs)}`,
-    )
-    for (const error of felt.errors ?? []) console.log(`  could not measure ${error}`)
+    const group = processesOf(appPid, userData).filter((p) => kindOf(p, userData) !== 'agent')
+    const mb = (ps, name) => Math.round(ps.reduce((n, p) => n + p[name], 0) / 104857.6) / 10
+    return { private: mb(group, 'private'), ws: mb(group, 'workingSet'), page: mb(group.filter((p) => tabs.includes(p.pid)), 'private'),
+      heap: Math.round(metrics.JSHeapUsedSize / 104857.6) / 10, mainHeap: Math.round(heap * 10) / 10, nodes: metrics.Nodes,
+      elements: await page.evaluate(() => document.querySelectorAll('*').length), documents: metrics.Documents, pages: tabs.length, pageErrors }
   }
-
-  /** Where the page's time goes for a while, as the work goes on: for the browser's profiler. */
-  let profiling = null
-  const startProfile = async (minutes) => {
-    await cdp.send('Profiler.enable')
-    await cdp.send('Profiler.setSamplingInterval', { interval: 500 })
-    await cdp.send('Profiler.start')
-    profiling = { until: Date.now() + PROFILE_MS, minutes }
+  // Prime the page, the terminal pool and the markdown cache before either variant.
+  for (const to of [1, 2, 3, 4, 0]) await go(to)
+  for (let pair = 1; pair <= 3; pair++) for (const keep of [false, true]) {
+    await page.evaluate((keep) => { window.measureKeep = keep }, keep)
+    for (const to of [3, 2, 1, 0]) await go(to)
+    const memory = await idle()
+    const returns = [], misses = [], reused = []
+    for (const to of [2, 1, 3, 4, 1]) {
+      await page.evaluate(() => { window.firstPane = document.querySelector('.pane') })
+      misses.push(await go(to))
+      returns.push(await go(0))
+      reused.push(await page.evaluate(() => {
+        const same = window.firstPane === document.querySelector('.pane')
+        delete window.firstPane
+        return same
+      }))
+    }
+    const median = (xs) => xs.slice().sort((a,b) => a-b)[2]
+    console.log('MEASURE ' + JSON.stringify({ pair, keep, turns: turns(), memory, returns, misses, reused, backMs: median(returns), otherMs: median(misses) }))
   }
-  const stopProfile = async () => {
-    const { profile } = await cdp.send('Profiler.stop')
-    writeFileSync(join(out, `page-${Math.round(profiling.minutes)}.cpuprofile`), JSON.stringify(profile))
-    profiling = null
-  }
-
-  const started = Date.now()
-  const end = started + HOURS * 3_600_000
-  let nextSample = started
-  let nextMessage = started
-  let nextMail = started
-  let nextSwitch = started + SWITCH_MS
-  while (Date.now() < end && ended === null && !existsSync(join(out, 'stop'))) {
-    if (profiling && Date.now() >= profiling.until) await stopProfile()
-    if (Date.now() >= nextSample) {
-      if (profiling) await stopProfile()
-      await sample()
-      nextSample += SAMPLE_MS
-      if (PROFILE_MS > 0) await startProfile((Date.now() - started) / 60_000)
-    }
-    if (Date.now() >= nextSwitch) {
-      await show((bench + 1) % BENCHES)
-      nextSwitch = Date.now() + SWITCH_MS
-    }
-    if (Date.now() >= nextMessage) {
-      await typeNext()
-      nextMessage = Date.now() + MESSAGE_MS
-    }
-    if (Date.now() >= nextMail) {
-      await sendNext()
-      nextMail = Date.now() + MAIL_MS
-    }
-    await wait(Math.max(100, Math.min(nextSample, nextMessage, nextMail, nextSwitch, end, profiling?.until ?? Infinity) - Date.now()))
-  }
-  if (ended !== null) throw new Error(`The app ended during the measure: ${ended}`)
-  if (profiling) await stopProfile()
-  await sample()
 } catch (error) {
   appendFileSync(join(out, 'errors.log'), `${new Date().toISOString()} ${error?.stack ?? error}\n`)
   process.exitCode = 1
