@@ -622,6 +622,13 @@ export interface OyakataApi {
   onScheduledWaiting(listener: () => void): () => void
   /** The scheduled tasks and their latest runs. */
   scheduledTasks(): Promise<{ tasks: ScheduledTask[]; runs: Record<string, ScheduledRun[]> }>
+  /** The items (see main/items.ts), and each change to them. */
+  items(): Promise<Item[]>
+  onItemsChanged(listener: (items: Item[]) => void): () => void
+  /** The person's answer to an item's question: kept on it, then for the window to give to `sessionId` as `message`. */
+  answerItem(n: number, answer: { choice: number } | { text: string }): Promise<{ ok: true; sessionId: string; message: string } | { ok: false; error: string }>
+  /** Whether the answer reached the session that asked (said in the item's log). */
+  itemAnswerSent(n: number, sent: boolean): void
   /** Adds a task or replaces the one with its ID; null when it is not a valid task. */
   /** `editing`: the form of a task that exists is being saved, so whether it is paused stays as it is. */
   saveScheduledTask(task: ScheduledTask, editing?: boolean): Promise<ScheduledTask | null>

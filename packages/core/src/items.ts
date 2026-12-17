@@ -390,3 +390,21 @@ export function parseItem(value: unknown): Item | null {
   }
   return item
 }
+
+/** The items whose question waits for the person, the longest waiting first. */
+export function itemAsks(items: readonly Item[]): (Item & { ask: ItemAsk })[] {
+  return items.filter((i): i is Item & { ask: ItemAsk } => i.state === 'needs-you' && !!i.ask).sort((a, b) => a.ask.at - b.ask.at)
+}
+
+/** An answer as the window sends it: a choice's number or words of the person's own; null when it is neither. */
+export function parseItemAnswer(value: unknown): { choice: number } | { text: string } | null {
+  if (!isRecord(value)) return null
+  if (typeof value.choice === 'number' && Number.isInteger(value.choice) && value.choice >= 0 && value.choice < ITEM_LIMITS.choicesMax) return { choice: value.choice }
+  if (typeof value.text === 'string' && value.text.trim() && value.text.length <= 2000) return { text: value.text }
+  return null
+}
+
+/** The message that gives the person's answer to the session that asked. */
+export function itemAnswerMessage(item: Pick<Item, 'n' | 'title'>, question: string, answer: string): string {
+  return `The person answered your question on item ${item.n} (${item.title}).\nQuestion: ${question}\nAnswer: ${answer}`
+}

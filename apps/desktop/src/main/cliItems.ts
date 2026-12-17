@@ -31,13 +31,6 @@ function names() {
   return { state, sessionName, ownerName }
 }
 
-/** Whether a session is at work now: set as the app starts. */
-let working: (sessionId: string) => boolean = () => false
-
-export function startItemCommands(isWorking: typeof working): void {
-  working = isWorking
-}
-
 export function itemCommand(sessionId: string, request: ItemRequest): CliReply {
   const { state, sessionName, ownerName } = names()
   if (request.action === 'list') return { ok: true, message: itemListText(allItems(), request, ownerName) }
@@ -71,6 +64,6 @@ export function itemCommand(sessionId: string, request: ItemRequest): CliReply {
   }
   const bot = botOfSession(sessionId)
   const actor: ItemActor = bot ? { session: sessionId, bot: bot.id } : { session: sessionId }
-  const result = changeKeptItem(request.n, change, actor, working)
+  const result = changeKeptItem(request.n, change, actor)
   return result.ok ? { ok: true, message: result.said } : { ok: false, message: result.error }
 }
