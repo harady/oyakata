@@ -1844,7 +1844,5 @@ button.check-name:hover { text-decoration: underline; }
 .item-detail { margin: 0; white-space: pre-wrap; color: var(--muted); font-size: 12px; max-height: 160px; overflow-y: auto; }
 .item-choices { display: flex; flex-wrap: wrap; gap: 6px; }
 .item-recommended { opacity: 0.85; font-size: 11px; }
-.item-own { display: flex; gap: 6px; align-items: flex-end; }
-.item-own textarea { flex: 1; min-width: 0; resize: vertical; font: inherit; }
 .item-note { margin: 0; color: var(--muted); font-size: 12px; }
 .item-note.error { color: var(--danger, #c0392b); }

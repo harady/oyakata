@@ -13,7 +13,12 @@ export function ItemAnswer(props: {
   asker?: Session
   /** Gives the answer to the asking session; whether it went. */
   send: (session: Session, text: string) => Promise<boolean>
-  onAnswered: () => void
+  /**
+   * The answer is being kept and sent. Keeping it takes the question off the item at once, so the
+   * row must be held until `onSettled` (sent or not), or what went wrong would go with it.
+   */
+  onAnswering: () => void
+  onSettled: (sent: boolean) => void
   autoFocus?: boolean
 }) {
   const { item, asker } = props
@@ -21,33 +26,35 @@ export function ItemAnswer(props: {
   const [own, setOwn] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  /** Kept on the item: the question is answered, so it cannot be answered again from here. */
+  const [kept, setKept] = useState(false)
   const modifierSends = useSendWithModifierEnter()
 
   const answer = async (given: { choice: number } | { text: string }) => {
     setBusy(true)
     setError('')
+    props.onAnswering()
+    let sent = false
     try {
-      const kept = await window.oyakata.answerItem(item.n, given)
-      if (!kept.ok) {
-        setError(t(kept.error))
+      const answered = await window.oyakata.answerItem(item.n, given)
+      if (!answered.ok) {
+        setError(t(answered.error))
         return
       }
-      const sent = asker ? await props.send(asker, kept.message).catch(() => false) : false
+      setKept(true)
+      sent = asker ? await props.send(asker, answered.message).catch(() => false) : false
       window.oyakata.itemAnswerSent(item.n, sent)
-      if (!sent) {
-        setError(t('Your answer is kept on the item, but the session that asked could not be reached.'))
-        return
-      }
-      props.onAnswered()
+      if (!sent) setError(t('Your answer is kept on the item, but the session that asked could not be reached.'))
     } finally {
       setBusy(false)
+      props.onSettled(sent)
     }
   }
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.shiftKey) return
     if (modifierSends !== (e.ctrlKey || e.metaKey)) return
     e.preventDefault()
-    if (own.trim() && !busy) void answer({ text: own })
+    if (own.trim() && !busy && !kept) void answer({ text: own })
   }
 
   return (
@@ -56,15 +63,16 @@ export function ItemAnswer(props: {
       {ask.detail && <p className="item-detail">{ask.detail}</p>}
       <div className="item-choices" role="group" aria-label={t('Choices')}>
         {ask.choices.map((choice, i) => (
-          <button key={i} type="button" className={ask.recommended === i ? 'primary' : 'mini'} disabled={busy} autoFocus={props.autoFocus && i === (ask.recommended ?? 0)} onClick={() => void answer({ choice: i })}>
+          <button key={i} type="button" className={ask.recommended === i ? 'primary' : 'mini'} disabled={busy || kept} autoFocus={props.autoFocus && i === (ask.recommended ?? 0)} onClick={() => void answer({ choice: i })}>
             {choice}
             {ask.recommended === i && <span className="item-recommended"> · {t('Recommended')}</span>}
           </button>
         ))}
       </div>
-      <div className="item-own">
-        <textarea rows={1} value={own} disabled={busy} placeholder={t('Or answer in your own words')} aria-label={t('Answer in your own words')} onChange={(e) => setOwn(e.target.value)} onKeyDown={onKeyDown} />
-        <button type="button" className="mini" disabled={busy || !own.trim()} onClick={() => void answer({ text: own })}>{t('Send')}</button>
+      {/* The same box as a reply to a session in Your turn. */}
+      <div className="turn-write item-own">
+        <textarea rows={1} value={own} disabled={busy || kept} placeholder={t('Or answer in your own words')} aria-label={t('Answer in your own words')} onChange={(e) => setOwn(e.target.value)} onKeyDown={onKeyDown} />
+        <button type="button" className="mini" disabled={busy || kept || !own.trim()} onClick={() => void answer({ text: own })}>{t('Send')}</button>
       </div>
       {!asker && <p className="item-note">{t('The session that asked is gone. Your answer is kept on the item.')}</p>}
       {error && <p className="item-note error" role="alert">{error}</p>}

@@ -147,6 +147,24 @@ try {
   check('the bot is removed', removed.ok, removed.error)
   check('removing the bot cancels its open items, saying why', await until(() => botItem()?.state === 'canceled' && JSON.stringify(botItem()?.log).includes('the bot was removed')), JSON.stringify(botItem()?.log.slice(-1)))
   check('and leaves the others as they were', items().find((i) => i.title === 'Release 1.2')?.state === 'waiting')
+
+  // An answer that cannot be given to the session that asked (removed since) is kept on the item,
+  // and its row stays to say so: the item's change must not take the row, and the word, with it.
+  const docs = await asBot('item', 'add', 'Docs pass')
+  const docsN = docs.message.match(/item (\d+)/)?.[1]
+  await asBot('item', 'ask', docsN, 'Merge the docs?', '--choice', 'Yes', '--choice', 'No')
+  check('its question shows', await until(async () => (await turn.count()) === 1))
+  await page.keyboard.press('Escape')
+  await page.locator('.sidebar .session', { hasText: 'Other work' }).click({ button: 'right' })
+  await page.locator('.session-menu .menu-item', { hasText: 'Remove…' }).click()
+  check('the session that asked is removed', await until(() => !JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.some((x) => x.id === 's_other')))
+  await turn.click()
+  const gone = box.locator('.turn-list > li', { hasText: 'Docs pass' })
+  await gone.locator('.item-choices button', { hasText: 'Yes' }).click()
+  check('the answer is kept on the item', await until(() => items().find((i) => i.title === 'Docs pass')?.answer?.text === 'Yes'))
+  check('and its row stays, saying it could not be given', await until(async () => (await gone.locator('[role="alert"]').innerText().catch(() => '')).includes('could not be reached')), await gone.innerText().catch(() => 'row gone'))
+  check('its choices can no longer be pressed', await gone.locator('.item-choices button').first().isDisabled())
+  check('and the item’s log says so', JSON.stringify(items().find((i) => i.title === 'Docs pass')?.log).includes('could not be sent'))
 } finally {
   await closeApp(app)
 }

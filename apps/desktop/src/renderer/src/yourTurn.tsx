@@ -28,9 +28,19 @@ export function YourTurn(props: {
   onClose: () => void
 }) {
   const [picked, setPicked] = useState<string | null>(null)
+  // Questions answered here and not yet given to the session that asked, or that could not be:
+  // shown until then (or until this closes), so what became of the answer can be seen.
+  const [held, setHeld] = useState<ReadonlyMap<number, Item & { ask: ItemAsk }>>(new Map())
+  const hold = (item: Item & { ask: ItemAsk }) => setHeld((was) => new Map(was).set(item.n, item))
+  const release = (n: number) => setHeld((was) => {
+    const next = new Map(was)
+    next.delete(n)
+    return next
+  })
+  const asks = [...props.asks, ...[...held.values()].filter((h) => !props.asks.some((a) => a.n === h.n))]
   const rows: Row[] = [
     ...props.items.map((turn) => ({ key: turn.session.id, since: turn.since, turn })),
-    ...props.asks.map((item) => ({ key: `item:${item.n}`, since: item.ask.at, item })),
+    ...asks.map((item) => ({ key: `item:${item.n}:${item.ask.at}`, since: item.ask.at, item })),
   ].sort((a, b) => a.since - b.since)
   const open = rows.find((row) => row.key === picked) ?? rows[0]
   const now = Date.now()
@@ -64,7 +74,15 @@ export function YourTurn(props: {
                       asker={asker}
                       autoFocus
                       send={async (session, text) => (await takeUp(session)) && (await terminals.sendMessage(session.id, text, session.vendor))}
-                      onAnswered={() => setPicked(null)}
+                      onAnswering={() => {
+                        hold(item)
+                        setPicked(row.key)
+                      }}
+                      onSettled={(sent) => {
+                        if (!sent) return
+                        release(item.n)
+                        setPicked(null)
+                      }}
                     />
                   )}
                 </li>
