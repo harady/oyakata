@@ -43,12 +43,14 @@ const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfD
 const madeImage = join(madeFolder, '1.jpg')
 writeFileSync(madeImage, Buffer.from(PIXEL, 'base64'))
 
+const oldVersion = join(userData, 'old-version')
 const fake = join(userData, 'fake-agy.mjs')
 writeFileSync(
   fake,
   `import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 const args = process.argv.slice(2)
 const openCode = args.includes('--opencode')
+const agentInfo = openCode ? { name: 'OpenCode', version: existsSync(${JSON.stringify(oldVersion)}) ? '1.19.6' : '2.6.1' } : undefined
 const sessionId = openCode ? '${OPEN_SESSION}' : '${SESSION}'
 const historyPath = ${JSON.stringify(historyFile)} + (openCode ? '.open' : '')
 const configOptions = [
@@ -83,7 +85,7 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
     const m = JSON.parse(rest.slice(0, i))
     rest = rest.slice(i + 1)
     appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify(m) + '\\n')
-    if (m.method === 'initialize') out({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } })
+    if (m.method === 'initialize') out({ id: m.id, result: { protocolVersion: 1, agentInfo, agentCapabilities: { loadSession: true } } })
     else if (m.method === 'session/new') {
       out({ id: m.id, result: { sessionId, ...(openCode ? { configOptions } : {}) } })
       update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Summarize the conversation so far' }, { name: 'context', description: 'Show the context used' }, { name: '/review', description: 'Review the changes' }] })
@@ -510,7 +512,7 @@ try {
   const openDraft = page.locator('.new-page')
   await openDraft.getByRole('radio', { name: /OpenCode/ }).click()
   await openDraft.locator('[aria-label="Folder"] .pick-item').first().click()
-  check('OpenCode offers terminal sign-in before starting', await openDraft.getByRole('button', { name: 'Sign in', exact: true }).isVisible())
+  check('OpenCode does not ask for sign-in without an authentication error', !await openDraft.getByRole('button', { name: 'Sign in', exact: true }).isVisible())
   check('OpenCode still offers the terminal', await openDraft.getByRole('button', { name: /Start in the terminal/ }).isVisible())
   await captureWindow(app, join(shotsDir, 'opencode-new-session.png'))
   await openDraft.getByRole('textbox').fill('hello OpenCode')
@@ -539,6 +541,15 @@ try {
   check('OpenCode opens a copy in the terminal', await until(() =>
     sent().some((m) => m.method === 'session/fork' && m.params.sessionId === OPEN_SESSION) &&
     runs().some((args) => args.join(' ') === '--opencode --session ' + OPEN_COPY)))
+
+  await app.close()
+  writeFileSync(oldVersion, '')
+  writeState({ vendor: 'opencode', title: 'OpenCode chat' })
+  app = await launch()
+  page = await app.firstWindow()
+  check('a stalled release offers an upgrade or the terminal', await until(async () =>
+    /OpenCode 1\.19\.6.*2\.6\.1.*terminal/.test(await page.locator('.composer-error').innerText({ timeout: 1000 })), 40000))
+  await captureWindow(app, join(shotsDir, 'opencode-upgrade.png'))
 } finally {
   await app.close().catch(() => {})
 }

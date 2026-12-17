@@ -828,8 +828,8 @@ function AgentNextStep(props: { vendor: VendorId; command: string; account?: str
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
   }, [askable, checking, onCheckAgain])
-  // OpenCode offers terminal sign-in without a probe of the user's account.
-  if (props.vendor !== 'opencode' && (!hasLaunchOptions(props.vendor) || !readiness || check?.notRun)) return null
+  // Only its program was looked at so far: nothing is said until it is asked (see the effect that does).
+  if (!hasLaunchOptions(props.vendor) || !readiness || check?.notRun) return null
   const update = updateVersion && check?.installed && (
     <>
       {t('{agent} {version} is available.', { agent: vendorProgram(props.vendor), version: updateVersion })}{' '}
@@ -843,7 +843,7 @@ function AgentNextStep(props: { vendor: VendorId; command: string; account?: str
       {t('Setup guide')}
     </a>
   ) : null
-  if (readiness === 'needs-sign-in' || props.vendor === 'opencode') {
+  if (readiness === 'needs-sign-in') {
     return (
       <p className="agent-next" role="note">
         {v.signIn ? t('Run {command} in a terminal to sign in.', { command: v.signIn }) : t('Sign in to {program} in a terminal.', { program: vendorProgram(props.vendor) })}{' '}

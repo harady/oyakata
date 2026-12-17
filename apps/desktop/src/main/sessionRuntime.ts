@@ -314,6 +314,7 @@ export function createSessionRuntime() {
    * codexAppServerSessions.ts); `codexStart` opens a Codex session's conversation.
    */
   function runTerminal(req: SpawnRequest, p: Terminal, statusSource: StatusSource, codexStart: CodexServerStart | null = null, acpStart: AcpStart | null = null, codexReady?: (error?: string) => void): void {
+      let acpFailure: string | undefined
       const streamed = !req.stream
         ? null
         : acpStart
@@ -324,7 +325,7 @@ export function createSessionRuntime() {
               onCommands: (commands) => send('stream:event', req.sessionId, { kind: 'commands', commands } satisfies ClaudeStreamEvent),
               onQueued: (pending) => send('stream:event', req.sessionId, { kind: 'send-queued', pending } satisfies ClaudeStreamEvent),
               onFailed: (message) => {
-                codexFailures.set(req.sessionId, message)
+                acpFailure = message
                 p.kill()
               },
             })
@@ -402,7 +403,7 @@ export function createSessionRuntime() {
         mailStatusChanged(req.sessionId, status.status, status.turnFailed)
       })
       p.onExit(({ exitCode, error: printed, tail }) => {
-        const error = stripVTControlCharacters(printed ?? codexFailures.get(req.sessionId) ?? '').trim() || undefined
+        const error = stripVTControlCharacters(acpFailure ?? printed ?? codexFailures.get(req.sessionId) ?? '').trim() || undefined
         codexReady?.(error ?? 'Codex exited before reopening the conversation.')
         codexFailures.delete(req.sessionId)
         if (streamed && acpStart) acpEnded(req.sessionId, p)

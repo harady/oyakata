@@ -236,6 +236,11 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     (id) => acpInitializeLine(id, start.version),
     (hello, error) => {
       if (error) return on.onFailed(error)
+      // This release can leave new, load and option changes unanswered. Check the running CLI
+      // so a restored chat gets the same guidance as a new one, even with a custom command.
+      if (start.vendor === 'opencode' && (hello as { agentInfo?: { version?: unknown } } | null)?.agentInfo?.version === '1.19.6') {
+        return on.onFailed('OpenCode 1.19.6 can stop responding in chat. Update to OpenCode 2.6.1 or later, or start a session in the terminal.')
+      }
       s.images = acpPromptImages(hello)
       // Told to the page, which says so when an image is attached for an agent that does not take them.
       if (s.images !== undefined) on.onInfo({ images: s.images })

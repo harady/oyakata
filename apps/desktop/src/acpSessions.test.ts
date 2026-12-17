@@ -30,6 +30,25 @@ function fakeTerminal() {
 
 const rpc = (o: Record<string, unknown>) => JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n'
 
+test('OpenCode 1.19.6 stops before new or load and explains how to continue', () => {
+  for (const resume of [undefined, 'ses_test']) {
+    const { terminal, sent } = fakeTerminal()
+    const id = 's_old'
+    let failure = ''
+    const feed = acpStarted(id, terminal, { vendor: 'opencode', cwd: '/repo', version: '0.1.0', resume }, {
+      onSession: () => assert.fail(), onStatus: () => {}, onCommands: () => {}, onInfo: () => {},
+      onFailed: (message) => { failure = message },
+    })
+    try {
+      feed(rpc({ id: sent()[0]!.id, result: { agentInfo: { version: '1.19.6' } } }))
+      assert.match(failure, /1.19.6.*2.6.1.*terminal/)
+      assert.deepEqual(sent().map((m) => m.method), ['initialize'])
+    } finally {
+      acpEnded(id, terminal)
+    }
+  }
+})
+
 test('OpenCode accepts only choices from this session and follows changes reported by the agent', () => {
   const { terminal, sent } = fakeTerminal()
   const id = 's_open'
