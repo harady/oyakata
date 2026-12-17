@@ -42,8 +42,8 @@ import {
   type CommandItem,
 } from '@oyakata/core'
 import type { StreamMcpOp, StreamMcpResult } from '../shared/api'
-import { holdStreamApproval, releaseSession } from './approvals'
-import { ClaudeTasks } from './claudeTasks'
+import { dropApproval, holdStreamApproval, releaseSession } from './approvals.ts'
+import { ClaudeTasks } from './claudeTasks.ts'
 import type { Terminal } from './sessionHost'
 
 interface StreamSession {
@@ -64,6 +64,8 @@ interface StreamSession {
   tellPermission: (permission: string) => void
   /** Who waits for the answer to a request of the app's own (see streamMcp), by its id. */
   waiting: Map<string, (event: Extract<ClaudeStreamEvent, { kind: 'control-response' }>) => void>
+  /** The chat's approval for each thing it asked and still waits for, by its request. */
+  asked: Map<string, string>
 }
 
 const sessions = new Map<string, StreamSession>()
@@ -93,7 +95,7 @@ export function streamStarted(
   const tasks = new ClaudeTasks((line) => p.write(line), (list) => page('stream:tasks', sessionId, list))
   tasks.setVendorSession(vendorSessionId)
   const tellPermission = (permission: string) => page('agent:info', sessionId, { permission })
-  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks, commands: [], tellPermission, waiting: new Map() }
+  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks, commands: [], tellPermission, waiting: new Map(), asked: new Map() }
   sessions.set(sessionId, s)
   // Its answer names the skills and commands it takes, plugins' and MCP servers' among them, before
   // anything is sent. It answers each time it is asked, so one taken up is asked again.
@@ -140,13 +142,20 @@ export function streamStarted(
           s.contextAskedFor = s.status.repliedModel
           p.write(claudeContextUsageLine(`context-${randomBytes(6).toString('hex')}`) + '\n')
         }
+        if (event.kind === 'ask-withdrawn') {
+          const id = s.asked.get(event.requestId)
+          s.asked.delete(event.requestId)
+          if (id) dropApproval(id)
+        }
         if (event.kind === 'question' || event.kind === 'plan' || event.kind === 'permission') {
           const request = claudeStreamApproval(`stream-${randomBytes(8).toString('hex')}`, sessionId, event)
           if (!request) {
             p.write(claudeDenyLine(event.requestId, 'Oyakata could not show this.') + '\n')
             continue
           }
+          s.asked.set(event.requestId, request.id)
           holdStreamApproval(request, (answer) => {
+            s.asked.delete(event.requestId)
             if (sessions.get(sessionId) !== s) return
             p.write(claudeStreamAnswerLine(event, request, answer) + '\n')
             // "Yes, and auto-accept edits", or a plan approved in a mode: it runs in that one now.

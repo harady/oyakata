@@ -449,6 +449,8 @@ export function acpCancel(sessionId: string): boolean {
   const s = sessions.get(sessionId)
   if (!s || !s.acpSessionId || !s.turn) return false
   s.p.write(acpCancelLine(s.acpSessionId) + '\n')
+  // What it asked is answered as cancelled, as the protocol wants: the turn may not end before.
+  releaseSession(sessionId)
   return true
 }
 

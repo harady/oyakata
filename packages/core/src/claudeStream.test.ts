@@ -483,6 +483,11 @@ test('reads the agent’s plan, and answers it', () => {
   assert.deepEqual(JSON.parse(claudePlanAnswerLine(plan, { approve: false, feedback: ' Use a.txt ' })).response.response, { behavior: 'deny', message: 'Use a.txt' })
 })
 
+test('a request Claude Code takes back is read', () => {
+  assert.deepEqual(parseClaudeStreamLine('{"type":"control_cancel_request","request_id":"r-bash"}'), [{ kind: 'ask-withdrawn', requestId: 'r-bash' }])
+  assert.deepEqual(parseClaudeStreamLine('{"type":"control_cancel_request"}'), [])
+})
+
 test('what the stream asks becomes the chat’s approval, and its answer goes back to the stream', () => {
   const ask = one(ASK)
   const plan = one(PLAN)
@@ -502,7 +507,14 @@ test('what the stream asks becomes the chat’s approval, and its answer goes ba
   assert.equal(b.toolName, 'Bash')
   assert.deepEqual(JSON.parse(claudeStreamAnswerLine(bash, b, { behavior: 'allow' })).response.response, { behavior: 'allow', updatedInput: bash.input })
   // No answer (the app went, the turn ended) declines, so the agent does not wait.
-  assert.equal(JSON.parse(claudeStreamAnswerLine(bash, b, null)).response.response.behavior, 'deny')
+  // It says that nobody answered, never that the user declined: only the user's own No says so.
+  for (const [asked, request] of [[ask, q], [plan, p], [bash, b]] as const) {
+    const none = JSON.parse(claudeStreamAnswerLine(asked, request, null)).response.response
+    assert.equal(none.behavior, 'deny')
+    assert.match(none.message, /^Nobody answered this in Oyakata/)
+    const no = JSON.parse(claudeStreamAnswerLine(asked, request, { behavior: 'deny' })).response.response
+    assert.deepEqual(no, { behavior: 'deny', message: 'The user declined this in Oyakata.' })
+  }
   // The hook's reply says nothing for these: the stream gets the answer.
   assert.equal(permissionReply(q, { behavior: 'answer', selections: [] }), '{}')
 })

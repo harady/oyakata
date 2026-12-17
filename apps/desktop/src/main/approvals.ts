@@ -5,7 +5,9 @@
 // the same prompt at the same time, and the first answer wins. A request is
 // released with no decision when the session moves on (the user answered in
 // the terminal), when it stops, or after HOLD_MS, so Claude Code never waits
-// on the app.
+// on the app. What an agent asks in its stream is shown nowhere else, so it
+// has no such limit: it stays until a person answers, the agent takes it back,
+// or its turn or process ends (see holdStreamApproval).
 //
 // Codex answers the same way, but shows its own prompt only after the hook
 // has answered (`waitsForChat`). Such a question is held only while the
@@ -16,7 +18,7 @@
 import { randomBytes } from 'node:crypto'
 import { parsePermissionRequest, permissionReply, type ApprovalAnswer, type ApprovalRequest } from '@oyakata/core'
 
-/** Stays inside the hook's own timeout (see `claudeHookSettings`). */
+/** For a hook's request only. Stays inside the hook's own timeout (see `claudeHookSettings`). */
 export const HOLD_MS = 9 * 60_000
 
 interface Pending {
@@ -116,18 +118,12 @@ export function holdApproval(
 
 /**
  * Takes something an agent's stream asks (see claudeStreamApproval): shown like a hook's request,
- * answered through `answer`. A Codex request lasts until its turn ends or a person answers.
+ * answered through `answer`. No terminal shows it too and no hook's deadline applies, so it waits
+ * for the person however long that takes. Concurrent calls each wait for a decision of their own,
+ * even when their chat is in the background.
  */
-export function holdStreamApproval(request: ApprovalRequest, answer: (answer: ApprovalAnswer | null) => void, options: { untilAnswered?: boolean } = {}): void {
-  if (!notify && !options.untilAnswered) {
-    answer(null)
-    return
-  }
-  // A Codex app-server request has no terminal fallback or hook deadline. Concurrent calls
-  // must each receive the person's own decision, even when their chat is in the background.
-  if (!options.untilAnswered) releaseSession(request.sessionId)
-  const timer = options.untilAnswered ? undefined : setTimeout(() => finish(request.id, null), HOLD_MS)
-  pending.set(request.id, { request, answer, timer })
+export function holdStreamApproval(request: ApprovalRequest, answer: (answer: ApprovalAnswer | null) => void): void {
+  pending.set(request.id, { request, answer })
   const shown = visibleRequest(request.sessionId)
   if (shown) notify?.request(shown)
 }
@@ -139,7 +135,7 @@ export function answerApproval(id: string, answer: ApprovalAnswer): boolean {
   return finish(id, answer)
 }
 
-/** Claude Code hung up (the hook timed out, or the agent stopped). */
+/** The agent no longer waits for an answer: its hook hung up, or its stream took the question back. */
 export function dropApproval(id: string): void {
   removePending(id)
 }

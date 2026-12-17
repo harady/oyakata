@@ -68,6 +68,8 @@ export type ClaudeStreamEvent =
   | { kind: 'plan'; requestId: string; toolUseId?: string; input: Record<string, unknown>; plan: string }
   /** Any other tool Claude Code asks to use through `can_use_tool`. */
   | { kind: 'permission'; requestId: string; toolName: string; toolUseId?: string; input: Record<string, unknown>; suggestions: unknown[] }
+  /** Claude Code took back something it asked (the turn was stopped, or it was settled elsewhere). */
+  | { kind: 'ask-withdrawn'; requestId: string }
   | {
       kind: 'turn-end'
       sessionId?: string
@@ -136,6 +138,10 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
       return claudeTaskShellFile(o)
     case 'control_request':
       return controlRequest(o)
+    case 'control_cancel_request': {
+      const requestId = str(o.request_id)
+      return requestId ? [{ kind: 'ask-withdrawn', requestId }] : []
+    }
     case 'control_response':
       return controlResponse(o.response)
     case 'result':
@@ -730,9 +736,16 @@ export function claudeStreamApproval(id: string, sessionId: string, ask: ClaudeS
   return request ? { ...request, answerInTerminal: false, viaStream: true } : null
 }
 
-/** The line that gives the user's answer back to the stream. No answer declines. */
+/**
+ * What the agent is told of something it asked that ended with no answer. It must not read as the
+ * user's no: an agent told so gives up work the user never refused.
+ */
+export const CLAUDE_NOT_ANSWERED = 'Nobody answered this in Oyakata before the turn or the session ended, so it did not go ahead. The user did not decline it. Ask again if it is still needed.'
+
+/** The line that gives the user's answer back to the stream. No answer allows nothing, and says that nobody answered. */
 export function claudeStreamAnswerLine(ask: ClaudeStreamAsk, request: ApprovalRequest, answer: ApprovalAnswer | null): string {
-  if (!answer || answer.behavior === 'deny') return claudeDenyLine(ask.requestId, 'The user declined this in Oyakata.')
+  if (!answer) return claudeDenyLine(ask.requestId, CLAUDE_NOT_ANSWERED)
+  if (answer.behavior === 'deny') return claudeDenyLine(ask.requestId, 'The user declined this in Oyakata.')
   if (ask.kind === 'question') {
     return answer.behavior === 'answer' ? claudeQuestionAnswerLine(ask, answer.selections) : claudeDenyLine(ask.requestId, 'The user did not answer.')
   }

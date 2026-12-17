@@ -434,7 +434,7 @@ export function codexServerStarted(
             holdStreamApproval(approval, (answer) => {
               approvalIds.delete(ask.rpcId)
               if (sessions.get(sessionId) === s) write(codexServerAnswerLine(ask, answer))
-            }, { untilAnswered: true })
+            })
             break
           }
           case 'request-resolved': {
