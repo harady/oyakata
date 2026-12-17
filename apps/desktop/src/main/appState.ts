@@ -184,12 +184,19 @@ export function isWorkingStatus(status: SessionStatus | undefined): boolean {
 // once on every change, so the list outlives a quit or a crash: each is asked to continue when it
 // is resumed. One whose agent exits as the app closes stays on it; one put away or removed goes.
 export const workingNow = new Set<string>()
+const workStartedListeners = new Set<(sessionId: string) => void>()
+/** Tells `listener` each time a session's agent starts a turn (it was not at work before). */
+export function onWorkStarted(listener: (sessionId: string) => void): void {
+  workStartedListeners.add(listener)
+}
 export function noteWorking(sessionId: string, status: SessionStatus): void {
+  const started = isWorkingStatus(status) && !workingNow.has(sessionId)
   if (isWorkingStatus(status)) workingNow.add(sessionId)
   else if (status !== 'exited') workingNow.delete(sessionId)
   else return agentsWorkingChanged()
   saveWorking()
   agentsWorkingChanged()
+  if (started) for (const listener of workStartedListeners) listener(sessionId)
 }
 export function noteWorkingState(state: unknown): void {
   const sessions = (state as { sessions?: unknown } | null)?.sessions

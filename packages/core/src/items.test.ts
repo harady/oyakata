@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { changeItem, itemListText, parseItem, type Item, type ItemActor, type ItemChange } from './items.ts'
+import { changeItem, itemListText, itemsWorkStarted, parseItem, type Item, type ItemActor, type ItemChange } from './items.ts'
 import { parseItemCommand, parseItemUntil } from './itemCommand.ts'
 import { parseCliArgs } from './cli.ts'
 
@@ -184,4 +184,21 @@ test('--until is a date and time, or a span from now', () => {
   assert.equal(parseItemUntil('2026-12-20', now), new Date(2026, 11, 20).getTime())
   assert.equal(parseItemUntil('2026-02-30', now), null)
   assert.equal(parseItemUntil('tomorrow', now), null)
+})
+
+test('a linked session that starts work puts its planned and waiting items in progress, and no others', () => {
+  let items = run([], 1, { kind: 'add', title: 'Planned', links: { sessions: ['s-work'], urls: [] } })
+  items = run(items, 2, { kind: 'add', title: 'Waiting', links: { sessions: ['s-work'], urls: [] } })
+  items = run(items, 2, { kind: 'set', to: 'waiting', text: 'the review' })
+  items = run(items, 3, { kind: 'add', title: 'Asks', links: { sessions: ['s-work'], urls: [] } })
+  items = run(items, 3, { kind: 'ask', question: 'Now?', choices: ['Yes', 'No'] })
+  items = run(items, 4, { kind: 'add', title: 'Done', links: { sessions: ['s-work'], urls: [] } })
+  items = run(items, 4, { kind: 'done' })
+  items = run(items, 5, { kind: 'add', title: 'Not linked' })
+  const moved = itemsWorkStarted(items, 's-work', 2_000)
+  assert.deepEqual(moved.changed, [1, 2])
+  assert.deepEqual(moved.items.map((i) => i.state), ['active', 'active', 'needs-you', 'done', 'planned'])
+  assert.equal(moved.items[1]!.waitingFor, undefined)
+  assert.deepEqual(moved.items[0]!.log.at(-1), { at: 2_000, by: 's-work', what: 'In progress: a session it links to started work' })
+  assert.deepEqual(itemsWorkStarted(items, 's-else', 2_000).changed, [])
 })

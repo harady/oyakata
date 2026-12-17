@@ -128,6 +128,21 @@ function logged(item: Item, actor: ItemActor, what: string, now: number): Item {
   return { ...item, updatedAt: now, log: [...item.log, { at: now, by: byOf(actor), what }].slice(-ITEM_LIMITS.log) }
 }
 
+/**
+ * A session an item links to started work: the item, planned or waiting, is in progress now (one
+ * that needs the person, or is closed, stays as it is). The changed items' numbers, with the list.
+ */
+export function itemsWorkStarted(items: readonly Item[], sessionId: string, now: number): { items: Item[]; changed: number[] } {
+  const changed: number[] = []
+  const next = items.map((item) => {
+    if ((item.state !== 'planned' && item.state !== 'waiting') || !item.links.sessions.includes(sessionId)) return item
+    changed.push(item.n)
+    const { waitingFor: _waiting, ...rest } = item
+    return logged({ ...rest, state: 'active' }, { session: sessionId }, 'In progress: a session it links to started work', now)
+  })
+  return { items: next, changed }
+}
+
 function mergedLinks(links: Item['links'], add: { sessions: string[]; urls: string[] }): Item['links'] | null {
   const sessions = [...new Set([...links.sessions, ...add.sessions])]
   const urls = [...new Set([...links.urls, ...add.urls])]

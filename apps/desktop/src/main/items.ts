@@ -4,7 +4,7 @@
 
 import { appendFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { changeItem, isClosed, nextItemNumber, parseItem, type Item, type ItemActor, type ItemChange, type ItemChangeResult } from '@oyakata/core'
+import { changeItem, isClosed, itemsWorkStarted, nextItemNumber, parseItem, type Item, type ItemActor, type ItemChange, type ItemChangeResult } from '@oyakata/core'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 
 /** How many closed items stay in items.json, the latest closed first. */
@@ -69,6 +69,13 @@ function save(items: Item[]): void {
     console.warn('Oyakata could not save the items:', err)
   }
   for (const listener of listeners) listener(saved.items)
+}
+
+/** A session started work: the planned or waiting items it links to are in progress. */
+export function itemsSessionStartedWork(sessionId: string): void {
+  if (!file) return
+  const moved = itemsWorkStarted(saved.items, sessionId, Date.now())
+  if (moved.changed.length) save(moved.items)
 }
 
 /** Cancels the open items a bot owned, once the bot is removed: nobody else would move them. */
