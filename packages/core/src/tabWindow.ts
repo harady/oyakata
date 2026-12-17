@@ -43,6 +43,16 @@ export function goesBackWhenClosed(workbenchId: string | null, workbenches: read
   return !!made?.from && made.layout.kind === 'pane' && !tabsOf(made.layout).some(isOtherTab) && !homeOf(made, workbenches)?.asleep
 }
 
+/** Takes a tab out of the workbench made for it, once another window has taken it: left with nothing, that workbench goes away (and its window with it). */
+export function leaveTabWindow(state: AppState, workbenchId: string, sessionId: string): AppState {
+  const made = state.workbenches.find((w) => w.id === workbenchId)
+  const holder = made?.from && paneHolding(made.layout, sessionId)
+  if (!holder || workbenchId === state.activeWorkbenchId) return state
+  const next = updateLayout(state, workbenchId, (l) => closeTab(l, holder.id, sessionId))
+  const empty = !panesOf(next.workbenches.find((w) => w.id === workbenchId)!.layout).some((p) => tabsOf(p).length)
+  return empty ? removeWorkbench(next, workbenchId) : next
+}
+
 /**
  * Puts a tab moved to its own window (or all of that window's) back where it came from: in the same
  * pane, else the one in use there, else in the first workbench when its own is gone. A workbench left

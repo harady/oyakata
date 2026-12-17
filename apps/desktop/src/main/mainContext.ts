@@ -80,8 +80,8 @@ export function send(channel: string, ...args: unknown[]): void {
 }
 
 /** A change to the saved state, to every window's page but the one it came from, each told how much it has applied. */
-export function sendStatePatch(patch: StatePatch, except?: AppWindow): void {
-  for (const w of openWindows()) if (w !== except) w.win.webContents.send('state:patched', patch, w.applied)
+export function sendStatePatch(patch: StatePatch, ...except: AppWindow[]): void {
+  for (const w of openWindows()) if (!except.includes(w)) w.win.webContents.send('state:patched', patch, w.applied)
 }
 
 /**

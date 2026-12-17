@@ -135,6 +135,12 @@ const api: OyakataApi = {
     ipcRenderer.on('pty:worktree-slept', handler)
     return () => ipcRenderer.removeListener('pty:worktree-slept', handler)
   },
+  tabDragged: (tab) => ipcRenderer.send('tab:dragged', tab),
+  onTabDragged: (listener) => {
+    const handler = (_e: IpcRendererEvent, tab: { sessionId: string; workbenchId: string } | null) => listener(tab)
+    ipcRenderer.on('tab:dragged', handler)
+    return () => ipcRenderer.removeListener('tab:dragged', handler)
+  },
   onPutBack: (listener) => {
     ipcRenderer.on('window:put-back', listener)
     return () => ipcRenderer.removeListener('window:put-back', listener)

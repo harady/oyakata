@@ -344,6 +344,7 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
 
   w.on('closed', () => {
     appWindows.delete(me.pageId)
+    if (tabDraggedFrom === me.pageId) tellTabDragged(me.pageId, null)
     finishFileSaves(me)
     // Opened again next time: the last one (folded, or closed where the app has no icon), and
     // every one when the app quits. One closed while others stay is not.
@@ -596,6 +597,13 @@ export function openWantedWindows(): void {
     wantedWindows.delete(id)
     openWorkbenchWindow(id, at)
   }
+}
+
+/** The page whose tab is dragged: should its window close meanwhile, the others are told it ended. */
+let tabDraggedFrom: number | null = null
+export function tellTabDragged(from: number, tab: { sessionId: string; workbenchId: string } | null): void {
+  tabDraggedFrom = tab ? from : null
+  for (const w of openWindows()) if (w.pageId !== from) w.win.webContents.send('tab:dragged', tab)
 }
 
 /** How long the page of a window that closes has to put its tab back. */
