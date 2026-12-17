@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeApp, tempFolder } from './testData.mjs'
+import { shortenMainWaits } from './testClock.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -474,14 +475,16 @@ else {
 `)
   writeFileSync(fixture, JSON.stringify([claude, codex(), { vendor: 'grok', state: 'ok', readAt: -MIN, windows: [{ label: 'Week', usedPercent: 40, resetsAt: 1440 * MIN }] }]))
   app = await launch()
+  await shortenMainWaits(app, { 20_000: 4_000 })
   const busy = await app.firstWindow()
   await busy.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('oyakata.usageHidden')).forEach((key) => localStorage.removeItem(key)))
   await busy.reload()
   const busyBar = busy.locator('footer.usage-bar')
   await busyBar.locator('.usage-vendor[data-vendor="claude"]').waitFor()
-  for (let i = 0; i < 100 && !existsSync(hung); i++) await busy.waitForTimeout(100)
-  // The check is given up on after twenty seconds.
-  await busy.waitForTimeout(23_000)
+  // Share the bar's pending check. Opening usage before it times out cannot trigger a retry.
+  const result = await busy.evaluate((command) => window.oyakata.checkAgent('grok', command), `node "${fakeGrok}"`)
+  await shortenMainWaits(app, {})
+  check('the first Grok Build check timed out', result.timedOut === true && existsSync(hung))
   const busyGrok = busyBar.locator('.usage-vendor[data-vendor="grok"]')
   check('while its check gave no answer, Grok Build is not on the bar', existsSync(hung) && (await busyGrok.count()) === 0)
   await busyBar.locator('.usage-summary').click()

@@ -14,6 +14,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { shortenMainWaits } from './testClock.mjs'
 import { waitInPage } from './waitInPage.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -154,18 +155,22 @@ try {
     }),
   )
   app = await launch(listed)
+  // The usage bar can start the same probes before the New session page opens.
+  // Keep both deadlines (including the model lookup after a stalled sign-in).
+  await shortenMainWaits(app, { 20_000: 4_000 })
   page = await app.firstWindow()
   await page.waitForSelector('.pane .xterm')
   await page.getByRole('button', { name: '＋ New session', exact: true }).click()
   const agents = page.locator('.new-page').getByRole('radiogroup', { name: 'Agent' })
   const hint = (name) => agents.getByRole('radio', { name: new RegExp(name) }).locator('.pi-hint').allTextContents()
-  // Both idle stand-ins reach the real timeout. Check the IPC result while the page waits for
+  // Both idle stand-ins reach the timeout. Check the IPC result while the page waits for
   // Grok's hint, using a different command from the Codex entry the page is checking.
   const started = Date.now()
   const [timedOut] = await Promise.all([
     page.evaluate((command) => window.oyakata.checkAgent('codex', command, true), hangs),
     agents.getByRole('radio', { name: /Grok/ }).filter({ hasText: 'Could not check' }).waitFor({ timeout: 40000 }).catch(() => {}),
   ])
+  await shortenMainWaits(app, {})
   check('one whose check gives no answer in time cannot be told, and is not taken as not installed', timedOut.readiness === 'unknown' && timedOut.installed === null && timedOut.detail === 'The check timed out.' && timedOut.timedOut === true, `${JSON.stringify(timedOut)} after ${Math.round((Date.now() - started) / 1000)}s`)
   check('one ready says nothing more', !(await hint('Claude')).some((h) => /sign|install|check/i.test(h)), (await hint('Claude')).join(','))
   check('one signed out says so', (await hint('Codex')).includes('Not signed in'))

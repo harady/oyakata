@@ -165,6 +165,21 @@ const act = async (page) => {
   await page.mouse.click(40, 40)
   await page.keyboard.press('Shift')
 }
+// DailyCounts.active sends on the first input of a new UTC hour. Cross that boundary
+// between the two inputs and wait for the main process to handle the second one.
+// Exercise the same path with collection on so a missing input cannot pass unnoticed.
+async function actAcrossHours(app, page) {
+  await act(page)
+  await app.evaluate(({ BrowserWindow }) => {
+    const timers = process.getBuiltinModule('node:test').mock.timers
+    timers.enable({ apis: ['Date'], now: Date.now() + 3_600_000 })
+    BrowserWindow.getAllWindows()[0].webContents.on('input-event', (_, input) => {
+      if (input.type === 'mouseDown') globalThis.clickedNextHour = true
+    })
+  })
+  await act(page)
+  check('the main process saw the click in the next hour', await until(() => app.evaluate(() => globalThis.clickedNextHour)))
+}
 const setSwitch = async (page, on) => {
   await page.getByRole('button', { name: 'Settings' }).click()
   const modal = page.locator('.modal.settings')
@@ -200,7 +215,8 @@ try {
     const found = readable(r.events(), r)
     check('on: only documented events and fields, nothing of this computer', !found.leaked.length && !found.unknown.length && !found.plain.length, JSON.stringify(found))
     check('on: the counts file holds a random id', existsSync(r.counts) && /^[\da-f-]{36}$/.test(JSON.parse(readFileSync(r.counts, 'utf8')).id))
-    await act(page)
+    await actAcrossHours(app, page)
+    check('on: input in the next hour sends another sign of use', r.events().filter((e) => e.event === 'in_use').length === 2)
     await closeApp(app, 'on')
   }
 
@@ -219,10 +235,7 @@ try {
   {
     const r = room({ state: true, preference: false, counts: true })
     const { app, page } = await start(r)
-    await act(page)
-    await page.waitForTimeout(6_000)
-    await act(page)
-    await page.waitForTimeout(2_000)
+    await actAcrossHours(app, page)
     check('off (saved): nothing is sent', r.sent().length === 0, JSON.stringify(r.sent()))
     check('off (saved): the stored counts are deleted', !existsSync(r.counts))
     await closeApp(app, 'off')
@@ -234,10 +247,7 @@ try {
     for (const [kind, seed] of [['new installation', {}], ['used installation with counts', { state: true, counts: true }]]) {
       const r = room(seed)
       const { app, page } = await start(r, env)
-      await act(page)
-      await page.waitForTimeout(6_000)
-      await act(page)
-      await page.waitForTimeout(2_000)
+      await actAcrossHours(app, page)
       check(`${name}, ${kind}: nothing is sent`, r.sent().length === 0, JSON.stringify(r.sent()))
       if (!seed.counts) check(`${name}, ${kind}: no counts are kept`, !existsSync(r.counts))
       await closeApp(app, name)
@@ -253,10 +263,7 @@ try {
     const before = r.sent().length
     await setSwitch(page, false)
     check('live: clearing the switch deletes the counts', await until(() => !existsSync(r.counts)))
-    await act(page)
-    await page.waitForTimeout(6_000)
-    await act(page)
-    await page.waitForTimeout(2_000)
+    await actAcrossHours(app, page)
     check('live: nothing more is sent once it is off', r.sent().length === before, `${r.sent().length} vs ${before}`)
     await setSwitch(page, true)
     check('live: setting it on again sends again, under a new id', await until(() => r.sent().length > before && existsSync(r.counts)))
