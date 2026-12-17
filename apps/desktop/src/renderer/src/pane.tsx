@@ -77,8 +77,6 @@ type PaneProps = {
   onChooseScheduled: (id: string | null) => void
   /** Shows a session wherever it is (a scheduled run's). */
   onOpenSession: (id: string) => void
-  /** Opens Your turn (where an item's question is answered). */
-  onYourTurn: () => void
   folders: string[]
   onNewHere: (paneId: string) => void
   /** A new session in this session's folder, with its agent. */
@@ -208,7 +206,7 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           shownPage={node.sessionId && isWebTab(node.sessionId) && props.pagesById.has(webTabPage(node.sessionId)) ? node.sessionId : null}
           shownScheduled={!!node.sessionId && isScheduledTab(node.sessionId)}
           shownItems={!!node.sessionId && isItemsTab(node.sessionId)}
-          items={{ sessions: [...props.sessionsById.values()], onOpenSession: props.onOpenSession, onYourTurn: props.onYourTurn }}
+          items={{ sessions: [...props.sessionsById.values()], onOpenSession: props.onOpenSession }}
           scheduled={{ folders: props.folders, chosen: props.scheduledChosen, onChoose: props.onChooseScheduled, onOpenSession: props.onOpenSession, commandFor: props.commandFor }}
           pagesById={props.pagesById}
           recentLocalPages={props.recentLocalPages}

@@ -12,7 +12,7 @@ import { takeUp } from './takeUp'
 import * as terminals from './terminalPool'
 import { TurnAnswer } from './turnAnswer'
 import { agoText } from './usage'
-import { ItemAnswer } from './itemAnswer'
+import { ItemAnswer, type ItemAnswerDone, type ItemAnswerGiven } from './itemAnswer'
 
 type Row = { key: string; since: number } & ({ turn: TurnItem } | { item: Item & { ask: ItemAsk } })
 
@@ -73,13 +73,7 @@ export function YourTurn(props: {
                       item={item}
                       askerGone={!asker}
                       autoFocus
-                      answer={async (given) => {
-                        const kept = await window.oyakata.answerItem(item.n, given)
-                        if (!kept.ok) return kept
-                        const sent = asker ? await (async () => (await takeUp(asker)) && (await terminals.sendMessage(asker.id, kept.message, asker.vendor)))().catch(() => false) : false
-                        window.oyakata.itemAnswerSent(item.n, sent)
-                        return { ok: true, sent }
-                      }}
+                      answer={(given) => answerOnComputer(item.n, asker, given)}
                       onAnswering={() => {
                         hold(item)
                         setPicked(row.key)
@@ -138,4 +132,16 @@ export function YourTurn(props: {
       )}
     </Overlay>
   )
+}
+
+/**
+ * The person's answer to item n's question, given on the computer: kept on the item, then typed to
+ * the session that asked (`asker`, while it is there), and whether that went noted on the item.
+ */
+export async function answerOnComputer(n: number, asker: Session | undefined, given: ItemAnswerGiven): Promise<ItemAnswerDone> {
+  const kept = await window.oyakata.answerItem(n, given)
+  if (!kept.ok) return kept
+  const sent = asker ? await (async () => (await takeUp(asker)) && (await terminals.sendMessage(asker.id, kept.message, asker.vendor)))().catch(() => false) : false
+  window.oyakata.itemAnswerSent(n, sent)
+  return { ok: true, sent }
 }

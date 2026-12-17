@@ -109,7 +109,8 @@ try {
   check('it shows as the item, with the session that asked', await until(async () => (await row.locator('.turn-title').innerText()) === 'Release 1.2' && (await row.locator('.turn-meta').innerText()).includes('Release lead')), await row.innerText().catch(() => ''))
   check('with its question and what was added', (await box.locator('.item-question').innerText()) === 'Publish today?' && (await box.locator('.item-detail').innerText()).includes('one review is open'))
   const choices = box.locator('.item-choices button')
-  check('its choices are buttons, the recommended one marked', (await choices.count()) === 2 && (await choices.nth(1).innerText()).includes('Recommended') && (await choices.nth(1).getAttribute('class')) === 'primary', (await choices.allInnerTexts()).join(' | '))
+  check('its choices are buttons of one size, the recommended one marked', (await choices.count()) === 2 && (await choices.nth(1).innerText()).includes('Recommended') && (await choices.nth(1).getAttribute('class')).includes('item-choice-recommended') &&
+    (await choices.nth(0).evaluate((b) => getComputedStyle(b).fontSize)) === (await choices.nth(1).evaluate((b) => getComputedStyle(b).fontSize)), (await choices.allInnerTexts()).join(' | '))
   await shot('item-your-turn.png')
 
   await choices.nth(1).click()
@@ -178,11 +179,14 @@ try {
   const release = itemsPage.locator('.items-row', { hasText: 'Release 1.2' })
   check('a row says its question and its owner', (await release.locator('.items-said').innerText()) === 'Ship the notes?' && (await release.locator('.items-owner').innerText()) === 'Release lead')
   await release.locator('.items-pick').click()
-  check('opened, it shows the question, the last answer and the log', await until(async () => (await release.locator('.item-question').innerText().catch(() => '')) === 'Ship the notes?' &&
-    (await release.locator('.items-detail').innerText()).includes('Neither: start with the breaking change') && (await release.locator('.items-log li').count()) > 3), await release.innerText())
+  check('opened, it shows the question with its choices, the last answer and the log', await until(async () => (await release.locator('.item-question').innerText().catch(() => '')) === 'Ship the notes?' &&
+    (await release.locator('.item-choices button').count()) === 2 && (await release.locator('.items-detail').innerText()).includes('Neither: start with the breaking change') && (await release.locator('.items-log li').count()) > 3), await release.innerText())
+  const logText = await release.locator('.items-log').innerText()
+  check('an answer and its sending are one line of the log, today’s with the time only', /Answered: After the review \(sent to the session that asked\)/.test(logText) && !logText.includes('The answer was sent') && !logText.includes(String(new Date().getFullYear())), logText)
   await shot('items-page.png')
-  await release.getByRole('button', { name: 'Answer in Your turn' }).click()
-  check('its question is answered in Your turn', await until(async () => (await box.count()) === 1 && (await box.locator('.item-question').first().innerText()) === 'Ship the notes?'))
+  await release.locator('.item-choices button', { hasText: 'Yes' }).click()
+  check('its question is answered there, and reaches the session that asked', await until(() => typedText().includes('Answer: Yes') && items()[0]?.answer?.text === 'Yes'), typedText().slice(-120))
+  check('the item moves on to In progress, still open', await until(async () => (await groups()).startsWith('In progress 2') && (await release.locator('.items-detail').count()) === 1), await groups())
 } finally {
   await closeApp(app)
 }

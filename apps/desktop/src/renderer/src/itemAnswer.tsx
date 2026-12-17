@@ -66,7 +66,7 @@ export function ItemAnswer(props: {
       {ask.detail && <p className="item-detail">{ask.detail}</p>}
       <div className="item-choices" role="group" aria-label={t('Choices')}>
         {ask.choices.map((choice, i) => (
-          <button key={i} type="button" className={ask.recommended === i ? 'primary' : 'mini'} disabled={busy || kept} autoFocus={props.autoFocus && i === (ask.recommended ?? 0)} onClick={() => void answer({ choice: i })}>
+          <button key={i} type="button" className={ask.recommended === i ? 'mini item-choice-recommended' : 'mini'} disabled={busy || kept} autoFocus={props.autoFocus && i === (ask.recommended ?? 0)} onClick={() => void answer({ choice: i })}>
             {choice}
             {ask.recommended === i && <span className="item-recommended"> · {t('Recommended')}</span>}
           </button>
