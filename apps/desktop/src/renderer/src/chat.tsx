@@ -95,12 +95,13 @@ export function ChatView(props: {
   const view = session.vendor === 'claude' ? transcriptView : undefined
   const itemsNow = useRef(items)
   itemsNow.current = items
+  const edits = useMemo(() => new Map<string, string>(), [session.id, session.vendorSessionId])
   const rewind = useMemo(
     () =>
       onRewind && session.chatOnly && session.vendorSessionId && (session.vendor === 'claude' || codexRewind)
-        ? { vendor: codexRewind ? 'codex' as const : 'claude' as const, busy: rewindBusy, go: onRewind, filesSince: (messageId: string) => codexRewind ? [] : filesChangedSince(itemsNow.current, messageId) }
+        ? { vendor: codexRewind ? 'codex' as const : 'claude' as const, edits, busy: rewindBusy, go: onRewind, filesSince: (messageId: string) => codexRewind ? [] : filesChangedSince(itemsNow.current, messageId) }
         : null,
-    [onRewind, session.vendor, session.chatOnly, session.vendorSessionId, codexRewind, rewindBusy],
+    [onRewind, session.vendor, session.chatOnly, session.vendorSessionId, codexRewind, rewindBusy, edits],
   )
   const readWholeHere = useCallback((toolIds: readonly string[]) => void readWhole(conversationFor(session), toolIds), [session])
   // A session in Claude Code's stream mode has no terminal to show, and writes its reply here as it goes.

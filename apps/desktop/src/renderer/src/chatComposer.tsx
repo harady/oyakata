@@ -56,7 +56,7 @@ import { changeHeld, heldOf, type HeldMessage } from './heldMessages'
 import { QueuedMessageRows } from './queuedMessageRows'
 import { recordSteer } from './steers'
 import { useFollowUps } from './followUpsChoice'
-import { onFirstMessage, unsentFirstMessage, waitingFirstMessage } from './firstMessages'
+import { forgetUnsent, onFirstMessage, unsentFirstMessage, waitingFirstMessage } from './firstMessages'
 import { useSendWithModifierEnter } from './sendKeyChoice'
 
 export const RUNNING: readonly SessionStatus[] = ['running', 'working', 'needs-approval', 'waiting', 'background', 'quiet']
@@ -671,6 +671,7 @@ export function Composer(props: {
       sending.current = false
     }
     if (accepted) {
+      forgetUnsent(session.id)
       noteSent()
       setPlanError(undefined)
       lastSentAt.current = Date.now()

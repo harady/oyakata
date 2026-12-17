@@ -5,6 +5,7 @@ import { isCompacting } from '../compacting'
 import { t } from '../i18n'
 import type { RewindRequest } from '../chat'
 import { addToChatDraft } from '../chatDraft'
+import { firstMessageNotSent, waitingFirstMessage } from '../firstMessages'
 
 export function createRewind(ctx: { stateRef: RefObject<AppState | null>; update: (fn: (s: AppState) => AppState) => void; rewinding: RefObject<Set<string>> }) {
   const { stateRef, update, rewinding } = ctx
@@ -12,29 +13,40 @@ export function createRewind(ctx: { stateRef: RefObject<AppState | null>; update
     // As things are now, not as when the menu opened: a turn begun since is never stopped by a
     // rewind. And one rewind at a time for a session.
     const now = terminals.statusOf(session.id)
-    if (now === 'working' || now === 'needs-approval' || now === 'background' || rewinding.current.has(session.id)) return t('Available when the chat is idle')
-      if (req.vendor === 'codex') {
-        if (isCompacting(session.id)) return t('Available when the chat is idle')
-        const current = stateRef.current
-        if (!current || current.sessions.find((s) => s.id === session.id)?.vendorSessionId !== session.vendorSessionId) return null
-        const id = newId('s')
-        const title = t('{title} (fork)', { title: session.title })
-        if (req.text.trim()) addToChatDraft(id, req.text)
-        update((s) => forkCodexChat(s, session.id, title, id, req.beforeTurn)?.state ?? s)
-        return null
-      }
-      if (req.mode === 'fork') {
-        // A copy of the conversation up to before the message, in a new chat beside this one: this one is not touched.
-        if (req.after === null || !session.vendorSessionId) return null
-        const current = stateRef.current
-        if (!current || current.sessions.find((s) => s.id === session.id)?.vendorSessionId !== session.vendorSessionId) return null
-        const id = newId('s')
-        if (req.text.trim()) addToChatDraft(id, req.text)
-        update((s) => forkClaudeChat(s, session.id, t('{title} (fork)', { title: session.title }), id, req.after ?? undefined)?.state ?? s)
-        return null
-      }
-      const moved = rewindConversation({ ...createInitialState(), sessions: [session] }, session.id, req.after).sessions[0]
-      if (!moved || moved === session || !session.vendorSessionId) return null
+    if (now === 'working' || now === 'needs-approval' || now === 'background' || rewinding.current.has(session.id) || waitingFirstMessage(session.id)) return t('Available when the chat is idle')
+    const source = stateRef.current?.sessions.find((s) => s.id === session.id)
+    if (!source?.chatOnly || source.archived || !source.vendorSessionId || source.vendorSessionId !== session.vendorSessionId) return t('Available when the chat is idle')
+
+    // A process can be running before it has opened the fork. Never send the edit to
+    // the old conversation, or send the unrelated draft already in the message box.
+    const sendEdit = (id: string) => {
+      terminals.sendWhenReady(id, req.text, (sent) => {
+        if (!sent && stateRef.current?.sessions.some((s) => s.id === id)) {
+          addToChatDraft(id, req.text)
+          firstMessageNotSent(id, req.text)
+        }
+      }, { vendor: session.vendor, attachments: [] }, () => {
+        const target = stateRef.current?.sessions.find((s) => s.id === id)
+        return !!target?.chatOnly && !target.archived && !!target.vendorSessionId && target.vendorSessionId !== session.vendorSessionId
+      })
+    }
+    if (req.vendor === 'codex' || req.mode === 'fork') {
+      if (req.vendor === 'codex' && isCompacting(session.id)) return t('Available when the chat is idle')
+      if (req.vendor === 'claude' && req.after === null) return null
+      const id = newId('s')
+      const title = t('{title} (fork)', { title: session.title })
+      update((s) => {
+        const copy = req.vendor === 'codex'
+          ? forkCodexChat(s, session.id, title, id, req.beforeTurn)
+          : forkClaudeChat(s, session.id, title, id, req.after ?? undefined)
+        return copy?.state ?? s
+      })
+      if (req.resend) sendEdit(id)
+      else if (req.text.trim()) addToChatDraft(id, req.text)
+      return null
+    }
+    const moved = rewindConversation({ ...createInitialState(), sessions: [session] }, session.id, req.after).sessions[0]
+    if (!moved || moved === session || !session.vendorSessionId) return null
     const conversation = session.vendorSessionId
     rewinding.current.add(session.id)
     try {
@@ -62,8 +74,13 @@ export function createRewind(ctx: { stateRef: RefObject<AppState | null>; update
         }
       }
       update((s) => rewindConversation(s, session.id, req.after))
-      if (req.text.trim()) addToChatDraft(session.id, req.text)
-      void terminals.continueInChat(moved)
+      if (req.resend) {
+        await terminals.continueInChat(moved)
+        sendEdit(session.id)
+      } else {
+        if (req.text.trim()) addToChatDraft(session.id, req.text)
+        void terminals.continueInChat(moved)
+      }
       return null
     } finally {
       rewinding.current.delete(session.id)
