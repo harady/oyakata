@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { StatePatch, AgentInfo, ApprovalRequest, SecretRequest, BrowserAccessRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
+import type { StatePatch, Item, AgentInfo, ApprovalRequest, SecretRequest, BrowserAccessRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
 import type { AgentEvent, BrowserDownload, BrowserShortcut, KeepAwakeStatus, OyakataApi, RelayStatus, StatusSource, TerminalSize, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {

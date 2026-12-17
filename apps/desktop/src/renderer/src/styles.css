@@ -1836,3 +1836,15 @@ button.check-name:hover { text-decoration: underline; }
 .turn-write { display: flex; align-items: flex-end; gap: 8px; }
 .turn-write textarea { flex: 1; min-width: 0; resize: vertical; border: 1px solid var(--line); border-radius: 8px; background: var(--field); color: var(--ink); padding: 6px 10px; font: inherit; font-size: 13px; }
 .turn-write textarea:focus { border-color: var(--focus); outline: 0; }
+
+/* An item's question in Your turn (itemAnswer.tsx). */
+.item-mark { flex: none; min-width: 16px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.item-answer { display: flex; flex-direction: column; gap: 8px; padding: 2px 14px 12px; }
+.item-question { margin: 0; white-space: pre-wrap; font-weight: 600; }
+.item-detail { margin: 0; white-space: pre-wrap; color: var(--muted); font-size: 12px; max-height: 160px; overflow-y: auto; }
+.item-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.item-recommended { opacity: 0.85; font-size: 11px; }
+.item-own { display: flex; gap: 6px; align-items: flex-end; }
+.item-own textarea { flex: 1; min-width: 0; resize: vertical; font: inherit; }
+.item-note { margin: 0; color: var(--muted); font-size: 12px; }
+.item-note.error { color: var(--danger, #c0392b); }

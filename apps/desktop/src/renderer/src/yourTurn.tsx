@@ -1,9 +1,10 @@
 // "Your turn": the sessions waiting for the person (see core's yourTurn.ts), answered one after
 // another in one box. The first is open with its answer's last lines and the way to answer it; once
-// answered it leaves the list and the next one opens. The answers are those of the chat.
+// answered it leaves the list and the next one opens. The answers are those of the chat. Items'
+// questions (see items.ts) are among them, by how long each has waited, answered with their choices.
 
 import { useState } from 'react'
-import { vendorById, type TurnItem } from '@oyakata/core'
+import { vendorById, type Item, type ItemAsk, type Session, type TurnItem } from '@oyakata/core'
 import { AgentMark } from './agentMark'
 import { t } from './i18n'
 import { Overlay } from './palettes'
@@ -11,11 +12,27 @@ import { takeUp } from './takeUp'
 import * as terminals from './terminalPool'
 import { TurnAnswer } from './turnAnswer'
 import { agoText } from './usage'
+import { ItemAnswer } from './itemAnswer'
 
-export function YourTurn(props: { items: readonly TurnItem[]; onSent: (item: TurnItem) => void; onOpen: (item: TurnItem) => void; onClose: () => void }) {
+type Row = { key: string; since: number } & ({ turn: TurnItem } | { item: Item & { ask: ItemAsk } })
+
+export function YourTurn(props: {
+  items: readonly TurnItem[]
+  /** Items whose question waits for the person. */
+  asks: readonly (Item & { ask: ItemAsk })[]
+  sessions: readonly Session[]
+  onSent: (item: TurnItem) => void
+  onOpen: (item: TurnItem) => void
+  /** Shows a session: the one an item's question came from. */
+  onOpenSession: (sessionId: string) => void
+  onClose: () => void
+}) {
   const [picked, setPicked] = useState<string | null>(null)
-  const { items } = props
-  const open = items.find((item) => item.session.id === picked) ?? items[0]
+  const rows: Row[] = [
+    ...props.items.map((turn) => ({ key: turn.session.id, since: turn.since, turn })),
+    ...props.asks.map((item) => ({ key: `item:${item.n}`, since: item.ask.at, item })),
+  ].sort((a, b) => a.since - b.since)
+  const open = rows.find((row) => row.key === picked) ?? rows[0]
   const now = Date.now()
   return (
     <Overlay label={t('Your turn')} className="your-turn" onClose={props.onClose}>
@@ -23,13 +40,40 @@ export function YourTurn(props: { items: readonly TurnItem[]; onSent: (item: Tur
         <h1>{t('Your turn')}</h1>
         <button type="button" className="mini" onClick={props.onClose}>{t('Close')}</button>
       </div>
-      {items.length === 0 ? <p className="palette-empty">{t('Nothing is waiting for you.')}</p> : (
+      {rows.length === 0 ? <p className="palette-empty">{t('Nothing is waiting for you.')}</p> : (
         <ol className="turn-list">
-          {items.map((item) => {
+          {rows.map((row) => {
+            const expanded = row === open
+            if ('item' in row) {
+              const { item } = row
+              const asker = props.sessions.find((s) => s.id === item.ask.by)
+              return (
+                <li key={row.key} className={expanded ? 'open' : ''}>
+                  <div className="turn-row">
+                    <button type="button" className="turn-pick" aria-expanded={expanded} onClick={() => setPicked(row.key)}>
+                      <span className="item-mark" aria-hidden>#{item.n}</span>
+                      <span className="turn-title">{item.title}</span>
+                      <span className="turn-meta">{[t('Item'), asker?.title, agoText(item.ask.at, now)].filter(Boolean).join(' · ')}</span>
+                    </button>
+                    {asker && <button type="button" className="mini" onClick={() => props.onOpenSession(asker.id)}>{t('Open')}</button>}
+                  </div>
+                  {expanded && (
+                    <ItemAnswer
+                      key={row.key}
+                      item={item}
+                      asker={asker}
+                      autoFocus
+                      send={async (session, text) => (await takeUp(session)) && (await terminals.sendMessage(session.id, text, session.vendor))}
+                      onAnswered={() => setPicked(null)}
+                    />
+                  )}
+                </li>
+              )
+            }
+            const item = row.turn
             const { session } = item
-            const expanded = item === open
             return (
-              <li key={session.id} className={expanded ? 'open' : ''}>
+              <li key={row.key} className={expanded ? 'open' : ''}>
                 <div className="turn-row">
                   <button type="button" className="turn-pick" aria-expanded={expanded} onClick={() => setPicked(session.id)}>
                     <AgentMark vendor={session.vendor} size={16} />
