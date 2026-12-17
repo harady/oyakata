@@ -2,7 +2,7 @@
 // a session's terminal (see chatTerminal.ts) goes to the app over HTTP, with the phone's token.
 // Only what the chat needs is here; anything else does nothing and gives nothing.
 
-import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type SessionStatus } from '@oyakata/core'
+import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileQuickCommand, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type SessionStatus } from '@oyakata/core'
 import { setChatTerminal } from '../chatTerminal'
 import type { ItemAnswerDone, ItemAnswerGiven } from '../itemAnswer'
 import { addToChatDraft } from '../chatDraft'
@@ -354,7 +354,7 @@ async function moreOfChat(conversation: string, ask: (sessionId: string) => Prom
 
 // --- What a session's terminal is asked, done by the app -------------------------------------------------
 
-async function composerList(sessionId: string, kind: 'commands' | 'files'): Promise<unknown[]> {
+async function composerList(sessionId: string, kind: 'commands' | 'files' | 'quick-commands'): Promise<unknown[]> {
   try {
     const res = await phoneFetch(`/api/composer?session=${encodeURIComponent(sessionId)}&kind=${kind}`, { headers: headers() })
     if (res.ok) return ((await res.json()) as { items?: unknown[] }).items ?? []
@@ -372,6 +372,7 @@ async function act(sessionId: string, what: MobileAct): Promise<boolean> {
 setChatTerminal({
   remote: true,
   can: phoneHas,
+  quickCommands: (id) => composerList(id, 'quick-commands') as Promise<MobileQuickCommand[]>,
   addPhoto: (file) => phonePhoto(file, sendPhoto),
   // A photo's "path" here is the id sendPhoto gave it.
   sendMessage: async (sessionId, text, _vendor, attachments = []) => {

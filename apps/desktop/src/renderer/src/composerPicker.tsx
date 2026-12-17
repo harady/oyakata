@@ -4,7 +4,7 @@
 // picker. The lists come from the main process and are kept while the box is shown.
 
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
-import { applyPick, builtInCommands, enterPicksCommand, messageOpensOwnScreen, pickerTrigger,groupCommands, rankFiles, runsChatOnly, withFolderMentions, type CommandItem, type PickerTrigger, type Session } from '@oyakata/core'
+import { applyPick, builtInCommands, enterPicksCommand, messageOpensOwnScreen, pickerTrigger, groupCommands, rankFiles, runsChatOnly, withFolderMentions, type CommandItem, type MobileQuickCommand, type PickerTrigger, type Session } from '@oyakata/core'
 import { t } from './i18n'
 import { chatTerminal } from './chatTerminal'
 
@@ -13,7 +13,7 @@ const FILES_FRESH_MS = 30_000
 /** The same on a phone, where the whole list comes over the network (about 1 MB for a large folder). */
 const PHONE_FILES_FRESH_MS = 5 * 60_000
 
-type Item = { key: string; token: string; label: string; detail?: string; kind: 'command' | 'skill' | 'file'; opensInTerminal?: boolean }
+type Item = { key: string; token: string; label: string; detail?: string; kind: 'command' | 'skill' | 'file' | 'quick'; opensInTerminal?: boolean }
 
 export interface Picker {
   includeFolders: boolean
@@ -40,6 +40,7 @@ export function usePicker(session: Session, text: string, setText: (value: strin
   const [chosen, setChosen] = useState(false)
   const [dismissed, setDismissed] = useState<string | null>(null)
   const [commands, setCommands] = useState<CommandItem[] | null>(null)
+  const [quick, setQuick] = useState<MobileQuickCommand[]>([])
   const [files, setFiles] = useState<string[] | null>(null)
   const includeFolders = session.vendor === 'claude'
   const paths = useMemo(() => files && includeFolders ? withFolderMentions(files) : files, [files, includeFolders])
@@ -47,6 +48,20 @@ export function usePicker(session: Session, text: string, setText: (value: strin
 
   // Esc closes the picker until the text changes.
   const trigger = dismissed === text ? null : pickerTrigger(text.slice(0, caret))
+
+  // Look up saved lines once per opening, so edits on the computer reach an open phone chat.
+  const offerQuick = trigger?.kind === 'command' && trigger.start === 0 && chatTerminal().can?.('quick-commands')
+  useEffect(() => {
+    if (!offerQuick) return
+    let current = true
+    void chatTerminal().quickCommands?.(session.id).then((lines) => {
+      if (current) setQuick(lines)
+    }, () => {}) // The agent's own commands still work. Try again on the next slash.
+    return () => {
+      current = false
+      setQuick([])
+    }
+  }, [offerQuick, session.id])
 
   useEffect(() => {
     if (trigger?.kind === 'command' && commands === null) {
@@ -96,6 +111,17 @@ export function usePicker(session: Session, text: string, setText: (value: strin
       kind: c.kind,
       opensInTerminal: c.opensInTerminal,
     }))
+    if (offerQuick && quick.length) {
+      const query = trigger.query.toLowerCase()
+      // Keep saved names separate: two projects' global and local commands can share a name.
+      const saved = quick.flatMap(({ name, command }, i) =>
+        name.toLowerCase().includes(query) || command.toLowerCase().includes(query)
+          ? [{ key: `quick:${i}`, kind: 'quick' as const, label: name, detail: command, token: command }]
+          : [],
+      )
+      if (query && items.length) preferred += saved.length
+      items = [...saved, ...items]
+    }
   } else if (trigger?.kind === 'file') {
     items = rankFiles(paths ?? [], trigger.query).map((path) => ({
       key: `file:${path}`,
@@ -156,7 +182,7 @@ export function usePicker(session: Session, text: string, setText: (value: strin
         const item = items[at]
         // Enter does not turn what was typed into a command of another name: it sends it as typed.
         // A candidate chosen with the arrows or the mouse is picked, as Tab does.
-        if (e.key === 'Enter' && item && !chosen && trigger?.kind === 'command' && !enterPicksCommand(item.token.slice(1), trigger.query)) return false
+        if (e.key === 'Enter' && item && item.kind !== 'quick' && !chosen && trigger?.kind === 'command' && !enterPicksCommand(item.token.slice(1), trigger.query)) return false
         e.preventDefault()
         if (item) pick(item)
         return true
@@ -189,7 +215,7 @@ export function PickerList(props: { picker: Picker }) {
         <Fragment key={item.key}>
           {item.kind !== 'file' && item.kind !== picker.items[i - 1]?.kind && (
             <li className="picker-heading" role="presentation">
-              {item.kind === 'skill' ? t('Skills') : t('Commands')}
+              {item.kind === 'quick' ? t('Quick commands') : item.kind === 'skill' ? t('Skills') : t('Commands')}
             </li>
           )}
           <li

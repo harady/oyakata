@@ -26,6 +26,8 @@ import {
   itemAsks,
   type Item,
   phoneMayMarkRead,
+  projectFolder,
+  quickCommandsFor,
   mobileStartFolder,
   PHONE_SAYS,
   PHONE_START_TASK_ID,
@@ -725,6 +727,11 @@ app.whenReady().then(async () => {
         const session = sessionById(sessionId)
         if (!session) return []
         if (kind === 'files') return folderFiles(session.cwd)
+        if (kind === 'quick-commands') {
+          const folder = projectFolder(session)
+          if (session.draft || session.archived || !folder) return []
+          return quickCommandsFor(savedSettings(), folder, process.platform).map(([, { name, command }]) => ({ name, command }))
+        }
         return [...streamCommands(sessionId), ...acpCommands(sessionId), ...discoveredCommands(session.vendor, session.cwd, session.account?.folder)]
       },
       changes: (sessionId, file) => phoneChanges(sessionById(sessionId)?.cwd, file),
