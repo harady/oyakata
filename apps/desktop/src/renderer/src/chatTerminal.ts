@@ -2,7 +2,7 @@
 // (the app's own page, through terminalPool.ts), or on the computer a phone's page is served from
 // (the phone asks the app to do it). The page sets it once, as it starts.
 
-import type { ChatAttachment, CodexModelSwitchMenu, KeyStep, PhoneFeature, Session, SessionStatus } from '@oyakata/core'
+import type { ChatAttachment, CodexModelSwitchMenu, KeyStep, MobileQuickCommand, PhoneFeature, Session, SessionStatus } from '@oyakata/core'
 import type { CodexSideReply } from '../../shared/api'
 import type { PendingAttachment } from './attachments'
 
@@ -14,6 +14,8 @@ export interface ChatTerminal {
   readonly remote?: true
   /** The phone's page only: whether the app on the computer does this for it (see PHONE_FEATURES). */
   can?(feature: PhoneFeature): boolean
+  /** On a phone, the saved lines available in this session's project. */
+  quickCommands?(sessionId: string): Promise<MobileQuickCommand[]>
   /** Opens a desktop chat's web link according to the browser preference. */
   openWebLink?(url: string, alternate: boolean): void
   /** The phone's page only: makes a photo chosen in the message box ready to send; null when it could not be. */

@@ -97,7 +97,7 @@ export interface MobileHooks {
    * What the message box offers for a session: its commands and skills, or the files of its folder.
    * The folder is the session's own, read here: a phone never says one.
    */
-  composerList(sessionId: string, kind: 'commands' | 'files'): Promise<unknown[]>
+  composerList(sessionId: string, kind: 'commands' | 'files' | 'quick-commands'): Promise<unknown[]>
   /** What a session's folder has changed, or the diff of one file of it, to read (see phoneChanges.ts). */
   changes(sessionId: string, file?: MobileFileAsk): Promise<PhoneChangesAnswer>
 }
@@ -473,7 +473,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const query = new URL(req.url ?? '/', 'http://phone').searchParams
     const sessionId = query.get('session') ?? ''
     const kind = query.get('kind')
-    if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId) || (kind !== 'commands' && kind !== 'files')) return send(res, 400, { error: 'Not a list.' })
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId) || (kind !== 'commands' && kind !== 'files' && kind !== 'quick-commands')) return send(res, 400, { error: 'Not a list.' })
     return send(res, 200, { items: (await hooks.composerList(sessionId, kind)).slice(0, kind === 'files' ? COMPOSER_FILES_MOST : COMPOSER_COMMANDS_MOST) })
   }
   if (req.method === 'GET' && url === '/api/changes' && hooks) {
