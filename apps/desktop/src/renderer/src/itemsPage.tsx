@@ -67,14 +67,16 @@ export function ItemsPage(props: {
   const byName = (by: string) => (by === 'person' ? t('You') : (sessionTitle(by) ?? by))
   // Only the bots that own items are offered as filters.
   const owning = bots.filter((b) => items.some((i) => i.owner !== 'person' && 'bot' in i.owner && i.owner.bot === b.id))
-  const shown = sortItems(bot ? items.filter((i) => i.owner !== 'person' && 'bot' in i.owner && i.owner.bot === bot) : items)
+  // A bot chosen that owns no item now (removed, or its items gone) is no filter: all are shown.
+  const chosen = owning.some((b) => b.id === bot) ? bot : ''
+  const shown = sortItems(chosen ? items.filter((i) => i.owner !== 'person' && 'bot' in i.owner && i.owner.bot === chosen) : items)
 
   return (
     <div className="items-page">
       <div className="items-head">
         <h1>{t('Items')}</h1>
         {owning.length > 0 && (
-          <select aria-label={t('Bot')} value={bot} onChange={(e) => setBot(e.target.value)}>
+          <select aria-label={t('Bot')} value={chosen} onChange={(e) => setBot(e.target.value)}>
             <option value="">{t('All')}</option>
             {owning.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
