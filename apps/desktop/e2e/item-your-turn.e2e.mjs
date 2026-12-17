@@ -165,6 +165,24 @@ try {
   check('and its row stays, saying it could not be given', await until(async () => (await gone.locator('[role="alert"]').innerText().catch(() => '')).includes('could not be reached')), await gone.innerText().catch(() => 'row gone'))
   check('its choices can no longer be pressed', await gone.locator('.item-choices button').first().isDisabled())
   check('and the item’s log says so', JSON.stringify(items().find((i) => i.title === 'Docs pass')?.log).includes('could not be sent'))
+
+  // The items' page: a tab, opened from the sidebar, with the items in groups by state.
+  await oyakata('item', 'ask', '1', 'Ship the notes?', '--choice', 'Yes', '--choice', 'Not yet', '--recommend', '1', '--detail', 'The changelog is written.')
+  await page.keyboard.press('Escape')
+  await page.locator('.sidebar .side-nav', { hasText: 'Items' }).click()
+  const itemsPage = page.locator('.items-page')
+  check('the items open as a tab', await until(async () => (await page.locator('.pane .tab.items-tab.on').count()) === 1 && (await itemsPage.count()) === 1))
+  const groups = async () => (await itemsPage.locator('.items-group summary').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim()).join(' | ')
+  check('in groups by state, with their counts', await until(async () => (await groups()) === 'Your turn 1 | In progress 1 | Closed items 1'), await groups())
+  check('the first groups open, the closed ones folded', await itemsPage.locator('.items-group').nth(0).evaluate((d) => d.open) && !(await itemsPage.locator('.items-group').nth(2).evaluate((d) => d.open)))
+  const release = itemsPage.locator('.items-row', { hasText: 'Release 1.2' })
+  check('a row says its question and its owner', (await release.locator('.items-said').innerText()) === 'Ship the notes?' && (await release.locator('.items-owner').innerText()) === 'Release lead')
+  await release.locator('.items-pick').click()
+  check('opened, it shows the question, the last answer and the log', await until(async () => (await release.locator('.item-question').innerText().catch(() => '')) === 'Ship the notes?' &&
+    (await release.locator('.items-detail').innerText()).includes('Neither: start with the breaking change') && (await release.locator('.items-log li').count()) > 3), await release.innerText())
+  await shot('items-page.png')
+  await release.getByRole('button', { name: 'Answer in Your turn' }).click()
+  check('its question is answered in Your turn', await until(async () => (await box.count()) === 1 && (await box.locator('.item-question').first().innerText()) === 'Ship the notes?'))
 } finally {
   await closeApp(app)
 }

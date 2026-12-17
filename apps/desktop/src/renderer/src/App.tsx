@@ -41,6 +41,8 @@ import {
   isWebTab,
   isScheduledTab,
   SCHEDULED_TAB,
+  isItemsTab,
+  ITEMS_TAB,
   openBrowserPage,
   browserAddressOrSearch,
   matchingWebAddress,
@@ -783,6 +785,7 @@ export function App() {
     if (isHtmlPreviewTab(id)) return 'preview'
     if (isWebTab(id)) return 'browser'
     if (isScheduledTab(id)) return 'scheduled'
+    if (isItemsTab(id)) return 'items'
     const session = sessionsById.get(id)
     if (!session || session.draft) return 'draft'
     return showsChat(session) ? 'chat' : 'terminal'
@@ -1079,6 +1082,7 @@ export function App() {
     scheduledChosen,
     onChooseScheduled: setScheduledChosen,
     onOpenSession: (id: string) => showSessionRef.current(id),
+    onYourTurn: () => setOverlay('turn'),
     sessionsById,
     folders,
     onNewHere: (paneId: string) => openNew({ paneId }),
@@ -1509,6 +1513,12 @@ export function App() {
     changeLayout((l) => (holder ? activateTab(l, holder.id, SCHEDULED_TAB) : setPaneSession(l, focusedId, SCHEDULED_TAB)))
     setFocusedPaneId(holder ? holder.id : focusedId)
   }
+  /** Opens the items' page: where it already is in this workbench, else as a tab of the pane in use. */
+  const openItems = () => {
+    const holder = paneHolding(wb.layout, ITEMS_TAB)
+    changeLayout((l) => (holder ? activateTab(l, holder.id, ITEMS_TAB) : setPaneSession(l, focusedId, ITEMS_TAB)))
+    setFocusedPaneId(holder ? holder.id : focusedId)
+  }
   /** Shows a session in a workbench holding it (switching to it), else in the focused pane. */
   const goTo = (id: string, workbenchId: string | null, highlight = false) => {
     const target = state.workbenches.find((w) => w.id === workbenchId) ?? wb
@@ -1596,6 +1606,7 @@ export function App() {
         if (isFileTab(tab.id)) return openFileTab(fileTabPath(tab.id), true)
         if (isHtmlPreviewTab(tab.id)) return previewHtmlBeside(htmlPreviewPath(tab.id))
         if (isScheduledTab(tab.id)) return openScheduled()
+        if (isItemsTab(tab.id)) return openItems()
         const session = state.sessions.find((s) => s.id === tab.id)
         if (session && !session.draft && !session.archived && !state.workbenches.some((w) => paneHolding(w.layout, tab.id))) return showSessionRef.current(tab.id)
       }
@@ -1723,6 +1734,7 @@ export function App() {
             }}
             onNew={(cwd) => openNew({ cwd })}
             onScheduled={openScheduled}
+            onItems={openItems}
             turns={turnCount}
             onYourTurn={() => setOverlay('turn')}
             shownSessionIds={new Set(panesOf(wb.layout).flatMap((p) => (p.sessionId ? [p.sessionId] : [])))}
