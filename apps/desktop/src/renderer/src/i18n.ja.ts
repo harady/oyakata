@@ -1305,7 +1305,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Fork from here': 'ここから分岐',
   'Edit message': 'メッセージを編集',
   'Send in a new chat from before this message. Both chats use the same files.': 'このメッセージの直前から新しいチャットに分岐して送信します。ファイルは両方のチャットで共有されます。',
-  'Rewind the conversation to before this message and send the edit. Files stay as they are.': 'このメッセージの直前まで会話を巻き戻し、編集した内容を送信します。ファイルはそのままです。',
+  'Rewind the conversation to before this message and send the edit. Files stay as they are.': 'このメッセージの直前まで会話を巻き戻して再送信します。ファイルはそのままです。',
   'Pictures will not be sent again.': '画像は再送信されません。',
   'Continue in a new chat from before this message. Its text goes back into the box and the original chat is kept.': 'この指示の直前から新しいチャットで続けます。指示の文が入力欄に戻り、元のチャットは残ります。',
   'Continue in a new chat from before this message. Its text goes back into the box. Its pictures stay in the original chat.': 'この指示の直前から新しいチャットで続けます。指示の文が入力欄に戻り、画像は元のチャットに残ります。',

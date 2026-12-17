@@ -1145,8 +1145,9 @@ try {
   check('the message offers edit and fork together', await editButton.evaluate((el) => getComputedStyle(el).opacity === '1') &&
     await oldTyped.getByRole('button', { name: 'ここから分岐' }).isVisible())
   const rect = await oldTyped.boundingBox()
+  const actionWidth = Math.min(280, Math.floor(rect.width))
   await captureWindow(app, join(shotsDir, 'chat-sent-actions.png'), {
-    x: Math.floor(rect.x), y: Math.floor(rect.y), width: Math.ceil(rect.width), height: Math.ceil(rect.height),
+    x: Math.ceil(rect.x + rect.width) - actionWidth + 8, y: Math.floor(rect.y) - 8, width: actionWidth, height: Math.ceil(rect.height) + 16,
   })
   const editsBefore = launches().length
   await editButton.click()
@@ -1161,7 +1162,10 @@ try {
   check('reopening the edit starts again from the original', await editBox.inputValue() === oldText)
   const changedPrompt = 'Explain the latest change.'
   await editBox.fill(changedPrompt)
-  await captureWindow(app, join(shotsDir, 'chat-edit-message.png'))
+  const editRect = await editDialog.boundingBox()
+  await captureWindow(app, join(shotsDir, 'chat-edit-message.png'), {
+    x: Math.floor(editRect.x) - 24, y: Math.floor(editRect.y) - 24, width: Math.ceil(editRect.width) + 48, height: Math.ceil(editRect.height) + 48,
+  })
   await editDialog.getByRole('button', { name: '再送信' }).click()
   check('the edited message gets an answer', await until(async () => (await page.locator('.chat-list').innerText()).includes('Got it: ' + changedPrompt)))
   const editLaunch = launches().slice(editsBefore).find((a) => a.includes('--resume-session-at'))
@@ -1173,7 +1177,7 @@ try {
     (await page.locator('.chat-user').getByText(oldText, { exact: true }).count()) === 0) &&
     !(await page.locator('.chat-list').innerText()).includes('A separate draft') && await box.inputValue() === 'A separate draft')
   await page.getByRole('button', { name: '設定', exact: true }).click()
-  await page.locator('.modal.settings').getByRole('radio', { name: 'システムに合わせる' }).click()
+  await page.locator('.modal.settings').getByRole('radiogroup', { name: '言語' }).getByRole('radio', { name: 'システムに合わせる' }).click()
   await page.keyboard.press('Escape')
 
   // A turn begun with the menu open closes it: what it offers is never done to a working chat.

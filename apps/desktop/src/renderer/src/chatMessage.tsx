@@ -49,7 +49,7 @@ function EditMessage(props: {
   useEffect(() => { dialog.current?.showModal() }, [])
   return (
     <dialog ref={dialog} className="modal chat-edit" aria-label={t('Edit message')}
-      onCancel={(e) => { e.preventDefault(); if (!props.doing) props.close() }}>
+      onCancel={(e) => { if (props.doing) e.preventDefault() }} onClose={props.close}>
       <h2>{t('Edit message')}</h2>
       <textarea dir="auto" aria-label={t('Edit message')} value={value} readOnly={props.doing}
         onChange={(e) => setValue(e.target.value)} />
@@ -59,7 +59,7 @@ function EditMessage(props: {
       {props.images && <p className="hint">{t('Pictures will not be sent again.')}</p>}
       {(props.failed || props.busy) && <p role="alert" className="chat-rewind-failed">{props.failed || t('Available when the chat is idle')}</p>}
       <footer>
-        <button type="button" className="mini" disabled={props.doing} onClick={props.close}>{t('Cancel')}</button>
+        <button type="button" className="mini" disabled={props.doing} onClick={() => dialog.current?.close()}>{t('Cancel')}</button>
         <button type="button" className="primary" disabled={!text || props.busy || props.doing}
           onClick={() => text && props.send(text)}>{t('Send again')}</button>
       </footer>
@@ -106,8 +106,7 @@ function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
       if (why) {
         setFailed(why)
         if (!editing) setOpen(true)
-      }
-      else close()
+      } else close()
     })
   }
   const choice = (mode: RewindMode, label: string, first = false) => (

@@ -59,7 +59,7 @@ const usageReset = Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60
 const THREAD = '0a0b0c0d-1111-7222-8333-944455566677'
 const FORK = '0a0b0c0d-1111-7222-8333-944455566678'
 const REWOUND = '0a0b0c0d-1111-7222-8333-944455566679'
-const EDITED = '0a0b0c0d-1111-7222-8333-944455566680'
+const EDITED = '0a0b0c0d-1111-7222-8333-944455566681'
 const SIDE = '0a0b0c0d-1111-7222-8333-944455566680'
 const rejectEphemeral = join(userData, 'reject-ephemeral')
 // While this is there, the conversation reads back as Codex leaves one whose turn failed (a usage
