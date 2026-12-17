@@ -4,6 +4,26 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.12] - 2026-12-18
+
+### Added
+- A pane above or below another can be collapsed to its header row with the arrow in its header. The others in the column take the room; pressing the header or the arrow opens it again at the size it had. Collapsed panes are saved.
+- **Maximize** in a pane's header makes it fill the workbench while the others keep running; **Restore** shows the layout as it was. It is per workbench and not saved.
+- A pane that fails to draw has **Close** next to **Retry**.
+
+### Changed
+- An update keeps the background process that keeps terminals running, unless the new version says it must be replaced. Updating from 0.1.11 keeps it, so builds, test runs and plain terminals go on. Updating from 0.1.10 or earlier still replaces it once.
+- A permission prompt, question or plan asked in a Claude Code or Grok Build chat waits until it is answered, taken back, or its turn or process ends, instead of nine minutes. One that ends with no answer is not allowed, and the agent is told that nobody answered rather than that it was declined.
+- A question from a Claude Code subagent running in the background stays open after the session's turn ends, and the session shows **Needs you** until it is answered.
+- "Your turn" keeps showing the answer to the person's own message while it is unread, even after the session answers another session.
+
+### Fixed
+- A second approval request in a chat while one was open answered the first as declined.
+- A chat's open permission prompt vanished when the app restarted and left its sessions running. It is shown again, for Claude Code and Codex chats.
+- Holding a chat's scrollbar could make the chat draw its rows again without end, or show no rows near the top.
+- A message held for a Codex chat could wait up to 20 seconds more after a quick turn.
+- The app's own folders were deleted in a way that could go through a junction on Windows. Of a link, only the link is deleted now.
+
 ## [0.1.11] - 2026-12-17
 
 ### Added
