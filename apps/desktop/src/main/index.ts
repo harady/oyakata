@@ -432,7 +432,24 @@ app.whenReady().then(async () => {
   await Promise.race([loginShellEnv, new Promise((r) => setTimeout(r, LOGIN_SHELL_WAIT_MS))])
   setChatImageFolder(join(app.getPath('userData'), 'chat-images'))
   startMadeWorktrees(join(app.getPath('userData'), 'worktrees-made.json'))
-  protocol.handle(CHAT_IMAGE_SCHEME, (request) => serveChatImage(request.url, request.headers.get('origin')))
+  let imageRequested = false
+  protocol.handle(CHAT_IMAGE_SCHEME, (request) => {
+    imageRequested = true
+    return serveChatImage(request.url, request.headers.get('origin'))
+  })
+  // Electron's first image request loads Node's fetch implementation on the main thread.
+  // Pay that cost once after first paint, only during a pause in input in the first minute.
+  // Constructing an empty response needs no file or network request.
+  app.once('browser-window-created', (_event, window) => {
+    window.once('ready-to-show', () => {
+      let attempts = 12
+      const timer = setInterval(() => {
+        const idle = !imageRequested && powerMonitor.getSystemIdleTime() >= 3
+        if (imageRequested || idle || --attempts === 0) clearInterval(timer)
+        if (idle) new Response(null)
+      }, 5000).unref()
+    })
+  })
   // Before any window: what a reply shows never reaches another computer's files. It is the
   // session's one request listener: no other may be set for it (it would replace this one).
   keepOffOtherComputers(session.defaultSession, app.getAppPath())
