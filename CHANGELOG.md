@@ -11,7 +11,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - The **Bots** group in the sidebar, once there is a bot: its colour, name, open items and what it is doing, with the sessions it started listed under it. Its menu (right-click, or Shift+F10) starts a new conversation, opens its settings, or removes it; a removed bot's folder is kept.
 - Items: work kept by the app with a title, a goal, one of six states, links, a log and at most one open question with choices. Agents use `oyakata item`, and `oyakata session new --item <n>` links the session it starts. Items are kept in `items.json`; closed items beyond the newest 200 move to `items-closed.jsonl`.
 - An item's open question is listed in **Your turn** and counted in the sidebar; the answer goes to the session that asked.
-- **Items** in the sidebar opens a tab with every item grouped by state, with a filter by bot.
+- **Items** in the sidebar opens a tab with every item grouped by state, with a filter by bot. An open question can be answered there too.
 - A session linked to an item moves the item to in progress when it starts a turn.
 - OpenCode can be started as a chat over ACP, reopens its conversation after a restart, and opens a copy of it for **Continue in terminal**. Sign-in instructions show when authentication fails. OpenCode 1.19.6 is told to update or to use the terminal.
 - The model menu's first line is **Update <agent>** while a newer release of Claude Code, Codex or Antigravity is out.
