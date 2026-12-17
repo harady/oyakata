@@ -17,11 +17,15 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - The Japanese command list describes `/btw` and `/fork` in Japanese.
 
 ### Fixed
+- On Windows, removing a worktree that had a junction to a folder outside it also deleted what was in that folder, at any depth and without a word when git ignores the link. All versions up to 0.1.10 are affected. Now only the link goes; when one cannot be taken away, nothing is deleted and the app says which. The cleanup of archived worktrees leaves a worktree with such a link alone. The question before deleting names the links, and says that what they lead to stays.
+- An error while drawing one part could leave the whole window blank. Each pane and sidebar now fails by itself, with **Retry**, and the app's log says where it failed, without words of a conversation.
+- A chat whose rows never settled could keep drawing itself until the window went blank. It now stops in time.
 - On Windows, two terminals whose programs ended at about the same moment could end the app, or leave it unable to close.
 - **Continue in terminal** on a Grok Build or Antigravity chat opened an empty conversation. The terminal now has a copy of the chat's.
 - Starting a session in Plan mode made Plan mode what the next session was offered.
 - A terminal shown in one window after another could have its first line missing, or be empty.
 - "No response requested.", a line Claude Code writes itself when a session cut off in a reply is resumed, was shown as the agent's words.
+- A workbench row in the sidebar grew taller, with a tall red block, while one of its sessions waited for approval.
 
 ## [0.1.10] - 2026-12-17
 
