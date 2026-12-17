@@ -147,6 +147,8 @@ export function streamStarted(
           s.asked.delete(event.requestId)
           if (id) dropApproval(id)
         }
+        // One it asks again (see controlResponse) that is shown already.
+        if ((event.kind === 'question' || event.kind === 'plan' || event.kind === 'permission') && s.asked.has(event.requestId)) continue
         if (event.kind === 'question' || event.kind === 'plan' || event.kind === 'permission') {
           const request = claudeStreamApproval(`stream-${randomBytes(8).toString('hex')}`, sessionId, event)
           if (!request) {

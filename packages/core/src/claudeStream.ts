@@ -236,15 +236,18 @@ function controlResponse(r: unknown): ClaudeStreamEvent[] {
   if (!isRecord(r)) return []
   const requestId = str(r.request_id)
   if (!requestId) return []
+  // Its answer to a hello names what it asked and still waits for (checked with Claude Code
+  // 2.1.351): a chat taken up as it runs, which says hello again, asks those again.
+  const open = Array.isArray(r.pending_permission_requests) ? r.pending_permission_requests.flatMap((o) => (isRecord(o) ? controlRequest(o) : [])) : []
   if (r.subtype === 'success') {
     // The answer about the context: the window Claude Code counts "how full" against is its `maxTokens`.
     const window = isRecord(r.response) && num(r.response.rawMaxTokens) ? num(r.response.maxTokens) : undefined
     const mcpServers = isRecord(r.response) && Array.isArray(r.response.mcpServers) ? claudeMcpServers(r.response.mcpServers) : undefined
     const answered: ClaudeStreamEvent[] = [{ kind: 'control-response', requestId, ok: true, ...(window ? { autoCompactWindow: window } : {}), ...(mcpServers ? { mcpServers } : {}) }]
     if (isRecord(r.response) && Array.isArray(r.response.commands)) answered.push({ kind: 'commands', commands: claudeSessionCommands(r.response.commands) })
-    return answered
+    return [...answered, ...open]
   }
-  return [{ kind: 'control-response', requestId, ok: false, error: str(r.error) ?? 'Failed' }]
+  return [{ kind: 'control-response', requestId, ok: false, error: str(r.error) ?? 'Failed' }, ...open]
 }
 
 /** At most this many are kept, and so much of each one's description. */

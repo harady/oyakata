@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { answerApproval, onApprovals, pendingApprovals } from './main/approvals.ts'
+import { answerApproval, leaveAll, onApprovals, pendingApprovals } from './main/approvals.ts'
 import { streamEnded, streamStarted } from './main/claudeStreamSessions.ts'
 import type { Terminal } from './main/sessionHost.ts'
 
@@ -10,10 +10,15 @@ function chat(id: string) {
   onApprovals({ request: () => {}, cleared: () => {} })
   const feed = streamStarted(id, terminal, () => {}, () => {})
   const say = (o: Record<string, unknown>) => feed(JSON.stringify(o) + '\n')
+  const request = (requestId: string, toolName = 'Write', input: Record<string, unknown> = { file_path: 'a.txt', content: 'a' }) => ({
+    type: 'control_request',
+    request_id: requestId,
+    request: { subtype: 'can_use_tool', tool_name: toolName, input },
+  })
   return {
     say,
-    ask: (requestId: string, toolName = 'Write', input: Record<string, unknown> = { file_path: 'a.txt', content: 'a' }) =>
-      say({ type: 'control_request', request_id: requestId, request: { subtype: 'can_use_tool', tool_name: toolName, input } }),
+    request,
+    ask: (requestId: string, toolName?: string, input?: Record<string, unknown>) => say(request(requestId, toolName, input)),
     answers: () =>
       written
         .map((line) => JSON.parse(line))
@@ -76,6 +81,29 @@ test('a turn that ends with a request open allows nothing, and does not say the 
   const [answer] = c.answers()
   assert.deepEqual(answer!.slice(0, 2), ['left', 'deny'])
   assert.match(answer![2], /^Nobody answered this in Oyakata.*The user did not decline it/)
+  assert.deepEqual(c.open(), [])
+  c.end()
+})
+
+test('as the app goes and leaves the sessions running, what they asked is left unanswered', () => {
+  const c = chat('left')
+  c.ask('kept')
+  leaveAll()
+  assert.deepEqual(c.answers(), [])
+  assert.deepEqual(c.open(), [])
+  c.end()
+})
+
+test('a chat taken up asks again what Claude Code says it still waits for, each once', () => {
+  const c = chat('taken-up')
+  // Asked as the hello's answer comes: named there too.
+  c.ask('live')
+  c.say({ type: 'control_response', response: { subtype: 'success', request_id: 'hello-2', response: {}, pending_permission_requests: [c.request('live'), c.request('kept')] } })
+  const [shown] = c.open()
+  assert.deepEqual([shown?.followingApprovals?.length, c.open().length], [1, 1])
+  answerApproval(shown!.id, { behavior: 'allow' })
+  answerApproval(c.open()[0]!.id, { behavior: 'deny' })
+  assert.deepEqual(c.answers().map(([id, behavior]) => [id, behavior]), [['live', 'allow'], ['kept', 'deny']])
   assert.deepEqual(c.open(), [])
   c.end()
 })
