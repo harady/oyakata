@@ -7,6 +7,7 @@
 //   Claude Code  `claude --resume <id>`  (ID from its hooks, once a prompt was sent)
 //   Codex        `codex resume <id>`     (ID from the session file Codex writes)
 //   Grok Build   `grok --resume <id>`    (ID assigned by the app with `--session-id`)
+//   OpenCode     `opencode --session <id>` (a copy of a chat made by ACP)
 //   Antigravity  `agy --continue`        (the latest conversation in the session's folder,
 //                                         once the session has worked: no ID to know; of
 //                                         sessions in one folder, only the latest to work)
@@ -19,11 +20,16 @@ import { vendorSupports } from './vendorAbilities.ts'
 import { launchOptionArgs, startLaunchOptions } from './launch.ts'
 import type { AgentHookEvent } from './status.ts'
 
-/** Vendor IDs end up in a shell command, so only plain UUID-like IDs are accepted. */
+/** Most agents use UUIDs. Check the format before using an ID on the command line. */
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export function isValidVendorSessionId(id: unknown): id is string {
   return typeof id === 'string' && SESSION_ID.test(id)
+}
+
+/** The conversation ID in saved sessions and ACP requests. Other vendors use UUIDs. */
+export function isSessionConversationId(vendor: VendorId, id: unknown): id is string {
+  return vendor === 'opencode' ? typeof id === 'string' && /^ses_[A-Za-z0-9]{1,100}$/.test(id) : isValidVendorSessionId(id)
 }
 
 export function canResume(vendor: VendorId): boolean {
@@ -57,7 +63,7 @@ export function planLaunch(
 }
 
 function planResume(session: Session, newId: string, base: string, sessions: readonly Session[]): LaunchPlan {
-  const id = isValidVendorSessionId(session.vendorSessionId) && !session.clearedAt ? session.vendorSessionId : undefined
+  const id = isSessionConversationId(session.vendor, session.vendorSessionId) && !session.clearedAt ? session.vendorSessionId : undefined
   switch (session.vendor) {
     case 'claude':
       if (id) return { command: `${base} --resume ${id}`, resumed: true }
@@ -76,6 +82,8 @@ function planResume(session: Session, newId: string, base: string, sessions: rea
       // A copy of another session's conversation, under the new ID (see continueInTerminal).
       if (isValidVendorSessionId(session.forkOf)) return { command: `${base} --resume ${session.forkOf} --fork-session --session-id ${newId}`, resumed: true, assignedId: newId }
       return { command: `${base} --session-id ${newId}`, resumed: false, assignedId: newId }
+    case 'opencode':
+      return id ? { command: `${base} --session ${id}`, resumed: true } : { command: base, resumed: false }
     case 'antigravity':
       // One whose conversation is known (resumed from the History tab) goes back to it by its ID.
       if (id) return { command: `${base} --conversation ${id}`, resumed: true }
@@ -140,10 +148,10 @@ export function undoClear(state: AppState, sessionId: string): AppState {
  * same one, a session that had cleared its conversation is in one again.
  */
 export function setVendorSessionId(state: AppState, sessionId: string, vendorSessionId: string | null): AppState {
-  if (vendorSessionId !== null && !isValidVendorSessionId(vendorSessionId)) return state
   let changed = false
   const sessions = state.sessions.map((s) => {
     if (s.id !== sessionId || ((s.vendorSessionId ?? null) === vendorSessionId && !s.forkOf && !s.clearedAt)) return s
+    if (vendorSessionId !== null && !isSessionConversationId(s.vendor, vendorSessionId)) return s
     changed = true
     const next: Session = { ...s }
     delete next.forkOf

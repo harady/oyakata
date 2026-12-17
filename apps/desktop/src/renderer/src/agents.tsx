@@ -263,6 +263,31 @@ const BUSY: readonly SessionStatus[] = ['working', 'needs-approval']
 /** `permissionChosen`: the permission mode itself was picked (see setLaunchOptions). */
 type ApplyOptions = (launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => void
 
+/** OpenCode names its models, effort levels and primary agents once the session opens. */
+export function AcpSessionOptions({ sessionId }: { sessionId: string }) {
+  const options = useAgentInfo(sessionId)?.acpOptions
+  if (!options?.length) return null
+  return (
+    <>
+      {options.map((option) => (
+        <ChipMenu key={option.id} className="acp-option-chip" title={option.name} scrolls
+          label={option.choices.find((c) => c.value === option.current)?.name ?? option.current}>
+          {(close) => (
+            <MenuList>
+              {option.choices.map((choice) => (
+                <MenuItem key={choice.value} label={choice.name} checked={choice.value === option.current} onPick={() => {
+                  void window.oyakata.acpSetOptions(sessionId, { config: [{ configId: option.id, value: choice.value }] })
+                  close()
+                }} />
+              ))}
+            </MenuList>
+          )}
+        </ChipMenu>
+      ))}
+    </>
+  )
+}
+
 /**
  * The chips at the bottom right of a pane: one for the model and effort, one for the permission mode. Each opens a
  * list; picking an item applies it at once. The agent is restarted with its

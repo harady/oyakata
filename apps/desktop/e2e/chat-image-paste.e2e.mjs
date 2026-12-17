@@ -76,6 +76,7 @@ const hook = async (name) => {
 }
 await hook('SessionStart')
 await hook('Stop')
+appendFileSync('ready', 'ready')
 let input = ''
 process.stdin.on('data', async (chunk) => {
   input += chunk.toString()
@@ -149,7 +150,9 @@ const submitted = () => {
 try {
   const page = await app.firstWindow()
   await page.waitForSelector('.chat', { timeout: 40_000 })
-  await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('Stand-in ready') ?? true, null, { timeout: 30_000 }).catch(() => {})
+  // A terminal behind the chat need not paint its rows. Wait for the stand-in's
+  // startup hooks, before making the first paste.
+  check('the stand-in reached its input loop', await until(() => existsSync(join(work, 'ready')), 30_000))
   const box = page.locator('.composer textarea')
   await box.waitFor({ timeout: 30_000 })
   const attach = (name, bytes) =>

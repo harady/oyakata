@@ -2246,4 +2246,12 @@ export const ja: Readonly<Record<string, string>> = {
   'It can open pages, read them, press and fill things in that tab, and take pictures of it. The tab is signed in to the same sites as the other tabs of the browser. It never fills a password, and stops when you use the tab.': 'そのタブでページを開く・読む・押す・入力する・スクリーンショットを撮ることができます。タブは、ブラウザーのほかのタブと同じサイトにサインインした状態です。パスワードは入力せず、あなたがタブを触ると止まります。',
   'Allow in this chat': 'このチャットで許可',
   'It goes to a file only you can read, and the agent is told only where it is. It is removed when the session ends, or after a day.': 'あなただけが読めるファイルに入り、エージェントには置き場所だけが伝わります。セッションが終わるか、1 日たつと消えます。',
+  Item: '案件',
+  Choices: '選択肢',
+  Recommended: 'おすすめ',
+  'Or answer in your own words': 'または、自分の言葉で答える',
+  'Answer in your own words': '自分の言葉で答える',
+  'The session that asked is gone. Your answer is kept on the item.': '問いを出したセッションはもうありません。答えは案件に残ります。',
+  'Your answer is kept on the item, but the session that asked could not be reached.': '答えは案件に残しましたが、問いを出したセッションに届けられませんでした。',
+  'This question was answered or taken back already.': 'この問いには、もう答えが届いているか、取り下げられています。',
 }

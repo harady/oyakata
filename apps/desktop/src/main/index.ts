@@ -73,9 +73,8 @@ import { watchClaudeNames } from './claudeNames'
 import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage } from './usage'
 import { startScheduledTasks } from './scheduledTasks'
-import { startItems } from './items'
-import { startItemCommands } from './cliItems'
-import { startBots } from './bots'
+import { cancelBotItems, onItemsChanged, startItems } from './items'
+import { onBotRemoved, startBots } from './bots'
 import { initMobile, mobileApproval, mobilePush, mobileStatus, startMobile } from './mobile'
 import { initRelay, relayAfterSleep, relayStatus, setRelay } from './relay'
 import { keepWindowsAway, windowsToOpen } from './windowPlace'
@@ -739,9 +738,11 @@ app.whenReady().then(async () => {
   })
   registerIpc(draftAttachments)
   startTelemetry(appState)
+  // Each page is told when the items change.
+  startItems(app.getPath('userData'), (sessionId) => workingNow.has(sessionId))
+  onItemsChanged((items) => send('items:changed', items))
+  onBotRemoved(cancelBotItems)
   // Each page is told when the tasks or their runs change.
-  startItems(app.getPath('userData'))
-  startItemCommands((sessionId) => workingNow.has(sessionId))
   startScheduledTasks(app.getPath('userData'), startScheduledRun, (sessionId) => workingNow.has(sessionId), () => {
     send('scheduled:changed')
   })

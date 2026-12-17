@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   addSession,
+  continueInTerminal,
   conversationIdFromHook,
   createInitialState,
   parseCodexSessionMeta,
@@ -59,6 +60,30 @@ test('setVendorSessionId stores, replaces and forgets', () => {
   assert.equal(setVendorSessionId(stored, s.id, ID), stored, 'no change keeps the same object')
   assert.equal(setVendorSessionId(stored, s.id, NEW).sessions[0]!.vendorSessionId, NEW)
   assert.equal('vendorSessionId' in setVendorSessionId(stored, s.id, null).sessions[0]!, false)
+})
+
+test('only OpenCode keeps its ACP ID through a restart', () => {
+  const { state, session: s } = addSession(createInitialState(), { vendor: 'opencode', cwd: '/w' })
+  const id = 'ses_123abcABC'
+  const saved = setVendorSessionId(state, s.id, id)
+  assert.equal(parseState(saved)?.sessions[0]?.vendorSessionId, id)
+  for (const invalid of ['ses_', 'ses_1/other', 'ses_one two', ID]) {
+    assert.equal(setVendorSessionId(saved, s.id, invalid), saved)
+  }
+  const other = addSession(createInitialState(), { vendor: 'claude', cwd: '/w' })
+  assert.equal(setVendorSessionId(other.state, other.session.id, id), other.state)
+})
+
+test('OpenCode opens a separate, validated copy when continuing a chat in a terminal', () => {
+  const chat = { ...session('opencode', 'ses_original'), chatOnly: true as const }
+  const state = { ...createInitialState(), sessions: [chat] }
+  for (const copy of [undefined, 'ses_original', 'ses_other --flag', ID]) {
+    assert.equal(continueInTerminal(state, chat.id, 's_term', copy), null)
+  }
+  const moved = continueInTerminal(state, chat.id, 's_term', 'ses_copy')!
+  assert.equal(moved.state.sessions[0]?.vendorSessionId, 'ses_original')
+  assert.deepEqual(planLaunch(moved.session, NEW), { command: 'opencode --session ses_copy', resumed: true })
+  assert.equal(planLaunch(session('opencode', 'ses_bad --flag'), NEW).command, 'opencode')
 })
 
 test('Codex session files are matched to the launch that created them', () => {

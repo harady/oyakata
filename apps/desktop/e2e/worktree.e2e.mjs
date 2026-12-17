@@ -149,7 +149,11 @@ const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'
  */
 const GIT_CHAIN_MS = 45000
 const until = async (page, fn, timeout = 15000) => {
-  for (const end = Date.now() + timeout; Date.now() < end; await page.waitForTimeout(100)) if (await fn()) return true
+  const start = Date.now()
+  while (Date.now() - start < timeout) {
+    if (await fn()) return true
+    await page.waitForTimeout(Math.min(100, 20 + (Date.now() - start)))
+  }
   return false
 }
 const branches = () => git(repo, 'branch', '--list', 'worktree-*', '--format=%(refname:short)').split('\n').filter(Boolean)
@@ -587,7 +591,11 @@ try {
   check('and to switch branch, first', (await chipItems())[0] === 'Switch branch', (await chipItems()).join(' | '))
   // Many branches: a list that fills in after it opens must still end inside the window.
   const manyBranches = Array.from({ length: 20 }, (_, i) => `topic-${i + 1}`)
-  for (const name of manyBranches) git(handed, 'branch', name)
+  execFileSync('git', ['update-ref', '--stdin'], {
+    cwd: handed,
+    windowsHide: true,
+    input: manyBranches.map((name) => 'create refs/heads/' + name + ' HEAD\n').join(''),
+  })
   await chipMenu.getByRole('menuitem', { name: /Switch branch/ }).click()
   const branchSearch = chipMenu.getByPlaceholder('Search branches…')
   await branchSearch.waitFor()
@@ -623,7 +631,7 @@ try {
   // In the message box of a chat, or what the terminal shows (without line breaks) otherwise.
   const hasAsked = async () => (await screenText()).replace(/\s/g, '').includes(asked.replace(/\s/g, ''))
   check('and puts the request to the agent where the person reads it before sending it', await until(page, hasAsked), await screenText())
-  for (const name of manyBranches) git(handed, 'branch', '-D', name)
+  git(handed, 'branch', '-D', ...manyBranches)
   const asking = Date.now()
   await location.locator('.loc-branch').click()
   await chipMenu.waitFor()

@@ -234,8 +234,8 @@ import { forgetClosedPages, parseBrowserPages, parseRecentLocalPages, type Brows
 import { parsePageNotes, type PageNote } from './pageNotes.ts'
 export { newId } from './ids.ts'
 import { newId } from './ids.ts'
-import { isValidVendorSessionId } from './resume.ts'
-import { acpAgentArgs, acpForksChat, acpStartLaunch, usesAcp } from './acpAgents.ts'
+import { isSessionConversationId, isValidVendorSessionId } from './resume.ts'
+import { acpAgentArgs, acpCopiesForTerminal, acpForksChat, acpStartLaunch, usesAcp } from './acpAgents.ts'
 import { cleanLaunchOptions, handOffPermission, type LaunchOptions } from './launch.ts'
 import { newSessionViewFields, parseSettings, permissionAfterFolderPick, permissionFolderKey, windowsShellPreset, withoutForbiddenPermission, type AppSettings, type WindowsShellPreset } from './settings.ts'
 import {
@@ -518,14 +518,14 @@ export function removeTaskShell(state: AppState, id: string): AppState {
  * Continues a chat-only session's conversation in a terminal: a new session, as a tab beside it,
  * that starts from a copy of the conversation (as Claude Code's `--fork-session` and `codex fork`
  * make one), so the two never write the same one. The chat stays as it is. Null when it has no
- * conversation yet. An agent whose terminal can not make the copy (see acpForksChat) is given
+ * conversation yet. An agent whose terminal can not make the copy (see acpCopiesForTerminal) is given
  * `copy`, the one its chat's agent made, and is null without it.
  */
 export function continueInTerminal(state: AppState, fromSessionId: string, id: string = newId('s'), copy?: string): { state: AppState; session: Session } | null {
   const from = state.sessions.find((s) => s.id === fromSessionId)
   if (!from?.chatOnly) return null
-  if (!acpForksChat(from.vendor)) return copyConversationToTab(state, from, id)
-  return isValidVendorSessionId(copy) && copy !== from.vendorSessionId ? copyConversationToTab(state, from, id, undefined, undefined, copy) : null
+  if (!acpCopiesForTerminal(from.vendor)) return copyConversationToTab(state, from, id)
+  return isSessionConversationId(from.vendor, copy) && copy !== from.vendorSessionId ? copyConversationToTab(state, from, id, undefined, undefined, copy) : null
 }
 
 /** Copies a Codex or Antigravity conversation into a chat tab using the same working folder. */
@@ -548,7 +548,7 @@ export function forkClaudeChat(state: AppState, fromSessionId: string, title: st
 }
 
 function copyConversationToTab(state: AppState, from: Session, id: string, chatTitle?: string, forkAt?: string, copy?: string): { state: AppState; session: Session } | null {
-  if (!isValidVendorSessionId(from.vendorSessionId)) return null
+  if (!isSessionConversationId(from.vendor, from.vendorSessionId)) return null
   const session: Session = {
     id,
     vendor: from.vendor,
@@ -993,7 +993,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     if (launchChecked === true || out.launchedFrom) out.launchChecked = true
     if (typeof note === 'string' && cleanNote(note)) out.note = cleanNote(note)
     if (typeof chosenPermission === 'string' && /^[\w-]{1,40}$/.test(chosenPermission)) out.chosenPermission = chosenPermission
-    if (isValidVendorSessionId(vendorSessionId)) out.vendorSessionId = vendorSessionId
+    if (isSessionConversationId(out.vendor, vendorSessionId)) out.vendorSessionId = vendorSessionId
     if (out.vendor === 'claude' && out.vendorSessionId && typeof clearedAt === 'number' && Number.isFinite(clearedAt) && clearedAt > 0) out.clearedAt = clearedAt
     const cleanedAccount = hasAccounts(out.vendor) ? cleanAccount(account) : undefined
     if (cleanedAccount) out.account = cleanedAccount

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { StatePatch, AgentInfo, ApprovalRequest, SecretRequest, BrowserAccessRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
+import type { StatePatch, Item, AgentInfo, ApprovalRequest, SecretRequest, BrowserAccessRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
 import type { AgentEvent, BrowserDownload, BrowserShortcut, KeepAwakeStatus, OyakataApi, RelayStatus, StatusSource, TerminalSize, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
@@ -96,6 +96,14 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('scheduled:waiting', handler)
   },
   scheduledTasks: () => ipcRenderer.invoke('scheduled:list'),
+  items: () => ipcRenderer.invoke('items:list'),
+  answerItem: (n, answer) => ipcRenderer.invoke('items:answer', n, answer),
+  itemAnswerSent: (n, sent) => ipcRenderer.send('items:answer-sent', n, sent),
+  onItemsChanged: (listener) => {
+    const handler = (_e: unknown, items: Item[]) => listener(items)
+    ipcRenderer.on('items:changed', handler)
+    return () => ipcRenderer.removeListener('items:changed', handler)
+  },
   saveScheduledTask: (task, editing) => ipcRenderer.invoke('scheduled:save', task, editing),
   removeScheduledTask: (id) => ipcRenderer.invoke('scheduled:remove', id),
   runScheduledTaskNow: (id) => ipcRenderer.invoke('scheduled:run-now', id),

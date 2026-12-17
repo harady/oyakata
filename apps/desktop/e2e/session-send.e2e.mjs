@@ -17,6 +17,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { advanceMainTime, advancePageTime, shortenMainWaits } from './testClock.mjs'
 import { giveCue, tempFolder } from './testData.mjs'
+import { captureWindow } from './captureWindow.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
@@ -371,7 +372,11 @@ const check = (name, ok, detail = '') => {
 /** The computer's notifications of a session finishing, kept by the app instead of shown (it is hidden). */
 const finishedNotes = (title) => app.evaluate((_, t) => (globalThis.oyakataTestNotifications ?? []).filter((n) => n.title === t + ' - Claude finished').length, title)
 const until = async (fn, timeout = 15_000) => {
-  for (const end = Date.now() + timeout; Date.now() < end; await new Promise((r) => setTimeout(r, 200))) if (await fn()) return true
+  const start = Date.now()
+  while (Date.now() - start < timeout) {
+    if (await fn()) return true
+    await sleep(Math.min(200, 20 + (Date.now() - start)))
+  }
   return false
 }
 const app = await electron.launch({
@@ -441,21 +446,13 @@ const consoleSettled = async (timeout = 15_000) => {
 }
 const run = async (command) => {
   await page.locator('.pane .xterm').first().click()
-  await page.keyboard.type(command)
+  await page.keyboard.insertText(command)
   await page.keyboard.press('Enter')
 }
 /** A session's status as its row in the sidebar says it (Working, Done, Idle…). */
 const statusOf = (title) => page.locator('.sidebar .session', { hasText: title }).first().locator('.status').getAttribute('title').catch(() => null)
 /** A picture of the window, taken from Electron (the window is hidden). */
-const shot = async (file) => {
-  const b64 = await app.evaluate(async ({ BrowserWindow }) => {
-    const wc = BrowserWindow.getAllWindows()[0].webContents
-    wc.invalidate()
-    await new Promise((r) => setTimeout(r, 400))
-    return (await wc.capturePage()).toPNG().toString('base64')
-  })
-  writeFileSync(file, Buffer.from(b64, 'base64'))
-}
+const shot = (file) => captureWindow(app, file)
 
 try {
   await page.waitForFunction(() => [...document.querySelectorAll('.pane .xterm-rows')].map((r) => r.textContent).join('|').includes('codex stand-in ready'), null, { timeout: 30_000 })

@@ -21,9 +21,9 @@ test('sign-in starts the command the agent is set to run', () => {
   assert.equal(setupLine('antigravity', 'sign-in', 'win32', 'agy'), 'agy')
 })
 
-test('an agent with no installer or sign-in of its own has nothing to type', () => {
+test('OpenCode offers terminal sign-in once installed', () => {
   assert.equal(setupLine('opencode', 'install', 'win32', 'opencode'), null)
-  assert.equal(setupLine('opencode', 'sign-in', 'win32', 'opencode'), null)
+  assert.equal(setupLine('opencode', 'sign-in', 'win32', 'opencode'), 'opencode auth login')
 })
 
 test('the agents with an update command offer it, on a single unsubmitted line', () => {
