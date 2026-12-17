@@ -213,6 +213,7 @@ import { askToRemove, canStopCommandPreview, closeFileTabs, countBadge, sessionF
 import { loadSidebarWidth, SidebarResizer, TopBar } from './chrome'
 import type { ContinueIn, DragSource, NewTabSearch } from './appTypes'
 import { Sidebar } from './sidebar'
+import { WorkbenchViews } from './workbenchViews'
 import { LayoutView, markPanesShown, Pane } from './pane'
 import { setUpWorktree } from './appHooks/setUpWorktree'
 import { useGoneFolders } from './appHooks/useGoneFolders'
@@ -1901,7 +1902,9 @@ export function App() {
             request: editorJump,
             complete: completeEditorJump,
           }}>
-            <LayoutView node={wb.layout} {...paneProps} />
+            <WorkbenchViews active={wb} benches={state.workbenches} elsewhere={elsewhere} sessions={sessionsById}>
+              <LayoutView node={wb.layout} {...paneProps} />
+            </WorkbenchViews>
           </EditorJumpContext.Provider>
           {/* While a tab is dragged: a thin band along each outer edge, where it makes a pane across the whole layout. */}
           {drag && (['left', 'right', 'top', 'bottom'] as const).map((edge) => (

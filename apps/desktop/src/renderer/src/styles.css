@@ -296,7 +296,8 @@ button { cursor: pointer; }
 .wb-badge.waiting { background: var(--done-soft); color: var(--done); }
 
 .layout-root { position: relative; display: flex; padding: 6px; min-height: 0; min-width: 0; }
-.layout-root > .pane, .layout-root > .split { flex: 1; }
+.workbench-layout { display: contents; }
+.layout-root > .pane, .layout-root > .split, .workbench-layout > .pane, .workbench-layout > .split { flex: 1; }
 /* Dragging a tab: the outer edge of the layout takes it as a pane across the whole layout. Not
    the window's title bar while it does (the top band lies over its foot). */
 .edge-drop { position: absolute; z-index: 20; -webkit-app-region: no-drag; }
