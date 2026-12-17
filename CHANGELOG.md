@@ -12,7 +12,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - **Mark as read** on a finished turn in the phone's "Your turn".
 
 ### Changed
-- On Windows, updating to this version restarts the background process that keeps terminals running: agent sessions resume from their conversations, but anything else running in a plain terminal ends.
+- Updating to this version restarts the background process that keeps terminals running: agent sessions resume from their conversations, but anything else running in a plain terminal ends.
 - An answer of your own to an agent's question can have several lines: Shift+Enter starts one, Enter sends.
 - The Japanese command list describes `/btw` and `/fork` in Japanese.
 
