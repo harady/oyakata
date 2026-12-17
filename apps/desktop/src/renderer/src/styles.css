@@ -903,7 +903,8 @@ button.p-branch:hover { text-decoration: underline; }
 .chat-user:hover .chat-rewind-button, .chat-rewind.open .chat-rewind-button, .chat-rewind-button:focus-visible { opacity: 1; }
 .chat-rewind-button:hover:not(:disabled) { background: var(--off-soft); color: var(--ink); }
 .chat-rewind-button:disabled { cursor: default; }
-.chat-edit { box-sizing: border-box; width: min(560px, 100%); padding: 10px 12px; background: var(--side); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; }
+/* Leave room for Jump to the latest when the editor opens near the bottom. */
+.chat-edit { scroll-margin-block-end: 48px; box-sizing: border-box; width: min(560px, 100%); padding: 10px 12px; background: var(--side); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; }
 .chat-edit-label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 8px; }
 .chat-edit textarea { display: block; box-sizing: border-box; width: 100%; field-sizing: content; min-height: 3lh; max-height: 32vh; resize: vertical; font: inherit; line-height: 1.5; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--field); color: var(--ink); }
 .chat-edit .hint { font-size: 12px; margin: 8px 0 0; }

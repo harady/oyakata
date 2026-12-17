@@ -1170,6 +1170,10 @@ try {
   await editButton.click()
   const changedPrompt = 'Explain the latest change.'
   await editBox.fill(changedPrompt)
+  check('the inline editor clears the jump button', await until(() => inlineEdit.evaluate((el) => {
+    const jump = el.closest('.chat').querySelector('.chat-latest')
+    return !jump || el.getBoundingClientRect().bottom <= jump.getBoundingClientRect().top
+  })))
   const editRect = await inlineEdit.boundingBox()
   await captureWindow(app, join(shotsDir, 'chat-edit-message.png'), {
     x: Math.floor(editRect.x) - 24, y: Math.floor(editRect.y) - 24, width: Math.ceil(editRect.width) + 48, height: Math.ceil(editRect.height) + 48,
