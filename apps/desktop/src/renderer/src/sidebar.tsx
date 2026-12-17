@@ -149,6 +149,10 @@ function SidebarLists(props: {
    */
   onOpenBot: (id: string, work?: string) => void
   onNewBot: () => void
+  /** A bot's menu: a new conversation, its settings, removing it. */
+  onNewBotConversation: (id: string) => void
+  onBotSettings: (id: string) => void
+  onRemoveBot: (id: string) => void
   /** Opens the scheduled tasks' page, choosing a task when given. */
   onScheduled: (taskId?: string) => void
   /** How many sessions wait for the person, and the way to answer them in turn. */
@@ -196,6 +200,9 @@ function SidebarLists(props: {
   const [wbMenu, setWbMenu] = useState<{ workbenchId: string; x: number; y: number } | null>(null)
   const closeWbMenu = useCallback(() => setWbMenu(null), [])
   const menuWorkbench = wbMenu ? props.state.workbenches.find((w) => w.id === wbMenu.workbenchId) : undefined
+  const [botMenu, setBotMenu] = useState<{ botId: string; x: number; y: number; from: HTMLElement } | null>(null)
+  const closeBotMenu = useCallback(() => setBotMenu(null), [])
+  const menuBot = botMenu ? props.bots.find((b) => b.id === botMenu.botId) : undefined
   const [showScheduledTasks, setShowScheduledTasks] = useState(false)
   // The subagent whose conversation is open to read.
   const [readingChild, setReadingChild] = useState<{ sessionId: string; child: AgentChild } | null>(null)
@@ -669,7 +676,18 @@ function SidebarLists(props: {
                       <button className="workbench bot" data-bot-id={b.id}
                         aria-current={w && w.id === props.state.activeWorkbenchId ? 'true' : undefined}
                         title={props.elsewhere.has(b.workbenchId) ? t('Open in another window. Click to go to it.') : t('Click to open its conversation')}
-                        onClick={() => props.onOpenBot(b.id)}>
+                        aria-keyshortcuts="Shift+F10 ContextMenu"
+                        onClick={() => props.onOpenBot(b.id)}
+                        onContextMenu={(e) => {
+                          e.preventDefault()
+                          setBotMenu({ botId: b.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return
+                          e.preventDefault()
+                          const r = e.currentTarget.getBoundingClientRect()
+                          setBotMenu({ botId: b.id, x: r.left + 16, y: r.bottom, from: e.currentTarget })
+                        }}>
                         <BotFace bot={b} />
                         <span className="bot-text">
                           <span className="wb-name">{b.name}</span>
@@ -1231,6 +1249,18 @@ function SidebarLists(props: {
           onColor={(color) => props.update((st) => setWorkbenchColor(st, menuWorkbench.id, color))}
           onRemove={() => props.onRemoveWorkbench(menuWorkbench.id)}
           onClose={closeWbMenu}
+        />
+      )}
+      {botMenu && menuBot && (
+        <PaneActionsMenu
+          target={{ tab: null, x: botMenu.x, y: botMenu.y, from: botMenu.from }}
+          label={menuBot.name}
+          actions={[
+            { label: t('New conversation'), run: () => props.onNewBotConversation(menuBot.id) },
+            { label: t('Bot settings…'), run: () => props.onBotSettings(menuBot.id) },
+            { label: t('Remove bot…'), run: () => props.onRemoveBot(menuBot.id) },
+          ]}
+          onClose={closeBotMenu}
         />
       )}
       {rowMenu && bulkArchive && menuFrom && (

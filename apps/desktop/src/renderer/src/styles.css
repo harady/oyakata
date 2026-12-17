@@ -685,6 +685,7 @@ button.p-branch:hover { text-decoration: underline; }
 .bot-picks .options-menu.submenu { right: auto; left: calc(100% + 6px); }
 .bot-picks .options-chip::after { content: ''; position: absolute; right: 10px; top: calc(50% - 5px); width: 5px; height: 5px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 .create-bot-error { color: var(--ask); }
+.create-bot-files { display: flex; gap: 8px; margin: 12px 0 0; }
 .create-bot footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .create-bot footer .mini { padding: 5px 12px; font-size: 13px; }
 .browser-site-data { width: min(430px, calc(100vw - 32px)); color: var(--ink); }

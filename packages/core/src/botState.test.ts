@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addStartedSession, archiveSession, botSessionTest, sessionsInLayout, botWorkbenchIds, botWorkSessions, closeTab, createInitialState, newBot, panesOf, paneHolding, setPaneSession, showBotWork, tabsOf, updateLayout, clearSession, withBotWorkbench, type AppState, type Bot, type LayoutNode } from './index.ts'
+import { addStartedSession, archiveSession, botSessionTest, sessionsInLayout, botWorkbenchIds, botWorkSessions, closeTab, createInitialState, newBot, panesOf, paneHolding, setPaneSession, showBotWork, tabsOf, updateLayout, clearSession, renameSession, withBotSettings, withBotWorkbench, type AppState, type Bot, type LayoutNode } from './index.ts'
 
 const bot: Bot = newBot({ name: 'News', role: '', projects: [], vendor: 'claude', launch: { model: 'opus' } }, { id: 'bot_a1', folder: '/data/bots/news', workbenchId: 'wb_bot', homeSessionId: 's_home', now: 1 }, [])
 
@@ -140,4 +140,18 @@ test("work picked under a bot's row is shown beside its conversation", () => {
   const bare = closeTabOf(closeTabOf(state, 's_w1'), 's_home')
   const split = showBotWork(withBotWorkbench(bare, bot), bot, 's_w1')
   assert.deepEqual(panesOf(botLayout(split)).map(tabsOf), [['s_home'], ['s_w1']])
+})
+
+test("a bot renamed renames its workbench and its conversation, unless the person named that otherwise", () => {
+  const state = opened()
+  const renamed: Bot = { ...bot, name: 'Morning news', color: 'green' }
+  const after = withBotSettings(state, bot, renamed, 300)
+  const wb = after.workbenches.find((w) => w.id === 'wb_bot')
+  assert.equal(wb?.name, 'Morning news')
+  assert.equal(wb?.color, 'green')
+  assert.equal(after.sessions.find((s) => s.id === 's_home')?.title, 'Morning news')
+  const named = renameSession(state, 's_home', 'Talk', 200)
+  assert.equal(withBotSettings(named, bot, renamed, 300).sessions.find((s) => s.id === 's_home')?.title, 'Talk')
+  // Only its role changed: nothing else does.
+  assert.deepEqual(withBotSettings(state, bot, { ...bot, role: 'Other' }, 300), state)
 })

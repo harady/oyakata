@@ -203,6 +203,48 @@ try {
   check('another bot is listed too', await until(async () => (await bots.locator('button.workbench.bot').count()) === 2))
   const list = await page.evaluate(() => window.oyakata.bots())
   check('in a folder and colour of its own', list.length === 2 && list[0].folder !== list[1].folder && list[0].color !== list[1].color && list[1].color !== mainColor && existsSync(join(list[1].folder, 'AGENTS.md')), JSON.stringify(list.map((b) => [b.folder, b.color])))
+
+  // Its menu: its settings, a new conversation, and removing it.
+  const menu = page.locator('.options-menu.tab-menu')
+  await row.click({ button: 'right' })
+  check('its row has a menu', await until(async () => (await menu.locator('.menu-item').allInnerTexts()).join('|') === 'New conversation|Bot settings…|Remove bot…'))
+  await menu.getByRole('menuitem', { name: 'Bot settings…' }).click()
+  await dialog.waitFor()
+  check('its settings show what it has, its agent fixed', (await dialog.getByLabel('Name').inputValue()) === 'News' && (await dialog.getByLabel('Role').inputValue()) === 'Read the news every morning.' && (await dialog.locator('.bot-picks .agent-chip').isDisabled()))
+  await dialog.getByLabel('Name').fill('Morning news')
+  await dialog.getByLabel('Role').fill('Read the news at seven.')
+  await dialog.locator('footer button.primary').click()
+  check('saved, the dialog closes', await until(async () => (await dialog.count()) === 0))
+  const renamed = bots.locator('button.workbench.bot', { hasText: 'Morning news' })
+  check('its row takes the new name', await until(async () => (await renamed.count()) === 1))
+  check('its role file is written again', /Read the news at seven\./.test(read(join(bot.folder, 'AGENTS.md'))))
+  await renamed.click()
+  check('and its conversation takes the name too', await until(async () => (await page.locator('.pane .tab', { hasText: 'Morning news' }).count()) === 1))
+
+  await renamed.click({ button: 'right' })
+  await menu.getByRole('menuitem', { name: 'New conversation' }).click()
+  const renewedBot = async () => (await page.evaluate(() => window.oyakata.bots())).find((b) => b.id === bot.id)
+  check('a new conversation has a new id', await until(async () => (await renewedBot())?.homeSessionId !== bot.homeSessionId))
+  const renewed = await renewedBot()
+  check('and is shown, started in its folder', await until(async () => (await page.locator(`.pane .chat[data-session-id="${renewed.homeSessionId}"]`).count()) === 1 &&
+    read(join(data, `${renewed.homeSessionId}.starts`)).trim().toLowerCase() === bot.folder.toLowerCase()))
+  check('the last one is put away', (await page.locator(`.chat[data-session-id="${bot.homeSessionId}"]`).count()) === 0)
+
+  // Answered in the window, without a dialog of the system.
+  await page.evaluate(() => {
+    window.confirm = (message) => {
+      window.removeQuestion = message
+      return true
+    }
+  })
+  await renamed.click({ button: 'right' })
+  await menu.getByRole('menuitem', { name: 'Remove bot…' }).click()
+  const asked = async () => String(await page.evaluate(() => window.removeQuestion ?? ''))
+  check('removing it is asked first, saying where its folder stays', await until(async () => (await asked()).includes(bot.folder)), await asked())
+  check('then it is no longer listed', await until(async () => (await renamed.count()) === 0 && (await bots.locator('button.workbench.bot').count()) === 1))
+  check('its folder is kept', existsSync(join(bot.folder, 'AGENTS.md')) && existsSync(join(bot.folder, 'MEMORY.md')))
+  check('its workbench is gone, not left among the workbenches', !(await workbenchNames()).includes('Morning news'), JSON.stringify(await workbenchNames()))
+  check('the work it started goes on, listed with its project', (await page.locator('.side-section[aria-label="Sessions"] .s-title', { hasText: 'Work' }).count()) >= 1)
 } finally {
   await app.close().catch(() => {})
 }
