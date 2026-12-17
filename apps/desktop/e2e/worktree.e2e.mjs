@@ -12,7 +12,7 @@ import { _electron as electron } from 'playwright-core'
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
@@ -448,17 +448,37 @@ try {
     const stillElsewhere = () => existsSync(join(elsewhere, 'sub', 'keep.txt'))
     // One that cannot be taken away (nobody may delete it) stops it, and the app says which.
     const rights = (...args) => execFileSync('icacls', args, { windowsHide: true, stdio: 'pipe' })
-    rights(linked, '/deny', '*S-1-1-0:(DE)', '/L')
-    rights(dirname(linked), '/deny', '*S-1-1-0:(DC)')
-    try {
-      await questions.clear()
-      await removeSessionRow(held.title)
-      check('a worktree with a link that cannot be taken away is not deleted, and the link is named', await until(page, async () => (await questions.asked()).some((m) => m.includes('The worktree was not deleted.') && m.includes(linked)), GIT_CHAIN_MS), (await questions.asked()).join(' | '))
-      check('nothing of it is gone, nor of what the link leads to', existsSync(join(held.worktree.path, 'README.md')) && existsSync(linked) && stillElsewhere() && saved().sessions.some((s) => s.id === held.id))
-    } finally {
-      rights(dirname(linked), '/remove:d', '*S-1-1-0')
-      rights(linked, '/remove:d', '*S-1-1-0', '/L')
+    const forbid = (link) => {
+      rights(link, '/deny', '*S-1-1-0:(DE)', '/L')
+      rights(dirname(link), '/deny', '*S-1-1-0:(DC)')
+      return () => {
+        rights(dirname(link), '/remove:d', '*S-1-1-0')
+        if (existsSync(link)) rights(link, '/remove:d', '*S-1-1-0', '/L')
+      }
     }
+    // Started by an administrator's Git Bash, programs may delete what their rights forbid: tried on another link first.
+    const tried = join(userData, 'tried', 'link')
+    mkdirSync(dirname(tried))
+    symlinkSync(elsewhere, tried, 'junction')
+    const allowTried = forbid(tried)
+    let forbidden = false
+    try {
+      unlinkSync(tried)
+    } catch {
+      forbidden = true
+    }
+    allowTried()
+    if (forbidden) {
+      const allow = forbid(linked)
+      try {
+        await questions.clear()
+        await removeSessionRow(held.title)
+        check('a worktree with a link that cannot be taken away is not deleted, and the link is named', await until(page, async () => (await questions.asked()).some((m) => m.includes('The worktree was not deleted.') && m.includes(linked)), GIT_CHAIN_MS), (await questions.asked()).join(' | '))
+        check('nothing of it is gone, nor of what the link leads to', existsSync(join(held.worktree.path, 'README.md')) && existsSync(linked) && stillElsewhere() && saved().sessions.some((s) => s.id === held.id))
+      } finally {
+        allow()
+      }
+    } else console.log('SKIP a worktree with a link that cannot be taken away (this account may delete what its rights forbid)')
     const holder = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { cwd: held.worktree.path, stdio: 'ignore' })
     try {
       await once(holder, 'spawn')
