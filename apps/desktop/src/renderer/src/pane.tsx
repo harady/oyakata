@@ -1,6 +1,6 @@
 // The panes: the layout of a workbench's panes, and a pane with its tabs and what a tab shows (a
 // session's terminal or chat, a file, a page, the new session page), with their drags and drops.
-import { useCallback, useEffect, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import {
   defaultSessionView,
   canHandOffFrom,
@@ -41,6 +41,7 @@ import {
 } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
+import { WorkbenchHidden } from './workbenchViews'
 import { PaneTabStrip, sharedTitlePrefixes } from './paneTabStrip'
 import { AcpSessionOptions, SessionOptionsChips } from './agents'
 import { PaneLocation } from './paneLocation'
@@ -564,7 +565,8 @@ export function Pane(props: {
   // activity, its options following the agent).
   const sessionRef = useRef(session)
   sessionRef.current = session
-  const shownId = session && !session.draft && !gone ? session.id : null
+  const parked = useContext(WorkbenchHidden)
+  const shownId = !parked && session && !session.draft && !gone ? session.id : null
   useEffect(() => {
     const el = bodyRef.current
     const shown = sessionRef.current
@@ -591,7 +593,7 @@ export function Pane(props: {
   // A chat-only session (Claude Code's stream mode) is always a chat: it has no terminal.
   const chat = showsChat(session)
   // Back from the chat, or in sight again: the terminal was hidden, so fit and redraw it.
-  const outOfSight = props.collapsed || props.hidden
+  const outOfSight = parked || props.collapsed || props.hidden
   useEffect(() => {
     if (session && !session.draft && !chat && !outOfSight) terminals.showSession(session.id)
   }, [chat, session, outOfSight])

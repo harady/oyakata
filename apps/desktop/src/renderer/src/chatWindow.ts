@@ -477,7 +477,7 @@ export function useChatWindow(props: {
   // being read where it was.
   const keepView = () => {
     const el = listRef.current
-    if (!el) return
+    if (!el?.isConnected) return
     measureRows(el)
     if (held.current) {
       // Hidden meanwhile: nothing is laid out to go by.
@@ -554,7 +554,7 @@ export function useChatWindow(props: {
     const el = listRef.current
     // Going to a part not read (see goToUnread): not what is next to the items.
     // Held, the thumb says where to read (see scrub): reading next to the items would only be in its way.
-    if (!el || !loaded || readingFile || landing.current || held.current) return
+    if (!el?.isConnected || !loaded || readingFile || landing.current || held.current) return
     const unfilled = el.scrollHeight - unreadAbove - unreadBelow <= el.clientHeight + EARLIER_AT_PX
     // By where the view is, not by which rows are drawn: only those near it are (see fitWindow).
     if (earlier && (el.scrollTop < unreadAbove + EARLIER_AT_PX || unfilled)) void readEarlier(conversationFor(session))

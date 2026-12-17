@@ -1,6 +1,7 @@
 // A chat's conversation as read from the agent's own conversation file: followed while the chat
 // is shown, kept a while after it is hidden, and read from its end, in parts, or whole.
-import { useEffect, useSyncExternalStore } from 'react'
+import { WorkbenchHidden } from './workbenchViews'
+import { useContext, useEffect, useSyncExternalStore } from 'react'
 import { clearedNotice, reduceChat, shedToolDetail, shownConversation, type ChatItem, type CodexChatTurn, type Session } from '@oyakata/core'
 import type { ChatOutline } from '../../shared/chatOutline'
 import { createListeners, type Listeners } from './listeners'
@@ -346,7 +347,9 @@ function trimConversations(): void {
 /** Follows the session's conversation file while the chat is shown; kept a while after (see Conversation). */
 export function useConversation(session: Session): ConversationView {
   const c = conversationFor(session)
+  const parked = useContext(WorkbenchHidden)
   useEffect(() => {
+    if (parked) return
     c.shown++
     // Kept while it is shown. Made (or kept) as this chat was drawn, it was not shown yet when
     // another chat hidden meanwhile let go of the conversations hidden longest (trimConversations),
@@ -362,6 +365,6 @@ export function useConversation(session: Session): ConversationView {
       c.hiddenSince = Date.now()
       trimConversations()
     }
-  }, [c])
+  }, [c, parked])
   return useSyncExternalStore(c.listeners.subscribe, () => c.view)
 }

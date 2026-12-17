@@ -3,7 +3,8 @@
 // running agent as the terminal: messages are read from the vendor's own
 // conversation file, and what is sent goes to the terminal (see core/chat.ts).
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { WorkbenchHidden } from './workbenchViews'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import {
   beginCompaction,
   usesCodexAppServer,
@@ -176,6 +177,7 @@ export function ChatView(props: {
   // is not waiting any more. One that seems not to have arrived stays, said so, to be put back in
   // the box; the others (a command that records nothing) go. Not while the first message still
   // waits for the agent to start.
+  const parked = useContext(WorkbenchHidden)
   const busy = status === 'working' || status === 'needs-approval'
   // Counted from when it was sent or the agent stopped, not from the conversation's latest line:
   // lines that go on coming (background work) would keep it waiting.
@@ -184,10 +186,10 @@ export function ChatView(props: {
   const waitingCount = sent.filter((m) => !m.lost).length
   const queuedByStream = useStreamMessagesQueued(session.id)
   useEffect(() => {
-    if (busy || firstWaiting || queuedByStream || !loaded || !waitingCount) return
+    if (parked || busy || firstWaiting || queuedByStream || !loaded || !waitingCount) return
     const timer = setTimeout(() => setSent((list) => list.flatMap((m) => (m.lost ? [m] : undelivered(m, latestItems.current) ? [{ ...m, lost: true }] : []))), SENT_SETTLE_MS)
     return () => clearTimeout(timer)
-  }, [busy, firstWaiting, loaded, queuedByStream, waitingCount])
+  }, [parked, busy, firstWaiting, loaded, queuedByStream, waitingCount])
 
   // Files and images waiting in the message box, added by dropping them anywhere on the chat
   // or pasting them into the box.
@@ -286,11 +288,11 @@ export function ChatView(props: {
   }
   const showReleasedRef = useRef(showReleased)
   showReleasedRef.current = showReleased
-  useEffect(() => setReleaser(session.id, (batch) => showReleasedRef.current(batch)), [session.id])
+  useEffect(() => parked ? undefined : setReleaser(session.id, (batch) => showReleasedRef.current(batch)), [parked, session.id])
   // The turn ended (the app also watches this where no chat is on the page).
   const running = RUNNING.includes(status)
   useEffect(() => {
-    if (!busy && running && held.length) void releaseHeld(session.id)
+    if (!parked && !busy && running && held.length) void releaseHeld(session.id)
   })
   const spaceHeight = (px: number, unreadPx = 0) => `calc(${px + unreadPx}px - var(--chat-row-gap))`
 

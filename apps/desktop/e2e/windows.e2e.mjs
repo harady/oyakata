@@ -130,6 +130,23 @@ try {
   check('what that page sends reaches no handler; what the app’s page sends does', await until(async () => (await unwatched()) === 1) && (await first.waitForTimeout(300), (await unwatched()) === 1), String(await unwatched()))
   check('the first window draws its workbench’s session', await until(async () => (await termText(first)).includes('shell-ready s_one')), JSON.stringify((await termText(first)).slice(0, 300)))
 
+  // A return reuses the last pane. A third workbench evicts it without stopping its session.
+  const visit = async (name, title) => {
+    await wbRow(first, name).locator('.workbench').click()
+    await first.locator('.pane .tab-title', { hasText: title }).waitFor()
+  }
+  const original = await first.locator('.pane').elementHandle()
+  await visit('Docs', 'Two')
+  check('only the active workbench is in the document', await first.locator('.pane').count() === 1 && !await original.evaluate((pane) => pane.isConnected))
+  await visit('Main', 'One')
+  check('returning to the last workbench reuses its pane', await original.evaluate((pane) => pane === document.querySelector('.pane')))
+  await visit('Docs', 'Two')
+  await visit('Notes', 'Three')
+  await visit('Main', 'One')
+  check('only the last workbench stays mounted', !await original.evaluate((pane) => pane.isConnected))
+  await original.dispose()
+  check('returning after eviction still shows the terminal', await until(async () => (await termText(first)).includes('shell-ready s_one')))
+
   // An auxiliary terminal window moves the drawing itself. Input and output remain in the
   // same session even when its tab is hidden and shown again.
   const openTerminalWindow = async () => {
