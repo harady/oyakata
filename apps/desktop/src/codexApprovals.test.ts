@@ -10,7 +10,7 @@ test('background Codex approvals wait for individual decisions until the server 
   onApprovals({ request: (request) => shown.push([request.id, ...(request.followingApprovals ?? []).map((r) => r.id)]), cleared: () => {} })
   const ask = (id: string) => {
     const request: ApprovalRequest = { id, sessionId: 'chat', viaStream: true, answerInTerminal: false, toolName: 'Shell', summary: id, detail: '', suggestions: [] }
-    holdStreamApproval(request, (answer) => replies.push([id, answer]), { untilAnswered: true })
+    holdStreamApproval(request, (answer) => replies.push([id, answer]))
   }
   ask('first')
   ask('withdrawn')
@@ -39,7 +39,7 @@ test('a review stops at a question and never includes another chat or later arri
       id, sessionId, viaStream: true, answerInTerminal: false, toolName: question ? 'Question' : 'Shell',
       summary: id, detail: id, suggestions: [], ...(question ? { questions: [] } : {}),
     }
-    holdStreamApproval(request, () => answered.push(id), { untilAnswered: true })
+    holdStreamApproval(request, () => answered.push(id))
   }
   ask('a')
   ask('other', 'another chat')
