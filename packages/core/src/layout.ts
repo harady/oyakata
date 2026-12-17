@@ -20,6 +20,8 @@ export interface PaneNode {
   tabs?: string[]
   /** Pinned members of this pane, at the beginning of its tab order. */
   pinnedTabs?: string[]
+  /** Only its header row is shown; its neighbors above and below take the room. See setPaneCollapsed. */
+  collapsed?: true
 }
 
 export interface SplitNode {
@@ -76,7 +78,34 @@ function withTabs(p: PaneNode, tabs: string[], active: string | null, pins = p.p
   const pinned = members.size ? tabs.filter((id) => members.has(id)) : []
   if (pinned.length) tabs = [...pinned, ...tabs.filter((id) => !members.has(id))]
   const shown = active && tabs.includes(active) ? active : (tabs[0] ?? null)
+  // An empty pane has no header row to be collapsed to.
+  if (!tabs.length) delete rest.collapsed
   return { ...rest, sessionId: shown, ...(tabs.length > 1 ? { tabs } : {}), ...(pinned.length ? { pinnedTabs: pinned } : {}) }
+}
+
+function expanded(p: PaneNode): PaneNode {
+  if (!p.collapsed) return p
+  const { collapsed: _, ...rest } = p
+  return rest
+}
+
+/**
+ * Keeps panes collapsed only where they can be: one above or below others, one of which stays
+ * open. Elsewhere (beside others, or the only pane) a collapsed pane is opened again.
+ */
+function tidyCollapsed(node: LayoutNode, stacked = false): LayoutNode {
+  if (node.kind === 'pane') return stacked ? node : expanded(node)
+  const stack = node.direction === 'column' && node.children.some((c) => !(c.kind === 'pane' && c.collapsed))
+  const children = node.children.map((c) => tidyCollapsed(c, stack))
+  return children.every((c, i) => c === node.children[i]) ? node : { ...node, children }
+}
+
+/** Collapses a pane to its header row, or opens it again. Its size is kept for that. */
+export function setPaneCollapsed(node: LayoutNode, paneId: string, collapsed: boolean): LayoutNode {
+  const p = findPane(node, paneId)
+  if (!p || !!p.collapsed === collapsed || (collapsed && !tabsOf(p).length)) return node
+  const next = tidyCollapsed(mapPanes(node, (q) => (q.id !== paneId ? q : collapsed ? { ...q, collapsed: true } : expanded(q))))
+  return !!findPane(next, paneId)!.collapsed === collapsed ? next : node
 }
 
 /** Pin at the end of the pinned tabs, or unpin at the start of the remaining tabs. */
@@ -154,7 +183,8 @@ export function setPaneSession(node: LayoutNode, paneId: string, sessionId: stri
       const at = index ?? (p.sessionId && p.sessionId !== sessionId ? tabs.indexOf(p.sessionId) + 1 : tabsOf(p).indexOf(sessionId))
       tabs.splice(at < 0 ? tabs.length : Math.min(at, tabs.length), 0, sessionId)
       const pins = sourcePinned && !p.pinnedTabs?.includes(sessionId) ? [...(p.pinnedTabs ?? []), sessionId] : p.pinnedTabs
-      return withTabs(p, tabs, sessionId, pins)
+      // What is put in a pane is there to be seen.
+      return withTabs(expanded(p), tabs, sessionId, pins)
     }
     return sessionId !== null ? withoutTab(p, sessionId) : p
   })
@@ -165,14 +195,14 @@ export function replaceTab(node: LayoutNode, paneId: string, oldId: string, newI
   const p = findPane(node, paneId)
   if (!p || !tabsOf(p).includes(oldId)) return node
   return mapPanes(node, (q) => {
-    if (q.id === paneId) return withTabs(q, tabsOf(q).flatMap((t) => (t === oldId ? [newId] : t === newId ? [] : [t])), newId)
+    if (q.id === paneId) return withTabs(expanded(q), tabsOf(q).flatMap((t) => (t === oldId ? [newId] : t === newId ? [] : [t])), newId)
     return withoutTab(q, newId)
   })
 }
 
 /** Shows one of a pane's tabs. */
 export function activateTab(node: LayoutNode, paneId: string, sessionId: string): LayoutNode {
-  return mapPanes(node, (p) => (p.id === paneId && tabsOf(p).includes(sessionId) ? withTabs(p, tabsOf(p), sessionId) : p))
+  return mapPanes(node, (p) => (p.id === paneId && tabsOf(p).includes(sessionId) ? withTabs(expanded(p), tabsOf(p), sessionId) : p))
 }
 
 /** Shows the next or previous matching tab of a pane, wrapping around. */
@@ -274,7 +304,7 @@ export function splitPane(
   const visit = (n: LayoutNode): LayoutNode => {
     if (n.kind === 'pane') {
       if (n.id !== paneId) return n
-      return split(direction, before ? [fresh, n] : [n, fresh])
+      return split(direction, before ? [fresh, expanded(n)] : [expanded(n), fresh])
     }
     const index = n.children.findIndex((c) => c.kind === 'pane' && c.id === paneId)
     if (index !== -1 && n.direction === direction) {
@@ -282,6 +312,7 @@ export function splitPane(
       const children = [...n.children]
       const sizes = [...n.sizes]
       const at = before ? index : index + 1
+      children[index] = expanded(children[index] as PaneNode)
       children.splice(at, 0, fresh)
       sizes.splice(index, 1, half)
       sizes.splice(at, 0, half)
@@ -314,7 +345,7 @@ export function closePane(node: LayoutNode, paneId: string): LayoutNode {
     const total = kept.reduce((sum, k) => sum + k.size, 0)
     return flatten({ ...n, children: kept.map((k) => k.child), sizes: kept.map((k) => k.size / total) })
   }
-  return visit(node) ?? pane(null)
+  return tidyCollapsed(visit(node) ?? pane(null))
 }
 
 /** Merges child splits that run in the same direction as their parent. */
@@ -362,19 +393,20 @@ export function hasSeveralPanes(node: LayoutNode): boolean {
 
 /**
  * Moves the border after child `index` of a split by `delta` (a fraction of
- * the split). Neither neighbor gets smaller than MIN_FRACTION.
+ * the split). Neither neighbor gets smaller than MIN_FRACTION. The other side of the border is
+ * child `other`: the next one, unless collapsed panes lie between.
  */
-export function resizeSplit(node: LayoutNode, splitId: string, index: number, delta: number): LayoutNode {
+export function resizeSplit(node: LayoutNode, splitId: string, index: number, delta: number, other = index + 1): LayoutNode {
   if (node.kind === 'pane') return node
-  if (node.id !== splitId) return { ...node, children: node.children.map((c) => resizeSplit(c, splitId, index, delta)) }
+  if (node.id !== splitId) return { ...node, children: node.children.map((c) => resizeSplit(c, splitId, index, delta, other)) }
   const a = node.sizes[index]
-  const b = node.sizes[index + 1]
+  const b = node.sizes[other]
   if (a === undefined || b === undefined) return node
   const pair = a + b
   const nextA = Math.min(Math.max(a + delta, MIN_FRACTION), pair - MIN_FRACTION)
   const sizes = [...node.sizes]
   sizes[index] = nextA
-  sizes[index + 1] = pair - nextA
+  sizes[other] = pair - nextA
   return { ...node, sizes }
 }
 
@@ -446,7 +478,8 @@ export function largestPane(node: LayoutNode): PaneNode {
   let best: { pane: PaneNode; area: number } | null = null
   const visit = (n: LayoutNode, area: number): void => {
     if (n.kind === 'pane') {
-      if (!best || area > best.area) best = { pane: n, area }
+      // A collapsed one shows nothing to put something beside; its column has an open one.
+      if (!n.collapsed && (!best || area > best.area)) best = { pane: n, area }
       return
     }
     n.children.forEach((c, i) => visit(c, area * n.sizes[i]!))
@@ -484,14 +517,15 @@ export function placeSession(node: LayoutNode, sessionId: string): LayoutNode {
 /** Checks a layout loaded from disk. Returns null when it is not a usable tree. */
 export function parseLayout(raw: unknown, depth = 0): LayoutNode | null {
   if (!raw || typeof raw !== 'object' || depth > 32) return null
-  const n = raw as { kind?: unknown; id?: unknown; sessionId?: unknown; tabs?: unknown; pinnedTabs?: unknown; direction?: unknown; children?: unknown; sizes?: unknown }
+  const n = raw as { kind?: unknown; id?: unknown; sessionId?: unknown; tabs?: unknown; pinnedTabs?: unknown; collapsed?: unknown; direction?: unknown; children?: unknown; sizes?: unknown }
   if (typeof n.id !== 'string' || !n.id) return null
   if (n.kind === 'pane') {
     const sessionId = typeof n.sessionId === 'string' ? n.sessionId : null
     const tabs = Array.isArray(n.tabs) ? [...new Set(n.tabs.filter((t): t is string => typeof t === 'string'))] : []
     if (sessionId && !tabs.includes(sessionId)) tabs.unshift(sessionId)
     const pins = Array.isArray(n.pinnedTabs) ? n.pinnedTabs.filter((t): t is string => typeof t === 'string') : undefined
-    return withTabs({ kind: 'pane', id: n.id, sessionId: null }, tabs, sessionId, pins)
+    const read = withTabs({ kind: 'pane', id: n.id, sessionId: null, ...(n.collapsed === true ? { collapsed: true } : {}) }, tabs, sessionId, pins)
+    return depth ? read : expanded(read)
   }
   if (n.kind !== 'split' || (n.direction !== 'row' && n.direction !== 'column') || !Array.isArray(n.children)) return null
   const children = n.children.map((c) => parseLayout(c, depth + 1))
@@ -499,7 +533,8 @@ export function parseLayout(raw: unknown, depth = 0): LayoutNode | null {
   const raws = Array.isArray(n.sizes) && n.sizes.length === children.length ? n.sizes : children.map(() => 1)
   const sizes = raws.map((s) => (typeof s === 'number' && Number.isFinite(s) && s > 0 ? s : 1))
   const total = sizes.reduce((a, b) => a + b, 0)
-  return { kind: 'split', id: n.id, direction: n.direction, children: children as LayoutNode[], sizes: sizes.map((s) => s / total) }
+  const read: LayoutNode = { kind: 'split', id: n.id, direction: n.direction, children: children as LayoutNode[], sizes: sizes.map((s) => s / total) }
+  return depth ? read : tidyCollapsed(read)
 }
 
 /** Shows a session in a new pane beside the pane showing another one, or as `placeSession` does when that one is not shown. */

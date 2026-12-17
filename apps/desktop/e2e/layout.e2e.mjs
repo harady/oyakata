@@ -158,6 +158,27 @@ try {
   check('Split down opens an empty pane below', (await savedShape('col(row(col(alpha _) beta) row(gamma _))')) === 'col(row(col(alpha _) beta) row(gamma _))', shape(saved()))
   await shot('2-split.png')
 
+  // A pane above another is collapsed to its header row; its neighbor below takes the room.
+  const top = page.locator('.pane', { has: page.locator('.tab-title', { hasText: 'Shell alpha' }) })
+  const below = page.locator('.split-column .split-column > .split-child').nth(1).locator('.pane')
+  const height = async (pane) => Math.round((await pane.boundingBox()).height)
+  const beside = page.locator('.pane', { has: page.locator('.tab-title', { hasText: 'Shell beta' }) })
+  check('a pane beside others has no collapse button', (await beside.getByRole('button', { name: 'Collapse' }).count()) === 0 && (await below.getByRole('button', { name: 'Collapse' }).count()) === 0)
+  const [topWas, belowWas] = [await height(top), await height(below)]
+  await top.getByRole('button', { name: 'Collapse' }).click()
+  await settle(page)
+  const [topNow, belowNow] = [await height(top), await height(below)]
+  check('a collapsed pane is its header row and the one below takes the room', topNow < 45 && Math.abs(belowNow - (belowWas + topWas - topNow)) <= 2 && !(await top.locator('.pane-body').isVisible()), `${topWas}/${belowWas} -> ${topNow}/${belowNow}`)
+  check('collapsing is saved', (await savedAs(() => JSON.stringify(panesOfSaved().filter((p) => p.collapsed).map((p) => p.sessionId)), (got) => got === '["s_alpha"]')) === '["s_alpha"]')
+  await shot('2-collapsed.png')
+  await top.locator('.tab', { hasText: 'Shell alpha' }).click()
+  await settle(page)
+  check('pressing its header opens it to the size it had', Math.abs((await height(top)) - topWas) <= 1 && (await top.locator('.pane-body').isVisible()), `${await height(top)} px`)
+  await top.getByRole('button', { name: 'Collapse' }).click()
+  await top.getByRole('button', { name: 'Expand' }).click()
+  await settle(page)
+  check('the same button opens it again', Math.abs((await height(top)) - topWas) <= 1, `${await height(top)} px`)
+
   const gamma = page.locator('.pane', { has: page.locator('.tab-title', { hasText: 'Shell gamma' }) })
   const gBox = await gamma.boundingBox()
   await page.locator('.session', { hasText: 'Shell delta' }).dragTo(gamma, {

@@ -30,6 +30,9 @@ import {
   resizeSplit,
   setPaneSession,
   splitPane,
+  findPane,
+  largestPane,
+  setPaneCollapsed,
   type LayoutNode,
   type SplitNode,
 } from './layout.ts'
@@ -286,4 +289,44 @@ test('pinned tabs keep their group, protection and order across moves and reload
   assert.deepEqual(panesOf(moved)[1]!.pinnedTabs, ['c'])
   const stale = parseLayout({ ...held, pinnedTabs: ['a', 'a', 42, 'missing'] })!
   assert.deepEqual(panesOf(stale)[0]!.pinnedTabs, ['a'])
+})
+
+test('a pane above or below another collapses, all but the last', () => {
+  const layout = gridLayout(1, 2, ['a', 'b'])
+  const [top, bottom] = panesOf(layout)
+  const folded = setPaneCollapsed(layout, top!.id, true)
+  assert.equal(findPane(folded, top!.id)!.collapsed, true)
+  // The only open one stays open, and so does a pane beside others.
+  assert.equal(setPaneCollapsed(folded, bottom!.id, true), folded)
+  const beside = gridLayout(2, 1, ['a', 'b'])
+  assert.equal(setPaneCollapsed(beside, panesOf(beside)[0]!.id, true), beside)
+  assert.deepEqual(findPane(setPaneCollapsed(folded, top!.id, false), top!.id), top)
+})
+
+test('a collapsed pane opens when something is shown in it or it can no longer be collapsed', () => {
+  const layout = gridLayout(1, 2, ['a', 'b'])
+  const [top, bottom] = panesOf(layout)
+  const folded = setPaneCollapsed(layout, top!.id, true)
+  const isFolded = (l: LayoutNode) => !!findPane(l, top!.id)?.collapsed
+  assert.equal(isFolded(activateTab(folded, top!.id, 'a')), false)
+  assert.equal(isFolded(setPaneSession(folded, top!.id, 'c')), false)
+  assert.equal(isFolded(splitPane(folded, top!.id, 'bottom').layout), false)
+  assert.equal(isFolded(closePane(folded, bottom!.id)), false)
+  assert.equal(largestPane(folded).id, bottom!.id)
+})
+
+test('collapsed panes are kept when saved, only where they can be', () => {
+  const layout = gridLayout(1, 2, ['a', 'b'])
+  const [top] = panesOf(layout)
+  const folded = setPaneCollapsed(layout, top!.id, true)
+  assert.deepEqual(parseLayout(JSON.parse(JSON.stringify(folded))), folded)
+  const alone = { kind: 'pane', id: 'p1', sessionId: 'a', collapsed: true }
+  assert.equal((parseLayout(alone) as { collapsed?: true }).collapsed, undefined)
+})
+
+test('the border past a collapsed pane moves the open panes on both sides of it', () => {
+  const layout = gridLayout(1, 3, ['a', 'b', 'c'])
+  const moved = resizeSplit(layout, layout.id, 0, 0.1, 2)
+  assert.ok(moved.kind === 'split')
+  assert.deepEqual(moved.sizes.map((s) => Math.round(s * 100)), [43, 33, 23])
 })

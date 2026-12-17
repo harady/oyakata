@@ -130,6 +130,7 @@ import {
   resizeSplit,
   setActiveWorkbench,
   wakeWorkbench,
+  setPaneCollapsed,
   setPaneSession,
   setVendorSessionId,
   markCleared,
@@ -1211,7 +1212,8 @@ export function App() {
       setFocusedPaneId(target)
       setTimeout(() => terminals.focusSession(id), 0)
     },
-    onResize: (splitId: string, index: number, delta: number) => changeLayout((l) => resizeSplit(l, splitId, index, delta)),
+    onResize: (splitId: string, index: number, delta: number, other: number) => changeLayout((l) => resizeSplit(l, splitId, index, delta, other)),
+    onCollapse: (paneId: string, collapsed: boolean) => changeLayout((l) => setPaneCollapsed(l, paneId, collapsed)),
     onHandOff: async (session: Session, vendor: VendorId) => {
       // Asked for while it is answering, it goes through once the turn ends. The brief is read
       // first, so the new session is opened with everything it needs.

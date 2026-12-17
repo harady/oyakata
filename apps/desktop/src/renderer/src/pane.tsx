@@ -114,7 +114,9 @@ type PaneProps = {
   onDrop: (paneId: string, side: DropSide) => void
   onSplit: (paneId: string, side: 'right' | 'bottom') => void
   onClose: (paneId: string) => void
-  onResize: (splitId: string, index: number, delta: number) => void
+  /** Collapses a pane to its header row, or opens it again. */
+  onCollapse: (paneId: string, collapsed: boolean) => void
+  onResize: (splitId: string, index: number, delta: number, other: number) => void
   onStartFresh: (session: Session) => void
   /** Takes a chat back to before one of its messages (see rewindConversation), that message put back in its box. */
   onRewind: (session: Session, req: RewindRequest) => Promise<string | null>
@@ -175,8 +177,8 @@ type PaneProps = {
 type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftAccount' | 'accountsFor' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel' | 'onDraftSetup' | 'worktreeAttempts' | 'worktreeDraft'>
 
 /** A split lays its children out with draggable borders between them; a pane shows a session. */
-export function LayoutView(props: PaneProps & { node: LayoutNode }) {
-  const { node, ...rest } = props
+export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: boolean }) {
+  const { node, collapsible, ...rest } = props
   if (node.kind === 'pane') {
     const session = node.sessionId ? (props.sessionsById.get(node.sessionId) ?? null) : null
     // Tabs of sessions and pages no longer there are left out; files stay.
@@ -231,6 +233,9 @@ export function LayoutView(props: PaneProps & { node: LayoutNode }) {
           onEvenPanes={props.onEvenPanes}
           onSplit={(side) => props.onSplit(node.id, side)}
           onClose={() => props.onClose(node.id)}
+          collapsed={!!node.collapsed}
+          collapsible={!!collapsible && tabIds.length > 0}
+          onCollapse={(collapsed) => props.onCollapse(node.id, collapsed)}
           onNewHere={() => props.onNewHere(node.id)}
           onNewLike={(session) => props.onNewLike(node.id, session)}
           onAskAgent={props.onAskAgent}
@@ -263,26 +268,35 @@ export function LayoutView(props: PaneProps & { node: LayoutNode }) {
       </ErrorBoundary>
     )
   }
+  // Panes above and below one another can be collapsed to their header rows, all but the last.
+  const collapsed = node.children.map((c) => node.direction === 'column' && c.kind === 'pane' && !!c.collapsed)
+  // What the open ones share: their sizes are of this, so they fill the room together.
+  const open = node.sizes.reduce((sum, size, i) => sum + (collapsed[i] ? 0 : size), 0)
   return (
     <div className={`split split-${node.direction}`}>
-      {node.children.map((child, i) => (
-        <SplitChild key={child.id} size={node.sizes[i]!}>
-          {i > 0 && (
-            <Divider
-              direction={node.direction}
-              onResize={(delta) => props.onResize(node.id, i - 1, delta)}
-            />
-          )}
-          <LayoutView node={child} {...rest} />
-        </SplitChild>
-      ))}
+      {node.children.map((child, i) => {
+        // The border before a child moves between it and the nearest open one before it.
+        const above = collapsed[i] || i === 0 ? -1 : collapsed.lastIndexOf(false, i - 1)
+        return (
+          <SplitChild key={child.id} size={collapsed[i] ? null : node.sizes[i]! / open}>
+            {i > 0 && (above >= 0 ? (
+              <Divider
+                direction={node.direction}
+                onResize={(delta) => props.onResize(node.id, above, delta * open, i)}
+              />
+            ) : <div className="divider" />)}
+            <LayoutView node={child} {...rest} collapsible={node.direction === 'column' && collapsed.some((is, j) => j !== i && !is)} />
+          </SplitChild>
+        )
+      })}
     </div>
   )
 }
 
-function SplitChild(props: { size: number; children: ReactNode }) {
+/** A split's child, with its share of the room; null for a collapsed one, as tall as its header. */
+function SplitChild(props: { size: number | null; children: ReactNode }) {
   return (
-    <div className="split-child" style={{ flex: `${props.size} 1 0` }}>
+    <div className={`split-child${props.size === null ? ' collapsed' : ''}`} style={props.size === null ? undefined : { flex: `${props.size} 1 0` }}>
       {props.children}
     </div>
   )
@@ -412,6 +426,11 @@ export function Pane(props: {
   canClosePane: boolean
   onSplit: (side: 'right' | 'bottom') => void
   onClose: () => void
+  /** Only the header row is shown. */
+  collapsed: boolean
+  /** Whether it can be: it lies above or below an open one. */
+  collapsible: boolean
+  onCollapse: (collapsed: boolean) => void
   /** The ＋: the New session page in this pane (a new tab when it holds sessions). */
   onNewHere: () => void
   onNewLike: (session: Session) => void
@@ -542,10 +561,10 @@ export function Pane(props: {
   const acceptsDrop = props.drag !== null && (!isSource || tabbed)
   // A chat-only session (Claude Code's stream mode) is always a chat: it has no terminal.
   const chat = showsChat(session)
-  // Back from the chat: the terminal was hidden, so fit and redraw it.
+  // Back from the chat, or opened again: the terminal was hidden, so fit and redraw it.
   useEffect(() => {
-    if (session && !session.draft && !chat) terminals.showSession(session.id)
-  }, [chat, session])
+    if (session && !session.draft && !chat && !props.collapsed) terminals.showSession(session.id)
+  }, [chat, session, props.collapsed])
   const startDrag = (e: ReactDragEvent<HTMLElement>, sessionId: string) => {
     e.stopPropagation()
     e.dataTransfer.setData(DRAG_TYPE, sessionId)
@@ -614,7 +633,16 @@ export function Pane(props: {
     { label: t('Split down'), run: () => props.onSplit('bottom') },
     ...(props.canClosePane ? [{ label: t('Make the panes the same size'), run: props.onEvenPanes }] : []),
   ]
+  const collapseLabel = props.collapsed ? t('Expand') : t('Collapse')
   const paneButtons = (
+    <>
+    {(props.collapsible || props.collapsed) && (
+      <button className="mini icon pane-collapse" title={collapseLabel} aria-label={collapseLabel} onClick={() => props.onCollapse(!props.collapsed)}>
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path d={props.collapsed ? 'M2.5 4.5 6 8l3.5-3.5' : 'M2.5 7.5 6 4l3.5 3.5'} fill="none" stroke="currentColor" strokeWidth="1.5" />
+        </svg>
+      </button>
+    )}
     <button
       className="mini icon pane-more"
       title={t('Pane options')}
@@ -628,7 +656,12 @@ export function Pane(props: {
     >
       ⋯
     </button>
+    </>
   )
+  // A collapsed pane opens from anywhere on its header that does nothing of its own.
+  const headClick = props.collapsed ? (e: ReactMouseEvent<HTMLElement>) => {
+    if (!(e.target as Element).closest('button, input')) props.onCollapse(false)
+  } : undefined
 
   /** A file's tab: its name, slanted while it is only looked at (the next file opened takes its place). */
   const fileTab = (id: string, i: number) => {
@@ -829,7 +862,7 @@ export function Pane(props: {
 
   return (
     <section
-      className={`pane ${props.focused ? 'focused' : ''} ${isSource && !tabbed ? 'drag-source' : ''}${fresh ? ' pane-new' : ''}`}
+      className={`pane ${props.focused ? 'focused' : ''} ${isSource && !tabbed ? 'drag-source' : ''}${fresh ? ' pane-new' : ''}${props.collapsed ? ' collapsed' : ''}`}
       data-vendor={session?.vendor}
       onMouseDown={() => {
         props.onFocus()
@@ -892,7 +925,7 @@ export function Pane(props: {
       )}
       {shownFile || shownPage || props.shownScheduled ? (
         <>
-          <header ref={headRef} className={`pane-head tabbed ${tabDropAt !== null ? 'tab-drop' : ''}`} {...rowDrop}>
+          <header ref={headRef} className={`pane-head tabbed ${tabDropAt !== null ? 'tab-drop' : ''}`} {...rowDrop} onClick={headClick}>
             {tabStrip}
             {shownFile && !isHtmlPreviewTab(shownFile) && <div ref={setFileTools} />}
             {paneButtons}
@@ -938,7 +971,7 @@ export function Pane(props: {
       ) : session ? (
         <>
           {/* Tabs even for one session: each says by its mark which agent it runs. */}
-          <header ref={headRef} className={`pane-head tabbed ${tabDropAt !== null ? 'tab-drop' : ''}`} {...rowDrop}>
+          <header ref={headRef} className={`pane-head tabbed ${tabDropAt !== null ? 'tab-drop' : ''}`} {...rowDrop} onClick={headClick}>
             {tabStrip}
             {isDraft && (
               <button className="mini" title={t('Close the New session page')} onClick={() => props.draft.onDraftCancel(session)}>
