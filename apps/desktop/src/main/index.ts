@@ -51,7 +51,7 @@ import type { AgentEvent, TailscaleState } from '../shared/api'
 import { SubagentEnds } from '../shared/subagentEnds'
 import { cleanAttachments } from './attachments'
 import { DraftAttachments } from './draftAttachments'
-import { actInWindow, INTO_TURN_ACT_MS, phoneAct, startScheduledRun } from './pageActs'
+import { actInWindow, ANSWER_START_MS, INTO_TURN_ACT_MS, phoneAct, startScheduledRun } from './pageActs'
 import { readOlderChat, readToolDetail, unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseSession, SETTLING_EVENTS } from './approvals'
 import { holdSecret, secretFolderName, setupSecrets, sweepSecrets } from './secrets'
@@ -733,11 +733,15 @@ app.whenReady().then(async () => {
         if (!kept.ok) return kept
         const status = statuses.get(kept.sessionId)?.status ?? 'not-started'
         const there = !!sessionById(kept.sessionId)
-        // Not running, it is started: the window says it will send once the agent is ready, and tells if it did not.
-        const starts = status === 'not-started' || status === 'exited'
-        const sent = there && (await phoneAct(kept.sessionId, { kind: 'message', text: kept.message, ...(starts ? { start: true as const } : {}) }).catch(() => false))
-        if (sent && starts) itemAnswerStarting(n, kept.sessionId)
-        else itemAnswerSent(n, sent)
+        // Not running, it is started, and the answer sent once its agent is ready: what is told (here
+        // and in the item's log) is whether it went then, not that it was taken to send.
+        const starts = there && (status === 'not-started' || status === 'exited')
+        if (starts) itemAnswerStarting(n)
+        const act = { kind: 'message' as const, text: kept.message }
+        const sent = there && (starts
+          ? (await actInWindow(kept.sessionId, { ...act, start: true, untilSent: true }, ANSWER_START_MS).catch(() => false)) === true
+          : await phoneAct(kept.sessionId, act).catch(() => false))
+        itemAnswerSent(n, sent)
         return { ok: true, sent }
       },
       answerApproval: (id, answer) => {

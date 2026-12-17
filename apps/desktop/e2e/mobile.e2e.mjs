@@ -14,7 +14,7 @@
 import { _electron as electron } from 'playwright-core'
 import { createServer, get } from 'node:http'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -48,6 +48,8 @@ if (args[0] === 'auth' || args.includes('--version')) {
   process.exit(0)
 }
 const arg = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
+// Told to by the check (a file of this name), it fails to start, as an agent may.
+if (existsSync(join(process.env.CLAUDE_CONFIG_DIR, 'fail-to-start'))) process.exit(1)
 const id = arg('--resume') ?? arg('--session-id') ?? 'none'
 const hooks = arg('--settings') ? JSON.parse(readFileSync(arg('--settings'), 'utf8')).hooks ?? {} : {}
 const post = (name, body = {}) => {
@@ -75,6 +77,7 @@ process.stdin.on('data', (d) => {
     const text = buf.slice(0, at).replace(/\\x1b\\[20[01]~/g, '').trim()
     buf = buf.slice(at + 1)
     if (!text) continue
+    if (text === 'quit') process.exit(0)
     void (async () => {
       await post('UserPromptSubmit', { prompt: text })
       line({ type: 'user', message: { role: 'user', content: text } })
@@ -676,6 +679,33 @@ try {
   check('the item asks again', (await asBuild('item', 'ask', '1', 'Which branch?', '--choice', 'main', '--choice', 'next')).ok)
   const stale = JSON.parse((await ask('/api/item-answer', asJson({ n: 1, answer: { choice: 0 }, at: firstAskAt }))).body)
   check('an answer to the earlier question is refused for the new one', typeof firstAskAt === 'number' && stale.ok === false && itemsFile()[0]?.ask?.question === 'Which branch?' && !itemsFile()[0]?.answer?.text?.includes('main'), JSON.stringify(stale))
+  // The session that asked has ended since: it is started to take the answer, and what is told is whether it went.
+  const statusOf = async () => JSON.parse((await ask('/api/sessions', withToken())).body).sessions.find((s) => s.id === build.id)?.status
+  const endBuild = async () => {
+    await ask('/api/act', asJson({ session: build.id, act: { kind: 'message', text: 'quit' } }))
+    return until(async () => (await statusOf()) === 'exited', 20_000)
+  }
+  check('(the session that asked ends)', await endBuild(), String(await statusOf()))
+  const branchRow = turns.locator('li', { hasText: 'Release 2.0' })
+  await until(async () => (await branchRow.locator('.item-question').innerText().catch(() => '')) === 'Which branch?', 20_000)
+  if (!(await branchRow.locator('.item-choices').count())) await branchRow.locator('.turn-pick').click()
+  await branchRow.locator('.item-choices button', { hasText: 'next' }).click()
+  const logOf = () => JSON.stringify(itemsFile()[0]?.log ?? [])
+  check('answered while it was not running, it is started and the answer reaches it', await until(async () => (await ask(`/api/last?session=${build.id}`, withToken())).body.includes('next'), 60_000))
+  check('the item says it was started to take it, then that it was sent', await until(async () => /started to take the answer.*The answer was sent/.test(logOf()), 20_000), logOf())
+  check('and the question leaves "Your turn" on the phone once it went', await until(async () => (await branchRow.count()) === 0, 20_000))
+  // Once more, the session failing to start: the phone keeps the question, saying the answer did not go.
+  check('the item asks once more', (await asBuild('item', 'ask', '1', 'Which tag?', '--choice', 'v2', '--choice', 'v2.0')).ok)
+  writeFileSync(join(claudeHome, 'fail-to-start'), '')
+  check('(the session that asked ends again)', await endBuild(), String(await statusOf()))
+  const tagRow = turns.locator('li', { hasText: 'Release 2.0' })
+  await until(async () => (await tagRow.locator('.item-question').innerText().catch(() => '')) === 'Which tag?', 20_000)
+  if (!(await tagRow.locator('.item-choices').count())) await tagRow.locator('.turn-pick').click()
+  await tagRow.locator('.item-choices button', { hasText: 'v2.0' }).click()
+  check('when the started session cannot take it, the phone keeps the question and says the answer did not go', await until(async () => /could not be reached/.test(await tagRow.locator('.item-note.error').innerText().catch(() => '')), 120_000), await turns.innerText().catch(() => 'no list'))
+  const lastTwo = () => (itemsFile()[0]?.log ?? []).slice(-2).map((e) => e.what).join(' | ')
+  check('and the item says it was started to take it, then that it could not be sent', /started to take the answer \| The answer could not be sent/.test(lastTwo()), lastTwo())
+  rmSync(join(claudeHome, 'fail-to-start'))
 
   // Removed on the computer, the phone is let in no more.
   await page.getByRole('button', { name: 'Settings' }).click()

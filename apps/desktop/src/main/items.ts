@@ -92,30 +92,13 @@ export function itemAnswerSent(n: number, sent: boolean): void {
   changeKeptItem(n, { kind: 'note', text: sent ? 'The answer was sent to the session that asked' : 'The answer could not be sent to the session that asked; it is kept here' }, 'person')
 }
 
-/**
- * Answers on their way to a session that was not running, by session: it is started, and takes the
- * answer once its agent is ready. Told it did not (itemAnswerNotSent), the item says so; the
- * session starting the turn the answer begins is taken as its having gone.
- */
-const answersStarting = new Map<string, number>()
-
-/** An answer to item n is to go to `sessionId`, which is being started to take it. */
-export function itemAnswerStarting(n: number, sessionId: string): void {
-  answersStarting.set(sessionId, n)
+/** The session that asked item n is not running: it is started to take the answer (whether it went follows, itemAnswerSent). */
+export function itemAnswerStarting(n: number): void {
   changeKeptItem(n, { kind: 'note', text: 'The session that asked was not running; it was started to take the answer' }, 'person')
-}
-
-/** A message to `sessionId` could not be given (see sendForPhone): an answer on its way there was not sent. */
-export function itemAnswerNotSent(sessionId: string): void {
-  const n = answersStarting.get(sessionId)
-  if (n === undefined) return
-  answersStarting.delete(sessionId)
-  itemAnswerSent(n, false)
 }
 
 /** A session started work: the planned or waiting items it links to are in progress. */
 export function itemsSessionStartedWork(sessionId: string): void {
-  answersStarting.delete(sessionId)
   if (!file) return
   const moved = itemsWorkStarted(saved.items, sessionId, Date.now())
   if (moved.changed.length) save(moved.items)

@@ -48,10 +48,12 @@ export interface MobileSession {
  * send a message, type keys (answering a question or a plan), or stop the turn (Esc).
  * A message may carry photos the phone sent before (see /api/photo), by the ids it was given; the app
  * turns them into `attachments`, files of its own, and never takes a path from a phone. `start`, which
- * only the app itself says: the session is not running, so it is started for the message.
+ * only the app itself says: the session is not running, so it is started for the message. `untilSent`,
+ * the app's too: the page says whether it went once it did or did not (an item's answer), not as
+ * soon as it takes it to send once the agent is ready.
  */
 export type MobileAct =
-  | { kind: 'message'; text: string; photos?: string[]; attachments?: ChatAttachment[]; start?: true }
+  | { kind: 'message'; text: string; photos?: string[]; attachments?: ChatAttachment[]; start?: true; untilSent?: true }
   | { kind: 'keys'; steps: KeyStep[] }
   | { kind: 'escape' }
 
