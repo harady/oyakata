@@ -62,14 +62,36 @@ function actorOf(sessionId: string): ItemActor {
   return bot ? { session: sessionId, bot: bot.id } : { session: sessionId }
 }
 
-/** Why `session new --item n` may not link its session to item n, asked before the session starts; null when it may. */
+/** Links held for sessions `session new --item` is starting, by item: each takes a place among its links until it is linked or not started. */
+const starting = new Map<number, number>()
+const release = (n: number) => {
+  const left = (starting.get(n) ?? 0) - 1
+  if (left > 0) starting.set(n, left)
+  else starting.delete(n)
+}
+
+/**
+ * Why `session new --item n` may not link its session to item n, asked before the session starts;
+ * null when it may, and then a place among the item's links is held for it (see itemLinkDone).
+ * The new session is counted as one more link, with those being started already.
+ */
 export function itemLinkRefusal(callerId: string, n: number): CliReply | null {
-  const tried = changeItem(allItems(), n, { kind: 'link', sessions: [callerId], urls: [] }, actorOf(callerId), { now: Date.now(), working: () => false })
-  return tried.ok ? null : { ok: false, message: tried.error }
+  const held = (starting.get(n) ?? 0) + 1
+  const newOnes = Array.from({ length: held }, (_, i) => `\0starting-${i}`)
+  const tried = changeItem(allItems(), n, { kind: 'link', sessions: newOnes, urls: [] }, actorOf(callerId), { now: Date.now(), working: () => false })
+  if (!tried.ok) return { ok: false, message: tried.error }
+  starting.set(n, held)
+  return null
+}
+
+/** The session `session new --item n` was starting did not start: its place among item n's links is let go. */
+export function itemLinkDropped(n: number): void {
+  release(n)
 }
 
 /** Links a session `session new --item n` started to item n, as the session that started it; what to add to its answer. */
 export function linkStartedToItem(callerId: string, startedId: string, n: number): string {
+  release(n)
   const linked = changeKeptItem(n, { kind: 'link', sessions: [startedId], urls: [] }, actorOf(callerId))
   return linked.ok ? `Linked it to item ${n}.` : `It could not be linked to item ${n}: ${linked.error.replace(/^oyakata: /, '')}`
 }

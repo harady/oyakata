@@ -139,6 +139,11 @@ try {
   const started = await caller('s_owner')('session', 'new', '--agent', 'claude', '--name', 'Release notes', '--item', '3')
   const third3 = () => saved().items.find((i) => i.n === 3)
   check('session new --item links the session it starts to the item', started.ok && /Linked it to item 3\./.test(started.message) && third3()?.links.sessions.length === 1 && third3()?.links.sessions[0] !== 's_owner', started.message)
+  // Full (20 links, the caller among them): the new session would be one more, so none is started.
+  const filled = await caller('s_owner')('item', 'link', '3', 'Release lead', ...Array.from({ length: 18 }, (_, i) => `https://example.com/n/${i}`))
+  const startedBefore = sessionCount()
+  const full = await caller('s_owner')('session', 'new', '--agent', 'claude', '--name', 'One too many', '--item', '3')
+  check('session new --item is refused for an item with no room left, even when the caller is linked', filled.ok && third3()?.links.sessions.length + third3()?.links.urls.length === 20 && !full.ok && sessionCount() === startedBefore, `${filled.message} / ${full.message}`)
 } finally {
   await closeApp(app)
 }
