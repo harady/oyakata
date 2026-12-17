@@ -483,6 +483,13 @@ test('reads the agent’s plan, and answers it', () => {
   assert.deepEqual(JSON.parse(claudePlanAnswerLine(plan, { approve: false, feedback: ' Use a.txt ' })).response.response, { behavior: 'deny', message: 'Use a.txt' })
 })
 
+test('a request says which subagent asks, when one does', () => {
+  assert.equal((one(CAN_USE_BASH) as { agentId?: string }).agentId, undefined)
+  const asked = JSON.parse(CAN_USE_BASH)
+  asked.request.agent_id = 'a1b2'
+  assert.equal((one(JSON.stringify(asked)) as { agentId?: string }).agentId, 'a1b2')
+})
+
 test('a request Claude Code takes back is read', () => {
   assert.deepEqual(parseClaudeStreamLine('{"type":"control_cancel_request","request_id":"r-bash"}'), [{ kind: 'ask-withdrawn', requestId: 'r-bash' }])
   assert.deepEqual(parseClaudeStreamLine('{"type":"control_cancel_request"}'), [])

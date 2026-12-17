@@ -62,12 +62,15 @@ export type ClaudeStreamEvent =
   /** Chat input held at the transport until a regular Codex turn can start. */
   | { kind: 'send-queued'; pending: boolean }
   | { kind: 'thinking-delta'; index: number; text: string }
-  /** A question the user has to answer, asked through `can_use_tool`. */
-  | { kind: 'question'; requestId: string; toolUseId?: string; input: Record<string, unknown>; questions: AskQuestion[] }
+  /**
+   * A question the user has to answer, asked through `can_use_tool`. `agentId`, here and below:
+   * the subagent that asks, when the session itself does not.
+   */
+  | { kind: 'question'; requestId: string; toolUseId?: string; agentId?: string; input: Record<string, unknown>; questions: AskQuestion[] }
   /** The agent's plan, which the user approves or sends back (ExitPlanMode), asked the same way. */
-  | { kind: 'plan'; requestId: string; toolUseId?: string; input: Record<string, unknown>; plan: string }
+  | { kind: 'plan'; requestId: string; toolUseId?: string; agentId?: string; input: Record<string, unknown>; plan: string }
   /** Any other tool Claude Code asks to use through `can_use_tool`. */
-  | { kind: 'permission'; requestId: string; toolName: string; toolUseId?: string; input: Record<string, unknown>; suggestions: unknown[] }
+  | { kind: 'permission'; requestId: string; toolName: string; toolUseId?: string; agentId?: string; input: Record<string, unknown>; suggestions: unknown[] }
   /** Claude Code took back something it asked (the turn was stopped, or it was settled elsewhere). */
   | { kind: 'ask-withdrawn'; requestId: string }
   | {
@@ -198,15 +201,17 @@ function controlRequest(o: Record<string, unknown>): ClaudeStreamEvent[] {
   const input = isRecord(r.input) ? r.input : {}
   if (!toolName) return []
   const toolUseId = str(r.tool_use_id)
+  const agentId = str(r.agent_id)
+  const from = { ...(toolUseId ? { toolUseId } : {}), ...(agentId ? { agentId } : {}) }
   if (toolName === 'ExitPlanMode' && typeof input.plan === 'string') {
-    return [{ kind: 'plan', requestId, ...(toolUseId ? { toolUseId } : {}), input, plan: input.plan }]
+    return [{ kind: 'plan', requestId, ...from, input, plan: input.plan }]
   }
   if (toolName === 'AskUserQuestion') {
     const questions = parseAskQuestions(input)
-    if (questions.length) return [{ kind: 'question', requestId, ...(toolUseId ? { toolUseId } : {}), input, questions }]
+    if (questions.length) return [{ kind: 'question', requestId, ...from, input, questions }]
   }
   const suggestions = Array.isArray(r.permission_suggestions) ? r.permission_suggestions : []
-  return [{ kind: 'permission', requestId, toolName, ...(toolUseId ? { toolUseId } : {}), input, suggestions }]
+  return [{ kind: 'permission', requestId, toolName, ...from, input, suggestions }]
 }
 
 export type LiveMcpState = 'connected' | 'failed' | 'needs-auth' | 'pending' | 'disabled' | 'unknown'

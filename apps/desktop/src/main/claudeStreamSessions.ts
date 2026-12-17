@@ -42,7 +42,7 @@ import {
   type CommandItem,
 } from '@oyakata/core'
 import type { StreamMcpOp, StreamMcpResult } from '../shared/api'
-import { dropApproval, holdStreamApproval, releaseSession } from './approvals.ts'
+import { dropApproval, holdStreamApproval, releaseApproval, releaseSession } from './approvals.ts'
 import { ClaudeTasks } from './claudeTasks.ts'
 import type { Terminal } from './sessionHost'
 
@@ -65,7 +65,7 @@ interface StreamSession {
   /** Who waits for the answer to a request of the app's own (see streamMcp), by its id. */
   waiting: Map<string, (event: Extract<ClaudeStreamEvent, { kind: 'control-response' }>) => void>
   /** The chat's approval for each thing it asked and still waits for, by its request. */
-  asked: Map<string, string>
+  asked: Map<string, { approvalId: string; agentId?: string }>
 }
 
 const sessions = new Map<string, StreamSession>()
@@ -135,17 +135,22 @@ export function streamStarted(
         const told = claudeStreamStatusLine(s.status, event)
         s.status = told.status
         if (told.payload) statusLine(told.payload)
-        // The turn ended (or was stopped): what it asked and was not answered goes with it.
-        if (event.kind === 'turn-end') releaseSession(sessionId)
+        // The turn ended (or was stopped): what it asked and was not answered goes with it. A subagent
+        // in the background works on past it, and Claude Code goes on waiting for what that one asked
+        // (it takes it back when the subagent is stopped).
+        if (event.kind === 'turn-end') {
+          for (const { approvalId, agentId } of [...s.asked.values()]) if (!agentId) releaseApproval(approvalId)
+          streamStillAsks(sessionId)
+        }
         // The window it compacts at goes with the model, so it is asked once for each.
         if (event.kind === 'turn-end' && s.status.repliedModel && s.contextAskedFor !== s.status.repliedModel) {
           s.contextAskedFor = s.status.repliedModel
           p.write(claudeContextUsageLine(`context-${randomBytes(6).toString('hex')}`) + '\n')
         }
         if (event.kind === 'ask-withdrawn') {
-          const id = s.asked.get(event.requestId)
+          const ask = s.asked.get(event.requestId)
           s.asked.delete(event.requestId)
-          if (id) dropApproval(id)
+          if (ask) dropApproval(ask.approvalId)
         }
         if (event.kind === 'question' || event.kind === 'plan' || event.kind === 'permission') {
           const request = claudeStreamApproval(`stream-${randomBytes(8).toString('hex')}`, sessionId, event)
@@ -153,7 +158,7 @@ export function streamStarted(
             p.write(claudeDenyLine(event.requestId, 'Oyakata could not show this.') + '\n')
             continue
           }
-          s.asked.set(event.requestId, request.id)
+          s.asked.set(event.requestId, { approvalId: request.id, ...(event.agentId ? { agentId: event.agentId } : {}) })
           holdStreamApproval(request, (answer) => {
             s.asked.delete(event.requestId)
             if (sessions.get(sessionId) !== s) return
@@ -167,6 +172,16 @@ export function streamStarted(
     }
     if (tasksChanged) page('stream:tasks', sessionId, tasks.list())
   }
+}
+
+/**
+ * The session's turn ended. If a subagent in the background still asks something, the session needs
+ * the person, not "done". Said both when the stream and when its hook tells of the end: they arrive apart.
+ */
+export function streamStillAsks(sessionId: string): void {
+  const s = sessions.get(sessionId)
+  const ask = s && [...s.asked.values()].find((a) => a.agentId)
+  if (ask) s.p.statusHook({ name: 'PermissionRequest', sessionId: '', agentId: ask.agentId })
 }
 
 /** Its process ended. What it asked is let go of. */
