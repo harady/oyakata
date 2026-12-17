@@ -369,14 +369,15 @@ const check = (name, ok, detail = '') => {
   if (!ok) failed++
 }
 const until = async (fn, ms = 15000) => {
-  const end = Date.now() + ms
+  const start = Date.now()
+  const end = start + ms
   while (Date.now() < end) {
     try {
       if (await fn()) return true
     } catch {
       // Not there yet.
     }
-    await new Promise((r) => setTimeout(r, 150))
+    await new Promise((r) => setTimeout(r, Math.min(150, 20 + (Date.now() - start))))
   }
   return false
 }
@@ -547,15 +548,7 @@ const app = await electron.launch({
   args: [appDir],
   env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CODEX_HOME: codexHome, OYAKATA_KEEP_SESSIONS: '0' },
 })
-const capture = async (name) => {
-  const png = await app.evaluate(async ({ BrowserWindow }) => {
-    const contents = BrowserWindow.getAllWindows()[0].webContents
-    contents.invalidate()
-    await new Promise((resolve) => setTimeout(resolve, 400))
-    return (await contents.capturePage()).toPNG().toString('base64')
-  })
-  writeFileSync(join(shotsDir, name), Buffer.from(png, 'base64'))
-}
+const capture = (name) => captureWindow(app, join(shotsDir, name))
 try {
   const page = await app.firstWindow()
   page.setDefaultTimeout(20000)
@@ -595,7 +588,12 @@ try {
     return partial.includes('Got it') && !partial.includes('This reply came in pieces.')
   }))
   writeFileSync(finishHello, '')
-  check('then from the conversation file, once', await until(async () => (await page.locator('.chat-list').innerText()).includes('This reply came in pieces.') && (await page.locator('.chat-streaming').count()) === 0))
+  // Read one render. Between two calls the streaming text can disappear before
+  // the conversation file supplies the saved turn.
+  check('then from the conversation file, once', await until(() => page.evaluate(() =>
+    !document.querySelector('.chat-streaming') &&
+    document.querySelector('.chat-list')?.innerText.includes('This reply came in pieces.') &&
+    [...document.querySelectorAll('.chat-user')].some((row) => row.innerText.includes('hello')))))
   await page.waitForTimeout(500)
   const text = await page.locator('.chat-list').innerText()
   check('the reply is not shown twice', text.split('This reply came in pieces.').length === 2, text.slice(-300))
@@ -790,13 +788,7 @@ try {
       check('the permissions card shows the reason, network and exact read/write paths',
         ['Network access', 'Read access to ' + join(work, 'reference'), 'Write access to ' + join(work, 'output'),
           'Reason: Read the reference and save the result'].every((line) => detail.includes(line)), detail)
-      const b64 = await app.evaluate(async ({ BrowserWindow }) => {
-        const wc = BrowserWindow.getAllWindows()[0].webContents
-        wc.invalidate()
-        await new Promise((r) => setTimeout(r, 400))
-        return (await wc.capturePage()).toPNG().toString('base64')
-      })
-      writeFileSync(join(shotsDir, 'codex-additional-permissions.png'), Buffer.from(b64, 'base64'))
+      await captureWindow(app, join(shotsDir, 'codex-additional-permissions.png'))
     }
     await permissionCard.getByRole('button', { name: choice, exact: true }).click()
     check(`${choice} sends only the selected grant for this turn`, await until(() =>
