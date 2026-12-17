@@ -282,7 +282,7 @@ button { cursor: pointer; }
 .st-gone { background: var(--off-soft); color: var(--off); }
 
 .wb-badge { font-size: 11px; font-weight: 800; padding: 0 6px; border-radius: 999px; white-space: nowrap; }
-.wb-badge.approval { background: var(--ask); color: var(--on-accent); }
+.wb-badge.needs-approval { background: var(--ask); color: var(--on-accent); }
 .wb-badge.waiting { background: var(--done-soft); color: var(--done); }
 
 .layout-root { position: relative; display: flex; padding: 6px; min-height: 0; min-width: 0; }
@@ -361,6 +361,12 @@ button.p-branch:hover { text-decoration: underline; }
 /* The right sidebar: the files and the changes of the folder of the pane in use. */
 .right-side { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--side); }
 .right-side-resizer { left: -3px; }
+/* A part that failed to draw, in its own place (see errorBoundary.tsx). */
+.render-error { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px; text-align: center; font-size: 13px; color: var(--muted); }
+.render-error strong { color: var(--ink); }
+.render-error-actions { display: flex; gap: 6px; }
+.app.render-error { -webkit-app-region: drag; }
+.app.render-error button { -webkit-app-region: no-drag; }
 .right-side-head { display: flex; align-items: center; gap: 6px; padding: 6px 6px 2px 10px; font-size: 12px; font-weight: 700; }
 .right-side-folder { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .right-side-tabs { display: flex; gap: 2px; padding: 2px 6px 6px; border-bottom: 1px solid var(--line); }

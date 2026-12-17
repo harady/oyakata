@@ -15,12 +15,13 @@
 // tool or for another session.
 
 import { execFileHidden } from '../shared/hiddenChild'
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { access, copyFile, mkdir, readFile, realpath } from 'node:fs/promises'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { access, copyFile, mkdir, readFile, realpath, rm } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, isNetworkPath, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
 import type { CodexWorktreeLocation, CodexWorktreePlan, CreateWorktreeResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
 import { renameSyncInTime } from './fileInPlace'
+import { LinkHeld, outsideLinks, putLinksBack, takeLinksAway, type OutsideLink } from './outsideLinks'
 import { isInRealDirectory } from './realDirectory'
 
 interface GitResult {
@@ -737,9 +738,9 @@ async function makeOnBranch(root: string, folder: string, chosen: { branch: stri
  * it yet) and its branch, when that was made by it (`branch`; null leaves branches alone).
  */
 async function discardNew(root: string, path: string, branch: string | null): Promise<void> {
-  if ((await registered(root, path)) !== false) await git(root, ['worktree', 'remove', '--force', path], 60_000)
+  if ((await registered(root, path)) !== false) await removeByGit(root, path, true)
   try {
-    if (existsSync(path)) rmSync(path, { recursive: true, force: true, maxRetries: 3, retryDelay: 300 })
+    if (existsSync(path)) await deleteFolder(path, 3, 300)
   } catch {
     // A folder still in use is left; it holds nothing yet.
   }
@@ -785,6 +786,12 @@ export async function worktreeState(root: string, path: string, branch: string):
   return state
 }
 
+/** The links in a worktree to folders outside it, from its own folder on. They go with it; what they lead to stays. */
+export async function worktreeLinks(path: string): Promise<string[]> {
+  const links = await outsideLinks(path).catch(() => [])
+  return links.map((link) => relative(path, link.path).replaceAll('\\', '/')).sort()
+}
+
 /** Whether a registered linked worktree has staged, unstaged, or untracked changes. */
 export async function worktreeHasChanges(root: string, path: string): Promise<boolean> {
   if (sameFolder(root, path) || !existsSync(path) || !(await registered(root, path))) return false
@@ -811,6 +818,8 @@ export async function checkArchivedWorktree(tree: Pick<SessionWorktree, 'root' |
   const status = await git(path, ['status', '--porcelain', '--ignored', '--untracked-files=normal', '--ignore-submodules=none'], 15_000)
   if (!status.ok) return { reason: 'other' }
   if (status.out) return { reason: 'changes' }
+  // A link to a folder elsewhere that git sees nothing in: git would go through it all the same.
+  if (process.platform === 'win32' && (await outsideLinks(path).catch(() => null))?.length !== 0) return { reason: 'changes' }
   // Status and worktree remove can both skip tracked files marked assume-unchanged or skip-worktree.
   // Only ordinary cached entries (H) let us rely on a clean status.
   const indexed = await git(path, ['ls-files', '-v', '-z'], 15_000)
@@ -925,27 +934,66 @@ export async function removeWorktree(
   }
 }
 
+/**
+ * Deletes what is left of a worktree, and no more: links in it that lead elsewhere go first. Never with
+ * `rmSync`, which deletes what they lead to (see outsideLinks.ts), and has the whole app stand still
+ * while it waits between its tries.
+ */
+async function deleteFolder(path: string, maxRetries: number, retryDelay: number): Promise<void> {
+  if (process.platform === 'win32') await takeLinksAway(await outsideLinks(path))
+  await rm(path, { recursive: true, force: true, maxRetries, retryDelay })
+}
+
+/**
+ * Has git delete a worktree, the links in it that lead elsewhere taken away first: git would delete
+ * what they lead to (see outsideLinks.ts). A link that cannot be taken away stops it, with nothing deleted.
+ */
+async function removeByGit(root: string, path: string, discardChanges: boolean): Promise<{ ok: true } | Extract<RemoveWorktreeResult, { ok: false }>> {
+  let links: OutsideLink[] = []
+  if (process.platform === 'win32') {
+    try {
+      links = await outsideLinks(path)
+      if (links.length && !discardChanges) {
+        // Git's own look for changes, with the links still there: they may be one.
+        const status = await git(path, ['status', '--porcelain', '--ignore-submodules=none'], 60_000)
+        if (!status.ok) return { ok: false, reason: 'error', error: status.err.trim() }
+        if (status.out) return { ok: false, reason: 'changes' }
+      }
+      await takeLinksAway(links)
+    } catch (e) {
+      if (e instanceof LinkHeld) return { ok: false, reason: 'link', error: e.path }
+      return { ok: false, reason: 'error', error: e instanceof Error ? e.message : String(e) }
+    }
+  }
+  for (let tries = 1; ; tries++) {
+    const removed = await git(root, ['worktree', 'remove', ...(discardChanges ? ['--force'] : []), path], 60_000)
+    if (removed.ok) return { ok: true }
+    const changes = /modified or untracked files|contains modified|is dirty|use --force/i.test(removed.err)
+    // On Windows a file a process still holds is not deleted: git may have taken the worktree
+    // off its list all the same, with the rest of its files left (handled by the caller).
+    if (!changes && (await registered(root, path)) === false) return { ok: true }
+    if (changes || tries >= 3) {
+      await putLinksBack(links)
+      return changes ? { ok: false, reason: 'changes' } : { ok: false, reason: 'error', error: removed.err.trim() }
+    }
+    await sleep(1000)
+  }
+}
+
 async function removeWorktreeNow(root: string, path: string, branch: string, options: { discardChanges?: boolean; dropBranch?: boolean; keepBranch?: boolean }): Promise<RemoveWorktreeResult> {
   if (!existsSync(root)) return { ok: false, reason: 'error', error: 'The repository is not there.' }
   // A folder deleted by hand is still on git's list: forgetting it (below) is all there is to do.
   if (existsSync(path) && (await registered(root, path)) !== false) {
-    for (let tries = 1; ; tries++) {
-      const removed = await git(root, ['worktree', 'remove', ...(options.discardChanges ? ['--force'] : []), path], 60_000)
-      if (removed.ok) break
-      if (/modified or untracked files|contains modified|is dirty|use --force/i.test(removed.err)) return { ok: false, reason: 'changes' }
-      // On Windows a file a process still holds is not deleted: git may have taken the worktree
-      // off its list all the same, with the rest of its files left (handled below).
-      if ((await registered(root, path)) === false) break
-      if (tries >= 3) return { ok: false, reason: 'error', error: removed.err.trim() }
-      await sleep(1000)
-    }
+    const removed = await removeByGit(root, path, options.discardChanges === true)
+    if (!removed.ok) return removed
   }
   // Left behind by git, now or an earlier time: what git had begun to delete (having found it
   // clean, or been told to) goes. Still in use, it is said so, and the branch is kept for the next try.
   if (existsSync(path) && (await registered(root, path)) === false) {
     try {
-      rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 })
+      await deleteFolder(path, 5, 500)
     } catch (e) {
+      if (e instanceof LinkHeld) return { ok: false, reason: 'link', error: e.path }
       return { ok: false, reason: 'error', error: `Some of its files are in use: ${e instanceof Error ? e.message : String(e)}` }
     }
   }

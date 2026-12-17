@@ -209,6 +209,9 @@ try {
   cue('s_other', 'ask')
   check('an agent that needs the user notifies', await until(page, async () => (await notifications()).length === 2))
   check('saying so', (await notifications())[1]?.title === 'Other work - Claude needs you', JSON.stringify((await notifications())[1]))
+  const rowHeights = () => page.locator('.sidebar button.workbench').evaluateAll((rows) => rows.map((r) => r.getBoundingClientRect().height))
+  check('a workbench row asking for approval is as tall as one that is not', await until(page, async () => (await page.locator('.sidebar .wb-badge').count()) === 1 && new Set(await rowHeights()).size === 1), (await rowHeights()).join(' | '))
+  await shot('attention-2-asking.png')
 
   const markElsewhere = () => page.evaluate(() => {
     window.oyakata.setUnread('s_other', true)

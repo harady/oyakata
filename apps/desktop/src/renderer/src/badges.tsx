@@ -97,7 +97,7 @@ export function AttentionBadge(props: { summary: { needsApproval: number; waitin
   if (parts.length === 0) return null
   const label = parts.join(', ')
   return (
-    <span className={`wb-badge ${needsApproval ? 'approval' : 'waiting'}`} title={label} aria-label={label}>
+    <span className={`wb-badge ${needsApproval ? 'needs-approval' : 'waiting'}`} title={label} aria-label={label}>
       {needsApproval ? `! ${needsApproval}` : ''}
       {needsApproval && waiting ? ' · ' : ''}
       {waiting ? `✓ ${waiting}` : ''}

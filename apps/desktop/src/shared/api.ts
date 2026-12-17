@@ -200,11 +200,12 @@ export interface WorktreeCleanupRecord {
 
 /**
  * A session's worktree taken away: its branch deleted, kept (it has commits merged nowhere),
- * or gone already. Not done when the worktree has changes not committed, unless asked.
+ * or gone already. Not done when the worktree has changes not committed, unless asked, nor when a
+ * link in it to a folder elsewhere (`error`: its path) cannot be taken away: what is there would go too.
  */
 export type RemoveWorktreeResult =
   | { ok: true; branch: 'deleted' | 'kept-unmerged' | 'gone' | 'kept' }
-  | { ok: false; reason: 'changes' | 'error'; error?: string }
+  | { ok: false; reason: 'changes' | 'error' | 'link'; error?: string }
 
 export interface FileContentMatch {
   path: string
@@ -844,6 +845,8 @@ export interface OyakataApi {
   /** Takes a session's worktree away, with its branch (see RemoveWorktreeResult). */
   /** What removing a session's worktree would lose (see WorktreeState). */
   worktreeState(root: string, path: string, branch: string): Promise<WorktreeState>
+  /** The links in a session's worktree to folders outside it: removing it deletes them, not what they lead to. */
+  worktreeLinks(root: string, path: string, branch: string): Promise<string[]>
   archivedWorktreeCandidates(): Promise<ArchivedWorktreeCandidate[]>
   cleanArchivedWorktree(id: string, head: string, days?: number): Promise<boolean>
   /** The worktrees ready to clean up, those kept with the reason, and what earlier cleanups did. */

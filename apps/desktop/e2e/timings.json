@@ -57,6 +57,7 @@
   "editor-wrap": 10,
   "file-drag-terminal": 9,
   "file-drag-terminal-cmd": 10,
+  "error-boundary": 12,
   "files": 36,
   "first-run": 82,
   "folder-trust": 37,

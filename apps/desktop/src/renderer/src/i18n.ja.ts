@@ -1044,6 +1044,11 @@ export const ja: Readonly<Record<string, string>> = {
   'New worktrees': '新規ワークツリー',
   'Worktree creation failed': 'ワークツリーの作成に失敗しました',
   'Retry': '再試行',
+  'This pane hit an error.': 'このペインでエラーが発生しました。',
+  'The sidebar hit an error.': 'サイドバーでエラーが発生しました。',
+  'The right sidebar hit an error.': '右側のサイドバーでエラーが発生しました。',
+  'Oyakata hit an error.': 'Oyakata でエラーが発生しました。',
+  'The rest of the app is still running.': 'アプリの残りの部分はまだ実行されています。',
   'Could not create the worktree.': 'ワークツリーを作成できませんでした。',
   'Could not create the worktree: {error}': 'ワークツリーを作成できませんでした：{error}',
   'Stop and remove "{title}"? Its worktree and the branch {branch} are deleted too.':
@@ -1053,7 +1058,11 @@ export const ja: Readonly<Record<string, string>> = {
   'Stop and remove "{title}"? Its worktree stays: another session works in it.': '「{title}」を停止して削除しますか？ ワークツリーは、ほかのセッションが使っているので残します。',
   'The worktree of "{title}" has changes that are not committed ({files}). Delete them too?': '「{title}」のワークツリーに、コミットしていない変更があります（{files}）。それも削除しますか？',
   '{files} and {count} more': '{files} ほか {count} 件',
+  'It has links to folders outside it ({links}). Only the links are deleted: what is in those folders stays.':
+    'ワークツリーの外のフォルダへのリンクがあります（{links}）。削除するのはリンクだけで、リンク先のフォルダの中身は残ります。',
   'The worktree could not be deleted: {error}': 'ワークツリーを削除できませんでした：{error}',
+  'The worktree was not deleted. {path} is a link to a folder outside it and could not be removed, and deleting the worktree would delete what is in that folder too.':
+    'ワークツリーは削除していません。{path} はワークツリーの外のフォルダへのリンクで、外せませんでした。このまま削除すると、リンク先のフォルダの中身も消えてしまいます。',
   'The branch {branch} has commits that are in no other branch. Delete it anyway?': 'ブランチ {branch} には、ほかのブランチに無いコミットがあります。それでも削除しますか？',
   'A worktree of {repo}': '{repo} のワークツリーの場所',
   'On the branch {branch}': 'ブランチ {branch}',
