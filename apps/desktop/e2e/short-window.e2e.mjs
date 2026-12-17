@@ -79,7 +79,7 @@ for (const [kind, message, card] of [['permission', 'build', '.composer .approva
   })
   try {
     const page = await app.firstWindow()
-    const box = page.locator('.composer textarea').first()
+    const box = page.locator('.composer-box textarea')
     await box.waitFor()
     // A hidden window sets its own size again when it is first shown: wait for that, then shrink it.
     await page.waitForTimeout(1500)
