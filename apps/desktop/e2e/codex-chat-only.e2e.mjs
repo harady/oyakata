@@ -588,7 +588,12 @@ try {
     return partial.includes('Got it') && !partial.includes('This reply came in pieces.')
   }))
   writeFileSync(finishHello, '')
-  check('then from the conversation file, once', await until(async () => (await page.locator('.chat-list').innerText()).includes('This reply came in pieces.') && (await page.locator('.chat-streaming').count()) === 0))
+  // Read one render. Between two calls the streaming text can disappear before
+  // the conversation file supplies the saved turn.
+  check('then from the conversation file, once', await until(() => page.evaluate(() =>
+    !document.querySelector('.chat-streaming') &&
+    document.querySelector('.chat-list')?.innerText.includes('This reply came in pieces.') &&
+    [...document.querySelectorAll('.chat-user')].some((row) => row.innerText.includes('hello')))))
   await page.waitForTimeout(500)
   const text = await page.locator('.chat-list').innerText()
   check('the reply is not shown twice', text.split('This reply came in pieces.').length === 2, text.slice(-300))
