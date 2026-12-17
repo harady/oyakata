@@ -127,7 +127,8 @@ test('parseCliArgs reads session new, with each option once', () => {
   }
   fails(['session', 'new'], '--agent')
   fails(['session', 'new', '--agent', 'not-an-agent'], '--agent')
-  fails(['session', 'new', '--agent', 'copilot', '--view', 'chat'], 'only start in a terminal')
+  assert.deepEqual(parseCliArgs(['session', 'new', '--agent', 'copilot', '--view', 'chat']), { kind: 'session-new', agent: 'copilot', view: 'chat' })
+  fails(['session', 'new', '--agent', 'gemini', '--view', 'chat'], 'only start in a terminal')
   assert.ok(CLI_HELP.includes(`session new --agent <${SESSION_NEW_AGENTS.join('|')}>`))
   fails(['session', 'new', '--agent', 'claude', 'extra'], 'unexpected')
   fails(['session', 'new', '--agent', 'claude', '--color', 'red'], 'unknown option')

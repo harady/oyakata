@@ -40,6 +40,7 @@ import {
   chatInput,
   parseAcpLine,
   reduceAcpChat,
+  vendorById,
   type AcpChat,
   type AcpUpdate,
   type AcpSelectOption,
@@ -333,10 +334,10 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
           case 'response': {
             const then = s.answers.get(event.id)
             s.answers.delete(event.id)
-            const error = event.authRequired && start.vendor === 'opencode'
-              ? `${event.error}. Run opencode auth login in a terminal to sign in.`
-              : event.error
-            then?.(event.result, error)
+            const signIn = event.authRequired && (start.vendor === 'opencode' || start.vendor === 'copilot')
+              ? vendorById(start.vendor).signIn
+              : undefined
+            then?.(event.result, signIn ? `${event.error}. Run ${signIn} in a terminal to sign in.` : event.error)
             break
           }
           case 'update':

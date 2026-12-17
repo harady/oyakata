@@ -27,7 +27,7 @@ test('chat view and resume are answered from the table for every agent', () => {
 })
 
 test('an agent only started in a terminal, a shell and a custom agent can do none of it', () => {
-  for (const id of ['copilot', 'shell', 'custom-mine'] as const) {
+  for (const id of ['gemini', 'shell', 'custom-mine'] as const) {
     assert.equal(vendorAbilities(id), undefined)
     assert.equal(vendorSupports(id, 'chat'), false)
   }

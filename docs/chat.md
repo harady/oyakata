@@ -1,6 +1,6 @@
 # Using the chat
 
-A Claude Code or Codex session starts as a **chat** or in a **terminal**. One started in a terminal can be shown as a chat or as its terminal, both views of the same running agent; one started as a chat continues in a terminal in a new tab. Grok Build, Antigravity and OpenCode sessions start as one or the other. This page covers the chat. For which agents have a chat, see [Supported agents](agents.md); for the keys, see [Keyboard shortcuts](keyboard-shortcuts.md). On macOS, use Cmd where this page says Ctrl.
+A Claude Code or Codex session starts as a **chat** or in a **terminal**. One started in a terminal can be shown as a chat or as its terminal, both views of the same running agent; one started as a chat continues in a terminal in a new tab. Grok Build, Antigravity, OpenCode and GitHub Copilot CLI sessions start as one or the other. This page covers the chat. For which agents have a chat, see [Supported agents](agents.md); for the keys, see [Keyboard shortcuts](keyboard-shortcuts.md). On macOS, use Cmd where this page says Ctrl.
 
 ## Send a message
 
@@ -49,11 +49,11 @@ These sit at the bottom right of the pane, under the box. Select one to open its
 
 For a session started in a terminal, right-click its tab and pick **Chat** or **Terminal** under **Show as**, or press **Ctrl+Shift+F11**. Where its chat asks you to approve something, **Show terminal** opens the same prompt in the terminal.
 
-A session started as a chat has no terminal of its own. **Continue in terminal**, in its tab's right-click menu, opens a new terminal tab with a copy of the conversation; the chat stays. For a terminal session, **Continue in chat** does the opposite.
+A session started as a chat has no terminal of its own. For agents that can copy a conversation, right-click the tab and choose **Continue in terminal** to open the copy in a new terminal tab. The chat stays open. For GitHub Copilot CLI, start a separate terminal session. Claude Code and Codex terminals also offer **Continue in chat**.
 
 ## What differs between agents
 
-| | Claude Code | Codex | Grok Build, Antigravity, OpenCode |
+| | Claude Code | Codex | Grok Build, Antigravity, OpenCode, GitHub Copilot CLI |
 | --- | --- | --- | --- |
 | Chat and terminal | Starts as either; see above | Starts as either; see above | A session starts as one or the other (see [Supported agents](agents.md)) |
 | A message sent mid-turn (default settings) | Added to the running turn after the current step; **Ctrl+Enter** queues the message with its attachments | Added to the running turn; **Queue** holds it for the next turn | Queued until the turn ends; **Interrupt & send** stops the current step and sends it |

@@ -30,6 +30,25 @@ function fakeTerminal() {
 
 const rpc = (o: Record<string, unknown>) => JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n'
 
+test('Copilot explains sign-in when it refuses to open a session, without retrying or sending the prompt', () => {
+  const { terminal, sent } = fakeTerminal()
+  const id = 's_copilot'
+  let failure = ''
+  const feed = acpStarted(id, terminal, { vendor: 'copilot', cwd: '/repo', version: '0.1.0' }, {
+    onSession: () => assert.fail(), onStatus: () => {}, onCommands: () => {}, onInfo: () => {},
+    onFailed: (message) => { failure = message },
+  })
+  try {
+    acpSend(id, 'first message', [])
+    feed(rpc({ id: sent()[0]!.id, result: { protocolVersion: 1 } }))
+    feed(rpc({ id: sent().at(-1)!.id, error: { code: -32000, message: 'Authentication required' } }))
+    assert.match(failure, /Authentication required.*copilot login in a terminal/)
+    assert.deepEqual(sent().map((m) => m.method), ['initialize', 'session/new'])
+  } finally {
+    acpEnded(id, terminal)
+  }
+})
+
 test('OpenCode 1.19.6 stops before new or load and explains how to continue', () => {
   for (const resume of [undefined, 'ses_test']) {
     const { terminal, sent } = fakeTerminal()
