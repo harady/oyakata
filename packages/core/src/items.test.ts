@@ -99,6 +99,15 @@ test('an item whose session is still at work is not done unless forced with a re
   assert.equal(run(items, 1, { kind: 'done' })[0]!.state, 'done')
 })
 
+test('the session that finishes an item is at work by doing so, and does not keep it from being done', () => {
+  const items = run([], 1, { kind: 'add', title: 'Ship', links: { sessions: ['s-me', 's-worker'], urls: [] } })
+  assert.equal(run(items, 1, { kind: 'done' }, me, world(['s-me']))[0]!.state, 'done')
+  assert.match(refusal(items, 1, { kind: 'done' }, me, world(['s-me', 's-worker'])), /still at work \(s-worker\)/)
+  // A bot's conversation linked to its own item, as it finishes it.
+  const bots = run([], 1, { kind: 'add', title: 'Triage', links: { sessions: ['s-home'], urls: [] } }, { session: 's-home', bot: 'bot_a' })
+  assert.equal(run(bots, 1, { kind: 'done' }, { session: 's-home', bot: 'bot_a' }, world(['s-home']))[0]!.state, 'done')
+})
+
 test('a closed item is opened again before it changes', () => {
   let items = run([], 1, { kind: 'add', title: 'Ship' })
   items = run(items, 1, { kind: 'done', result: 'Shipped' })
