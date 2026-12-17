@@ -94,9 +94,12 @@ const APPS = {
 let current = APPS['0.1.7']
 let asked = []
 const open = new Set()
+/** The computer cannot be reached: what follows it ends, and nothing new does. */
+let cut = false
 const proxy = createServer((req, res) => {
   const url = new URL(req.url, 'http://phone')
   asked.push(url.pathname)
+  if (cut && url.pathname === '/api/events') return res.destroy()
   if (current.unknown.includes(url.pathname)) return res.writeHead(404, { 'content-type': 'application/json' }).end('{"error":"Not found"}')
   if (url.pathname === '/api/read') {
     let body = ''
@@ -259,6 +262,18 @@ try {
   check('tapped twice in a row, only the one tapped is marked as read', reads.length === 1 && reads[0] === `s_${taps[0]}` && taps[1] !== taps[0] && (await turnRows.count()) === 2, `${taps} / ${reads}`)
   await readButtons.first().click()
   check('a moment later the next one can be', await until(async () => (await turnRows.count()) === 1) && reads.length === 2, reads.join())
+
+  // Out of reach: what is there stays, faint, and nothing that would be sent can be pressed.
+  const answer = phone.locator('.phone-answer textarea')
+  const newSession = phone.getByRole('button', { name: 'New session' })
+  check('within reach, a turn can be answered', (await answer.isEnabled()) && (await readButtons.first().isEnabled()) && (await newSession.isEnabled()))
+  cut = true
+  for (const res of open) res.destroy()
+  check('out of reach, it says when it last saw the computer', await until(async () => (await phone.locator('.phone-lost').innerText()).includes('Last seen at')))
+  check('and nothing can be sent', (await answer.isDisabled()) && (await readButtons.first().isDisabled()) && (await newSession.isDisabled()) && (await turnRows.count()) === 1)
+  await shot('mobile-versions-6-out-of-reach.png')
+  cut = false
+  check('back within reach, it can again', await until(async () => (await phone.locator('.phone-lost').count()) === 0 && (await answer.isEnabled()) && (await newSession.isEnabled()), 40_000))
 
   // Too far apart.
   become('a much later one')

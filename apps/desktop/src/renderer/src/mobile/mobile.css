@@ -9,6 +9,11 @@ body { -webkit-text-size-adjust: 100%; }
 /* Why nothing new comes: a line of its own under the title, whatever the page. */
 .phone-lost { flex: 0 0 100%; margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--field); color: var(--ink); font-size: 13px; line-height: 1.5; }
 .phone-lost span { display: block; color: var(--muted); font-size: 12px; }
+/* Out of reach: what is shown is as last seen, and what would be sent cannot be pressed. */
+.phone.off .phone-sessions, .phone.off .turn-list { opacity: 0.6; }
+.phone-chat.off .composer, .phone-chat.off .approval, .phone-chat.off .question-card { opacity: 0.5; pointer-events: none; }
+.phone-new:disabled { opacity: 0.5; }
+.phone-answer { border: 0; margin: 0; padding: 0; min-width: 0; }
 .phone-note { padding: 24px 16px; color: var(--muted); line-height: 1.6; }
 .phone-note .warn { color: var(--ask); }
 .phone-push { padding: 16px; font-size: 13px; color: var(--muted); }

@@ -1,10 +1,71 @@
 // The phone page's service worker (see src/renderer/src/mobile/pagePush.ts): it shows the notes the
-// computer sends while the page is closed (Web Push, see src/main/mobile.ts), and opens the page at
-// the session a note is about when it is tapped. It asks the computer nothing, and reads one thing the
-// page keeps for it: the words to show in place of a note's own, when this phone is to hide them.
+// computer sends while the page is closed (Web Push, see src/main/mobile.ts), opens the page at the
+// session a note is about when it is tapped, and keeps the page's own files, so that it opens (with
+// the list last seen) with no network or nothing answering. It keeps nothing the computer says. It
+// reads one thing the page keeps for it: the words to show in place of a note's own, when this phone
+// is to hide them.
 
-self.addEventListener('install', () => self.skipWaiting())
+const PAGE_CACHE = 'oyakata-phone-page'
+/** How long a kept page waits for a newer one before it is shown. */
+const PAGE_WAIT_MS = 4000
+
+/** Keeps the page and the files it names; the page last, so that what is kept is always whole. */
+async function keepPage(response) {
+  if (!response.ok) return
+  const cache = await caches.open(PAGE_CACHE)
+  const html = await response.clone().text()
+  const before = await cache.match('/')
+  if (before && (await before.text()) === html) return
+  const files = [...new Set([...html.matchAll(/(?:src|href)="\.?(\/assets\/[^"]+)"/g)].map((m) => m[1]))]
+  await cache.addAll(files)
+  await cache.put('/', response)
+  // Those of an older page. Parts loaded later are fetched again when next asked for.
+  for (const kept of await cache.keys()) {
+    const path = new URL(kept.url).pathname
+    if (path.startsWith('/assets/') && !files.includes(path)) await cache.delete(kept)
+  }
+}
+
+self.addEventListener('install', (event) => {
+  self.skipWaiting()
+  // Failing to keep it must not leave the phone without notes.
+  event.waitUntil(fetch('/').then(keepPage).catch(() => {}))
+})
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()))
+
+self.addEventListener('fetch', (event) => {
+  const request = event.request
+  const url = new URL(request.url)
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return
+  // The page: the newest one when it answers soon, else the one kept.
+  if (request.mode === 'navigate' && (url.pathname === '/' || url.pathname === '/mobile.html')) {
+    const fresh = fetch(request)
+    event.waitUntil(fresh.then((response) => keepPage(response.clone())).catch(() => {}))
+    event.respondWith(
+      (async () => {
+        const kept = await (await caches.open(PAGE_CACHE)).match('/')
+        if (!kept) return fresh
+        const late = new Promise((done) => setTimeout(done, PAGE_WAIT_MS))
+        const response = await Promise.race([fresh.catch(() => null), late])
+        return response && response.status < 500 ? response : kept
+      })(),
+    )
+    return
+  }
+  // Its parts are named after what is in them, so a kept one never goes stale.
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(
+      (async () => {
+        const cache = await caches.open(PAGE_CACHE)
+        const kept = await cache.match(url.pathname)
+        if (kept) return kept
+        const response = await fetch(request)
+        if (response.ok) event.waitUntil(cache.put(url.pathname, response.clone()))
+        return response
+      })(),
+    )
+  }
+})
 
 /** What to show instead of what a note says, or null to show it (see keepNoteWords in pagePush.ts). Not readable: shown as hidden. */
 async function wordsInstead() {
