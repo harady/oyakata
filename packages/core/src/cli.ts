@@ -22,6 +22,7 @@ import { OYAKATA_GUIDE } from './agentGuide.ts'
 import { parseTerminalRead, TERMINAL_READ_DEFAULT_LINES, TERMINAL_READ_MAX_LINES, type TerminalReadRequest, SESSION_SEND_HELP, parseSessionRead,parseSessionSend, parseSessionWatch, type SessionListRequest, type SessionReadRequest, type SessionSendRequest, type SessionWatchRequest } from './sessionSend.ts'
 import { parseSessionCompact, type SessionCompactRequest } from './sessionCompact.ts'
 import { parseScheduleCommand, SCHEDULE_HELP, type ScheduleRequest } from './scheduleCommand.ts'
+import { ITEM_HELP, parseItemCommand, type ItemRequest } from './itemCommand.ts'
 
 export const CLI_SESSION_VAR = 'OYAKATA_SESSION_ID'
 export const CLI_URL_VAR = 'OYAKATA_CLI_URL'
@@ -177,6 +178,7 @@ export type CliRequest =
   | OpenChangeRequest
   | OpenChangedFilesRequest
   | ScheduleRequest
+  | ItemRequest
 
 /** `oyakata debug profile`: where the app's time goes, measured for a while (see debugProfile.ts). */
 export interface DebugProfileRequest {
@@ -189,7 +191,7 @@ export const DEBUG_PROFILE_SECONDS = 60
 export const DEBUG_PROFILE_MAX_SECONDS = 300
 
 /** The requests the app's main process answers itself; the others go to the window. */
-export type MainCliRequest = AskRequest | SecretCommand | BrowserCommand | SessionRenameOtherRequest | SessionListRequest | SessionSendRequest | SessionReadRequest | TerminalReadRequest | SessionWatchRequest | SessionCompactRequest | DebugProfileRequest | CliWorktreeRequest | CliInventoryRequest | CliFileRequest | ScheduleRequest
+export type MainCliRequest = AskRequest | SecretCommand | BrowserCommand | SessionRenameOtherRequest | SessionListRequest | SessionSendRequest | SessionReadRequest | TerminalReadRequest | SessionWatchRequest | SessionCompactRequest | DebugProfileRequest | CliWorktreeRequest | CliInventoryRequest | CliFileRequest | ScheduleRequest | ItemRequest
 /** The requests the window answers, as it holds the state they change. */
 export type WindowCliRequest = Exclude<CliRequest, MainCliRequest>
 
@@ -235,6 +237,7 @@ export const CLI_HELP = [
   ...SESSION_SEND_HELP,
   ...ASK_HELP,
   ...SCHEDULE_HELP,
+  ...ITEM_HELP,
   '  debug profile [--seconds <n>]',
   '                            Measure where the app\'s time goes for a while (default',
   `                            ${DEBUG_PROFILE_SECONDS} s, at most ${DEBUG_PROFILE_MAX_SECONDS}): CPU by function, file reads and`,
@@ -272,7 +275,7 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   if (!target || target === 'help' || target === '--help' || target === '-h') return { ok: true, message: CLI_HELP }
   // Asked about a command: the help, and nothing done (a session is never renamed "--help").
   const asksHelp = (word: string | undefined) => word === '--help' || word === '-h'
-  if (asksHelp(action) || (rest.length === 1 && action !== '--' && asksHelp(rest[0])) || (['session', 'workbench', 'worktree', 'repo', 'terminal', 'agent', 'reference', 'schedule'].includes(target) && action === 'help' && !rest.length)) {
+  if (asksHelp(action) || (rest.length === 1 && action !== '--' && asksHelp(rest[0])) || (['session', 'workbench', 'worktree', 'repo', 'terminal', 'agent', 'reference', 'schedule', 'item'].includes(target) && action === 'help' && !rest.length)) {
     return { ok: true, message: CLI_HELP }
   }
   if (target === 'guide') return { ok: true, message: OYAKATA_GUIDE.trimEnd() }
@@ -286,6 +289,7 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   if (target === 'worktree') return parseWorktree(action, rest)
   if (target === 'file') return parseFileCommand(action, rest)
   if (target === 'schedule') return parseScheduleCommand(action, rest)
+  if (target === 'item') return parseItemCommand(action, rest)
   if (target === 'session' && action === 'new') return parseSessionNew(rest)
   if (target === 'session' && action === 'list') return parseListing('session list', rest, undefined)
   if (target === 'workbench' && action === 'list') return parseListing('workbench list', rest, 'workbenches')
