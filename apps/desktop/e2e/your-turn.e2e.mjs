@@ -30,8 +30,8 @@ const conversations = { s_main: '11111111-1111-4111-8111-111111111111', s_first:
 writeFileSync(
   join(userData, 'claude-home', 'projects', 'stand-in', `${conversations.s_first}.jsonl`),
   [
-    { type: 'user', message: { role: 'user', content: 'Which name should the helper have?' } },
-    { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Two names fit. Which one should I use?' }] } },
+    { type: 'user', timestamp: new Date(RECENT).toISOString(), message: { role: 'user', content: 'Which name should the helper have?' } },
+    { type: 'assistant', timestamp: new Date(RECENT).toISOString(), message: { role: 'assistant', content: [{ type: 'text', text: 'Two names fit. Which one should I use?' }] } },
   ].map((line) => JSON.stringify(line)).join('\n') + '\n',
 )
 
@@ -207,8 +207,12 @@ try {
   appendFileSync(
     join(userData, 'claude-home', 'projects', 'stand-in', `${conversations.s_first}.jsonl`),
     [
+      // As Claude Code writes them: some lines, with no time of their own, among the others.
+      { type: 'last-prompt' },
       { type: 'user', timestamp: later, message: { role: 'user', content: 'An errand from another session' } },
+      { type: 'mode' },
       { type: 'assistant', timestamp: later, message: { role: 'assistant', content: [{ type: 'text', text: 'The errand is done.' }] } },
+      { type: 'session-owner' },
     ].map((line) => JSON.stringify(line)).join('\n') + '\n',
   )
   await turn.click()
