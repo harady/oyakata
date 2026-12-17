@@ -71,6 +71,7 @@ import { registerMobileIpc } from './mobileIpc'
 import { registerPtyIpc } from './ptyIpc'
 import { registerPullRequestsIpc } from './pullRequestsIpc'
 import { registerScheduledIpc } from './scheduledIpc'
+import { registerItemsIpc } from './itemsIpc'
 import { registerBotsIpc } from './botsIpc'
 import { botSessionStarting } from '../bots'
 import { registerStreamIpc } from './streamIpc'
@@ -278,6 +279,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     scheduledDone.get(n)?.(r?.ok === true && typeof r.sessionId === 'string' ? { ok: true, sessionId: r.sessionId } : { ok: false, error: typeof r?.error === 'string' ? r.error : 'It could not be started' })
   })
   registerScheduledIpc(ipcMain)
+  registerItemsIpc(ipcMain)
   registerBotsIpc(ipcMain)
   // A test run looks at the tasks when it says, as if that much time had gone by (from the main
   // process, so it can while the window is folded).

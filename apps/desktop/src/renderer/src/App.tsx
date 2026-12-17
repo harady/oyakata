@@ -173,6 +173,7 @@ import { setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
 import { FileContentPalette, JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { YourTurn } from './yourTurn'
+import { useItemAsks } from './items'
 import { ConversationVisits } from './conversationVisits'
 import { BrowserLayer, guestIdOf } from './browser'
 import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
@@ -298,6 +299,7 @@ export function App() {
   const closePalette = () => { setPaletteQuery(''); setOverlay(null) }
   // Answered from "Your turn" and not yet seen at work: left out of it, and of its count.
   const [answered, setAnswered] = useState<ReadonlyMap<string, number>>(new Map())
+  const itemAsks = useItemAsks()
   useEffect(() => {
     if (overlay === 'jump') window.oyakata.countFeature('jump')
     else if (overlay === 'files' || overlay === 'contents') window.oyakata.countFeature('search')
@@ -1372,6 +1374,8 @@ export function App() {
     onEvenPanes: () => changeLayout((l) => evenLayout(l)),
   }
   const turns = yourTurnItems(state, paneProps.statusOf).filter((item) => answered.get(item.session.id) !== item.since)
+  // Items' questions wait for the person too, in the same box.
+  const turnCount = turns.length + itemAsks.length
 
   showSessionRef.current = (id, highlight = false) => {
     // Archived since it was notified: brought back to the list first, as clicking it in the archive does.
@@ -1719,7 +1723,7 @@ export function App() {
             }}
             onNew={(cwd) => openNew({ cwd })}
             onScheduled={openScheduled}
-            turns={turns.length}
+            turns={turnCount}
             onYourTurn={() => setOverlay('turn')}
             shownSessionIds={new Set(panesOf(wb.layout).flatMap((p) => (p.sessionId ? [p.sessionId] : [])))}
             focusedSessionId={findPane(wb.layout, focusedId)?.sessionId ?? null}
@@ -1897,7 +1901,7 @@ export function App() {
           currentFolder={shownSession && !shownSession.draft ? shownSession.cwd : undefined}
           initialQuery={paletteQuery}
           activityOnly={overlay === 'activity'}
-          turns={turns.length}
+          turns={turnCount}
           onYourTurn={() => setOverlay('turn')}
           pullRequestNumberOf={(session) => pullRequestOf(session)?.number}
           openTabs={panesOf(wb.layout).flatMap((pane) => tabsOf(pane).flatMap((id) => {
@@ -1915,7 +1919,7 @@ export function App() {
           onClose={closePalette}
         />
       )}
-      {overlay === 'turn' && <YourTurn items={turns} onSent={(item) => setAnswered((all) => new Map(all).set(item.session.id, item.since))} onOpen={(item) => { setOverlay(null); jumpTo(item) }} onClose={() => setOverlay(null)} />}
+      {overlay === 'turn' && <YourTurn items={turns} asks={itemAsks} sessions={state.sessions} onOpenSession={(id) => { setOverlay(null); showSessionRef.current(id) }} onSent={(item) => setAnswered((all) => new Map(all).set(item.session.id, item.since))} onOpen={(item) => { setOverlay(null); jumpTo(item) }} onClose={() => setOverlay(null)} />}
       {overlay === 'files' && sideFolder && <QuickOpen folder={sideFolder} initialQuery={paletteQuery}
         onOpen={(path) => openFileTab(path, true)} onClose={closePalette} />}
       {overlay === 'contents' && sideFolder && <FileContentPalette key={sideFolder} folder={sideFolder} onClose={closePalette}

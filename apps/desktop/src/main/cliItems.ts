@@ -4,19 +4,10 @@
 
 import { findSession, itemListText, itemShowText, parseItemUntil, parseState, type CliReply, type ItemActor, type ItemOwner, type ItemRequest } from '@oyakata/core'
 import { appState } from './appState'
+import { botOfSession, listBots } from './bots'
 import { allItems, changeKeptItem } from './items'
 
-/**
- * The bot whose conversation a session is. Bots come with their own change (main/bots.ts); until
- * then no session is one, and each acts as itself.
- */
-let botOfSession: (sessionId: string) => { id: string; name: string } | null = () => null
-let botName: (botId: string) => string | undefined = () => undefined
-
-export function useBots(bots: { botOfSession: typeof botOfSession; botName: typeof botName }): void {
-  botOfSession = bots.botOfSession
-  botName = bots.botName
-}
+const botName = (botId: string) => listBots().find((b) => b.id === botId)?.name
 
 const URL = /^https?:\/\/\S+$/i
 const URL_MAX = 2000
@@ -29,13 +20,6 @@ function names() {
   }
   const ownerName = (owner: ItemOwner) => (owner === 'person' ? 'you' : 'bot' in owner ? `bot ${botName(owner.bot) ?? owner.bot}` : sessionName(owner.session))
   return { state, sessionName, ownerName }
-}
-
-/** Whether a session is at work now: set as the app starts. */
-let working: (sessionId: string) => boolean = () => false
-
-export function startItemCommands(isWorking: typeof working): void {
-  working = isWorking
 }
 
 export function itemCommand(sessionId: string, request: ItemRequest): CliReply {
@@ -71,6 +55,6 @@ export function itemCommand(sessionId: string, request: ItemRequest): CliReply {
   }
   const bot = botOfSession(sessionId)
   const actor: ItemActor = bot ? { session: sessionId, bot: bot.id } : { session: sessionId }
-  const result = changeKeptItem(request.n, change, actor, working)
+  const result = changeKeptItem(request.n, change, actor)
   return result.ok ? { ok: true, message: result.said } : { ok: false, message: result.error }
 }
