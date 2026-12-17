@@ -27,7 +27,8 @@ overrides:
   'katex@<0.18.2': 0.18.10
 
 patchedDependencies:
-  # node-pty on Windows, patched in two places:
+  # node-pty on Windows, patched in two places (and one compiled part of it is replaced after the
+  # install: scripts/pty-windows-part.mjs):
   # - When it ends a terminal, it starts a helper (conpty_console_list_agent) without
   #   windowsHide. Started from a process with no console of its own, the helper gets a new
   #   console, and with Windows Terminal as the default terminal that console opens as a window

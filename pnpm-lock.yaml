@@ -99,6 +99,9 @@ importers:
       monaco-editor:
         specifier: 0.57.0
         version: 0.57.0
+      node-pty-windows-part:
+        specifier: npm:node-pty@1.2.0-beta.13
+        version: node-pty@1.2.0-beta.13
       playwright-core:
         specifier: 1.65.0
         version: 1.65.0
@@ -1858,6 +1861,9 @@ packages:
 
   node-pty@1.1.0:
     resolution: {integrity: sha512-20JqtutY6JPXTUnL0ij1uad7Qe1baT46lyolh2sSENDd4sTzKZ4nmAFkeAARDKwmlLjPx6XKRlwRUxwjOy+lUg==}
+
+  node-pty@1.2.0-beta.13:
+    resolution: {integrity: sha512-ZbbJ7aJdmvRA53bw30D6YSJJKqo1IXTojD0kJeHZ/xZIxr7p1DCmvOmrOnjUo/rn1z4MDwKQGpx0C7K+cRKETw==}
 
   node-releases@2.0.65:
     resolution: {integrity: sha512-PfvofsGQ+MiOQIPkX9fU8ELUWmy5zL74CdQaph/ismKszfFkfwXaw0cGiwbwym2hT9k5+mdyl8O5WQ1MD8EHmA==}
@@ -4491,6 +4497,10 @@ snapshots:
   node-int64@0.4.0: {}
 
   node-pty@1.1.0(patch_hash=18151dfd08c5191c287be44ca41f1608074dc9147bb80290ed56b4cc3cef66c2):
+    dependencies:
+      node-addon-api: 7.1.1
+
+  node-pty@1.2.0-beta.13:
     dependencies:
       node-addon-api: 7.1.1
 
