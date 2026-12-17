@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { shortenMainWaits } from './testClock.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
@@ -15,6 +16,7 @@ const work = join(data, 'work')
 const standIn = join(data, 'codex.mjs')
 const heldFile = join(data, 'held-messages.json')
 const submitted = join(data, 'submitted.jsonl')
+const showDraft = join(data, 'show-draft')
 const clearDraft = join(data, 'clear-draft')
 const finish = join(data, 'finish-first-turn')
 const messages = ['First held message', 'Second held message']
@@ -41,10 +43,6 @@ const hook = (name, extra) => fetch(url, {
 show('Loading the conversation…')
 let ready = false
 let input = ''
-setTimeout(() => {
-  ready = true
-  box('› \r\n  Unsent second line')
-}, 8_000)
 process.stdin.setRawMode?.(true)
 process.stdin.setEncoding('utf8')
 process.stdin.on('data', (chunk) => {
@@ -62,6 +60,10 @@ process.stdin.on('data', (chunk) => {
   void hook('UserPromptSubmit', { prompt: text })
 })
 setInterval(() => {
+  if (!ready && existsSync(join(data, 'show-draft'))) {
+    ready = true
+    box('› \r\n  Unsent second line')
+  }
   const clearDraft = join(data, 'clear-draft')
   if (existsSync(clearDraft)) {
     rmSync(clearDraft)
@@ -92,18 +94,31 @@ const turns = () => existsSync(submitted) ? readFileSync(submitted, 'utf8').trim
 const until = async (condition, timeout = 20_000) => {
   const end = Date.now() + timeout
   while (Date.now() < end) {
-    if (condition()) return true
+    if (await condition()) return true
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
   return false
 }
 
 try {
+  // Count refusals from the actual window, retrying held mail more often (AGAIN_MS).
+  await shortenMainWaits(app, { 2_000: 500 })
+  await app.evaluate(({ ipcMain }) => {
+    globalThis.refusals = []
+    ipcMain.on('phone:act-done', (_, n, ok, why) => {
+      if (!ok && why) globalThis.refusals.push(why)
+    })
+  })
+  const refused = (why) => app.evaluate((_, why) => globalThis.refusals.includes(why), why)
   const page = await app.firstWindow()
   await page.locator('.xterm-rows').getByText('Loading the conversation…').waitFor()
+  assert.ok(await until(() => refused('no-input-box')), 'the startup screen refused delivery')
   assert.deepEqual(held(), messages, 'both remain held as Codex starts')
+  writeFileSync(showDraft, '')
   await page.locator('.xterm-rows').getByText('Unsent second line').waitFor()
-  assert.ok(!(await until(() => turns().length > 0 || held().length < 2, 7_000)), 'a draft under a blank first line keeps both messages held')
+  assert.ok(await until(() => refused('draft')), 'the unsent second line refused delivery')
+  assert.deepEqual(turns(), [])
+  assert.deepEqual(held(), messages, 'a draft under a blank first line keeps both messages held')
   writeFileSync(clearDraft, '')
   assert.ok(await until(() => turns().length > 0 && held().length < 2), 'the first message goes in when the input box opens')
   assert.ok(!existsSync(join(data, 'early-input')), 'nothing was typed into the startup screen')
