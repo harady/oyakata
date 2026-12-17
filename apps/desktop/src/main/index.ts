@@ -72,7 +72,7 @@ import { watchClaudeNames } from './claudeNames'
 import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage } from './usage'
 import { startScheduledTasks } from './scheduledTasks'
-import { cancelBotItems, onItemsChanged, startItems } from './items'
+import { cancelBotItems, itemsSessionStartedWork, onItemsChanged, startItems } from './items'
 import { onBotRemoved, startBots } from './bots'
 import { initMobile, mobileApproval, mobilePush, mobileStatus, startMobile } from './mobile'
 import { initRelay, relayAfterSleep, relayStatus, setRelay } from './relay'
@@ -135,6 +135,7 @@ import {
   attentionChanged,
   keepState,
   noteWorking,
+  onWorkStarted,
   savedSettings,
   sessionById,
   workingNow,
@@ -738,6 +739,7 @@ app.whenReady().then(async () => {
   startItems(app.getPath('userData'), (sessionId) => workingNow.has(sessionId))
   onItemsChanged((items) => send('items:changed', items))
   onBotRemoved(cancelBotItems)
+  onWorkStarted(itemsSessionStartedWork)
   // Each page is told when the tasks or their runs change.
   startScheduledTasks(app.getPath('userData'), startScheduledRun, (sessionId) => workingNow.has(sessionId), () => {
     send('scheduled:changed')

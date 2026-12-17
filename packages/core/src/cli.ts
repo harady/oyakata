@@ -106,6 +106,8 @@ export interface SessionNewRequest {
   permission?: string
   /** Tell the caller each time the new session finishes a turn or waits for a person (see sessionReportText). */
   report?: true
+  /** An item (see items.ts) to link the new session to, as the caller; checked before it starts. */
+  item?: number
   /**
    * Run where the caller's agent has ended (its shell, left open; or the session read as exited).
    * Set by the app (see AGENT_ENDED_MARK), never from the request; it only lowers what the caller may.
@@ -234,6 +236,7 @@ export const CLI_HELP = [
   '      --permission <mode>   Its permission mode; never looser than this session\'s',
   '      --report              Tell this session each time it finishes a turn (with its',
   '                            answer) or waits for a person',
+  '      --item <n>            Link it to item n, as oyakata item link does',
   ...SESSION_SEND_HELP,
   ...ASK_HELP,
   ...SCHEDULE_HELP,
@@ -468,7 +471,7 @@ function parseSessionNote(rest: readonly string[]): CliRequest | CliReply {
   return { kind: 'session-note', note }
 }
 
-const SESSION_NEW_FLAGS = ['agent', 'cwd', 'name', 'message', 'view', 'worktree', 'permission'] as const
+const SESSION_NEW_FLAGS = ['agent', 'cwd', 'name', 'message', 'view', 'worktree', 'permission', 'item'] as const
 
 /** Reads the options for starting a session from the command line. */
 function parseSessionNew(rest: readonly string[]): SessionNewRequest | CliReply {
@@ -524,6 +527,10 @@ function parseSessionNew(rest: readonly string[]): SessionNewRequest | CliReply 
   if (given.permission !== undefined) {
     if (!/^[\w-]{1,40}$/.test(given.permission)) return { ok: false, message: 'oyakata: --permission needs a permission mode' }
     request.permission = given.permission
+  }
+  if (given.item !== undefined) {
+    if (!/^[1-9]\d{0,8}$/.test(given.item)) return { ok: false, message: 'oyakata: --item needs the number of an item, as in --item 3' }
+    request.item = Number(given.item)
   }
   return request
 }

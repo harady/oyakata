@@ -119,6 +119,20 @@ The same tasks as the app's Scheduled page: an agent started at set times (--hou
 mode than this session's; a --precheck command, and a task for a shell, are only from
 a session that never asks. Add one only when the person asked for work to be repeated or done later.
 
+## Keep work the person cares about as an item
+
+    oyakata item add "<title>" --goal "<what done is>" --link <session|URL>
+    oyakata item set <n> --waiting "<what it waits for>" --until 2h
+    oyakata item ask <n> "<question>" --choice "<choice>" --choice "<choice>" --recommend 1
+    oyakata item done <n> --result "<what came of it>"
+    oyakata item list
+
+An item is a piece of work that outlives one turn: a release, a fix someone waits for. Add one
+when the person hands you such work, and keep its state true as you go. When you need the person
+to decide, ask on the item with choices rather than in your reply: the question waits for them in
+Your turn, and their answer comes to this session as a message. A session you start for an item
+(session new ... --item <n>) is linked to it. Do not add items for small steps.
+
 ## Say what you are doing now
 
     oyakata session note "<what you are doing; what comes next>"

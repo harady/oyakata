@@ -294,3 +294,11 @@ test('parseCliArgs reads debug profile, with how long to measure', () => {
   }
   assert.match(CLI_HELP, /debug profile/)
 })
+
+test('session new links the new session to an item by its number', () => {
+  assert.deepEqual(parseCliArgs(['session', 'new', '--agent', 'claude', '--item', '3']), { kind: 'session-new', agent: 'claude', item: 3 })
+  for (const bad of ['0', '-1', '2.5', 'three', '']) {
+    const read = parseCliArgs(['session', 'new', '--agent', 'claude', '--item', bad])
+    assert.ok('ok' in read && read.ok === false && /--item needs the number of an item/.test(read.message), bad)
+  }
+})
