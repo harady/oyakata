@@ -76,15 +76,22 @@ const hostInfo = () => {
   }
 }
 const until = async (test, ms = 15_000) => {
-  const end = Date.now() + ms
+  const start = Date.now()
+  const end = start + ms
   while (Date.now() < end) {
     if (await test()) return true
-    await sleep(200)
+    await sleep(Math.min(200, 20 + (Date.now() - start)))
   }
   return false
 }
 
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'CLAUDECODE' && !k.startsWith('CLAUDE_CODE_')))
+// Proceed as soon as the prompt is drawn. Allow the previous startup interval
+// for shells with a custom prompt.
+const waitForPrompt = (...readers) => until(async () => {
+  const lines = await Promise.all(readers.map((read) => read()))
+  return lines.every((line) => /[>$#%]\s*$/.test(line))
+}, 1500)
 const ps = (command) => spawnSync('powershell.exe', ['-NoProfile', '-Command', command], { encoding: 'utf8' }).stdout.trim()
 const lower = (s) => s.toLowerCase()
 /** A path as the system has it (on macOS, the temporary folder is reached through a link). */
@@ -144,7 +151,7 @@ try {
       ? 'Write-Output ("PARENT=" + (Get-CimInstance Win32_Process -Filter "ProcessId=$PID").ParentProcessId + "=END SELF=" + $PID + "=END")'
       : 'echo "PARENT=$PPID=END SELF=$$=END"'
   await waitForText(/\S/)
-  await page.waitForTimeout(1500)
+  await waitForPrompt(terminalText)
   await run(parent)
   check('a session’s shell runs in the host', await waitForText(new RegExp(`PARENT=${firstHost}=END`)), (await terminalText()).slice(-200))
   const shell = Number(/SELF=(\d+)=END/.exec(await terminalText())?.[1] ?? 0)
@@ -156,25 +163,37 @@ try {
   check('a session’s program runs below normal priority', shell > 0 && getPriority(shell) >= constants.priority.PRIORITY_BELOW_NORMAL, String(shell > 0 && getPriority(shell)))
   check('and the host keeps the app’s', getPriority(firstHost) === getPriority(appPid), `${getPriority(firstHost)} ${getPriority(appPid)}`)
   if (process.platform === 'win32') {
-    const cores = (pid) => [...BigInt(ps(`[long](Get-Process -Id ${pid}).ProcessorAffinity`) || '0').toString(2)].filter((b) => b === '1').length
-    const appCores = cores(appPid)
+    // Read the three masks in a single PowerShell process. Keep that same sample for diagnostics.
+    const cores = () => ps(
+      'foreach ($id in ' + [appPid, firstHost, shell].join(',') + ') { [long](Get-Process -Id $id).ProcessorAffinity }',
+    ).split(/\s+/).map((mask) => [...BigInt(mask).toString(2)].filter((b) => b === '1').length)
+    const initial = cores()
+    const [appCores] = initial
+    let [, hostCores, shellCores] = initial
+    const bothUse = (count) => {
+      const sample = cores()
+      hostCores = sample[1]
+      shellCores = sample[2]
+      return hostCores === count && shellCores === count
+    }
+    if (!appCores || !hostCores || !shellCores) throw new Error('Missing processor affinity')
     const want = Math.max(1, Math.floor((appCores * 3) / 4))
     // Turned on in the settings above (off by default). Set by a PowerShell of the host's own once the
     // app has told it to, as it connects: a moment after.
-    const kept = appCores < 2 || (await until(() => cores(firstHost) === want && cores(shell) === want, 30_000))
-    check('the host, and a session’s program, keep to three quarters of the app’s processors', kept, `app ${appCores} host ${cores(firstHost)} session ${cores(shell)}`)
+    const kept = appCores < 2 || (await until(() => bothUse(want), 30_000))
+    check('the host, and a session’s program, keep to three quarters of the app’s processors', kept, `app ${appCores} host ${hostCores} session ${shellCores}`)
 
     // Both are settings, changed at once for the sessions running.
     const setting = (name) => page.getByRole('checkbox', { name })
     await page.getByRole('button', { name: 'Settings' }).click()
     await setting('Keep processors free for using the computer').uncheck()
     await setting('Run agents at low priority').uncheck()
-    const freed = await until(() => cores(firstHost) === appCores && cores(shell) === appCores && getPriority(shell) === constants.priority.PRIORITY_NORMAL, 30_000)
-    check('turned off, the host and a running session use every processor, the session at the usual priority', freed, `app ${appCores} host ${cores(firstHost)} session ${cores(shell)} priority ${getPriority(shell)}`)
+    const freed = await until(() => bothUse(appCores) && getPriority(shell) === constants.priority.PRIORITY_NORMAL, 30_000)
+    check('turned off, the host and a running session use every processor, the session at the usual priority', freed, `app ${appCores} host ${hostCores} session ${shellCores} priority ${getPriority(shell)}`)
     await setting('Keep processors free for using the computer').check()
     await setting('Run agents at low priority').check()
-    const keptAgain = await until(() => cores(firstHost) === want && cores(shell) === want && getPriority(shell) >= constants.priority.PRIORITY_BELOW_NORMAL, 30_000)
-    check('turned on again, they keep to fewer, below normal, at once', appCores < 2 || keptAgain, `host ${cores(firstHost)} session ${cores(shell)} priority ${getPriority(shell)}`)
+    const keptAgain = await until(() => bothUse(want) && getPriority(shell) >= constants.priority.PRIORITY_BELOW_NORMAL, 30_000)
+    check('turned on again, they keep to fewer, below normal, at once', appCores < 2 || keptAgain, `host ${hostCores} session ${shellCores} priority ${getPriority(shell)}`)
     check('the host keeps its own priority through both', getPriority(firstHost) === getPriority(appPid), `${getPriority(firstHost)} ${getPriority(appPid)}`)
     await page.keyboard.press('Escape')
   }
@@ -236,7 +255,7 @@ try {
   secondHost = hostInfo()?.pid
   secondPipe = hostInfo()?.pipe ?? ''
   await waitForText(/\S/)
-  await page.waitForTimeout(1500)
+  await waitForPrompt(terminalText)
   await run(parent)
   check('and runs in it', await waitForText(new RegExp(`PARENT=${secondHost}=END`)), (await terminalText()).slice(-200))
 } finally {
@@ -453,7 +472,7 @@ let goneShell = 0
     const kept = inPane(page, 0)
     const gone = inPane(page, 1)
     await until(async () => /\S/.test(await kept.text()) && /\S/.test(await gone.text()))
-    await page.waitForTimeout(1500)
+    await waitForPrompt(kept.text, gone.text)
     await kept.run(process.platform === 'win32' ? "$kept = 'kept-7'; " + selfLine('SELF') : 'kept=kept-7; ' + selfLine('SELF'))
     await until(async () => (keptShell = Number(/SELF=(\d+)=END/.exec(await kept.text())?.[1] ?? 0)) > 0)
     await gone.run(selfLine('GONE'))
@@ -651,7 +670,7 @@ writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept'])
   try {
     const shell = inPane(earlier.page, 0)
     await until(async () => /\S/.test(await shell.text()), 20_000)
-    await earlier.page.waitForTimeout(1500)
+    await waitForPrompt(shell.text)
     await shell.run(selfLine('SELF'))
     await until(async () => (oldShell = Number(/SELF=(\d+)=END/.exec(await shell.text())?.[1] ?? 0)) > 0)
     oldHost = hostOf(renewData)
@@ -667,7 +686,7 @@ writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept'])
     check('a host of an earlier version’s code is replaced at once, with its terminals', await until(() => !alive(oldHost) && !alive(oldShell), 15_000), `host ${oldHost} (${alive(oldHost)}) shell ${oldShell} (${alive(oldShell)})`)
     check('with nothing shown to ask or click', (await page.locator('.host-other-code').count()) === 0 && (await page.getByText('Update background service').count()) === 0)
     await until(() => (newHost = hostOf(renewData)) > 0 && newHost !== oldHost, 15_000)
-    await page.waitForTimeout(1500)
+    await waitForPrompt(shell.text)
     await shell.run(selfLine('NEW'))
     await until(async () => (newShell = Number(/NEW=(\d+)=END/.exec(await shell.text())?.[1] ?? 0)) > 0)
     check('the session starts again on a new host', newHost > 0 && newHost !== oldHost && newShell > 0 && newShell !== oldShell, `host ${newHost} shell ${newShell}`)
@@ -856,7 +875,7 @@ for (const kind of ['no copy', 'a copy that does not start']) {
     await until(async () => /\S/.test(await shell.text()), 20_000)
     plainHost = JSON.parse(readFileSync(join(plainData, 'session-host.json'), 'utf8')).pid
     check(`${kind}: the host runs on the app’s runtime`, lower(real(programOf(plainHost))) === lower(real(electronPath)), programOf(plainHost))
-    await page.waitForTimeout(1500)
+    await waitForPrompt(shell.text)
     await shell.run(selfLine('PLAIN'))
     check(`${kind}: and runs its sessions`, await until(async () => /PLAIN=\d+=END/.test(await shell.text())), (await shell.text()).slice(-150))
     check(`${kind}: restarting to update would end them`, (await page.evaluate(() => window.oyakata.updateKeepsSessions())) === false)
