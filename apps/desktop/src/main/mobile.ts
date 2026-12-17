@@ -93,6 +93,8 @@ export interface MobileHooks {
   chatsShown(deviceId: string, sessionIds: string[]): void
   /** The answer a session's conversation ends with; empty when there is none to read. */
   lastAnswer(sessionId: string): Promise<string>
+  /** Recent visible text for a session without a chat, or null if its terminal cannot be read. */
+  terminalScreen(sessionId: string): Promise<string | null>
   /**
    * What the message box offers for a session: its commands and skills, or the files of its folder.
    * The folder is the session's own, read here: a phone never says one.
@@ -467,6 +469,11 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const sessionId = new URL(req.url ?? '/', 'http://phone').searchParams.get('session') ?? ''
     // Only its end is shown (see turnAnswer.tsx), so only its end is sent.
     return send(res, 200, { text: /^[A-Za-z0-9_-]{1,80}$/.test(sessionId) ? (await hooks.lastAnswer(sessionId)).slice(-4000) : '' })
+  }
+  if (req.method === 'GET' && url === '/api/terminal' && hooks) {
+    const id = new URL(req.url ?? '/', 'http://phone').searchParams.get('session') ?? ''
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) return send(res, 400, { error: 'Invalid session.' })
+    return send(res, 200, { text: await hooks.terminalScreen(id) })
   }
   // What a "/" or an "@" in a message box offers (the page filters it as the person types).
   if (req.method === 'GET' && url === '/api/composer' && hooks) {

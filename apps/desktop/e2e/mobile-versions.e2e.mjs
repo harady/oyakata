@@ -48,17 +48,45 @@ writeFileSync(
   ].map((l) => JSON.stringify(l)).join('\n') + '\n',
 )
 const agent = join(userData, 'stand-in-claude.mjs')
+const terminal = join(userData, 'terminal.mjs')
+const fakeKey = 'a1b2'.repeat(16)
+writeFileSync(terminal, `
+import { existsSync } from 'node:fs'
+if (process.argv.includes('models') || process.argv.includes('--version')) process.exit(0)
+const name = process.argv[2]
+process.stdout.write('\\x1b[2J\\x1b[H' + name + ' ready\\r\\nFiles checked: 12\\r\\nChecks passed: 12\\r\\n')
+process.stdin.resume()
+const timer = setInterval(() => {
+  if (!existsSync(new URL('./' + name + '.update', import.meta.url))) return
+  clearInterval(timer)
+  process.stdout.write('Progress: 10%\\rProgress: 100%\\r\\n/cli/${fakeKey}\\r\\n')
+  const later = setInterval(() => {
+    if (!existsSync(new URL('./' + name + '.resume', import.meta.url))) return
+    clearInterval(later)
+    process.stdout.write('Build complete\\r\\n')
+  }, 100)
+}, 100)
+`)
+const terminals = [
+  { id: 's_docs', vendor: 'shell', title: 'Docs' },
+  { id: 's_build', vendor: 'antigravity', title: 'Build' },
+]
 writeFileSync(agent, `console.log(process.argv[2] === 'auth' ? '{"loggedIn":true}' : '2.1.0 (Claude Code)')\n`)
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
     version: 2,
     chosenPermissions: true,
-    sessions: [{ id: 's_web', vendor: 'claude', cwd: work, title: 'Web', createdAt: 1, lastActiveAt: Date.now() - 3_600_000, vendorSessionId: conversation }],
+    sessions: [
+      { id: 's_web', vendor: 'claude', cwd: work, title: 'Web', createdAt: 1, lastActiveAt: Date.now() - 3_600_000, vendorSessionId: conversation },
+      ...terminals.map((s) => ({ ...s, cwd: work, createdAt: 2 })),
+    ],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }],
     activeWorkbenchId: 'wb_main',
     settings: {
-      mobile: true, commands: { claude: `node '${agent}'` },
+      mobile: true,
+      shell: `"${process.execPath}" "${terminal}" Docs`,
+      commands: { claude: `node '${agent}'`, antigravity: `node "${terminal}" Build` },
       quickCommands: {
         quick_web: { folder: work, name: 'Check layout', command: 'Review the latest layout', previewUrl: 'http://localhost:3000' },
         quick_all: { global: true, name: 'Summarize', command: 'Summarize this change' },
@@ -94,7 +122,8 @@ const APPS = {
   '0.1.7': { unknown: SINCE_017, says: unsaid },
   '0.1.8': { unknown: SINCE_017.slice(2), says: unsaid },
   '0.1.9': { unknown: ['/api/device', '/api/unpair'], says: unsaid },
-  '0.1.12': { unknown: [], says: (s) => ({ ...s, can: s.can.filter((c) => c !== 'quick-commands') }) },
+  '0.1.12': { unknown: ['/api/terminal'], says: (s) => ({ ...s, can: s.can.filter((c) => c !== 'quick-commands' && c !== 'terminal-screen') }) },
+  'without terminals': { unknown: ['/api/terminal'], says: (s) => ({ ...s, can: s.can.filter((c) => c !== 'terminal-screen') }) },
   '0.1.10, turns waiting': { unknown: ['/api/read'], says: (s) => waiting({ ...s, can: s.can.filter((c) => c !== 'mark-read') }) },
   'this one, turns waiting': { unknown: [], says: (s) => waiting(s) },
   'a much later one': { unknown: [], says: (s) => ({ ...s, way: { now: 9, oldestPage: 9 } }) },
@@ -199,7 +228,7 @@ try {
   }
 
   // 0.1.7.
-  await phone.locator('.phone-session', { hasText: 'Web' }).click()
+  await phone.locator('.phone-session .ps-title', { hasText: 'Web' }).click()
   check('with an older app, the conversation is there', await until(async () => (await chat.innerText()).includes('Said earlier')))
   await phone.waitForTimeout(1000)
   check('no photo is offered', (await photo.count()) === 0)
@@ -215,7 +244,7 @@ try {
 
   // Updated to 0.1.8, which knows of photos and changes but does not say so.
   become('0.1.8')
-  await phone.locator('.phone-session', { hasText: 'Web' }).click()
+  await phone.locator('.phone-session .ps-title', { hasText: 'Web' }).click()
   check('updated, it offers what there is then: the changes', await until(async () => (await changes.count()) === 1))
   check('and photos', (await photo.count()) === 1)
   check('but not yet to write to a session that is not running', !(await box.isEnabled()))
@@ -308,7 +337,7 @@ try {
   const named = phone.locator('.phone-computer-name')
   check('the list names the computer it is connected to (a check’s is made up, not this computer’s)', (await named.innerText()) === 'Test PC', await named.innerText())
   become('0.1.7')
-  check('an app that does not say its name has no such line', await until(async () => (await phone.locator('.phone-session').count()) === 1 && (await named.count()) === 0))
+  check('an app that does not say its name has no such line', await until(async () => (await phone.locator('.phone-session').count()) === 3 && (await named.count()) === 0))
   become('this one')
   check('and it comes back with one that does', await until(async () => (await named.count()) === 1))
 
@@ -317,9 +346,59 @@ try {
   check('with an app that no longer talks with this page, it says to reload', await until(async () => (await phone.locator('.phone [role="alert"]').innerText()).includes('too old for Oyakata on the computer')) && (await phone.getByRole('button', { name: 'Reload' }).count()) === 1)
   check('and lists nothing it may not understand', (await phone.locator('.phone-session').count()) === 0)
   await shot('mobile-versions-3-too-old.png')
-  become('this one')
+  become('without terminals')
   await phone.getByRole('button', { name: 'Reload' }).click()
-  check('reloaded as a page that does, it works', await until(async () => (await phone.locator('.phone-session').count()) === 1))
+  check('reloaded as a page that does, it works', await until(async () => (await phone.locator('.phone-session').count()) === 3))
+  const count = (title, text) => [title + ' ready', 'Files checked: 12', 'Checks passed: 12'].filter((line) => text.includes(line)).length
+  const desktop = () => page.locator('.pane .xterm-rows').allTextContents().then((lines) => lines.join(' '))
+  for (const { title, vendor } of terminals) {
+    await page.locator('.sidebar .session', { hasText: title }).first().click()
+    check(vendor + ' shows the three sample lines on the computer', await until(async () => count(title, await desktop()) === 3))
+    await phone.locator('.phone-session', { hasText: title }).click()
+    await chat.locator('.phone-note').waitFor({ timeout: 5000 })
+    check(vendor + ' with an older computer shows the note without asking for a terminal', count(title, await chat.innerText()) === 0 && !asked.includes('/api/terminal'))
+    await shot('mobile-terminal-' + vendor + '-before.png')
+    if (vendor === 'shell') await phone.goBack()
+  }
+  become('this one')
+  for (const { title, vendor } of [...terminals].reverse()) {
+    if (vendor === 'shell') await phone.locator('.phone-session', { hasText: title }).click()
+    const output = chat.locator('.phone-terminal pre')
+    const shown = async () => (await output.allTextContents()).join('')
+    check(vendor + ' shows all three lines on the paired phone', await until(async () => count(title, await shown()) === 3), count(title, await shown()) + '/3')
+    check(vendor + ' is read only and needs no refresh button', await chat.locator('textarea, input, [contenteditable=true], .phone-terminal button').count() === 0 && !asked.includes('/api/act'))
+    await shot('mobile-terminal-' + vendor + '-after.png')
+    if (vendor === 'antigravity') {
+      writeFileSync(join(userData, title + '.update'), '')
+      check('the computer printed another line', await until(async () => (await desktop()).includes('Progress: 100%')))
+      check('the new line appears as redrawn without a tap', await until(async () => (await shown()).includes('Progress: 100%')) && !(await shown()).includes('Progress: 10%'))
+      const masked = async () => (await shown()).includes('/cli/(hidden)') && !(await shown()).includes(fakeKey)
+      check('the automatic update hides the session key', await masked())
+      // Background throttling is off in the test window. Simulate the page going out of sight.
+      const visible = (show) => phone.evaluate((show) => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: show ? 'visible' : 'hidden' })
+        Object.defineProperty(document, 'hidden', { configurable: true, value: !show })
+        document.dispatchEvent(new Event('visibilitychange'))
+      }, show)
+      const reads = () => asked.filter((path) => path === '/api/terminal').length
+      await visible(false)
+      const before = reads()
+      writeFileSync(join(userData, title + '.resume'), '')
+      check('the computer keeps printing in the background', await until(async () => (await desktop()).includes('Build complete')))
+      await phone.waitForTimeout(3500)
+      check('a hidden page stops reading', reads() === before && !(await shown()).includes('Build complete'))
+      await visible(true)
+      check('on return the phone catches up with the key still hidden', await until(async () => (await shown()).includes('Build complete')) && await masked())
+      await shot('mobile-terminal-follow.png')
+    }
+    await phone.goBack()
+  }
+  check('an unpaired reader gets no terminal', (await fetch(base + '/api/terminal?session=s_docs')).status === 401)
+  const screen = (id) => phone.evaluate(async (id) => {
+    const res = await fetch('/api/terminal?session=' + id, { headers: { authorization: 'Bearer ' + localStorage.getItem('oyakata-phone-token') } })
+    return (await res.json()).text
+  }, id)
+  check('a chat and an unknown session have no terminal to read', await screen('s_web') === null && await screen('s_unknown') === null)
   check('nothing on the page failed', errors.length === 0, errors.join(' / '))
 } finally {
   await app.close().catch(() => {})
