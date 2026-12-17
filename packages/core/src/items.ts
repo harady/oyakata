@@ -253,7 +253,9 @@ export function changeItem(items: readonly Item[], n: number, change: ItemChange
       const result = change.result?.trim()
       const long = result ? tooLong('result', result, ITEM_LIMITS.result) : null
       if (long) return refuse(long)
-      const busy = was.links.sessions.filter((s) => world.working(s))
+      // The session giving the command is at work by doing so: only the others count.
+      const self = actor === 'person' ? undefined : actor.session
+      const busy = was.links.sessions.filter((s) => s !== self && world.working(s))
       if (busy.length && !change.force) {
         return refuse(`item ${n} links to a session still at work (${busy.join(', ')}); wait for it, or give --force --reason "<why>"`)
       }
