@@ -208,7 +208,7 @@ try {
   }
 
   // 0.1.7.
-  await phone.locator('.phone-session', { hasText: 'Web' }).click()
+  await phone.locator('.phone-session .ps-title', { hasText: 'Web' }).click()
   check('with an older app, the conversation is there', await until(async () => (await chat.innerText()).includes('Said earlier')))
   await phone.waitForTimeout(1000)
   check('no photo is offered', (await photo.count()) === 0)
@@ -224,7 +224,7 @@ try {
 
   // Updated to 0.1.8, which knows of photos and changes but does not say so.
   become('0.1.8')
-  await phone.locator('.phone-session', { hasText: 'Web' }).click()
+  await phone.locator('.phone-session .ps-title', { hasText: 'Web' }).click()
   check('updated, it offers what there is then: the changes', await until(async () => (await changes.count()) === 1))
   check('and photos', (await photo.count()) === 1)
   check('but not yet to write to a session that is not running', !(await box.isEnabled()))
