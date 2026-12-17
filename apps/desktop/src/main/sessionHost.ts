@@ -29,6 +29,7 @@ import { AGENT_ENDED_MARK, type CliReply } from '@oyakata/core'
 import type { AgentEvent, StatusSource, TerminalSize } from '../shared/api'
 import type { PermissionHolder } from '../host/hookServer'
 import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
+import { whyReplaced } from '../shared/hostRenewal'
 import { copyHostFiles, copyOf, hostPipePath, pruneHostFiles, pruneHostSockets, runtimeFolder, type HostRuntime } from './hostFiles'
 import { hideInLog } from './appLog'
 import { StatusTracker, type TrackedStatus } from '../shared/statusTracker'
@@ -626,26 +627,31 @@ let hostProcess: HostProcess | null = null
 let lastHost: HostProcess | null = null
 /** After the host could not be started, the terminals run in this process. */
 let hostUnavailable = false
-/** The host found running runs other code than the host this app would start (an earlier version's). */
-let hostOfOtherCode = false
+/** An installed app, not a development build: it goes on with a host of an earlier version where it can (see hostRenewal.ts). */
+let installed = false
+/** Why the host found running, an earlier version's, is replaced; null when the app goes on with it. */
+let replacedBecause: string | null = null
 let ownFingerprint: string | null = null
+/** The mark of the host this app would start. Tests may give one, which the host they start is then told to say as well. */
 function fingerprint(): string {
-  ownFingerprint ??= hostFingerprint(hostScript, ptyVersion(), runtimeLabel(process.versions))
+  ownFingerprint ??= process.env.OYAKATA_HOST_FINGERPRINT || hostFingerprint(hostScript, ptyVersion(), runtimeLabel(process.versions))
   return ownFingerprint
 }
 
 /**
  * Where the host's script is and where it writes what it is (the app's data folder); the Electron
  * its copy is made of (or null, to run it from the app's own files), the folder its copies go in (`home`), and the terminal library's
- * folder. With `OYAKATA_SESSION_HOST=0`, every terminal runs in this process.
+ * folder; and whether this is an installed app (see hostRenewal.ts). With `OYAKATA_SESSION_HOST=0`,
+ * every terminal runs in this process.
  */
-export function initSessionHost(options: { dataDir: string; script: string; runtime: HostRuntime | null; home: string; ptyDir: string; linkRuntime: boolean }): void {
+export function initSessionHost(options: { dataDir: string; script: string; runtime: HostRuntime | null; home: string; ptyDir: string; linkRuntime: boolean; installed: boolean }): void {
   dataDir = options.dataDir
   hostScript = options.script
   runtime = options.runtime
   hostHome = options.home
   ptyDir = options.ptyDir
   linkRuntime = options.linkRuntime
+  installed = options.installed
   if (process.env.OYAKATA_SESSION_HOST === '0') hostUnavailable = true
 }
 
@@ -815,8 +821,10 @@ async function findHost(): Promise<HostConnection | null> {
     hostExe = typeof answer.hello.execPath === 'string' ? answer.hello.execPath : ''
     foundRuntime = copyOf(hostHome, hostExe)
     foundFingerprint = typeof answer.hello.fingerprint === 'string' && /^[0-9a-f]{16}$/.test(answer.hello.fingerprint) ? answer.hello.fingerprint : ''
-    // Another version's host speaks these messages too; it is replaced at once (see host()).
-    hostOfOtherCode = !!answer.hello.fingerprint && !!fingerprint() && answer.hello.fingerprint !== fingerprint()
+    // Another version's host speaks these messages too: the app goes on with it, or replaces it at once (see host()).
+    replacedBecause = whyReplaced(answer.hello, { fingerprint: fingerprint(), installed })
+    if (!replacedBecause && answer.hello.fingerprint !== fingerprint())
+      console.warn(`A session host of an earlier version runs on, with ${answer.hello.terminals?.length ?? 0} terminals (its code ${foundFingerprint}, this version's ${fingerprint()})`)
     return connectionOn(answer.socket, answer.hello)
   }
   answer.socket.write(messageLine({ t: 'stop' }))
@@ -921,22 +929,22 @@ async function host(): Promise<HostConnection | null> {
   if (connection && !connection.closed) return connection
   connecting ??= (async () => {
     const found = await findHost()
-    if (found && hostOfOtherCode) {
-      // An earlier version's host (the app was updated while it ran on): replaced at once, before
-      // any session is taken up, so nothing runs on old code. Its sessions start again on the new
-      // one, continuing their conversations, and those cut off mid-turn are asked to go on (as
-      // after any restart: see working-sessions.json in index.ts). Meanwhile the host is not
-      // marked unavailable: a session started then (a chat-only one, which waits for nothing else)
-      // waits for the new one, rather than being told there is none.
+    if (found && replacedBecause) {
+      // An earlier version's host that cannot run on with this one (see hostRenewal.ts): replaced at
+      // once, before any session is taken up. Its sessions start again on the new one, continuing
+      // their conversations, and those cut off mid-turn are asked to go on (as after any restart:
+      // see working-sessions.json in index.ts). Meanwhile the host is not marked unavailable: a
+      // session started then (a chat-only one, which waits for nothing else) waits for the new one,
+      // rather than being told there is none.
       connection = found
       const ending = Date.now()
       const sessions = found.found.size
       await endHost(5000)
-      console.warn(`Replaced a session host of other code: it ran ${sessions} terminals and took ${((Date.now() - ending) / 1000).toFixed(1)} s to end`)
+      console.warn(`Replaced a session host of other code, as ${replacedBecause}: it ran ${sessions} terminals and took ${((Date.now() - ending) / 1000).toFixed(1)} s to end`)
       // Tests: an old host slow to end, as one with many agents' processes to end is.
       const slow = Number(process.env.OYAKATA_TEST_HOST_STOP_MS)
       if (slow > 0) await new Promise((done) => setTimeout(done, slow))
-      hostOfOtherCode = false
+      replacedBecause = null
       return startHost()
     }
     return found ?? (await startHost())

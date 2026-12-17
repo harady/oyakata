@@ -152,6 +152,10 @@ jobs:
           commit=$(git rev-parse HEAD)
           version=$(node -p "require('./apps/desktop/package.json').version")
           test "$commit $version" = "$COMMIT $VERSION" || { echo "This is $version at $commit, not $VERSION at $COMMIT"; exit 1; }
+      # Once, on Linux, as CI checks it: the record is the same on every system.
+      - name: Check it was decided whether running sessions must move to this version's session host
+        if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish == 'true' && matrix.system == 'linux'
+        run: node scripts/host-changes.mjs --must
       - if: steps.chosen.outputs.run == 'true'
         run: pnpm typecheck
       - if: steps.chosen.outputs.run == 'true'

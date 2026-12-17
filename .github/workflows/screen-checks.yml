@@ -24,6 +24,9 @@ on:
       pr:
         description: 'The number of a pull request from this repository, to check it merged into main. Empty: the branch'
         default: ''
+      host:
+        description: 'The version of an earlier session host to run the checks with (0.1.11; see apps/desktop/e2e/hosts). Empty: its own'
+        default: ''
   pull_request:
     types: [labeled]
 
@@ -130,6 +133,7 @@ jobs:
         shell: bash
         env:
           CHECKS: ${{ matrix.checks }}
+          OYAKATA_E2E_HOST: ${{ inputs.host }}
           # The machine runs nothing else: no waiting for a turn (e2e/turn.mjs).
           OYAKATA_E2E_TURN: '0'
           OYAKATA_E2E_CHECK_MINUTES: '6'

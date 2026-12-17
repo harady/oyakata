@@ -25,6 +25,9 @@
 // `.scratch/e2e-first/`. More failures than that are taken for something broken, and not run again.
 // (.github/workflows/screen-checks.yml sets it, where nobody is there to look and try again.)
 //
+// OYAKATA_E2E_HOST=<version> runs the checks with the session host of that earlier version (hosts/<version>.cjs) in
+// place of the app's own: as after an update that let the host run on.
+//
 // An error nothing caught in the app's main process fails the check that caused it, with the
 // error shown: a test run writes it to the file named by OYAKATA_E2E_UNCAUGHT instead of showing
 // the system's error box (see main/index.ts), and the check itself might not notice. An app that
@@ -57,6 +60,13 @@ wrapHeavy(label)
 takeTurn(label, asked.length ? 'checks' : 'all')
 
 const limitMinutes = Number(process.env.OYAKATA_E2E_CHECK_MINUTES) || 0
+const hostVersion = process.env.OYAKATA_E2E_HOST ?? ''
+const hostScript = hostVersion && join(here, 'hosts', `${hostVersion}.cjs`)
+if (hostScript && !existsSync(hostScript)) {
+  console.error(`There is no session host of ${hostVersion} in ${join(here, 'hosts')}`)
+  process.exit(2)
+}
+if (hostScript) console.log(`With the session host of ${hostVersion}`)
 const againAtMost = Number(process.env.OYAKATA_E2E_AGAIN) || 0
 let failed = []
 const unsteady = []
@@ -82,6 +92,7 @@ async function runCheck(name, place) {
     env: {
       ...process.env,
       OYAKATA_E2E_UNCAUGHT: uncaughtFile,
+      ...(hostScript ? { OYAKATA_HOST_SCRIPT: hostScript } : {}),
       [CLEANUP_REPORT]: cleanupFile,
       [SWEEP_PARENT]: swept ? String(process.pid) : '',
     },

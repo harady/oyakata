@@ -1,0 +1,7 @@
+{
+  "renewal": 1,
+  "why": "A chat's stream is read for its status only: a question named again in the answer to a hello says again that the session needs you, as it did when asked. Nothing running must move.",
+  "script": "fe4c578ecc9a7fe9",
+  "terminalLibrary": "1.1.0, patch 18151dfd08c5191c, Windows part npm:node-pty@1.2.0-beta.13",
+  "electron": "45.6.1"
+}
