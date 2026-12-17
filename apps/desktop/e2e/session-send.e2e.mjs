@@ -15,7 +15,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { advanceMainTime, advancePageTime } from './testClock.mjs'
+import { advanceMainTime, advancePageTime, shortenMainWaits } from './testClock.mjs'
 import { giveCue, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -244,9 +244,10 @@ process.stdin.on('data', (d) => {
   }
 })
 // Told by the test through a file: 'work' starts a long turn, 'stop' ends it, 'exit' ends the agent.
+// They are for Lead, never for another Claude Code beside it (Worker): either could take one.
 setInterval(() => {
   const cue = out('cue')
-  if (!existsSync(cue)) return
+  if (process.env.OYAKATA_SESSION_ID !== 's_lead' || !existsSync(cue)) return
   // The test may be writing it just now: Windows then refuses the read or the removal. Next tick.
   let what
   try {
@@ -357,6 +358,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 // How long keys pressed in a terminal (the app's own as well) keep a message from being typed
 // there (MAIL_AFTER_INPUT_MS in terminalMail.ts), and a little more.
 const MAIL_AFTER_INPUT_MS = 5500
+// The app's own waits in sessionMail.ts, made shorter where this check has to see the end of one.
+const AGAIN_MS = 2_000
+const ANSWER_WITHIN_MS = 7_000
+const MID_TURN_AGAIN_MS = 10_000
+const TURN_START_MS = 20_000
 let failed = 0
 const check = (name, ok, detail = '') => {
   if (!ok) failed++
@@ -585,6 +591,8 @@ try {
   cue('claude', 'work')
   check('the Claude stand-in works', await until(async () => (await statusOf('Lead')) === 'Working'), String(await statusOf('Lead')))
   await menuOverLead()
+  // Tried again every second meanwhile, so more than once while nothing may be typed.
+  await shortenMainWaits(app, { [MID_TURN_AGAIN_MS]: 1_000 })
   const held = await send('--to', 'Lead', '--message', 'Wait for me')
   check(
     'a message to Claude Code at work, its input box covered, is held, saying so',
@@ -595,15 +603,18 @@ try {
   check('nothing is typed over the screen', !read('claude', 'paste').includes('Wait for me'))
   cue('claude', 'close')
   check('once its box is back, it is typed in and sent, as it works on', await until(() => read('claude', 'queued').includes('Wait for me'), 30_000), read('claude', 'paste').slice(0, 300))
+  await shortenMainWaits(app, {})
   check('into the turn under way: no turn of its own', (await statusOf('Lead')) === 'Working', String(await statusOf('Lead')))
   cue('claude', 'stop')
 
   // An agent answers with the command: Codex to the Claude stand-in, as from the Codex session,
   // watching it first (a session it did not start), to be told when the turn it starts is over.
+  // The stand-in sent no hooks for the first message: the app lets the next one in once the while a
+  // turn has to start is over.
+  await advanceMainTime(app, TURN_START_MS)
   const asks = await send('--to', 'Codex lane', 'watch please, then answer please')
   check('a third message goes', asks.ok, JSON.stringify(asks))
   check('Codex watches Lead with the command', await until(() => /Watching "Lead": this session is told the next time it finishes its turn or waits for a person/.test(read('codex', 'sent')), 45_000), read('codex', 'sent'))
-  // The stand-in sends no hooks for the first message, so the app eventually lets the next one in.
   check('Codex sends its answer with the command', await until(() => /Sent to "Lead"/.test(read('codex', 'sent')), 45_000), read('codex', 'sent'))
   check(
     'it reaches the Claude stand-in, saying it came from the Codex session and how to answer it',
@@ -614,6 +625,7 @@ try {
   )
   const fourth = await send('--to', 'Codex lane', 'one too many')
   check('a session sends at most 3 messages a minute', !fourth.ok && /this session has sent 3 messages in the last minute/.test(fourth.message), JSON.stringify(fourth))
+  await advancePageTime(page, MAIL_AFTER_INPUT_MS)
   check(
     'once Lead’s turn is over, Codex is told, as the one watching it',
     await until(() => read('codex', 'paste').includes('[Oyakata: the session "Lead" (Claude) you watch finished its turn.'), 45_000),
@@ -687,7 +699,9 @@ try {
   await page.keyboard.type('1zz')
   check('answered in the terminal, and words typed into the box at once', await until(() => read('claude', 'answered').split('\n').filter(Boolean).length === 1, 10_000))
   await typedOver
-  await sleep(6000)
+  // Past the while the app gives an Enter to be taken before it presses another.
+  await advancePageTime(page, MAIL_AFTER_INPUT_MS)
+  await sleep(2000)
   check('it is never sent with their words, left in the box', read('claude', 'enter').length === entersThen && !read('claude', 'queued').includes('Typed over'), read('claude', 'queued').slice(-200))
   // One cue at a time: the stand-in reads it every tenth of a second.
   cue('claude', 'clear-box')
@@ -709,6 +723,8 @@ try {
     fetch(codexUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_codex', cwd: userData, args }) }).then((r) => r.json())
   // A minute on, so the messages sent above count no more.
   await advanceMainTime(app, 61_000)
+  // Not taken in time, so the command's own wait is seen to its end; and tried again more often from here.
+  await shortenMainWaits(app, { [ANSWER_WITHIN_MS]: 1_500, [AGAIN_MS]: 500 })
   const behind = await asCodex('session', 'send', '--to', 'Lead', '--message', 'Behind the choice')
   check(
     'a message to one at rest behind choices of its own is held, the answer saying why',
@@ -724,8 +740,11 @@ try {
     await until(() => stillHeld() === 1 && read('codex', 'paste').includes('[Oyakata: your message to the session "Lead" (sent at '), 20_000),
     read('codex', 'paste').slice(-400),
   )
-  await sleep(5000)
-  check('once only', stillHeld() === 1, String(stillHeld()))
+  // Nothing holds another one back from Codex: the keys of the first are aged, and its turn is over.
+  await advancePageTime(page, MAIL_AFTER_INPUT_MS)
+  await sleep(2500)
+  check('once only, though tried again several times', stillHeld() === 1, String(stillHeld()))
+  await shortenMainWaits(app, {})
   const entersAtChoice = read('claude', 'enter').length
   cue('claude', 'close')
   // With its Enter: one coming late would be counted below, as the agent works on.
@@ -762,6 +781,7 @@ try {
     (await until(() => (read('codex', 'sent').match(/Held for "Lead"/g) ?? []).length === 1, 20_000)) && !read('codex', 'sent').includes('Sent to "Lead", into the turn'),
     read('codex', 'sent'),
   )
+  await advancePageTime(page, MAIL_AFTER_INPUT_MS)
   check(
     'Lead stops first: its sender is told the message was not delivered',
     await until(() => read('codex', 'received').includes('[Oyakata: your message to the session "Lead" was not delivered: it stopped before it could take it.]'), 45_000),
@@ -780,6 +800,9 @@ try {
     await until(() => /Started "Worker"[\s\S]*it tells this session each time it finishes a turn or waits for a person/.test(read('codex', 'started')), 60_000),
     read('codex', 'started'),
   )
+  // Its first message in, the time it takes to be ready is over: Codex's own keys are aged now.
+  await until(() => read('claude', 'paste').includes('report test'), 60_000)
+  await advancePageTime(page, MAIL_AFTER_INPUT_MS)
   check(
     'once the new session finishes its turn, Codex is told so, with its answer',
     await until(() => read('codex', 'paste').includes('[Oyakata: the session "Worker" (Claude) you started finished its turn. Its answer:]\n\nWorker answer: all done.'), 60_000),
@@ -792,30 +815,37 @@ try {
   const mine = await send('--to', 'Worker', '--wait', '--timeout', '60', 'my own question')
   check('a shell waits for the answer to its own message', mine.ok && mine.message === 'Answer to the follow-up.', JSON.stringify(mine))
   check('the end of a turn a person asked for notifies', await until(async () => (await finishedNotes('Worker')) === 1, 30_000), String(await finishedNotes('Worker')))
+  // That turn is reported to Codex too: told before the clock is moved on below, so nothing of it holds up what follows.
+  await advancePageTime(page, MAIL_AFTER_INPUT_MS)
+  check('and is reported to Codex', await until(() => read('codex', 'received').includes('Answer to the follow-up.'), 30_000), read('codex', 'paste').slice(-300))
   const fromShell = await command('session', 'new', '--agent', 'claude', '--report')
   check('a shell cannot ask for reports (they would run as commands)', !fromShell.ok && /--report tells an agent; this session is a shell/.test(fromShell.message), JSON.stringify(fromShell))
 
   // One that is stopped from outside (closed, or restarted: both kill it) while a message waits
   // for it: the sender is told it was not delivered, as when it ends by itself.
+  const startsBefore = started('claude').length
   await page.locator('.pane-head button', { hasText: 'Restart' }).first().click()
   // Started again, it has no turn yet: one turn, as above, brings it to rest.
-  let working = false
-  for (let i = 0; i < 12 && !working; i++) {
-    await sleep(2500)
-    if (!existsSync(out('claude', 'cue'))) cue('claude', 'work')
-    working = await until(async () => (await statusOf('Lead')) === 'Working', 2500)
-  }
-  if (!working) throw new Error('Lead did not start again')
+  if (!(await until(() => started('claude').length > startsBefore, 30_000))) throw new Error('Lead was not started again')
+  if (!(await cueUntil('claude', 'work', async () => (await statusOf('Lead')) === 'Working'))) throw new Error('Lead did not start again')
   if (!(await cueUntil('claude', 'stop', async () => (await statusOf('Lead')) === 'Done'))) throw new Error('Lead did not come to rest')
   await menuOverLead()
   const notDelivered = () => (read('codex', 'received').match(/your message to the session "Lead" was not delivered: it stopped before it could take it\./g) ?? []).length
   const notDeliveredBefore = notDelivered()
   await advanceMainTime(app, 61_000)
+  await shortenMainWaits(app, { [ANSWER_WITHIN_MS]: 1_500 })
   const heldForKill = await asCodex('session', 'send', '--to', 'Lead', '--message', 'Held when killed')
   check('a message to Lead behind its own choices is held', heldForKill.ok && /^Held for "Lead"/.test(heldForKill.message), JSON.stringify(heldForKill))
   const watching = await asCodex('session', 'watch', 'Lead')
   check('Codex watches Lead', watching.ok, JSON.stringify(watching))
+  const toldItStopped = () => read('codex', 'received').includes('[Oyakata: the session "Lead" (Claude) you watch stopped before it finished a turn.]')
+  await advancePageTime(page, MAIL_AFTER_INPUT_MS)
+  await shortenMainWaits(app, { [TURN_START_MS]: 500 })
   await page.evaluate(() => window.oyakata.kill('s_lead'))
+  // Codex is told both, each on its own: the second once the first is out of the way.
+  await until(() => notDelivered() > notDeliveredBefore || toldItStopped(), 30_000)
+  await advancePageTime(page, MAIL_AFTER_INPUT_MS)
+  await advanceMainTime(app, TURN_START_MS)
   check(
     'Lead is stopped from outside: its sender is told the message was not delivered',
     await until(() => notDelivered() === notDeliveredBefore + 1, 30_000),
@@ -823,7 +853,7 @@ try {
   )
   check(
     'and the one watching it is told it stopped',
-    await until(() => read('codex', 'received').includes('[Oyakata: the session "Lead" (Claude) you watch stopped before it finished a turn.]'), 30_000),
+    await until(toldItStopped, 30_000),
     read('codex', 'received').slice(-300),
   )
   await sleep(2000)

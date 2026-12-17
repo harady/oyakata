@@ -87,6 +87,12 @@ async function open(vendor, standIn) {
       await box.press('Enter')
     },
     card: (text) => page.locator('.chat-sent-card', { hasText: text }),
+    // Said a while after the app hears that the agent ended (SENT_SETTLE_MS in chat.tsx): the
+    // window's clock is moved on a second at a time until it is (see clock.install below).
+    shownAsLost: (text) => until(async () => {
+      await page.clock.fastForward(1_000)
+      return (await page.locator('.chat-sent-card', { hasText: text }).innerText()).includes('Not delivered?')
+    }, 30000),
     restart: () => page.getByRole('button', { name: 'Restart' }).first().click(),
   }
 }
@@ -152,7 +158,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
   return process.platform === 'win32' ? `node "${fake}"` : `node '${fake}'`
 })
 try {
-  const { log, openNow, endNow, send, card, restart, page } = codex
+  const { log, openNow, endNow, send, card, shownAsLost, restart, page } = codex
   const received = (method) => linesOf(log).filter((l) => l.method === method)
 
   check('Codex is asked to open the conversation', await until(() => received('thread/resume').length === 1, 30000))
@@ -160,8 +166,9 @@ try {
   check('a message sent while Codex opens waits in the chat', await until(async () => (await card('lost with the first start').count()) === 1))
   await pause(700)
   check('and is not given to Codex yet', received('turn/start').length === 0, JSON.stringify(received('turn/start')))
+  await page.clock.install()
   writeFileSync(endNow, '')
-  check('ended before it opened, the message shows as not delivered', await until(async () => (await card('lost with the first start').innerText()).includes('Not delivered?'), 30000))
+  check('ended before it opened, the message shows as not delivered', await shownAsLost('lost with the first start'))
 
   rmSync(endNow)
   await restart()
@@ -223,14 +230,15 @@ setInterval(() => {
   return 'claude'
 })
 try {
-  const { log, endNow, send, card, restart } = claude
+  const { log, endNow, send, shownAsLost, restart, page } = claude
   const received = (method) => linesOf(log).filter((l) => l.method === method)
 
   check('Claude Code is started', await until(() => received('started').length === 1, 30000))
   await send('given to a start that ends')
   check('a message sent while it starts reaches its process', await until(() => received('user').length === 1))
+  await page.clock.install()
   writeFileSync(endNow, '')
-  check('ended without taking it, the message shows as not delivered', await until(async () => (await card('given to a start that ends').innerText()).includes('Not delivered?'), 30000))
+  check('ended without taking it, the message shows as not delivered', await shownAsLost('given to a start that ends'))
 
   rmSync(endNow)
   await restart()

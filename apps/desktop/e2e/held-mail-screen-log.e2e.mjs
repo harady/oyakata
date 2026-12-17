@@ -7,6 +7,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { shortenMainWaits } from './testClock.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -75,14 +76,17 @@ try {
   const cliFile = join(sender, 'cli-url')
   assert(await until(() => existsSync(cliFile) && readFileSync(cliFile, 'utf8').startsWith('http')), 'the sender started')
   await page.clock.install()
+  // The command's own wait is seen to its end (ANSWER_WITHIN_MS in sessionMail.ts), and what is held
+  // is tried again more often (AGAIN_MS there).
+  await shortenMainWaits(app, { 7_000: 1_500, 2_000: 500 })
   const sent = await fetch(readFileSync(cliFile, 'utf8'), {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ session: 's-sender', args: ['session', 'send', '--to', 'Receiver', '--message', 'Wait for the box.'] }),
   }).then((r) => r.json())
   assert.equal(sent.ok, true, JSON.stringify(sent))
   assert.doesNotMatch(sent.message, /^Sent/, 'the message is held: ' + sent.message)
-  // Tried again every few seconds; nothing is told within the first minute.
-  await new Promise((done) => setTimeout(done, 5_000))
+  // Tried again several times; nothing is told within the first minute.
+  await new Promise((done) => setTimeout(done, 2_000))
   assert.deepEqual(told(), [], 'nothing is told before a minute')
   await page.clock.fastForward(61_000)
   assert(await until(() => told().length > 0), 'the log is told after a minute without an input box')
@@ -95,7 +99,7 @@ try {
   assert.match(line, /\(page \d+, 1 windows open\)$/)
   // Once in an idle period, however long it stays held.
   await page.clock.fastForward(61_000)
-  await new Promise((done) => setTimeout(done, 5_000))
+  await new Promise((done) => setTimeout(done, 2_000))
   assert.equal(told().length, 1, 'told once')
   console.log('Held mail with no input box told the log once what the screen shows instead.')
 } finally {
