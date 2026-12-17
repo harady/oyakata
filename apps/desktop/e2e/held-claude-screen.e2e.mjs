@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
-import { advanceMainTime } from './testClock.mjs'
+import { advanceMainTime, shortenMainWaits } from './testClock.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
@@ -113,6 +113,9 @@ try {
     await page.locator('.sidebar .session').filter({ has: page.getByText(title, { exact: true }) }).locator('.status[title="Done"]').waitFor()
   }
   await page.clock.install()
+  // A command whose message is held answers sooner (ANSWER_WITHIN_MS in sessionMail.ts), and what is
+  // held is tried again more often (AGAIN_MS there).
+  await shortenMainWaits(app, { 7_000: 1_500, 2_000: 500 })
   await page.getByText('Sending bench', { exact: true }).first().click()
   const cliFile = join(sender, 'cli-url')
   assert(await until(() => existsSync(cliFile) && readFileSync(cliFile, 'utf8').startsWith('http')))
@@ -190,7 +193,7 @@ try {
   await page.keyboard.type('Try "fix typecheck errors"')
   assert(await until(() => existsSync(draft)), 'typing again made a new draft')
   await page.clock.fastForward(5_000)
-  assert(!(await until(arrived, 3_000)), 'a new draft still holds the message after Ctrl+C')
+  assert(!(await until(arrived, 2_000)), 'a new draft still holds the message after Ctrl+C')
   await page.keyboard.press('Control+C')
   assert(await until(() => !existsSync(draft)), 'Ctrl+C cleared the new draft')
   await page.clock.fastForward(5_000)

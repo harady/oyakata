@@ -8,6 +8,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { advancePageTime, shortenMainWaits } from './testClock.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -121,17 +122,29 @@ const until = async (fn, timeout = 15_000) => {
 const read = (cwd, name) => (existsSync(join(cwd, name)) ? readFileSync(join(cwd, name), 'utf8') : '')
 
 try {
-  await app.firstWindow()
+  const page = await app.firstWindow()
   const cliFile = join(sender, 'cli-url')
   assert(await until(() => existsSync(cliFile) && readFileSync(cliFile, 'utf8').startsWith('http'), 30_000), 'the sender should start')
+  // The stand-in's turns are over at once: one can end while the message is tried in the middle of it,
+  // and it is then tried again only after a while (MID_TURN_AGAIN_MS in sessionMail.ts).
+  await shortenMainWaits(app, { 10_000: 1_000 })
   const message = 'A word sent while an old message waits in the box.'
-  const sent = await fetch(readFileSync(cliFile, 'utf8'), {
+  // Answered once it is typed in, or held for a while: meanwhile the screen is looked at.
+  const sent = fetch(readFileSync(cliFile, 'utf8'), {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ session: 's-sender', args: ['session', 'send', '--to', 'Receiver', '--message', message] }),
   }).then((r) => r.json())
-  assert.equal(sent.ok, true, JSON.stringify(sent))
-  assert(await until(() => read(receiverCwd, 'submitted').includes(message), 90_000), 'the message should go in: ' + read(receiverCwd, 'submitted'))
-  assert((read(receiverCwd, 'enters').match(/enter/g) ?? []).length >= 3, 'its first Enter should have been pressed again: ' + read(receiverCwd, 'enters'))
+  const enters = () => (read(receiverCwd, 'enters').match(/enter/g) ?? []).length
+  // The waits between (LEFTOVER_ENTER_MS till Enter is pressed again, and MAIL_AFTER_INPUT_MS after
+  // each input till a message is typed, in terminalMail.ts) go by the window's clock: it is moved on.
+  assert(await until(() => enters() === 1, 30_000), 'Enter should be pressed on the message left in the box')
+  await advancePageTime(page, 20_000)
+  assert(await until(() => enters() === 2, 30_000), 'its Enter, not heard, should be pressed again: ' + enters())
+  assert(await until(() => read(receiverCwd, 'submitted').includes(left)), 'the message left in the box should go: ' + read(receiverCwd, 'submitted'))
+  await advancePageTime(page, 5_000)
+  assert(await until(() => read(receiverCwd, 'submitted').includes(message), 60_000), 'the message should go in: ' + read(receiverCwd, 'submitted'))
+  const answer = await sent
+  assert.equal(answer.ok, true, JSON.stringify(answer))
   const messages = read(receiverCwd, 'submitted').split('---').map((m) => m.trim()).filter(Boolean)
   assert.equal(messages.length, 2, 'two messages in all: ' + JSON.stringify(messages))
   assert.equal(messages[0], left, 'the message left in the box goes first, on its own')

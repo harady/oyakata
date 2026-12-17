@@ -10,15 +10,18 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { advanceMainTime } from './testClock.mjs'
+import { advanceMainTime, advancePageTime } from './testClock.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const userData = tempFolder('unsent-enter-')
 const sender = join(userData, 'sender')
-// Longer than a hidden view is kept unused (30 seconds), so the view has to be kept for it.
-const READY_MS = 40_000
+// How long a hidden view is kept unused (RELEASE_MS in terminalLifecycle.ts): one whose box still
+// holds a message has to be kept for longer.
+const RELEASE_MS = 30_000
+// The agents hear Enter once the test says they are ready.
+const readyFile = join(userData, 'ready')
 // The least time between two sessions asked to go on (GO_ON_GAP_MS in packages/core/src/goOn.ts):
 // the two in front go first, one after the other, then the one behind. The computer's room is
 // given in a file, ample, so that the check does not wait on how busy the computer is.
@@ -34,7 +37,7 @@ mkdirSync(sender)
 for (const { cwd } of receivers) mkdirSync(cwd)
 const script = join(userData, 'stand-in.mjs')
 writeFileSync(script, String.raw`
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 
 const [kind, ...args] = process.argv.slice(2)
 if (args.includes('--version')) {
@@ -44,8 +47,6 @@ if (args.includes('--version')) {
 if (!process.env.OYAKATA_CLI_URL) process.exit(0)
 writeFileSync('cli-url', process.env.OYAKATA_CLI_URL)
 if (kind === 'claude') {
-  // Getting ready from the first paste on: the sessions are asked to go on in turn, a while apart.
-  let started = 0
   const rule = '─'.repeat(process.stdout.columns || 80)
   // What the box shows: a paste's words, or Claude Code's stand-in for one of several lines.
   let box = ''
@@ -72,7 +73,6 @@ if (kind === 'claude') {
       const lines = pasted.split(/\r\n|\r|\n/).length
       box = lines > 1 ? '[Pasted text #1 +' + (lines - 1) + ' lines]' : pasted
       input = input.slice(0, start) + input.slice(end + 6)
-      started ||= Date.now()
       appendFileSync('enters', 'paste\n')
       draw()
     }
@@ -84,7 +84,7 @@ if (kind === 'claude') {
     for (const [i, part] of parts.entries()) {
       if (part) appendFileSync('enters', 'key\n')
       if (i === parts.length - 1) break
-      const ready = started > 0 && Date.now() - started >= ${READY_MS}
+      const ready = existsSync(${JSON.stringify(readyFile)})
       appendFileSync('enters', (ready ? 'taken' : 'dropped') + '\n')
       if (!ready || !box) continue
       appendFileSync('submitted', pasted + '\n---\n')
@@ -188,8 +188,20 @@ try {
   await new Promise((done) => setTimeout(done, 3000))
   assert.equal(read(behind.cwd, 'submitted').includes(early), false, 'the message should not go in over the request in the box')
   assert.equal(given(behind).filter((x) => x === 'paste').length, 1, 'nothing more should be pasted over the request: ' + given(behind).join(', '))
+  // Its view has been hidden for longer than one is kept unused. Those due to go are looked for when
+  // another is hidden: the sender's, as someone shows the tab beside it. This one is still in use.
+  const views = () => page.locator('.xterm').count()
+  const viewsThen = await views()
+  await advancePageTime(page, RELEASE_MS + 1_000)
+  await page.locator('.pane .tab', { hasText: typed.title }).first().click()
+  assert.equal(await views(), viewsThen, 'the view of one whose box still holds a message is kept')
+  await page.locator('.pane .tab', { hasText: 'Sender' }).first().click()
+  const unheard = () => given(behind).filter((x) => x === 'dropped').length
+  const unheardThen = unheard()
+  assert(await until(() => unheard() >= Math.max(3, unheardThen + 1), 20_000), `Enter should be pressed again, its view hidden for long: ${given(behind).join(', ')}`)
   // Enter is pressed again until the stand-in, ready at last, takes it.
-  assert(await until(() => read(behind.cwd, 'submitted').includes(goOn), GAP_MS + READY_MS + 20_000),
+  writeFileSync(readyFile, '')
+  assert(await until(() => read(behind.cwd, 'submitted').includes(goOn), 20_000),
     `the request to go on should be sent once its agent is ready (Enters: ${given(behind).join(', ')})`)
   const enters = given(behind).filter((x) => x !== 'paste')
   const turns = readFileSync(`${roomFile}.turns`, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
@@ -200,7 +212,9 @@ try {
   console.log(`The visible sessions were granted their turns first (${order.join(', ')}).`)
   assert(enters.filter((e) => e === 'dropped').length >= 3, `Enter should have been pressed again while it was getting ready: ${enters.join(', ')}`)
   console.log(`The request to go on was sent after ${enters.length - 1} Enters went unheard.`)
-  // Then a message from another session goes in, as usual, nothing left in the box.
+  // Then a message from another session goes in, as usual, nothing left in the box, once the app's
+  // own Enter is some seconds past (MAIL_AFTER_INPUT_MS in terminalMail.ts).
+  await advancePageTime(page, 5_500)
   const message = 'A word after the restart.'
   await send(message)
   assert(await until(() => read(behind.cwd, 'submitted').includes(message), 30_000), 'the message should go in: ' + read(behind.cwd, 'submitted'))
