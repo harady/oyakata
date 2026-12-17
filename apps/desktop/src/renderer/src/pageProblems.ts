@@ -1,7 +1,7 @@
 // What goes wrong in a window's page, for the app's log (see FOR_THE_LOG). The log can be handed
 // to someone else, so a line holds no words of a conversation and no path: an error's message can
 // quote either, so only its kind, where it was thrown and the components around it are written.
-import { FOR_THE_LOG } from '../../shared/pageLog'
+import { FOR_THE_LOG } from '../../shared/pageLog.ts'
 
 /** A page that fails over and over must not fill the log. */
 const MOST_LINES = 30
@@ -20,7 +20,13 @@ export function errorLine(where: string, error: unknown, componentStack?: string
   const name = e && /^[\w$]{1,60}$/.test(e.name) ? e.name : typeof error
   // React's own number for its own errors says what happened, and quotes nothing.
   const react = e?.message.match(/(?:Minified React error #\d{1,4}|Maximum update depth exceeded)/)?.[0]
-  const places = [...(e?.stack ?? '').matchAll(/^\s*at .*?([\w.-]+\.(?:m?js|tsx?))(?:\?[^:)]*)?:(\d+):(\d+)\)?\s*$/gm)]
+  // A stack starts with the message, and a line of it can look like a frame. Only what follows the
+  // message is read; if the message is not there as it is now, no line can be told from a frame.
+  const message = e?.message ?? ''
+  const stack = e?.stack ?? ''
+  const end = message ? stack.indexOf(message) : 0
+  const frames = end < 0 ? '' : stack.slice(end + message.length)
+  const places = [...frames.matchAll(/^\s*at .*?([\w.-]+\.(?:m?js|tsx?))(?:\?[^:)]*)?:(\d+):(\d+)\)?\s*$/gm)]
     .slice(0, 6)
     .map((m) => `${m[1]}:${m[2]}:${m[3]}`)
   const components = [...(componentStack ?? '').matchAll(/^\s*(?:at |in )?([\w$.]{1,60})/gm)].map((m) => m[1]!).slice(0, 24)
