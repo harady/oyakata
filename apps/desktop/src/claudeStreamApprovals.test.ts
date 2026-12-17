@@ -131,3 +131,15 @@ test('a chat taken up asks again what Claude Code says it still waits for, each 
   assert.deepEqual(c.open(), [])
   c.end()
 })
+
+test('a background subagent’s question named in the hello’s answer is asked again, and outlives the turn', () => {
+  const c = chat('taken-up-subagent')
+  c.say({ type: 'control_response', response: { subtype: 'success', request_id: 'hello-2', response: {}, pending_permission_requests: [c.request('agent-ask', undefined, undefined, 'a1b2')] } })
+  assert.equal(c.open().length, 1)
+  c.say({ type: 'result', subtype: 'success', is_error: false })
+  assert.equal(c.open().length, 1)
+  assert.deepEqual(c.answers(), [])
+  answerApproval(c.open()[0]!.id, { behavior: 'allow' })
+  assert.deepEqual(c.answers().map(([id, behavior]) => [id, behavior]), [['agent-ask', 'allow']])
+  c.end()
+})
