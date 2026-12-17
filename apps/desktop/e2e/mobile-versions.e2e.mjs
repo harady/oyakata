@@ -48,16 +48,34 @@ writeFileSync(
   ].map((l) => JSON.stringify(l)).join('\n') + '\n',
 )
 const agent = join(userData, 'stand-in-claude.mjs')
+const terminal = join(userData, 'terminal.mjs')
+writeFileSync(terminal, `
+if (process.argv.includes('models') || process.argv.includes('--version')) process.exit(0)
+const name = process.argv[2]
+process.stdout.write('\\x1b[2J\\x1b[H' + name + ' ready\\r\\nFiles checked: 12\\r\\nChecks passed: 12\\r\\n')
+process.stdin.resume()
+`)
+const terminals = [
+  { id: 's_docs', vendor: 'shell', title: 'Docs' },
+  { id: 's_build', vendor: 'antigravity', title: 'Build' },
+]
 writeFileSync(agent, `console.log(process.argv[2] === 'auth' ? '{"loggedIn":true}' : '2.1.0 (Claude Code)')\n`)
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
     version: 2,
     chosenPermissions: true,
-    sessions: [{ id: 's_web', vendor: 'claude', cwd: work, title: 'Web', createdAt: 1, lastActiveAt: Date.now() - 3_600_000, vendorSessionId: conversation }],
+    sessions: [
+      { id: 's_web', vendor: 'claude', cwd: work, title: 'Web', createdAt: 1, lastActiveAt: Date.now() - 3_600_000, vendorSessionId: conversation },
+      ...terminals.map((s) => ({ ...s, cwd: work, createdAt: 2 })),
+    ],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }],
     activeWorkbenchId: 'wb_main',
-    settings: { mobile: true, commands: { claude: `node '${agent}'` } },
+    settings: {
+      mobile: true,
+      shell: `"${process.execPath}" "${terminal}" Docs`,
+      commands: { claude: `node '${agent}'`, antigravity: `node "${terminal}" Build` },
+    },
   }),
 )
 
@@ -279,7 +297,7 @@ try {
   const named = phone.locator('.phone-computer-name')
   check('the list names the computer it is connected to (a check’s is made up, not this computer’s)', (await named.innerText()) === 'Test PC', await named.innerText())
   become('0.1.7')
-  check('an app that does not say its name has no such line', await until(async () => (await phone.locator('.phone-session').count()) === 1 && (await named.count()) === 0))
+  check('an app that does not say its name has no such line', await until(async () => (await phone.locator('.phone-session').count()) === 3 && (await named.count()) === 0))
   become('this one')
   check('and it comes back with one that does', await until(async () => (await named.count()) === 1))
 
@@ -290,7 +308,19 @@ try {
   await shot('mobile-versions-3-too-old.png')
   become('this one')
   await phone.getByRole('button', { name: 'Reload' }).click()
-  check('reloaded as a page that does, it works', await until(async () => (await phone.locator('.phone-session').count()) === 1))
+  check('reloaded as a page that does, it works', await until(async () => (await phone.locator('.phone-session').count()) === 3))
+  for (const { title, vendor } of terminals) {
+    const sample = [title + ' ready', 'Files checked: 12', 'Checks passed: 12']
+    const count = (text) => sample.filter((line) => text.includes(line)).length
+    await page.locator('.sidebar .session', { hasText: title }).first().click()
+    const desktop = () => page.locator('.pane .xterm-rows').allTextContents().then((lines) => count(lines.join(' ')))
+    check(vendor + ' shows the three sample lines on the computer', await until(async () => await desktop() === 3), String(await desktop()))
+    await phone.locator('.phone-session', { hasText: title }).click()
+    await chat.locator('.phone-note').waitFor({ timeout: 5000 })
+    check(vendor + ' lists the session but shows no lines', count(await chat.innerText()) === 0, count(await chat.innerText()) + '/3')
+    await shot('mobile-terminal-' + vendor + '-before.png')
+    await phone.goBack()
+  }
   check('nothing on the page failed', errors.length === 0, errors.join(' / '))
 } finally {
   await app.close().catch(() => {})
