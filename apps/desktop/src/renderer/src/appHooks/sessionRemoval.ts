@@ -92,6 +92,10 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
       if (!askChanges([...again.changes, ...again.ignored])) return
       removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: true, dropBranch })
     }
+    if (!removed.ok && removed.reason === 'link') {
+      alert(t('The worktree was not deleted. {path} is a link to a folder outside it and could not be removed, and deleting the worktree would delete what is in that folder too.', { path: removed.error ?? '' }))
+      return
+    }
     if (!removed.ok) {
       alert(t('The worktree could not be deleted: {error}', { error: removed.reason === 'error' ? (removed.error ?? '') : '' }))
       return

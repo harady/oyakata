@@ -1054,6 +1054,8 @@ export const ja: Readonly<Record<string, string>> = {
   'The worktree of "{title}" has changes that are not committed ({files}). Delete them too?': '「{title}」のワークツリーに、コミットしていない変更があります（{files}）。それも削除しますか？',
   '{files} and {count} more': '{files} ほか {count} 件',
   'The worktree could not be deleted: {error}': 'ワークツリーを削除できませんでした：{error}',
+  'The worktree was not deleted. {path} is a link to a folder outside it and could not be removed, and deleting the worktree would delete what is in that folder too.':
+    'ワークツリーは削除していません。{path} はワークツリーの外のフォルダへのリンクで、外せませんでした。このまま削除すると、リンク先のフォルダの中身も消えてしまいます。',
   'The branch {branch} has commits that are in no other branch. Delete it anyway?': 'ブランチ {branch} には、ほかのブランチに無いコミットがあります。それでも削除しますか？',
   'A worktree of {repo}': '{repo} のワークツリーの場所',
   'On the branch {branch}': 'ブランチ {branch}',
