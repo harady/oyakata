@@ -190,8 +190,11 @@ try {
   assert.equal(given(behind).filter((x) => x === 'paste').length, 1, 'nothing more should be pasted over the request: ' + given(behind).join(', '))
   // Its view has been hidden for longer than one is kept unused. Those due to go are looked for when
   // another is hidden: the sender's, as someone shows the tab beside it. This one is still in use.
+  const views = () => page.locator('.xterm').count()
+  const viewsThen = await views()
   await advancePageTime(page, RELEASE_MS + 1_000)
   await page.locator('.pane .tab', { hasText: typed.title }).first().click()
+  assert.equal(await views(), viewsThen, 'the view of one whose box still holds a message is kept')
   await page.locator('.pane .tab', { hasText: 'Sender' }).first().click()
   const unheard = () => given(behind).filter((x) => x === 'dropped').length
   const unheardThen = unheard()

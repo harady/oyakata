@@ -8,7 +8,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { advancePageTime } from './testClock.mjs'
+import { advancePageTime, shortenMainWaits } from './testClock.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -125,6 +125,9 @@ try {
   const page = await app.firstWindow()
   const cliFile = join(sender, 'cli-url')
   assert(await until(() => existsSync(cliFile) && readFileSync(cliFile, 'utf8').startsWith('http'), 30_000), 'the sender should start')
+  // The stand-in's turns are over at once: one can end while the message is tried in the middle of it,
+  // and it is then tried again only after a while (MID_TURN_AGAIN_MS in sessionMail.ts).
+  await shortenMainWaits(app, { 10_000: 1_000 })
   const message = 'A word sent while an old message waits in the box.'
   // Answered once it is typed in, or held for a while: meanwhile the screen is looked at.
   const sent = fetch(readFileSync(cliFile, 'utf8'), {
