@@ -19,6 +19,8 @@ interface Saved {
 let file = ''
 let saved: Saved = { lastN: 0, items: [] }
 const listeners = new Set<(items: readonly Item[]) => void>()
+/** Whether a session is at work now (a linked one still working keeps an item from being done). */
+let working: (sessionId: string) => boolean = () => false
 
 function load(): Saved {
   const raw = readJsonKeepingUnreadable(file) as Partial<Saved> | null
@@ -31,7 +33,8 @@ function load(): Saved {
 }
 
 /** Starts keeping the items of `dataDir`. */
-export function startItems(dataDir: string): void {
+export function startItems(dataDir: string, isWorking: typeof working): void {
+  working = isWorking
   file = join(dataDir, 'items.json')
   saved = existsSync(file) ? load() : { lastN: 0, items: [] }
 }
@@ -68,11 +71,16 @@ function save(items: Item[]): void {
   for (const listener of listeners) listener(saved.items)
 }
 
-/**
- * Makes a change to item `n` (0 for a new one) as `actor`, and keeps it. `working` says whether a
- * session is at work now.
- */
-export function changeKeptItem(n: number, change: ItemChange, actor: ItemActor, working: (sessionId: string) => boolean): ItemChangeResult {
+/** Cancels the open items a bot owned, once the bot is removed: nobody else would move them. */
+export function cancelBotItems(botId: string): void {
+  for (const item of saved.items) {
+    if (isClosed(item) || item.owner === 'person' || !('bot' in item.owner) || item.owner.bot !== botId) continue
+    changeKeptItem(item.n, { kind: 'cancel', reason: 'the bot was removed' }, 'person')
+  }
+}
+
+/** Makes a change to item `n` (0 for a new one) as `actor`, and keeps it. */
+export function changeKeptItem(n: number, change: ItemChange, actor: ItemActor): ItemChangeResult {
   const number = change.kind === 'add' ? nextItemNumber(saved.items, saved.lastN) : n
   const result = changeItem(saved.items, number, change, actor, { now: Date.now(), working })
   if (result.ok) save(result.items)
