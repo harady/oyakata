@@ -37,6 +37,8 @@ export function useWholeWhenOpen(open: boolean, toolIds: readonly string[] | nul
 export const Rewind = createContext<{
   vendor: 'claude' | 'codex'
   busy: boolean
+  /** Unsaved edits survive rows scrolling out of the rendered window. */
+  edits: Map<string, string>
   /** Resolves with why it could not, or null once done. */
   go: (req: RewindRequest) => Promise<string | null>
   /** The files putting them back to before this message changes. */
