@@ -14,6 +14,7 @@ import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { createServer, request } from 'node:http'
+import { hostname } from 'node:os'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -274,6 +275,14 @@ try {
   await shot('mobile-versions-6-out-of-reach.png')
   cut = false
   check('back within reach, it can again', await until(async () => (await phone.locator('.phone-lost').count()) === 0 && (await answer.isEnabled()) && (await newSession.isEnabled()), 40_000))
+
+  // Which computer: named under the title, when the app says.
+  const named = phone.locator('.phone-computer-name')
+  check('the list names the computer it is connected to', (await named.innerText()) === hostname())
+  become('0.1.7')
+  check('an app that does not say its name has no such line', await until(async () => (await phone.locator('.phone-session').count()) === 1 && (await named.count()) === 0))
+  become('this one')
+  check('and it comes back with one that does', await until(async () => (await named.count()) === 1))
 
   // Too far apart.
   become('a much later one')

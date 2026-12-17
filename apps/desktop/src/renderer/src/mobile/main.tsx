@@ -264,7 +264,11 @@ function App() {
   return (
     <div className={`phone ${off ? 'off' : ''}`}>
       <header className="phone-head">
-        <span className="phone-title">Oyakata</span>
+        {/* Which computer this is; an app too old to say has no line. */}
+        <span className="phone-title">
+          Oyakata
+          {phase.kind === 'live' && phase.snapshot?.computer?.name && <span className="phone-computer-name">{phase.snapshot.computer.name}</span>}
+        </span>
         {link}
         {phase.kind === 'live' && phase.snapshot && <button className="phone-new" disabled={off} onClick={() => setStarting(true)}>{t('New session')}</button>}
         {phase.kind === 'live' && (
