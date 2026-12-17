@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addStartedSession, archiveSession, botSessionTest, botWorkbenchIds, botWorkSessions, createInitialState, newBot, panesOf, paneHolding, tabsOf, updateLayout, clearSession, withBotWorkbench, type AppState, type Bot } from './index.ts'
+import { addStartedSession, archiveSession, botSessionTest, sessionsInLayout, botWorkbenchIds, botWorkSessions, closeTab, createInitialState, newBot, panesOf, paneHolding, setPaneSession, showBotWork, tabsOf, updateLayout, clearSession, withBotWorkbench, type AppState, type Bot, type LayoutNode } from './index.ts'
 
 const bot: Bot = newBot({ name: 'News', role: '', projects: [], vendor: 'claude', launch: { model: 'opus' } }, { id: 'bot_a1', folder: '/data/bots/news', workbenchId: 'wb_bot', homeSessionId: 's_home', now: 1 }, [])
 
@@ -8,7 +8,7 @@ function opened(state: AppState = createInitialState()): AppState {
   return withBotWorkbench(state, bot, 100)
 }
 
-test("a bot's workbench is made with its conversation in the first pane, as a chat, and not switched to", () => {
+test("a bot's workbench is made with its conversation alone, as a chat, and not switched to", () => {
   const start = createInitialState()
   const state = opened(start)
   assert.equal(state.activeWorkbenchId, start.activeWorkbenchId)
@@ -17,7 +17,7 @@ test("a bot's workbench is made with its conversation in the first pane, as a ch
   assert.equal(wb.name, 'News')
   assert.equal(wb.color, bot.color)
   assert.equal(paneHolding(wb.layout, 's_home')?.id, panesOf(wb.layout)[0]!.id)
-  assert.equal(panesOf(wb.layout).length, 2)
+  assert.equal(panesOf(wb.layout).length, 1)
   const home = state.sessions.find((s) => s.id === 's_home')
   assert.ok(home)
   assert.equal(home.cwd, '/data/bots/news')
@@ -58,20 +58,86 @@ test("the bots' conversations and their folders are theirs; the sessions they st
   assert.deepEqual([...botWorkbenchIds([bot])], ['wb_bot'])
 })
 
-test("a bot's work goes in the pane beside its conversation, and what that pane shows stays shown", () => {
+test("a bot's work goes in a pane beside its conversation, and what that pane shows stays shown", () => {
   const state = opened()
   const first = addStartedSession(state, 's_home', { id: 's_w1', vendor: 'codex', cwd: '/code/app', now: 5, apart: true }).state
   let layout = first.workbenches.find((w) => w.id === 'wb_bot')!.layout
+  assert.equal(panesOf(layout).length, 2)
   const [left, right] = panesOf(layout)
   assert.deepEqual(tabsOf(left!), ['s_home'])
   assert.deepEqual(tabsOf(right!), ['s_w1'])
   assert.equal(right!.sessionId, 's_w1')
   const second = addStartedSession(first, 's_home', { id: 's_w2', vendor: 'codex', cwd: '/code/app', now: 6, apart: true }).state
   layout = second.workbenches.find((w) => w.id === 'wb_bot')!.layout
+  assert.equal(panesOf(layout).length, 2)
   assert.deepEqual(tabsOf(panesOf(layout)[1]!), ['s_w1', 's_w2'])
   assert.equal(panesOf(layout)[1]!.sessionId, 's_w1')
-  assert.deepEqual(botWorkSessions(second, bot).map((s) => s.id), ['s_w1', 's_w2'])
+  assert.deepEqual(botWorkSessions(second, bot, 'linux').map((s) => s.id), ['s_w1', 's_w2'])
   // Not apart, it goes beside its caller as before.
   const beside = addStartedSession(state, 's_home', { id: 's_w3', vendor: 'codex', cwd: '/code/app', now: 7 }).state
   assert.deepEqual(tabsOf(panesOf(beside.workbenches.find((w) => w.id === 'wb_bot')!.layout)[0]!), ['s_home', 's_w3'])
+})
+
+const botLayout = (state: AppState): LayoutNode => state.workbenches.find((w) => w.id === 'wb_bot')!.layout
+const closeTabOf = (state: AppState, id: string): AppState =>
+  updateLayout(state, 'wb_bot', (l) => closeTab(l, paneHolding(l, id)!.id, id))
+
+test("what a bot started stays listed under it with its tab closed, or opened elsewhere; not once put away", () => {
+  let state = opened()
+  // Started with no folder of its own, it works in the bot's: the projects' lists leave it to the bot.
+  state = addStartedSession(state, 's_home', { id: 's_w1', vendor: 'codex', cwd: '/data/bots/news', now: 5, apart: true }).state
+  state = addStartedSession(state, 's_home', { id: 's_w2', vendor: 'codex', cwd: '/code/app', now: 6, apart: true }).state
+  state = closeTabOf(closeTabOf(state, 's_w1'), 's_w2')
+  assert.deepEqual(sessionsInLayout(botLayout(state)), ['s_home'])
+  assert.deepEqual(botWorkSessions(state, bot, 'linux').map((s) => s.id), ['s_w1', 's_w2'])
+  // One started while its conversation was shown in another workbench is the bot's as well.
+  const other = { ...state, workbenches: [...state.workbenches, { id: 'wb_x', name: 'X', layout: setPaneSession(botLayout(opened()), panesOf(botLayout(opened()))[0]!.id, 's_home') }], activeWorkbenchId: 'wb_x' }
+  const elsewhere = addStartedSession(other, 's_home', { id: 's_w3', vendor: 'codex', cwd: '/code/app', now: 7, apart: true }).state
+  assert.equal(paneHolding(botLayout(elsewhere), 's_w3'), null)
+  assert.deepEqual(botWorkSessions(elsewhere, bot, 'linux').map((s) => s.id), ['s_w1', 's_w2', 's_w3'])
+  assert.deepEqual(botWorkSessions(archiveSession(state, 's_w2'), bot, 'linux').map((s) => s.id), ['s_w1'])
+})
+
+test("opening a bot brings its conversation in front of what else its pane shows", () => {
+  const state = opened()
+  const pane = panesOf(botLayout(state))[0]!
+  const covered = updateLayout(state, 'wb_bot', (l) => setPaneSession(l, pane.id, 's_other'))
+  assert.equal(panesOf(botLayout(covered))[0]!.sessionId, 's_other')
+  const back = withBotWorkbench(covered, bot)
+  assert.equal(panesOf(botLayout(back))[0]!.sessionId, 's_home')
+  assert.deepEqual(tabsOf(panesOf(botLayout(back))[0]!), ['s_home', 's_other'])
+})
+
+test("a conversation closed beside the bot's work comes back on its left, and more work joins that work", () => {
+  let state = addStartedSession(opened(), 's_home', { id: 's_w1', vendor: 'codex', cwd: '/code/app', now: 5, apart: true }).state
+  // Its tab closed as the page closes it, its pane goes too.
+  state = closeTabOf(state, 's_home')
+  assert.equal(panesOf(botLayout(state)).length, 1)
+  state = withBotWorkbench(state, bot)
+  let [left, right] = panesOf(botLayout(state))
+  assert.deepEqual(tabsOf(left!), ['s_home'])
+  assert.deepEqual(tabsOf(right!), ['s_w1'])
+  state = addStartedSession(state, 's_home', { id: 's_w2', vendor: 'codex', cwd: '/code/app', now: 6, apart: true }).state
+  ;[left, right] = panesOf(botLayout(state))
+  assert.deepEqual(tabsOf(left!), ['s_home'])
+  assert.deepEqual(tabsOf(right!), ['s_w1', 's_w2'])
+  // Closed with nothing beside it, it comes back in the one pane left.
+  const alone = withBotWorkbench(closeTabOf(opened(), 's_home'), bot)
+  assert.equal(panesOf(botLayout(alone)).length, 1)
+  assert.deepEqual(tabsOf(panesOf(botLayout(alone))[0]!), ['s_home'])
+})
+
+test("work picked under a bot's row is shown beside its conversation", () => {
+  let state = addStartedSession(opened(), 's_home', { id: 's_w1', vendor: 'codex', cwd: '/code/app', now: 5, apart: true }).state
+  state = addStartedSession(state, 's_home', { id: 's_w2', vendor: 'codex', cwd: '/code/app', now: 6, apart: true }).state
+  state = closeTabOf(state, 's_w2')
+  const shown = showBotWork(withBotWorkbench(state, bot), bot, 's_w2')
+  const [left, right] = panesOf(botLayout(shown))
+  assert.deepEqual(tabsOf(left!), ['s_home'])
+  assert.deepEqual(tabsOf(right!), ['s_w1', 's_w2'])
+  assert.equal(right!.sessionId, 's_w2')
+  // With the work's pane closed, it splits one off again.
+  const bare = closeTabOf(closeTabOf(state, 's_w1'), 's_home')
+  const split = showBotWork(withBotWorkbench(bare, bot), bot, 's_w1')
+  assert.deepEqual(panesOf(botLayout(split)).map(tabsOf), [['s_home'], ['s_w1']])
 })

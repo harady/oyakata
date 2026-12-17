@@ -1,7 +1,8 @@
 // End-to-end check of bots: made from the New session page, a bot is listed in a group of its own
 // above the workbenches, and opens its workbench with its conversation in the first pane, started
-// in its own folder, where its role was written. The sessions it starts go in the pane beside its
-// conversation and are listed under it. Its workbench and conversation are in no other list.
+// in its own folder, where its role was written, and alone. The sessions it starts go in a pane
+// beside its conversation and are listed under it, their tabs closed too; a conversation closed
+// beside them comes back on their left. Its workbench and conversation are in no other list.
 //
 //   pnpm build && node e2e/bots.e2e.mjs
 //
@@ -115,12 +116,24 @@ try {
   await dialog.getByLabel('Name').fill('News')
   check('and says so no longer once it has one', (await dialog.locator('[role="alert"]').count()) === 0)
   await dialog.getByLabel('Role').fill('Read the news every morning.')
+  const picks = dialog.locator('.bot-picks .options-chip')
+  check('its agent, model and permissions are picked from menus, as under a chat', (await dialog.locator('select').count()) === 0 && (await picks.count()) === 3, String(await picks.count()))
+  await dialog.locator('.bot-picks .agent-chip').click()
+  check('the agent menu offers Claude and Codex', await until(async () => (await dialog.locator('.options-menu .mi-label').allInnerTexts()).join() === 'Claude,Codex'))
+  await page.keyboard.press('Escape')
+  check('Escape closes the menu, not the dialog', await until(async () => (await dialog.locator('.options-menu').count()) === 0) && (await dialog.count()) === 1)
+  await dialog.locator('.bot-picks .permission-chip').click()
+  const picked = dialog.locator('.options-menu .menu-item').nth(1)
+  const pickedName = await picked.locator('.mi-label').innerText()
+  await picked.click()
+  check('a permission mode picked shows on its chip', await until(async () => (await dialog.locator('.bot-picks .permission-chip').innerText()) === pickedName), pickedName)
   await captureWindow(app, join(shotsDir, 'bots-create.png'))
   await dialog.locator('footer button.primary').click()
   check('the dialog closes once it is made', await until(async () => (await dialog.count()) === 0))
 
   const [bot] = await page.evaluate(() => window.oyakata.bots())
   check('the bot is kept', bot?.name === 'News', JSON.stringify(bot))
+  check('with the permission mode picked', !!bot?.launch?.permission, JSON.stringify(bot?.launch))
   const mainColor = await page.locator('.side-section[aria-label="Workbenches"] .workbench', { hasText: 'Main' }).locator('.wb-dot').getAttribute('data-color')
   check('its colour is one no workbench has', !!bot && bot.color !== mainColor, `${bot?.color} beside ${mainColor}`)
   check('its role is written in its folder', /Read the news every morning\./.test(read(join(bot.folder, 'AGENTS.md'))) && read(join(bot.folder, 'CLAUDE.md')) === '@AGENTS.md\n@MEMORY.md\n')
@@ -129,6 +142,7 @@ try {
   check('and its workbench is shown, its row the current one', await until(async () => (await row.getAttribute('aria-current')) === 'true'))
   const home = page.locator(`.pane .chat[data-session-id="${bot.homeSessionId}"]`)
   check('its conversation is in the first pane, as a chat', await until(async () => (await page.locator('.pane').first().locator(`.chat[data-session-id="${bot.homeSessionId}"]`).count()) === 1))
+  check('and alone: no empty pane beside it', (await page.locator('.pane').count()) === 1, String(await page.locator('.pane').count()))
   check('and starts in its own folder', await until(() => read(join(data, `${bot.homeSessionId}.starts`)).trim().toLowerCase() === bot.folder.toLowerCase()), read(join(data, `${bot.homeSessionId}.starts`)))
   const workbenchNames = () => page.locator('.side-section[aria-label="Workbenches"] .wb-name').allInnerTexts()
   check('its workbench is not among the workbenches', !(await workbenchNames()).includes('News'), JSON.stringify(await workbenchNames()))
@@ -144,6 +158,33 @@ try {
   check('and is listed under the bot', await until(async () => (await bots.locator('.wb-sessions .s-title', { hasText: 'Work' }).count()) === 1))
   check('and with its project, as any session', await until(async () => (await page.locator('.side-section[aria-label="Sessions"] .s-title', { hasText: 'Work' }).count()) >= 1))
   await captureWindow(app, join(shotsDir, 'bots-sidebar.png'))
+
+  // Its work stays under it with its tab closed, and picked there comes back beside its conversation.
+  const underRow = bots.locator('.wb-sessions button.session', { hasText: 'Work' })
+  await workTab.hover()
+  await workTab.getByRole('button', { name: 'Close tab Work' }).click()
+  check('the tab of its work can be closed', await until(async () => (await workTab.count()) === 0))
+  check('and the work is still listed under it', (await underRow.count()) === 1)
+  await underRow.click()
+  check('picked there, it is shown beside the conversation again', await until(async () => (await workTab.count()) === 1))
+  check('which stays in the first pane, in front', (await page.locator('.pane').first().locator(`.chat[data-session-id="${bot.homeSessionId}"]`).count()) === 1)
+
+  // Its conversation closed beside its work comes back on the left of it.
+  const homeTab = page.locator('.pane').first().locator('.tab', { hasText: 'News' })
+  await homeTab.hover()
+  await homeTab.getByRole('button', { name: 'Close tab News' }).click()
+  check('its conversation can be closed', await until(async () => (await home.count()) === 0 && (await page.locator('.pane').count()) === 1))
+  await row.click()
+  check('opened again, its conversation is on the left and its work beside it', await until(async () =>
+    (await page.locator('.pane').count()) === 2 && (await page.locator('.pane').first().locator(`.chat[data-session-id="${bot.homeSessionId}"]`).count()) === 1 && (await workTab.count()) === 1))
+
+  // Folded, the Workbenches heading does not name the bot's workbench; the Bots heading does.
+  await page.locator('.side-section[aria-label="Workbenches"] .section-toggle').click()
+  check('the folded Workbenches heading leaves the bot out', await until(async () => (await page.locator('.side-section[aria-label="Workbenches"] .section-current').count()) === 0))
+  await bots.locator('.section-toggle').click()
+  check('and the folded Bots heading names it', await until(async () => (await bots.locator('.section-current').innerText().catch(() => '')) === 'News'))
+  await bots.locator('.section-toggle').click()
+  await page.locator('.side-section[aria-label="Workbenches"] .section-toggle').click()
 
   // Away and back.
   await page.locator('.side-section[aria-label="Workbenches"] .workbench', { hasText: 'Main' }).click()

@@ -9,7 +9,7 @@
 import { defaultTitle, renameSession, renameWorkbench, setSessionNote, updateLayout, type AppState, type Session, type SessionView, type VendorId, type Workbench } from './index.ts'
 import { VENDORS } from './vendors.ts'
 import { cleanName, cleanNote, NAME_MAX, NOTE_MAX } from './names.ts'
-import { activateTab, fileTabId, paneHolding, panesOf, sessionsInLayout, setPaneSession, tabsOf } from './layout.ts'
+import { activateTab, fileTabId, paneHolding, panesOf, sessionsInLayout, setPaneSession, splitPane, tabsOf } from './layout.ts'
 import { PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { chatInput } from './chat.ts'
 import type { SessionWorktree } from './worktrees.ts'
@@ -674,7 +674,8 @@ export function sessionNewRefusal(recent: readonly { at: number; by: string }[],
  * Adds a session started from another one (`oyakata session new`): unread, so it stands out,
  * named after who started it, and placed as a tab beside the caller in the workbench showing
  * it, without changing what is shown there. Not shown anywhere when no workbench shows the caller.
- * `apart`: in another pane of that workbench than the caller's, where there is one (a bot's work, beside its conversation).
+ * `apart`: in another pane of that workbench than the caller's, one split off to its right where there is none
+ * (a bot's work, beside its conversation).
  */
 export function addStartedSession(
   state: AppState,
@@ -709,6 +710,8 @@ export function addStartedSession(
       const placed = setPaneSession(l, other.id, session.id, tabsOf(other).length)
       return other.sessionId ? activateTab(placed, other.id, other.sessionId) : placed
     })
+  } else if (wb && holder && input.apart) {
+    next = updateLayout(next, wb.id, (l) => splitPane(l, holder.id, 'right', session.id).layout)
   } else if (wb && holder) {
     next = updateLayout(next, wb.id, (l) => {
       const placed = setPaneSession(l, holder.id, session.id, tabsOf(holder).indexOf(callerId) + 1)

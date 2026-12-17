@@ -131,6 +131,7 @@ import {
   setActiveWorkbench,
   wakeWorkbench,
   withBotWorkbench,
+  showBotWork,
   botConversationIds,
   type Bot,
   setPaneCollapsed,
@@ -799,12 +800,18 @@ export function App() {
     update((s) => setActiveWorkbench(s, id))
     setFocusedPaneId(null)
   }
-  /** Opens a bot's workbench with its conversation, each made again where it was closed or removed. */
-  const openBot = (id: string, given?: Bot) => {
+  /**
+   * Opens a bot's workbench with its conversation in front, each made again where it was closed or
+   * removed; and `work`, one of its sessions, beside it.
+   */
+  const openBot = (id: string, given?: Bot, work?: string) => {
     const bot = given ?? bots.find((b) => b.id === id)
     if (!bot) return
-    if (elsewhere.has(bot.workbenchId)) return window.oyakata.openWindow(bot.workbenchId)
-    update((s) => setActiveWorkbench(withBotWorkbench(s, bot), bot.workbenchId))
+    if (elsewhere.has(bot.workbenchId)) return work ? window.oyakata.showSessionInWindow(bot.workbenchId, work) : window.oyakata.openWindow(bot.workbenchId)
+    update((s) => {
+      const opened = withBotWorkbench(s, bot)
+      return setActiveWorkbench(work ? showBotWork(opened, bot, work) : opened, bot.workbenchId)
+    })
     setFocusedPaneId(null)
   }
   const newWorkbench = () => {
@@ -1783,7 +1790,7 @@ export function App() {
             onNewWorkbench={newWorkbench}
             onSwitchWorkbench={switchWorkbench}
             bots={bots}
-            onOpenBot={(id) => openBot(id)}
+            onOpenBot={(id, work) => openBot(id, undefined, work)}
             onNewBot={() => setCreatingBot(true)}
             onSettings={() => setShowSettings(true)}
           />

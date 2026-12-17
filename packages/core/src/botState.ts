@@ -4,7 +4,7 @@
 
 import { updateLayout, type AppState, type Session, type Workbench } from './index.ts'
 import type { Bot } from './bots.ts'
-import { gridLayout, paneHolding, panesOf, placeSession, sessionsInLayout, setPaneSession } from './layout.ts'
+import { activateTab, gridLayout, paneHolding, panesOf, placeSession, sessionsInLayout, setPaneSession, splitPane, tabsOf } from './layout.ts'
 import { cleanLaunchOptions } from './launch.ts'
 import { projectKey } from './projects.ts'
 import { newSessionViewFields, withoutForbiddenPermission } from './settings.ts'
@@ -31,16 +31,27 @@ export function botWorkbenchIds(bots: readonly Bot[]): Set<string> {
   return new Set(bots.map((b) => b.workbenchId))
 }
 
-/** The sessions a bot's workbench holds besides its conversations: those listed under its row. */
-export function botWorkSessions(state: AppState, bot: Bot): Session[] {
-  const wb = state.workbenches.find((w) => w.id === bot.workbenchId)
-  if (!wb) return []
+/**
+ * The sessions listed under a bot's row: those its workbench holds besides its conversations, then
+ * the others it started (their tabs closed, or opened in another window) and the others in its
+ * folder, which the projects' lists leave to it (see botSessionTest). Not those put away.
+ */
+export function botWorkSessions(state: AppState, bot: Bot, platform: string): Session[] {
   const own = botConversationIds([bot])
-  return sessionsInLayout(wb.layout).flatMap((id) => state.sessions.filter((s) => s.id === id && !s.draft && !own.has(id)))
+  const listed = (s: Session) => !s.draft && !s.archived && !own.has(s.id)
+  const wb = state.workbenches.find((w) => w.id === bot.workbenchId)
+  const held = (wb ? sessionsInLayout(wb.layout) : []).flatMap((id) => state.sessions.filter((s) => s.id === id && listed(s)))
+  const heldIds = new Set(held.map((s) => s.id))
+  const folder = projectKey(bot.folder, platform)
+  const others = state.sessions.filter((s) => listed(s) && !heldIds.has(s.id) &&
+    ((s.startedById !== undefined && own.has(s.startedById)) || projectKey(s.cwd, platform) === folder))
+  return [...held, ...others]
 }
 
 /**
- * The state with a bot's workbench and its conversation with the person there, in the first pane:
+ * The state with a bot's workbench and its conversation with the person there, in front, in the
+ * first pane (a workbench made here has that one pane; the work the bot starts splits it, see
+ * addStartedSession; where that work is open still, the conversation comes back on its left):
  * each made again where it is gone (its conversation then starts anew, with the same role and memory),
  * one put away brought back. Its workbench takes the bot's name and colour. Not switched to.
  */
@@ -48,7 +59,7 @@ export function withBotWorkbench(state: AppState, bot: Bot, now = Date.now()): A
   let next = state
   const found = next.workbenches.find((w) => w.id === bot.workbenchId)
   if (!found) {
-    const wb: Workbench = { id: bot.workbenchId, name: bot.name, layout: gridLayout(2, 1), color: bot.color }
+    const wb: Workbench = { id: bot.workbenchId, name: bot.name, layout: gridLayout(1, 1), color: bot.color }
     next = { ...next, workbenches: [...next.workbenches, wb] }
   } else if (found.name !== bot.name || found.color !== bot.color) {
     next = { ...next, workbenches: next.workbenches.map((w) => (w.id === found.id ? { ...w, name: bot.name, color: bot.color } : w)) }
@@ -73,10 +84,27 @@ export function withBotWorkbench(state: AppState, bot: Bot, now = Date.now()): A
   } else if (had.archived) {
     next = unarchiveSession(next, id)
   }
-  const layout = next.workbenches.find((w) => w.id === bot.workbenchId)!.layout
-  if (!paneHolding(layout, id)) {
-    const first = panesOf(layout)[0]
-    next = updateLayout(next, bot.workbenchId, (l) => (first ? setPaneSession(l, first.id, id, 0) : placeSession(l, id)))
-  }
-  return next
+  return updateLayout(next, bot.workbenchId, (l) => {
+    const holder = paneHolding(l, id)
+    if (holder) return holder.sessionId === id ? l : activateTab(l, holder.id, id)
+    const first = panesOf(l)[0]
+    if (!first) return placeSession(l, id)
+    return tabsOf(first).length ? splitPane(l, first.id, 'left', id).layout : setPaneSession(l, first.id, id, 0)
+  })
+}
+
+/**
+ * The state with one of a bot's sessions in front in its workbench (see withBotWorkbench, called
+ * first): where it is not there, in a pane beside the conversation, as the bot's work goes.
+ */
+export function showBotWork(state: AppState, bot: Bot, sessionId: string): AppState {
+  if (!state.sessions.some((s) => s.id === sessionId && !s.archived)) return state
+  return updateLayout(state, bot.workbenchId, (l) => {
+    const holder = paneHolding(l, sessionId)
+    if (holder) return activateTab(l, holder.id, sessionId)
+    const home = bot.homeSessionId ? paneHolding(l, bot.homeSessionId) : null
+    const other = panesOf(l).find((p) => p.id !== home?.id)
+    if (other) return setPaneSession(l, other.id, sessionId, tabsOf(other).length)
+    return home ? splitPane(l, home.id, 'right', sessionId).layout : placeSession(l, sessionId)
+  })
 }

@@ -142,8 +142,11 @@ function SidebarLists(props: {
   onNew: (cwd?: string) => void
   /** The bots made: listed in a group of their own, their workbenches and conversations out of the other lists. */
   bots: readonly Bot[]
-  /** Opens a bot's workbench (made again if it was removed), and the dialog that makes one. */
-  onOpenBot: (id: string) => void
+  /**
+   * Opens a bot's workbench (made again if it was removed), with `work` (one of its sessions) shown
+   * beside its conversation; and the dialog that makes one.
+   */
+  onOpenBot: (id: string, work?: string) => void
   onNewBot: () => void
   /** Opens the scheduled tasks' page, choosing a task when given. */
   onScheduled: (taskId?: string) => void
@@ -393,6 +396,8 @@ function SidebarLists(props: {
   const workbenchSort = props.state.settings?.workbenchSort
   const botWorkbenches = botWorkbenchIds(props.bots)
   const orderedNow = listedWorkbenches(props.state).filter((w) => !botWorkbenches.has(w.id))
+  // The bot whose workbench is shown: named by its group when that is folded, not by the workbenches'.
+  const shownBot = props.bots.find((b) => b.workbenchId === activeWorkbench(props.state).id)
   const held = workbenchSort === 'recent' && heldWorkbenches
   const workbenchOrder = held ? [...orderedNow].sort((a, b) => Number(!!a.asleep) - Number(!!b.asleep) || held.indexOf(a.id) - held.indexOf(b.id)) : orderedNow
   const asleepCount = workbenchOrder.filter((w) => w.asleep).length
@@ -571,7 +576,8 @@ function SidebarLists(props: {
   }
 
   /** A workbench's sessions, listed under its row (or a bot's). */
-  const workbenchSessionList = (inIt: readonly Session[], w: Workbench) => (
+  /** `onShow`: what a click on a session does, instead of showing it in this workbench. */
+  const workbenchSessionList = (inIt: readonly Session[], w: Workbench, onShow?: (id: string) => void) => (
       <ul className="sessions" aria-label={t('Sessions in {name}', { name: w.name })}>
         {nestStartedSessions(inIt).map(({ session: s, depth: startedDepth }) => (
           <li key={s.id} className={startedDepth ? "started-here" : undefined} style={startedDepth ? ({ "--depth": startedDepth } as CSSProperties) : undefined}>
@@ -582,7 +588,7 @@ function SidebarLists(props: {
               title={`${s.title}\n${t('Click to show it in this workbench')}`}
               aria-keyshortcuts="Shift+F10 ContextMenu"
               {...fileDrop(s, w.id)}
-              onClick={() => props.onGoTo(s.id, w.id)}
+              onClick={() => (onShow ? onShow(s.id) : props.onGoTo(s.id, w.id))}
               onKeyDown={(e) => sessionKeys(e, s.id)}
               onContextMenu={(e) => {
                 e.preventDefault()
@@ -634,6 +640,7 @@ function SidebarLists(props: {
             <button className="section-toggle" aria-expanded={!isFolded('section:bots')} onClick={() => toggleFolded('section:bots')}>
               <span className="chevron" aria-hidden="true">{isFolded('section:bots') ? '›' : '⌄'}</span>
               <span className="section-name">{t('Bots')}</span>
+              {isFolded('section:bots') && shownBot && <span className="section-current">{shownBot.name}</span>}
             </button>
             <button className="head-action" title={t('New bot')} aria-label={t('New bot')} onClick={props.onNewBot}>＋</button>
           </div>
@@ -642,7 +649,7 @@ function SidebarLists(props: {
               {props.bots.map((b) => {
                 const w = props.state.workbenches.find((x) => x.id === b.workbenchId)
                 const home = props.state.sessions.find((s) => s.id === b.homeSessionId)
-                const work = botWorkSessions(props.state, b)
+                const work = botWorkSessions(props.state, b, window.oyakata.platform)
                 // Its work is shown under it at first, as it is in its workbench.
                 const open = !isFolded(`fold:bot:${b.id}`)
                 const atWork = work.filter((s) => ['working', 'background'].includes(statusOf(s.id))).length
@@ -669,7 +676,7 @@ function SidebarLists(props: {
                         {w && <AttentionBadge summary={workbenchAttention(w, statusOf)} />}
                       </button>
                     </li>
-                    {open && w && work.length > 0 && <li className="wb-sessions">{workbenchSessionList(work, w)}</li>}
+                    {open && w && work.length > 0 && <li className="wb-sessions">{workbenchSessionList(work, w, (id) => props.onOpenBot(b.id, id))}</li>}
                   </Fragment>
                 )
               })}
@@ -686,7 +693,7 @@ function SidebarLists(props: {
               {isFolded('section:workbenches') ? '›' : '⌄'}
             </span>
             <span className="section-name">{t('Workbenches')}</span>
-            {isFolded('section:workbenches') && <span className="section-current">{activeWorkbench(props.state).name}</span>}
+            {isFolded('section:workbenches') && !shownBot && <span className="section-current">{activeWorkbench(props.state).name}</span>}
           </button>
           <WorkbenchSortMenu sort={workbenchSort}
             onPick={(sort) => {
