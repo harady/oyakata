@@ -182,7 +182,8 @@ export function LayoutView(props: PaneProps & { node: LayoutNode }) {
     // Tabs of sessions and pages no longer there are left out; files stay.
     const tabIds = tabsOf(node).filter((id) => isFileTab(id) || isHtmlPreviewTab(id) || isScheduledTab(id) || (isWebTab(id) ? props.pagesById.has(webTabPage(id)) : props.sessionsById.has(id)))
     return (
-      <ErrorBoundary key={node.id} place="pane" resetKey={node.sessionId}>
+      // A failed pane has none of its own buttons, so closing it is offered in its place.
+      <ErrorBoundary key={node.id} place="pane" resetKey={node.sessionId} onClose={props.canClosePane || tabIds.length > 0 ? () => props.onClose(node.id) : undefined}>
         <Pane
           paneId={node.id}
           workbenchId={props.workbenchId}

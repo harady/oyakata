@@ -17,7 +17,8 @@ const FRAME: Record<ErrorPlace, string> = { pane: 'pane', sidebar: 'sidebar', 'r
 /** A part that fails again this soon after Retry is not helped by retrying. */
 const AGAIN_AT_ONCE = 5000
 
-type Props = { place: ErrorPlace; resetKey?: string | null; children: ReactNode }
+/** `onClose` closes the failed part, for one that can be closed. */
+type Props = { place: ErrorPlace; resetKey?: string | null; onClose?: () => void; children: ReactNode }
 type State = { failed: boolean; again: boolean; resetKey: string | null | undefined }
 
 /**
@@ -63,6 +64,7 @@ export class ErrorBoundary extends Component<Props, State> {
         <span className="render-error-actions">
           {place !== 'app' && <button type="button" className="mini" onClick={this.retry}>{t('Retry')}</button>}
           {(place === 'app' || this.state.again) && <button type="button" className="mini" onClick={() => window.oyakata.menuAction('reload')}>{t('Reload')}</button>}
+          {this.props.onClose && <button type="button" className="mini" onClick={this.props.onClose}>{t('Close')}</button>}
         </span>
       </div>
     )
