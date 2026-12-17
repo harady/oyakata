@@ -37,6 +37,7 @@ import { runAsk } from './ask'
 import { inspectWorktrees } from './cliWorktrees'
 import { prepareFileCommand } from './cliFiles'
 import { scheduleCommand } from './cliSchedule'
+import { itemCommand } from './cliItems'
 import { isFullPath } from './pathChecks'
 
 /** Writes the launchers and the script. Returns the folder to put on PATH, or null if it cannot be written. */
@@ -138,6 +139,7 @@ export function handleCli(
   if (read.kind === 'browser') return browser(sessionId, read)
   if (read.kind === 'terminal-read') return readTerminal(read)
   if (read.kind === 'debug-profile') return Promise.resolve(profile(read.seconds))
+  if (read.kind === 'item') return Promise.resolve(itemCommand(sessionId, read))
   if (read.kind === 'schedule') {
     if (read.action !== 'add') return scheduleCommand(sessionId, read, agentEnded(sessionId))
     return addedTask(read, folderOf(sessionId), isFullPath(body.cwd) ? body.cwd : undefined).then((ready) =>
