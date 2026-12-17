@@ -30,6 +30,7 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
 const sentLog = join(userData, 'sent.log')
 const historyFile = join(userData, 'history.json')
+const OPEN_COPY = 'ses_sampleCopy123'
 const OPEN_SESSION = 'ses_sampleOpenCode123'
 const SESSION = '0a0b0c0d-2222-7222-8333-944455566677'
 // The ID the agent gives a copy of it: a UUID, as only such an ID is kept.
@@ -87,7 +88,7 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
       out({ id: m.id, result: { sessionId, ...(openCode ? { configOptions } : {}) } })
       update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Summarize the conversation so far' }, { name: 'context', description: 'Show the context used' }, { name: '/review', description: 'Review the changes' }] })
     }
-    else if (m.method === 'session/fork') out({ id: m.id, result: { sessionId: '${COPY}' } })
+    else if (m.method === 'session/fork') out({ id: m.id, result: { sessionId: openCode ? '${OPEN_COPY}' : '${COPY}' } })
     else if (openCode && m.method === 'session/set_config_option') {
       const option = configOptions.find((o) => o.id === m.params.configId)
       option.currentValue = m.params.value
@@ -516,6 +517,7 @@ try {
   await openDraft.getByRole('button', { name: /Start chat/ }).click()
   const openChat = page.locator('.chat-list')
   check('OpenCode replies over its ACP command', await until(async () => (await openChat.innerText()).includes('Got it: hello OpenCode.')) && runs().some((args) => args.join(' ') === '--opencode acp'))
+  await idle(page)
   await page.getByRole('button', { name: 'Small model', exact: true }).click()
   await page.getByRole('menuitemradio', { name: 'Large model', exact: true }).click()
   check('the chip follows the model acknowledged by the session', await until(async () => page.getByRole('button', { name: 'Large model', exact: true }).isVisible()))
@@ -532,6 +534,11 @@ try {
   app = await launch()
   page = await app.firstWindow()
   check('OpenCode reloads its own session and history after restart', await until(async () => sent().some((m) => m.method === 'session/load' && m.params.sessionId === OPEN_SESSION) && (await page.locator('.chat-list').innerText()).includes('Got it: hello OpenCode.'), 40000))
+  await page.locator('.pane .tab[aria-selected="true"]').click({ button: 'right' })
+  await page.locator('.tab-menu').getByText('Continue in terminal').click()
+  check('OpenCode opens a copy in the terminal', await until(() =>
+    sent().some((m) => m.method === 'session/fork' && m.params.sessionId === OPEN_SESSION) &&
+    runs().some((args) => args.join(' ') === '--opencode --session ' + OPEN_COPY)))
 } finally {
   await app.close().catch(() => {})
 }

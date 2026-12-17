@@ -50,7 +50,7 @@ The list is in the order the app shows it (`packages/core/src/vendors.ts`).
 
 Notes:
 
-- **OpenCode.** For a provider that needs sign-in, run `opencode auth login` in a terminal first. A chat runs `opencode acp` and loads the conversation on restart. Choose the model, mode and effort from the options the running agent offers.
+- **OpenCode.** For a provider that needs sign-in, run `opencode auth login` in a terminal first. A chat runs `opencode acp` and loads the conversation on restart. Choose the model, mode and effort from the options the running agent offers. **Continue in terminal** opens a copy with `opencode --session <id>`.
 - **Gemini CLI.** Its free sign-in moved to Antigravity, so Antigravity is listed first. Gemini CLI keeps working with an API key.
 - **Cursor CLI** has become Grok Build. For a new install, use Grok Build; this row is for a `cursor-agent` already on this computer.
 - **Kimi Code** replaces the earlier `kimi-cli`; both start with `kimi`.

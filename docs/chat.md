@@ -53,7 +53,7 @@ A session started as a chat has no terminal of its own. **Continue in terminal**
 
 ## What differs between agents
 
-| | Claude Code | Codex | Grok Build, Antigravity |
+| | Claude Code | Codex | Grok Build, Antigravity, OpenCode |
 | --- | --- | --- | --- |
 | Chat and terminal | Starts as either; see above | Starts as either; see above | A session starts as one or the other (see [Supported agents](agents.md)) |
 | A message sent mid-turn (default settings) | Added to the running turn after the current step; **Ctrl+Enter** queues the message with its attachments | Added to the running turn; **Queue** holds it for the next turn | Queued until the turn ends; **Interrupt & send** stops the current step and sends it |
