@@ -37,6 +37,12 @@ body { -webkit-text-size-adjust: 100%; }
 .phone-chat-title { flex: 1; min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .phone-chat-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .phone-chat-body .chat { flex: 1; min-height: 0; }
+.phone-terminal { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.phone-terminal-bar { display: flex; align-items: center; gap: 10px; padding: 6px 16px; border-bottom: 1px solid var(--line); }
+.phone-terminal-bar span { color: var(--muted); font-size: 13px; }
+.phone-terminal-bar button { margin-left: auto; padding: 0 12px; min-height: 44px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: inherit; }
+.phone-terminal-bar button:disabled, .phone.off .phone-terminal pre { opacity: .6; }
+.phone-terminal pre { flex: 1; margin: 0; padding: 16px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.55 ui-monospace, monospace; user-select: text; }
 /* A chat opened: nothing for a moment (most come within it), then that it is loading; once it is
    all there, it comes in at once, as a whole. */
 .phone-chat-body .chat-empty.loading { animation: phone-appear 0.2s 0.4s both; }

@@ -50,10 +50,16 @@ writeFileSync(
 const agent = join(userData, 'stand-in-claude.mjs')
 const terminal = join(userData, 'terminal.mjs')
 writeFileSync(terminal, `
+import { existsSync } from 'node:fs'
 if (process.argv.includes('models') || process.argv.includes('--version')) process.exit(0)
 const name = process.argv[2]
 process.stdout.write('\\x1b[2J\\x1b[H' + name + ' ready\\r\\nFiles checked: 12\\r\\nChecks passed: 12\\r\\n')
 process.stdin.resume()
+const timer = setInterval(() => {
+  if (!existsSync(new URL('./' + name + '.update', import.meta.url))) return
+  clearInterval(timer)
+  process.stdout.write('Progress: 10%\\rProgress: 100%\\r\\n')
+}, 100)
 `)
 const terminals = [
   { id: 's_docs', vendor: 'shell', title: 'Docs' },
@@ -110,7 +116,8 @@ const APPS = {
   '0.1.7': { unknown: SINCE_017, says: unsaid },
   '0.1.8': { unknown: SINCE_017.slice(2), says: unsaid },
   '0.1.9': { unknown: ['/api/device', '/api/unpair'], says: unsaid },
-  '0.1.12': { unknown: [], says: (s) => ({ ...s, can: s.can.filter((c) => c !== 'quick-commands') }) },
+  '0.1.12': { unknown: ['/api/terminal'], says: (s) => ({ ...s, can: s.can.filter((c) => c !== 'quick-commands' && c !== 'terminal-screen') }) },
+  'without terminals': { unknown: ['/api/terminal'], says: (s) => ({ ...s, can: s.can.filter((c) => c !== 'terminal-screen') }) },
   '0.1.10, turns waiting': { unknown: ['/api/read'], says: (s) => waiting({ ...s, can: s.can.filter((c) => c !== 'mark-read') }) },
   'this one, turns waiting': { unknown: [], says: (s) => waiting(s) },
   'a much later one': { unknown: [], says: (s) => ({ ...s, way: { now: 9, oldestPage: 9 } }) },
@@ -333,21 +340,43 @@ try {
   check('with an app that no longer talks with this page, it says to reload', await until(async () => (await phone.locator('.phone [role="alert"]').innerText()).includes('too old for Oyakata on the computer')) && (await phone.getByRole('button', { name: 'Reload' }).count()) === 1)
   check('and lists nothing it may not understand', (await phone.locator('.phone-session').count()) === 0)
   await shot('mobile-versions-3-too-old.png')
-  become('this one')
+  become('without terminals')
   await phone.getByRole('button', { name: 'Reload' }).click()
   check('reloaded as a page that does, it works', await until(async () => (await phone.locator('.phone-session').count()) === 3))
+  const count = (title, text) => [title + ' ready', 'Files checked: 12', 'Checks passed: 12'].filter((line) => text.includes(line)).length
+  const desktop = () => page.locator('.pane .xterm-rows').allTextContents().then((lines) => lines.join(' '))
   for (const { title, vendor } of terminals) {
-    const sample = [title + ' ready', 'Files checked: 12', 'Checks passed: 12']
-    const count = (text) => sample.filter((line) => text.includes(line)).length
     await page.locator('.sidebar .session', { hasText: title }).first().click()
-    const desktop = () => page.locator('.pane .xterm-rows').allTextContents().then((lines) => count(lines.join(' ')))
-    check(vendor + ' shows the three sample lines on the computer', await until(async () => await desktop() === 3), String(await desktop()))
+    check(vendor + ' shows the three sample lines on the computer', await until(async () => count(title, await desktop()) === 3))
     await phone.locator('.phone-session', { hasText: title }).click()
     await chat.locator('.phone-note').waitFor({ timeout: 5000 })
-    check(vendor + ' lists the session but shows no lines', count(await chat.innerText()) === 0, count(await chat.innerText()) + '/3')
+    check(vendor + ' with an older computer shows the note without asking for a terminal', count(title, await chat.innerText()) === 0 && !asked.includes('/api/terminal'))
     await shot('mobile-terminal-' + vendor + '-before.png')
+    if (vendor === 'shell') await phone.goBack()
+  }
+  become('this one')
+  for (const { title, vendor } of [...terminals].reverse()) {
+    if (vendor === 'shell') await phone.locator('.phone-session', { hasText: title }).click()
+    const output = chat.locator('.phone-terminal pre')
+    const shown = async () => (await output.allTextContents()).join('')
+    check(vendor + ' shows all three lines on the paired phone', await until(async () => count(title, await shown()) === 3), count(title, await shown()) + '/3')
+    check(vendor + ' is read only', await chat.locator('textarea, input, [contenteditable=true]').count() === 0 && !asked.includes('/api/act'))
+    await shot('mobile-terminal-' + vendor + '-after.png')
+    if (vendor === 'antigravity') {
+      writeFileSync(join(userData, title + '.update'), '')
+      check('the computer printed another line', await until(async () => (await desktop()).includes('Progress: 100%')))
+      await chat.getByRole('button', { name: 'Refresh' }).click({ timeout: 5000 })
+      check('Refresh shows the new line as redrawn', await until(async () => (await shown()).includes('Progress: 100%')) && !(await shown()).includes('Progress: 10%'))
+      await shot('mobile-terminal-refresh.png')
+    }
     await phone.goBack()
   }
+  check('an unpaired reader gets no terminal', (await fetch(base + '/api/terminal?session=s_docs')).status === 401)
+  const screen = (id) => phone.evaluate(async (id) => {
+    const res = await fetch('/api/terminal?session=' + id, { headers: { authorization: 'Bearer ' + localStorage.getItem('oyakata-phone-token') } })
+    return (await res.json()).text
+  }, id)
+  check('a chat and an unknown session have no terminal to read', await screen('s_web') === null && await screen('s_unknown') === null)
   check('nothing on the page failed', errors.length === 0, errors.join(' / '))
 } finally {
   await app.close().catch(() => {})

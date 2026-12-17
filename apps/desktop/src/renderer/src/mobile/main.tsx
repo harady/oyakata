@@ -3,7 +3,7 @@
 // a pairing code (`#pair=…` in the address, from the QR code in Settings → Phone), it keeps the
 // token it gets for it and sends it with every request; it never uses cookies.
 
-import { answerPhoneItem, installPhoneBridge, markTurnRead, phoneFetch, phoneHas, phoneLink, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
+import { answerPhoneItem, installPhoneBridge, markTurnRead, phoneFetch, phoneHas, phoneLink, readFromComputer, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
 import { pause, tryNow } from './linkWatch'
 import { forgetRelay, RelayLink, relayInviteFromPage, RelayUnreached } from './relayLink'
 import { closeNotes, onNoteTapped, refreshPush, tidyNotes, turnPushOff } from './pagePush'
@@ -570,7 +570,44 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; link: Re
   )
 }
 
-/** A session's chat, as on the computer: read it, answer, approve. A session with no chat says so. */
+/** Only read on opening, reconnecting or tapping Refresh. A terminal can print continuously. */
+function PhoneTerminal({ id, off }: { id: string; off: boolean }) {
+  const [refresh, setRefresh] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [text, setText] = useState<string | null>()
+  const output = useRef<HTMLPreElement>(null)
+  useEffect(() => {
+    if (off) return
+    let current = true
+    setBusy(true)
+    void readFromComputer(`/api/terminal?session=${encodeURIComponent(id)}`).then((reply) => {
+      if (!current) return
+      const value = (reply as { text?: unknown } | undefined)?.text
+      setText(typeof value === 'string' ? value : null)
+      setBusy(false)
+    })
+    return () => { current = false }
+  }, [id, off, refresh])
+  useLayoutEffect(() => {
+    if (output.current && !busy) output.current.scrollTop = output.current.scrollHeight
+  }, [text, busy])
+  return (
+    <section className="phone-terminal" aria-busy={busy && !off}>
+      <div className="phone-terminal-bar">
+        <strong>{t('Terminal')}</strong>
+        <span>{t('Read only')}</span>
+        <button type="button" disabled={off || busy} onClick={() => setRefresh((n) => n + 1)}>
+          {busy && !off ? t('Loading…') : t('Refresh')}
+        </button>
+      </div>
+      {text ? <pre ref={output} dir="ltr">{text}</pre> : text !== undefined && (
+        <p className="phone-note" role="status">{text === null ? t('This terminal is unavailable.') : t('No output available.')}</p>
+      )}
+    </section>
+  )
+}
+
+/** A session's chat, or its last terminal screen when it has no chat. */
 function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.ReactNode; onBack: () => void }) {
   const s = props.session
   // What the chat view reads of a session: the conversation it follows is looked up by the app.
@@ -590,6 +627,8 @@ function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.R
         <div className="phone-chat-body">
           <ChatView key={session.id} session={session} status={s.status} onShowTerminal={() => {}} />
         </div>
+      ) : !s.hasChat && phoneHas('terminal-screen') ? (
+        <PhoneTerminal key={s.id} id={s.id} off={props.off} />
       ) : (
         <p className="phone-note">{s.hasChat ? t('Its chat shows once it has a conversation.') : t('This session has no chat. Open it on the computer.')}</p>
       )}

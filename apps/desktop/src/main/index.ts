@@ -16,6 +16,7 @@ import {
   applyStatePatch,
   createInitialState,
   diffState,
+  hasChatView,
   paneHolding,
   resumePastConversation,
   savedState,
@@ -72,7 +73,7 @@ import { startKeepAwake } from './keepAwake'
 import { delegated, noteStatus, setUnread, startAttention, turnEndedAt } from './attention'
 import { handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
-import { terminalReadCommand } from './terminalRead'
+import { shownLines, terminalReadCommand } from './terminalRead'
 import { mailCompacting, mailNotTaken, mailStatusChanged, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { watchClaudeNames } from './claudeNames'
 import { watchCodexNames } from './codexNames'
@@ -443,6 +444,7 @@ app.whenReady().then(async () => {
   // behind (by a crash, say) point at a port that no longer exists; those of the sessions a host
   // left running are their own still.
   // Where a session runs, for the commands that list terminals or read one.
+  const recentOutput = (id: string) => ptys.get(id)?.recent() ?? foundTerminalOutput(id)
   const runningSession = (session: Session) => {
     const id = session.id
     if (!runsHere(id)) return undefined
@@ -502,7 +504,7 @@ app.whenReady().then(async () => {
         (request, home, from) => inventoryCommand(request, parseState(appState()), home, from, runningSession),
         holdSecret,
         browserCommand,
-        (request) => terminalReadCommand(request, parseState(appState()), runningSession, (id) => ptys.get(id)?.recent() ?? foundTerminalOutput(id), hostReads),
+        (request) => terminalReadCommand(request, parseState(appState()), runningSession, recentOutput, hostReads),
       ),
   }
   startSessionMail(
@@ -722,6 +724,15 @@ app.whenReady().then(async () => {
       lastAnswer: async (sessionId) => {
         const session = sessionById(sessionId)
         return (session && (await lastAnswer(session, statuses.get(sessionId)?.status === 'needs-approval' ? undefined : turnEndedAt(sessionId)))) ?? ''
+      },
+      terminalScreen: async (id) => {
+        const session = sessionById(id)
+        if (!session || session.draft || session.archived || hasChatView(session.vendor) || !runningSession(session)?.terminal) return null
+        const recent = await recentOutput(id)
+        if (!recent) return null
+        // Draw overprinted lines and hide session keys before sending any text, as terminal read does.
+        const { lines, more } = await shownLines(recent, 120)
+        return (more ? '…\n' : '') + lines.join('\n')
       },
       composerList: async (sessionId, kind) => {
         const session = sessionById(sessionId)

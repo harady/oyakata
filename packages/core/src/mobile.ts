@@ -35,7 +35,7 @@ export interface MobileSession {
   forAgent?: true
   /** When it last changed to what it is doing now, as near as the app keeps it. */
   since: number
-  /** Whether it has a chat the phone can show (the others are only listed). */
+  /** Whether it has a chat the phone can show. Other sessions can have a terminal to read. */
   hasChat: boolean
   /** The agent's own conversation, once it has one (its chat is read from it). */
   vendorSessionId?: string
@@ -169,7 +169,7 @@ export function mobileItemAsks(items: readonly Item[], titleOf: (sessionId: stri
  * of different versions as a rule when a relay serves the page: add a name here with each new thing
  * a page asks for, and have the page offer it only where phoneFeatures has it.
  */
-export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands'] as const
+export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen'] as const
 /** Only what the picker shows and inserts. The project and any preview address stay on the computer. */
 export interface MobileQuickCommand {
   name: string
