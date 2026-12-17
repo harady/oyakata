@@ -64,26 +64,35 @@ const AGAIN_AFTER_TIMEOUT_MS = 3 * 60_000
 /** How long a screen has to stay open before the newer release is asked, so starting a session at once never waits for it. */
 const UPDATE_ASK_AFTER_MS = 2500
 
+/** What was last answered for each program, so a menu opened again has its line from the start. */
+const updatesSeen = new Map<string, string | null>()
+
 /**
  * The newer release of an agent's program than the installed one, as its version: asked once for
  * each time a screen that shows the agent has stayed open a moment (and kept for hours by the app),
  * and only for a program that is installed. Asking runs the program to read its version, which
- * would slow the start of a session started right away.
+ * would slow the start of a session started right away; a menu the person opened asks at once
+ * (`after` 0), and until the answer is given what was last heard, so its rows do not move under the
+ * pointer. A screen says nothing until then: the program may have been updated since.
  */
-export function useAgentUpdate(vendor: VendorId, command: string, installed: boolean | null | undefined): string | null {
-  const [version, setVersion] = useState<string | null>(null)
+export function useAgentUpdate(vendor: VendorId, command: string, installed: boolean | null | undefined, after = UPDATE_ASK_AFTER_MS): string | null {
+  const key = `${vendor}\n${command}`
+  const [answer, setAnswer] = useState<{ key: string; version: string | null } | null>(null)
   useEffect(() => {
-    setVersion(null)
+    setAnswer(null)
     if (!offersUpdate(vendor) || installed !== true) return
     let live = true
     const timer = setTimeout(() => {
-      void window.oyakata.agentUpdate(vendor).catch(() => null).then((found) => {
-        if (live) setVersion(found)
+      void window.oyakata.agentUpdate(vendor).catch(() => null).then((version) => {
+        updatesSeen.set(key, version)
+        if (live) setAnswer({ key, version })
       })
-    }, UPDATE_ASK_AFTER_MS)
+    }, after)
     return () => { live = false; clearTimeout(timer) }
   }, [vendor, command, installed])
-  return version
+  if (installed === false) return null
+  if (answer?.key === key) return answer.version
+  return after === 0 ? (updatesSeen.get(key) ?? null) : null
 }
 
 /**
@@ -301,6 +310,8 @@ export function SessionOptionsChips(props: {
   /** A draft whose start button starts a chat. */
   startsAsChat?: boolean
   onApply: ApplyOptions
+  /** Opens a terminal with the agent's update command typed: offered at the top of the model menu. */
+  onUpdate?: () => void
 }) {
   const { session, status } = props
   const launch = session.launch ?? {}
@@ -381,7 +392,7 @@ export function SessionOptionsChips(props: {
       >
         {(close, byKeys) => (
           <ModelMenu session={session} check={check} running={running} apply={apply} close={close}
-            recentModels={props.recentModels}
+            recentModels={props.recentModels} command={props.command} onUpdate={props.onUpdate}
             startWithEffort={byKeys && request.which === 'effort'} info={info} />
         )}
       </ChipMenu>
@@ -800,6 +811,8 @@ function ModelMenu(props: {
   apply: (next: LaunchOptions) => boolean
   close: () => void
   recentModels?: readonly string[]
+  command: string
+  onUpdate?: () => void
   /** Opens with the effort list showing (its shortcut, Ctrl+Shift+E). */
   startWithEffort?: boolean
   /** What the running agent says about itself (its fast mode, when the session has not chosen one). */
@@ -831,10 +844,22 @@ function ModelMenu(props: {
     if (model && all.some((choice) => choice.id === model)) window.oyakata.rememberModel(session.vendor, model)
     close()
   }
+  const update = useAgentUpdate(session.vendor, props.command, props.onUpdate ? check?.installed : false, 0)
   const fast = launch.fast ?? props.info?.fast ?? false
   const speeds = speedChoices(all, launch.model ?? defaults?.model)
   return (
     <MenuList>
+      {update && (
+        <>
+          <MenuItem
+            label={t('Update {agent}', { agent })}
+            detail={`${t('{agent} {version} is available.', { agent, version: update })} ${t('Opens a terminal with the command typed. You press Enter.')}`}
+            onPick={() => { close(); props.onUpdate?.() }}
+            onHover={() => setSub(null)}
+          />
+          <hr />
+        </>
+      )}
       {recent.length > 0 && (
         <div role="group" aria-label={t('Recent models')}>
           <p className="menu-note" aria-hidden="true">{t('Recent models')}</p>

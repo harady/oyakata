@@ -123,6 +123,17 @@ try {
     await until(async () => (await screen()).endsWith(agy + ' update')))
   check('the tab names the update and leaves Enter to the person',
     (await page.locator('.pane [role="tab"]', { hasText: 'Update Antigravity' }).count()) === 1 && !existsSync(ranUpdate))
+
+  // The model menu says it too, above the models.
+  await backToPage()
+  const updateTabs = page.locator('.pane [role="tab"]', { hasText: 'Update Antigravity' })
+  const first = page.locator('.options-menu [role^="menuitem"]').first()
+  await page.locator('.new-page button.model-chip').click()
+  check('the model menu has the update at its top', await until(async () => (await first.innerText().catch(() => '')).startsWith('Update Antigravity')), await first.innerText().catch(() => ''))
+  await captureWindow(app, join(shots, 'model-menu-update.png'))
+  await first.click()
+  check('picking it types the update in another terminal, and runs nothing',
+    await until(async () => (await updateTabs.count()) === 2 && (await screen()).endsWith(agy + ' update')) && !existsSync(ranUpdate))
   for (const version of ['1.2.10', '1.3.0', 'unknown']) {
     writeFileSync(installedVersion, version)
     check('no update is offered for installed version ' + version, (await page.evaluate(() => window.oyakata.agentUpdate('antigravity'))) === null)
