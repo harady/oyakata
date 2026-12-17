@@ -32,8 +32,11 @@ const PRECHECK_MS = 30_000
 export const MAX_RUNNING = 2
 /** A run just started counts as at work for this long, before its agent says it is (its prompt is given a moment after). */
 const SETTLE_MS = 10_000
-/** How often the waiting runs are looked at while some wait (a run ending is not told to this file). */
-const WAITING_LOOK_MS = 30_000
+/**
+ * How often the waiting runs are looked at while some wait (a run ending is not told to this file).
+ * Tests give a shorter time (OYAKATA_SCHEDULED_WAITING_LOOK_MS).
+ */
+const WAITING_LOOK_MS = Number(process.env.OYAKATA_SCHEDULED_WAITING_LOOK_MS) > 0 ? Number(process.env.OYAKATA_SCHEDULED_WAITING_LOOK_MS) : 30_000
 /** The longest the timer is set for: a clock changed meanwhile is caught up with by then. */
 const LONGEST_WAIT_MS = 6 * 60 * 60_000
 let file = ''
