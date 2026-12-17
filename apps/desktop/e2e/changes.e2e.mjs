@@ -131,7 +131,11 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
 }
 const until = async (page, fn, timeout = 15000) => {
-  for (const end = Date.now() + timeout; Date.now() < end; await page.waitForTimeout(250)) if (await fn()) return true
+  const start = Date.now()
+  while (Date.now() - start < timeout) {
+    if (await fn()) return true
+    await page.waitForTimeout(Math.min(250, 20 + (Date.now() - start)))
+  }
   return false
 }
 const writeAfterGitRead = async (path, value) => {
@@ -640,6 +644,7 @@ try {
   check('the second hunk control still belongs to its original row', await secondHunk.evaluate((button) =>
     button.closest('.diff-line').textContent.includes('original line 27')))
   const otherFile = join(tree, 'unrelated-context-refresh.txt')
+  await advancePageTime(page, 5_500)
   writeFileSync(otherFile, 'An unrelated edit.\n')
   check('the changes list updates while unchanged lines are revealed', await until(page, async () => {
     await page.evaluate(() => window.dispatchEvent(new Event('focus')))
@@ -892,6 +897,7 @@ try {
   check('a deleted historical file has no working copy to open', await changePath('icon.png') === null)
   check('a change path outside the session folder is refused', await changePath('../outside.txt') === null)
   await comparison.selectOption('')
+  await advancePageTime(page, 5_500)
   writeFileSync(join(tree, 'preview.html'), '<h1>Working HTML preview</h1>\n')
   const previewRow = uncommitted.locator('.changes-file', { has: page.getByText('preview.html', { exact: true }) })
   check('the list picks up changes to the HTML file', await until(page, async () => {
