@@ -499,6 +499,7 @@ export function NewSessionPage(props: {
             </ChipMenu>
             {hasLaunchOptions(session.vendor) && (
               <SessionOptionsChips
+                onUpdate={() => props.onSetup('update')}
                 session={session}
                 status="not-started"
                 startsAsChat={primaryView === 'chat'}

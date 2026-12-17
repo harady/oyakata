@@ -252,22 +252,28 @@ function App() {
     setOpen(null)
   }, [noted, listed])
   const opened = open ? sessions.find((s) => s.id === open) : undefined
+  // Nothing that would be sent can be pressed, and what is shown is marked as old.
+  const off = useStillLost(phase.kind === 'live' && !phase.connected)
   const link = phase.kind === 'live' && <span className={`phone-link ${phase.connected ? 'on' : ''}`}>{phase.connected ? t('Connected') : t('Reconnecting…')}</span>
-  const lost = (linkShown: boolean) => phase.kind === 'live' && !phase.connected && <LinkLost noComputer={phase.noComputer === true} shown={phase.snapshot !== null} linkShown={linkShown} />
+  const lost = (linkShown: boolean) => off && phase.kind === 'live' && <LinkLost noComputer={phase.noComputer === true} shown={phase.snapshot !== null} linkShown={linkShown} />
   if (starting && phase.kind === 'live' && phase.snapshot) {
-    return <NewSession choices={phase.snapshot.start} link={<>{link}{lost(true)}</>} onBack={() => setStarting(false)} onStarted={(id) => { setStarting(false); show(id) }} />
+    return <NewSession off={off} choices={phase.snapshot.start} link={<>{link}{lost(true)}</>} onBack={() => setStarting(false)} onStarted={(id) => { setStarting(false); show(id) }} />
   }
   if (settings && phase.kind === 'live' && !opened) {
     return <PhoneSettings computer={phase.snapshot?.computer} older={phase.snapshot !== null && !PHONE_FEATURES.every(phoneHas)} onBack={() => history.back()} onUnpair={unpair} />
   }
-  if (opened) return <ChatScreen session={opened} lost={lost(false)} onBack={() => history.back()} />
+  if (opened) return <ChatScreen off={off} session={opened} lost={lost(false)} onBack={() => history.back()} />
 
   return (
-    <div className="phone">
+    <div className={`phone ${off ? 'off' : ''}`}>
       <header className="phone-head">
-        <span className="phone-title">Oyakata</span>
+        {/* Which computer this is; an app too old to say has no line. */}
+        <span className="phone-title">
+          Oyakata
+          {phase.kind === 'live' && phase.snapshot?.computer?.name && <span className="phone-computer-name">{phase.snapshot.computer.name}</span>}
+        </span>
         {link}
-        {phase.kind === 'live' && phase.snapshot && <button className="phone-new" onClick={() => setStarting(true)}>{t('New session')}</button>}
+        {phase.kind === 'live' && phase.snapshot && <button className="phone-new" disabled={off} onClick={() => setStarting(true)}>{t('New session')}</button>}
         {phase.kind === 'live' && (
           <button type="button" className="phone-gear" aria-label={t('Settings')} title={t('Settings')} onClick={() => { history.pushState({ settings: true }, ''); setSettings(true) }}>⚙</button>
         )}
@@ -292,6 +298,7 @@ function App() {
       {/* Kept while items can be asked: a question answered here is held in it until it is sent. */}
       {(turns.length > 0 || phoneHas('items')) && (
         <PhoneTurns
+          off={off}
           turns={turns}
           asks={asks}
           picked={picked}
@@ -310,29 +317,39 @@ function App() {
 }
 
 /**
- * Why nothing new comes, and how old what is shown is. Not at once: a connection that comes back
- * within a moment, as when the page is opened, says nothing. Where the page's head already says it
- * reconnects (`linkShown`), that is not said twice.
+ * Whether the connection has been gone for a moment: one that comes back at once, as when the page
+ * is opened or the screen comes on, changes nothing on the page.
+ */
+function useStillLost(lost: boolean): boolean {
+  const [still, setStill] = useState(false)
+  useEffect(() => {
+    if (!lost) return setStill(false)
+    const later = setTimeout(() => setStill(true), 1_500)
+    return () => clearTimeout(later)
+  }, [lost])
+  return lost && still
+}
+
+/** The time of day, with the day when it was not today. */
+function seenAt(at: number): string {
+  const when = new Date(at)
+  const day = when.toDateString() === new Date().toDateString() ? {} : ({ month: 'numeric', day: 'numeric' } as const)
+  return when.toLocaleString(document.documentElement.lang || undefined, { ...day, hour: '2-digit', minute: '2-digit' })
+}
+
+/**
+ * That nothing new comes, since when what is shown was so, and why. Where the page's head already
+ * says it reconnects (`linkShown`), that is not said twice.
  */
 function LinkLost(props: { noComputer: boolean; shown: boolean; linkShown: boolean }) {
-  const [now, setNow] = useState(0)
-  useEffect(() => {
-    const first = setTimeout(() => setNow(Date.now()), 1_500)
-    const later = setInterval(() => setNow(Date.now()), 30_000)
-    return () => {
-      clearTimeout(first)
-      clearInterval(later)
-    }
-  }, [])
-  if (!now) return null
   const at = phoneLink.lastHeard() || (lastSeen()?.at ?? 0)
   const why = !navigator.onLine ? t('This phone is offline.') : props.noComputer ? t('The computer is not connected. Check that it is awake and Oyakata is open.') : props.linkShown ? '' : t('Reconnecting…')
-  const old = props.shown && at > 0 && now - at >= 60_000
-  if (!why && !old) return null
+  const seen = props.shown && at > 0 ? t('Not connected. Last seen at {time}.', { time: seenAt(at) }) : ''
+  if (!why && !seen) return null
   return (
     <p className="phone-lost" role="status">
-      {why}
-      {old && <span>{t('Last updated {ago}', { ago: agoText(at, now) })}</span>}
+      {seen || why}
+      {seen && why && <span>{why}</span>}
     </p>
   )
 }
@@ -369,6 +386,8 @@ const turnKey = (s: MobileSession) => `${s.id} ${s.since}`
 
 /** The sessions waiting for the person, one open at a time with the way to answer it (see turnAnswer.tsx). */
 function PhoneTurns(props: {
+  /** The computer is out of reach: nothing can be sent. */
+  off: boolean
   turns: readonly MobileSession[]
   asks: readonly MobileItemAsk[]
   picked: string | null
@@ -416,13 +435,15 @@ function PhoneTurns(props: {
               </button>
               {/* As on the computer (yourTurn.tsx): only a finished turn. A reply begun is kept. */}
               {s.status !== 'needs-approval' && phoneHas('mark-read') && (
-                <button type="button" className="mini" disabled={marks.get(turnKey(s)) === 'sent'} onClick={() => void markRead(s)}>{t('Mark as read')}</button>
+                <button type="button" className="mini" disabled={props.off || marks.get(turnKey(s)) === 'sent'} onClick={() => void markRead(s)}>{t('Mark as read')}</button>
               )}
               <button type="button" className="mini" onClick={() => props.onOpen(s.id)}>{t('Open')}</button>
             </div>
             {marks.get(turnKey(s)) === 'failed' && <p className="warn" role="status">{t('It could not be marked as read.')}</p>}
             {s === open && (
-              <TurnAnswer key={s.id} session={s} status={s.status} since={s.since} send={(text) => sendPhoneMessage(s.id, text)} onSent={() => props.onSent(s)} />
+              <fieldset className="phone-answer" disabled={props.off}>
+                <TurnAnswer key={s.id} session={s} status={s.status} since={s.since} send={(text) => sendPhoneMessage(s.id, text)} onSent={() => props.onSent(s)} />
+              </fieldset>
             )}
           </li>
         ))}
@@ -489,14 +510,14 @@ function SessionList(props: { sessions: readonly MobileSession[]; onOpen: (id: s
  * and the first message. The rest (model, permission, branch) is what a new session has on the
  * computer by default: the app starts it as it starts a scheduled run.
  */
-function NewSession(props: { choices: MobileStartChoices; link: React.ReactNode; onBack: () => void; onStarted: (id: string) => void }) {
+function NewSession(props: { off: boolean; choices: MobileStartChoices; link: React.ReactNode; onBack: () => void; onStarted: (id: string) => void }) {
   const { agents, folders } = props.choices
   const [vendor, setVendor] = useState(agents[0]?.id ?? '')
   const [folder, setFolder] = useState(folders[0]?.path ?? '')
   const [prompt, setPrompt] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const ready = !!vendor && !!folder && !!prompt.trim() && !busy
+  const ready = !props.off && !!vendor && !!folder && !!prompt.trim() && !busy
   const start = async () => {
     setBusy(true)
     setError('')
@@ -536,12 +557,12 @@ function NewSession(props: { choices: MobileStartChoices; link: React.ReactNode;
 }
 
 /** A session's chat, as on the computer: read it, answer, approve. A session with no chat says so. */
-function ChatScreen(props: { session: MobileSession; lost: React.ReactNode; onBack: () => void }) {
+function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.ReactNode; onBack: () => void }) {
   const s = props.session
   // What the chat view reads of a session: the conversation it follows is looked up by the app.
   const session = { id: s.id, vendor: s.vendor, title: s.title, cwd: '', createdAt: 0, ...(s.vendorSessionId ? { vendorSessionId: s.vendorSessionId } : {}) } as Session
   return (
-    <div className="phone phone-chat">
+    <div className={`phone phone-chat ${props.off ? 'off' : ''}`}>
       <header className="phone-head">
         <button className="phone-back" onClick={props.onBack} aria-label={t('Back')}>
           ‹
@@ -570,6 +591,9 @@ const dark = matchMedia('(prefers-color-scheme: dark)')
 const theme = () => document.documentElement.setAttribute('data-theme', dark.matches ? 'dark' : 'light')
 theme()
 dark.addEventListener('change', theme)
+
+// Keeps the page's files, to open it with no network (see public/mobile-sw.js).
+if ('serviceWorker' in navigator && window.isSecureContext) void navigator.serviceWorker.register('/mobile-sw.js', { scope: '/' }).catch(() => {})
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
