@@ -7,6 +7,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { SECRET_KEEP_MS, SECRET_VALUE_MAX, SECRET_WAIT_MS, secretReply, type CliReply, type SecretCommand, type SecretRequest } from '@oyakata/core'
+import { removeFolderSync } from './removeFolder.ts'
 
 interface Pending {
   request: SecretRequest
@@ -87,7 +88,7 @@ export function answerSecret(id: unknown, value: unknown): boolean {
 /** A session ended or its window went: its open card is taken down, and the files it was given go. */
 export function releaseSecrets(sessionId: string): void {
   for (const p of [...pending.values()]) if (p.request.sessionId === sessionId) p.finish(secretReply('cancelled'))
-  if (folder) rmSync(join(folder(), safe(sessionId)), { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
+  if (folder) removeFolderSync(join(folder(), safe(sessionId)), 3)
 }
 
 /** Takes away the files older than a day, and the folders of sessions that are no longer there. */
@@ -97,7 +98,7 @@ export function sweepSecrets(isSession: (folderName: string) => boolean, now = D
     const dir = join(folder(), name)
     try {
       if (!isSession(name)) {
-        rmSync(dir, { recursive: true, force: true })
+        removeFolderSync(dir)
         continue
       }
       for (const file of readdirSync(dir)) {

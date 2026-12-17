@@ -19,10 +19,11 @@
 
 import { killTree } from '../shared/childEnd.ts'
 import { spawnHidden } from '../shared/hiddenChild.ts'
+import { removeFolderSync } from './removeFolder.ts'
 import { randomBytes } from 'node:crypto'
 import { createServer, type Server, type Socket } from 'node:net'
 import { EventEmitter } from 'node:events'
-import { accessSync, constants, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, mkdirSync, mkdtempSync, statSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { constants as os, homedir, setPriority } from 'node:os'
 import { join } from 'node:path'
@@ -210,7 +211,7 @@ function runInPseudoconsole(commandLine: string, options: HiddenRunOptions): Hid
     if (!folder) return
     inputFolder = null
     try {
-      rmSync(folder, { recursive: true, force: true })
+      removeFolderSync(folder)
     } catch {
       // A command being stopped still holds the file for a moment.
       void rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {})

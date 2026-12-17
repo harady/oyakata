@@ -2,7 +2,7 @@
 // and the guide to the `oyakata` command, each for that session alone, and their environment.
 import { app } from 'electron'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { ACCOUNT_ENV_NAMES, type AgentHookEvent, claudeSecretServer, CLAUDE_HTML_TOOL, CLAUDE_SECRET_TOOL, codexGuideConfig, claudeHookSettings, type ClaudePeer, claudeStatusLineRelay, CLI_PORT_FILE, CLI_PORT_FILE_VAR, CLI_RUNTIME_VAR, CLI_SCRIPT_NAME, CLI_SESSION_VAR, CLI_TOKENS_DIR, CLI_URL_VAR, cliTokensFileName, CODEX_GUIDE_POINTER, codexHookArgs, codexHookRelay, codexPermissionRelay, codexSetsDeveloperInstructions, type AgentInfo, claudeStatusLineUncounted, compactedContextUsage, type ContextUsage, isOwnGrokHookFile, parseClaudePeer, parseClaudeStatusLineInfo, parseEnvLines, peerNameFor, pickClaudeStatusLine, parseState, quoteShellArg, sessionEnv, allVendors, withCliEnv, withCliTokenHash } from '@oyakata/core'
@@ -11,6 +11,7 @@ import type { AgentEvent, SpawnRequest, StatusSource } from '../shared/api'
 import { appState, sessionAccountFolder, savedSettings, sessionById } from './appState'
 import { readClaudeCompacted, readCodexInfo } from './chatWatch'
 import { claudeSessions, codexSessions, hiddenWindow, lastAgentInfo, ptys, send } from './mainContext'
+import { removeFolderSync } from './removeFolder'
 import { hostHookKeys } from './sessionHost'
 import { hasPosixShellForClaude } from './shellLaunch'
 import { recordClaudeStatusLine } from './usage'
@@ -62,7 +63,7 @@ export function sessionHooksDir(sessionId: string): string {
  */
 export function removeQuietly(path: string): void {
   try {
-    rmSync(path, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
+    removeFolderSync(path, 3)
   } catch (err) {
     console.warn(`Oyakata could not remove ${path}:`, err)
   }
