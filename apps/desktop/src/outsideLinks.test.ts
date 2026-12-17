@@ -178,6 +178,22 @@ test('a worktree git does not delete gets its links back', async () => {
   target.kept()
 })
 
+test('a link to a folder on another computer is put back too', { skip: windows ? false : 'for Windows' }, async (t) => {
+  const { removeWorktree } = await worktrees()
+  const { root, path, branch } = repositoryWithWorktree()
+  const target = elsewhere()
+  // This computer, by its address on the network.
+  const shared = `\\\\localhost\\${target.folder.replace(':', '$')}`
+  if (!existsSync(shared)) return t.skip('this computer does not share its drives')
+  if (!link(t, shared, join(path, 'linked'), 'dir')) return
+  git(root, 'worktree', 'lock', path)
+  assert.equal((await removeWorktree(root, path, branch, {})).ok, false)
+  assert.equal(readFileSync(join(path, 'linked', 'keep.txt'), 'utf8'), 'kept', 'the link leads there again')
+  git(root, 'worktree', 'unlock', path)
+  assert.deepEqual(await removeWorktree(root, path, branch, {}), { ok: true, branch: 'deleted' })
+  target.kept()
+})
+
 test('a link that cannot be taken away stops it: nothing is deleted, and it says which', { skip: windows ? false : 'for Windows' }, async () => {
   const { removeWorktree } = await worktrees()
   const { root, path, branch } = repositoryWithWorktree()
@@ -234,6 +250,17 @@ test('a link within the folder is left to go with it, and a drive mounted there 
   symlinkSync(`${folder}-beside`, join(folder, 'beside'), 'junction')
   assert.deepEqual(await outsideLinks(folder), [{ path: join(folder, 'beside'), target: `${folder}-beside` }])
   await assert.rejects(takeLinksAway([{ path: join(folder, 'beside'), target: null }]), LinkHeld)
+})
+
+test('the links of a worktree are named from its own folder', async () => {
+  const { worktreeLinks } = await worktrees()
+  const { path } = repositoryWithWorktree()
+  assert.deepEqual(await worktreeLinks(path), [])
+  const target = elsewhere()
+  mkdirSync(join(path, 'packages', 'one'), { recursive: true })
+  for (const name of ['packages/one/assets', 'linked']) symlinkSync(target.folder, join(path, name), 'junction')
+  assert.deepEqual(await worktreeLinks(path), ['linked', 'packages/one/assets'])
+  assert.deepEqual(await worktreeLinks(join(path, 'not-there')), [])
 })
 
 test('a worktree that could not be made, with a link made by a hook, goes without what the link leads to', async () => {

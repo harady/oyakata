@@ -2,7 +2,7 @@ import type { Dispatch, RefObject, SetStateAction } from 'react'
 import { archiveSession, removeSession, worktreeToDelete, type AppState, type Session } from '@oyakata/core'
 import * as terminals from '../terminalPool'
 import { t } from '../i18n'
-import { fileList } from '../appHelpers'
+import { fileList, linksNote } from '../appHelpers'
 
 export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>; state: AppState; update: (fn: (s: AppState) => AppState) => void; setArchiveUndo: Dispatch<SetStateAction<{ sessions: Session[]; at: number } | null>> }) {
   const { stateRef, state, update, setArchiveUndo } = ctx
@@ -62,13 +62,17 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
       update((s) => removeSession(s, id))
       return
     }
-    const askChanges = (files: string[]) =>
-      confirm(t('The worktree of "{title}" has changes that are not committed ({files}). Delete them too?', { title: session.title, files: fileList(files) }))
+    const askChanges = async (files: string[]) => {
+      const question = t('The worktree of "{title}" has changes that are not committed ({files}). Delete them too?', { title: session.title, files: fileList(files) })
+      // A link git does not ignore is a change too.
+      const links = await linksNote(first)
+      return confirm(links ? `${question}\n\n${links}` : question)
+    }
     // A branch that was there before its worktree stays: nothing is asked about it.
     const askBranch = () => !first.keepsBranch && confirm(t('The branch {branch} has commits that are in no other branch. Delete it anyway?', { branch: first.branch }))
     const before = await window.oyakata.worktreeState(first.root, first.path, first.branch)
     const changed = [...before.changes, ...before.ignored]
-    if (changed.length && !askChanges(changed)) return
+    if (changed.length && !(await askChanges(changed))) return
     const branchAgreed = before.unmerged === true && askBranch()
     // Its process ends first: Windows will not delete a folder in use.
     await terminals.disposeWhenStopped(id)
@@ -82,14 +86,14 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
     const lost = await window.oyakata.worktreeState(tree.root, tree.path, tree.branch)
     const changedNow = [...lost.changes, ...lost.ignored]
     // Changed since it was asked (the agent wrote as it stopped): asked again; a no keeps it, stopped.
-    if (changedNow.some((f) => !changed.includes(f)) && !askChanges(changedNow)) return
+    if (changedNow.some((f) => !changed.includes(f)) && !(await askChanges(changedNow))) return
     // Committed meanwhile: asked now. Not found out: kept unless git finds it merged.
     const dropBranch = !tree.keepsBranch && (lost.unmerged === false || (lost.unmerged === true && (before.unmerged === true ? branchAgreed : askBranch())))
     let removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: changedNow.length > 0, dropBranch })
     // Changed since it was asked (the agent wrote as it stopped): asked again; a no keeps it, stopped.
     if (!removed.ok && removed.reason === 'changes') {
       const again = await window.oyakata.worktreeState(tree.root, tree.path, tree.branch)
-      if (!askChanges([...again.changes, ...again.ignored])) return
+      if (!(await askChanges([...again.changes, ...again.ignored]))) return
       removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: true, dropBranch })
     }
     if (!removed.ok && removed.reason === 'link') {

@@ -8,7 +8,7 @@ import { mergedPullRequestHeads, viewPullRequest } from '../pullRequests'
 import { isFullPath, isLocalPath } from '../pathChecks'
 import { foundTerminal } from '../sessionHost'
 import { addCleanupRecord, readCleanupRecords } from '../worktreeCleanupLog'
-import { checkArchivedWorktree, cleanArchivedWorktree, createWorktree, createWorktreeForPullRequest, listWorktrees, madeWorktree, makeWorktreeAgain, matchesCheckoutLocation, removeWorktree, repositoryRoot, startingPoints, worktreeHasChanges, worktreeOf, worktreeOptionsFrom, worktreeState } from '../worktrees'
+import { checkArchivedWorktree, cleanArchivedWorktree, createWorktree, createWorktreeForPullRequest, listWorktrees, madeWorktree, makeWorktreeAgain, matchesCheckoutLocation, removeWorktree, repositoryRoot, startingPoints, worktreeHasChanges, worktreeLinks, worktreeOf, worktreeOptionsFrom, worktreeState } from '../worktrees'
 
 export function registerWorktreeIpc(ipcMain: IpcMain): void {
   // Worktrees for sessions (see worktrees.ts).
@@ -101,6 +101,10 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
   ipcMain.handle('worktree:state', (_e, root: unknown, path: unknown, branch: unknown) => {
     const tree = sessionWorktree(root, path, branch)
     return tree ? worktreeState(tree.root, tree.path, tree.branch) : { changes: [], ignored: [], unmerged: null }
+  })
+  ipcMain.handle('worktree:links', (_e, root: unknown, path: unknown, branch: unknown) => {
+    const tree = sessionWorktree(root, path, branch)
+    return tree ? worktreeLinks(tree.path) : []
   })
   // A session's worktree taken away outside the app, made again where it was: only one a session has.
   ipcMain.handle('worktree:again', (_e, root: unknown, path: unknown, branch: unknown) => {

@@ -61,7 +61,7 @@ import { ScheduledTaskLinks } from './scheduled'
 import { SubagentDialog } from './subagentDialog'
 import { AttentionBadge, AttentionDot, ClockIcon, PinIcon, PullRequestBadge, StatusBadge, WindowIcon } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
-import { removeQuestion, showsChat } from './appHelpers'
+import { askToRemove, showsChat } from './appHelpers'
 import { DRAG_TYPE } from './appTypes'
 import { ListViewMenu, PaneActionsMenu, SessionRowMenu, WorkbenchRowMenu, WorkbenchSortMenu } from './menus'
 import { loadJson, saveJson } from './storage'
@@ -1054,7 +1054,7 @@ function SidebarLists(props: {
                               aria-label={t('Remove {title}', { title: s.title })}
                               title={t('Stop and remove this session')}
                               onClick={() => {
-                                if (confirm(removeQuestion(props.state, s))) props.onRemove(s.id)
+                                void askToRemove(props.state, s).then((yes) => { if (yes) props.onRemove(s.id) })
                               }}
                             >
                               ×
@@ -1202,7 +1202,7 @@ function SidebarLists(props: {
           } : undefined}
           onArchive={() => (menuSession.archived ? props.onUnarchive(menuSession.id) : props.onArchive([menuSession.id]))}
           onRemove={() => {
-            if (confirm(removeQuestion(props.state, menuSession))) props.onRemove(menuSession.id)
+            void askToRemove(props.state, menuSession).then((yes) => { if (yes) props.onRemove(menuSession.id) })
           }}
           onClose={closeRowMenu}
         />
