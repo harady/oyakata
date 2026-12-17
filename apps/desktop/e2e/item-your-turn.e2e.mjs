@@ -144,10 +144,19 @@ try {
   check('its conversation adds an item', byBot.ok, byBot.message)
   const botItem = () => items().find((i) => i.title === 'Weekly notes')
   check('which the bot owns', botItem()?.owner?.bot === 'bot_releaser', JSON.stringify(botItem()?.owner))
+  // The items' page shows one bot's items when asked; once that bot is gone, all of them again.
+  await page.keyboard.press('Escape')
+  await page.locator('.sidebar .side-nav', { hasText: 'Items' }).click()
+  const filter = page.locator('.items-page select')
+  const titles = async () => (await page.locator('.items-page .items-title').allTextContents()).sort().join(',')
+  check('the items can be shown by their bot', await until(async () => (await filter.count()) === 1))
+  await filter.selectOption({ label: 'Releaser' })
+  check('showing only that bot’s', await until(async () => (await titles()) === 'Weekly notes'), await titles())
   const removed = await page.evaluate(() => window.oyakata.removeBot('bot_releaser'))
   check('the bot is removed', removed.ok, removed.error)
   check('removing the bot cancels its open items, saying why', await until(() => botItem()?.state === 'canceled' && JSON.stringify(botItem()?.log).includes('the bot was removed')), JSON.stringify(botItem()?.log.slice(-1)))
   check('and leaves the others as they were', items().find((i) => i.title === 'Release 1.2')?.state === 'waiting')
+  check('the page shows them all again, with no filter left', await until(async () => (await filter.count()) === 0 && (await titles()) === 'Release 1.2,Weekly notes'), await titles())
 
   // An answer that cannot be given to the session that asked (removed since) is kept on the item,
   // and its row stays to say so: the item's change must not take the row, and the word, with it.

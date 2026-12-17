@@ -5,7 +5,7 @@
 
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { botAgentsFile, BOT_CLAUDE_FILE, botFolderName, BOT_MEMORY_FILE, botOfSessionIn, changeBot, cleanBotDraft, isBotId, newBot, newId, parseBot, type Bot } from '@oyakata/core'
+import { botAgentsFile, BOT_CLAUDE_FILE, botFolderName, BOT_MEMORY_FILE, botOfSessionIn, changeBot, cleanBotDraft, isBotId, newBot, newId, parseBot, type Bot, type WorkbenchColor } from '@oyakata/core'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace.ts'
 
 export type BotReply = { ok: true; bot: Bot } | { ok: false; error: string }
@@ -14,6 +14,7 @@ let file = ''
 let root = ''
 let bots: Bot[] = []
 let changed: () => void = () => {}
+let colorsInUse: () => WorkbenchColor[] = () => []
 const removedListeners = new Set<(botId: string) => void>()
 
 function load(): Bot[] {
@@ -40,12 +41,16 @@ function save(): void {
   changed()
 }
 
-/** Reads the bots kept in `dataDir`; `onChange` is told each time they change. */
-export function startBots(dataDir: string, onChange: () => void): void {
+/**
+ * Reads the bots kept in `dataDir`; `onChange` is told each time they change. `colors` says the
+ * colours the workbenches have: a new bot takes one none of them nor another bot has, while one is left.
+ */
+export function startBots(dataDir: string, onChange: () => void, colors: () => WorkbenchColor[] = () => []): void {
   file = join(dataDir, 'bots.json')
   root = join(dataDir, 'bots')
   bots = load()
   changed = onChange
+  colorsInUse = colors
 }
 
 export function listBots(): Bot[] {
@@ -97,7 +102,7 @@ export function createBot(raw: unknown): BotReply {
     // None made yet.
   }
   const folder = join(root, botFolderName(checked.draft.name, taken))
-  const bot = newBot(checked.draft, { id: newId('bot'), folder, workbenchId: newId('wb'), homeSessionId: newId('s'), now: Date.now() }, bots)
+  const bot = newBot(checked.draft, { id: newId('bot'), folder, workbenchId: newId('wb'), homeSessionId: newId('s'), now: Date.now() }, [...bots, ...colorsInUse().map((color) => ({ color }))])
   try {
     writeBotFiles(bot)
   } catch (err) {
