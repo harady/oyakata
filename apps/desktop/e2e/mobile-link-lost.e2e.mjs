@@ -142,6 +142,7 @@ try {
   await page.keyboard.press('Escape')
 
   const phone = await phoneApp.firstWindow()
+  await phone.clock.install()
   const errors = []
   phone.on('pageerror', (e) => errors.push(e.message))
   await phone.goto(address)
@@ -166,7 +167,11 @@ try {
   relay.silence(true)
   await box.fill('Are you there?')
   await box.press('Enter')
-  const back = await until(async () => (await box.inputValue()) === 'Are you there?', 20_000)
+  // The slow request starts a probe, which has its own deadline. Count both
+  // jumps against the original limit, leaving the network on real time.
+  await phone.clock.fastForward(4_000)
+  await phone.clock.fastForward(4_000)
+  const back = 8_000 + await until(async () => (await box.inputValue()) === 'Are you there?', 12_000)
   check('a message that did not reach the computer is given back', back < 15_000, took(back))
   check('and the chat says the connection is gone', (await until(async () => (await lost.innerText()).includes('Reconnecting'))) < Infinity)
   await shot('mobile-link-lost-1-chat.png')
@@ -180,7 +185,9 @@ try {
   // Lost without a word and nobody touching it: noticed by itself.
   relay.silence()
   await rename('Docs 2')
-  const quiet = await shows('Docs 2', 45_000)
+  await phone.clock.fastForward(4_000)
+  await phone.clock.fastForward(4_000)
+  const quiet = 8_000 + await shows('Docs 2', 37_000)
   check('lost without a word, it notices and shows what is new', quiet < 30_000, took(quiet))
 
   // The screen on again, or another network: at once.
@@ -192,6 +199,9 @@ try {
 
   // The app closed: why, and the list as it was, also when the page is opened like that.
   await app.close()
+  // The relay keeps the old socket open. Let the quiet link miss its reply.
+  await phone.clock.fastForward(15_000)
+  await phone.clock.fastForward(4_000)
   const why = 'The computer is not connected'
   check('with the computer gone, it says so', (await until(async () => (await lost.innerText()).includes(why), 20_000)) < Infinity)
   check('and keeps the list', (await rows.count()) === 2)
