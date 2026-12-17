@@ -244,6 +244,7 @@ import {
   findPane,
   paneHolding,
   setPaneSession,
+  setPaneCollapsed,
   tabsOf,
   type LayoutNode,
 } from './layout.ts'

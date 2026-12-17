@@ -1080,6 +1080,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Close this pane (its sessions keep running)': 'このペインを閉じる（セッションは動き続けます）',
   'Close this pane': 'このペインを閉じる',
   'Close pane': 'ペインを閉じる',
+  'Collapse': '折りたたむ',
+  'Expand': '展開',
   'Make the panes the same size': 'ペインを等間隔にそろえる',
   'Sessions in this pane': 'このペインのセッション',
   'Scroll tabs left': 'タブを左にスクロール',
