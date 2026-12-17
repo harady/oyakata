@@ -2,7 +2,7 @@
 // small frame over the message box (see chatComposer.tsx). These are the ways in besides typing `/btw`:
 // the keyboard shortcut and the offer beside text selected in a reply.
 
-import { runsChatOnly, type Session } from '@oyakata/core'
+import { acpForksChat, runsChatOnly, usesAcp, type Session } from '@oyakata/core'
 
 export const SIDE_QUESTION_EVENT = 'oyakata:side-question'
 
@@ -17,9 +17,11 @@ export function askAside(sessionId: string, quote?: string): void {
   window.dispatchEvent(new CustomEvent<SideQuestionRequest>(SIDE_QUESTION_EVENT, { detail: { sessionId, ...(quote ? { quote } : {}) } }))
 }
 
-/** Whether a chat has a side question frame: Codex, and Claude Code shown as a chat. */
+/** Whether a chat has a side question frame: Codex, Claude Code shown as a chat, and an Antigravity chat with a conversation. */
 export function hasSideQuestion(session: Session, canAsk: boolean): boolean {
-  return canAsk && (session.vendor === 'codex' || (session.vendor === 'claude' && runsChatOnly(session)))
+  if (!canAsk) return false
+  if (usesAcp(session)) return acpForksChat(session.vendor) && !!session.vendorSessionId
+  return session.vendor === 'codex' || (session.vendor === 'claude' && runsChatOnly(session))
 }
 
 /** The most exchanges a chat's frame goes back through. */
