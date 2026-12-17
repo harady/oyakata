@@ -33,6 +33,10 @@ export interface AppWindow {
   pageId: number
   /** The workbench it shows; null until its page has the state. */
   workbenchId: string | null
+  /** That workbench was made for a tab moved to this window (see core's tabWindow.ts): without it, the window closes. */
+  ofTab?: boolean
+  /** Closing: its page was asked to put the tab back first. */
+  puttingBack?: boolean
   /** The sessions in its panes (see attention:shown), and those shown as chats (approval:chats). */
   shown: Set<string>
   chats: string[]
@@ -76,8 +80,8 @@ export function send(channel: string, ...args: unknown[]): void {
 }
 
 /** A change to the saved state, to every window's page but the one it came from, each told how much it has applied. */
-export function sendStatePatch(patch: StatePatch, except?: AppWindow): void {
-  for (const w of openWindows()) if (w !== except) w.win.webContents.send('state:patched', patch, w.applied)
+export function sendStatePatch(patch: StatePatch, ...except: AppWindow[]): void {
+  for (const w of openWindows()) if (!except.includes(w)) w.win.webContents.send('state:patched', patch, w.applied)
 }
 
 /**

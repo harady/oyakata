@@ -1,9 +1,9 @@
 // The app's windows: making them, showing them, folding the last one closed to its icon, the
 // workbench each shows, their icon and title, and the computer's notifications.
-import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage, nativeTheme, Notification } from 'electron'
+import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage, nativeTheme, Notification, screen } from 'electron'
 import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { isWorkbenchColor, problemReportDraft, problemReportUrl, themeSetting, WINDOW_DEFAULT_SIZE, WINDOW_MIN_SIZE, type WindowPlace, WORKBENCH_COLOR_HEX } from '@oyakata/core'
+import { type AppState, goesBackWhenClosed, isWorkbenchColor, outsideWindows, placeForDrop, problemReportDraft, problemReportUrl, themeSetting, WINDOW_DEFAULT_SIZE, WINDOW_MIN_SIZE, type WindowPlace, type Workbench, WORKBENCH_COLOR_HEX } from '@oyakata/core'
 import { TERMINAL_WINDOW_PREFIX } from '../shared/api'
 import { aboutFacts, showAbout } from './about'
 import { logsFolder } from './appLog'
@@ -317,6 +317,13 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
             if (!w.isDestroyed() && !quitState.agreed) w.close()
           })
         }
+      } else if (!me.puttingBack && goesBackWhenClosed(me.workbenchId, workbenchesNow())) {
+        // A tab moved to this window goes back where it was; without its workbench, the window closes.
+        e.preventDefault()
+        me.puttingBack = true
+        w.hide()
+        page.send('window:put-back')
+        setTimeout(() => !w.isDestroyed() && w.close(), PUT_BACK_MS)
       }
       return
     }
@@ -337,6 +344,7 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
 
   w.on('closed', () => {
     appWindows.delete(me.pageId)
+    if (tabDraggedFrom === me.pageId) tellTabDragged(me.pageId, null)
     finishFileSaves(me)
     // Opened again next time: the last one (folded, or closed where the app has no icon), and
     // every one when the app quits. One closed while others stay is not.
@@ -418,6 +426,7 @@ function tellWorkbenchesShown(): void {
   const told = new Map<number, string>()
   for (const w of windows) {
     const shown = w.workbenchId && Array.isArray(workbenches) ? workbenches.find((b) => b?.id === w.workbenchId) : undefined
+    if (shown) w.ofTab = !!shown.from
     markWindowIcon(w.win, shown?.color)
     const name = w.workbenchId && Array.isArray(workbenches) ? workbenches.find((b) => b?.id === w.workbenchId)?.name : undefined
     const title = typeof name === 'string' && name ? `${name} - ${baseWindowTitle}` : baseWindowTitle
@@ -449,6 +458,11 @@ export function settleWindows(): void {
   for (const w of openWindows()) {
     if (w.workbenchId && ids.includes(w.workbenchId) && !taken.has(w.workbenchId)) {
       taken.add(w.workbenchId)
+      continue
+    }
+    // Its tab went back to the window it came from.
+    if (w.ofTab && openWindows().length > 1) {
+      setImmediate(() => !w.win.isDestroyed() && w.win.close())
       continue
     }
     const free = ids.find((id) => !taken.has(id) && !openWindows().some((o) => o !== w && o.workbenchId === id))
@@ -569,11 +583,52 @@ export function showWindow(which?: BrowserWindow): void {
   w.focus()
 }
 
-/** A workbench in a window of its own: the window showing it already comes to the front, or a new one opens. */
-export function openWorkbenchWindow(workbenchId: string): void {
+function workbenchesNow(): readonly Workbench[] {
+  const workbenches = (appState() as AppState | null)?.workbenches
+  return Array.isArray(workbenches) ? workbenches : []
+}
+
+type Point = { x: number; y: number }
+
+const wantedWindows = new Map<string, Point | undefined>()
+export function openWantedWindows(): void {
+  for (const [id, at] of wantedWindows) {
+    if (!workbenchesNow().some((b) => b.id === id)) continue
+    wantedWindows.delete(id)
+    openWorkbenchWindow(id, at)
+  }
+}
+
+/** The page whose tab is dragged: should its window close meanwhile, the others are told it ended. */
+let tabDraggedFrom: number | null = null
+export function tellTabDragged(from: number, tab: { sessionId: string; workbenchId: string } | null): void {
+  tabDraggedFrom = tab ? from : null
+  for (const w of openWindows()) if (w.pageId !== from) w.win.webContents.send('tab:dragged', tab)
+}
+
+/** How long the page of a window that closes has to put its tab back. */
+const PUT_BACK_MS = 2000
+
+/**
+ * Where the pointer is, when no window of the app is there. Asked of the system, as the page's own
+ * coordinates are off between screens of different scales. Where the system does not say (Wayland),
+ * it is last known over a window, so a tab let go outside just stays.
+ */
+export function pointerOutside(): Point | null {
+  // A test run never looks at the real pointer.
+  const at = hiddenWindow ? (globalThis as { oyakataTestPointer?: Point }).oyakataTestPointer : screen.getCursorScreenPoint()
+  const shown = [...openWindows().map((w) => w.win), ...[...terminalWindows.values()].map((t) => t.win)].filter((w) => !w.isDestroyed() && w.isVisible() && !w.isMinimized())
+  return at && outsideWindows(at, shown.map((w) => w.getBounds())) ? at : null
+}
+
+/** A workbench in a window of its own: the window showing it already comes to the front, or a new one opens (about `at`, if given). */
+export function openWorkbenchWindow(workbenchId: string, at?: Point): void {
+  // Made by a change that is still on its way here: opened as it comes (see openWantedWindows).
+  if (!workbenchesNow().some((b) => b.id === workbenchId)) return void wantedWindows.set(workbenchId, at)
   const showing = openWindows().find((w) => w.workbenchId === workbenchId)
   if (showing) return showWindow(showing.win)
-  createWindow(workbenchId)
+  const size = at && (BrowserWindow.getFocusedWindow() ?? leadWindow())?.getNormalBounds()
+  createWindow(workbenchId, at && size ? { place: placeForDrop(at, size, screen.getAllDisplays().map((d) => d.workArea)) } : undefined)
 }
 
 /** The words of the icon and its first note, in the app's language. */

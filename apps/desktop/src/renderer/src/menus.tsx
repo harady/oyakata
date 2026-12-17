@@ -554,6 +554,9 @@ export function TabMenu(props: {
   /** Edits the session's name in place on its tab; unset for a new session not yet started. */
   onRename?: () => void
   onOpenTerminalWindow?: () => void
+  /** Moves the tab to a window of its own, or from one back to where it was. */
+  onMoveToWindow?: () => void
+  onMoveBack?: () => void
   onOpenShell?: (side?: 'right' | 'bottom') => void
   pinned: boolean
   onTogglePin: () => void
@@ -714,6 +717,8 @@ export function TabMenu(props: {
             {props.handOffTargets.map((v) => <MenuItem key={v.id} label={v.label} onPick={pick(() => props.onHandOff?.(v.id))} />)}
           </MenuSub>
         )}
+        {props.onMoveToWindow && <MenuItem label={t('Move to new window')} onPick={pick(props.onMoveToWindow)} />}
+        {props.onMoveBack && <MenuItem label={t('Move back to main window')} onPick={pick(props.onMoveBack)} />}
         <MenuItem label={t(props.pinned ? 'Unpin tab' : 'Pin tab')} toggle checked={props.pinned} onPick={pick(props.onTogglePin)} />
         <MenuItem label={t('Close tab')} detail={`${keysForPlatform('Ctrl+W')} · ${t('The session keeps running')}`} onPick={pick(props.onCloseTab)} />
         {props.onCloseOthers && <MenuItem label={t('Close other tabs')} onPick={pick(props.onCloseOthers)} />}

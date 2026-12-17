@@ -6,6 +6,8 @@ export interface DragSource {
   sessionId: string
   fromPaneId: string | null
   pinned?: boolean
+  /** Dragged in another window, made for this tab: the workbench it leaves when it is dropped here. */
+  fromWorkbenchId?: string
 }
 
 export const DRAG_TYPE = 'application/x-oyakata-session'

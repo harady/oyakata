@@ -68,7 +68,8 @@ const api: OyakataApi = {
     ipcRenderer.on('state:patched', handler)
     return () => ipcRenderer.removeListener('state:patched', handler)
   },
-  openWindow: (workbenchId) => ipcRenderer.send('window:open', workbenchId),
+  openWindow: (workbenchId, at) => ipcRenderer.send('window:open', workbenchId, at),
+  pointerOutside: () => ipcRenderer.invoke('window:pointer-outside'),
   workbenchesElsewhere: () => ipcRenderer.invoke('window:elsewhere'),
   agentStatuses: () => ipcRenderer.invoke('agent:statuses'),
   sessionResources: () => ipcRenderer.invoke('session:resources'),
@@ -133,6 +134,16 @@ const api: OyakataApi = {
     const handler = (_e: IpcRendererEvent, ids: string[]) => listener(ids)
     ipcRenderer.on('pty:worktree-slept', handler)
     return () => ipcRenderer.removeListener('pty:worktree-slept', handler)
+  },
+  tabDragged: (tab) => ipcRenderer.send('tab:dragged', tab),
+  onTabDragged: (listener) => {
+    const handler = (_e: IpcRendererEvent, tab: { sessionId: string; workbenchId: string } | null) => listener(tab)
+    ipcRenderer.on('tab:dragged', handler)
+    return () => ipcRenderer.removeListener('tab:dragged', handler)
+  },
+  onPutBack: (listener) => {
+    ipcRenderer.on('window:put-back', listener)
+    return () => ipcRenderer.removeListener('window:put-back', listener)
   },
   onWorkbenchesElsewhere: (listener) => {
     const handler = (_e: IpcRendererEvent, ids: string[]) => listener(ids)
@@ -334,6 +345,7 @@ const api: OyakataApi = {
   pickFiles: () => ipcRenderer.invoke('dialog:pickFiles'),
   composerCommands: (vendor, cwd, sessionId) => ipcRenderer.invoke('composer:commands', vendor, cwd, sessionId),
   acpCommandNames: (sessionId) => ipcRenderer.invoke('composer:acp-command-names', sessionId),
+  acpCopyConversation: (sessionId) => ipcRenderer.invoke('acp:copy-conversation', sessionId),
   composerFiles: (cwd) => ipcRenderer.invoke('composer:files', cwd),
   findFileContents: (folder, query) => ipcRenderer.invoke('files:find-contents', folder, query),
   messageName: (vendorSessionId) => ipcRenderer.invoke('agent:messageName', vendorSessionId),
@@ -413,6 +425,11 @@ const api: OyakataApi = {
     ipcRenderer.on('pty:data', handler)
     return () => ipcRenderer.removeListener('pty:data', handler)
   },
+  onTerminalSize: (listener) => {
+    const handler = (_e: IpcRendererEvent, id: string, size: TerminalSize) => listener(id, size)
+    ipcRenderer.on('pty:size', handler)
+    return () => ipcRenderer.removeListener('pty:size', handler)
+  },
   onExit: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string, code: number, error?: string, tail?: string) => listener(id, code, error, tail)
     ipcRenderer.on('pty:exit', handler)
@@ -422,6 +439,7 @@ const api: OyakataApi = {
   codexSideQuestion: (req) => ipcRenderer.invoke('codex:side-question', req),
   cancelCodexSideQuestion: (sessionId, id) => ipcRenderer.send('codex:side-question:cancel', sessionId, id),
   claudeSideQuestion: (req) => ipcRenderer.invoke('claude:side-question', req),
+  acpSideQuestion: (req) => ipcRenderer.invoke('acp:side-question', req),
   codexPlanMode: (sessionId, toggle) => ipcRenderer.invoke('codex:plan-mode', sessionId, toggle),
   codexFollowUps: (sessionId) => ipcRenderer.invoke('codex:follow-ups', sessionId),
   codexTurnDiff: (sessionId) => ipcRenderer.invoke('codex:turn-diff', sessionId),

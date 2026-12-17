@@ -57,6 +57,24 @@ export function restoreWindowPlace(raw: unknown, screens: ScreenArea[]): WindowP
   return place
 }
 
+/** How far past a window's edge a tab must be let go to be out of it: less is a slip. */
+const OUTSIDE_BY = 16
+
+/** Whether a point is out of all these windows. */
+export function outsideWindows(point: { x: number; y: number }, windows: readonly ScreenArea[]): boolean {
+  return !windows.some((w) => point.x >= w.x - OUTSIDE_BY && point.x < w.x + w.width + OUTSIDE_BY && point.y >= w.y - OUTSIDE_BY && point.y < w.y + w.height + OUTSIDE_BY)
+}
+
+/** Where a window opens for a tab let go at a point: its tab about there, the whole of it on that screen. */
+export function placeForDrop(point: { x: number; y: number }, size: { width: number; height: number }, screens: readonly ScreenArea[]): WindowPlace {
+  const on = screens.find((s) => point.x >= s.x && point.x < s.x + s.width && point.y >= s.y && point.y < s.y + s.height) ?? screens[0]
+  if (!on) return { width: size.width, height: size.height }
+  const width = Math.max(WINDOW_MIN_SIZE.width, Math.min(size.width, on.width))
+  const height = Math.max(WINDOW_MIN_SIZE.height, Math.min(size.height, on.height))
+  const within = (v: number, from: number, room: number) => Math.round(Math.max(from, Math.min(v, from + room)))
+  return { x: within(point.x - width / 4, on.x, on.width - width), y: within(point.y - 56, on.y, on.height - height), width, height }
+}
+
 /** A window as kept between launches: its size and place, and the workbench it showed. */
 export interface KeptWindow extends WindowPlace {
   workbenchId?: string

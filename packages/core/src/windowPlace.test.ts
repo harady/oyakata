@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { restoreWindowPlace, restoreWindows } from './windowPlace.ts'
+import { outsideWindows, placeForDrop, restoreWindowPlace, restoreWindows } from './windowPlace.ts'
 
 const screen = { x: 0, y: 0, width: 1920, height: 1040 }
 const right = { x: 1920, y: 0, width: 2560, height: 1400 }
@@ -63,4 +63,17 @@ test('two windows of one workbench are one, and there are never very many', () =
   assert.deepEqual(restoreWindows(twice, [screen]), [{ workbenchId: 'wb_a', width: 1000, height: 700 }])
   const many = { windows: Array.from({ length: 40 }, (_, i) => ({ workbenchId: `wb_${i}`, width: 1000, height: 700 })) }
   assert.equal(restoreWindows(many, [screen]).length, 16)
+})
+
+test('a tab let go outside every window opens one there, whole on that screen', () => {
+  const windows = [{ x: 100, y: 100, width: 800, height: 600 }, { x: 2000, y: 0, width: 900, height: 700 }]
+  assert.equal(outsideWindows({ x: 500, y: 300 }, windows), false)
+  assert.equal(outsideWindows({ x: 2100, y: 50 }, windows), false, 'over another window')
+  assert.equal(outsideWindows({ x: 500, y: 90 }, windows), false, 'just past the edge is a slip')
+  assert.equal(outsideWindows({ x: 500, y: 60 }, windows), true)
+  const size = { width: 1200, height: 800 }
+  assert.deepEqual(placeForDrop({ x: 2600, y: 300 }, size, [screen, right]), { x: 2300, y: 244, ...size })
+  // Near an edge it is moved in, and one larger than the screen fits it.
+  assert.deepEqual(placeForDrop({ x: 1900, y: 1030 }, size, [screen, right]), { x: 720, y: 240, ...size })
+  assert.deepEqual(placeForDrop({ x: 10, y: 10 }, { width: 2560, height: 1400 }, [screen, right]), { ...screen })
 })

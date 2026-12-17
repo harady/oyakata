@@ -73,6 +73,8 @@ function planResume(session: Session, newId: string, base: string, sessions: rea
     case 'grok':
       if (id) return { command: `${base} --resume ${id}`, resumed: true }
       if (!isValidVendorSessionId(newId)) return { command: base, resumed: false }
+      // A copy of another session's conversation, under the new ID (see continueInTerminal).
+      if (isValidVendorSessionId(session.forkOf)) return { command: `${base} --resume ${session.forkOf} --fork-session --session-id ${newId}`, resumed: true, assignedId: newId }
       return { command: `${base} --session-id ${newId}`, resumed: false, assignedId: newId }
     case 'antigravity':
       // One whose conversation is known (resumed from the History tab) goes back to it by its ID.

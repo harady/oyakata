@@ -124,6 +124,19 @@ export function safeFit(e: Drawing): void {
 }
 
 /**
+ * A terminal drawn here out of sight, that another window shows, takes the size it has there: what it
+ * prints is placed and wrapped for that size, and drawn at another, lines go missing. One in sight
+ * keeps its own, set again when its window comes to the front.
+ */
+export function followSize(d: Drawing, size: TerminalSize): void {
+  if (d.detached || d.awaitingReplay || (d.host.parentElement !== currentPool() && d.host.offsetParent !== null)) return
+  if (d.term.cols === size.cols && d.term.rows === size.rows) return
+  d.following = true
+  d.term.resize(size.cols, size.rows)
+  d.following = false
+}
+
+/**
  * While a border is dragged, terminals keep their size: each change would have the agent draw
  * its whole screen again (Claude Code does), many times a second. They fit once it is let go.
  */
@@ -257,7 +270,7 @@ export function makeDrawing(session: Session, e: Entry): Drawing {
   })
   term.onWriteParsed(() => screenChanged(session.id))
   term.onResize(({ cols, rows }) => {
-    if (!replaying(d)) window.oyakata.resize(session.id, cols, rows)
+    if (!replaying(d) && !d.following) window.oyakata.resize(session.id, cols, rows)
     screenChanged(session.id)
   })
   // Files dropped on the terminal, or pasted into it, go in as their paths (an image on the

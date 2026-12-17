@@ -426,6 +426,14 @@ export interface CodexSideQuestion {
   question: string
 }
 
+/** A side question to an Antigravity chat (see acpSideQuestion.ts). */
+export interface AcpSideQuestion {
+  id: string
+  sessionId: string
+  conversationId: string
+  question: string
+}
+
 export interface ClaudeSideQuestion {
   id: string
   sessionId: string
@@ -569,7 +577,14 @@ export interface OyakataApi {
   /** Another window's change, applied after this window's patches up to `n`. */
   onStatePatched(listener: (patch: StatePatch, n: number) => void): () => void
   /** Shows a workbench in a window of its own (the window showing it already, if one does). */
-  openWindow(workbenchId: string): void
+  openWindow(workbenchId: string, at?: { x: number; y: number }): void
+  /** Where the pointer is, when that is out of every window of the app (a tab was let go there); else null. */
+  pointerOutside(): Promise<{ x: number; y: number } | null>
+  /** The tab of a window made for one is dragged (null: no more), so the other windows can take it. */
+  tabDragged(tab: { sessionId: string; workbenchId: string } | null): void
+  onTabDragged(listener: (tab: { sessionId: string; workbenchId: string } | null) => void): () => void
+  /** This window closes: the tab it was made for goes back first (see core's tabWindow.ts). */
+  onPutBack(listener: () => void): () => void
   /** The workbenches other windows show (each window shows one, and no two the same). */
   workbenchesElsewhere(): Promise<string[]>
   /** Every running session's status (each told as it changes with onAgentStatus). */
@@ -636,6 +651,8 @@ export interface OyakataApi {
   /** Stops the worktree's processes only if all its sessions are idle and off-screen. */
   sleepWorktree(sessionId: string, path: string): Promise<string[]>
   onWorktreeSlept(listener: (sessionIds: string[]) => void): () => void
+  /** Another window set the size of a terminal this one draws too. */
+  onTerminalSize(listener: (sessionId: string, size: TerminalSize) => void): () => void
   onWorkbenchesElsewhere(listener: (workbenchIds: string[]) => void): () => void
   /** Shows a session in the window that shows the workbench, bringing that window to the front. */
   showSessionInWindow(workbenchId: string, sessionId: string, highlight?: boolean): void
@@ -846,6 +863,8 @@ export interface OyakataApi {
   composerCommands(vendor: string, cwd: string, sessionId?: string): Promise<CommandItem[]>
   /** The names of the commands a chat with no terminal said it takes; null while it has not said. */
   acpCommandNames(sessionId: string): Promise<string[] | null>
+  /** A copy of an Antigravity chat's conversation, made by its agent: the copy's ID, or null. */
+  acpCopyConversation(sessionId: string): Promise<string | null>
   /** A folder's files, relative to it. */
   composerFiles(cwd: string, sessionId?: string): Promise<string[]>
   findFileContents(folder: string, query: string): Promise<FileContentSearch>
@@ -1016,6 +1035,7 @@ export interface OyakataApi {
   codexSideQuestion(req: CodexSideQuestion): Promise<CodexSideReply>
   cancelCodexSideQuestion(sessionId: string, id: string): void
   claudeSideQuestion(req: ClaudeSideQuestion): Promise<CodexSideReply>
+  acpSideQuestion(req: AcpSideQuestion): Promise<CodexSideReply>
   codexPlanMode(sessionId: string, toggle?: boolean): Promise<{ enabled: boolean; error?: string }>
   codexFollowUps(sessionId: string): Promise<CodexFollowUp[]>
   editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): Promise<boolean>

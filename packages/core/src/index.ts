@@ -119,6 +119,7 @@ export type SessionView = 'terminal' | 'chat'
 
 import type { SessionWorktree } from './worktrees.ts'
 import { cleanWorktree } from './worktrees.ts'
+import { parseTabOrigin, type TabOrigin } from './tabWindow.ts'
 export * from './about.ts'
 export * from './draftText.ts'
 export * from './secretRequest.ts'
@@ -214,6 +215,7 @@ export * from './scheduled.ts'
 export * from './scheduleCommand.ts'
 export * from './scheduleAccess.ts'
 export * from './heldMail.ts'
+export * from './tabWindow.ts'
 export * from './sessionCompact.ts'
 import { cleanAccount, hasAccounts, lastAccount, type VendorAccount } from './accounts.ts'
 import { cleanName, cleanNote } from './names.ts'
@@ -266,6 +268,8 @@ export interface Workbench {
    * restart too. Unset in state saved before: the first pane then, as always.
    */
   focusedPaneId?: string
+  /** Made for a tab moved to a window of its own: where that tab goes back to (see tabWindow.ts). */
+  from?: TabOrigin
 }
 
 export interface AppState {
@@ -504,11 +508,14 @@ export function removeTaskShell(state: AppState, id: string): AppState {
  * Continues a chat-only session's conversation in a terminal: a new session, as a tab beside it,
  * that starts from a copy of the conversation (as Claude Code's `--fork-session` and `codex fork`
  * make one), so the two never write the same one. The chat stays as it is. Null when it has no
- * conversation yet.
+ * conversation yet. An agent whose terminal can not make the copy (see acpForksChat) is given
+ * `copy`, the one its chat's agent made, and is null without it.
  */
-export function continueInTerminal(state: AppState, fromSessionId: string, id: string = newId('s')): { state: AppState; session: Session } | null {
+export function continueInTerminal(state: AppState, fromSessionId: string, id: string = newId('s'), copy?: string): { state: AppState; session: Session } | null {
   const from = state.sessions.find((s) => s.id === fromSessionId)
-  return from?.chatOnly ? copyConversationToTab(state, from, id) : null
+  if (!from?.chatOnly) return null
+  if (!acpForksChat(from.vendor)) return copyConversationToTab(state, from, id)
+  return isValidVendorSessionId(copy) && copy !== from.vendorSessionId ? copyConversationToTab(state, from, id, undefined, undefined, copy) : null
 }
 
 /** Copies a Codex or Antigravity conversation into a chat tab using the same working folder. */
@@ -530,7 +537,7 @@ export function forkClaudeChat(state: AppState, fromSessionId: string, title: st
   return copyConversationToTab(state, from, id, title, after)
 }
 
-function copyConversationToTab(state: AppState, from: Session, id: string, chatTitle?: string, forkAt?: string): { state: AppState; session: Session } | null {
+function copyConversationToTab(state: AppState, from: Session, id: string, chatTitle?: string, forkAt?: string, copy?: string): { state: AppState; session: Session } | null {
   if (!isValidVendorSessionId(from.vendorSessionId)) return null
   const session: Session = {
     id,
@@ -538,7 +545,7 @@ function copyConversationToTab(state: AppState, from: Session, id: string, chatT
     cwd: from.cwd,
     title: chatTitle ?? from.title,
     createdAt: Date.now(),
-    forkOf: from.vendorSessionId,
+    ...(copy ? { vendorSessionId: copy } : { forkOf: from.vendorSessionId }),
     ...(from.vendor === 'codex' ? { titleTracksCodex: true } : {}),
     ...(forkAt ? { forkAt } : {}),
     ...(chatTitle === undefined ? {} : { chatOnly: true, view: 'chat' }),
@@ -993,7 +1000,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   })
   // Archived sessions are in no workbench (an older version that knew no archive may have put one back).
   const ids = new Set(sessions.filter((x) => !x.archived).map((x) => x.id))
-  const workbenches = withWorkbenchColors((s.workbenches as { id: string; name: string; layout: unknown; asleep?: unknown; usedAt?: unknown; recentLocalPages?: unknown; color?: unknown; focusedPaneId?: unknown }[]).map((w): Workbench => {
+  const workbenches = withWorkbenchColors((s.workbenches as { id: string; name: string; layout: unknown; asleep?: unknown; usedAt?: unknown; recentLocalPages?: unknown; color?: unknown; focusedPaneId?: unknown; from?: unknown }[]).map((w): Workbench => {
     const layout = keepKnownSessions((s.version === 1 ? migrateGrid(w.layout) : usableLayout(w.layout)) ?? gridLayout(2, 1), ids)
     const recentLocalPages = parseRecentLocalPages(w.recentLocalPages)
     return {
@@ -1006,6 +1013,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
       ...(recentLocalPages.length ? { recentLocalPages } : {}),
       // Only while that pane is still there.
       ...(typeof w.focusedPaneId === 'string' && findPane(layout, w.focusedPaneId) ? { focusedPaneId: w.focusedPaneId } : {}),
+      ...(parseTabOrigin(w.from) ? { from: parseTabOrigin(w.from) } : {}),
     }
   }))
   const activeWorkbenchId = workbenches.some((w) => w.id === s.activeWorkbenchId)
