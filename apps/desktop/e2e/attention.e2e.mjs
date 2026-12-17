@@ -11,6 +11,7 @@
 // it says so, so a session the user is not looking at can finish a turn.
 
 import { _electron as electron } from 'playwright-core'
+import { captureWindow } from './captureWindow.mjs'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -46,7 +47,7 @@ const arg = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : unde
 const settings = arg('--settings') ? JSON.parse(readFileSync(arg('--settings'), 'utf8')) : {}
 const hook = (name, extra = {}) => {
   const url = settings.hooks?.[name]?.[0]?.hooks?.[0]?.url
-  return url && fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: 'stand-in', ...extra }) }).catch(() => {})
+  return url && fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: JSON.parse(process.env.OYAKATA_E2E_CONVERSATIONS)[process.env.OYAKATA_SESSION_ID], ...extra }) }).catch(() => {})
 }
 const cue = process.env.OYAKATA_E2E_CUE_DIR + '/' + process.env.OYAKATA_SESSION_ID
 process.stdout.write('stand-in agent ready\\r\\n')
@@ -90,6 +91,9 @@ const cue = (sessionId, what) => giveCue(join(cueDir, sessionId), what)
 const branchFolder = join(userData, 'branch-worktree')
 mkdirSync(branchFolder, { recursive: true })
 
+// The conversation the stand-in of each session says it has: a real one's ID, or a start after a
+// restart would not count as going back to it.
+const conversations = { s_main: '5d1f0c3a-6b27-4e8d-9a41-c0b2e7f81234', s_other: '7e2a1d4b-7c38-4f9e-8b52-d1c3f8a92345' }
 const claude = (id, title, at) => ({ id, vendor: 'claude', cwd: repo, title, createdAt: at, lastActiveAt: RECENT + 100 + at })
 writeFileSync(
   join(userData, 'state.json'),
@@ -127,10 +131,14 @@ const check = (name, ok, detail = '') => {
 const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
 const sessionOf = (id) => saved().sessions.find((s) => s.id === id)
 const until = async (page, fn, timeout = 8000) => {
-  for (const end = Date.now() + timeout; Date.now() < end; await page.waitForTimeout(200)) if (await fn()) return true
+  for (const end = Date.now() + timeout; Date.now() < end; await page.waitForTimeout(50)) if (await fn()) return true
   return false
 }
 
+// Room on the computer for a session to be asked to go on at once, however busy it is now: one
+// wrongly asked would not be held back till after this check has looked.
+const room = join(userData, 'room.json')
+writeFileSync(room, JSON.stringify({ freeMB: 32_000, totalMB: 64_000, busy: 0.1 }))
 const launch = () =>
   electron.launch({
     executablePath: electronPath,
@@ -143,6 +151,8 @@ const launch = () =>
       CLAUDE_CONFIG_DIR: join(userData, 'claude-home'),
       CODEX_HOME: join(userData, 'codex-home'),
       OYAKATA_E2E_CUE_DIR: cueDir.replace(/\\/g, '/'),
+      OYAKATA_TEST_SYSTEM_ROOM: room,
+      OYAKATA_E2E_CONVERSATIONS: JSON.stringify(conversations),
     },
   })
 let app = await launch()
@@ -156,20 +166,13 @@ const workingSessions = () => {
     return []
   }
 }
-const shot = async (name) => {
-  const b64 = await app.evaluate(async ({ BrowserWindow }) => {
-    const wc = BrowserWindow.getAllWindows()[0].webContents
-    wc.invalidate()
-    await new Promise((r) => setTimeout(r, 400))
-    return (await wc.capturePage()).toPNG().toString('base64')
-  })
-  writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
-}
+const shot = (name) => captureWindow(app, join(shotsDir, name))
 const notifications = () => app.evaluate(() => globalThis.oyakataTestNotifications ?? [])
 const sounds = () => app.evaluate(() => globalThis.oyakataTestNotificationSounds ?? 0)
 const badge = () => app.evaluate(() => globalThis.oyakataTestBadge ?? 0)
 const row = (title) => page.locator('.sidebar .session', { hasText: title })
 const tab = (title) => page.locator('.pane .tab', { hasText: title })
+const showing = (id) => until(page, () => saved().workbenches[0].layout.sessionId === id)
 
 try {
   await page.waitForSelector('.pane .xterm')
@@ -183,13 +186,16 @@ try {
     (await row('Nightly packaging').count()) === 1 && (await row('Packaging conversation').count()) === 0)
   // Show the other session once so it starts, then go back to the first.
   await tab('Other work').click()
-  await page.waitForTimeout(1500)
+  await showing('s_other')
+  await page.locator('.pane .xterm-rows:visible', { hasText: 'stand-in agent ready' }).waitFor()
   await tab('Main work').click()
-  await page.waitForTimeout(800)
+  await showing('s_main')
 
   // A session the user is not looking at finishes: notified, unread, counted.
+  const finishing = Date.now()
   cue('s_other', 'turn')
   check('an agent that finishes out of sight notifies', await until(page, async () => (await notifications()).length === 1))
+  const noticeTook = Date.now() - finishing
   const [finished] = await notifications()
   check('saying which session and that it finished', finished?.sessionId === 's_other' && finished.title === 'Other work - Claude finished', JSON.stringify(finished))
   check('the session is unread: bold in the list and on its tab', await until(page, async () => (await row('Other work').getAttribute('class')).includes('unread') && (await tab('Other work').getAttribute('class')).includes('unread')))
@@ -255,9 +261,11 @@ try {
   check('and the taskbar count goes', await until(page, async () => (await badge()) === 0))
 
   // The session in view finishing is neither notified nor unread.
+  // Looked at once it has finished, and as long again as the notice out of sight took from the start of its turn.
   cue('s_other', 'turn')
-  await page.waitForTimeout(2000)
-  check('the session in view is not notified', (await notifications()).length === 2)
+  check('the session in view has finished', await until(page, async () => (await row('Other work').innerText()).includes('Done')), await row('Other work').innerText())
+  await page.waitForTimeout(noticeTook)
+  check('the session in view is not notified', (await notifications()).length === 2, `looked at ${noticeTook} ms after it finished`)
   check('nor made unread', !sessionOf('s_other').unread)
 
   // Turned off in the settings, finishing only makes it unread.
@@ -389,6 +397,7 @@ try {
   await menu.locator('.menu-item', { hasText: 'Archive' }).click()
   const undo = page.locator('.archive-undo')
   await undo.getByRole('button', { name: 'Undo' }).waitFor()
+  await until(page, () => sessionOf('s_shell').archived === true)
   await shot('attention-archive-undo.png')
   await undo.getByRole('button', { name: 'Undo' }).click()
   check('undo restores the archived session with its pin and unread mark', await until(page, async () => {
@@ -446,24 +455,9 @@ try {
 
   // Archiving a working session asks, and it is not continued at the next start.
   await tab('Other work').click()
+  await showing('s_other')
   cue('s_other', 'busy')
   check('a working session is noted as working', await until(page, async () => workingSessions().includes('s_other')), JSON.stringify(workingSessions()))
-  // Its mark turns, a quarter at a time from one clock (never the browser on every frame), and
-  // stops upright when less motion is asked for.
-  const mark = row('Other work').locator('.st-icon')
-  const turns = new Set()
-  for (let i = 0; i < 8; i++) {
-    turns.add(await mark.evaluate((el) => el.style.transform))
-    await page.waitForTimeout(300)
-  }
-  check('the working mark turns', turns.size >= 2, [...turns].join(' | '))
-  check('with no animation of the browser’s', (await mark.evaluate((el) => getComputedStyle(el).animationName)) === 'none')
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.waitForTimeout(400)
-  const still = await mark.evaluate((el) => el.style.transform)
-  await page.waitForTimeout(1200)
-  check('less motion asked for, it stops upright', still === '' && (await mark.evaluate((el) => el.style.transform)) === '', JSON.stringify(still))
-  await page.emulateMedia({ reducedMotion: 'no-preference' })
   // Closing the window while it works leaves the app running, and asks nothing (Linux quits, and asks).
   const shown = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.isVisible()).join())
   await questions.clear()
@@ -471,23 +465,41 @@ try {
   if (process.platform !== 'linux') {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
     await until(page, async () => (await shown()) === 'false')
-    await page.waitForTimeout(1500)
-    check('closing the window while a session works asks nothing, and the agent works on', (await questions.asked()).length === 0 && workingSessions().includes('s_other'), `${(await questions.asked()).join(' | ')} ${workingSessions()}`)
+    const worksOn = workingSessions()
     // Closed, the session it showed is no longer seen: one that needs the person notifies, and is unread.
     const inView = saved().workbenches[0].layout.sessionId
     const before = (await notifications()).length
+    // Past the cooldown of the notice its last turn gave.
+    await advanceMainTime(app, 5_200)
     cue(inView, 'ask')
     check('with the window closed, the session it showed notifies when it needs the person', await until(page, async () => (await notifications()).slice(before).some((n) => n.sessionId === inView)), `${inView} ${JSON.stringify((await notifications()).slice(before))}`)
     check('and is unread', await until(page, async () => sessionOf(inView).unread === true), inView)
+    // Looked at after the notice, which the agent asked for once the window was closed.
+    check('closing the window while a session works asks nothing, and the agent works on', (await questions.asked()).length === 0 && worksOn.includes('s_other'), `${(await questions.asked()).join(' | ')} ${worksOn}`)
     // Back to work (the working one) or done (the other), as before.
     cue(inView, inView === 's_other' ? 'busy' : 'turn')
-    await page.waitForTimeout(1500)
+    await until(page, async () => (await row(inView === 's_other' ? 'Other work' : 'Main work').innerText()).includes(inView === 's_other' ? 'Working' : 'Done'))
     // Quitting completely asks first, with the window shown again for the question.
     await app.evaluate(() => globalThis.oyakataTestTray.quit())
   } else await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
   check('quitting while a session works asks first', await until(page, async () => (await questions.asked()).some((m) => m.startsWith('1 session is working. Quit anyway?'))), (await questions.asked()).join(' | '))
+  const answeredNo = Date.now()
   check('with the window shown', (await shown()) === 'true', await shown())
-  await page.waitForTimeout(4000)
+  // Meanwhile: the working session's mark turns, a quarter at a time from one clock (never the
+  // browser on every frame), and stops upright when less motion is asked for.
+  const mark = row('Other work').locator('.st-icon')
+  const turns = new Set()
+  check('the working mark turns', await until(page, async () => turns.add(await mark.evaluate((el) => el.style.transform)).size >= 3), [...turns].join(' | '))
+  check('with no animation of the browser’s', (await mark.evaluate((el) => getComputedStyle(el).animationName)) === 'none')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const upright = async () => (await mark.evaluate((el) => el.style.transform)) === ''
+  const stopped = await until(page, upright)
+  // As long as two quarter turns take, and more.
+  await page.waitForTimeout(1200)
+  check('less motion asked for, it stops upright', stopped && (await upright()), await mark.evaluate((el) => el.style.transform))
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  // The app quits by itself 3 seconds after asking a page that does not answer (QUIT_ASK_WAIT_MS).
+  await page.waitForTimeout(Math.max(0, answeredNo + 3_500 - Date.now()))
   const stillOpen = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)
   check('a no keeps the app open, and the agent working', stillOpen === 1 && workingSessions().includes('s_other') && (await row('Other work').innerText()).includes('Working'), `${stillOpen} ${await row('Other work').innerText()}`)
   await questions.sayNoTo(null)
@@ -503,28 +515,27 @@ try {
   // The page gone (crashed): what calls for the person is still decided and kept, and the page
   // loaded again shows it.
   const settle = async (fn, ms = 8000) => {
-    for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 200))) if (await fn()) return true
+    for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 50))) if (await fn()) return true
     return false
   }
   const beforeCrash = (await notifications()).length
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.forcefullyCrashRenderer())
-  await new Promise((r) => setTimeout(r, 500))
+  await settle(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.isCrashed()))
   cue('s_main', 'ask')
   check('with the page gone, a session that needs the person still notifies', await settle(async () => (await notifications()).slice(beforeCrash).some((n) => n.sessionId === 's_main')), JSON.stringify((await notifications()).slice(beforeCrash)))
   check('and is kept unread', await settle(async () => sessionOf('s_main').unread === true))
   // Looked at from the main process: the driver does not follow a page that crashed.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.reload())
   // Asked while the page still loads, the frame may be gone: not shown yet, asked again.
-  const unreadRow = () =>
-    app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0].webContents.executeJavaScript("[...document.querySelectorAll('.sidebar .session')].some((e) => e.textContent.includes('Main work') && e.classList.contains('unread'))"),
+  const mainRow = (is) =>
+    app.evaluate(({ BrowserWindow }, is) =>
+      BrowserWindow.getAllWindows()[0].webContents.executeJavaScript(`[...document.querySelectorAll('.sidebar .session')].some((e) => e.textContent.includes('Main work') && ${is})`), is,
     ).catch(() => false)
-  check('the page loaded again shows it unread', await settle(unreadRow, 20_000))
+  check('the page loaded again shows it unread', await settle(() => mainRow("e.classList.contains('unread')"), 20_000))
   cue('s_main', 'turn')
-  await new Promise((r) => setTimeout(r, 1500))
+  check('and that it has finished, once it has', await settle(() => mainRow("e.textContent.includes('Done')")))
 
   // A real restart: closed and started again on the same data.
-  await new Promise((r) => setTimeout(r, 800))
   await app.close()
   app = await launch()
   page = await app.firstWindow()
@@ -540,9 +551,9 @@ try {
   await page.locator('dialog.archived-view').getByRole('button', { name: 'Unarchive', exact: true }).click()
   check('brought back after a restart, it starts', await until(page, async () => !sessionOf('s_other').archived && saved().workbenches[0].layout.sessionId === 's_other'))
   check('reading as not started, not working', await until(page, async () => !(await row('Other work').innerText()).includes('Working')), await row('Other work').innerText())
-  await page.waitForTimeout(6000)
-  const typed = existsSync(join(cueDir, 's_other.typed')) ? readFileSync(join(cueDir, 's_other.typed'), 'utf8') : ''
-  check('and is not asked to continue the work that was stopped', !typed.includes('continue'), JSON.stringify(typed.slice(0, 120)))
+  check('back in the conversation it had', sessionOf('s_other').vendorSessionId === conversations.s_other, sessionOf('s_other').vendorSessionId)
+  await page.locator('.pane .xterm-rows:visible', { hasText: 'stand-in agent ready' }).waitFor()
+  const readyAgain = Date.now()
 
   // A terminal in its own window is still being watched, regardless of the workbench selected.
   await openSettings()
@@ -580,6 +591,11 @@ try {
   check('showing the terminal window reads the session again', await until(page, async () => !sessionOf('s_main').unread))
   await popup.getByRole('button', { name: 'Return terminal to pane' }).click()
   await terminalWindow.dispose()
+
+  // Looked at last: one wrongly asked is typed into about 2 seconds after its agent is ready.
+  await page.waitForTimeout(Math.max(0, readyAgain + 4_000 - Date.now()))
+  const typed = existsSync(join(cueDir, 's_other.typed')) ? readFileSync(join(cueDir, 's_other.typed'), 'utf8') : ''
+  check('the one brought back was not asked to continue the work that was stopped', !typed.includes('continue'), JSON.stringify(typed.slice(0, 120)))
 } finally {
   await app.close().catch(() => {})
 }
