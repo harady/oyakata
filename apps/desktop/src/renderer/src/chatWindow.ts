@@ -8,6 +8,7 @@ import { rangeOfChatMatch, type ChatFindMatch } from './chatFind'
 import { RowHeights, rowAtHeight, widthStep } from './chatHeights'
 import { conversationFor, dropPart, readEarlier, readLater, readLatest, readPart, type useConversation } from './chatConversation'
 import { chatViews } from './chatViewState'
+import { logPageProblem } from './pageProblems'
 
 /**
  * Only the rows in view are drawn, and this many more on each side (rows, not pixels: they differ
@@ -36,6 +37,15 @@ const EARLIER_AT_PX = 300
 const UNREAD_WAIT_MS = 50
 /** The most room the parts not read take: a browser lays out no taller page than about 16 million pixels. */
 const UNREAD_MAX_PX = 8_000_000
+
+/**
+ * The rows drawn depend on their heights, and those on which are drawn: each drawing may ask for
+ * another at once. A few settle it. Should it go on, rows are only added from SETTLING_PASSES on, at the
+ * width already taken, which ends with the view covered; and at MOST_PASSES no more is asked for
+ * until the next change. React gives up on the whole page after 50.
+ */
+const SETTLING_PASSES = 15
+const MOST_PASSES = 30
 
 /** A block's key on the page, which stays as other blocks come and go. */
 export function blockKey(block: { kind: string; id: string }): string {
@@ -81,6 +91,9 @@ export function useChatWindow(props: {
   // Each row's height, measured once drawn (see chatHeights.ts), and the list's width they are for.
   const [heights] = useState(() => new RowHeights())
   const [listWidth, setListWidth] = useState(0)
+  // How many times the list was drawn in a row, each drawing asking for the next (see SETTLING_PASSES),
+  // and what the last of them were: the row they started and ended at, the list's width and its scroll.
+  const passes = useRef<{ count: number; last: string[] }>({ count: 0, last: [] })
   const jump = useRef<{ index: number; inset: number | null } | null>(null)
   // While reading above: the blocks in view and how far down each starts, so the view keeps to
   // them when blocks above change (older ones come in, a turn's steps fold up into one row).
@@ -152,7 +165,7 @@ export function useChatWindow(props: {
   const measureRows = (el: HTMLElement) => {
     const width = el.clientWidth
     if (!width) return
-    if (heights.setWidth(width)) setListWidth(widthStep(width))
+    if (passes.current.count <= SETTLING_PASSES && heights.setWidth(width)) setListWidth(widthStep(width))
     if (showEmpty) return
     for (let i = 0; i < onPage.length; i++) {
       const row = blockElement(i)
@@ -186,7 +199,7 @@ export function useChatWindow(props: {
   /**
    * The rows drawn follow the view: those in it and CHAT_OVERSCAN more on each side. Moved once
    * fewer than CHAT_SLACK are left beyond it on a side, or twice as many as that are, not on every
-   * scroll. While text in the list is selected, rows are only added.
+   * scroll. While text in the list is selected, or the rows do not settle, rows are only added.
    */
   const fitWindow = (el: HTMLElement) => {
     // Hidden, nothing is in view: the rows drawn stay as they are until it is shown again.
@@ -194,19 +207,19 @@ export function useChatWindow(props: {
     const view = rowsInView(el)
     if (!view) return
     const count = blocks.length
-    const keep = selectedIn(el)
+    const keep = selectedIn(el) || passes.current.count > SETTLING_PASSES
     let want = { start: Math.max(0, view.first - CHAT_OVERSCAN), end: Math.min(count, view.last + 1 + CHAT_OVERSCAN) }
     if (keep) want = { start: Math.min(want.start, start), end: Math.max(want.end, end) }
     if (range === null && stick.current) {
       // Following the end: the last rows, from a few above the view.
       const short = start > Math.max(0, view.first - CHAT_SLACK)
       const long = !keep && view.first - start > 2 * CHAT_OVERSCAN
-      if ((short || long || endRows === null) && count - want.start !== endRows) setEndRows(count - want.start)
+      if ((short || long || endRows === null) && count - want.start !== endRows) redraw(() => setEndRows(count - want.start))
       return
     }
     const short = start > Math.max(0, view.first - CHAT_SLACK) || end < Math.min(count, view.last + 1 + CHAT_SLACK)
     const long = !keep && (view.first - start > 2 * CHAT_OVERSCAN || end - 1 - view.last > 2 * CHAT_OVERSCAN)
-    if ((range === null || short || long) && (range?.start !== want.start || range.end !== want.end)) setRange(want)
+    if ((range === null || short || long) && (range?.start !== want.start || range.end !== want.end)) redraw(() => setRange(want))
   }
 
   // The parts of a long conversation not read take about the room they would, turn by turn (see
@@ -277,6 +290,28 @@ export function useChatWindow(props: {
     const belowStart = height - unreadBelow
     return unreadBelow > 0 && y > belowStart ? { where: 'below', into: y - belowStart } : null
   }
+  // Before the other layout effects, which ask for another drawing through `redraw` (or `measureRows`).
+  // What they ask for is drawn before any microtask runs, so one tells the next change from this one.
+  useLayoutEffect(() => {
+    const p = passes.current
+    if (p.count === 0) {
+      queueMicrotask(() => {
+        p.count = 0
+        p.last = []
+      })
+    }
+    p.count++
+    if (p.count <= SETTLING_PASSES - 6) return
+    const el = listRef.current
+    if (p.last.length < 8) p.last.push(`${start}-${end}/${el?.clientWidth ?? 0}/${Math.round(el?.scrollTop ?? 0)}`)
+    if (p.count === SETTLING_PASSES + 1) {
+      logPageProblem(`A chat's rows did not settle: ${blocks.length} rows, ${held.current ? 'scrollbar held' : stick.current ? 'at the end' : 'reading above'}, view ${el?.clientHeight ?? 0} of ${el?.scrollHeight ?? 0}; drawn ${p.last.join(' ')}`)
+    }
+  })
+  /** From a layout effect: asks for another drawing, unless this change had too many already. */
+  const redraw = (change: () => void) => {
+    if (passes.current.count < MOST_PASSES) change()
+  }
   // A part read while the scrollbar is held: its rows are shown in the view. It may come after the
   // thumb has moved on: where the thumb is now is shown if that is read by then, else asked for.
   useLayoutEffect(() => {
@@ -301,7 +336,7 @@ export function useChatWindow(props: {
     }
     if (!blocks[index]) return
     pinned.current = { key: blockKey(blocks[index]!), offset: 0 }
-    if (index < start || index >= end) setRange(windowAround(index))
+    if (index < start || index >= end) redraw(() => setRange(windowAround(index)))
   }, [landed])
   // Gone to a part (see goToUnread): the view where it was scrolled to in it, once the turn is drawn.
   useLayoutEffect(() => {
@@ -323,7 +358,7 @@ export function useChatWindow(props: {
       return
     }
     if (index < start || index >= end) {
-      setRange(windowAround(index, want.inset))
+      redraw(() => setRange(windowAround(index, want.inset)))
       return
     }
     const block = blockElement(index - start)
@@ -411,7 +446,7 @@ export function useChatWindow(props: {
       // The pinned row not drawn yet: its rows first, not those where the view is estimated to be.
       const at = pinned.current ? blocks.findIndex((b) => blockKey(b) === pinned.current!.key) : -1
       if (at >= 0 && (at < start || at >= end)) {
-        setRange(windowAround(at))
+        redraw(() => setRange(windowAround(at)))
         return
       }
       pin(el)
@@ -487,7 +522,7 @@ export function useChatWindow(props: {
     // of its turns as they were folded then); by its place only for a view kept without one.
     const at = was.key ? blocks.findIndex((b) => blockKey(b) === was.key) : was.index >= 0 ? (was.from ?? start) + was.index : -1
     if (at >= 0 && at < blocks.length && (at < start || at >= end)) {
-      setRange(windowAround(at, Math.max(0, -was.top)))
+      redraw(() => setRange(windowAround(at, Math.max(0, -was.top))))
       return
     }
     const block = at >= start && at < end ? blockElement(at - start) : undefined
@@ -585,7 +620,7 @@ export function useChatWindow(props: {
       const inset = top === 0 ? null : Math.max(0, y - tops[index]!)
       reading.current = []
       jump.current = held.current ? null : { index, inset }
-      setRange(windowAround(index, inset ?? 0))
+      redraw(() => setRange(windowAround(index, inset ?? 0)))
       return
     }
     rememberView(noteReading(el))
@@ -611,7 +646,7 @@ export function useChatWindow(props: {
     stick.current = false
     setAtEnd(false)
     if (blockIndex < start || blockIndex >= end) {
-      setRange(windowAround(blockIndex))
+      redraw(() => setRange(windowAround(blockIndex)))
       return
     }
     const block = blockElement(blockIndex - start)
