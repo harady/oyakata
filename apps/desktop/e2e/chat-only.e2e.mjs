@@ -920,6 +920,10 @@ try {
   check('the interruption shows', await until(async () => (await page.locator('.chat-list').innerText()).includes('Interrupted')))
 
   // A limit reached: the pane says which and when it resets, and goes on by itself only if asked.
+  // The page's clock is moved on from here, for the app's own waits of several seconds.
+  await page.clock.install()
+  const pageTime = () => page.evaluate(() => Date.now())
+  const limitedAt = await pageTime()
   await box.fill('hit limit')
   await box.press('Enter')
   const limitBar = page.locator('.usage-limit')
@@ -927,10 +931,18 @@ try {
   check('it does not go on by itself unless chosen', !(await limitBar.innerText()).includes('The app will continue then.') && (await page.locator('.chat-list').innerText()).split('Continue where you left off.').length === 1)
   await limitBar.getByRole('button', { name: 'Continue when it resets' }).click()
   check('choosing it says so', (await limitBar.innerText()).includes('The app will continue then.'))
+  // It resets two or three seconds after it was reached, and the app sends five seconds after that.
+  await page.clock.fastForward(Math.max(0, limitedAt + 6_000 - (await pageTime())))
+  check('nothing is sent before the reset', (await limitBar.count()) === 1 && !(await page.locator('.chat-list').innerText()).includes('Continue where you left off.'))
+  // What the stop dropped says so once the agent has been quiet for eight seconds, to be sent again.
+  const droppedUpdate = page.locator('.chat-sent-card.lost').filter({ hasText: 'update the running reply' })
+  check('a message the stop dropped is not said to be lost while it may still be on its way', (await queuedUpdate.count()) === 1 && (await droppedUpdate.count()) === 0)
+  await page.clock.fastForward(5_000)
   check('at the reset the app sends the one message, and the bar goes', await until(async () => (await page.locator('.chat-list').innerText()).includes('Continue where you left off.') && (await limitBar.count()) === 0, 20_000))
   await page.screenshot({ path: join(shotsDir, 'chat-only.png') })
-  // What the stop dropped says so once the agent is quiet, to be sent again.
-  const droppedUpdate = page.locator('.chat-sent-card.lost').filter({ hasText: 'update the running reply' })
+  // The turn just sent may have begun the eight seconds anew.
+  await turnEnded()
+  await page.clock.fastForward(8_000)
   check('a message the stop dropped says it seems not delivered', await until(async () => (await droppedUpdate.count()) === 1, 20_000))
   await droppedUpdate.getByRole('button', { name: 'Put back in the box' }).click()
   check('and goes back to the box', await until(async () => (await box.inputValue()) === 'update the running reply' && (await droppedUpdate.count()) === 0))
@@ -1311,10 +1323,11 @@ try {
   await box.press('Enter')
   check('the same words entered again at once leave the box, not sent again', (await box.inputValue()) === '', await box.inputValue())
   await until(async () => (await repeatedAnswered()) === 1)
-  await page.waitForTimeout(1500)
+  // Twice the time the first took to be answered: a second one would be in by then.
+  await page.waitForTimeout(Math.max(500, 2 * (Date.now() - repeatedAt)))
   check('they reach the agent once', (await repeatedAsked()) === 1 && (await repeatedAnswered()) === 1, (await page.locator('.chat-list').innerText()).slice(-300))
   // Sent again on purpose later, they go.
-  await page.waitForTimeout(Math.max(0, repeatedAt + 2500 - Date.now()))
+  await page.clock.fastForward(2_500)
   await box.fill(repeated)
   await box.press('Enter')
   check('the same words sent again later go again', await until(async () => (await repeatedAsked()) === 2 && (await repeatedAnswered()) === 2), (await page.locator('.chat-list').innerText()).slice(-300))

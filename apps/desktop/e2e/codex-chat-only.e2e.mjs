@@ -758,12 +758,20 @@ try {
   await settled(page)
 
   // Codex's usage limit ends a turn: the pane says which and when it resets, and goes on then if asked.
+  // The page's clock is moved on from here, for the app's own wait of several seconds.
+  await page.clock.install()
+  const pageTime = () => page.evaluate(() => Date.now())
+  const limitedAt = await pageTime()
   await box.fill('hit limit')
   await box.press('Enter')
   const limitBar = page.locator('.usage-limit')
   check('a usage limit reached shows which one and when it resets', await until(async () => /Codex hit its 5-hour limit\. It resets at /.test(await limitBar.innerText().catch(() => ''))))
   await limitBar.getByRole('button', { name: 'Continue when it resets' }).click()
   const goneOn = () => sent().filter((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === 'Continue where you left off.'))
+  // It resets three seconds after it was reached, and the app sends five seconds after that.
+  await page.clock.fastForward(Math.max(0, limitedAt + 6_000 - (await pageTime())))
+  check('nothing is sent before the reset', (await limitBar.count()) === 1 && goneOn().length === 0)
+  await page.clock.fastForward(6_000)
   check('at the reset the app sends the one message, and the bar goes', await until(async () => goneOn().length === 1 && (await limitBar.count()) === 0, 20_000))
   await settled(page)
   check('and sends it only once', goneOn().length === 1)
