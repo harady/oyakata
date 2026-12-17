@@ -112,6 +112,7 @@ export function useChatWindow(props: {
   // the pointer behind, put elsewhere, or as the browser drops a move after each change of height.
   const heldHeight = useRef(0)
   const heldPadding = useRef(0)
+  const heldPaddingTop = useRef(0)
   const held = useRef<(() => void) | null>(null)
   // Held, in a long conversation read in part: the row kept on the screen, and how far down
   // the view it starts (see pin). Without it, only empty room shows until the button is let go: the
@@ -378,7 +379,10 @@ export function useChatWindow(props: {
   /** The rooms as tall as they are drawn again, not as they were made while the scrollbar was held. */
   const roomsAsDrawn = () => {
     for (const room of [beforeRef.current, afterRef.current]) if (room) room.style.flexBasis = ''
-    if (listRef.current) listRef.current.style.paddingBottom = ''
+    if (listRef.current) {
+      listRef.current.style.paddingBottom = ''
+      listRef.current.style.paddingTop = ''
+    }
   }
   // Rows drawn as the view passes are not as tall as the room estimated for them: while the
   // scrollbar is held, the room below the rows, then above, gives or takes the difference. Their
@@ -410,10 +414,18 @@ export function useChatWindow(props: {
     }
   }
   // Moves the rooms so that the pinned row is where it was on the screen, however far the view has
-  // been scrolled since, the list as tall as before.
+  // been scrolled since, the list as tall as before. With the first row drawn there is no room above
+  // it: the list's own padding takes its place, as at the bottom (see keepHeight). Without it, rows
+  // drawn shorter than estimated left the pinned row above the view, and only empty room in it.
   const pin = (el: HTMLElement) => {
+    if (!pinned.current) return
     const room = beforeRef.current
-    if (!pinned.current || !room) return
+    const given = el.style.paddingTop ? parseFloat(el.style.paddingTop) - heldPaddingTop.current : 0
+    // What the padding was given goes to the room above once there is one; the rows stay where they are.
+    if (room && given > 0) {
+      room.style.flexBasis = `${room.offsetHeight + given}px`
+      el.style.paddingTop = ''
+    }
     // The pinned row gone with the items it was among (another part took their place): the first
     // drawn takes over. One still among them is about to be drawn (see the effect on `landed`).
     if (onPage[0] && !blocks.some((b) => blockKey(b) === pinned.current!.key)) pinned.current = { key: blockKey(onPage[0]), offset: 0 }
@@ -423,7 +435,8 @@ export function useChatWindow(props: {
     if (!block) return
     const off = block.offsetTop - el.scrollTop - at.offset
     if (Math.abs(off) < 1) return
-    room.style.flexBasis = `${Math.max(0, room.offsetHeight - off)}px`
+    if (room) room.style.flexBasis = `${Math.max(0, room.offsetHeight - off)}px`
+    else el.style.paddingTop = `${heldPaddingTop.current + Math.max(0, given - off)}px`
     keepHeight(el)
   }
   // The first row on the screen as the view stood at `top`, to pin there.
@@ -788,6 +801,7 @@ export function useChatWindow(props: {
     held.current?.()
     heldHeight.current = el.scrollHeight
     heldPadding.current = parseFloat(getComputedStyle(el).paddingBottom) || 0
+    heldPaddingTop.current = parseFloat(getComputedStyle(el).paddingTop) || 0
     const up = () => {
       held.current?.()
       letGo.current()

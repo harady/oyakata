@@ -54,6 +54,9 @@ const app = await electron.launch({ executablePath: electronPath, args: [appDir]
 
 try {
   const page = await app.firstWindow()
+  // The size of a small laptop's window, where the rows drawn first once ended above the view while
+  // the room above them was none (they start at the first): on a larger screen that went unseen.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1024, 768))
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   const list = page.locator('.chat[data-session-id="s-first"] .chat-list')
