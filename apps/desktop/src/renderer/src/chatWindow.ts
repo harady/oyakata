@@ -111,6 +111,7 @@ export function useChatWindow(props: {
   // puts it nowhere, and keeps the list as tall as it was (see keepHeight): the thumb would leave
   // the pointer behind, put elsewhere, or as the browser drops a move after each change of height.
   const heldHeight = useRef(0)
+  const heldPadding = useRef(0)
   const held = useRef<(() => void) | null>(null)
   // Held, in a long conversation read in part: the row kept on the screen, and how far down
   // the view it starts (see pin). Without it, only empty room shows until the button is let go: the
@@ -210,6 +211,10 @@ export function useChatWindow(props: {
     const keep = selectedIn(el) || passes.current.count > SETTLING_PASSES
     let want = { start: Math.max(0, view.first - CHAT_OVERSCAN), end: Math.min(count, view.last + 1 + CHAT_OVERSCAN) }
     if (keep) want = { start: Math.min(want.start, start), end: Math.max(want.end, end) }
+    // The row kept in place while the scrollbar is held stays drawn: with no room to move it by, the
+    // view is not on it, and the rows there and those around it would take turns without end.
+    const kept = held.current && pinned.current ? blocks.findIndex((b) => blockKey(b) === pinned.current!.key) : -1
+    if (kept >= 0 && (kept < want.start || kept >= want.end)) return
     if (range === null && stick.current) {
       // Following the end: the last rows, from a few above the view.
       const short = start > Math.max(0, view.first - CHAT_SLACK)
@@ -316,7 +321,7 @@ export function useChatWindow(props: {
   // thumb has moved on: where the thumb is now is shown if that is read by then, else asked for.
   useLayoutEffect(() => {
     if (!held.current || !landed) return
-    for (const room of [beforeRef.current, afterRef.current]) if (room) room.style.flexBasis = ''
+    roomsAsDrawn()
     if (landing.current?.at === landed.at) landing.current = null
     const y = lastTop.current
     const unreadThere = unreadAt(y, heldHeight.current)
@@ -370,12 +375,32 @@ export function useChatWindow(props: {
     fitWindow(el)
   }, [landed, blocks, start, end, loaded, letGoes])
 
+  /** The rooms as tall as they are drawn again, not as they were made while the scrollbar was held. */
+  const roomsAsDrawn = () => {
+    for (const room of [beforeRef.current, afterRef.current]) if (room) room.style.flexBasis = ''
+    if (listRef.current) listRef.current.style.paddingBottom = ''
+  }
   // Rows drawn as the view passes are not as tall as the room estimated for them: while the
   // scrollbar is held, the room below the rows, then above, gives or takes the difference. Their
   // flex basis, which stands in for the height set as they are drawn until it is cleared. (A
-  // negative margin would not do: the list goes no shorter than where its last box ends.)
+  // negative margin would not do: the list goes no shorter than where its last box ends.) With the
+  // last row drawn there is no room below it: the list's own padding takes its place, as all of it
+  // above would push the rows out of the view.
   const keepHeight = (el: HTMLElement) => {
+    // What the padding was given goes to the room below once there is one, before anything is laid out
+    // without it: the list shorter for a moment would move the view.
+    const given = el.style.paddingBottom ? parseFloat(el.style.paddingBottom) - heldPadding.current : 0
+    const below = afterRef.current
+    if (below && given > 0) {
+      below.style.flexBasis = `${below.offsetHeight + given}px`
+      el.style.paddingBottom = ''
+    }
     let off = heldHeight.current - el.scrollHeight
+    if (!below && off) {
+      const next = Math.max(0, given + off)
+      el.style.paddingBottom = `${heldPadding.current + next}px`
+      off -= next - given
+    }
     for (const room of [afterRef.current, beforeRef.current]) {
       if (!room || !off) continue
       const was = room.offsetHeight
@@ -442,6 +467,8 @@ export function useChatWindow(props: {
     if (!el) return
     measureRows(el)
     if (held.current) {
+      // Hidden meanwhile: nothing is laid out to go by.
+      if (!el.clientHeight) return
       keepHeight(el)
       // The pinned row not drawn yet: its rows first, not those where the view is estimated to be.
       const at = pinned.current ? blocks.findIndex((b) => blockKey(b) === pinned.current!.key) : -1
@@ -450,6 +477,21 @@ export function useChatWindow(props: {
         return
       }
       pin(el)
+      // The row on the screen stays there as those around it are drawn, at heights other than
+      // estimated: going on from where that leaves the view, each drawing would ask for other rows.
+      // With none there (the view in room keepHeight added), the row for its place in the whole list.
+      if (!pinned.current && blocks.length && !unreadAt(el.scrollTop, el.scrollHeight)) {
+        pinned.current = rowOnScreen(el, el.scrollTop)
+        if (!pinned.current) {
+          const index = Math.min(blocks.length - 1, rowAtHeight(tops, el.scrollTop - unreadAbove))
+          pinned.current = { key: blockKey(blocks[index]!), offset: 0 }
+          if (index < start || index >= end) {
+            redraw(() => setRange(windowAround(index)))
+            return
+          }
+          pin(el)
+        }
+      }
       fitWindow(el)
       return
     }
@@ -645,6 +687,8 @@ export function useChatWindow(props: {
     matchShown.current = key
     stick.current = false
     setAtEnd(false)
+    // The scrollbar held meanwhile: the match is the row to keep, not the one the thumb was on.
+    if (held.current) pinned.current = { key: blockKey(blocks[blockIndex]!), offset: 44 }
     if (blockIndex < start || blockIndex >= end) {
       redraw(() => setRange(windowAround(blockIndex)))
       return
@@ -678,10 +722,13 @@ export function useChatWindow(props: {
       // Dragged to the end: the rows there, not those pinned on the way.
       if (pinned.current) {
         pinned.current = null
-        for (const room of [beforeRef.current, afterRef.current]) if (room) room.style.flexBasis = ''
+        roomsAsDrawn()
         keepHeight(el)
       }
     }
+    // Held, with the whole conversation read: the rows pass as the thumb moves, and the one now on
+    // the screen stays there as others are drawn (see keepView).
+    else if (held.current) pinned.current = rowOnScreen(el, el.scrollTop)
     // Far into a part not read (the scrollbar dragged there): that part, not the one next to what is read.
     if (inUnread(el)) return
     // Back to what is read before the part scrolled to came: it is not gone to.
@@ -730,7 +777,7 @@ export function useChatWindow(props: {
       jump.current = null
       goToUnread(unreadThere.where, unreadThere.into)
     } else if (el && loaded && !stick.current) readAtScroll(el)
-    for (const room of [beforeRef.current, afterRef.current]) if (room) room.style.flexBasis = ''
+    roomsAsDrawn()
     keepViewNow.current()
     setLetGoes((n) => n + 1)
   }
@@ -740,6 +787,7 @@ export function useChatWindow(props: {
     if (e.button !== 0 || e.target !== el || e.nativeEvent.offsetX < el.clientWidth) return
     held.current?.()
     heldHeight.current = el.scrollHeight
+    heldPadding.current = parseFloat(getComputedStyle(el).paddingBottom) || 0
     const up = () => {
       held.current?.()
       letGo.current()

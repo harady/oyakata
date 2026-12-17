@@ -179,6 +179,8 @@ const sendWaits = new SendWaits()
 const typing = new Set<string>()
 /** Sessions just typed into, until the turn that started ends (`left`: their status has left rest since). */
 const started = new Map<string, { at: number; left: boolean }>()
+/** One typed into just now: its turn may have begun already, told before the word that what was typed was taken. */
+const typedNow = (sessionId: string) => ({ at: Date.now(), left: !atRest(parts?.status(sessionId)) })
 const timers = new Map<string, ReturnType<typeof setTimeout>>()
 /** The messages sent lately, for the limit on how many. */
 const recent: { at: number; by: string }[] = []
@@ -388,8 +390,8 @@ async function compactNow(sessionId: string): Promise<boolean> {
   typing.delete(sessionId)
   if (done && compactions.get(sessionId) === c) {
     compactions.delete(sessionId)
-    started.set(sessionId, { at: Date.now(), left: false })
-    compactingNow.set(sessionId, { at: Date.now(), left: false })
+    started.set(sessionId, typedNow(sessionId))
+    compactingNow.set(sessionId, typedNow(sessionId))
     c.begun?.()
     const target = parts?.state()?.sessions.find((s) => s.id === sessionId) ?? { title: sessionId }
     if (c.toldHeld && c.from) tell(c.from.id, sessionCompactStartedText(target))
@@ -610,7 +612,7 @@ async function deliver(sessionId: string): Promise<boolean> {
   }
   if (result === 'taken') {
     if (!midTurn) {
-      started.set(sessionId, { at: Date.now(), left: false })
+      started.set(sessionId, typedNow(sessionId))
       // Another agent's words, or word of what an agent asked for: the turn they start is for it.
       // A shell's message among them is a person's. Words that join a turn under way (mid-turn,
       // below) leave that turn whose it was.
@@ -629,7 +631,7 @@ async function deliver(sessionId: string): Promise<boolean> {
     // Maybe typed in, never seen sent (left in its input box, or its window never said): never
     // given again (it may yet go, with someone's words), its sender told it may not have gone in.
     // At rest, what comes next waits for the turn it may have started.
-    if (!midTurn) started.set(sessionId, { at: Date.now(), left: false })
+    if (!midTurn) started.set(sessionId, typedNow(sessionId))
     takeOut(sessionId, batch)
     tellUnsure(sessionId, batch, 'left')
   } else if (midTurn) {

@@ -27,7 +27,6 @@ const out = (who, what) => join(userData, `${who}.${what}.txt`)
 const read = (who, what) => (existsSync(out(who, what)) ? readFileSync(out(who, what), 'utf8').replace(/\r\n?/g, '\n') : '')
 const cue = (who, what) => giveCue(out(who, 'cue'), what)
 const THREAD = '0a0b0c0d-2222-7222-8333-944455566677'
-const firstLongPrompt = 'please work long'
 
 // The app's own waits that this check has to see the end of, shorter here where it does (see
 // slowWaits), each in the place it has among the others: the command answers that its message is held
@@ -53,10 +52,9 @@ const args = process.argv.slice(2)
 // The app also runs the command to ask about sign-in: no start of a session, so it leaves no trace.
 if (args[0] === 'login') process.exit(0)
 if (!args.includes('app-server')) setInterval(() => {}, 1000)
-const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
+const out = (...all) => process.stdout.write(all.map((o) => JSON.stringify(o) + '\\n').join(''))
 let n = 0
 let turn = null
-const reportStarted = () => out({ method: 'turn/started', params: { threadId: '${THREAD}', turn: { id: turn, status: 'inProgress' } } })
 const complete = () => {
   if (!turn) return
   const done = turn
@@ -72,7 +70,6 @@ setInterval(() => {
   if (what === 'finish') complete()
   if (what === 'ack') acknowledge?.()
   if (what === 'refuse-start') refuseStart?.()
-  if (what === 'started') reportStarted()
 }, 100)
 let acknowledge
 let refuseStart
@@ -92,8 +89,8 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', (d
       const accept = () => {
         acknowledge = undefined
         turn = 'turn-' + ++n
-        out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
-        if (!text.endsWith(${JSON.stringify('\n' + firstLongPrompt)})) reportStarted()
+        // Both at once: the app hears that the turn started before it has noted that its message was taken.
+        out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } }, { method: 'turn/started', params: { threadId: '${THREAD}', turn: { id: turn, status: 'inProgress' } } })
         if (!text.includes('work long')) setTimeout(complete, 300)
       }
       if (text.includes('wait for start acknowledgement')) acknowledge = accept
@@ -373,14 +370,10 @@ try {
   await passRateLimitWindow()
 
   // B. A Codex chat at work takes a message in the middle of its turn.
-  const start = await send('s_lead', 'Codex chat', firstLongPrompt)
+  const start = await send('s_lead', 'Codex chat', 'please work long')
   check('a message to the Codex chat at rest starts a turn', start.ok && start.message === 'Sent to "Codex chat"', JSON.stringify(start))
-  const opened = () => sent().find((m) => m.method === 'turn/start' && textOf(m).endsWith('\n' + firstLongPrompt))
+  const opened = () => sent().find((m) => m.method === 'turn/start' && textOf(m).endsWith('\nplease work long'))
   check('it starts a turn with it', await until(() => !!opened(), 20_000), JSON.stringify(sent().slice(-2)).slice(0, 300))
-  // Let mail observe the start after it has acknowledged the turn. A start notification sharing
-  // the reply's packet can arrive before mail records the acknowledgement, leaving the next
-  // delivery waiting for the fallback guard after this turn is over.
-  cue('codex', 'started')
   check('the Codex chat works', await until(async () => (await statusOf('Codex chat')) === 'Working'), String(await statusOf('Codex chat')))
   const steered = await send('s_helper', 'Codex chat', 'steer me in')
   check('a message to it at work goes in at once, into the turn it is working on', steered.ok && steered.message === 'Sent to "Codex chat", into the turn it is working on', JSON.stringify(steered))
@@ -396,7 +389,8 @@ try {
   await sleep(2500)
   check('and not offered again while the turn goes on', sent().filter((m) => m.method === 'turn/steer' && textOf(m).includes('refuse this one')).length === 1, String(sent().filter((m) => m.method === 'turn/steer').length))
   cue('codex', 'finish')
-  check('once the turn is over, it starts the next turn', await until(() => sent().some((m) => m.method === 'turn/start' && textOf(m).includes('refuse this one')), 30_000), JSON.stringify(sent().slice(-3)).slice(0, 400))
+  // At once: not after the while a message typed in has to start its turn (TURN_START_MS, 20 seconds), as this one's began.
+  check('once the turn is over, it starts the next turn at once', await until(() => sent().some((m) => m.method === 'turn/start' && textOf(m).includes('refuse this one')), 8_000), JSON.stringify(sent().slice(-3)).slice(0, 400))
   check(
     'and its sender is told it went in',
     await until(() => /\[Oyakata: your message to the session "Codex chat" \(sent at \d\d:\d\d, held while it was busy\) has been typed in there now\./.test(read('s_other', 'paste')), 30_000),
