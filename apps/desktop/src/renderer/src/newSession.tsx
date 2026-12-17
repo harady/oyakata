@@ -414,6 +414,11 @@ export function NewSessionPage(props: {
           ) : (
             <span />
           )}
+          {/* A session that keeps its role and memory: made from here, as there is no list of them until the first.
+              In this row, it takes no room from the choices, and the keyboard goes from the box back to them as before. */}
+          <button className="link-button new-bot" title={t('A session that keeps its role and what it learns from one conversation to the next.')} onClick={props.onNewBot}>
+            {t('Create a bot')}
+          </button>
           {!ready && <span className="new-note">{t('Choose a folder to start in.')}</span>}
           <span className="new-chips">
             {/* With which of the agent's accounts: shown only once one was added in the settings. */}
@@ -511,12 +516,6 @@ export function NewSessionPage(props: {
           </span>
         </div>
       </div>
-      {/* A session that keeps its role and memory: made from here, as there is no list of them until the first.
-          Below the message box, so the keyboard goes from the box back to the folders as before. */}
-      <p className="new-bot">
-        <button className="link-button" onClick={props.onNewBot}>{t('Create a bot')}</button>
-        <span>{t('A session that keeps its role and what it learns from one conversation to the next.')}</span>
-      </p>
     </div>
   )
 }

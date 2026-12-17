@@ -107,7 +107,7 @@ try {
 
   // Made from the New session page.
   await page.locator('.side-new').click()
-  await page.locator('.new-bot .link-button', { hasText: 'Create a bot' }).click()
+  await page.locator('.new-page button.new-bot', { hasText: 'Create a bot' }).click()
   const dialog = page.locator('dialog.create-bot')
   await dialog.waitFor()
   await dialog.locator('footer button.primary').click()
