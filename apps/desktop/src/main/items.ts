@@ -1,0 +1,80 @@
+// Items (see core's items.ts), kept by the main process in the data folder, which is the only
+// writer: `oyakata item` and the window's answers both come here. Open items, and the newest
+// closed ones, are in items.json; older closed ones are moved, not deleted, to items-closed.jsonl.
+
+import { appendFileSync, existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { changeItem, isClosed, nextItemNumber, parseItem, type Item, type ItemActor, type ItemChange, type ItemChangeResult } from '@oyakata/core'
+import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
+
+/** How many closed items stay in items.json, the latest closed first. */
+const CLOSED_KEPT = 200
+
+interface Saved {
+  /** The last number given: numbers are never used again, also of items moved out. */
+  lastN: number
+  items: Item[]
+}
+
+let file = ''
+let saved: Saved = { lastN: 0, items: [] }
+const listeners = new Set<(items: readonly Item[]) => void>()
+
+function load(): Saved {
+  const raw = readJsonKeepingUnreadable(file) as Partial<Saved> | null
+  const items = (Array.isArray(raw?.items) ? raw.items : []).flatMap((i) => {
+    const item = parseItem(i)
+    return item ? [item] : []
+  })
+  const lastN = typeof raw?.lastN === 'number' && Number.isInteger(raw.lastN) ? raw.lastN : 0
+  return { lastN: Math.max(lastN, ...items.map((i) => i.n)), items }
+}
+
+/** Starts keeping the items of `dataDir`. */
+export function startItems(dataDir: string): void {
+  file = join(dataDir, 'items.json')
+  saved = existsSync(file) ? load() : { lastN: 0, items: [] }
+}
+
+/** Told of each change, with all the items. */
+export function onItemsChanged(listener: (items: readonly Item[]) => void): () => void {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+export function allItems(): readonly Item[] {
+  return saved.items
+}
+
+function save(items: Item[]): void {
+  const closed = items.filter(isClosed).sort((a, b) => (b.closedAt ?? 0) - (a.closedAt ?? 0))
+  const moved = new Set(closed.slice(CLOSED_KEPT))
+  if (moved.size) {
+    try {
+      appendFileSync(join(file, '..', 'items-closed.jsonl'), [...moved].map((i) => JSON.stringify(i)).join('\n') + '\n', 'utf8')
+    } catch (err) {
+      // Kept where they are rather than lost.
+      console.warn('Oyakata could not move old items aside:', err)
+      moved.clear()
+    }
+  }
+  const kept = moved.size ? items.filter((i) => !moved.has(i)) : items
+  saved = { lastN: Math.max(saved.lastN, ...items.map((i) => i.n)), items: kept }
+  try {
+    writeFileInPlaceSync(file, JSON.stringify(saved))
+  } catch (err) {
+    console.warn('Oyakata could not save the items:', err)
+  }
+  for (const listener of listeners) listener(saved.items)
+}
+
+/**
+ * Makes a change to item `n` (0 for a new one) as `actor`, and keeps it. `working` says whether a
+ * session is at work now.
+ */
+export function changeKeptItem(n: number, change: ItemChange, actor: ItemActor, working: (sessionId: string) => boolean): ItemChangeResult {
+  const number = change.kind === 'add' ? nextItemNumber(saved.items, saved.lastN) : n
+  const result = changeItem(saved.items, number, change, actor, { now: Date.now(), working })
+  if (result.ok) save(result.items)
+  return result
+}

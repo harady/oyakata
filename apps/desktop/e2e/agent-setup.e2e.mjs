@@ -13,6 +13,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 import { captureWindow } from './captureWindow.mjs'
+import { advancePageTime } from './testClock.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
@@ -96,8 +97,8 @@ try {
   check('the tab says what it is for', (await page.locator('.pane [role="tab"]', { hasText: 'Install Claude' }).count()) === 1)
 
   install()
-  // Asked again at most every ten seconds.
-  await sleep(9000)
+  // Age the setup request past the ten-second limit before returning to the page.
+  await advancePageTime(page, 10_000)
   await backToPage()
   const signInButton = next.getByRole('button', { name: 'Sign in', exact: true })
   check('back on the page, it is asked again: installed, it now needs signing in', await until(async () => (await signInButton.count()) === 1), await next.innerText().catch(() => ''))

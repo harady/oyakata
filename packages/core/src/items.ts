@@ -1,0 +1,394 @@
+// Items: the pieces of work a person cares about, each with a state, an owner and at most one open
+// question for the person. Agents write them with `oyakata item` (itemCommand.ts); the person
+// answers and moves them in the app. The main process keeps them (items.json) and is the only
+// writer: every change goes through `changeItem` here, which says what is allowed and why not.
+//
+// States: planned, active (in progress), waiting (on something named), needs-you (a question for
+// the person), done and canceled. Only the owner moves an item; a session the item links to may
+// add notes and links. A closed item is opened again before it is changed.
+
+/** Of an item, in the order a list shows them. */
+export const ITEM_STATES = ['needs-you', 'active', 'waiting', 'planned', 'done', 'canceled'] as const
+export type ItemState = (typeof ITEM_STATES)[number]
+
+/** Who moves an item: a bot (see bots.ts), the session that added it, or the person. */
+export type ItemOwner = { bot: string } | { session: string } | 'person'
+
+export interface ItemAsk {
+  question: string
+  /** Two to six. */
+  choices: string[]
+  /** The choice the asker recommends, from 0. */
+  recommended?: number
+  detail?: string
+  /** The session that asked: the answer goes to it. */
+  by: string
+  at: number
+}
+
+export interface ItemLogLine {
+  at: number
+  /** A session ID, or "person". */
+  by: string
+  what: string
+}
+
+export interface Item {
+  /** Numbered on this computer, never used again. */
+  n: number
+  title: string
+  /** What done looks like. */
+  goal?: string
+  state: ItemState
+  owner: ItemOwner
+  /** What it waits for, while waiting; `until`: when to look at it again. */
+  waitingFor?: { text: string; until?: number }
+  /** The open question, while it needs the person. */
+  ask?: ItemAsk
+  /** The last answer the person gave, until the next question. */
+  answer?: { text: string; at: number }
+  /** A word on how it ended, once done or canceled. */
+  result?: string
+  links: { sessions: string[]; urls: string[] }
+  log: ItemLogLine[]
+  createdAt: number
+  updatedAt: number
+  closedAt?: number
+}
+
+export const ITEM_LIMITS = {
+  title: 120,
+  goal: 500,
+  waiting: 200,
+  result: 500,
+  question: 500,
+  choice: 120,
+  choicesMin: 2,
+  choicesMax: 6,
+  detail: 2000,
+  note: 500,
+  log: 50,
+  links: 20,
+} as const
+
+/** Who makes a change: a session (and the bot whose conversation it is), or the person in the app. */
+export type ItemActor = { session: string; bot?: string } | 'person'
+
+export type ItemChange =
+  | { kind: 'add'; title: string; goal?: string; links?: { sessions: string[]; urls: string[] } }
+  | { kind: 'set'; to: 'active' | 'planned' }
+  | { kind: 'set'; to: 'waiting'; text: string; until?: number }
+  | { kind: 'ask'; question: string; choices: string[]; recommended?: number; detail?: string }
+  | { kind: 'note'; text: string }
+  | { kind: 'link'; sessions: string[]; urls: string[] }
+  | { kind: 'done'; result?: string; force?: { reason: string } }
+  | { kind: 'cancel'; reason: string }
+  /** The person's answer to the open question: one of its choices, or words of their own. */
+  | { kind: 'answer'; choice?: number; text?: string }
+
+export interface ItemWorld {
+  now: number
+  /** Whether a session is at work now (a linked one still working keeps an item from being done). */
+  working: (sessionId: string) => boolean
+}
+
+export type ItemChangeResult = { ok: true; items: Item[]; item: Item; said: string } | { ok: false; error: string }
+
+const refuse = (error: string): ItemChangeResult => ({ ok: false, error: `oyakata: ${error}` })
+
+const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim()
+
+/** Checks a text's length; refused, never cut: a long one belongs in a file, linked. */
+function tooLong(what: string, text: string, max: number): string | null {
+  return text.length > max ? `the ${what} is longer than ${max} characters; put the rest in a file and link it with oyakata item link` : null
+}
+
+export function isClosed(item: Pick<Item, 'state'>): boolean {
+  return item.state === 'done' || item.state === 'canceled'
+}
+
+export function ownerOf(actor: ItemActor): ItemOwner {
+  if (actor === 'person') return 'person'
+  return actor.bot ? { bot: actor.bot } : { session: actor.session }
+}
+
+/** Whether the actor owns the item: the person always may act on it. */
+export function ownsItem(item: Pick<Item, 'owner'>, actor: ItemActor): boolean {
+  if (actor === 'person') return true
+  const owner = item.owner
+  if (owner === 'person') return false
+  return 'bot' in owner ? owner.bot === actor.bot : owner.session === actor.session
+}
+
+function byOf(actor: ItemActor): string {
+  return actor === 'person' ? 'person' : actor.session
+}
+
+function logged(item: Item, actor: ItemActor, what: string, now: number): Item {
+  return { ...item, updatedAt: now, log: [...item.log, { at: now, by: byOf(actor), what }].slice(-ITEM_LIMITS.log) }
+}
+
+function mergedLinks(links: Item['links'], add: { sessions: string[]; urls: string[] }): Item['links'] | null {
+  const sessions = [...new Set([...links.sessions, ...add.sessions])]
+  const urls = [...new Set([...links.urls, ...add.urls])]
+  return sessions.length + urls.length > ITEM_LIMITS.links ? null : { sessions, urls }
+}
+
+/** The number the next item takes. */
+export function nextItemNumber(items: readonly Pick<Item, 'n'>[], lastUsed = 0): number {
+  return Math.max(lastUsed, ...items.map((i) => i.n)) + 1
+}
+
+/**
+ * Makes a change to item `n` (for `add`, a new item numbered `n`), or says why it may not be made.
+ * Returns all the items as they are after it.
+ */
+export function changeItem(items: readonly Item[], n: number, change: ItemChange, actor: ItemActor, world: ItemWorld): ItemChangeResult {
+  const { now } = world
+  if (change.kind === 'add') {
+    const title = oneLine(change.title)
+    if (!title) return refuse('give the item a title, as in: oyakata item add "Release 1.2"')
+    const long = tooLong('title', title, ITEM_LIMITS.title) ?? (change.goal ? tooLong('goal', change.goal.trim(), ITEM_LIMITS.goal) : null)
+    if (long) return refuse(long)
+    const links = mergedLinks({ sessions: [], urls: [] }, change.links ?? { sessions: [], urls: [] })
+    if (!links) return refuse(`an item links to at most ${ITEM_LIMITS.links} sessions and addresses`)
+    if (items.some((i) => i.n === n)) return refuse(`item ${n} is there already`)
+    const goal = change.goal?.trim()
+    const item: Item = {
+      n,
+      title,
+      ...(goal ? { goal } : {}),
+      state: 'planned',
+      owner: ownerOf(actor),
+      links,
+      log: [{ at: now, by: byOf(actor), what: 'Added' }],
+      createdAt: now,
+      updatedAt: now,
+    }
+    return { ok: true, items: [...items, item], item, said: `Added item ${n}: ${title}` }
+  }
+  const index = items.findIndex((i) => i.n === n)
+  const was = items[index]
+  if (!was) return refuse(`there is no item ${n}; see oyakata item list`)
+  const owner = ownsItem(was, actor)
+  const linked = actor !== 'person' && was.links.sessions.includes(actor.session)
+  // Notes and links are open to the sessions the item links to; the rest is the owner's.
+  if (!owner && !((change.kind === 'note' || change.kind === 'link') && linked)) {
+    return refuse(`item ${n} is not this session's to change; its owner changes it (a session it links to may add notes and links)`)
+  }
+  if (change.kind === 'answer' && actor !== 'person') return refuse('only the person answers an item’s question')
+  const reopens = change.kind === 'set' && change.to === 'active'
+  if (isClosed(was) && !reopens && change.kind !== 'note' && change.kind !== 'link') {
+    return refuse(`item ${n} is ${was.state === 'done' ? 'done' : 'canceled'}; open it again first with oyakata item set ${n} --active`)
+  }
+  const put = (item: Item, said: string): ItemChangeResult => {
+    const next = [...items]
+    next[index] = item
+    return { ok: true, items: next, item, said }
+  }
+  // Moving on from a question leaves it: the person is not asked something no longer asked.
+  const open = ({ ask: _ask, waitingFor: _waiting, result: _result, closedAt: _closed, ...rest }: Item): Item => rest
+  switch (change.kind) {
+    case 'set': {
+      if (change.to === 'waiting') {
+        const text = oneLine(change.text)
+        if (!text) return refuse(`say what item ${n} waits for, as in: oyakata item set ${n} --waiting "the review of the release notes"`)
+        const long = tooLong('reason it waits', text, ITEM_LIMITS.waiting)
+        if (long) return refuse(long)
+        if (change.until !== undefined && change.until <= now) return refuse('--until is in the past')
+        const item = { ...open(was), state: 'waiting' as const, waitingFor: { text, ...(change.until !== undefined ? { until: change.until } : {}) } }
+        return put(logged(item, actor, `Waiting: ${text}`, now), `Item ${n} waits: ${text}`)
+      }
+      const item = { ...open(was), state: change.to }
+      const what = isClosed(was) ? 'Opened again' : change.to === 'active' ? 'In progress' : 'Planned'
+      return put(logged(item, actor, what, now), `Item ${n}: ${what.toLowerCase()}`)
+    }
+    case 'ask': {
+      const question = change.question.trim()
+      if (!question) return refuse(`give the question, as in: oyakata item ask ${n} "Ship it today?" --choice Yes --choice "Wait for the review"`)
+      const choices = change.choices.map(oneLine)
+      if (choices.length < ITEM_LIMITS.choicesMin || choices.length > ITEM_LIMITS.choicesMax) {
+        return refuse(`give ${ITEM_LIMITS.choicesMin} to ${ITEM_LIMITS.choicesMax} choices, each with --choice`)
+      }
+      if (choices.some((c) => !c)) return refuse('a choice is empty')
+      if (new Set(choices.map((c) => c.toLowerCase())).size !== choices.length) return refuse('two choices are the same')
+      const long =
+        tooLong('question', question, ITEM_LIMITS.question) ??
+        choices.map((c) => tooLong('choice', c, ITEM_LIMITS.choice)).find(Boolean) ??
+        (change.detail ? tooLong('detail', change.detail.trim(), ITEM_LIMITS.detail) : null)
+      if (long) return refuse(long)
+      if (change.recommended !== undefined && !(change.recommended >= 0 && change.recommended < choices.length)) {
+        return refuse(`--recommend gives the number of one of the choices, 1 to ${choices.length}`)
+      }
+      if (actor === 'person') return refuse('the person answers questions, and asks none')
+      if (was.state === 'needs-you' && was.ask) return refuse(`item ${n} has a question open already; an item asks one at a time`)
+      const detail = change.detail?.trim()
+      const ask: ItemAsk = { question, choices, ...(change.recommended !== undefined ? { recommended: change.recommended } : {}), ...(detail ? { detail } : {}), by: actor.session, at: now }
+      const { answer: _answer, ...rest } = open(was)
+      return put(logged({ ...rest, state: 'needs-you', ask }, actor, `Asked: ${question}`, now), `Item ${n} asks the person: ${question}`)
+    }
+    case 'answer': {
+      const ask = was.ask
+      if (was.state !== 'needs-you' || !ask) return refuse(`item ${n} has no question open`)
+      const own = change.text?.trim()
+      const text = change.choice !== undefined ? ask.choices[change.choice] : own
+      if (!text) return refuse('give one of the choices, or an answer of your own')
+      const item: Item = { ...open(was), state: 'active', answer: { text, at: now } }
+      return put(logged(item, actor, `Answered: ${text}`, now), `Answered item ${n}: ${text}`)
+    }
+    case 'note': {
+      const text = change.text.trim()
+      if (!text) return refuse('the note is empty')
+      const long = tooLong('note', text, ITEM_LIMITS.note)
+      if (long) return refuse(long)
+      return put(logged(was, actor, text, now), `Noted on item ${n}`)
+    }
+    case 'link': {
+      const links = mergedLinks(was.links, change)
+      if (!links) return refuse(`an item links to at most ${ITEM_LIMITS.links} sessions and addresses`)
+      const added = links.sessions.length + links.urls.length - was.links.sessions.length - was.links.urls.length
+      return put(logged({ ...was, links }, actor, `Linked ${[...change.sessions, ...change.urls].join(', ')}`, now), added ? `Linked ${added} to item ${n}` : `Item ${n} links to them already`)
+    }
+    case 'done': {
+      const result = change.result?.trim()
+      const long = result ? tooLong('result', result, ITEM_LIMITS.result) : null
+      if (long) return refuse(long)
+      // The session giving the command is at work by doing so: only the others count.
+      const self = actor === 'person' ? undefined : actor.session
+      const busy = was.links.sessions.filter((s) => s !== self && world.working(s))
+      if (busy.length && !change.force) {
+        return refuse(`item ${n} links to a session still at work (${busy.join(', ')}); wait for it, or give --force --reason "<why>"`)
+      }
+      if (change.force && !oneLine(change.force.reason)) return refuse('--force needs --reason "<why>"')
+      const item: Item = { ...open(was), state: 'done', ...(result ? { result } : {}), closedAt: now }
+      const what = change.force ? `Done (forced: ${oneLine(change.force.reason)})` : 'Done'
+      return put(logged(item, actor, result ? `${what}: ${result}` : what, now), `Item ${n} is done`)
+    }
+    case 'cancel': {
+      const reason = oneLine(change.reason)
+      if (!reason) return refuse(`say why with --reason, as in: oyakata item cancel ${n} --reason "Not needed after the redesign"`)
+      const long = tooLong('reason', reason, ITEM_LIMITS.result)
+      if (long) return refuse(long)
+      const item: Item = { ...open(was), state: 'canceled', result: reason, closedAt: now }
+      return put(logged(item, actor, `Canceled: ${reason}`, now), `Item ${n} is canceled`)
+    }
+  }
+}
+
+const STATE_WORDS: Record<ItemState, string> = {
+  'needs-you': 'Needs you',
+  active: 'In progress',
+  waiting: 'Waiting',
+  planned: 'Planned',
+  done: 'Done',
+  canceled: 'Canceled',
+}
+
+export function itemStateLabel(state: ItemState): string {
+  return STATE_WORDS[state]
+}
+
+/** Open items first by state, then the newest change first; closed ones after them, the latest closed first. */
+export function sortItems(items: readonly Item[]): Item[] {
+  // Done and canceled are one group: closed.
+  const rank = (i: Item) => Math.min(ITEM_STATES.indexOf(i.state), ITEM_STATES.indexOf('done'))
+  return [...items].sort((a, b) => rank(a) - rank(b) || (b.closedAt ?? b.updatedAt) - (a.closedAt ?? a.updatedAt))
+}
+
+/** `oyakata item list` in words, or as JSON. `ownerName` names an owner for people to read. */
+export function itemListText(items: readonly Item[], options: { all: boolean; json: boolean }, ownerName: (owner: ItemOwner) => string): string {
+  const shown = sortItems(items.filter((i) => options.all || !isClosed(i)))
+  if (options.json) return JSON.stringify(shown, null, 2)
+  if (!shown.length) return options.all ? 'No items yet. Add one with oyakata item add "<title>"' : 'No open items (oyakata item list --all shows the closed ones too)'
+  return shown
+    .map((i) => {
+      const extra = i.state === 'waiting' && i.waitingFor ? ` — waits for ${i.waitingFor.text}` : i.state === 'needs-you' && i.ask ? ` — asks: ${i.ask.question.split('\n')[0]}` : ''
+      return `#${i.n}  ${STATE_WORDS[i.state].padEnd(11)}  ${i.title}  (${ownerName(i.owner)})${extra}`
+    })
+    .join('\n')
+}
+
+/** A time as the computer's clock says it, to the minute. */
+function localTime(at: number): string {
+  const d = new Date(at)
+  const two = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`
+}
+
+/** `oyakata item show` in words. */
+export function itemShowText(item: Item, ownerName: (owner: ItemOwner) => string, sessionName: (id: string) => string): string {
+  const lines = [`#${item.n}  ${item.title}`, `State: ${STATE_WORDS[item.state]}`, `Owner: ${ownerName(item.owner)}`]
+  if (item.goal) lines.push(`Goal: ${item.goal}`)
+  if (item.waitingFor) lines.push(`Waits for: ${item.waitingFor.text}${item.waitingFor.until ? ` (look again ${localTime(item.waitingFor.until)})` : ''}`)
+  if (item.ask) {
+    lines.push(`Question: ${item.ask.question}`)
+    item.ask.choices.forEach((c, i) => lines.push(`  ${i + 1}. ${c}${item.ask!.recommended === i ? ' (recommended)' : ''}`))
+    if (item.ask.detail) lines.push(`Detail: ${item.ask.detail}`)
+  }
+  if (item.answer) lines.push(`Answered: ${item.answer.text}`)
+  if (item.result) lines.push(`${item.state === 'canceled' ? 'Why' : 'Result'}: ${item.result}`)
+  if (item.links.sessions.length) lines.push(`Sessions: ${item.links.sessions.map(sessionName).join(', ')}`)
+  if (item.links.urls.length) lines.push(`Links: ${item.links.urls.join(' ')}`)
+  lines.push('Log:', ...item.log.slice(-10).map((l) => `  ${localTime(l.at)}  ${l.by === 'person' ? 'person' : sessionName(l.by)}: ${l.what}`))
+  return lines.join('\n')
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+const text = (v: unknown, max: number): string | undefined => (typeof v === 'string' && v.trim() ? v.slice(0, max) : undefined)
+const time = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
+const strings = (v: unknown, max: number): string[] => (Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string').slice(0, max) : [])
+
+/** An item as saved, checked; null when it is not one. */
+export function parseItem(value: unknown): Item | null {
+  if (!isRecord(value)) return null
+  const n = value.n
+  const title = text(value.title, ITEM_LIMITS.title)
+  const state = value.state as ItemState
+  if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || !title || !ITEM_STATES.includes(state)) return null
+  const o = value.owner
+  const owner: ItemOwner | null =
+    o === 'person' ? 'person' : isRecord(o) && typeof o.bot === 'string' && o.bot ? { bot: o.bot } : isRecord(o) && typeof o.session === 'string' && o.session ? { session: o.session } : null
+  const createdAt = time(value.createdAt)
+  if (!owner || createdAt === undefined) return null
+  const links = isRecord(value.links) ? value.links : {}
+  const item: Item = {
+    n,
+    title,
+    state,
+    owner,
+    links: { sessions: strings(links.sessions, ITEM_LIMITS.links), urls: strings(links.urls, ITEM_LIMITS.links) },
+    log: (Array.isArray(value.log) ? value.log : []).flatMap((l) => {
+      if (!isRecord(l) || time(l.at) === undefined || typeof l.by !== 'string' || typeof l.what !== 'string') return []
+      return [{ at: l.at as number, by: l.by, what: l.what.slice(0, 1000) }]
+    }).slice(-ITEM_LIMITS.log),
+    createdAt,
+    updatedAt: time(value.updatedAt) ?? createdAt,
+  }
+  const goal = text(value.goal, ITEM_LIMITS.goal)
+  if (goal) item.goal = goal
+  const result = text(value.result, ITEM_LIMITS.result)
+  if (result) item.result = result
+  const closedAt = time(value.closedAt)
+  if (closedAt !== undefined && isClosed(item)) item.closedAt = closedAt
+  if (state === 'waiting' && isRecord(value.waitingFor)) {
+    const w = text(value.waitingFor.text, ITEM_LIMITS.waiting)
+    if (w) item.waitingFor = { text: w, ...(time(value.waitingFor.until) !== undefined ? { until: time(value.waitingFor.until) } : {}) }
+  }
+  if (state === 'needs-you') {
+    const a = isRecord(value.ask) ? value.ask : null
+    const question = a && text(a.question, ITEM_LIMITS.question)
+    const choices = a ? strings(a.choices, ITEM_LIMITS.choicesMax).map((c) => c.slice(0, ITEM_LIMITS.choice)) : []
+    if (!a || !question || choices.length < ITEM_LIMITS.choicesMin || typeof a.by !== 'string' || time(a.at) === undefined) item.state = 'active'
+    else {
+      const recommended = typeof a.recommended === 'number' && a.recommended >= 0 && a.recommended < choices.length ? a.recommended : undefined
+      const detail = text(a.detail, ITEM_LIMITS.detail)
+      item.ask = { question, choices, ...(recommended !== undefined ? { recommended } : {}), ...(detail ? { detail } : {}), by: a.by, at: a.at as number }
+    }
+  }
+  if (isRecord(value.answer)) {
+    const answer = text(value.answer.text, 2000)
+    const at = time(value.answer.at)
+    if (answer && at !== undefined) item.answer = { text: answer, at }
+  }
+  return item
+}
