@@ -4,6 +4,25 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.11] - 2026-12-17
+
+### Added
+- A session's tab can have a window of its own: drag it out of the window, or choose **Move to new window** in its menu. It goes back when dragged into another window, with **Move back to main window**, or when its window is closed. The session runs on meanwhile.
+- `/btw` in an Antigravity chat asks a side question without disturbing the chat. Text selected in a reply can be asked about the same way.
+- **Mark as read** on a finished turn in the phone's "Your turn".
+
+### Changed
+- On Windows, updating to this version restarts the background process that keeps terminals running: agent sessions resume from their conversations, but anything else running in a plain terminal ends.
+- An answer of your own to an agent's question can have several lines: Shift+Enter starts one, Enter sends.
+- The Japanese command list describes `/btw` and `/fork` in Japanese.
+
+### Fixed
+- On Windows, two terminals whose programs ended at about the same moment could end the app, or leave it unable to close.
+- **Continue in terminal** on a Grok Build or Antigravity chat opened an empty conversation. The terminal now has a copy of the chat's.
+- Starting a session in Plan mode made Plan mode what the next session was offered.
+- A terminal shown in one window after another could have its first line missing, or be empty.
+- "No response requested.", a line Claude Code writes itself when a session cut off in a reply is resumed, was shown as the agent's words.
+
 ## [0.1.10] - 2026-12-17
 
 ### Added
