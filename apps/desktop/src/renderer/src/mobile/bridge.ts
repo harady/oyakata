@@ -143,9 +143,9 @@ export async function startPhoneSession(start: MobileStart): Promise<{ ok: true;
 }
 
 /** What the computer answers to a request that only reads; undefined when it did not answer. */
-export async function readFromComputer(path: string): Promise<unknown> {
+export async function readFromComputer(path: string, signal?: AbortSignal): Promise<unknown> {
   try {
-    const res = await phoneFetch(path, { headers: headers() })
+    const res = await phoneFetch(path, { headers: headers(), signal })
     return res.ok ? await res.json() : undefined
   } catch {
     return undefined

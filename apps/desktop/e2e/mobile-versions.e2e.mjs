@@ -49,6 +49,7 @@ writeFileSync(
 )
 const agent = join(userData, 'stand-in-claude.mjs')
 const terminal = join(userData, 'terminal.mjs')
+const fakeKey = 'a1b2'.repeat(16)
 writeFileSync(terminal, `
 import { existsSync } from 'node:fs'
 if (process.argv.includes('models') || process.argv.includes('--version')) process.exit(0)
@@ -58,7 +59,12 @@ process.stdin.resume()
 const timer = setInterval(() => {
   if (!existsSync(new URL('./' + name + '.update', import.meta.url))) return
   clearInterval(timer)
-  process.stdout.write('Progress: 10%\\rProgress: 100%\\r\\n')
+  process.stdout.write('Progress: 10%\\rProgress: 100%\\r\\n/cli/${fakeKey}\\r\\n')
+  const later = setInterval(() => {
+    if (!existsSync(new URL('./' + name + '.resume', import.meta.url))) return
+    clearInterval(later)
+    process.stdout.write('Build complete\\r\\n')
+  }, 100)
 }, 100)
 `)
 const terminals = [
@@ -360,14 +366,30 @@ try {
     const output = chat.locator('.phone-terminal pre')
     const shown = async () => (await output.allTextContents()).join('')
     check(vendor + ' shows all three lines on the paired phone', await until(async () => count(title, await shown()) === 3), count(title, await shown()) + '/3')
-    check(vendor + ' is read only', await chat.locator('textarea, input, [contenteditable=true]').count() === 0 && !asked.includes('/api/act'))
+    check(vendor + ' is read only and needs no refresh button', await chat.locator('textarea, input, [contenteditable=true], .phone-terminal button').count() === 0 && !asked.includes('/api/act'))
     await shot('mobile-terminal-' + vendor + '-after.png')
     if (vendor === 'antigravity') {
       writeFileSync(join(userData, title + '.update'), '')
       check('the computer printed another line', await until(async () => (await desktop()).includes('Progress: 100%')))
-      await chat.getByRole('button', { name: 'Refresh' }).click({ timeout: 5000 })
-      check('Refresh shows the new line as redrawn', await until(async () => (await shown()).includes('Progress: 100%')) && !(await shown()).includes('Progress: 10%'))
-      await shot('mobile-terminal-refresh.png')
+      check('the new line appears as redrawn without a tap', await until(async () => (await shown()).includes('Progress: 100%')) && !(await shown()).includes('Progress: 10%'))
+      const masked = async () => (await shown()).includes('/cli/(hidden)') && !(await shown()).includes(fakeKey)
+      check('the automatic update hides the session key', await masked())
+      // Background throttling is off in the test window. Simulate the page going out of sight.
+      const visible = (show) => phone.evaluate((show) => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: show ? 'visible' : 'hidden' })
+        Object.defineProperty(document, 'hidden', { configurable: true, value: !show })
+        document.dispatchEvent(new Event('visibilitychange'))
+      }, show)
+      const reads = () => asked.filter((path) => path === '/api/terminal').length
+      await visible(false)
+      const before = reads()
+      writeFileSync(join(userData, title + '.resume'), '')
+      check('the computer keeps printing in the background', await until(async () => (await desktop()).includes('Build complete')))
+      await phone.waitForTimeout(3500)
+      check('a hidden page stops reading', reads() === before && !(await shown()).includes('Build complete'))
+      await visible(true)
+      check('on return the phone catches up with the key still hidden', await until(async () => (await shown()).includes('Build complete')) && await masked())
+      await shot('mobile-terminal-follow.png')
     }
     await phone.goBack()
   }

@@ -570,38 +570,66 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; link: Re
   )
 }
 
-/** Only read on opening, reconnecting or tapping Refresh. A terminal can print continuously. */
+/** Wait between replies so even a slow computer has at most one read in progress. */
+const TERMINAL_POLL_MS = 3_000
+
 function PhoneTerminal({ id, off }: { id: string; off: boolean }) {
-  const [refresh, setRefresh] = useState(0)
-  const [busy, setBusy] = useState(false)
   const [text, setText] = useState<string | null>()
   const output = useRef<HTMLPreElement>(null)
+  const atEnd = useRef(true)
   useEffect(() => {
     if (off) return
-    let current = true
-    setBusy(true)
-    void readFromComputer(`/api/terminal?session=${encodeURIComponent(id)}`).then((reply) => {
-      if (!current) return
-      const value = (reply as { text?: unknown } | undefined)?.text
-      setText(typeof value === 'string' ? value : null)
-      setBusy(false)
-    })
-    return () => { current = false }
-  }, [id, off, refresh])
+    const path = `/api/terminal?session=${encodeURIComponent(id)}`
+    let active: AbortController | undefined
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const stop = () => {
+      clearTimeout(timer)
+      active?.abort()
+      active = undefined
+    }
+    const read = async (signal: AbortSignal) => {
+      if (signal.aborted || document.visibilityState !== 'visible') return
+      if (!phoneChangesShown()) {
+        const reply = await readFromComputer(path, signal) as { text?: unknown } | undefined
+        if (signal.aborted) return
+        setText(typeof reply?.text === 'string' ? reply.text : null)
+      }
+      timer = setTimeout(() => void read(signal), TERMINAL_POLL_MS)
+    }
+    const follow = () => {
+      if (document.visibilityState !== 'visible') return stop()
+      if (active) return
+      active = new AbortController()
+      void read(active.signal)
+    }
+    follow()
+    document.addEventListener('visibilitychange', follow)
+    window.addEventListener('pagehide', stop)
+    window.addEventListener('pageshow', follow)
+    return () => {
+      stop()
+      document.removeEventListener('visibilitychange', follow)
+      window.removeEventListener('pagehide', stop)
+      window.removeEventListener('pageshow', follow)
+    }
+  }, [id, off])
+  // Follow the bottom until the person scrolls up to read earlier lines.
   useLayoutEffect(() => {
-    if (output.current && !busy) output.current.scrollTop = output.current.scrollHeight
-  }, [text, busy])
+    if (!output.current) atEnd.current = true
+    else if (atEnd.current) output.current.scrollTop = output.current.scrollHeight
+  }, [text])
   return (
-    <section className="phone-terminal" aria-busy={busy && !off}>
+    <section className="phone-terminal" aria-busy={text === undefined && !off}>
       <div className="phone-terminal-bar">
         <strong>{t('Terminal')}</strong>
         <span>{t('Read only')}</span>
-        <button type="button" disabled={off || busy} onClick={() => setRefresh((n) => n + 1)}>
-          {busy && !off ? t('Loading…') : t('Refresh')}
-        </button>
       </div>
-      {text ? <pre ref={output} dir="ltr">{text}</pre> : text !== undefined && (
-        <p className="phone-note" role="status">{text === null ? t('This terminal is unavailable.') : t('No output available.')}</p>
+      {text ? (
+        <pre ref={output} dir="ltr" onScroll={({ currentTarget: el }) => {
+          atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 2
+        }}>{text}</pre>
+      ) : (
+        <p className="phone-note" role="status">{text === undefined ? t('Loading output…') : text === null ? t('This terminal is unavailable.') : t('No output available.')}</p>
       )}
     </section>
   )
