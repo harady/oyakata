@@ -34,9 +34,9 @@ const THREAD = '0a0b0c0d-2222-7222-8333-944455566677'
 // in codexAppServerSessions.ts), and a slow Codex says so only after that.
 const ANSWER_WITHIN_MS = 7_000
 const STEER_ANSWER_MS = 10_000
-const SHORT_ANSWER_WITHIN_MS = 1_500
-const SHORT_STEER_ANSWER_MS = 3_000
-const SLOW_REPLY_MS = 4_500
+const SHORT_ANSWER_WITHIN_MS = 800
+const SHORT_STEER_ANSWER_MS = 1_600
+const SLOW_REPLY_MS = 2_800
 
 // Codex's app-server, a stand-in: a turn whose message says "work long" lasts until the test says
 // 'finish'; any other ends at once. A message into the turn under way is taken, unless it says
@@ -235,7 +235,11 @@ const check = (name, ok, detail = '') => {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const until = async (fn, timeout = 15_000) => {
-  for (const end = Date.now() + timeout; Date.now() < end; await sleep(200)) if (await fn()) return true
+  const start = Date.now()
+  while (Date.now() - start < timeout) {
+    if (await fn()) return true
+    await sleep(Math.min(200, 20 + (Date.now() - start)))
+  }
   return false
 }
 /** `oyakata <args>`, run in a session (at its own address). */
