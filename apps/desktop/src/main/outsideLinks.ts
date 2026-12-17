@@ -82,7 +82,13 @@ export async function takeLinksAway(links: readonly OutsideLink[], takeAway: (pa
   }
 }
 
-/** Puts links back where their folder is still there: as junctions, but for one to another computer, which a junction cannot lead to. */
+/** On another computer, or anywhere else but in a folder of a drive. */
+const NOT_ON_A_DRIVE = /^\\\\(?!\?\\[a-z]:)/i
+
+/**
+ * Puts links back where their folder is still there: as junctions, which anyone may make. One to
+ * another computer as a symbolic link: a junction to there is made without an error, but leads nowhere.
+ */
 export async function putLinksBack(links: readonly OutsideLink[]): Promise<void> {
-  for (const { path, target } of links) if (target !== null) await symlink(target, path, 'junction').catch(() => symlink(target, path, 'dir')).catch(() => {})
+  for (const { path, target } of links) if (target !== null) await symlink(target, path, NOT_ON_A_DRIVE.test(target) ? 'dir' : 'junction').catch(() => {})
 }
