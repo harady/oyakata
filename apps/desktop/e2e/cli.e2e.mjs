@@ -63,8 +63,9 @@ gitBare('worktree', 'add', '--quiet', linkedCheckout, 'main')
 const claudeDir = tempFolder('claude-')
 mkdirSync(join(claudeDir, 'sessions'))
 const CONVERSATION = '0f0e0d0c-1111-4222-8333-444455556666'
-const claudeFile = (o) =>
-  writeFileSync(join(claudeDir, 'sessions', '4242.json'), JSON.stringify({ pid: 4242, sessionId: CONVERSATION, cwd: repo, updatedAt: Date.now(), ...o }))
+const OTHER_CONVERSATION = '0f0e0d0c-1111-4222-8333-444455557777'
+const claudeFile = (o, sessionId = CONVERSATION, pid = 4242) =>
+  writeFileSync(join(claudeDir, 'sessions', `${pid}.json`), JSON.stringify({ pid, sessionId, cwd: repo, updatedAt: Date.now(), ...o }))
 
 // A stand-in for Claude Code, for a session `oyakata session new` starts: it draws a prompt
 // (or, in a folder named "trust", asks whether to trust it, as Claude Code does in a new folder)
@@ -162,6 +163,7 @@ writeFileSync(
       { id: 's_plain_child', vendor: 'shell', cwd: userData, title: 'Plain child', createdAt: Date.now() - 900, startedBy: 'Plain folder', startedById: 's_plain_folder' },
       { id: 's_plain_grand', vendor: 'shell', cwd: userData, title: 'Plain grandchild', createdAt: Date.now() - 950, startedBy: 'Plain child', startedById: 's_plain_child' },
       { id: 's_claude', vendor: 'claude', cwd: repo, title: 'Claude Code', createdAt: Date.now() - 1000, vendorSessionId: CONVERSATION },
+      { id: 's_claude_other', vendor: 'claude', cwd: repo, title: 'Other talk', createdAt: Date.now() - 1100, vendorSessionId: OTHER_CONVERSATION },
       // Chosen by a person to run without asking, in no workbench until the test shows it.
       { id: 's_ended', vendor: 'codex', cwd: repo, title: 'Ended agent', createdAt: Date.now() - 2000, launch: { permission: 'full-access' }, chosenPermission: 'full-access' },
     ],
@@ -185,7 +187,7 @@ const waitForSaved = async (matches) => {
   const end = Date.now() + 5000
   do {
     if (matches()) return true
-    await new Promise((resolve) => setTimeout(resolve, 100))
+    await new Promise((resolve) => setTimeout(resolve, 50))
   } while (Date.now() < end)
   return matches()
 }
@@ -319,14 +321,14 @@ try {
   check('another session’s ID with this token is refused', asOther.status === 404, String(asOther.status))
   const inBody = await post(cliUrl, { session: 's_claude', args: ['session', 'rename', 'Taken'] }).then((r) => r.json())
   check('naming another session in the body is refused', inBody.ok === false && inBody.message === 'oyakata: a session can only change itself', JSON.stringify(inBody))
-  await page.waitForTimeout(500)
-  check('the other session keeps its name', saved().sessions.find((s) => s.id === 's_claude').title === 'Claude Code')
 
   // Claude Code's `/rename`: a name the person gave shows; the name it makes up from the folder does not.
   const claudeTitle = () => saved().sessions.find((s) => s.id === 's_claude').title
   claudeFile({ name: 'oyakata-3c', nameSource: 'derived', nameSince: Date.now() })
-  await page.waitForTimeout(1500)
-  check('a name Claude Code made up does not replace the tab name', claudeTitle() === 'Claude Code', claudeTitle())
+  // Both files are read together: once the name given to another conversation is saved, this one's has been looked at too.
+  claudeFile({ name: 'Chosen name', nameSource: 'user', nameSince: Date.now() }, OTHER_CONVERSATION, 4243)
+  check('a name given to another conversation is saved', await waitForSaved(() => saved().sessions.find((s) => s.id === 's_claude_other').title === 'Chosen name'))
+  check('a name Claude Code made up does not replace the tab name, nor did the session refused above', claudeTitle() === 'Claude Code', claudeTitle())
   claudeFile({ name: 'Release notes', nameSource: 'user', nameSince: Date.now() })
   const shown = await page
     .locator('.s-title', { hasText: 'Release notes' })
@@ -342,19 +344,23 @@ try {
   await tabTitle.dblclick()
   check('double-clicking the tab name opens it for editing, all selected', await edit.evaluate((el) => el.selectionStart === 0 && el.selectionEnd === el.value.length))
   await edit.fill('Typed in the tab')
+  const naming = Date.now()
   await edit.press('Enter')
   const typedNameSaved = await waitForSaved(() => shellSaved().title === 'Typed in the tab' && shellSaved().titleSince > 0)
+  // Where nothing should be saved, the file is looked at after twice as long as a name took to be.
+  const savingTook = Date.now() - naming
+  const longerThanSaving = () => page.waitForTimeout(2 * savingTook)
   check('Enter keeps the new name on the tab', (await tabTitle.textContent()) === 'Typed in the tab', await tabTitle.textContent())
   check('the name is saved with when it was chosen', typedNameSaved, JSON.stringify(shellSaved()))
   const since = shellSaved().titleSince
   await tabTitle.dblclick()
   await edit.fill('Not this')
   await edit.press('Escape')
-  await page.waitForTimeout(800)
+  await longerThanSaving()
   check('Escape keeps the old name', (await tabTitle.textContent()) === 'Typed in the tab' && shellSaved().titleSince === since)
   await tabTitle.dblclick()
   await edit.press('Enter')
-  await page.waitForTimeout(800)
+  await longerThanSaving()
   check('an unchanged name is not a new choice', shellSaved().titleSince === since)
   await page.locator('.pane .tab').first().click({ button: 'right' })
   await page.locator('.tab-menu').getByRole('menuitemradio', { name: /^Rename…/ }).click()
@@ -381,7 +387,7 @@ try {
   await tabTitle.dblclick()
   await edit.fill('   ')
   await edit.press('Enter')
-  await page.waitForTimeout(800)
+  await longerThanSaving()
   check('an empty name leaves the old one', shellSaved().title === 'りりーす' && (await tabTitle.textContent()) === 'りりーす')
   await tabTitle.dblclick()
   await edit.fill('Clicked away')
@@ -432,7 +438,7 @@ try {
   const receivedIn = (folder) => () => (existsSync(join(folder, 'received.txt')) ? readFileSync(join(folder, 'received.txt'), 'utf8') : '')
   const got = receivedIn(helperDir)
   const deadline = Date.now() + 30_000
-  while (!got().includes('Read the notes') && Date.now() < deadline) await page.waitForTimeout(300)
+  while (!got().includes('Read the notes') && Date.now() < deadline) await page.waitForTimeout(100)
   // Not reached: what its terminal shows says why.
   let helperScreen = ''
   if (!got().includes('Read the notes')) {
@@ -488,12 +494,12 @@ try {
   // draws by timers too, so what it shows is not read meanwhile: what the agent got is.)
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100)
   await page.keyboard.press('Enter')
-  for (let minutes = 0; minutes < 5 && !receivedIn(trustDir2)().includes('Now it goes'); minutes++) {
-    await page.waitForTimeout(2_000)
+  for (let minutes = 0; minutes < 20 && !receivedIn(trustDir2)().includes('Now it goes'); minutes++) {
+    await page.waitForTimeout(500)
     await page.clock.fastForward('01:00')
   }
   const answeredDeadline = Date.now() + 5_000
-  while (!receivedIn(trustDir2)().includes('Now it goes') && Date.now() < answeredDeadline) await page.waitForTimeout(300)
+  while (!receivedIn(trustDir2)().includes('Now it goes') && Date.now() < answeredDeadline) await page.waitForTimeout(100)
   await page.clock.resume()
   const answered = await waitForText(/Trusted\./)
   const answeredStatus = await page.locator('.sidebar .session', { hasText: 'Answered' }).locator('.status').getAttribute('class').catch(() => '')
@@ -538,7 +544,7 @@ try {
   )
   const started = asked.filter((r) => r.ok).length
   check('sent together, none starts once 3 started in the minute', started === 0 && asked.every((r) => /started 3 sessions in the last minute/.test(r.message)), JSON.stringify(asked))
-  await page.waitForTimeout(800)
+  await longerThanSaving()
   check('and none is made', !saved().sessions.some((s) => s.title.startsWith('Together')))
 
   // An agent that has ended leaves its shell open, marked as no longer the agent's: a command run
@@ -555,8 +561,8 @@ try {
   const direct = await post(endedUrl, { session: 's_ended', cwd: helperDir, args: ['session', 'new', '--agent', 'codex', '--cwd', helperDir, '--permission', 'workspace-write'] }).then((r) => r.json())
   check('nor when the address is asked directly', direct.ok === false && /cannot start a looser session/.test(direct.message), JSON.stringify(direct))
   // A question not answered in time: the command says so (and the vendor's CLI is stopped).
-  const slow = await post(endedUrl, { session: 's_ended', cwd: helperDir, args: ['ask', '--agent', 'codex', '--timeout', '3', 'Answer slowly'] }).then((r) => r.json())
-  check('ask gives up after its time limit', slow.ok === false && /did not answer within 3 seconds/.test(slow.message), JSON.stringify(slow))
+  const slow = await post(endedUrl, { session: 's_ended', cwd: helperDir, args: ['ask', '--agent', 'codex', '--timeout', '2', 'Answer slowly'] }).then((r) => r.json())
+  check('ask gives up after its time limit', slow.ok === false && /did not answer within 2 seconds/.test(slow.message), JSON.stringify(slow))
 
   await page.locator('.sidebar .session', { hasText: 'Linked checkout' }).click()
   await waitForText(/>\s*$|\$\s*$/)

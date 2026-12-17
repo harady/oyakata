@@ -15,6 +15,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { captureWindow } from './captureWindow.mjs'
 import { questionsOf } from './dialogs.mjs'
 import { tempFolder } from './testData.mjs'
 import { command } from './commandKey.mjs'
@@ -148,7 +149,7 @@ const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'
  */
 const GIT_CHAIN_MS = 45000
 const until = async (page, fn, timeout = 15000) => {
-  for (const end = Date.now() + timeout; Date.now() < end; await page.waitForTimeout(250)) if (await fn()) return true
+  for (const end = Date.now() + timeout; Date.now() < end; await page.waitForTimeout(100)) if (await fn()) return true
   return false
 }
 const branches = () => git(repo, 'branch', '--list', 'worktree-*', '--format=%(refname:short)').split('\n').filter(Boolean)
@@ -163,15 +164,7 @@ const app = await electron.launch({
 const page = await app.firstWindow()
 // Questions the app asks, answered in the page and kept to check their words: yes, unless told to say no.
 const questions = questionsOf(page)
-const shot = async (name) => {
-  const b64 = await app.evaluate(async ({ BrowserWindow }) => {
-    const wc = BrowserWindow.getAllWindows()[0].webContents
-    wc.invalidate()
-    await new Promise((r) => setTimeout(r, 400))
-    return (await wc.capturePage()).toPNG().toString('base64')
-  })
-  writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
-}
+const shot = (name) => captureWindow(app, join(shotsDir, name))
 /** Opens the New session page in the shown pane for a folder, as its project's ＋ does. */
 const newSessionIn = async (title) => {
   // The project's ＋ shows when the pointer is on its heading.
@@ -193,6 +186,8 @@ const pickWorktree = async (label) => {
   if (await worktreeMenu.isVisible()) await page.keyboard.press('Escape')
 }
 const chipOn = async () => (await worktreeChip.getAttribute('class')).split(/\s+/).includes('on')
+/** The chosen folder is found to be outside git: the chip says so. */
+const outsideGit = async () => (await worktreeChip.isDisabled()) && (await worktreeChip.getAttribute('title')).includes('git repository')
 /** The × on a session's row in the sidebar, which shows when the pointer is on the row. */
 const removeSessionRow = async (title) => {
   const escaped = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -275,8 +270,7 @@ try {
   await folderSearch.press('Enter')
   check('Enter chooses a matching folder and clears the search', await folderSearch.inputValue() === '' &&
     await folderChoices.getByRole('radio', { name: /plain/i }).getAttribute('aria-checked') === 'true')
-  await page.waitForTimeout(800)
-  check('a folder outside git offers no worktree', await worktreeChip.isDisabled())
+  check('a folder outside git offers no worktree', await until(page, outsideGit), await worktreeChip.getAttribute('title'))
   await page.locator('.pane .mini[title="Close the New session page"]').click()
 
   // In the repository: switched on, the session starts in a worktree of its own.
@@ -425,8 +419,6 @@ try {
   await newSessionIn('In the repository')
   await pickWorktree('New worktree')
   await page.locator('.new-page .pick-item[title]', { hasText: 'plain' }).click()
-  // Once found to be outside git (the chip says so).
-  const outsideGit = async () => (await worktreeChip.isDisabled()) && (await worktreeChip.getAttribute('title')).includes('git repository')
   check('a folder outside git switches it off', await until(page, async () => (await outsideGit()) && !(await chipOn())))
   // Off, not only out of reach: back in the repository, it stays off.
   await page.locator('.new-page .pick-item[title]').filter({ has: page.locator('.pi-label', { hasText: /^app$/ }) }).click()
@@ -541,15 +533,7 @@ try {
   await branchSearch.waitFor()
   const branchNames = () => chipMenu.locator('.menu-scroll .mi-label').allInnerTexts()
   check('the list of branches names the one checked out, with a box to narrow it', await until(page, async () => (await branchNames()).includes('worktree-handed')), (await branchNames()).join(' | '))
-  if (process.env.LOC_SHOT) {
-    const png = await app.evaluate(async ({ BrowserWindow }) => {
-      const wc = BrowserWindow.getAllWindows()[0].webContents
-      wc.invalidate()
-      await new Promise((r) => setTimeout(r, 400))
-      return (await wc.capturePage()).toPNG().toString('base64')
-    })
-    ;(await import('node:fs')).writeFileSync(process.env.LOC_SHOT, Buffer.from(png, 'base64'))
-  }
+  if (process.env.LOC_SHOT) await captureWindow(app, process.env.LOC_SHOT)
   const withinWindow = () => page.evaluate(() => {
     const list = document.querySelector('.loc-menu .options-menu.submenu')
     return list ? Math.round(list.getBoundingClientRect().bottom) <= window.innerHeight && list.getBoundingClientRect().top >= 0 : false
@@ -580,11 +564,13 @@ try {
   const hasAsked = async () => (await screenText()).replace(/\s/g, '').includes(asked.replace(/\s/g, ''))
   check('and puts the request to the agent where the person reads it before sending it', await until(page, hasAsked), await screenText())
   for (const name of manyBranches) git(handed, 'branch', '-D', name)
+  const asking = Date.now()
   await location.locator('.loc-branch').click()
   await chipMenu.waitFor()
+  const opening = Date.now() - asking
   await location.locator('.loc-branch').click()
-  // Long enough for a menu that wrongly opened again to have asked for origin and shown.
-  await page.waitForTimeout(1000)
+  // Twice as long as it took to open: a menu that wrongly opened again would have asked for origin and shown.
+  await page.waitForTimeout(2 * opening)
   check('a second click closes it', (await chipMenu.count()) === 0)
   // A session on the repository's own folder says Local, and offers a new session beside it.
   await page.locator('.sidebar').getByText('Local agent', { exact: true }).first().click()
@@ -736,8 +722,8 @@ try {
         git(repo, 'worktree', 'remove', '--force', path)
         return
       } catch (err) {
-        if (tries >= 15) throw err
-        await page.waitForTimeout(1000)
+        if (tries >= 60) throw err
+        await page.waitForTimeout(250)
       }
     }
   }
@@ -832,7 +818,9 @@ try {
   check('a session’s menu offers to open it in an editor or the file manager', labels.includes('VS Code') && labels.includes(fileManager), labels.join(','))
   await shot('worktree-6-open-in.png')
   await rowMenu.locator('.menu-item', { hasText: 'VS Code' }).click()
-  const opened = await page.waitForTimeout(500).then(() => app.evaluate(() => globalThis.oyakataTestOpened))
+  const lastOpened = () => app.evaluate(() => globalThis.oyakataTestOpened)
+  await until(page, async () => Boolean((await lastOpened())?.how))
+  const opened = await lastOpened()
   check('the editor opens its folder', opened?.how === 'opened in VS Code' && opened.path === outside?.cwd, JSON.stringify(opened))
 
   // The settings put back, the worktree made elsewhere is still the app's own: removing its
