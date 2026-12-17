@@ -15,6 +15,7 @@ import {
   type LayoutNode,
   type PullRequest,
   type Session,
+  type SessionWorktree,
   type Workbench,
 } from '@oyakata/core'
 import { forgetFileEdits, hasFileEdits, needsFileChoice, pendingFileSaves } from './editorDocument'
@@ -41,15 +42,34 @@ export function countBadge(count: number): string | null {
   return canvas.toDataURL('image/png')
 }
 
+/** A question about removing a worktree waits this long for its links to be found, and then is asked without them. */
+const LINKS_WAIT_MS = 2000
+/** The sessions being asked about, so a second click does not ask again. */
+const asking = new Set<string>()
+
 /**
- * What removing a session asks: saying so when its worktree and branch go with it, or why they
- * stay, and that its conversation is not removed with it.
+ * Asks whether to remove a session: saying so when its worktree and branch go with it, or why they
+ * stay, that what links in the worktree lead to is not deleted, and that its conversation is kept.
  */
-export function removeQuestion(state: AppState, session: Session): string {
-  const tree = worktreeToDelete(state.sessions, session)
-  const question = removeWorktreeQuestion(session, tree)
-  const note = conversationNote(session, tree !== null)
-  return note ? `${question}\n\n${note}` : question
+export async function askToRemove(state: AppState, session: Session): Promise<boolean> {
+  if (asking.has(session.id)) return false
+  asking.add(session.id)
+  try {
+    const tree = worktreeToDelete(state.sessions, session)
+    const notes = [removeWorktreeQuestion(session, tree), tree ? await linksNote(tree) : null, conversationNote(session, tree !== null)]
+    return confirm(notes.filter(Boolean).join('\n\n'))
+  } finally {
+    asking.delete(session.id)
+  }
+}
+
+/** What a question about deleting a worktree says of the links in it to folders elsewhere; null when it has none. */
+export async function linksNote(tree: SessionWorktree): Promise<string | null> {
+  const links = await Promise.race([
+    window.oyakata.worktreeLinks(tree.root, tree.path, tree.branch).catch(() => []),
+    new Promise<string[]>((done) => setTimeout(done, LINKS_WAIT_MS, [])),
+  ])
+  return links.length ? t('It has links to folders outside it ({links}). Only the links are deleted: what is in those folders stays.', { links: fileList(links) }) : null
 }
 
 /** What is left of a session's conversation once it is removed; null when it has none. */

@@ -485,6 +485,8 @@ try {
       await questions.clear()
       await removeSessionRow(held.title)
       check('a worktree in use is said not to be deleted', await until(page, async () => (await questions.asked()).some((m) => m.includes('could not be deleted')), GIT_CHAIN_MS), (await questions.asked()).join(' | '))
+      const saysLink = (m) => m.includes('It has links to folders outside it (data/linked). Only the links are deleted')
+      check('both questions said that only its link goes, not what it leads to', (await questions.asked()).some((m) => m.startsWith('Stop and remove') && saysLink(m)) && (await questions.asked()).some((m) => m.includes('not committed (data/)') && saysLink(m)), (await questions.asked()).join(' | '))
       check('and the session and its branch are kept for another try', saved().sessions.some((s) => s.id === held.id) && branches().includes(held.worktree.branch))
     } finally {
       if (holder.pid && holder.exitCode === null && holder.signalCode === null) {
@@ -813,7 +815,7 @@ try {
   await typeIn('oyakata session new --agent shell --worktree lane --name "In the lane"')
   check('or starts one in a worktree there already, by its name, keeping it as such', await until(page, async () => saved().sessions.some((s) => s.title === 'In the lane' && s.cwd === lane && s.existingWorktree?.branch === 'feature/lane'), GIT_CHAIN_MS), JSON.stringify(saved().sessions.map((s) => [s.title, s.cwd, s.existingWorktree])))
   await typeIn('oyakata session new --agent shell --worktree nowhere')
-  check('a worktree that is not there is refused, naming those there are', await until(page, async () => /no worktree "nowhere".*there are: .*lane/s.test(await repoPane.locator('.xterm-rows').innerText()), 20000), (await repoPane.locator('.xterm-rows').innerText()).slice(-300))
+  check('a worktree that is not there is refused, naming those there are', await until(page, async () => /noworktree"nowhere".*thereare:(.*,)?lane[,)]/.test((await repoPane.locator('.xterm-rows').innerText()).replace(/\s/g, '')), 20000), (await repoPane.locator('.xterm-rows').innerText()).slice(-300))
 
   // Settings: new worktrees in a folder of the user's own, by repository, on branches with their prefix.
   const elsewhere = join(userData, 'elsewhere')

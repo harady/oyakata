@@ -265,6 +265,7 @@ const api: OyakataApi = {
   pastTranscript: (file, vendor) => ipcRenderer.invoke('history:transcript', file, vendor),
   agentChildTurns: (sessionId, agentId) => ipcRenderer.invoke('agent:child-turns', sessionId, agentId),
   worktreeState: (root, path, branch) => ipcRenderer.invoke('worktree:state', root, path, branch),
+  worktreeLinks: (root, path, branch) => ipcRenderer.invoke('worktree:links', root, path, branch),
   archivedWorktreeCandidates: () => ipcRenderer.invoke('worktree:cleanup-preview'),
   cleanArchivedWorktree: (id, head, days) => ipcRenderer.invoke('worktree:cleanup', id, head, days),
   archivedWorktreeReport: (days) => ipcRenderer.invoke('worktree:cleanup-report', days),

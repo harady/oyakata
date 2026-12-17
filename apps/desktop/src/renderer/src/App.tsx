@@ -197,7 +197,7 @@ import { useAppearance } from './appearance'
 import { setFollowUps } from './followUpsChoice'
 import { setSendWithModifierEnter } from './sendKeyChoice'
 import { useArchiveFinishedPullRequests } from './archiveFinished'
-import { canStopCommandPreview, closeFileTabs, countBadge, removeQuestion, sessionFolder, showsChat, wakesOnOpen, type CommandPreview } from './appHelpers'
+import { askToRemove, canStopCommandPreview, closeFileTabs, countBadge, sessionFolder, showsChat, wakesOnOpen, type CommandPreview } from './appHelpers'
 import { loadSidebarWidth, SidebarResizer, TopBar } from './chrome'
 import type { ContinueIn, DragSource, NewTabSearch } from './appTypes'
 import { Sidebar } from './sidebar'
@@ -1135,7 +1135,7 @@ export function App() {
     },
     folderGone,
     onRemove: (session: Session) => {
-      if (confirm(removeQuestion(state, session))) void removeWithWorktree(session.id)
+      void askToRemove(state, session).then((yes) => { if (yes) void removeWithWorktree(session.id) })
     },
     onMakeWorktreeAgain: async (session: Session): Promise<string | null> => {
       const tree = session.worktree

@@ -1058,6 +1058,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Stop and remove "{title}"? Its worktree stays: another session works in it.': '「{title}」を停止して削除しますか？ ワークツリーは、ほかのセッションが使っているので残します。',
   'The worktree of "{title}" has changes that are not committed ({files}). Delete them too?': '「{title}」のワークツリーに、コミットしていない変更があります（{files}）。それも削除しますか？',
   '{files} and {count} more': '{files} ほか {count} 件',
+  'It has links to folders outside it ({links}). Only the links are deleted: what is in those folders stays.':
+    'ワークツリーの外のフォルダへのリンクがあります（{links}）。削除するのはリンクだけで、リンク先のフォルダの中身は残ります。',
   'The worktree could not be deleted: {error}': 'ワークツリーを削除できませんでした：{error}',
   'The worktree was not deleted. {path} is a link to a folder outside it and could not be removed, and deleting the worktree would delete what is in that folder too.':
     'ワークツリーは削除していません。{path} はワークツリーの外のフォルダへのリンクで、外せませんでした。このまま削除すると、リンク先のフォルダの中身も消えてしまいます。',

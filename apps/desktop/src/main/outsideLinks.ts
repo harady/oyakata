@@ -24,6 +24,9 @@ export class LinkHeld extends Error {
   }
 }
 
+/** Read together: one by one, a worktree with its packages takes seconds. */
+const FOLDERS_AT_ONCE = 64
+
 const inside = (folder: string, path: string): boolean => {
   const way = process.platform === 'win32' ? relative(folder.toLowerCase(), path.toLowerCase()) : relative(folder, path)
   return !isAbsolute(way) && way !== '..' && !/^\.\.[\\/]/.test(way)
@@ -37,7 +40,7 @@ export async function outsideLinks(folder: string): Promise<OutsideLink[]> {
   const root = resolve(folder)
   const links: OutsideLink[] = []
   const left = [root]
-  for (let at = left.pop(); at !== undefined; at = left.pop()) {
+  const look = async (at: string): Promise<void> => {
     const entries = await readdir(at, { withFileTypes: true }).catch((e: NodeJS.ErrnoException) => {
       if (e.code === 'ENOENT') return []
       throw e
@@ -60,6 +63,7 @@ export async function outsideLinks(folder: string): Promise<OutsideLink[]> {
       links.push({ path, target })
     }
   }
+  while (left.length) await Promise.all(left.splice(-FOLDERS_AT_ONCE).map(look))
   return links
 }
 
@@ -78,7 +82,13 @@ export async function takeLinksAway(links: readonly OutsideLink[], takeAway: (pa
   }
 }
 
-/** Puts links back where their folder is still there. */
+/** On another computer, or anywhere else but in a folder of a drive. */
+const NOT_ON_A_DRIVE = /^\\\\(?!\?\\[a-z]:)/i
+
+/**
+ * Puts links back where their folder is still there: as junctions, which anyone may make. One to
+ * another computer as a symbolic link: a junction to there is made without an error, but leads nowhere.
+ */
 export async function putLinksBack(links: readonly OutsideLink[]): Promise<void> {
-  for (const { path, target } of links) if (target !== null) await symlink(target, path, 'junction').catch(() => {})
+  for (const { path, target } of links) if (target !== null) await symlink(target, path, NOT_ON_A_DRIVE.test(target) ? 'dir' : 'junction').catch(() => {})
 }

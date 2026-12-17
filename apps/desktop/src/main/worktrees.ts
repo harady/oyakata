@@ -786,6 +786,12 @@ export async function worktreeState(root: string, path: string, branch: string):
   return state
 }
 
+/** The links in a worktree to folders outside it, from its own folder on. They go with it; what they lead to stays. */
+export async function worktreeLinks(path: string): Promise<string[]> {
+  const links = await outsideLinks(path).catch(() => [])
+  return links.map((link) => relative(path, link.path).replaceAll('\\', '/')).sort()
+}
+
 /** Whether a registered linked worktree has staged, unstaged, or untracked changes. */
 export async function worktreeHasChanges(root: string, path: string): Promise<boolean> {
   if (sameFolder(root, path) || !existsSync(path) || !(await registered(root, path))) return false
