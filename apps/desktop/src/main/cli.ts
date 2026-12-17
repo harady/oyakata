@@ -190,13 +190,19 @@ export function handleCli(
       const refused = itemLinkRefusal(sessionId, request.item)
       if (refused) return Promise.resolve(refused)
     }
+    // The place held for its link is let go once, however the asking ends, unless it is linked.
+    let linked = false
     return askWindow(request, sessionId, ask).then((reply) => {
       if (request.kind === 'session-new' && reply.ok && reply.started) {
         started(reply.started, sessionId, request)
-        if (request.item !== undefined) return { ok: true, message: `${reply.message}\n${linkStartedToItem(sessionId, reply.started, request.item)}` }
+        if (request.item !== undefined) {
+          linked = true
+          return { ok: true, message: `${reply.message}\n${linkStartedToItem(sessionId, reply.started, request.item)}` }
+        }
       }
-      if (request.kind === 'session-new' && request.item !== undefined) itemLinkDropped(request.item)
       return { ok: reply.ok, message: reply.message }
+    }).finally(() => {
+      if (request.kind === 'session-new' && request.item !== undefined && !linked) itemLinkDropped(request.item)
     })
   }
   if (parsed.kind === 'open') {
