@@ -3,12 +3,13 @@
 // pair a phone with a QR code, and see or remove the phones paired. Where a relay is set up on
 // this computer (see relay.ts in main), the phone can reach the page through it too.
 
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { relayInviteUrl, updateSettings, type AppSettings, type AppState } from '@oyakata/core'
-import qrcode from 'qrcode-generator'
 import type { MobileDevice, MobilePairing, MobileStatus, RelayStatus, TailscaleState } from '../../shared/api'
 import { t } from './i18n'
 import { SettingRow, SwitchRow } from './settingRow'
+
+const QrCode = lazy(() => import('./qrCode'))
 
 type Update = (fn: (s: AppState) => AppState) => void
 
@@ -213,24 +214,10 @@ function PairingCode(props: { url: string; expiresAt: number; onExpired: () => v
   const left = Math.max(0, Math.ceil((expiresAt - now) / 60_000))
   return (
     <div className="mobile-pairing">
-      <QrCode text={props.url} />
+      <Suspense fallback={<p role="status">{t('Loading…')}</p>}>
+        <QrCode text={props.url} />
+      </Suspense>
       <p className="hint setting-note">{t('Scan it with the phone’s camera, and open the page. It works once, for {minutes} more minutes.', { minutes: left })}</p>
     </div>
-  )
-}
-
-/** A QR code, drawn as one SVG path. */
-function QrCode(props: { text: string }) {
-  const qr = qrcode(0, 'M')
-  qr.addData(props.text)
-  qr.make()
-  const n = qr.getModuleCount()
-  let d = ''
-  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c + 4} ${r + 4}h1v1h-1z`
-  return (
-    <svg className="mobile-qr" viewBox={`0 0 ${n + 8} ${n + 8}`} role="img" aria-label={t('Pairing code')} data-text={props.text}>
-      <rect width={n + 8} height={n + 8} fill="#fff" />
-      <path d={d} fill="#000" />
-    </svg>
   )
 }

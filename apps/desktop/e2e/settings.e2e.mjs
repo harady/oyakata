@@ -170,6 +170,7 @@ try {
   await shot('settings-0-menu.png')
   await page.locator('.app-menu-sub').getByRole('menuitem', { name: /Settings/ }).click()
   await page.locator('.modal.settings').waitFor()
+  await page.getByRole('searchbox', { name: 'Search settings' }).waitFor()
   check('File → Settings… opens the settings, and the menu closes', (await page.locator('.app-menu-pop').count()) === 0)
   await page.keyboard.press('Escape')
   await page.keyboard.press(command('Control+,'))

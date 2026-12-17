@@ -2,7 +2,7 @@
 // groups on the left and shows one at a time; every change is saved at once,
 // so there is no Save button and nothing to hand-edit.
 
-import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   defaultVendor,
   defaultSessionView,
@@ -202,7 +202,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
 const settingTarget = (name: string) => ({ 'data-setting': name, tabIndex: -1 })
 const searchText = (text: string) => text.normalize('NFKC').toLowerCase().trim()
 
-export function SettingsDialog(props: { state: AppState; update: Update; onClose: () => void }) {
+export default function SettingsBody(props: { state: AppState; update: Update }) {
   const [group, setGroup] = useState<GroupId>('general')
   const [query, setQuery] = useState('')
   const [target, setTarget] = useState<string | null>(null)
@@ -237,106 +237,56 @@ export function SettingsDialog(props: { state: AppState; update: Update; onClose
     row?.scrollIntoView({ block: 'nearest' })
     row?.focus({ preventScroll: true })
   }, [group, searching, target])
-  useEffect(() => {
-    // Taken first and kept from going further: Esc closes the settings and must not reach a
-    // terminal or a chat behind them, where it would stop the agent.
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
-      if (page.current?.querySelector('dialog[open]')) return
-      e.preventDefault()
-      e.stopPropagation()
-      props.onClose()
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [props.onClose])
-
-  // The keyboard goes into the dialog when it opens, stays inside while it is open, and goes back
-  // to where it was when it closes. Without this, a key that opens it (Ctrl+,) leaves the keyboard in
-  // the chat or terminal behind it, where typing and Tab still act.
-  const dialog = useRef<HTMLElement>(null)
-  useEffect(() => {
-    const back = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    if (!dialog.current?.contains(document.activeElement)) dialog.current?.focus()
-    return () => {
-      const now = document.activeElement
-      // Not when the person has put the keyboard somewhere else since.
-      if (back?.isConnected && (!now || now === document.body || now.closest('.modal-backdrop'))) back.focus()
-    }
-  }, [])
-  const keepTabInside = (e: ReactKeyboardEvent) => {
-    if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey || e.nativeEvent.isComposing) return
-    // A dialog opened from the settings (the setting's own) takes the keys itself.
-    if ((e.target as HTMLElement).closest('dialog[open]')) return
-    const stops = [...(dialog.current?.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], summary, [tabindex]') ?? [])]
-      .filter((el) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled && el.getClientRects().length > 0)
-    if (!stops.length) return
-    const at = stops.indexOf(document.activeElement as HTMLElement)
-    const last = stops.length - 1
-    if (e.shiftKey ? at <= 0 : at === last) {
-      e.preventDefault()
-      stops[e.shiftKey ? last : 0]!.focus()
-    }
-  }
-
   const settings = props.state.settings
   return (
-    <div className="modal-backdrop centered" onMouseDown={(e) => e.target === e.currentTarget && props.onClose()}>
-      <section ref={dialog} className="modal settings" role="dialog" aria-modal="true" aria-labelledby="settings-title" tabIndex={-1} onKeyDown={keepTabInside}>
-        <header className="modal-head">
-          <h1 id="settings-title">{t('Settings')}</h1>
-          <button className="mini" aria-label={t('Close settings')} title={t('Close settings')} onClick={props.onClose}>
-            ×
-          </button>
-        </header>
-        <input
-          type="search"
-          className="settings-search"
-          aria-label={t('Search settings')}
-          placeholder={t('Search settings')}
-          value={query}
-          onChange={(e) => { setQuery(e.target.value); setTarget(null) }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229 && matches[0]) openResult(matches[0])
-          }}
-        />
-        <div className="settings-body">
-          <nav className="settings-nav" aria-label={t('Settings groups')}>
-            {GROUPS.map((g) => (
-              <button
-                key={g.id}
-                className={!searching && g.id === group ? 'on' : ''}
-                aria-current={!searching && g.id === group ? 'page' : undefined}
-                onClick={() => { setGroup(g.id); setQuery(''); setTarget(null) }}
-              >
-                {t(g.label)}
-              </button>
-            ))}
-          </nav>
-          <div className="settings-page" ref={page}>
-            {searching && (matches.length ? (
-              <ul className="settings-results">
-                {matches.map((match) => (
-                  <li key={match.key}>
-                    <button type="button" onClick={() => openResult(match)}>
-                      <span>{match.name}</span>
-                      <small>{match.groupName}</small>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : <p className="hint" role="status">{t('No settings found')}</p>)}
-            <div hidden={searching}>
-              {group === 'general' && <GeneralGroup settings={settings} shareUsageCounts={props.state.shareUsageCounts} update={props.update} />}
-              {group === 'new-sessions' && <NewSessionsGroup state={props.state} settings={settings} update={props.update} />}
-              {group === 'agents' && <AgentsGroup state={props.state} settings={settings} update={props.update} />}
-              {group === 'terminal' && <TerminalGroup settings={settings} update={props.update} />}
-              {group === 'phone' && <PhoneGroup settings={settings} update={props.update} />}
-            </div>
+    <>
+      <input
+        type="search"
+        className="settings-search"
+        aria-label={t('Search settings')}
+        placeholder={t('Search settings')}
+        value={query}
+        onChange={(e) => { setQuery(e.target.value); setTarget(null) }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229 && matches[0]) openResult(matches[0])
+        }}
+      />
+      <div className="settings-body">
+        <nav className="settings-nav" aria-label={t('Settings groups')}>
+          {GROUPS.map((g) => (
+            <button
+              key={g.id}
+              className={!searching && g.id === group ? 'on' : ''}
+              aria-current={!searching && g.id === group ? 'page' : undefined}
+              onClick={() => { setGroup(g.id); setQuery(''); setTarget(null) }}
+            >
+              {t(g.label)}
+            </button>
+          ))}
+        </nav>
+        <div className="settings-page" ref={page}>
+          {searching && (matches.length ? (
+            <ul className="settings-results">
+              {matches.map((match) => (
+                <li key={match.key}>
+                  <button type="button" onClick={() => openResult(match)}>
+                    <span>{match.name}</span>
+                    <small>{match.groupName}</small>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="hint" role="status">{t('No settings found')}</p>)}
+          <div hidden={searching}>
+            {group === 'general' && <GeneralGroup settings={settings} shareUsageCounts={props.state.shareUsageCounts} update={props.update} />}
+            {group === 'new-sessions' && <NewSessionsGroup state={props.state} settings={settings} update={props.update} />}
+            {group === 'agents' && <AgentsGroup state={props.state} settings={settings} update={props.update} />}
+            {group === 'terminal' && <TerminalGroup settings={settings} update={props.update} />}
+            {group === 'phone' && <PhoneGroup settings={settings} update={props.update} />}
           </div>
         </div>
-      </section>
-    </div>
+      </div>
+    </>
   )
 }
 

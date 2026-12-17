@@ -7,7 +7,6 @@ import { app } from 'electron'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { repoSetupCommand } from './repoSetupText'
 import { writeFileInPlaceSync } from './fileInPlace'
 import { projectKey } from '@oyakata/core'
 import { readFileSync } from 'node:fs'
@@ -43,6 +42,7 @@ export async function readRepoSetup(root: string): Promise<RepoSetup | null> {
   } catch {
     return null
   }
+  const { repoSetupCommand } = await import('./repoSetupText')
   const command = repoSetupCommand(text)
   if (!command) return null
   const hash = hashOf(command)

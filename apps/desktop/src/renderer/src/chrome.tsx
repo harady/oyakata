@@ -6,7 +6,7 @@ import type { AppInfo, UpdateStatus } from '../../shared/api'
 import { AppMenu } from './appMenu'
 import { t } from './i18n'
 import { SideToggle } from './rightSidebar'
-import { SettingsDialog } from './settings'
+import { SettingsDialog } from './settingsDialog'
 import * as terminals from './terminalPool'
 import { loadItem, saveItem } from './storage'
 
