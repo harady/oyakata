@@ -39,6 +39,7 @@ import {
 import type { AgentEvent } from '../shared/api'
 import { startHookServer, type HookKeys } from './hookServer'
 import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
+import { HOST_RENEWAL } from '../shared/hostRenewal'
 import { StatusTracker } from '../shared/statusTracker'
 import { killTreesSync } from '../shared/childEnd'
 import { spawnHidden } from '../shared/hiddenChild'
@@ -111,6 +112,9 @@ const infoFile = join(dataDir, HOST_INFO_FILE)
 /** The mark of the code this host runs; tests may give one (an earlier version's, say). */
 const fingerprint = process.env.OYAKATA_HOST_FINGERPRINT || hostFingerprint(__filename, ptyVersion(), runtimeLabel(process.versions))
 delete process.env.OYAKATA_HOST_FINGERPRINT
+/** The number that says whether a later version of the app goes on with this host (see hostRenewal.ts); tests may give another. */
+const renewal = Number(process.env.OYAKATA_HOST_RENEWAL ?? HOST_RENEWAL)
+delete process.env.OYAKATA_HOST_RENEWAL
 /** Tests: a host that keeps no statuses, as one of an earlier version (see `keepsStatus` in hello). */
 const keepsStatus = process.env.OYAKATA_HOST_NO_STATUS !== '1'
 delete process.env.OYAKATA_HOST_NO_STATUS
@@ -523,7 +527,7 @@ function handle(socket: Socket, raw: unknown): void {
     const running: HostTerminal[] = [...terminals].map(([id, r]) => ({ id, pid: r.pid, cwd: r.cwd, agentEnded: r.agentEnded, ...(keepsStatus ? r.status.current() : {}) }))
     toldOf = new Set(terminals.keys())
     notTakenUp = new Set(terminals.keys())
-    send({ t: 'hello', protocol: HOST_PROTOCOL, pid: process.pid, terminals: running, fingerprint, execPath: process.execPath, keepsStatus, shellAfter: true, reads: true, ...(hooks ? { hooks } : {}) })
+    send({ t: 'hello', protocol: HOST_PROTOCOL, pid: process.pid, terminals: running, fingerprint, renewal, execPath: process.execPath, keepsStatus, shellAfter: true, reads: true, ...(hooks ? { hooks } : {}) })
     return
   }
   switch (m.t) {

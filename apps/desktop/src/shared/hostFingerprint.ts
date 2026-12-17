@@ -1,7 +1,7 @@
 // What the session host's code is, as a short mark: the app compares the mark of the host it finds
-// running with the mark of the host it would start, so a host left running by an earlier version
-// is used on only when its code is the same (see sessionHost.ts). The app also names its copy of the
-// host's files by it (see hostFiles.ts).
+// running with the mark of the host it would start, which tells it that an earlier version left the
+// host running (whether it goes on with that one: see hostRenewal.ts). The app also names its copy
+// of the host's files by it (see hostFiles.ts).
 
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'

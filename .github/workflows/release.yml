@@ -152,6 +152,9 @@ jobs:
           commit=$(git rev-parse HEAD)
           version=$(node -p "require('./apps/desktop/package.json').version")
           test "$commit $version" = "$COMMIT $VERSION" || { echo "This is $version at $commit, not $VERSION at $COMMIT"; exit 1; }
+      - name: Check it was decided whether running sessions must move to this version's session host
+        if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish == 'true'
+        run: node scripts/host-changes.mjs --must
       - if: steps.chosen.outputs.run == 'true'
         run: pnpm typecheck
       - if: steps.chosen.outputs.run == 'true'

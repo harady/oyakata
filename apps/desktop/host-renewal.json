@@ -1,0 +1,7 @@
+{
+  "renewal": 1,
+  "why": "The first number: sessions on the hosts of 0.1.11 and later go on.",
+  "script": "687b16e193966642",
+  "terminalLibrary": "1.1.0, patch 18151dfd08c5191c, Windows part npm:node-pty@1.2.0-beta.13",
+  "electron": "45.6.1"
+}

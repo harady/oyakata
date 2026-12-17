@@ -43,6 +43,10 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # A change of what the session host runs is pointed out, for someone to decide whether running
+      # sessions must move to the new one; the release waits for that decision.
+      - if: runner.os == 'Linux'
+        run: node scripts/host-changes.mjs
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build

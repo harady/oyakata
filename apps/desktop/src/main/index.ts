@@ -149,6 +149,8 @@ import { streamCommands } from './claudeStreamSessions'
 //   OYAKATA_SCREENSHOT_CLICK  before the screenshot, click the button with this exact label
 //   OYAKATA_STATUS_SOURCE=activity  skip status hooks and estimate status from terminal activity
 //   OYAKATA_KEEP_SESSIONS=1  quitting leaves the session host and its terminals running, to be found again
+//   OYAKATA_HOST_SCRIPT=<file>  the session host started is this one, an earlier version's say, not this build's own
+//   OYAKATA_HOST_AS_INSTALLED=1  go on with a session host of an earlier version as an installed app does (see hostRenewal.ts)
 //   OYAKATA_HOST_RUNTIME=0   the session host runs on the app's own runtime, from its files (as on a system it makes no copy for)
 //   OYAKATA_HIDDEN=1     automated tests: the window stays off screen, out of the taskbar, and never takes focus;
 //                        copying keeps the text in the app (globalThis.oyakataTestClipboard), never on the computer's clipboard;
@@ -586,11 +588,12 @@ app.whenReady().then(async () => {
   })
   initSessionHost({
     dataDir: app.getPath('userData'),
-    script: join(__dirname, 'host.js'),
+    script: process.env.OYAKATA_HOST_SCRIPT || join(__dirname, 'host.js'),
     runtime: process.env.OYAKATA_HOST_RUNTIME === '0' ? null : electronRuntime(process.execPath, process.versions.electron),
     home: hostHome(),
     ptyDir: ptyFolder(),
     linkRuntime: !app.isPackaged,
+    installed: app.isPackaged || process.env.OYAKATA_HOST_AS_INSTALLED === '1',
   })
   const hostFound = prepareSessionHost()
   // What was held for sessions when the app last went goes to them once the app knows which the
