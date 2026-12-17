@@ -8,7 +8,7 @@ Run Claude Code, Codex, Grok Build, Antigravity and other agent CLIs in one wind
 
 *Oyakata* (親方) is Japanese for the master of a workshop: the person who leads a crew of skilled craftsmen and keeps the work moving. In this app, the agents are the craftsmen. You are the oyakata.
 
-> **Status:** early preview (v0.1.5). Windows, with an experimental Linux build. macOS is coming in a later version.
+> **Status:** early preview (v0.1.11). Windows, with an experimental Linux build. macOS is coming in a later version.
 
 [Download for Windows or Linux](https://github.com/harady/oyakata/releases/latest) · [Features](docs/features.md) · [Troubleshooting](docs/troubleshooting.md)
 
