@@ -85,6 +85,10 @@ try {
   await captureWindow(app, join(shotsDir, 'error-boundary-app.png'))
   await failedApp.getByRole('button', { name: 'Reload' }).click()
   check('and reloading brings the window back', await until(page, async () => (await page.locator('.pane .xterm').count()) === 2 && (await page.locator('.render-error').count()) === 0, 20_000))
+
+  await breakPart('pane:s_left')
+  await failedPane.getByRole('button', { name: 'Close' }).click()
+  check('a failed pane can be closed, and its session is kept', await until(page, async () => (await page.locator('.pane').count()) === 1 && (await page.locator('.render-error').count()) === 0) && (await page.locator('aside.sidebar .session').count()) === 2)
 } finally {
   await closeApp(app)
 }
