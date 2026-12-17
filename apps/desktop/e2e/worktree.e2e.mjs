@@ -483,8 +483,23 @@ try {
     try {
       await once(holder, 'spawn')
       await questions.clear()
+      // The app goes on while it tries: how long its main process stood still at most.
+      await app.evaluate(() => {
+        const still = (globalThis.oyakataTestStill = { last: Date.now(), longest: 0 })
+        still.timer = setInterval(() => {
+          still.longest = Math.max(still.longest, Date.now() - still.last)
+          still.last = Date.now()
+        }, 50)
+      })
       await removeSessionRow(held.title)
       check('a worktree in use is said not to be deleted', await until(page, async () => (await questions.asked()).some((m) => m.includes('could not be deleted')), GIT_CHAIN_MS), (await questions.asked()).join(' | '))
+      const stoodStill = await app.evaluate(() => {
+        const still = globalThis.oyakataTestStill
+        clearInterval(still.timer)
+        return Math.max(still.longest, Date.now() - still.last)
+      })
+      // Waiting between its tries with the app standing still, as it once did, takes 7 seconds and more.
+      check('the app does not stand still while it tries', stoodStill < 2_500, `${stoodStill} ms`)
       const saysLink = (m) => m.includes('It has links to folders outside it (data/linked). Only the links are deleted')
       check('both questions said that only its link goes, not what it leads to', (await questions.asked()).some((m) => m.startsWith('Stop and remove') && saysLink(m)) && (await questions.asked()).some((m) => m.includes('not committed (data/)') && saysLink(m)), (await questions.asked()).join(' | '))
       check('and the session and its branch are kept for another try', saved().sessions.some((s) => s.id === held.id) && branches().includes(held.worktree.branch))
