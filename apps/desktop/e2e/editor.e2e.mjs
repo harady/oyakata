@@ -12,6 +12,8 @@ import { mkdirSync, readFileSync, renameSync, truncateSync, writeFileSync } from
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { captureWindow } from './captureWindow.mjs'
+import { advanceMainTime } from './testClock.mjs'
 import { command } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -71,7 +73,11 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
 }
 const until = async (page, fn, timeout = 10000) => {
-  for (const end = Date.now() + timeout; Date.now() < end; await page.waitForTimeout(150)) if (await fn().catch(() => false)) return true
+  const start = Date.now()
+  while (Date.now() - start < timeout) {
+    if (await fn().catch(() => false)) return true
+    await page.waitForTimeout(Math.min(150, 20 + (Date.now() - start)))
+  }
   return false
 }
 const disk = (path) => readFileSync(path, 'utf8')
@@ -81,15 +87,7 @@ const page = await app.firstWindow()
 const consoleLines = []
 page.on('console', (m) => consoleLines.push(m.text()))
 page.on('pageerror', (e) => console.log('pageerror', e.message, (e.stack ?? '').split('\n').slice(0, 6).join(' | ')))
-const shot = async (name) => {
-  const b64 = await app.evaluate(async ({ BrowserWindow }) => {
-    const wc = BrowserWindow.getAllWindows()[0].webContents
-    wc.invalidate()
-    await new Promise((r) => setTimeout(r, 400))
-    return (await wc.capturePage()).toPNG().toString('base64')
-  })
-  writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
-}
+const shot = (name) => captureWindow(app, join(shotsDir, name))
 
 try {
   await page.waitForSelector('.pane .xterm')
@@ -222,9 +220,13 @@ try {
 
   // An agent writing the file the moment the editor has saved it: its text is not taken for the
   // editor's own, nor written over by the next save.
+  // Age the previous notification past GAP_MS in files.ts between edits. The watcher
+  // still has to notice each write, and nothing comes between a save and its rival.
+  const nextEdit = () => advanceMainTime(app, 2_000)
   let raced = 0
   const missed = []
   for (let round = 1; round <= 3; round++) {
+    await nextEdit()
     await page.locator('.pane .file-editor .view-lines').click()
     await page.keyboard.press(command('Control+End'))
     await page.keyboard.type(` Mine ${round}.`)
@@ -239,6 +241,7 @@ try {
   check('and stays on disk', disk(notes) === '# Notes\n\nThe agent, round 3.\n', JSON.stringify(disk(notes)))
 
   // Changed on disk while something was typed: nothing is overwritten; a bar asks.
+  await nextEdit()
   await page.locator('.pane .file-editor .view-lines').click()
   await page.keyboard.press(command('Control+End'))
   await page.keyboard.type('Mine.')
@@ -250,6 +253,7 @@ try {
   await bar.getByRole('button', { name: 'Keep my edits (overwrite)' }).click()
   check('keeping the edits writes them over the file', await until(page, async () => disk(notes).includes('Mine.') && (await bar.count()) === 0, 5000), JSON.stringify(disk(notes)))
   // And taking the disk's: the other way.
+  await nextEdit()
   await page.locator('.pane .file-editor .view-lines').click()
   await page.keyboard.press(command('Control+End'))
   await page.keyboard.type(' Again.')
@@ -552,7 +556,12 @@ try {
   await line.click({ button: 'right', position: { x: 12, y: 8 } })
   const referenceAction = page.getByRole('menuitem', { name: /Reference selection in chat/ })
   await referenceAction.waitFor({ timeout: 5000 })
-  await shot('editor-reference-menu.png')
+  // The editor installs the menu's mouse-up handler 100 ms after rendering it.
+  // Wait on the same event loop while capturing the menu, which can paint sooner.
+  await Promise.all([
+    referenceAction.evaluate(() => new Promise((done) => setTimeout(done, 100))),
+    shot('editor-reference-menu.png'),
+  ])
   await referenceAction.click({ timeout: 5000 })
   const inserted = await until(page, async () => await recentBox.inputValue({ timeout: 500 }) === 'Review @src/reference.ts#L1-2 the output')
   check('the right-click action inserts the saved range at the caret in the most recent chat', inserted,
