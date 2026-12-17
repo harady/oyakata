@@ -67,6 +67,7 @@ import {
   markDiffNotesSent,
   removeDiffNotes,
   addWorkbench,
+  projectKey,
   listedWorkbenches,
   closePane,
   evenLayout,
@@ -131,6 +132,8 @@ import {
   setActiveWorkbench,
   wakeWorkbench,
   withBotWorkbench,
+  withBotSettings,
+  botWorkSessions,
   showBotWork,
   botConversationIds,
   type Bot,
@@ -170,7 +173,7 @@ import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
 import { CodexWorktreeDialog } from './codexWorktree'
-import { CreateBotDialog, useBots } from './bots'
+import { BotDialog, useBots } from './bots'
 import { OPEN_CHIP_EVENT, setSkippingAllowed } from './agents'
 import { askAside } from './sideQuestion'
 import { useAppShortcuts } from './appMenu'
@@ -178,7 +181,7 @@ import { setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
 import { FileContentPalette, JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { YourTurn } from './yourTurn'
-import { useItemAsks } from './items'
+import { itemsOf, useItemAsks, useItems } from './items'
 import { ConversationVisits } from './conversationVisits'
 import { BrowserLayer, guestIdOf } from './browser'
 import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
@@ -299,7 +302,10 @@ export function App() {
   }, [completeEditorJump, editorJump, state])
   const [showSettings, setShowSettings] = useState(false)
   const bots = useBots()
+  const items = useItems()
   const [creatingBot, setCreatingBot] = useState(false)
+  /** The bot whose settings are open. */
+  const [editingBot, setEditingBot] = useState<Bot | null>(null)
   // The bots' conversations: what they start goes in the pane beside them (see addStartedSession).
   const botConversations = useRef<ReadonlySet<string>>(new Set())
   botConversations.current = botConversationIds(bots)
@@ -1354,6 +1360,8 @@ export function App() {
       return target && !target.archived ? setSessionPinned(s, id, !target.pinned) : s
     }),
     recentModels: state.settings?.recentModels,
+    botNameOf: (session: Session) => bots.find((b) => b.homeSessionId === session.id ||
+      projectKey(b.folder, window.oyakata.platform) === projectKey(session.cwd, window.oyakata.platform))?.name,
     onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => {
       update((s) => {
         const applied = setLaunchOptions(s, session.id, launch, permissionChosen)
@@ -1603,6 +1611,55 @@ export function App() {
         !confirm(t('Remove the workbench "{name}"? Its sessions keep running.', { name: target.name }))) return
     closeFileTabs(() => stateRef.current, id, () => update((s) => removeWorkbench(s, id)))
   }
+  const sessionStatus = (id: string) => statuses[id] ?? terminals.statusOf(id)
+  /** Starts a bot's conversation anew: the last one is put away, and its role and memory carry on. */
+  const newBotConversation = async (id: string) => {
+    const bot = bots.find((b) => b.id === id)
+    if (!bot) return
+    const last = stateRef.current?.sessions.find((s) => s.id === bot.homeSessionId && !s.archived)
+    if (last && ['working', 'needs-approval'].includes(sessionStatus(last.id)) &&
+        !confirm(t('{name} is in the middle of a turn. Start a new conversation anyway? This one stops and is put away.', { name: bot.name }))) return
+    const made = await window.oyakata.newBotConversation(id).catch(() => null)
+    if (!made?.ok) return
+    if (last) archiveSessions([last])
+    openBot(made.bot.id, made.bot)
+  }
+  /**
+   * Removes a bot once the person agrees, told first what becomes of its items, its work and its
+   * folder. Its conversations are put away and its workbench removed; the work it started goes on.
+   */
+  const removeBotAsked = async (id: string) => {
+    const bot = bots.find((b) => b.id === id)
+    const now = stateRef.current
+    if (!bot || !now) return
+    // Shown in another window, its files are that window's to ask about: it is removed from there.
+    if (elsewhere.has(bot.workbenchId)) {
+      window.alert(t('"{name}" is open in another window. Remove it from that window.', { name: bot.name }))
+      return window.oyakata.openWindow(bot.workbenchId)
+    }
+    const atWork = botWorkSessions(now, bot, window.oyakata.platform).filter((s) => ['working', 'background', 'needs-approval'].includes(sessionStatus(s.id))).length
+    const open = itemsOf(items, bot.id).open.length
+    const words = [
+      t('Remove the bot "{name}"?', { name: bot.name }),
+      ...(open ? [t('Its open items ({n}) are canceled.', { n: open })] : []),
+      ...(atWork ? [t('The sessions it started that are at work ({n}) go on.', { n: atWork })] : []),
+      t('Its conversation is put away. Its folder, with its role and memory, is kept:'),
+      bot.folder,
+    ]
+    if (!confirm(words.join('\n\n'))) return
+    const finish = async () => {
+      const removed = await window.oyakata.removeBot(id).catch(() => null)
+      if (!removed?.ok) return
+      const own = botConversationIds([bot])
+      const conversations = stateRef.current?.sessions.filter((s) => own.has(s.id) && !s.archived) ?? []
+      if (conversations.length) archiveSessions(conversations)
+      // There is always a workbench: where the bot's is the last, another is made first.
+      update((s) => removeWorkbench(s.workbenches.length > 1 ? s : addWorkbench(s, 'Main'), bot.workbenchId))
+    }
+    // Files with unsaved changes in its workbench are asked about first; kept, nothing of the bot is removed.
+    if (stateRef.current?.workbenches.some((w) => w.id === bot.workbenchId)) closeFileTabs(() => stateRef.current, bot.workbenchId, () => void finish())
+    else void finish()
+  }
 
   const shownTerminal = shownHere && tabKind(shownHere) === 'terminal' ? shownHere : null
   const beforeTerminal = beforeTerminalPane.current
@@ -1821,6 +1878,9 @@ export function App() {
             onSwitchWorkbench={switchWorkbench}
             bots={bots}
             onOpenBot={(id, work) => openBot(id, undefined, work)}
+            onNewBotConversation={(id) => void newBotConversation(id)}
+            onBotSettings={(id) => setEditingBot(bots.find((b) => b.id === id) ?? null)}
+            onRemoveBot={(id) => void removeBotAsked(id)}
             onNewBot={() => setCreatingBot(true)}
             onSettings={() => setShowSettings(true)}
           />
@@ -1876,10 +1936,19 @@ export function App() {
       <ImageViewer />
       <MediaViewer />
       {codexWorktreeSession && <CodexWorktreeDialog session={codexWorktreeSession} onClose={() => setCodexWorktreeSession(null)} />}
-      {creatingBot && (
-        <CreateBotDialog vendor={defaultVendor(state.settings)} commandFor={(vendor) => vendorCommand(state.settings, vendor)}
-          onClose={() => setCreatingBot(false)}
-          onCreated={(bot) => {
+      {(creatingBot || editingBot) && (
+        <BotDialog key={editingBot?.id ?? 'new'} bot={editingBot ?? undefined} vendor={defaultVendor(state.settings)} commandFor={(vendor) => vendorCommand(state.settings, vendor)}
+          onClose={() => {
+            setCreatingBot(false)
+            setEditingBot(null)
+          }}
+          onSaved={(bot) => {
+            if (editingBot) {
+              const before = editingBot
+              setEditingBot(null)
+              update((s) => withBotSettings(s, before, bot))
+              return
+            }
             setCreatingBot(false)
             openBot(bot.id, bot)
           }} />

@@ -2,7 +2,8 @@
 // and the sessions it starts beside it, made again when the person has closed or removed them.
 // Nothing of the bot is kept in the state itself: the ids come from its record (see bots.ts).
 
-import { updateLayout, type AppState, type Session, type Workbench } from './index.ts'
+import { renameSession, renameWorkbench, updateLayout, type AppState, type Session, type Workbench } from './index.ts'
+import { setWorkbenchColor } from './workbenchColors.ts'
 import type { Bot } from './bots.ts'
 import { activateTab, gridLayout, paneHolding, panesOf, placeSession, sessionsInLayout, setPaneSession, splitPane, tabsOf } from './layout.ts'
 import { cleanLaunchOptions } from './launch.ts'
@@ -91,6 +92,17 @@ export function withBotWorkbench(state: AppState, bot: Bot, now = Date.now()): A
     if (!first) return placeSession(l, id)
     return tabsOf(first).length ? splitPane(l, first.id, 'left', id).layout : setPaneSession(l, first.id, id, 0)
   })
+}
+
+/**
+ * The state after a bot's settings changed: its workbench takes its name and colour, and its
+ * conversation its new name, unless the person has named that otherwise.
+ */
+export function withBotSettings(state: AppState, before: Bot, after: Bot, now = Date.now()): AppState {
+  let next = setWorkbenchColor(renameWorkbench(state, after.workbenchId, after.name), after.workbenchId, after.color)
+  const home = after.homeSessionId ? next.sessions.find((s) => s.id === after.homeSessionId) : undefined
+  if (home && before.name !== after.name && home.title === before.name) next = renameSession(next, home.id, after.name, now)
+  return next
 }
 
 /**
