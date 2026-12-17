@@ -544,7 +544,8 @@ const forcedLook = async (name, selectors) => {
  * the key or click that made it, later still when the computer is busy (other tests running).
  */
 const soon = async (fn, ms = 5_000) => {
-  const end = Date.now() + ms
+  const start = Date.now()
+  const end = start + ms
   for (;;) {
     try {
       if (await fn()) return true
@@ -552,7 +553,7 @@ const soon = async (fn, ms = 5_000) => {
       // Not there yet.
     }
     if (Date.now() > end) return false
-    await page.waitForTimeout(100)
+    await page.waitForTimeout(Math.min(100, 20 + (Date.now() - start)))
   }
 }
 

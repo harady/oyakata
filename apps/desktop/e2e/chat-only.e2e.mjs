@@ -19,6 +19,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, truncateSync,
 import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { captureWindow } from './captureWindow.mjs'
 import { command } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -424,14 +425,15 @@ const check = (name, ok, detail = '') => {
   if (!ok) failed++
 }
 const until = async (fn, ms = 15000) => {
-  const end = Date.now() + ms
+  const start = Date.now()
+  const end = start + ms
   while (Date.now() < end) {
     try {
       if (await fn()) return true
     } catch {
       // Not there yet.
     }
-    await new Promise((r) => setTimeout(r, 150))
+    await new Promise((r) => setTimeout(r, Math.min(150, 20 + (Date.now() - start))))
   }
   return false
 }
@@ -479,13 +481,7 @@ try {
   await chatTitle.click()
   const titleInput = page.getByRole('textbox', { name: 'Session name' })
   check('one click on the selected chat title opens its name for editing', await titleInput.inputValue() === originalTitle)
-  const renameShot = await app.evaluate(async ({ BrowserWindow }) => {
-    const contents = BrowserWindow.getAllWindows()[0].webContents
-    contents.invalidate()
-    await new Promise((resolve) => setTimeout(resolve, 250))
-    return (await contents.capturePage()).toPNG().toString('base64')
-  })
-  writeFileSync(join(shotsDir, 'chat-only-rename-title.png'), Buffer.from(renameShot, 'base64'))
+  await captureWindow(app, join(shotsDir, 'chat-only-rename-title.png'))
   await titleInput.fill('A name to leave unsaved')
   await titleInput.press('Escape')
   check('Escape cancels renaming from the title', await until(async () =>
@@ -506,13 +502,7 @@ try {
   const folderPicker = page.getByRole('listbox', { name: 'Files and folders' })
   const firstPath = folderPicker.locator('.picker-label').first()
   check('@ offers a nested folder before the files in it', await until(async () => (await firstPath.innerText()) === 'guide/chapter/'))
-  const folderShot = await app.evaluate(async ({ BrowserWindow }) => {
-    const contents = BrowserWindow.getAllWindows()[0].webContents
-    contents.invalidate()
-    await new Promise((resolve) => setTimeout(resolve, 250))
-    return (await contents.capturePage()).toPNG().toString('base64')
-  })
-  writeFileSync(join(shotsDir, 'chat-folder-picker.png'), Buffer.from(folderShot, 'base64'))
+  await captureWindow(app, join(shotsDir, 'chat-folder-picker.png'))
   await box.press('Tab')
   check('Tab puts the relative folder reference in the draft', await until(async () => (await box.inputValue()) === 'Read @guide/chapter '))
   await box.fill('Read @資')
@@ -578,13 +568,7 @@ try {
   check('what it thought shows as a folded row', await until(async () => (await thoughtRow.count()) === 1 && (await thoughtRow.locator('summary').innerText()).includes('Thought') && !(await thoughtRow.evaluate((d) => d.open))), await page.locator('.chat-list').innerText())
   await thoughtRow.locator('summary').click()
   check('which opens to what it thought', await until(async () => (await thoughtRow.innerText()).includes('Weighing how to answer this.')), await thoughtRow.innerText())
-  const transcriptShot = await app.evaluate(async ({ BrowserWindow }) => {
-    const contents = BrowserWindow.getAllWindows()[0].webContents
-    contents.invalidate()
-    await new Promise((resolve) => setTimeout(resolve, 250))
-    return (await contents.capturePage()).toPNG().toString('base64')
-  })
-  writeFileSync(join(shotsDir, 'chat-only-thought.png'), Buffer.from(transcriptShot, 'base64'))
+  await captureWindow(app, join(shotsDir, 'chat-only-thought.png'))
   await thoughtRow.locator('summary').click()
   await box.press(command('Control+o'))
   const reads = page.locator('.chat-list .chat-tool .tool-name', { hasText: /^Read$/ })
@@ -708,16 +692,7 @@ try {
   check('a path outside the owning task directory is excluded', (await taskOutput('outside-proof')) === null)
   await child.getByRole('button', { name: /Review notes.*Subagent/ }).click()
   check('the subagent output appears only in its task', await until(async () => (await child.locator('pre').innerText()).includes('Subagent found a result') && !(await page.locator('.chat-list').innerText()).includes('Subagent found a result')))
-  const shotTasks = async (name) => {
-    const png = await app.evaluate(async ({ BrowserWindow }) => {
-      const contents = BrowserWindow.getAllWindows()[0].webContents
-      contents.invalidate()
-      // A frame drawn after the change (an off-screen window draws when asked).
-      await new Promise((r) => setTimeout(r, 300))
-      return (await contents.capturePage()).toPNG().toString('base64')
-    })
-    writeFileSync(join(shotsDir, name), Buffer.from(png, 'base64'))
-  }
+  const shotTasks = (name) => captureWindow(app, join(shotsDir, name))
   await shotTasks('chat-background-tasks.png')
   await box.fill('finish review')
   await box.press('Enter')
@@ -888,13 +863,7 @@ try {
   check('the disclosure shows the newest plan as Markdown', (await latestPlan.getByRole('heading', { name: 'The plan' }).isVisible()) &&
     (await latestPlan.locator('.task-panel-body').innerText()).includes('Write hello.txt') &&
     !(await latestPlan.locator('.task-panel-body').innerText()).includes('Older plan'))
-  const planShot = await app.evaluate(async ({ BrowserWindow }) => {
-    const contents = BrowserWindow.getAllWindows()[0].webContents
-    contents.invalidate()
-    await new Promise((resolve) => setTimeout(resolve, 250))
-    return (await contents.capturePage()).toPNG().toString('base64')
-  })
-  writeFileSync(join(shotsDir, 'chat-latest-plan.png'), Buffer.from(planShot, 'base64'))
+  await captureWindow(app, join(shotsDir, 'chat-latest-plan.png'))
   await latestPlan.locator('summary').click()
 
   await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
@@ -1211,13 +1180,7 @@ try {
   const localPreviews = page.getByRole('region', { name: 'Local previews' })
   await localPreviews.getByText(previewUrl, { exact: true }).waitFor()
   check('the preview card does not connect until opened', previewRequests === 0)
-  const previewShot = await app.evaluate(async ({ BrowserWindow }) => {
-    const contents = BrowserWindow.getAllWindows()[0].webContents
-    contents.invalidate()
-    await new Promise((done) => setTimeout(done, 250))
-    return (await contents.capturePage()).toPNG().toString('base64')
-  })
-  writeFileSync(join(shotsDir, 'chat-local-command-preview.png'), Buffer.from(previewShot, 'base64'))
+  await captureWindow(app, join(shotsDir, 'chat-local-command-preview.png'))
   await localPreviews.getByRole('button', { name: 'Open in browser' }).click()
   check('opening the card connects to its configured address', await until(() => previewRequests > 0))
   await chatTab.click()
@@ -1498,13 +1461,7 @@ try {
     await restored.locator('.composer-attachments .attachment-name').innerText() === 'draft-note.txt' &&
     await restored.locator('.composer-attachments img').count() === 1))
   check('a draft past its expiry is removed from disk', !existsSync(oldCopy.path))
-  const draftShot = await app.evaluate(async ({ BrowserWindow }) => {
-    const contents = BrowserWindow.getAllWindows()[0].webContents
-    contents.invalidate()
-    await new Promise((resolve) => setTimeout(resolve, 250))
-    return (await contents.capturePage()).toPNG().toString('base64')
-  })
-  writeFileSync(join(shotsDir, 'chat-restored-draft-attachments.png'), Buffer.from(draftShot, 'base64'))
+  await captureWindow(app, join(shotsDir, 'chat-restored-draft-attachments.png'))
 
   // When a send fails after preparation, its copy is discarded and the draft stays available.
   const unsentCopy = await again.evaluate(({ sessionId, id }) => window.oyakata.prepareDraftAttachment(sessionId, id),
