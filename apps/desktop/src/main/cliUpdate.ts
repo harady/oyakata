@@ -2,7 +2,7 @@
 // Update button (a terminal with `<command> update` typed, never run by the app).
 //
 // It is asked only when a screen that shows the agent is open (Settings → Agents, the New session
-// page), never at launch or on a timer. The newest version is read from npm's public registry for
+// page, a session's model menu), never at launch or on a timer. The newest version is read from npm's public registry for
 // Claude Code and Codex (a request that names the package and nothing about the person), and from
 // Antigravity's own manifest (agyUpdate.ts). An answer is kept for hours; a failed one for less.
 

@@ -2,8 +2,8 @@
 // through a relay, the network is lost without a word, as when a phone changes from Wi-Fi to the
 // mobile network or its screen was off. A message sent then is given back, not lost; the page
 // notices, connects again and shows what is new; shown again after a break, it does so at once. With
-// the computer gone it says why and keeps the list it had, also when opened like that; and it comes
-// back by itself when the app is started again. Drives a build of the app with Playwright.
+// the computer gone it says why and keeps the list it had, also when opened like that, and when
+// nothing serves the page; and it comes back by itself when the app is started again. Drives a build of the app with Playwright.
 //
 //   pnpm build && node e2e/mobile-link-lost.e2e.mjs
 //
@@ -52,7 +52,10 @@ process.stdin.resume()
 `,
 )
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' }
+/** The relay cannot be reached: not even the page is served. */
+let unreachable = false
 const relay = await standInRelay((req, res) => {
+  if (unreachable) return req.socket.destroy()
   const path = new URL(req.url, 'http://relay').pathname
   const file = join(appDir, 'out/renderer', path === '/' ? 'mobile.html' : path)
   if (!existsSync(file)) return res.writeHead(404).end()
@@ -209,6 +212,15 @@ try {
   check('opened then, it shows the list as last seen', (await until(async () => (await rows.allInnerTexts()).includes('Docs 3'))) < Infinity)
   check('and why nothing new comes', (await until(async () => (await lost.innerText()).includes(why), 20_000)) < Infinity)
   await shot('mobile-link-lost-2-opened-without.png')
+  check('since when, and nothing to start', (await lost.innerText()).includes('Last seen at') && (await phone.getByRole('button', { name: 'New session' }).isDisabled()))
+  // Nothing serves the page either: the one kept on the phone opens.
+  await phone.evaluate(() => navigator.serviceWorker.ready.then(() => {}))
+  unreachable = true
+  await phone.reload()
+  check('with nothing to serve the page, it opens all the same, with the list', (await until(async () => (await rows.allInnerTexts()).includes('Docs 3'), 20_000)) < Infinity)
+  check('and says since when', (await until(async () => (await lost.innerText()).includes('Last seen at'), 20_000)) < Infinity)
+  await shot('mobile-link-lost-3-no-page.png')
+  unreachable = false
   const wide = await phone.evaluate(() => document.documentElement.scrollWidth - innerWidth)
   check('nothing is wider than the phone', wide <= 0, String(wide))
   app = await launch()

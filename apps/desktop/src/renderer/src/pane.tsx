@@ -1172,6 +1172,7 @@ export function Pane(props: {
               {session.vendor === 'opencode' && session.chatOnly && <AcpSessionOptions sessionId={session.id} />}
               {hasLaunchOptions(session.vendor) && (
                 <SessionOptionsChips
+                  onUpdate={() => props.draft.onDraftSetup(session, 'update')}
                   session={session}
                   status={props.status}
                   command={props.commandFor(session.vendor)}

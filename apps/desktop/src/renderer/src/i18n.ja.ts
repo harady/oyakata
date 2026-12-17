@@ -415,7 +415,7 @@ export const ja: Readonly<Record<string, string>> = {
   '{agent} is not running. Your message starts it again.': '{agent} は動いていません。メッセージを送ると、もう一度始まります。',
   'This phone is offline.': 'スマートフォンがオフラインです。',
   'The computer is not connected. Check that it is awake and Oyakata is open.': 'PC につながっていません。PC がスリープしていないか、Oyakata が開いているかをご確認ください。',
-  'Last updated {ago}': '最終更新：{ago}',
+  'Not connected. Last seen at {time}.': 'つながっていません・最後に見えたのは {time}',
   'To install Oyakata as an app, tap Share, then Add to Home Screen.': '「共有」→「ホーム画面に追加」で、Oyakata をアプリとしてインストールできます。',
   'Keep Oyakata on this phone as an app.': 'このスマートフォンに、Oyakata をアプリとしてインストールできます。',
   'Install app': 'アプリをインストール',
