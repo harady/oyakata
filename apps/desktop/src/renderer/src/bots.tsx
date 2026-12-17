@@ -108,7 +108,7 @@ export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (ven
   return (
     <dialog ref={dialog} className="modal create-bot" aria-labelledby="create-bot-title" onCancel={(e) => { e.preventDefault(); if (!making) props.onClose() }}>
       <header className="modal-head"><h1 id="create-bot-title">{editing ? t('Settings of {name}', { name: editing.name }) : t('Create a bot')}</h1></header>
-      <p className="hint">{editing ? t('Its name and colour change at once; its role and how it starts, from its next conversation.') : t('A bot keeps its role and what it learns from one conversation to the next.')}</p>
+      <p className="hint">{editing ? t('Its name changes at once; its role and how it starts, from its next conversation.') : t('A bot keeps its role and what it learns from one conversation to the next.')}</p>
       <label>
         {t('Name')}
         <input autoFocus value={name} maxLength={BOT_NAME_MAX} placeholder={t('News desk')} onChange={(e) => { setName(e.target.value); setError('') }} />

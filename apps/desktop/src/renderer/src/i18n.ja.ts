@@ -343,7 +343,7 @@ export const ja: Readonly<Record<string, string>> = {
   '{n} at work': '{n} つ作業中',
   '{n} open items': '未完了の案件 {n} 件',
   'Settings of {name}': '{name} の設定',
-  'Its name and colour change at once; its role and how it starts, from its next conversation.': '名前と色はすぐに変わります。役目と始め方は、次の会話から使われます。',
+  'Its name changes at once; its role and how it starts, from its next conversation.': '名前はすぐに変わります。役目と始め方は、次の会話から使われます。',
   'A bot keeps the agent it was made with': 'ボットのエージェントは、作ったときのままです',
   'Open its memory': '覚えたことを開く',
   'Saving…': '保存中…',

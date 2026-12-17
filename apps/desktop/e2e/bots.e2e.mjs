@@ -143,6 +143,8 @@ try {
   const home = page.locator(`.pane .chat[data-session-id="${bot.homeSessionId}"]`)
   check('its conversation is in the first pane, as a chat', await until(async () => (await page.locator('.pane').first().locator(`.chat[data-session-id="${bot.homeSessionId}"]`).count()) === 1))
   check('and alone: no empty pane beside it', (await page.locator('.pane').count()) === 1, String(await page.locator('.pane').count()))
+  const shownFolder = () => page.locator('.pane').first().locator('.pane-foot .loc-folder').innerText().catch(() => '')
+  check('its folder is shown by the bot\'s name', await until(async () => (await shownFolder()) === 'News'), await shownFolder())
   check('and starts in its own folder', await until(() => read(join(data, `${bot.homeSessionId}.starts`)).trim().toLowerCase() === bot.folder.toLowerCase()), read(join(data, `${bot.homeSessionId}.starts`)))
   const workbenchNames = () => page.locator('.side-section[aria-label="Workbenches"] .wb-name').allInnerTexts()
   check('its workbench is not among the workbenches', !(await workbenchNames()).includes('News'), JSON.stringify(await workbenchNames()))
@@ -269,6 +271,14 @@ try {
   check('its folder is kept', existsSync(join(bot.folder, 'AGENTS.md')) && existsSync(join(bot.folder, 'MEMORY.md')))
   check('its workbench is gone, not left among the workbenches', !(await workbenchNames()).includes('Morning news'), JSON.stringify(await workbenchNames()))
   check('the work it started goes on, listed with its project', (await page.locator('.side-section[aria-label="Sessions"] .s-title', { hasText: 'Work' }).count()) >= 1)
+
+  // The bot whose workbench is the last one: a workbench of the usual kind is made, as there is always one.
+  await page.locator('.side-section[aria-label="Workbenches"] .workbench', { hasText: 'Main' }).click({ button: 'right' })
+  await page.locator('.options-menu .menu-item', { hasText: 'Remove…' }).click()
+  check('with Main removed, only the bot\'s workbench is left', await until(async () => (await workbenchNames()).length === 0), JSON.stringify(await workbenchNames()))
+  await bots.locator('button.workbench.bot', { hasText: 'Tester' }).click({ button: 'right' })
+  await menu.getByRole('menuitem', { name: 'Remove bot…' }).click()
+  check('removing that bot leaves a workbench of the usual kind', await until(async () => (await bots.count()) === 0 && JSON.stringify(await workbenchNames()) === '["Main"]'), JSON.stringify(await workbenchNames()))
 } finally {
   await app.close().catch(() => {})
 }

@@ -67,6 +67,7 @@ import {
   markDiffNotesSent,
   removeDiffNotes,
   addWorkbench,
+  projectKey,
   listedWorkbenches,
   closePane,
   evenLayout,
@@ -1359,6 +1360,8 @@ export function App() {
       return target && !target.archived ? setSessionPinned(s, id, !target.pinned) : s
     }),
     recentModels: state.settings?.recentModels,
+    botNameOf: (session: Session) => bots.find((b) => b.homeSessionId === session.id ||
+      projectKey(b.folder, window.oyakata.platform) === projectKey(session.cwd, window.oyakata.platform))?.name,
     onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => {
       update((s) => {
         const applied = setLaunchOptions(s, session.id, launch, permissionChosen)
@@ -1639,12 +1642,18 @@ export function App() {
       bot.folder,
     ]
     if (!confirm(words.join('\n\n'))) return
-    const removed = await window.oyakata.removeBot(id).catch(() => null)
-    if (!removed?.ok) return
-    const own = botConversationIds([bot])
-    const conversations = stateRef.current?.sessions.filter((s) => own.has(s.id) && !s.archived) ?? []
-    if (conversations.length) archiveSessions(conversations)
-    closeFileTabs(() => stateRef.current, bot.workbenchId, () => update((s) => removeWorkbench(s, bot.workbenchId)))
+    const finish = async () => {
+      const removed = await window.oyakata.removeBot(id).catch(() => null)
+      if (!removed?.ok) return
+      const own = botConversationIds([bot])
+      const conversations = stateRef.current?.sessions.filter((s) => own.has(s.id) && !s.archived) ?? []
+      if (conversations.length) archiveSessions(conversations)
+      // There is always a workbench: where the bot's is the last, another is made first.
+      update((s) => removeWorkbench(s.workbenches.length > 1 ? s : addWorkbench(s, 'Main'), bot.workbenchId))
+    }
+    // Files with unsaved changes in its workbench are asked about first; kept, nothing of the bot is removed.
+    if (stateRef.current?.workbenches.some((w) => w.id === bot.workbenchId)) closeFileTabs(() => stateRef.current, bot.workbenchId, () => void finish())
+    else void finish()
   }
 
   const shownTerminal = shownHere && tabKind(shownHere) === 'terminal' ? shownHere : null

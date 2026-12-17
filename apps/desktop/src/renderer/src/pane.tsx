@@ -142,6 +142,8 @@ type PaneProps = {
   /** Whether an agent is in the new session list (see the settings). */
   shownFor: (vendor: VendorId) => boolean
   recentModels?: NonNullable<AppState['settings']>['recentModels']
+  /** The bot a session is the conversation of, or works in the folder of: its name, shown for that folder. */
+  botNameOf?: (session: Session) => string | undefined
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
   onRename: (session: Session, title: string) => void
@@ -266,6 +268,7 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           commandFor={props.commandFor}
           shownFor={props.shownFor}
           recentModels={props.recentModels}
+          botNameOf={props.botNameOf}
           onApplyOptions={props.onApplyOptions}
           onSetView={props.onSetView}
           onRename={props.onRename}
@@ -473,6 +476,8 @@ export function Pane(props: {
   /** Whether an agent is in the new session list (see the settings). */
   shownFor: (vendor: VendorId) => boolean
   recentModels?: NonNullable<AppState['settings']>['recentModels']
+  /** The bot a session is the conversation of, or works in the folder of: its name, shown for that folder. */
+  botNameOf?: (session: Session) => string | undefined
   onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => void
   onSetView: (session: Session, view: SessionView) => void
   onRename: (session: Session, title: string) => void
@@ -1127,7 +1132,7 @@ export function Pane(props: {
           )}
           {!isDraft && !gone && session.vendor !== 'shell' && (
             <footer className="pane-foot">
-              <PaneLocation sessionId={session.id} folder={session.cwd} busy={props.status === 'working'} focused={props.focused}
+              <PaneLocation sessionId={session.id} folder={session.cwd} label={props.botNameOf?.(session)} busy={props.status === 'working'} focused={props.focused}
                 onNewSession={() => props.onNewLike(session)}
                 onAskAgent={(message) => props.onAskAgent(session, message)}
                 onOpenShell={canOpenShell ? () => props.onOpenShell(session.id) : undefined} />
