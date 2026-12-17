@@ -4,6 +4,7 @@
 
 import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type SessionStatus } from '@oyakata/core'
 import { setChatTerminal } from '../chatTerminal'
+import type { ItemAnswerDone, ItemAnswerGiven } from '../itemAnswer'
 import { addToChatDraft } from '../chatDraft'
 import { firstMessageDone, firstMessageNotSent, firstMessageWaiting, forgetUnsent } from '../firstMessages'
 import { phonePhoto } from './phonePhoto'
@@ -91,6 +92,13 @@ async function post(path: string, body: unknown): Promise<{ ok?: boolean } | nul
   } catch {
     return null
   }
+}
+
+/** The person's answer to an item's question: kept on the item by the computer, and typed to the session that asked. */
+export async function answerPhoneItem(n: number, given: ItemAnswerGiven): Promise<ItemAnswerDone> {
+  const r = (await post('/api/item-answer', { n, answer: given })) as { ok?: boolean; sent?: boolean; error?: unknown } | null
+  if (!r) return { ok: false, error: 'The answer could not be sent. Try again.' }
+  return r.ok === true ? { ok: true, sent: r.sent === true } : { ok: false, error: typeof r.error === 'string' ? r.error : 'The answer could not be sent. Try again.' }
 }
 
 /** Sends a reply to a session's agent; whether the computer could. */

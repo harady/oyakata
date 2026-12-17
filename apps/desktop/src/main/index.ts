@@ -22,6 +22,9 @@ import {
   sessionOfConversation,
   parseState,
   mobileSnapshot,
+  mobileItemAsks,
+  itemAsks,
+  type Item,
   phoneMayMarkRead,
   mobileStartFolder,
   PHONE_SAYS,
@@ -72,9 +75,9 @@ import { watchClaudeNames } from './claudeNames'
 import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage } from './usage'
 import { startScheduledTasks } from './scheduledTasks'
-import { cancelBotItems, itemsSessionStartedWork, onItemsChanged, startItems } from './items'
+import { allItems, answerKeptItem, cancelBotItems, itemAnswerSent, itemsSessionStartedWork, onItemsChanged, startItems } from './items'
 import { onBotRemoved, startBots } from './bots'
-import { initMobile, mobileApproval, mobilePush, mobileStatus, startMobile } from './mobile'
+import { initMobile, mobileApproval, mobileChanged, mobilePush, mobilePushItem, mobileStatus, startMobile } from './mobile'
 import { initRelay, relayAfterSleep, relayStatus, setRelay } from './relay'
 import { keepWindowsAway, windowsToOpen } from './windowPlace'
 import { OPENED_AT_LOGIN_ARG, openedAtLogin } from './openAtLogin'
@@ -238,7 +241,22 @@ function phoneSnapshot(): MobileSnapshot {
   if (!state) return { sessions: [], language: ui.language, start: { folders: [], agents: [] }, ...PHONE_SAYS }
   const shown = mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', ui.language)
   for (const s of shown.sessions) if (phoneUnsentAt.has(s.id)) s.unsentAt = phoneUnsentAt.get(s.id)
-  return { ...shown, computer: { name: hostname(), version: app.getVersion() } }
+  const asks = mobileItemAsks(allItems(), (id) => state.sessions.find((s) => s.id === id)?.title)
+  return { ...shown, computer: { name: hostname(), version: app.getVersion() }, ...(asks.length ? { asks } : {}) }
+}
+
+/** The items' questions the phones were told of, so each new one is told once (see mobilePushItem). */
+const pushedAsks = new Set<string>()
+function itemsChangedForPhones(items: readonly Item[]): void {
+  mobileChanged()
+  const now = new Set<string>()
+  for (const { n, title, ask } of itemAsks(items)) {
+    const key = `${n} ${ask.at}`
+    now.add(key)
+    if (!pushedAsks.has(key)) mobilePushItem({ n, title, body: ask.question })
+  }
+  pushedAsks.clear()
+  for (const key of now) pushedAsks.add(key)
 }
 
 /**
@@ -703,6 +721,15 @@ app.whenReady().then(async () => {
         return [...streamCommands(sessionId), ...acpCommands(sessionId), ...discoveredCommands(session.vendor, session.cwd, session.account?.folder)]
       },
       changes: (sessionId, file) => phoneChanges(sessionById(sessionId)?.cwd, file),
+      answerItem: async (n, answer) => {
+        const kept = answerKeptItem(n, answer)
+        if (!kept.ok) return kept
+        const status = statuses.get(kept.sessionId)?.status ?? 'not-started'
+        const there = !!sessionById(kept.sessionId)
+        const sent = there && (await phoneAct(kept.sessionId, { kind: 'message', text: kept.message, ...(status === 'not-started' || status === 'exited' ? { start: true as const } : {}) }).catch(() => false))
+        itemAnswerSent(n, sent)
+        return { ok: true, sent }
+      },
       answerApproval: (id, answer) => {
         const asked = pendingApprovals().find((r) => r.id === id)
         const ok = answerApproval(id, answer)
@@ -738,6 +765,9 @@ app.whenReady().then(async () => {
   // Each page is told when the items change.
   startItems(app.getPath('userData'), (sessionId) => workingNow.has(sessionId))
   onItemsChanged((items) => send('items:changed', items))
+  // The questions asked before the app started are not told again.
+  for (const { n, ask } of itemAsks(allItems())) pushedAsks.add(`${n} ${ask.at}`)
+  onItemsChanged(itemsChangedForPhones)
   onBotRemoved(cancelBotItems)
   onWorkStarted(itemsSessionStartedWork)
   // Each page is told when the tasks or their runs change.

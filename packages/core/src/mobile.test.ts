@@ -155,3 +155,24 @@ test('a phone is called what it says of itself, until the person names it', () =
   assert.deepEqual(renamedMobileDevice({ name: 'Work phone', named: true }, { own: 'Pixel 8 · Chrome', given: '' }), { name: 'Pixel 8 · Chrome' })
   assert.equal(renamedMobileDevice(phone, {}), null)
 })
+
+test('a phone is shown the items’ questions, the longest waiting first, with who asked', async () => {
+  const { changeItem } = await import('./items.ts')
+  const { mobileItemAsks } = await import('./mobile.ts')
+  const me = { session: 's-lead' }
+  const step = (items: import('./items.ts').Item[], n: number, change: import('./items.ts').ItemChange, now: number) => {
+    const r = changeItem(items, n, change, me, { now, working: () => false })
+    if (!r.ok) throw new Error(r.error)
+    return r.items
+  }
+  let items = step([], 1, { kind: 'add', title: 'Later' }, 1)
+  items = step(items, 2, { kind: 'add', title: 'Sooner' }, 1)
+  items = step(items, 3, { kind: 'add', title: 'Not asking' }, 1)
+  items = step(items, 1, { kind: 'ask', question: 'B?', choices: ['Yes', 'No'] }, 20)
+  items = step(items, 2, { kind: 'ask', question: 'A?', choices: ['Now', 'Later'], recommended: 1, detail: 'Why' }, 10)
+  assert.deepEqual(mobileItemAsks(items, (id) => (id === 's-lead' ? 'Lead' : undefined)), [
+    { n: 2, title: 'Sooner', question: 'A?', detail: 'Why', choices: ['Now', 'Later'], recommended: 1, by: 's-lead', byTitle: 'Lead', at: 10 },
+    { n: 1, title: 'Later', question: 'B?', choices: ['Yes', 'No'], by: 's-lead', byTitle: 'Lead', at: 20 },
+  ])
+  assert.deepEqual(mobileItemAsks(items, () => undefined)[0]!.byTitle, undefined)
+})

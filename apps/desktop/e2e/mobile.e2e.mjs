@@ -62,6 +62,8 @@ if (!existsSync(file)) {
   writeFileSync(file, '')
   say('Hello from the agent')
 }
+// Where the app's command answers, for the check to ask as this session (oyakata item).
+if (process.env.OYAKATA_CLI_URL) writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'where-' + process.env.OYAKATA_SESSION_ID + '.json'), JSON.stringify({ url: process.env.OYAKATA_CLI_URL, session: process.env.OYAKATA_SESSION_ID }))
 process.stdout.write('\\x1b[?2004h' + 'stand-in agent ready\\r\\n')
 void post('SessionStart')
 process.stdin.setRawMode?.(true)
@@ -633,6 +635,34 @@ try {
   await phone.evaluate(() => window.notesShown.push({ data: { session: 's_build', shownAt: 1 }, close() { window.notesShown = window.notesShown.filter((n) => n !== this) } }))
   await page.locator('.sidebar .session', { hasText: 'Build' }).first().click()
   check('looked at on the computer, its note goes from the phone', await until(async () => !(await notesShown()).includes('s_build')), await notesShown())
+
+  // An item's question, asked by a session, waits in "Your turn" on the phone too, and is answered there.
+  const whereFile = join(userData, 'claude-home', `where-${build.id}.json`)
+  check('the session can use the app’s command', await until(async () => existsSync(whereFile), 20_000))
+  const where = JSON.parse(readFileSync(whereFile, 'utf8'))
+  const asBuild = async (...args) => (await fetch(where.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: where.session, args }) })).json()
+  await asBuild('item', 'add', 'Release 2.0')
+  const askedItem = await asBuild('item', 'ask', '1', 'Ship it tonight?', '--choice', 'Tonight', '--choice', 'Tomorrow', '--recommend', '2', '--detail', 'All checks passed.')
+  check('an item asks the person', askedItem.ok, askedItem.message)
+  const itemRow = turns.locator('li', { hasText: 'Release 2.0' })
+  check('its question is in "Your turn" on the phone, with its choices', await until(async () => (await itemRow.locator('.item-question').innerText().catch(() => '')) === 'Ship it tonight?' &&
+    (await itemRow.locator('.item-choices button').allInnerTexts()).join('|') === 'Tonight|Tomorrow · Recommended', 20_000), await turns.innerText().catch(() => 'no list'))
+  {
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
+      w.webContents.invalidate()
+      await new Promise((r) => setTimeout(r, 300))
+      return (await w.webContents.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shotsDir, 'mobile-6-phone-item-question.png'), Buffer.from(png, 'base64'))
+  }
+  await itemRow.locator('.item-choices button', { hasText: 'Tomorrow' }).click()
+  check('a choice tapped there reaches the session that asked', await until(async () => (await ask(`/api/last?session=${build.id}`, withToken())).body.includes('Tomorrow'), 20_000))
+  const itemsKept = () => JSON.parse(readFileSync(join(userData, 'items.json'), 'utf8')).items
+  check('and is kept on the item, which is in progress again', await until(async () => itemsKept()[0]?.answer?.text === 'Tomorrow' && itemsKept()[0]?.state === 'active' && JSON.stringify(itemsKept()[0]?.log).includes('The answer was sent')))
+  check('and the question leaves "Your turn" on the phone', await until(async () => (await turns.locator('li', { hasText: 'Release 2.0' }).count()) === 0))
+  const again = JSON.parse((await ask('/api/item-answer', asJson({ n: 1, answer: { choice: 0 } }))).body)
+  check('a second answer to it is refused, saying so', again.ok === false && /answered or taken back already/.test(again.error), JSON.stringify(again))
 
   // Removed on the computer, the phone is let in no more.
   await page.getByRole('button', { name: 'Settings' }).click()

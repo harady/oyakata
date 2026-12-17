@@ -3,7 +3,7 @@
 // a pairing code (`#pair=…` in the address, from the QR code in Settings → Phone), it keeps the
 // token it gets for it and sends it with every request; it never uses cookies.
 
-import { installPhoneBridge, markTurnRead, phoneFetch, phoneHas, phoneLink, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
+import { answerPhoneItem, installPhoneBridge, markTurnRead, phoneFetch, phoneHas, phoneLink, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
 import { pause, tryNow } from './linkWatch'
 import { forgetRelay, RelayLink, relayInviteFromPage, RelayUnreached } from './relayLink'
 import { closeNotes, onNoteTapped, refreshPush, tidyNotes, turnPushOff } from './pagePush'
@@ -11,13 +11,14 @@ import { PhoneSettings, PushOffer } from './phoneSettings'
 import { ownPhoneName, tellPhoneName } from './phoneName'
 import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { PHONE_FEATURES, phoneMismatch, phoneTurns, STATUS_SHORT_LABEL, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
+import { PHONE_FEATURES, phoneMismatch, phoneTurns, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
 import { AgentMark, STATUS_ICON } from '../agentMark'
 import { ChatView } from '../chat'
 import { unsentFirstMessage, waitingFirstMessage } from '../firstMessages'
 import { setLanguage, systemLanguage, t } from '../i18n'
 import { loadItem, loadJson, saveItem, saveJson } from '../storage'
 import { TurnAnswer } from '../turnAnswer'
+import { ItemAnswer } from '../itemAnswer'
 import { agoText } from '../usage'
 import { PhoneChanges, phoneChangesShown } from './phoneChanges'
 import { dismissInstall, installApp, installDismissed, installWay, onInstallChanged } from './pageInstall'
@@ -237,6 +238,8 @@ function App() {
 
   const sessions = phase.kind === 'live' ? (phase.snapshot?.sessions ?? []) : []
   const turns = phoneTurns(sessions).filter((s) => answered.get(s.id) !== s.since)
+  // Items' questions, from a computer that has items (an older one sends none).
+  const asks = phase.kind === 'live' && phoneHas('items') ? (phase.snapshot?.asks ?? []) : []
 
   // A tapped note: its session comes to the front of "Your turn" when it waits there, else its chat.
   const listed = phase.kind === 'live' && phase.snapshot !== null
@@ -286,9 +289,11 @@ function App() {
       )}
       {phase.kind === 'live' && phase.snapshot && <PushOffer onShown={setOfferingPush} />}
       {phase.kind === 'live' && phase.snapshot && !offeringPush && <InstallOffer />}
-      {turns.length > 0 && (
+      {/* Kept while items can be asked: a question answered here is held in it until it is sent. */}
+      {(turns.length > 0 || phoneHas('items')) && (
         <PhoneTurns
           turns={turns}
+          asks={asks}
           picked={picked}
           onPick={setPicked}
           onOpen={show}
@@ -365,12 +370,19 @@ const turnKey = (s: MobileSession) => `${s.id} ${s.since}`
 /** The sessions waiting for the person, one open at a time with the way to answer it (see turnAnswer.tsx). */
 function PhoneTurns(props: {
   turns: readonly MobileSession[]
+  asks: readonly MobileItemAsk[]
   picked: string | null
   onPick: (id: string | null) => void
   onOpen: (id: string) => void
   onSent: (session: MobileSession) => void
 }) {
-  const open = props.turns.find((s) => s.id === props.picked) ?? props.turns[0]
+  // Questions answered here and not yet given to the session that asked, or that could not be: kept
+  // until then, as on the computer (yourTurn.tsx), so what became of the answer can be seen.
+  const [held, setHeld] = useState<ReadonlyMap<number, MobileItemAsk>>(new Map())
+  const asks = [...props.asks, ...[...held.values()].filter((h) => !props.asks.some((a) => a.n === h.n))]
+  const askKey = (a: MobileItemAsk) => `item:${a.n}:${a.at}`
+  const open = props.turns.find((s) => s.id === props.picked) ?? (asks.find((a) => askKey(a) === props.picked) ? null : props.turns[0])
+  const openAsk = open ? null : (asks.find((a) => askKey(a) === props.picked) ?? asks[0])
   const now = Date.now()
   // Finished turns being marked as read (until their row goes), or that could not be.
   const [marks, setMarks] = useState<ReadonlyMap<string, 'sent' | 'failed'>>(new Map())
@@ -389,9 +401,10 @@ function PhoneTurns(props: {
     if (ok && s.id === props.picked) props.onPick(null)
     if (!ok) setMarks((all) => (all.has(key) ? new Map(all).set(key, 'failed') : all))
   }
+  if (props.turns.length + asks.length === 0) return null
   return (
     <section className="phone-turns" aria-label={t('Your turn')}>
-      <h2 className="phone-heading">{t('Your turn')} <span className="turn-count">{props.turns.length}</span></h2>
+      <h2 className="phone-heading">{t('Your turn')} <span className="turn-count">{props.turns.length + asks.length}</span></h2>
       <ol className="turn-list">
         {props.turns.map((s) => (
           <li key={s.id} className={s === open ? 'open' : ''}>
@@ -410,6 +423,37 @@ function PhoneTurns(props: {
             {marks.get(turnKey(s)) === 'failed' && <p className="warn" role="status">{t('It could not be marked as read.')}</p>}
             {s === open && (
               <TurnAnswer key={s.id} session={s} status={s.status} since={s.since} send={(text) => sendPhoneMessage(s.id, text)} onSent={() => props.onSent(s)} />
+            )}
+          </li>
+        ))}
+        {asks.map((a) => (
+          <li key={askKey(a)} className={a === openAsk ? 'open' : ''}>
+            <div className="turn-row">
+              <button type="button" className="turn-pick" aria-expanded={a === openAsk} onClick={() => props.onPick(askKey(a))}>
+                <span className="item-mark" aria-hidden>#{a.n}</span>
+                <span className="turn-title">{a.title}</span>
+                <span className="turn-meta">{[t('Item'), a.byTitle, agoText(a.at, now)].filter(Boolean).join(' · ')}</span>
+              </button>
+            </div>
+            {a === openAsk && (
+              <ItemAnswer
+                key={askKey(a)}
+                item={{ n: a.n, ask: a }}
+                answer={(given) => answerPhoneItem(a.n, given)}
+                onAnswering={() => {
+                  setHeld((was) => new Map(was).set(a.n, a))
+                  props.onPick(askKey(a))
+                }}
+                onSettled={(sent) => {
+                  if (!sent) return
+                  setHeld((was) => {
+                    const next = new Map(was)
+                    next.delete(a.n)
+                    return next
+                  })
+                  props.onPick(null)
+                }}
+              />
             )}
           </li>
         ))}

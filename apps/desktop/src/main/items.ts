@@ -4,7 +4,7 @@
 
 import { appendFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { changeItem, isClosed, itemsWorkStarted, nextItemNumber, parseItem, type Item, type ItemActor, type ItemChange, type ItemChangeResult } from '@oyakata/core'
+import { changeItem, isClosed, itemAnswerMessage, itemsWorkStarted, parseItemAnswer, nextItemNumber, parseItem, type Item, type ItemActor, type ItemChange, type ItemChangeResult } from '@oyakata/core'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 
 /** How many closed items stay in items.json, the latest closed first. */
@@ -69,6 +69,26 @@ function save(items: Item[]): void {
     console.warn('Oyakata could not save the items:', err)
   }
   for (const listener of listeners) listener(saved.items)
+}
+
+/**
+ * The person's answer to item n's question (a choice's number or their own words), kept on the item.
+ * Then what to type to the session that asked; it is told whether that went with itemAnswerSent.
+ */
+export function answerKeptItem(n: unknown, answer: unknown): { ok: true; sessionId: string; message: string } | { ok: false; error: string } {
+  const given = parseItemAnswer(answer)
+  const item = typeof n === 'number' ? saved.items.find((i) => i.n === n) : undefined
+  const ask = item?.ask
+  const gone = { ok: false as const, error: 'This question was answered or taken back already.' }
+  if (!item || !ask || !given) return gone
+  const result = changeKeptItem(item.n, { kind: 'answer', ...given }, 'person')
+  if (!result.ok) return gone
+  return { ok: true, sessionId: ask.by, message: itemAnswerMessage(item, ask.question, result.item.answer!.text) }
+}
+
+/** Whether an answer reached the session that asked, in the item's log. */
+export function itemAnswerSent(n: number, sent: boolean): void {
+  changeKeptItem(n, { kind: 'note', text: sent ? 'The answer was sent to the session that asked' : 'The answer could not be sent to the session that asked; it is kept here' }, 'person')
 }
 
 /** A session started work: the planned or waiting items it links to are in progress. */

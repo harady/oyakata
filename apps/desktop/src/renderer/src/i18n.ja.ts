@@ -2253,4 +2253,5 @@ export const ja: Readonly<Record<string, string>> = {
   Why: '理由',
   Result: '結果',
   Log: '記録',
+  'The answer could not be sent. Try again.': '答えを送れませんでした。もう一度お試しください。',
 }

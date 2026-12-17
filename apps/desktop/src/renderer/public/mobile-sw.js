@@ -35,8 +35,8 @@ self.addEventListener('push', (event) => {
       const instead = await wordsInstead()
       await self.registration.showNotification(!instead && typeof note.title === 'string' && note.title ? note.title : 'Oyakata', {
         body: instead ? String(instead.body || '') : typeof note.body === 'string' ? note.body : '',
-        // One note a session: a newer one takes its place.
-        tag: session ? `session:${session}` : 'oyakata',
+        // One note a session (or an item's question): a newer one takes its place.
+        tag: session ? `session:${session}` : typeof note.item === 'number' ? `item:${note.item}` : 'oyakata',
         renotify: true,
         data: { session, shownAt: Date.now() },
       })

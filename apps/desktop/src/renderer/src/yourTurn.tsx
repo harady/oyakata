@@ -71,9 +71,15 @@ export function YourTurn(props: {
                     <ItemAnswer
                       key={row.key}
                       item={item}
-                      asker={asker}
+                      askerGone={!asker}
                       autoFocus
-                      send={async (session, text) => (await takeUp(session)) && (await terminals.sendMessage(session.id, text, session.vendor))}
+                      answer={async (given) => {
+                        const kept = await window.oyakata.answerItem(item.n, given)
+                        if (!kept.ok) return kept
+                        const sent = asker ? await (async () => (await takeUp(asker)) && (await terminals.sendMessage(asker.id, kept.message, asker.vendor)))().catch(() => false) : false
+                        window.oyakata.itemAnswerSent(item.n, sent)
+                        return { ok: true, sent }
+                      }}
                       onAnswering={() => {
                         hold(item)
                         setPicked(row.key)

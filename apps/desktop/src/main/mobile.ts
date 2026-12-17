@@ -23,6 +23,7 @@ import {
   newVapidKeys,
   parseMobileAct,
   parseMobileAnswer,
+  parseItemAnswer,
   parseMobileFileAsk,
   parseMobileStart,
   parsePushSubscription,
@@ -83,6 +84,11 @@ export interface MobileHooks {
   startSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string }>
   pendingApprovals(): ApprovalRequest[]
   answerApproval(id: string, answer: ApprovalAnswer): boolean
+  /**
+   * The person's answer to an item's question from a phone: kept on the item, then typed to the
+   * session that asked (started if it is not running); whether it got there.
+   */
+  answerItem(n: number, answer: { choice: number } | { text: string }): Promise<{ ok: true; sent: boolean } | { ok: false; error: string }>
   /** The sessions a phone shows as a chat now (an approval that waits for a chat waits for these too). */
   chatsShown(deviceId: string, sessionIds: string[]): void
   /** The answer a session's conversation ends with; empty when there is none to read. */
@@ -597,6 +603,12 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (typeof body?.id !== 'string' || !answer) return send(res, 400, { error: 'Not an answer.' })
     return send(res, 200, { ok: hooks.answerApproval(body.id, answer) })
   }
+  if (req.method === 'POST' && url === '/api/item-answer' && hooks) {
+    const body = (await readBody(req, 64 * 1024)) as { n?: unknown; answer?: unknown } | null
+    const answer = parseItemAnswer(body?.answer)
+    if (typeof body?.n !== 'number' || !Number.isInteger(body.n) || !answer) return send(res, 400, { error: 'Not an answer.' })
+    return send(res, 200, await hooks.answerItem(body.n, answer))
+  }
   if (req.method === 'POST' && url === '/api/shown' && hooks) {
     const body = (await readBody(req)) as { sessions?: unknown } | null
     const ids = Array.isArray(body?.sessions) ? body.sessions.filter((s): s is string => typeof s === 'string').slice(0, 64) : []
@@ -736,7 +748,21 @@ export function mobilePush(note: { sessionId: string; title: string; body: strin
   noted.add(note.sessionId)
   for (const id of [...noted].slice(0, Math.max(0, noted.size - NOTED_KEPT))) noted.delete(id)
   const message = JSON.stringify({ session: note.sessionId, title: note.title, body: note.body, at: Date.now(), ...(clear.length ? { clear } : {}) })
-  const topic = createHash('sha256').update(note.sessionId).digest('base64url').slice(0, 32)
+  pushToPhones(to, message, createHash('sha256').update(note.sessionId).digest('base64url').slice(0, 32))
+}
+
+/**
+ * Tells each phone that asked to be told that an item asks the person something. Tapped, it opens
+ * the page, where Your turn has the question (it names no session to open).
+ */
+export function mobilePushItem(note: { n: number; title: string; body: string }): void {
+  const to = devices.flatMap((d) => (d.push ?? []).map((subscription) => ({ device: d, subscription })))
+  if (!to.length) return
+  const message = JSON.stringify({ item: note.n, title: note.title, body: note.body, at: Date.now() })
+  pushToPhones(to, message, createHash('sha256').update(`item:${note.n}`).digest('base64url').slice(0, 32))
+}
+
+function pushToPhones(to: { device: Device; subscription: PushSubscriptionInfo }[], message: string, topic: string): void {
   void (async () => {
     const keys = await pushKeysNow()
     let gone = false
