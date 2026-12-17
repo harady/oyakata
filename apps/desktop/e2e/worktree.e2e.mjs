@@ -12,7 +12,7 @@ import { _electron as electron } from 'playwright-core'
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
@@ -438,6 +438,27 @@ try {
     await page.locator('.new-page .start').click()
     check('one more starts in a new worktree', await until(page, async () => saved().sessions.some(mine), GIT_CHAIN_MS), JSON.stringify(saved().sessions.map((s) => [s.id, s.draft, s.worktree?.path])))
     const held = saved().sessions.find(mine)
+    // A link in it to a folder elsewhere, left out by git: what it leads to never goes with the worktree.
+    const elsewhere = join(userData, 'linked-elsewhere')
+    mkdirSync(join(elsewhere, 'sub'), { recursive: true })
+    writeFileSync(join(elsewhere, 'sub', 'keep.txt'), 'kept')
+    const linked = join(held.worktree.path, 'data', 'linked')
+    mkdirSync(dirname(linked), { recursive: true })
+    symlinkSync(elsewhere, linked, 'junction')
+    const stillElsewhere = () => existsSync(join(elsewhere, 'sub', 'keep.txt'))
+    // One that cannot be taken away (nobody may delete it) stops it, and the app says which.
+    const rights = (...args) => execFileSync('icacls', args, { windowsHide: true, stdio: 'pipe' })
+    rights(linked, '/deny', '*S-1-1-0:(DE)', '/L')
+    rights(dirname(linked), '/deny', '*S-1-1-0:(DC)')
+    try {
+      await questions.clear()
+      await removeSessionRow(held.title)
+      check('a worktree with a link that cannot be taken away is not deleted, and the link is named', await until(page, async () => (await questions.asked()).some((m) => m.includes('The worktree was not deleted.') && m.includes(linked)), GIT_CHAIN_MS), (await questions.asked()).join(' | '))
+      check('nothing of it is gone, nor of what the link leads to', existsSync(join(held.worktree.path, 'README.md')) && existsSync(linked) && stillElsewhere() && saved().sessions.some((s) => s.id === held.id))
+    } finally {
+      rights(dirname(linked), '/remove:d', '*S-1-1-0')
+      rights(linked, '/remove:d', '*S-1-1-0', '/L')
+    }
     const holder = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { cwd: held.worktree.path, stdio: 'ignore' })
     try {
       await once(holder, 'spawn')
@@ -453,7 +474,9 @@ try {
       }
     }
     await removeSessionRow(held.title)
+    check('what the link leads to is still there after a try that left the worktree', stillElsewhere())
     check('let go of, removing it again takes the rest away, and its branch', await until(page, async () => !existsSync(held.worktree.path) && !branches().includes(held.worktree.branch) && !saved().sessions.some((s) => s.id === held.id), GIT_CHAIN_MS), (await questions.asked()).join(' | '))
+    check('and nothing of what its link leads to', stillElsewhere())
   }
 
   // A turn can start after the confirmation, while the sleep request is still being delivered.

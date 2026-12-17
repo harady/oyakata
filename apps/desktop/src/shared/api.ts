@@ -200,11 +200,12 @@ export interface WorktreeCleanupRecord {
 
 /**
  * A session's worktree taken away: its branch deleted, kept (it has commits merged nowhere),
- * or gone already. Not done when the worktree has changes not committed, unless asked.
+ * or gone already. Not done when the worktree has changes not committed, unless asked, nor when a
+ * link in it to a folder elsewhere (`error`: its path) cannot be taken away: what is there would go too.
  */
 export type RemoveWorktreeResult =
   | { ok: true; branch: 'deleted' | 'kept-unmerged' | 'gone' | 'kept' }
-  | { ok: false; reason: 'changes' | 'error'; error?: string }
+  | { ok: false; reason: 'changes' | 'error' | 'link'; error?: string }
 
 export interface FileContentMatch {
   path: string
