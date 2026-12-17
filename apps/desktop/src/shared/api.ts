@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
+import type { Bot, BotChange, BotDraft, LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
 import type { BrowserAccessRequest, MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, SecretRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PastTurn, PullRequestCheck } from '@oyakata/core'
 import type { AgentGoal, CodexGoalChange, GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestCommit, PullRequestFile, PullRequestToMerge, ProjectPullRequest, ShortcutKeyChoices, SystemRoom, UpdateChannel } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
@@ -631,6 +631,16 @@ export interface OyakataApi {
   onScheduledChanged(listener: () => void): () => void
   /** Called when a phone has asked this window for something (see phoneActs). */
   onPhoneActsWaiting(listener: () => void): () => void
+  /** The bots made (see bots.ts in the main process). */
+  bots(): Promise<Bot[]>
+  /** Makes a bot and its folder. Its workbench and first conversation are then the page's to add, with the ids given. */
+  createBot(draft: BotDraft): Promise<{ ok: true; bot: Bot } | { ok: false; error: string }>
+  updateBot(id: string, change: BotChange): Promise<{ ok: true; bot: Bot } | { ok: false; error: string }>
+  /** Gives a bot a new conversation with the person (its id as homeSessionId), for the page to start. */
+  newBotConversation(id: string): Promise<{ ok: true; bot: Bot } | { ok: false; error: string }>
+  /** Removes a bot's record. Its folder is left, and its path given back. */
+  removeBot(id: string): Promise<{ ok: true; folder: string } | { ok: false; error: string }>
+  onBotsChanged(listener: () => void): () => void
   mobileStatus(): Promise<MobileStatus>
   tailscaleState(): Promise<TailscaleState>
   /** Serves the phone's page through Tailscale (in the tailnet only), or stops. */

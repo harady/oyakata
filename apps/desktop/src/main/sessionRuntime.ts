@@ -7,6 +7,7 @@ import { acpAgentArgs, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FIL
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
 import { pendingApprovals, releaseSession } from './approvals'
+import { isBotFolder } from './bots'
 import { releaseSecrets } from './secrets'
 import { releaseBrowser } from './agentBrowser'
 import { agentsWorkingChanged, appState, isWorkingStatus, noteWorking, savedSettings, sessionAccountFolder, sessionById } from './appState'
@@ -174,7 +175,8 @@ export function createSessionRuntime() {
     // So the folder is asked about first: it starts once Claude Code's own record (only read) or
     // the user here says it is trusted.
     // Checks start chats in folders they just made: they set OYAKATA_TRUST_ALL_FOLDERS (testData.mjs).
-    if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted && !claudeTrustsFolder(readText(join(userEnv(req.env).CLAUDE_CONFIG_DIR || process.env.CLAUDE_CONFIG_DIR || homedir(), '.claude.json')) ?? undefined, req.cwd)) {
+    // A bot's own folder holds only what Oyakata and the bot wrote there.
+    if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted && !isBotFolder(req.cwd) && !claudeTrustsFolder(readText(join(userEnv(req.env).CLAUDE_CONFIG_DIR || process.env.CLAUDE_CONFIG_DIR || homedir(), '.claude.json')) ?? undefined, req.cwd)) {
       return { ok: false, error: FOLDER_NOT_TRUSTED }
     }
     const base = req.command.trim() || 'claude'

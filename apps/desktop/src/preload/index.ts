@@ -104,6 +104,16 @@ const api: OyakataApi = {
     ipcRenderer.on('scheduled:changed', handler)
     return () => ipcRenderer.removeListener('scheduled:changed', handler)
   },
+  bots: () => ipcRenderer.invoke('bots:list'),
+  createBot: (draft) => ipcRenderer.invoke('bots:create', draft),
+  updateBot: (id, change) => ipcRenderer.invoke('bots:update', id, change),
+  newBotConversation: (id) => ipcRenderer.invoke('bots:new-conversation', id),
+  removeBot: (id) => ipcRenderer.invoke('bots:remove', id),
+  onBotsChanged: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('bots:changed', handler)
+    return () => ipcRenderer.removeListener('bots:changed', handler)
+  },
   mobileStatus: () => ipcRenderer.invoke('mobile:status'),
   tailscaleState: () => ipcRenderer.invoke('mobile:tailscale'),
   tailscaleServe: (on) => ipcRenderer.invoke('mobile:serve', on),
