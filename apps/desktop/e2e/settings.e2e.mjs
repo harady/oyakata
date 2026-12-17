@@ -530,7 +530,7 @@ try {
   check('and with its default model', (await form.locator('.model-chip').innerText()) === 'gpt-test-model')
   check('and its default permissions', (await form.locator('.permission-chip').innerText()) === 'Read only')
   check('terminal becomes the primary start action', (await form.locator('button.start').innerText()).includes('Start in the terminal'))
-  check('chat is still available for this session', (await form.locator('.new-foot .link-button').innerText()).includes('Start chat'))
+  check('chat is still available for this session', (await form.locator('.new-foot .link-button:not(.new-bot)').innerText()).includes('Start chat'))
   await shot('settings-4-form-defaults.png')
   await form.getByRole('radio', { name: /^Claude/ }).click()
   check('another agent starts from its own defaults', (await form.locator('.model-chip').innerText()) === 'Default model')

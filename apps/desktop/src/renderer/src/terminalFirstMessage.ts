@@ -56,7 +56,7 @@ export function sendWhenReady(
     let tick = since
     const timer = setInterval(() => {
       const e = entries.get(sessionId)
-      const running = !!e && e.status !== 'not-started' && e.status !== 'exited'
+      const running = !!e && e.status !== 'not-started' && e.status !== 'exited' && (!turnCome || turnCome())
       const now = Date.now()
       // Time this look came late does not count (see above).
       if (sleptThrough(now - tick)) since += now - tick
@@ -106,7 +106,7 @@ export function sendWhenReady(
       // A session started a moment ago is known to run in the stream mode only once its pane has
       // made its entry: then it takes the message as soon as it runs, with no screen to wait for.
       if (e?.stream) {
-        if (e.status !== 'not-started' && e.status !== 'exited') finish(sendMessage(sessionId, m.text, m.vendor, m.attachments))
+        if (e.status !== 'not-started' && e.status !== 'exited' && (!turnCome || turnCome())) finish(sendMessage(sessionId, m.text, m.vendor, m.attachments))
         return
       }
       if (!e || !d?.opened || replaying(d) || e.status === 'not-started' || !m.lastOutputAt) return

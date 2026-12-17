@@ -658,6 +658,7 @@ try {
   const sentAt = sentQuestion.locator('.chat-sent-at')
   check('a sent message hides when it was sent until the pointer is on it', (await sentAt.evaluate((el) => getComputedStyle(el).opacity)) === '0')
   await sentQuestion.hover()
+  check('a terminal conversation has no edit or fork action', await sentQuestion.getByRole('button', { name: /Edit message|Fork from here/ }).count() === 0)
   check('and then says how long ago, first among its actions', await soon(async () =>
     (await sentAt.evaluate((el) => getComputedStyle(el).opacity)) === '1' && (await sentAt.innerText()) === '3 d ago'
       && (await sentQuestion.locator('.chat-user-actions > *').first().getAttribute('class')) === 'chat-sent-at'))

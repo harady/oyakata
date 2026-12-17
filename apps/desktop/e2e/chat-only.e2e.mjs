@@ -1090,7 +1090,7 @@ try {
   const writeMessage = page.locator('.chat-user').filter({ has: page.locator('.chat-user-text', { hasText: /^write$/ }) })
   await writeMessage.hover()
   await writeMessage.getByRole('button', { name: 'Rewind to here' }).click()
-  check('a message whose turn wrote a file offers to restore the code too', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|') === 'Restore code and conversation|Restore conversation|Restore code|Continue in a new chat|Never mind', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|'))
+  check('a message whose turn wrote a file offers to restore the code too', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|') === 'Restore code and conversation|Restore conversation|Restore code|Fork from here|Never mind', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|'))
   check('and says which files change, and what is not put back', (await rewindMenu.innerText()).includes('note.txt') && (await rewindMenu.innerText()).includes('not put back'), await rewindMenu.innerText())
   await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-rewind-code.png') })
   const copyRecords = await copiedRecords(copyId, before)
@@ -1104,7 +1104,7 @@ try {
   check('then the conversation goes on from before it', await until(() => !!refork()) && refork()[refork().indexOf('--resume-session-at') + 1] === writeRecord?.parentUuid, JSON.stringify(refork()))
   check('the menu closes once done', await until(async () => (await rewindMenu.count()) === 0))
 
-  // Continue in a new chat: a copy of the conversation up to before the message in a new tab, the
+  // Fork from here: a copy of the conversation up to before the message in a new tab, the
   // message in its box, and the chat as it was left alone.
   await until(async () => (await page.locator(".composer .stop").count()) === 0)
   // The conversation the chat holds now: where the last rewind above went on from.
@@ -1121,13 +1121,80 @@ try {
   await oldTyped.getByRole('button', { name: 'Rewind to here' }).click()
   const forkTabs = await page.locator('.pane .tab').count()
   const launchesAtFork = launches().length
-  await rewindMenu.getByRole('menuitem', { name: 'Continue in a new chat' }).click()
-  check('Continue in a new chat opens a new tab', await until(async () => (await page.locator('.pane .tab').count()) === forkTabs + 1), String(forkTabs))
+  await rewindMenu.getByRole('menuitem', { name: 'Fork from here' }).click()
+  check('Fork from here in the rewind menu opens a new tab', await until(async () => (await page.locator('.pane .tab').count()) === forkTabs + 1), String(forkTabs))
   const forkLaunch = () => launches().slice(launchesAtFork).find((a) => a.includes('--fork-session') && a.includes('--resume-session-at'))
   check('it starts from this conversation, at the record before the message', await until(() => !!oldMessage && !!forkLaunch()) && forkLaunch()[forkLaunch().indexOf('--resume') + 1] === forkSource && forkLaunch()[forkLaunch().indexOf('--resume-session-at') + 1] === oldMessage.parentUuid, JSON.stringify([forkSource, oldText, oldMessage?.parentUuid, launches().slice(launchesAtFork)]))
   check('the chat it was made from is left as it was', JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_chat')?.vendorSessionId === forkSource, savedSource())
   check('the new chat has the message in its box', await until(async () => (await box.inputValue()).includes(oldText)), await box.inputValue())
   await page.locator('.pane .tab').first().click()
+
+  // A text edit is separate from both the original conversation and the current draft.
+  await oldTyped.getByRole('button', { name: 'Fork from here' }).click()
+  check('the shortcut forks the same message without sending it', await until(async () =>
+    (await page.locator('.pane .tab').count()) === forkTabs + 2 && (await box.inputValue()) === oldText &&
+    launches().slice(launchesAtFork).filter((a) => a.includes('--resume-session-at') && a[a.indexOf('--resume-session-at') + 1] === oldMessage.parentUuid).length === 2))
+  await page.locator('.pane .tab').first().click()
+  await box.fill('A separate draft')
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.locator('.modal.settings').getByRole('radio', { name: '日本語' }).click()
+  await page.keyboard.press('Escape')
+  const editButton = oldTyped.getByRole('button', { name: 'メッセージを編集' })
+  check('edit stays hidden until the message is hovered or focused', await editButton.evaluate((el) => getComputedStyle(el).opacity === '0'))
+  await oldTyped.hover()
+  check('the message offers edit and fork together', await editButton.evaluate((el) => getComputedStyle(el).opacity === '1') &&
+    await oldTyped.getByRole('button', { name: 'ここから分岐' }).isVisible())
+  const rect = await oldTyped.boundingBox()
+  const actionWidth = Math.min(280, Math.floor(rect.width))
+  await captureWindow(app, join(shotsDir, 'chat-sent-actions.png'), {
+    x: Math.ceil(rect.x + rect.width) - actionWidth + 8, y: Math.floor(rect.y) - 8, width: actionWidth, height: Math.ceil(rect.height) + 16,
+  })
+  const editsBefore = launches().length
+  await editButton.click()
+  const inlineEdit = oldTyped.getByRole('region', { name: 'メッセージを編集中' })
+  const editBox = inlineEdit.getByRole('textbox')
+  await editBox.waitFor()
+  check('the editor replaces the message in place', !(await page.locator('dialog[open]').count()) &&
+    !(await oldTyped.locator('.chat-user-text, .chat-user-actions').count()) && await box.inputValue() === 'A separate draft')
+  check('editing focuses the selected message', await editBox.inputValue() === oldText && await editBox.evaluate((el) => el === document.activeElement))
+  await editBox.fill('Do not send this')
+  await page.keyboard.press('Escape')
+  check('Escape discards the edit without rewinding or touching the draft', await until(async () =>
+    !(await inlineEdit.count()) && await editButton.evaluate((el) => el === document.activeElement)) &&
+    launches().length === editsBefore && await box.inputValue() === 'A separate draft')
+  await editButton.click()
+  check('reopening the edit starts again from the original', await editBox.inputValue() === oldText)
+  await editBox.fill('Discard this too')
+  await inlineEdit.getByRole('button', { name: 'キャンセル' }).click()
+  check('Cancel restores the original bubble', await oldTyped.locator('.chat-user-text').innerText() === oldText && launches().length === editsBefore)
+  await editButton.click()
+  const changedPrompt = 'Explain the latest change.'
+  await editBox.fill(changedPrompt)
+  check('the inline editor clears the jump button', await until(() => inlineEdit.evaluate((el) => {
+    const jump = el.closest('.chat').querySelector('.chat-latest')
+    return !jump || el.getBoundingClientRect().bottom <= jump.getBoundingClientRect().top
+  })))
+  const editRect = await inlineEdit.boundingBox()
+  await captureWindow(app, join(shotsDir, 'chat-edit-message.png'), {
+    x: Math.floor(editRect.x) - 24, y: Math.floor(editRect.y) - 24, width: Math.ceil(editRect.width) + 48, height: Math.ceil(editRect.height) + 48,
+  })
+  const listRect = await page.locator('.chat-list').boundingBox()
+  await captureWindow(app, join(shotsDir, 'chat-edit-in-place.png'), {
+    x: Math.ceil(listRect.x), y: Math.ceil(listRect.y), width: Math.floor(listRect.width), height: Math.floor(listRect.height),
+  })
+  await inlineEdit.getByRole('button', { name: '送信', exact: true }).click()
+  check('the edited message gets an answer', await until(async () => (await page.locator('.chat-list').innerText()).includes('Got it: ' + changedPrompt)))
+  const editLaunch = launches().slice(editsBefore).find((a) => a.includes('--resume-session-at'))
+  check('editing resumes at the record before that message, leaving files alone', !!editLaunch &&
+    editLaunch[editLaunch.indexOf('--resume') + 1] === forkSource && editLaunch[editLaunch.indexOf('--resume-session-at') + 1] === oldMessage.parentUuid &&
+    !launches().slice(editsBefore).some((a) => a.includes('--rewind-files')))
+  check('the old message was replaced once and the draft was not sent', await until(async () =>
+    (await page.locator('.chat-user').getByText(changedPrompt, { exact: true }).count()) === 1 &&
+    (await page.locator('.chat-user').getByText(oldText, { exact: true }).count()) === 0) &&
+    !(await page.locator('.chat-list').innerText()).includes('A separate draft') && await box.inputValue() === 'A separate draft')
+  await page.getByRole('button', { name: '設定', exact: true }).click()
+  await page.locator('.modal.settings').getByRole('radiogroup', { name: '言語' }).getByRole('radio', { name: 'システムに合わせる' }).click()
+  await page.keyboard.press('Escape')
 
   // A turn begun with the menu open closes it: what it offers is never done to a working chat.
   await until(async () => (await page.locator('.composer .stop').count()) === 0)
