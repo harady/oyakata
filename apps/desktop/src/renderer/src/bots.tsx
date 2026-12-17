@@ -2,8 +2,8 @@
 // is shown with, and the dialog that makes one. Their rows are in the sidebar (sidebar.tsx).
 
 import { useEffect, useRef, useState } from 'react'
-import { BOT_NAME_MAX, BOT_PROJECTS_MAX, BOT_ROLE_MAX, BOT_VENDORS, folderName, hasLaunchOptions, vendorById, type Bot, type LaunchOptions, type VendorId } from '@oyakata/core'
-import { LaunchOptionFields, useAgentCheck } from './agents'
+import { BOT_NAME_MAX, BOT_PROJECTS_MAX, BOT_ROLE_MAX, BOT_VENDORS, folderName, hasLaunchOptions, vendorById, type Bot, type LaunchOptions, type Session, type VendorId } from '@oyakata/core'
+import { ChipMenu, MenuItem, MenuList, offeredPermissions, SessionOptionsChips } from './agents'
 import { t } from './i18n'
 
 /** The bots made, as the main process keeps them: read again each time they change. */
@@ -34,9 +34,33 @@ export function BotFace({ bot }: { bot: Pick<Bot, 'name' | 'color'> }) {
   return <span className="bot-face" data-color={bot.color} aria-hidden="true">{initial}</span>
 }
 
-function BotLaunchFields(props: { vendor: VendorId; command: string; value: LaunchOptions; onChange: (value: LaunchOptions) => void }) {
-  const { check } = useAgentCheck(props.vendor, props.command, undefined)
-  return <LaunchOptionFields vendor={props.vendor} check={check} value={props.value} onChange={props.onChange} />
+/**
+ * How the bot's conversations start, picked as under a chat: its agent, then the model (and effort)
+ * and the permission mode, from the same menus as the chips there.
+ */
+function BotStartPicks(props: { vendor: VendorId; onVendor: (vendor: VendorId) => void; command: string; launch: LaunchOptions; onLaunch: (launch: LaunchOptions) => void }) {
+  const { vendor, launch } = props
+  // The chips set a session's options; this one is only for them, never started.
+  const draft: Session = { id: 'bot-draft', vendor, cwd: '', title: '', createdAt: 0, draft: true, ...(Object.keys(launch).length ? { launch } : {}) }
+  const withOptions = hasLaunchOptions(vendor)
+  return (
+    <div className="bot-picks" role="group" aria-label={t('Agent')}>
+      <span className="field-name">{t('Agent')}</span>
+      {withOptions && <span className="field-name">{t('Model')}</span>}
+      {withOptions && offeredPermissions(vendor, launch.permission).length > 0 && <span className="field-name">{t('Permissions')}</span>}
+      <ChipMenu className="agent-chip" label={vendorById(vendor).label} title={t('Agent')}>
+        {(close) => (
+          <MenuList>
+            {BOT_VENDORS.map((v, i) => (
+              <MenuItem key={v} label={vendorById(v).label} digit={i + 1} checked={v === vendor}
+                onPick={() => { if (v !== vendor) props.onVendor(v); close() }} />
+            ))}
+          </MenuList>
+        )}
+      </ChipMenu>
+      {withOptions && <SessionOptionsChips session={draft} status="not-started" startsAsChat command={props.command} onApply={(next) => props.onLaunch(next)} />}
+    </div>
+  )
 }
 
 /** The words the main process gives for a bot it could not make, said in the page's language. */
@@ -92,18 +116,12 @@ export function CreateBotDialog(props: { vendor: VendorId; commandFor: (vendor: 
             <button type="button" aria-label={t('Remove {folder}', { folder: folderName(p) })} onClick={() => setProjects((list) => list.filter((x) => x !== p))}>×</button>
           </span>
         ))}
-        {projects.length < BOT_PROJECTS_MAX && <button type="button" onClick={() => void addFolder()}>{t('Add folder…')}</button>}
+        {projects.length < BOT_PROJECTS_MAX && <button type="button" className="mini" onClick={() => void addFolder()}>{t('Add folder…')}</button>}
       </div>
-      <label>
-        {t('Agent')}
-        <select value={vendor} onChange={(e) => { setVendor(e.target.value as VendorId); setLaunch({}) }}>
-          {BOT_VENDORS.map((v) => <option key={v} value={v}>{vendorById(v).label}</option>)}
-        </select>
-      </label>
-      {hasLaunchOptions(vendor) && <BotLaunchFields vendor={vendor} command={props.commandFor(vendor)} value={launch} onChange={setLaunch} />}
+      <BotStartPicks vendor={vendor} onVendor={(v) => { setVendor(v); setLaunch({}) }} command={props.commandFor(vendor)} launch={launch} onLaunch={setLaunch} />
       {error && <p role="alert" className="create-bot-error">{error}</p>}
       <footer>
-        <button disabled={making} onClick={props.onClose}>{t('Cancel')}</button>
+        <button className="mini" disabled={making} onClick={props.onClose}>{t('Cancel')}</button>
         <button className="primary" disabled={making} onClick={() => void create()}>{t(making ? 'Creating…' : 'Create')}</button>
       </footer>
     </dialog>

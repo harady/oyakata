@@ -672,9 +672,18 @@ button.p-branch:hover { text-decoration: underline; }
 .create-bot-folders .field-name { flex: 0 0 100%; }
 .create-bot-folder { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); font-size: 13px; }
 .create-bot-folder button { border: 0; background: transparent; color: var(--muted); padding: 0 4px; border-radius: 4px; }
-.create-bot .launch-options { margin-top: 10px; }
+.create-bot-folders .mini { padding: 3px 9px; }
+/* The agent, model and permission picks: the chips under a chat, drawn as fields. */
+.bot-picks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 8px; row-gap: 4px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+.bot-picks > .field-name { grid-row: 1; }
+.bot-picks > .chip-wrap { grid-row: 2; }
+.bot-picks > .chip-note { grid-row: 3; grid-column: 1 / -1; }
+.bot-picks .options-chip { position: relative; width: 100%; text-align: left; border: 1px solid var(--line); background: var(--field); color: var(--ink); padding: 5px 24px 5px 8px; font-size: 13px; }
+.bot-picks .options-chip:hover, .bot-picks .options-chip[aria-expanded='true'] { background: var(--field); border-color: var(--focus); }
+.bot-picks .options-chip::after { content: ''; position: absolute; right: 10px; top: calc(50% - 5px); width: 5px; height: 5px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 .create-bot-error { color: var(--ask); }
 .create-bot footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.create-bot footer .mini { padding: 5px 12px; font-size: 13px; }
 .browser-site-data { width: min(430px, calc(100vw - 32px)); color: var(--ink); }
 .browser-site-data::backdrop { background: var(--backdrop); }
 .browser-site-origin { overflow-wrap: anywhere; }
