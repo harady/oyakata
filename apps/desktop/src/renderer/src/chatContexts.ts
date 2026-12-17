@@ -47,9 +47,9 @@ export const Rewind = createContext<{
  * What a rewind puts back, as the agent's own rewind offers it: the files and the conversation,
  * only the conversation, or only the files; `fork`: a new chat from the conversation up to there, the
  * original kept. `after`: where the conversation stood before the
- * message `messageId`; `text`: the message, put back in the box.
+ * message `messageId`; `text`: put back in the box unless the user chose to send an edit.
  */
-export type RewindRequest = { text: string } & (
+export type RewindRequest = { text: string; resend?: boolean } & (
   | { vendor: 'claude'; mode: 'both' | 'conversation' | 'code' | 'fork'; after: string | null; messageId: string }
   | { vendor: 'codex'; beforeTurn: string }
 )

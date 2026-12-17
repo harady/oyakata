@@ -1129,6 +1129,53 @@ try {
   check('the new chat has the message in its box', await until(async () => (await box.inputValue()).includes(oldText)), await box.inputValue())
   await page.locator('.pane .tab').first().click()
 
+  // A text edit is separate from both the original conversation and the current draft.
+  await oldTyped.getByRole('button', { name: 'Fork from here' }).click()
+  check('the shortcut forks the same message without sending it', await until(async () =>
+    (await page.locator('.pane .tab').count()) === forkTabs + 2 && (await box.inputValue()) === oldText &&
+    launches().slice(launchesAtFork).filter((a) => a.includes('--resume-session-at') && a[a.indexOf('--resume-session-at') + 1] === oldMessage.parentUuid).length === 2))
+  await page.locator('.pane .tab').first().click()
+  await box.fill('A separate draft')
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.locator('.modal.settings').getByRole('radio', { name: '日本語' }).click()
+  await page.keyboard.press('Escape')
+  const editButton = oldTyped.getByRole('button', { name: 'メッセージを編集' })
+  check('edit stays hidden until the message is hovered or focused', await editButton.evaluate((el) => getComputedStyle(el).opacity === '0'))
+  await oldTyped.hover()
+  check('the message offers edit and fork together', await editButton.evaluate((el) => getComputedStyle(el).opacity === '1') &&
+    await oldTyped.getByRole('button', { name: 'ここから分岐' }).isVisible())
+  const rect = await oldTyped.boundingBox()
+  await captureWindow(app, join(shotsDir, 'chat-sent-actions.png'), {
+    x: Math.floor(rect.x), y: Math.floor(rect.y), width: Math.ceil(rect.width), height: Math.ceil(rect.height),
+  })
+  const editsBefore = launches().length
+  await editButton.click()
+  const editDialog = page.getByRole('dialog', { name: 'メッセージを編集' })
+  const editBox = editDialog.getByRole('textbox')
+  check('editing focuses the selected message', await editBox.inputValue() === oldText && await editBox.evaluate((el) => el === document.activeElement))
+  await editBox.fill('Do not send this')
+  await page.keyboard.press('Escape')
+  check('Escape discards the edit without rewinding or touching the draft', await until(async () => !(await editDialog.count())) &&
+    launches().length === editsBefore && await box.inputValue() === 'A separate draft')
+  await editButton.click()
+  check('reopening the edit starts again from the original', await editBox.inputValue() === oldText)
+  const changedPrompt = 'Explain the latest change.'
+  await editBox.fill(changedPrompt)
+  await captureWindow(app, join(shotsDir, 'chat-edit-message.png'))
+  await editDialog.getByRole('button', { name: '再送信' }).click()
+  check('the edited message gets an answer', await until(async () => (await page.locator('.chat-list').innerText()).includes('Got it: ' + changedPrompt)))
+  const editLaunch = launches().slice(editsBefore).find((a) => a.includes('--resume-session-at'))
+  check('editing resumes at the record before that message, leaving files alone', !!editLaunch &&
+    editLaunch[editLaunch.indexOf('--resume') + 1] === forkSource && editLaunch[editLaunch.indexOf('--resume-session-at') + 1] === oldMessage.parentUuid &&
+    !launches().slice(editsBefore).some((a) => a.includes('--rewind-files')))
+  check('the old message was replaced once and the draft was not sent', await until(async () =>
+    (await page.locator('.chat-user').getByText(changedPrompt, { exact: true }).count()) === 1 &&
+    (await page.locator('.chat-user').getByText(oldText, { exact: true }).count()) === 0) &&
+    !(await page.locator('.chat-list').innerText()).includes('A separate draft') && await box.inputValue() === 'A separate draft')
+  await page.getByRole('button', { name: '設定', exact: true }).click()
+  await page.locator('.modal.settings').getByRole('radio', { name: 'システムに合わせる' }).click()
+  await page.keyboard.press('Escape')
+
   // A turn begun with the menu open closes it: what it offers is never done to a working chat.
   await until(async () => (await page.locator('.composer .stop').count()) === 0)
   const anyTyped = page.locator('.chat-user').last()

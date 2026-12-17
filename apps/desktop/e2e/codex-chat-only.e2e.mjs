@@ -59,6 +59,7 @@ const usageReset = Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60
 const THREAD = '0a0b0c0d-1111-7222-8333-944455566677'
 const FORK = '0a0b0c0d-1111-7222-8333-944455566678'
 const REWOUND = '0a0b0c0d-1111-7222-8333-944455566679'
+const EDITED = '0a0b0c0d-1111-7222-8333-944455566680'
 const SIDE = '0a0b0c0d-1111-7222-8333-944455566680'
 const rejectEphemeral = join(userData, 'reject-ephemeral')
 // While this is there, the conversation reads back as Codex leaves one whose turn failed (a usage
@@ -174,7 +175,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
           out({ id: m.id, error: { code: -32602, message: 'Unknown rewind turn.' } })
           continue
         }
-        threadId = '${REWOUND}'
+        threadId = existsSync(rollout('${REWOUND}')) ? '${EDITED}' : '${REWOUND}'
         file = rollout(threadId)
         writeFileSync(file, lines.slice(0, at).map((line) => line + '\\n').join(''))
       } else {
@@ -816,6 +817,9 @@ try {
   check('a long reply shows as it comes', await until(async () => (await page.locator('.chat-streaming').innerText()).includes('Thinking for a long while')))
   const rewindButton = (prompt) => page.locator('.chat-user').filter({ has: page.getByText(prompt, { exact: true }) }).getByRole('button', { name: 'Rewind to here' })
   check('rewind is unavailable while Codex is working', await until(() => rewindButton('slow').isDisabled({ timeout: 1500 })))
+  const workingMessage = page.locator('.chat-user').filter({ has: page.getByText('slow', { exact: true }) })
+  check('edit and fork wait for Codex to finish too', await workingMessage.getByRole('button', { name: 'Edit message' }).isDisabled() &&
+    await workingMessage.getByRole('button', { name: 'Fork from here' }).isDisabled())
   // A permission mode chosen in the middle of the turn: the turn goes on (the session is not
   // started again, which would end it with nothing to say so); the next turn takes it.
   const serversBefore = appServers()
@@ -1113,6 +1117,26 @@ try {
   writeFileSync(currentFile, initialContents)
   await rewindSourceTab.click()
   check('rewind keeps the original history and its draft', await until(async () =>
+    (await history.innerText()).includes('Later prompt to leave behind') && (await box.inputValue()) === 'the original draft'))
+  // Edit a past message without using the draft or sending to the original thread.
+  const editable = history.locator('.chat-user').filter({ has: page.getByText('Edit this prompt', { exact: true }) })
+  const pencil = editable.getByRole('button', { name: 'Edit message' })
+  await editable.hover()
+  await pencil.click()
+  const editor = page.getByRole('dialog', { name: 'Edit message' })
+  const editedPrompt = 'Summarize the changes in two sentences.'
+  check('the editor starts with the selected text', await editor.getByRole('textbox').inputValue() === 'Edit this prompt')
+  await editor.getByRole('textbox').fill('   ')
+  check('an empty edit cannot be sent', await editor.getByRole('button', { name: 'Send again' }).isDisabled())
+  await editor.getByRole('textbox').fill(editedPrompt)
+  await editor.getByRole('button', { name: 'Send again' }).click()
+  check('the edited chat answers the new message', await until(async () => (await history.innerText()).includes('Got it: ' + editedPrompt)))
+  const editedTurns = sent().filter((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === editedPrompt))
+  check('the edit was sent once, to the new thread only', editedTurns.length === 1 && editedTurns[0].params.threadId === EDITED)
+  check('the new chat omits the replaced message and later turns', !(await history.innerText()).includes('Edit this prompt') &&
+    !(await history.innerText()).includes('Later prompt to leave behind'))
+  await rewindSourceTab.click()
+  check('editing kept the original messages and the original draft', await until(async () =>
     (await history.innerText()).includes('Later prompt to leave behind') && (await box.inputValue()) === 'the original draft'))
   await page.keyboard.press(command('Control+Shift+D'))
   const right = page.locator('.right-side')

@@ -1,7 +1,7 @@
 // One message of a chat's conversation: what the user sent (with what was pasted, and the offer to
 // rewind to it), what the agent answered, and what a command printed.
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { parseHandoff, parseSessionMail, type ChatItem, type Session } from '@oyakata/core'
+import { chatInput, parseHandoff, parseSessionMail, type ChatItem, type Session } from '@oyakata/core'
 import { ChatFindTarget, Rewind, SentNow, UndoClear, type RewindRequest } from './chatContexts'
 import { compactNumber } from './chatFormat'
 import { CopyTextButton, MessageText } from './chatMarkdown'
@@ -33,10 +33,45 @@ function PastedText(props: { text: string }) {
 
 type RewindMode = Extract<RewindRequest, { vendor: 'claude' }>['mode']
 
+function EditMessage(props: {
+  text: string
+  images: boolean
+  codex: boolean
+  busy: boolean
+  doing: boolean
+  failed: string
+  close: () => void
+  send: (text: string) => void
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [value, setValue] = useState(props.text)
+  const text = chatInput(value)
+  useEffect(() => { dialog.current?.showModal() }, [])
+  return (
+    <dialog ref={dialog} className="modal chat-edit" aria-label={t('Edit message')}
+      onCancel={(e) => { e.preventDefault(); if (!props.doing) props.close() }}>
+      <h2>{t('Edit message')}</h2>
+      <textarea dir="auto" aria-label={t('Edit message')} value={value} readOnly={props.doing}
+        onChange={(e) => setValue(e.target.value)} />
+      <p className="hint">{props.codex
+        ? t('Send in a new chat from before this message. Both chats use the same files.')
+        : t('Rewind the conversation to before this message and send the edit. Files stay as they are.')}</p>
+      {props.images && <p className="hint">{t('Pictures will not be sent again.')}</p>}
+      {(props.failed || props.busy) && <p role="alert" className="chat-rewind-failed">{props.failed || t('Available when the chat is idle')}</p>}
+      <footer>
+        <button type="button" className="mini" disabled={props.doing} onClick={props.close}>{t('Cancel')}</button>
+        <button type="button" className="primary" disabled={!text || props.busy || props.doing}
+          onClick={() => text && props.send(text)}>{t('Send again')}</button>
+      </footer>
+    </dialog>
+  )
+}
+
 /** "Rewind to here" beside a message the user typed, offering what the agent's own rewind does. */
 function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
   const rewind = useContext(Rewind)
   const [open, setOpen] = useState(false)
+  const [editing, setEditing] = useState(false)
   const [doing, setDoing] = useState(false)
   const [failed, setFailed] = useState('')
   const { item } = props
@@ -55,17 +90,23 @@ function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
   const text = item.parts ? item.parts.map((p) => p.text).join('\n') : item.text
   const close = () => {
     setOpen(false)
+    setEditing(false)
     setFailed('')
   }
-  const go = (mode: RewindMode) => {
+  const go = (mode: RewindMode, edit?: string) => {
+    if (doing || busy) return
     setDoing(true)
     setFailed('')
+    const message = { text: edit ?? text, resend: edit !== undefined }
     const request: RewindRequest = codex && point !== null
-      ? { vendor: 'codex', beforeTurn: point, text }
-      : { vendor: 'claude', mode, after: point, messageId: item.id, text }
-    void rewind.go(request).then((why) => {
+      ? { vendor: 'codex', beforeTurn: point, ...message }
+      : { vendor: 'claude', mode, after: point, messageId: item.id, ...message }
+    void rewind.go(request).catch(() => t('The message could not be sent. Try again in a moment.')).then((why) => {
       setDoing(false)
-      if (why) setFailed(why)
+      if (why) {
+        setFailed(why)
+        if (!editing) setOpen(true)
+      }
       else close()
     })
   }
@@ -76,17 +117,39 @@ function RewindOffer(props: { item: Extract<ChatItem, { kind: 'user' }> }) {
   )
   return (
     <div className={`chat-rewind${open ? ' open' : ''}`}>
+      {point !== null && (
+        <button type="button" className="chat-rewind-button" disabled={busy || doing}
+          title={busy ? t('Available when the chat is idle') : t('Fork from here')} aria-label={t('Fork from here')}
+          onClick={() => go('fork')}>
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M2 8h2c4 0 4-5 8-5h2m-3-2 3 2-3 3M4 8c4 0 4 5 8 5h2m-3-3 3 3-3 2" />
+          </svg>
+        </button>
+      )}
       <button
         type="button"
         className="chat-rewind-button"
-        disabled={rewind.busy}
+        disabled={busy || doing}
         title={rewind.busy ? t('Available when the chat is idle') : t('Rewind to here')}
         aria-label={t('Rewind to here')}
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
-        ↶
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M2 2v4h4M2 6a6 6 0 1 1 .6 5" />
+        </svg>
       </button>
+      {text.trim() && (
+        <button type="button" className="chat-rewind-button" disabled={busy || doing}
+          title={busy ? t('Available when the chat is idle') : t('Edit message')} aria-label={t('Edit message')}
+          onClick={() => { close(); setEditing(true) }}>
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="m2 11 9-9a2.12 2.12 0 0 1 3 3l-9 9H2zM10 3l3 3" />
+          </svg>
+        </button>
+      )}
+      {editing && <EditMessage text={text} images={item.images.length > 0} codex={codex} busy={busy}
+        doing={doing} failed={failed} close={close} send={(value) => go('conversation', value)} />}
       {open && (
         <div className="chat-rewind-menu" role="menu" onKeyDown={(e) => e.key === 'Escape' && close()}>
           <p className="chat-rewind-note">
@@ -216,8 +279,8 @@ export function ChatMessage(props: { item: ChatItem }) {
             : item.text && <div className="chat-user-text" dir="auto">{item.text}</div>}
           {copyable || item.at !== undefined ? <div className="chat-user-actions">
             {item.at !== undefined && <SentTime at={item.at} />}
-            {copyable && <CopyTextButton label="Copy message" read={() => item.text} />}
             <RewindOffer item={item} />
+            {copyable && <CopyTextButton label="Copy message" read={() => item.text} />}
           </div> : <RewindOffer item={item} />}
         </div>
       )
