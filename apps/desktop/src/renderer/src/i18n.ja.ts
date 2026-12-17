@@ -341,6 +341,7 @@ export const ja: Readonly<Record<string, string>> = {
   'This agent cannot be a bot yet.': 'このエージェントは、まだボットにできません。',
   'Click to open its conversation': 'クリックで会話を開きます',
   '{n} at work': '{n} つ作業中',
+  '{n} open items': '未完了の案件 {n} 件',
   'Workbench {n}': 'ワークベンチ {n}',
   'Workbench name': 'ワークベンチの名前',
   'Session name': 'セッションの名前',

@@ -56,6 +56,7 @@ import * as terminals from './terminalPool'
 import { AgentMark, BranchIcon } from './agentMark'
 import { ArchivedView } from './archivedView'
 import { t } from './i18n'
+import { itemsOf, useItems } from './items'
 import { ChecksMark, PullRequestActivityDialog } from './checks'
 import { PullRequestMergeDialog, PullRequestReviewersDialog } from './pullRequestLand'
 import { GitHubIssuesDialog } from './githubIssues'
@@ -289,6 +290,7 @@ function SidebarLists(props: {
     saveListView(view)
   }
   const statusOf = (id: string) => props.statuses[id] ?? terminals.statusOf(id)
+  const items = useItems()
   // Drafts (New session pages) are listed once they start; archived sessions go at the end, folded.
   // A bot's conversations are listed under it (see the Bots group), not with the projects.
   const isBotSession = botSessionTest(props.bots, window.oyakata.platform)
@@ -653,7 +655,9 @@ function SidebarLists(props: {
                 // Its work is shown under it at first, as it is in its workbench.
                 const open = !isFolded(`fold:bot:${b.id}`)
                 const atWork = work.filter((s) => ['working', 'background'].includes(statusOf(s.id))).length
-                const line = b.paused ? t('Paused') : home?.note || (atWork ? t('{n} at work', { n: atWork }) : '')
+                const own = itemsOf(items, b.id)
+                // One line under its name: its question for you first, then why it is stopped, then what it does.
+                const line = own.ask?.ask?.question || (b.paused ? t('Paused') : home?.note || (atWork ? t('{n} at work', { n: atWork }) : ''))
                 return (
                   <Fragment key={b.id}>
                     <li className={w && w.id === props.state.activeWorkbenchId ? 'on' : ''}>
@@ -669,10 +673,10 @@ function SidebarLists(props: {
                         <BotFace bot={b} />
                         <span className="bot-text">
                           <span className="wb-name">{b.name}</span>
-                          {line && <span className="bot-line">{line}</span>}
+                          {line && <span className={own.ask ? 'bot-line asks' : 'bot-line'}>{line}</span>}
                         </span>
                         {props.elsewhere.has(b.workbenchId) && <WindowIcon className="wb-elsewhere" label={t('In another window')} />}
-                        {!open && work.length > 0 && <span className="wb-count" title={t('{n} sessions', { n: work.length })}>{work.length}</span>}
+                        {own.open.length > 0 && <span className="wb-count" title={t('{n} open items', { n: own.open.length })}>{own.open.length}</span>}
                         {w && <AttentionBadge summary={workbenchAttention(w, statusOf)} />}
                       </button>
                     </li>
