@@ -556,7 +556,12 @@ try {
   await line.click({ button: 'right', position: { x: 12, y: 8 } })
   const referenceAction = page.getByRole('menuitem', { name: /Reference selection in chat/ })
   await referenceAction.waitFor({ timeout: 5000 })
-  await shot('editor-reference-menu.png')
+  // The editor installs the menu's mouse-up handler 100 ms after rendering it.
+  // Wait on the same event loop while capturing the menu, which can paint sooner.
+  await Promise.all([
+    referenceAction.evaluate(() => new Promise((done) => setTimeout(done, 100))),
+    shot('editor-reference-menu.png'),
+  ])
   await referenceAction.click({ timeout: 5000 })
   const inserted = await until(page, async () => await recentBox.inputValue({ timeout: 500 }) === 'Review @src/reference.ts#L1-2 the output')
   check('the right-click action inserts the saved range at the caret in the most recent chat', inserted,
