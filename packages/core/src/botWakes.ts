@@ -8,6 +8,7 @@
 import type { Bot, BotLimits } from './bots.ts'
 import type { Item } from './items.ts'
 import { currentWindows, type VendorUsage } from './usage.ts'
+import type { SessionStatus } from './status.ts'
 
 /** Something that came in for a bot, kept until it is given to its work conversation. */
 export interface BotInboxEntry {
@@ -177,6 +178,14 @@ export function botWakeMessage(entries: readonly BotInboxEntry[]): { text: strin
 /** Whether a bot's work conversation is replaced by a new one before it wakes: on a new day, or once it has read too much. */
 export function botWorkConversationStale(startedAt: number, now: number, contextTokens: number | undefined): boolean {
   return startOfLocalDay(startedAt) !== startOfLocalDay(now) || (contextTokens ?? 0) > BOT_WORK_TOKENS_MAX
+}
+
+/**
+ * Whether a bot's work conversation is shown to the person (in Your turn, and on the phone): only
+ * while it asks their permission. Its finished turns are the bot's.
+ */
+export function botWorkShown(status: SessionStatus | undefined): boolean {
+  return status === 'needs-approval'
 }
 
 /** An item in progress, none of whose sessions has been at work for this long, has gone quiet. */

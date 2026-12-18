@@ -9,6 +9,7 @@ import {
   botWakeDecision,
   botWakeMessage,
   botWorkConversationStale,
+  botWorkShown,
   itemBot,
   localDayKey,
   nextLocalMidnight,
@@ -77,6 +78,11 @@ test('what came in is given oldest first, each with where it came from, cut when
   assert.match(many.text, new RegExp(`${7 - many.given.length} more came in; you are given them next time`))
   for (const e of all) assert.equal(many.text.includes(`m${all.indexOf(e)} `), many.given.includes(e))
   assert.match(botWakeMessage([{ at: NOON, kind: 'report', from: 's_a', text: 'y'.repeat(10_000) }]).text, /^\[Oyakata: for you, as a bot\] One thing came in/)
+})
+
+test('a work conversation is shown to the person only while it asks their permission', () => {
+  assert.equal(botWorkShown('needs-approval'), true)
+  for (const status of ['waiting', 'quiet', 'working', 'running', 'exited', 'not-started', undefined] as const) assert.equal(botWorkShown(status), false)
 })
 
 test('a work conversation is replaced on a new day, or once it has read too much', () => {
