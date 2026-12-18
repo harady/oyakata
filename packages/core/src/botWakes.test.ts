@@ -1,0 +1,123 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  BOT_GATHER_MS,
+  BOT_GATHER_SLOW_MS,
+  BOT_WAKE_TEXT_MAX,
+  ITEM_QUIET_ACTIVE_MS,
+  ITEM_QUIET_WAITING_MS,
+  botWakeDecision,
+  botWakeMessage,
+  botWorkConversationStale,
+  botWorkShown,
+  itemBot,
+  localDayKey,
+  nextLocalMidnight,
+  quietItems,
+  startOfLocalDay,
+  wakesAllowedToday,
+  wakesToday,
+  isPersonsPrompt,
+  type BotWakeInput,
+  type Item,
+  type VendorUsage,
+} from './index.ts'
+
+const NOON = new Date(2026, 11, 18, 12, 0, 0).getTime()
+const base: BotWakeInput = { now: NOON, firstAt: NOON - BOT_GATHER_MS, wakes: 0, allowed: 30, limits: { usagePercent: 80 }, paused: false, usage: null, busy: false }
+const usage = (percent: number, resetsAt: number | null = NOON + 3_600_000): VendorUsage => ({ vendor: 'claude', state: 'ok', windows: [{ label: '5h', usedPercent: 20, resetsAt }, { label: 'Week', usedPercent: percent, resetsAt }], readAt: NOON })
+
+test('the day is counted from midnight on this computer, and the extra wakes are for the day they were given', () => {
+  assert.equal(new Date(startOfLocalDay(NOON)).getHours(), 0)
+  assert.equal(nextLocalMidnight(NOON) - startOfLocalDay(NOON), 24 * 3_600_000)
+  assert.equal(localDayKey(NOON), '2026-12-18')
+  assert.equal(wakesToday([startOfLocalDay(NOON) - 1, startOfLocalDay(NOON), NOON - 5, NOON + 5], NOON), 2)
+  assert.equal(wakesAllowedToday({ wakesPerDay: 30 }, { day: '2026-12-18', wakes: 10 }, NOON), 40)
+  assert.equal(wakesAllowedToday({ wakesPerDay: 30 }, { day: '2026-12-17', wakes: 10 }, NOON), 30)
+})
+
+test('what comes in waits ten minutes for more, then the end of the turn the bot is at', () => {
+  assert.deepEqual(botWakeDecision({ ...base, firstAt: null }), { kind: 'nothing' })
+  assert.deepEqual(botWakeDecision({ ...base, firstAt: NOON - 60_000 }), { kind: 'gather', until: NOON - 60_000 + BOT_GATHER_MS })
+  assert.deepEqual(botWakeDecision(base), { kind: 'now' })
+  assert.deepEqual(botWakeDecision({ ...base, busy: true }), { kind: 'busy' })
+})
+
+test('once half of the day’s wakes are used, what comes in waits thirty minutes', () => {
+  assert.deepEqual(botWakeDecision({ ...base, wakes: 14 }), { kind: 'now' })
+  assert.deepEqual(botWakeDecision({ ...base, wakes: 15 }), { kind: 'gather', until: base.firstAt! + BOT_GATHER_SLOW_MS })
+})
+
+test('a bot does not wake by itself when paused, past its wakes for today or past its usage limit', () => {
+  assert.deepEqual(botWakeDecision({ ...base, paused: true }), { kind: 'stopped', stop: { kind: 'paused' } })
+  assert.deepEqual(botWakeDecision({ ...base, wakes: 30 }), { kind: 'stopped', stop: { kind: 'limit', until: nextLocalMidnight(NOON) } })
+  assert.deepEqual(botWakeDecision({ ...base, wakes: 30, allowed: 40 }), { kind: 'gather', until: base.firstAt! + BOT_GATHER_SLOW_MS })
+  assert.deepEqual(botWakeDecision({ ...base, usage: usage(82) }), { kind: 'stopped', stop: { kind: 'usage', percent: 82, label: 'Week', until: NOON + 3_600_000 } })
+  assert.deepEqual(botWakeDecision({ ...base, usage: usage(79) }), { kind: 'now' })
+  // A window already reset counts no more; usage not read counts not at all.
+  assert.deepEqual(botWakeDecision({ ...base, usage: usage(95, NOON - 1) }), { kind: 'now' })
+  assert.deepEqual(botWakeDecision({ ...base, usage: { ...usage(95), state: 'unavailable' } }), { kind: 'now' })
+})
+
+test('what came in is given oldest first, each with where it came from, cut when long', () => {
+  const { text, given } = botWakeMessage([
+    { at: NOON, kind: 'mail', from: 's_b', fromTitle: 'Docs', text: 'Shall I go on?' },
+    { at: NOON - 60_000, kind: 'report', from: 's_a', fromTitle: 'Build', text: 'Built.' },
+    { at: NOON + 60_000, kind: 'item', item: 4, text: 'Quiet for 2 hours.' },
+  ])
+  assert.match(text, /^\[Oyakata: for you, as a bot\] 3 things came in/)
+  assert.equal(given.length, 3)
+  assert.equal(isPersonsPrompt(text), false)
+  assert.ok(text.indexOf('1. Report from "Build" (session s_a), 11:59:\nBuilt.') < text.indexOf('2. Message from "Docs" (session s_b), 12:00:\nShall I go on?'))
+  assert.match(text, /3\. Item #4, 12:01:\nQuiet for 2 hours\./)
+  // Past the most a wake gives, the rest is left for the next, and only what was given is named as given.
+  const all = Array.from({ length: 7 }, (_, i) => ({ at: NOON + i, kind: 'report' as const, from: `s_${i}`, text: `m${i} ` + 'x'.repeat(4_000) }))
+  const many = botWakeMessage(all)
+  assert.ok(many.text.length < BOT_WAKE_TEXT_MAX + 2_000)
+  assert.ok(many.given.length > 0 && many.given.length < 7)
+  assert.match(many.text, new RegExp(`${7 - many.given.length} more came in; you are given them next time`))
+  for (const e of all) assert.equal(many.text.includes(`m${all.indexOf(e)} `), many.given.includes(e))
+  assert.match(botWakeMessage([{ at: NOON, kind: 'report', from: 's_a', text: 'y'.repeat(10_000) }]).text, /^\[Oyakata: for you, as a bot\] One thing came in/)
+})
+
+test('a work conversation is shown to the person only while it asks their permission', () => {
+  assert.equal(botWorkShown('needs-approval'), true)
+  for (const status of ['waiting', 'quiet', 'working', 'running', 'exited', 'not-started', undefined] as const) assert.equal(botWorkShown(status), false)
+})
+
+test('a work conversation is replaced on a new day, or once it has read too much', () => {
+  assert.equal(botWorkConversationStale(NOON - 3_600_000, NOON, 50_000), false)
+  assert.equal(botWorkConversationStale(NOON - 3_600_000, NOON, 150_000), true)
+  assert.equal(botWorkConversationStale(startOfLocalDay(NOON) - 1, NOON, undefined), true)
+})
+
+function item(over: Partial<Item>): Item {
+  return { n: 1, title: 'Release', state: 'active', owner: { bot: 'bot_a' }, links: { sessions: [], urls: [] }, log: [], createdAt: 0, updatedAt: NOON - ITEM_QUIET_ACTIVE_MS, ...over }
+}
+
+test('an item gone quiet is found once while it stays as it is', () => {
+  const none = () => undefined
+  assert.equal(quietItems([item({})], NOON, none, new Set()).length, 1)
+  assert.equal(quietItems([item({ updatedAt: NOON - ITEM_QUIET_ACTIVE_MS + 1 })], NOON, none, new Set()).length, 0)
+  // A session of it at work, or at work lately, keeps it from being quiet.
+  const linked = item({ links: { sessions: ['s_a'], urls: [] } })
+  assert.equal(quietItems([linked], NOON, () => ({ working: true }), new Set()).length, 0)
+  assert.equal(quietItems([linked], NOON, () => ({ working: false, lastActiveAt: NOON - 60_000 }), new Set()).length, 0)
+  const [found] = quietItems([linked], NOON, () => ({ working: false, lastActiveAt: NOON - ITEM_QUIET_ACTIVE_MS }), new Set())
+  assert.match(found!.text, /none of its sessions has been at work for 2 hours/)
+  assert.equal(quietItems([linked], NOON, () => ({ working: false }), new Set([found!.key])).length, 0)
+  // Waiting: past its time to look again, or three days without one.
+  assert.equal(quietItems([item({ state: 'waiting', waitingFor: { text: 'review', until: NOON + 1 } })], NOON, none, new Set()).length, 0)
+  assert.match(quietItems([item({ state: 'waiting', waitingFor: { text: 'review', until: NOON } })], NOON, none, new Set())[0]!.text, /waiting for review, and its time to look again has come/)
+  assert.equal(quietItems([item({ state: 'waiting', waitingFor: { text: 'review' }, updatedAt: NOON - ITEM_QUIET_WAITING_MS + 1 })], NOON, none, new Set()).length, 0)
+  assert.equal(quietItems([item({ state: 'waiting', waitingFor: { text: 'review' }, updatedAt: NOON - ITEM_QUIET_WAITING_MS })], NOON, none, new Set()).length, 1)
+  // The others are not.
+  for (const state of ['planned', 'needs-you', 'done', 'canceled'] as const) assert.equal(quietItems([item({ state })], NOON, none, new Set()).length, 0)
+})
+
+test('an item belongs to a bot only while that bot is there', () => {
+  assert.equal(itemBot(item({}), [{ id: 'bot_a' }]), 'bot_a')
+  assert.equal(itemBot(item({}), [{ id: 'bot_b' }]), null)
+  assert.equal(itemBot(item({ owner: 'person' }), [{ id: 'bot_a' }]), null)
+  assert.equal(itemBot(item({ owner: { session: 's_a' } }), [{ id: 'bot_a' }]), null)
+})

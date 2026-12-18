@@ -19,6 +19,7 @@ import { stopScheduledTasks } from './scheduledTasks'
 import { hooksDir, hookSetup, removeQuietly } from './sessionHooks'
 import { leaveSessionHost, sessionHostRunning, stopSessionHostAndWait } from './sessionHost'
 import { keepMailForNextStart } from './sessionMail'
+import { stopBotWakes } from './botWakes'
 import { stopTray } from './tray'
 import { stopUpdater } from './updater'
 import { showWindow } from './windowManager'
@@ -205,6 +206,8 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     }
     // Before the sessions stop, or are left to the host: what is held for them waits for the next start.
     keepMailForNextStart()
+    // No bot is woken as the app goes: what is kept for them waits for the next start.
+    stopBotWakes()
     // A write of the state still on its way finishes first, so the one made as the app quits is
     // the last (an earlier one put in place after it would undo what came since). What is not
     // written yet is written then.

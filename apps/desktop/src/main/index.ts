@@ -25,6 +25,8 @@ import {
   mobileSnapshot,
   mobileItemAsks,
   itemAsks,
+  botWorkShown,
+  newId,
   type Item,
   phoneMayMarkRead,
   projectFolder,
@@ -54,7 +56,7 @@ import type { AgentEvent, TailscaleState } from '../shared/api'
 import { SubagentEnds } from '../shared/subagentEnds'
 import { cleanAttachments } from './attachments'
 import { DraftAttachments } from './draftAttachments'
-import { actInWindow, ANSWER_START_MS, INTO_TURN_ACT_MS, phoneAct, startScheduledRun } from './pageActs'
+import { actInWindow, ANSWER_START_MS, INTO_TURN_ACT_MS, phoneAct, startBotWork, startScheduledRun } from './pageActs'
 import { readOlderChat, readToolDetail, unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseSession, SETTLING_EVENTS } from './approvals'
 import { holdSecret, secretFolderName, setupSecrets, sweepSecrets } from './secrets'
@@ -77,10 +79,11 @@ import { shownLines, terminalReadCommand } from './terminalRead'
 import { mailCompacting, mailNotTaken, mailStatusChanged, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { watchClaudeNames } from './claudeNames'
 import { watchCodexNames } from './codexNames'
-import { codexTurnEnded, startUsage } from './usage'
+import { codexTurnEnded, startUsage, usageOf } from './usage'
 import { startScheduledTasks } from './scheduledTasks'
 import { allItems, answerKeptItem, cancelBotItems, itemAnswerSent, itemAnswerStarting, itemsSessionStartedWork, onItemsChanged, startItems } from './items'
-import { onBotRemoved, startBots } from './bots'
+import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots } from './bots'
+import { botWakesRemoved, startBotWakes } from './botWakes'
 import { initMobile, mobileApproval, mobileChanged, mobilePush, mobilePushItem, mobileStatus, startMobile } from './mobile'
 import { initRelay, relayAfterSleep, relayStatus, setRelay } from './relay'
 import { keepWindowsAway, windowsToOpen } from './windowPlace'
@@ -251,6 +254,9 @@ function phoneSnapshot(): MobileSnapshot {
   const state = parseState(appState())
   if (!state) return { sessions: [], language: ui.language, start: { folders: [], agents: [] }, ...PHONE_SAYS }
   const shown = mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', ui.language)
+  // A bot's work conversation is listed only while it asks the person's permission: then it is their turn, and its note opens it.
+  const botWork = new Set(listBots().flatMap((b) => (b.workSessionId ? [b.workSessionId] : [])))
+  shown.sessions = shown.sessions.filter((s) => !botWork.has(s.id) || botWorkShown(s.status))
   for (const s of shown.sessions) if (phoneUnsentAt.has(s.id)) s.unsentAt = phoneUnsentAt.get(s.id)
   const asks = mobileItemAsks(allItems(), (id) => state.sessions.find((s) => s.id === id)?.title)
   return { ...shown, computer: { name: computerName(), version: app.getVersion() }, ...(asks.length ? { asks } : {}) }
@@ -818,6 +824,31 @@ app.whenReady().then(async () => {
   for (const { n, ask } of itemAsks(allItems())) pushedAsks.add(`${n} ${ask.at}`)
   onItemsChanged(itemsChangedForPhones)
   onBotRemoved(cancelBotItems)
+  // Bots wake by themselves for what comes in for them (see botWakes.ts).
+  startBotWakes(app.getPath('userData'), {
+    bots: listBots,
+    status: (id) => statuses.get(id)?.status,
+    session: (id) => {
+      const s = (appState() as AppState | null)?.sessions.find((x) => x.id === id)
+      return s ? { title: s.title, ...(s.archived ? { archived: true } : {}), ...(s.lastActiveAt !== undefined ? { lastActiveAt: s.lastActiveAt } : {}) } : undefined
+    },
+    context: contextOf,
+    usage: (bot) => usageOf(bot.vendor),
+    items: allItems,
+    newSessionId: () => newId('s'),
+    send: async (id, text) => (await actInWindow(id, { kind: 'mail', text }, PHONE_ACT_MS).catch(() => false)) === true,
+    // A bot's agent (Claude Code or Codex) tells a person's prompts from the app's, so its turns can be the bot's
+    // (see delegatedTurns.ts), its work conversation included before it is in the state.
+    delegate: (id) => delegated.asked(id),
+    start: async (bot, work, text) => {
+      const r = await startBotWork({ botId: bot.id, ...work, text })
+      return r.ok ? { ok: true, sent: r.sent === true } : r
+    },
+    setWorkSession: setBotWorkSession,
+    pause: pauseBot,
+    changed: () => send('bots:changed'),
+  })
+  onBotRemoved(botWakesRemoved)
   onWorkStarted(itemsSessionStartedWork)
   // Each page is told when the tasks or their runs change.
   startScheduledTasks(app.getPath('userData'), startScheduledRun, (sessionId) => workingNow.has(sessionId), () => {

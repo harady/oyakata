@@ -591,16 +591,16 @@ export function openHiddenDrawing(session: Session, e: Entry): Drawing {
 const startedToSend = new Set<string>()
 
 /** Sends a phone's message once the agent it was started for is ready; one that does not go in time is not sent later, and the phone is told. */
-export function sendForPhone(sessionId: string, text: string, files: { vendor: string; attachments: readonly ChatAttachment[] }, onDone?: (sent: boolean) => void): void {
+export function sendForPhone(sessionId: string, text: string, files: { vendor: string; attachments: readonly ChatAttachment[] }, onDone?: (sent: boolean) => void, stillWanted?: () => boolean): void {
   const done = (sent: boolean) => {
     onDone?.(sent)
     if (!sent) window.oyakata.phoneMessageNotSent(sessionId)
   }
-  sendWhenReady(sessionId, text, done, files, undefined, FIRST_MESSAGE_TIMEOUT_MS)
+  sendWhenReady(sessionId, text, done, files, stillWanted, FIRST_MESSAGE_TIMEOUT_MS)
 }
 
 /** Starts a session that is not running, unseen, and sends it `text` once its agent is ready; `onSent` hears whether it went. */
-export function startToSend(session: Session, text: string, attachments: readonly ChatAttachment[], onSent?: (sent: boolean) => void): void {
+export function startToSend(session: Session, text: string, attachments: readonly ChatAttachment[], onSent?: (sent: boolean) => void, stillWanted?: () => boolean): void {
   startedToSend.add(session.id)
   const e = ensure(session)
   if (e.status === 'exited' && !e.starting) restart(session)
@@ -608,7 +608,7 @@ export function startToSend(session: Session, text: string, attachments: readonl
   sendForPhone(session.id, text, { vendor: session.vendor, attachments }, (sent) => {
     startedToSend.delete(session.id)
     onSent?.(sent)
-  })
+  }, stillWanted)
 }
 
 /** The pause between two sessions started in turn, so a window opened on many is not slowed. */

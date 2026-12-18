@@ -1,10 +1,31 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { Bot, BotChange, BotDraft, LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
+import type { Bot, BotChange, BotDraft, BotStop, LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
 import type { BrowserAccessRequest, Item, MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, SecretRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PastTurn, PullRequestCheck } from '@oyakata/core'
 import type { AgentGoal, CodexGoalChange, GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestCommit, PullRequestFile, PullRequestToMerge, ProjectPullRequest, ShortcutKeyChoices, SystemRoom, UpdateChannel } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
+
+/** What a bot's row says of its waking by itself (see main/botWakes.ts). */
+export interface BotWakeInfo {
+  stop: BotStop | null
+  /** Why its last wake failed, when that paused it. */
+  failed?: string
+  /** How much is kept for it. */
+  kept: number
+  /** Its wakes today, and how many it has. */
+  wakes: number
+  allowed: number
+}
+
+/** A bot's wake: the text given to its work conversation (made first when new, the last one then put away). */
+export interface BotWorkStart {
+  botId: string
+  sessionId: string
+  isNew: boolean
+  previous?: string
+  text: string
+}
 import type { ChatOutline } from './chatOutline'
 
 /** Part of a conversation, from where a line starts to the end of its last whole line. */
@@ -615,11 +636,16 @@ export interface OyakataApi {
   phoneActDone(n: number, ok: boolean | 'unsure', why?: MailNotNow): void
   /** The message a phone started a session with did not go: its agent ended, or was not ready in time. */
   phoneMessageNotSent(sessionId: string): void
-  /** Scheduled tasks' runs this window is to start (see startScheduledRun in the main process), taken once. */
-  scheduledStarts(): Promise<{ n: number; task: ScheduledTask }[]>
-  /** One of them started (or why not). */
-  scheduledStarted(n: number, result: { ok: true; sessionId: string } | { ok: false; error: string }): void
+  /**
+   * Scheduled tasks' runs this window is to start (see startScheduledRun in the main process), and
+   * bots' wakes (what came in, for their work conversations: see startBotWork), taken once.
+   */
+  scheduledStarts(): Promise<({ n: number; task: ScheduledTask } | { n: number; bot: BotWorkStart })[]>
+  /** One of them started (or why not); for a bot's wake, whether what it was given went. */
+  scheduledStarted(n: number, result: { ok: true; sessionId: string; sent?: boolean } | { ok: false; error: string }): void
   onScheduledWaiting(listener: () => void): () => void
+  /** One of them the main process stopped waiting for: it is not to be done now. */
+  onScheduledExpired(listener: (n: number) => void): () => void
   /** The scheduled tasks and their latest runs. */
   scheduledTasks(): Promise<{ tasks: ScheduledTask[]; runs: Record<string, ScheduledRun[]> }>
   /** The items (see main/items.ts), and each change to them. */
@@ -651,6 +677,10 @@ export interface OyakataApi {
   /** Removes a bot's record. Its folder is left, and its path given back. */
   removeBot(id: string): Promise<{ ok: true; folder: string } | { ok: false; error: string }>
   onBotsChanged(listener: () => void): () => void
+  /** What each bot's row says of its waking by itself, by bot id (told of changes with onBotsChanged). */
+  botWakes(): Promise<Record<string, BotWakeInfo>>
+  /** "Allow 10 more today". */
+  allowMoreWakes(botId: string): Promise<void>
   mobileStatus(): Promise<MobileStatus>
   tailscaleState(): Promise<TailscaleState>
   /** Serves the phone's page through Tailscale (in the tailnet only), or stops. */

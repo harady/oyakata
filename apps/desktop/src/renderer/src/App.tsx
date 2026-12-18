@@ -167,6 +167,7 @@ import {
   type SessionStatus,
   type VendorId,
   yourTurnItems,
+  botWorkShown,
   vendorAccounts,
   type VendorAccount,
 } from '@oyakata/core'
@@ -1415,7 +1416,9 @@ export function App() {
     pageNotes: pageNotesSending,
     onEvenPanes: () => changeLayout((l) => evenLayout(l)),
   }
-  const turns = yourTurnItems(state, paneProps.statusOf).filter((item) => answered.get(item.session.id) !== item.since)
+  // A bot's work conversation is the bot's: the person's turn only when it asks their permission.
+  const botWork = new Set(bots.flatMap((b) => (b.workSessionId ? [b.workSessionId] : [])))
+  const turns = yourTurnItems(state, paneProps.statusOf).filter((item) => answered.get(item.session.id) !== item.since && (!botWork.has(item.session.id) || botWorkShown(item.status)))
   // Items' questions wait for the person too, in the same box, and the items done for them.
   const turnCount = turns.length + itemAsks.length + itemsDone.length
 

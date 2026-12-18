@@ -64,7 +64,7 @@ import { GitHubIssuesDialog } from './githubIssues'
 import { ProjectPullRequestsDialog } from './projectPullRequests'
 import { useDetachedWorktreePaths } from './gitHead'
 import { ScheduledTaskLinks } from './scheduled'
-import { BotFace } from './bots'
+import { BotFace, botStopText, useBotWakes } from './bots'
 import { SubagentDialog } from './subagentDialog'
 import { AttentionBadge, AttentionDot, ClockIcon, ListIcon, PinIcon, PullRequestBadge, StatusBadge, WindowIcon } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
@@ -216,8 +216,8 @@ function SidebarLists(props: {
   // Sessions whose finished subagents are shown one by one; folded at first, and not kept.
   const [openDoneChildren, setOpenDoneChildren] = useState<ReadonlySet<string>>(() => new Set())
   const [sleepingSessions, setSleepingSessions] = useState<ReadonlySet<string>>(() => new Set())
-  const [selectedWorktreeRows, setSelectedWorktreeRows] = useState<readonly string[]>([])
-  const worktreeSelectionAnchor = useRef<string | null>(null)
+  const [selectedSessionRows, setSelectedSessionRows] = useState<readonly string[]>([])
+  const selectionAnchor = useRef<string | null>(null)
   const [projectOrder, setProjectOrder] = useState(() => loadSidebarKeys(PROJECT_ORDER_KEY))
   const draggedProject = useRef<string | null>(null)
   const draggedWorkbench = useRef<Workbench | null>(null)
@@ -292,17 +292,18 @@ function SidebarLists(props: {
     return () => { for (const name of events) window.removeEventListener(name, release) }
   }, [sessionsPressed])
   const [projectDrop, setProjectDrop] = useState<string | null>(null)
-  const clearWorktreeSelection = () => {
-    setSelectedWorktreeRows([])
-    worktreeSelectionAnchor.current = null
+  const clearSessionSelection = () => {
+    setSelectedSessionRows([])
+    selectionAnchor.current = null
   }
   const changeListView = (view: ListView) => {
-    clearWorktreeSelection()
+    clearSessionSelection()
     setListView(view)
     saveListView(view)
   }
   const statusOf = (id: string) => props.statuses[id] ?? terminals.statusOf(id)
   const items = useItems()
+  const botWakes = useBotWakes()
   // Drafts (New session pages) are listed once they start; archived sessions go at the end, folded.
   // A bot's conversations are listed under it (see the Bots group), not with the projects.
   const isBotSession = botSessionTest(props.bots, window.oyakata.platform)
@@ -482,32 +483,45 @@ function SidebarLists(props: {
       rest: open ? quiet.filter((s, i) => i >= limit && !keptInSight.has(s.id)).length : 0,
     }
   }
-  const visibleWorktreeRows = groups
-    .filter((group) => !group.label || !isFolded(group.key))
-    .flatMap((group) => {
-      const { main, more } = splitGroup(group)
-      return [...main, ...more].filter((s) => s.worktree).map((s) => s.id)
-    })
-  const selectedHere = visibleWorktreeRows.filter((id) => selectedWorktreeRows.includes(id))
+  // Shift selects in the order shown, including children placed under their parents.
+  const groupRows = groups.map((group) => {
+    if (group.label && isFolded(group.key)) return []
+    const { open, main, more, count, rest } = splitGroup(group)
+    return [
+      ...nestStartedSessions(main),
+      ...(count ? [{ button: 'toggle' as const, open, count }] : []),
+      ...nestStartedSessions(more),
+      ...(rest ? [{ button: 'next' as const, open, count: Math.min(rest, MORE_STEP) }] : []),
+    ]
+  })
+  const visibleSessionRows = groupRows.flatMap((rows) => rows.flatMap((row) => 'session' in row ? [row.session.id] : []))
+  const visibleArchived = isFolded('open:archived') ? archived : []
+  for (const s of visibleArchived) visibleSessionRows.push(s.id)
+  const selected = new Set(selectedSessionRows)
+  const selectedHere = visibleSessionRows.filter((id) => selected.has(id))
   const clickSession = (event: ReactMouseEvent<HTMLButtonElement>, session: Session) => {
     const toggle = event.ctrlKey || event.metaKey
-    if (session.worktree && !event.altKey && (toggle || event.shiftKey)) {
-      const anchor = worktreeSelectionAnchor.current
-      const from = anchor ? visibleWorktreeRows.indexOf(anchor) : -1
-      const to = visibleWorktreeRows.indexOf(session.id)
+    if (toggle || event.shiftKey) {
+      const anchor = selectionAnchor.current
+      const from = anchor ? visibleSessionRows.indexOf(anchor) : -1
+      const to = visibleSessionRows.indexOf(session.id)
       if (event.shiftKey && from >= 0 && to >= 0) {
-        const range = visibleWorktreeRows.slice(Math.min(from, to), Math.max(from, to) + 1)
-        setSelectedWorktreeRows(toggle ? [...new Set([...selectedHere, ...range])] : range)
+        const range = visibleSessionRows.slice(Math.min(from, to), Math.max(from, to) + 1)
+        setSelectedSessionRows(toggle ? [...new Set([...selectedHere, ...range])] : range)
       } else {
-        worktreeSelectionAnchor.current = session.id
-        setSelectedWorktreeRows(toggle && !selectedHere.includes(session.id)
+        selectionAnchor.current = session.id
+        setSelectedSessionRows(toggle && !selected.has(session.id)
           ? [...selectedHere, session.id]
           : toggle ? selectedHere.filter((id) => id !== session.id) : [session.id])
       }
       return
     }
-    worktreeSelectionAnchor.current = session.worktree ? session.id : null
-    setSelectedWorktreeRows([])
+    selectionAnchor.current = session.id
+    setSelectedSessionRows([])
+    if (session.archived) {
+      setReading(session.id)
+      return
+    }
     // React also receives a click before the double-click event. Show the session only once.
     if (event.detail < 2) {
       if (sleepingSessions.has(session.id)) setSleepingSessions((previous) => {
@@ -568,7 +582,8 @@ function SidebarLists(props: {
     }
   }
   const menuFrom = rowMenu?.keyboardFrom ?? rowMenu?.from
-  const bulkArchive = !!menuSession && !!menuFrom && selectedHere.length > 1 && selectedHere.includes(menuSession.id)
+  const bulkMenu = !!menuSession && !!menuFrom && selectedHere.length > 1 && selectedHere.includes(menuSession.id) &&
+    sessionList.current?.contains(menuFrom)
   const canReorderProjects = listView.groupBy === 'folder' && !listView.statusFilter && groups.length > 1
   const saveProjectOrder = (keys: string[]) => {
     setProjectOrder(keys)
@@ -676,7 +691,11 @@ function SidebarLists(props: {
                 const atWork = work.filter((s) => ['working', 'background'].includes(statusOf(s.id))).length
                 const own = itemsOf(items, b.id)
                 // One line under its name: its question for you first, then why it is stopped, then what it does.
-                const line = own.ask?.ask?.question || (b.paused ? t('Paused') : home?.note || (atWork ? t('{n} at work', { n: atWork }) : ''))
+                const stop = botWakes[b.id]?.stop ?? (b.paused ? { kind: 'paused' as const } : null)
+                // Then, once it has woken by itself today, how many more times it may.
+                const wakes = botWakes[b.id]
+                const left = wakes && wakes.wakes > 0 ? t('{n} wakes left today', { n: Math.max(0, wakes.allowed - wakes.wakes) }) : ''
+                const line = own.ask?.ask?.question || (stop ? botStopText(stop) : home?.note || (atWork ? t('{n} at work', { n: atWork }) : left))
                 return (
                   <Fragment key={b.id}>
                     <li className={w && w.id === props.state.activeWorkbenchId ? 'on' : ''}>
@@ -1000,15 +1019,7 @@ function SidebarLists(props: {
                   )}
                   {!folded && (
                     <ul className="sessions">
-                      {(() => {
-                        const { open, main, more, count, rest } = splitGroup(g)
-                        return [
-                          ...nestStartedSessions(main),
-                          ...(count ? [{ button: 'toggle' as const, open, count }] : []),
-                          ...nestStartedSessions(more),
-                          ...(rest ? [{ button: 'next' as const, open, count: Math.min(rest, MORE_STEP) }] : []),
-                        ]
-                      })().map((row) => {
+                      {groupRows[index]!.map((row) => {
                         if ('button' in row) {
                           return (
                             <li key={`more:${row.button}`} className="more-sessions">
@@ -1087,7 +1098,7 @@ function SidebarLists(props: {
                               className={`session ${s.unread ? 'unread' : ''}${s.note ? ' has-note' : ''}${props.shownSessionIds.has(s.id) ? ' open' : ''}${props.focusedSessionId === s.id ? ' focused' : ''}`}
                               data-session-id={s.id}
                               data-vendor={s.vendor}
-                              aria-pressed={s.worktree ? selectedHere.includes(s.id) : undefined}
+                              aria-pressed={selected.has(s.id)}
                               aria-keyshortcuts="F2 Shift+F10 ContextMenu"
                               {...nestDrop(s)}
                               onClick={(e) => clickSession(e, s)}
@@ -1103,7 +1114,7 @@ function SidebarLists(props: {
                                 e.dataTransfer.setData(DRAG_TYPE, s.id)
                                 e.dataTransfer.effectAllowed = 'move'
                                 // A selected row drags the whole selection; another row, only itself.
-                                draggedSessions.current = selectedHere.length > 1 && selectedHere.includes(s.id) ? selectedHere : [s.id]
+                                draggedSessions.current = selectedHere.length > 1 && selected.has(s.id) ? selectedHere : [s.id]
                                 props.onDragStart(s.id)
                               }}
                               onDragEnd={() => {
@@ -1206,15 +1217,16 @@ function SidebarLists(props: {
                     </span>
                   </button>
                 </div>
-                {isFolded('open:archived') && (
+                {visibleArchived.length > 0 && (
                   <ul className="sessions">
-                    {archived.map((s) => (
+                    {visibleArchived.map((s) => (
                       <li key={s.id}>
                         <button
                           className="session"
                           data-vendor={s.vendor}
                           title={t('Click to read it. Unarchive brings it back.')}
-                          onClick={() => setReading(s.id)}
+                          aria-pressed={selected.has(s.id)}
+                          onClick={(e) => clickSession(e, s)}
                           onContextMenu={(e) => {
                             e.preventDefault()
                             setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
@@ -1270,32 +1282,41 @@ function SidebarLists(props: {
           actions={[
             { label: t('New conversation'), run: () => props.onNewBotConversation(menuBot.id) },
             { label: t('Bot settings…'), run: () => props.onBotSettings(menuBot.id) },
+            // Past its wakes for today: ten more, for today only.
+            ...(botWakes[menuBot.id]?.stop?.kind === 'limit' ? [{ label: t('Allow 10 more wakes today'), run: () => void window.oyakata.allowMoreWakes(menuBot.id) }] : []),
             { label: t('Remove bot…'), run: () => props.onRemoveBot(menuBot.id) },
           ]}
           onClose={closeBotMenu}
         />
       )}
-      {rowMenu && bulkArchive && menuFrom && (
+      {rowMenu && bulkMenu && menuFrom && (
         <PaneActionsMenu
           target={{ tab: null, x: rowMenu.x, y: rowMenu.y, from: menuFrom }}
-          label={t('Selected worktrees')}
+          label={t('Sessions')}
           actions={[
-            ...(selectedHere.some((id) => nestedParents.has(id)) ? [{ label: t('Make {count} selected sessions top-level', { count: selectedHere.length }), run: () => {
-              props.update((st) => setSessionsParent(st, selectedHere, ''))
-            } }] : []), {
-            label: t('Archive {count} selected sessions', { count: selectedHere.length }), run: () => {
-            props.onArchive(selectedHere)
-            setSelectedWorktreeRows([])
-            worktreeSelectionAnchor.current = null
-          } }, { label: t('Remove {count} selected sessions…', { count: selectedHere.length }), run: () => {
-            props.onRemoveMany(selectedHere)
-            setSelectedWorktreeRows([])
-            worktreeSelectionAnchor.current = null
-          } }]}
+            ...(selectedHere.every((id) => nestedParents.has(id)) ? [{
+              label: t('Make {count} selected sessions top-level', { count: selectedHere.length }),
+              run: () => props.update((st) => setSessionsParent(st, selectedHere, '')),
+            }] : []),
+            ...(!visibleArchived.some((s) => selected.has(s.id)) ? [{
+              label: t('Archive {count} selected sessions', { count: selectedHere.length }),
+              run: () => {
+                props.onArchive(selectedHere)
+                clearSessionSelection()
+              },
+            }] : []),
+            {
+              label: t('Remove {count} selected sessions…', { count: selectedHere.length }),
+              run: () => {
+                props.onRemoveMany(selectedHere)
+                clearSessionSelection()
+              },
+            },
+          ]}
           onClose={closeRowMenu}
         />
       )}
-      {rowMenu && menuSession && !bulkArchive && (
+      {rowMenu && menuSession && !bulkMenu && (
         <SessionRowMenu
           at={rowMenu}
           keyboardFrom={rowMenu.keyboardFrom}

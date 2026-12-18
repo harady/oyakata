@@ -4,6 +4,7 @@ import { app } from 'electron'
 import type { MailNotNow, MobileAct, ScheduledTask, SessionCommandAct, SessionMailAct } from '@oyakata/core'
 import { type AppWindow, openWindows, PHONE_ACT_MS, phoneActs, windowOf } from './mainContext'
 import type { ScheduledStart } from './scheduledTasks'
+import type { BotWorkStart } from '../shared/api'
 import { createWindow, foldLater, stopFolding } from './windowManager'
 import { keptWindowsAway } from './windowPlace'
 
@@ -30,12 +31,15 @@ function windowForPhone(sessionId: string): AppWindow | null {
 }
 
 /**
+ * How long an item's answer, or a bot's wake, to a session started for it may take to go: its
+ * agent is waited for up to 90 s (see sendForPhone).
+ */
+export const ANSWER_START_MS = 120_000
+
+/**
  * Does what a phone asked in a session's terminal, through a window's page; whether it was done.
  * A message from another session not typed in: `notTyped` hears why, as the page says.
  */
-/** How long an item's answer to a session started for it may take to go: its agent is waited for up to 90 s (see sendForPhone). */
-export const ANSWER_START_MS = 120_000
-
 export function phoneAct(sessionId: string, act: MobileAct | SessionMailAct | SessionCommandAct, notTyped?: (why: MailNotNow) => void): Promise<boolean> {
   return actInWindow(sessionId, act, PHONE_ACT_MS, notTyped).then((ok) => ok === true)
 }
@@ -64,7 +68,7 @@ export function actInWindow(sessionId: string, act: MobileAct | SessionMailAct |
 
 // Scheduled tasks' runs, started by a window's page (see scheduledTasks.ts): queued for it to take
 // (scheduled:starts), as a phone's acts are, with what to call once it has started the session.
-export const scheduledQueue = new Map<number, { n: number; task: ScheduledTask }[]>()
+export const scheduledQueue = new Map<number, ({ n: number; task: ScheduledTask } | { n: number; bot: BotWorkStart })[]>()
 export const scheduledDone = new Map<number, (result: ScheduledStart) => void>()
 let scheduledStarts = 0
 /** How long a page may take to start a run's session (a new worktree included). */
@@ -72,6 +76,15 @@ const SCHEDULED_START_MS = 90_000
 
 /** Starts a scheduled task's run, through a window's page: one made again, unseen, if folded. */
 export function startScheduledRun(task: ScheduledTask): Promise<ScheduledStart> {
+  return startInPage({ task }, SCHEDULED_START_MS)
+}
+
+/** Gives a bot's work conversation what came in for it, through a window's page; answered once it went (or did not). */
+export function startBotWork(bot: BotWorkStart): Promise<ScheduledStart> {
+  return startInPage({ bot }, ANSWER_START_MS)
+}
+
+function startInPage(what: { task: ScheduledTask } | { bot: BotWorkStart }, ms: number): Promise<ScheduledStart> {
   const w = windowForPhone('')
   if (!w) return Promise.resolve({ ok: false, error: 'The app has no window to start it from yet' })
   const unseen = !w.win.isVisible()
@@ -84,9 +97,15 @@ export function startScheduledRun(task: ScheduledTask): Promise<ScheduledStart> 
       if (unseen && !w.win.isDestroyed() && !w.win.isVisible() && !scheduledDone.size && !phoneActs.size) foldLater()
       resolve(result)
     }
-    const timer = setTimeout(() => done({ ok: false, error: 'The window did not start it in time' }), SCHEDULED_START_MS)
+    const timer = setTimeout(() => {
+      // Not to be done later: taken off the queue, and the page told (it may have taken it already).
+      const queued = scheduledQueue.get(w.pageId)
+      if (queued) scheduledQueue.set(w.pageId, queued.filter((q) => q.n !== n))
+      if (!w.win.isDestroyed()) w.win.webContents.send('scheduled:expired', n)
+      done({ ok: false, error: 'The window did not start it in time' })
+    }, ms)
     scheduledDone.set(n, done)
-    scheduledQueue.set(w.pageId, [...(scheduledQueue.get(w.pageId) ?? []), { n, task }])
+    scheduledQueue.set(w.pageId, [...(scheduledQueue.get(w.pageId) ?? []), { n, ...what }])
     if (!w.win.webContents.isLoading()) w.win.webContents.send('scheduled:waiting')
   })
 }
