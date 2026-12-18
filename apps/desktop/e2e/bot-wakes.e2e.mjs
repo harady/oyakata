@@ -2,7 +2,7 @@
 // not typed into its conversation with the person, and given together, once they have waited, to a
 // work conversation of its own, made in its folder and listed nowhere. Past its wakes for the day
 // it waits for tomorrow, or for more the person allows; a work conversation that cannot start
-// three times pauses it, saying why.
+// three times pauses it, saying why, in its row and in Your turn.
 //
 //   pnpm build && node e2e/bot-wakes.e2e.mjs
 //
@@ -183,6 +183,17 @@ try {
   check('and what came in is still kept', (await deskInfo())?.kept === 1, JSON.stringify(await deskInfo()))
   const deskRow = page.locator('.side-section.bots button.workbench.bot', { hasText: 'Desk' })
   check('its row says it is paused', await until(async () => (await deskRow.innerText()).includes('Paused')), await deskRow.innerText())
+  // Your turn has it, saying why, to be resumed or kept paused.
+  const turnButton = page.locator('.sidebar .side-turn')
+  check('it is in Your turn', await until(async () => (await turnButton.count()) === 1), await turnButton.innerText().catch(() => 'none'))
+  await turnButton.click()
+  const pausedRow = turnBox.locator('.turn-list > li', { hasText: 'Desk' })
+  await pausedRow.locator('.turn-pick').click()
+  check('as a paused bot, saying why', await until(async () => (await pausedRow.locator('.turn-meta').innerText().catch(() => '')).includes('Paused') && (await pausedRow.locator('.turn-done').innerText().catch(() => '')).startsWith('It could not wake by itself three times in a row: ')), await pausedRow.innerText().catch(() => 'no row'))
+  await captureWindow(app, join(shotsDir, 'bot-wakes-paused-turn.png'))
+  await pausedRow.getByRole('button', { name: 'Keep paused' }).click()
+  check('kept paused there, it leaves Your turn and stays paused', await until(async () => (await pausedRow.count()) === 0) && (await deskNow())?.paused === true && (await deskInfo())?.failedSeen === true, JSON.stringify(await deskInfo()))
+  await page.keyboard.press('Escape')
   rmSync(failFlag, { force: true })
   // Its settings saved, its folder is written again.
   await page.evaluate((id) => window.oyakata.updateBot(id, { role: 'Keep the desk.' }), desk.id)

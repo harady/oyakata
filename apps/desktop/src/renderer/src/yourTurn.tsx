@@ -2,11 +2,13 @@
 // another in one box. The first is open with its answer's last lines and the way to answer it; once
 // answered it leaves the list and the next one opens. The answers are those of the chat. Items'
 // questions (see items.ts) are among them, by how long each has waited, answered with their choices,
-// and the items a bot did for the person, shown once done until they mark them read.
+// and the items a bot did for the person, shown once done until they mark them read. A bot its
+// failed wakes paused is there too, to be resumed or kept paused.
 
 import { useState } from 'react'
 import { ITEM_DONE_SHOWN, vendorById, type Item, type ItemAsk, type Session, type TurnItem } from '@oyakata/core'
 import { AgentMark } from './agentMark'
+import { BotFace, type BotPausedByFailures } from './bots'
 import { t } from './i18n'
 import { Overlay } from './palettes'
 import { takeUp } from './takeUp'
@@ -15,7 +17,7 @@ import { TurnAnswer } from './turnAnswer'
 import { agoText } from './usage'
 import { ItemAnswer, type ItemAnswerDone, type ItemAnswerGiven } from './itemAnswer'
 
-type Row = { key: string; since: number } & ({ turn: TurnItem } | { item: Item & { ask: ItemAsk } } | { done: Item })
+type Row = { key: string; since: number } & ({ turn: TurnItem } | { item: Item & { ask: ItemAsk } } | { done: Item } | { paused: BotPausedByFailures })
 
 export function YourTurn(props: {
   items: readonly TurnItem[]
@@ -23,6 +25,8 @@ export function YourTurn(props: {
   asks: readonly (Item & { ask: ItemAsk })[]
   /** Items a bot did for the person, done and not yet seen. */
   done: readonly Item[]
+  /** Bots their failed wakes paused. */
+  paused: readonly BotPausedByFailures[]
   sessions: readonly Session[]
   onSent: (item: TurnItem) => void
   onOpen: (item: TurnItem) => void
@@ -46,6 +50,7 @@ export function YourTurn(props: {
     ...asks.map((item) => ({ key: `item:${item.n}:${item.ask.at}`, since: item.ask.at, item })),
     // Only the first of many, so the box stays short: the rest follow as these are read.
     ...props.done.slice(0, ITEM_DONE_SHOWN).map((done) => ({ key: `done:${done.n}:${done.closedAt}`, since: done.closedAt ?? done.updatedAt, done })),
+    ...props.paused.map((paused) => ({ key: `paused:${paused.bot.id}:${paused.at}`, since: paused.at, paused })),
   ].sort((a, b) => a.since - b.since)
   const open = rows.find((row) => row.key === picked) ?? rows[0]
   const now = Date.now()
@@ -59,6 +64,34 @@ export function YourTurn(props: {
         <ol className="turn-list">
           {rows.map((row) => {
             const expanded = row === open
+            if ('paused' in row) {
+              const { bot, at, failed } = row.paused
+              // The button goes with its row: the keyboard stays in the box.
+              const settle = (e: { currentTarget: HTMLElement }) => {
+                e.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus()
+                if (expanded) setPicked(null)
+              }
+              return (
+                <li key={row.key} className={expanded ? 'open' : ''}>
+                  <div className="turn-row">
+                    <button type="button" className="turn-pick" aria-expanded={expanded} onClick={() => setPicked(row.key)}>
+                      <BotFace bot={bot} />
+                      <span className="turn-title">{bot.name}</span>
+                      <span className="turn-meta">{[t('Bot'), t('Paused'), agoText(at, now)].join(' · ')}</span>
+                    </button>
+                    <button type="button" className="mini" onClick={(e) => {
+                      settle(e)
+                      window.oyakata.botFailureSeen(bot.id, at)
+                    }}>{t('Keep paused')}</button>
+                    <button type="button" className="mini" onClick={(e) => {
+                      settle(e)
+                      void window.oyakata.updateBot(bot.id, { paused: false })
+                    }}>{t('Resume')}</button>
+                  </div>
+                  {expanded && <p className="turn-done">{t('It could not wake by itself three times in a row: {reason}', { reason: failed })}</p>}
+                </li>
+              )
+            }
             if ('done' in row) {
               const { done } = row
               return (

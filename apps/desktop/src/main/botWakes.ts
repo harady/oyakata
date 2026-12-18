@@ -41,8 +41,10 @@ interface BotKept {
   failures: number
   /** When its work conversation started. */
   workStartedAt?: number
-  /** Why its last wake failed, while it is paused for it. */
+  /** Why its last wake failed, while it is paused for it; when it was paused for it, and whether the person has seen that in Your turn. */
   failed?: string
+  failedAt?: number
+  failedSeen?: true
 }
 
 export interface BotWakeParts {
@@ -109,6 +111,8 @@ function load(): void {
       failures: typeof b.failures === 'number' ? b.failures : 0,
       ...(typeof b.workStartedAt === 'number' ? { workStartedAt: b.workStartedAt } : {}),
       ...(typeof b.failed === 'string' ? { failed: b.failed } : {}),
+      ...(typeof b.failed === 'string' && typeof b.failedAt === 'number' ? { failedAt: b.failedAt } : {}),
+      ...(typeof b.failed === 'string' && b.failedSeen === true ? { failedSeen: true as const } : {}),
     })
   }
   if (Array.isArray(r.told)) for (const k of r.told) if (typeof k === 'string') told.add(k)
@@ -205,7 +209,17 @@ export function botWakeInfo(bot: Bot, now = Date.now()): BotWakeInfo {
   const wakes = wakesToday(k?.wakes ?? [], now)
   const allowed = wakesAllowedToday(bot.limits, k?.extra, now)
   const stop = botStop({ now, wakes, allowed, limits: bot.limits, paused: !!bot.paused, usage: parts?.usage(bot) })
-  return { stop, ...(bot.paused && k?.failed ? { failed: k.failed } : {}), kept: k?.inbox.length ?? 0, wakes, allowed }
+  const failed = bot.paused && k?.failed ? { failed: k.failed, ...(k.failedAt !== undefined ? { failedAt: k.failedAt } : {}), ...(k.failedSeen ? { failedSeen: true } : {}) } : {}
+  return { stop, ...failed, kept: k?.inbox.length ?? 0, wakes, allowed }
+}
+
+/** The person kept the bot paused after its wakes failed (`at`: when, as Your turn showed it): it leaves Your turn. */
+export function botFailureSeen(botId: string, at: number): void {
+  const k = kept.get(botId)
+  if (!k?.failed || k.failedAt !== at) return
+  k.failedSeen = true
+  save()
+  parts?.changed()
 }
 
 /** "Allow 10 more today": more wakes for today. */
@@ -258,6 +272,8 @@ export async function tick(now = Date.now()): Promise<void> {
     if (k?.failed && !bot.paused) {
       k.failures = 0
       delete k.failed
+      delete k.failedAt
+      delete k.failedSeen
       save()
     }
     if (!k || k.inbox.length === 0 || waking.has(bot.id)) continue
@@ -321,10 +337,14 @@ async function wake(bot: Bot, k: BotKept, now: number): Promise<void> {
       k.wakes = [...k.wakes, now]
       k.failures = 0
       delete k.failed
+      delete k.failedAt
+      delete k.failedSeen
     } else {
       k.failures += 1
       if (k.failures >= BOT_FAILURES_TO_PAUSE) {
         k.failed = result.ok ? 'What came in could not be given to its work conversation.' : result.error
+        k.failedAt = now
+        delete k.failedSeen
         p.pause(bot.id)
       }
     }
