@@ -69,7 +69,7 @@ export interface BotDraft {
 }
 
 /** What may be changed of a bot once it is made. Its folder never is. */
-export type BotChange = Partial<Pick<Bot, 'name' | 'role' | 'projects' | 'launch' | 'color' | 'limits'>> & { paused?: boolean; lookAround?: BotLookAround | null }
+export type BotChange = Partial<Pick<Bot, 'name' | 'role' | 'projects' | 'launch' | 'color'>> & { limits?: Partial<BotLimits>; paused?: boolean; lookAround?: BotLookAround | null }
 
 export const BOT_NAME_MAX = 60
 export const BOT_ROLE_MAX = 4000
