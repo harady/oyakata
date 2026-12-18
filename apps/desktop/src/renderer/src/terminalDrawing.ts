@@ -236,7 +236,9 @@ export function makeDrawing(session: Session, e: Entry): Drawing {
   const mutedReplies = muteReplayReplies(term, () => replaying(d))
   // Prefer the live prompt: editing and history can change its contents without typing text.
   // Until the terminal echoes the last edit, even a readable prompt can still show the old line.
-  let draftLength = 0
+  // History and bracketed paste can replace the line. Until a redraw confirms it is empty,
+  // treat an unknown length as a submission, even after a deletion.
+  let draftLength: number | null = 0
   term.onKey(({ key, domEvent }) => {
     if (key !== '\r' || domEvent.isComposing || composing.has(session.id) || replaying(d) || e.status === 'needs-approval') return
     const lines = screenLines(session.id, 40, { currentScreen: true })
@@ -248,17 +250,17 @@ export function makeDrawing(session: Session, e: Entry): Drawing {
       empty = e.vendor === 'codex' ? codexInputEmpty(text, lines)
         : claudeInputEmpty(text, !e.claudeDraftEdited && claudeCursorAtPromptStart(d))
     }
-    if (empty === false || (empty === null && draftLength > 0)) window.oyakata.notePrompt(session.id, 'terminal')
+    if (empty === false || (empty === null && draftLength !== 0)) window.oyakata.notePrompt(session.id, 'terminal')
   })
   term.onData((data) => {
     if (!mutedReplies && d.replaying) return
     // Forward terminal-generated focus reports without treating them as input.
     if (FOCUS_REPORT.test(data)) return void window.oyakata.write(session.id, data)
     if (data === '\r' || data === '\x03' || data === '\x1b' || data === '\x15') draftLength = 0
-    else if (data === '\x7f' || data === '\b' || data === '\x1b[3~') draftLength = Math.max(0, draftLength - 1)
-    else if (isTextKey(data) && !replaying(d) && e.status !== 'needs-approval') {
-      const typed = data.replace(/^\x1b\[200~|\x1b\[201~$/g, '')
-      if (draftLength || typed.trim()) draftLength += [...typed].length
+    else if (!replaying(d) && e.status !== 'needs-approval' && draftLength !== null) {
+      if (/^\x1b(?:\[|O)[AB]$/.test(data) || data.startsWith('\x1b[200~')) draftLength = null
+      else if (data === '\x7f' || data === '\b' || data === '\x1b[3~') draftLength = Math.max(0, draftLength - 1)
+      else if (isTextKey(data) && (draftLength || data.trim())) draftLength += [...data].length
     }
     forwardKeys(session.id, data, e.vendor === 'claude' && isTextKey(data) && sendLeftoverMailFirst(session.id))
     const at = Date.now()

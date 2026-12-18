@@ -166,16 +166,26 @@ try {
   cue('s_first', 'turn')
   await page.locator('.sidebar .session.unread', { hasText: 'First to wait' }).waitFor()
   check('empty Enter, including before Backspace is echoed, leaves automatic work unclaimed', await turn.count() === 0)
-  await tab('First to wait').click()
-  const history = page.locator('.pane .xterm-helper-textarea').first()
-  await history.press('ArrowUp')
-  check('Up recalls a prompt without typing any new text', await drawn('recalled'))
-  await history.press('Enter')
-  check('the history submission reaches the terminal', await until(page, async () => read('s_first.typed').split('\r').length >= 5))
+  for (const edit of [false, true]) {
+    await tab('First to wait').click()
+    await turn.waitFor({ state: 'hidden' })
+    const history = page.locator('.pane .xterm-helper-textarea').first()
+    const start = read('s_first.typed').length
+    await history.press('ArrowUp')
+    check('Up recalls a prompt without typing any new text', await drawn('recalled'))
+    // The stand-in leaves the recalled text on screen until Enter, even after Backspace.
+    if (edit) await history.press('Backspace')
+    await history.press('Enter')
+    check('the history submission reaches the terminal', await until(page, async () => {
+      const keys = read('s_first.typed').slice(start)
+      return edit ? /[\x7f\x08]\r/.test(keys) : keys.includes('\r')
+    }))
+    await tab('Main work').click()
+    cue('s_first', 'turn')
+    check(edit ? 'editing history before the redraw still counts' : 'a reply to a prompt from history is counted',
+      await until(page, async () => (await turn.count()) === 1 && (await turn.innerText()).includes('1')))
+  }
   const beforeTurn = read('s_first.typed')
-  await tab('Main work').click()
-  cue('s_first', 'turn')
-  check('a reply to a prompt from history is counted', await until(page, async () => (await turn.count()) === 1 && (await turn.innerText()).includes('1')))
   cue('s_second', 'ask')
   check('and so is a request for approval', await until(page, async () => (await turn.innerText()).includes('2')), await turn.innerText())
 
