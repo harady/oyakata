@@ -25,6 +25,7 @@ import {
   mobileSnapshot,
   mobileItemAsks,
   mobileItemsDone,
+  doneGist,
   itemAsks,
   itemsDoneUnseen,
   botWorkShown,
@@ -280,7 +281,7 @@ function itemsChangedForPhones(items: readonly Item[]): void {
     const key = doneKey(item)
     now.add(key)
     const ja = ui.language === 'ja'
-    if (!pushedAsks.has(key)) mobilePushItem({ n: item.n, title: ja ? `完了：${item.title}` : `Done: ${item.title}`, body: item.result ?? (ja ? '完了しました' : 'It is done.') })
+    if (!pushedAsks.has(key)) mobilePushItem({ n: item.n, title: ja ? `完了：${item.title}` : `Done: ${item.title}`, body: item.result ? doneGist(item.result).text : ja ? '完了しました' : 'It is done.' })
   }
   pushedAsks.clear()
   for (const key of now) pushedAsks.add(key)
@@ -731,6 +732,10 @@ app.whenReady().then(async () => {
         return phoneAct(sessionId, act.kind === 'message' && (status === 'not-started' || status === 'exited') ? { ...act, start: true } : act)
       },
       itemSeen: (n, at) => seeKeptItem(n, at),
+      itemResult: (n) => {
+        const item = allItems().find((i) => i.n === n && i.doneUnseen)
+        return item ? (item.result ?? '') : null
+      },
       markRead: (sessionId, since) => {
         if (!phoneMayMarkRead(phoneSnapshot().sessions, sessionId, since)) return false
         setUnread(sessionId, false)

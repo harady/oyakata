@@ -98,6 +98,9 @@ self.addEventListener('push', (event) => {
       // Notes of sessions looked at or answered since, elsewhere.
       const clear = Array.isArray(note.clear) ? note.clear : []
       if (clear.length) for (const n of await self.registration.getNotifications()) if (clear.includes(n.data && n.data.session)) n.close()
+      // And of items answered or seen since, elsewhere.
+      const clearItems = Array.isArray(note.clearItems) ? note.clearItems : []
+      if (clearItems.length) for (const n of await self.registration.getNotifications()) if (n.data && clearItems.includes(n.data.item)) n.close()
       // The page is in front: it shows the session already.
       const pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
       if (pages.some((p) => p.visibilityState === 'visible' && p.focused)) return

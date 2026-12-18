@@ -10,7 +10,7 @@
 import { turnSince } from './yourTurn.ts'
 import { folderName, hasChatView, recentFolders, vendorById, VENDORS, type AppState, type VendorId } from './index.ts'
 import type { SessionStatus } from './status.ts'
-import { ITEM_DONE_SHOWN, itemAsks, itemsDoneUnseen, type Item } from './items.ts'
+import { itemAsks, itemsDoneUnseen, type Item } from './items.ts'
 import type { KeyStep } from './agentPrompts.ts'
 import type { ApprovalAnswer } from './approval.ts'
 import type { ChatAttachment } from './chat.ts'
@@ -130,7 +130,7 @@ export interface MobileSnapshot {
   way?: { now: number; oldestPage: number }
   /** The items' questions waiting for the person (see items.ts), the longest waiting first; absent from an app without items. */
   asks?: MobileItemAsk[]
-  /** The first of the items a bot did for the person, done and not yet seen (see items.ts), and how many more there are; absent when there are none. */
+  /** The items a bot did for the person, done and not yet seen (see items.ts), the first done first, up to MOBILE_DONE_LISTED, and how many more there are; absent when there are none. */
   done?: MobileItemDone[]
   doneMore?: number
 }
@@ -139,15 +139,31 @@ export interface MobileSnapshot {
 export interface MobileItemDone {
   n: number
   title: string
+  /** How it ended, its first MOBILE_DONE_GIST characters; `cut` when there is more, read when it is opened (/api/item-result). */
   result?: string
+  cut?: true
   /** When it was done: marking it read names this ending, and no newer one. */
   at: number
 }
 
-/** The items done for the person a phone is shown, as many as the computer's Your turn lists, and how many more there are. */
+/** How many of the items done for the person a phone is sent: it lists ITEM_DONE_SHOWN, and the rest are there for a note tapped. */
+export const MOBILE_DONE_LISTED = 100
+/** How much of how an item ended a phone is sent with the list, and a note says. */
+export const MOBILE_DONE_GIST = 100
+
+/** The start of how an item ended, as a list or a note shows it. */
+export function doneGist(result: string): { text: string; cut: boolean } {
+  const chars = [...result]
+  return chars.length > MOBILE_DONE_GIST ? { text: chars.slice(0, MOBILE_DONE_GIST - 1).join('') + '…', cut: true } : { text: result, cut: false }
+}
+
+/** The items done for the person a phone is sent, and how many more there are. */
 export function mobileItemsDone(items: readonly Item[]): { done: MobileItemDone[]; more: number } {
   const all = itemsDoneUnseen(items)
-  const done = all.slice(0, ITEM_DONE_SHOWN).map(({ n, title, result, closedAt, updatedAt }) => ({ n, title, ...(result ? { result } : {}), at: closedAt ?? updatedAt }))
+  const done = all.slice(0, MOBILE_DONE_LISTED).map(({ n, title, result, closedAt, updatedAt }): MobileItemDone => {
+    const gist = result ? doneGist(result) : null
+    return { n, title, ...(gist ? { result: gist.text } : {}), ...(gist?.cut ? { cut: true as const } : {}), at: closedAt ?? updatedAt }
+  })
   return { done, more: all.length - done.length }
 }
 

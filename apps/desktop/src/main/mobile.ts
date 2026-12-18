@@ -84,6 +84,8 @@ export interface MobileHooks {
   markRead(sessionId: string, since: number): boolean
   /** The person has seen that item n, done for them, is done: the ending done at `at`. */
   itemSeen(n: number, at: number): boolean
+  /** How item n, done for the person and not yet seen, ended, in full; null when it is not such an item. */
+  itemResult(n: number): string | null
   /** Starts a new session as a phone asked (see MobileStart); the id of the session, or why not. */
   startSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string }>
   pendingApprovals(): ApprovalRequest[]
@@ -132,6 +134,14 @@ let pushKeysFile = ''
 /** The sessions the phones were last told of, the latest last (see mobilePush). */
 const noted = new Set<string>()
 const NOTED_KEPT = 30
+/** The items the phones were told of; once one no longer waits (answered, or seen, elsewhere), the next note takes its note away. */
+const notedItems = new Set<number>()
+function itemNotesDone(snapshot: MobileSnapshot): number[] {
+  const stand = new Set([...(snapshot.asks ?? []), ...(snapshot.done ?? [])].map((i) => i.n))
+  const gone = [...notedItems].filter((n) => !stand.has(n))
+  for (const n of gone) notedItems.delete(n)
+  return gone
+}
 let pushKeys: { publicKey: string; privateKey: string } | null = null
 /**
  * A test run may give a push service on this computer, over HTTP (OYAKATA_TEST_PUSH). Anywhere
@@ -614,6 +624,12 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (typeof body?.n !== 'number' || !Number.isInteger(body.n) || typeof body.at !== 'number') return send(res, 400, { error: 'Not something a phone can ask.' })
     return send(res, 200, { ok: hooks.itemSeen(body.n, body.at) })
   }
+  if (req.method === 'POST' && url === '/api/item-result' && hooks) {
+    const body = (await readBody(req)) as { n?: unknown } | null
+    if (typeof body?.n !== 'number' || !Number.isInteger(body.n)) return send(res, 400, { error: 'Not something a phone can ask.' })
+    const result = hooks.itemResult(body.n)
+    return send(res, 200, result === null ? { ok: false } : { ok: true, result })
+  }
   if (req.method === 'POST' && url === '/api/new' && hooks) {
     const start = parseMobileStart(await readBody(req, 256 * 1024))
     if (!start) return send(res, 400, { error: 'Not something a phone can start.' })
@@ -776,7 +792,8 @@ export function mobilePush(note: { sessionId: string; title: string; body: strin
   noted.delete(note.sessionId)
   noted.add(note.sessionId)
   for (const id of [...noted].slice(0, Math.max(0, noted.size - NOTED_KEPT))) noted.delete(id)
-  const message = JSON.stringify({ session: note.sessionId, title: note.title, body: note.body, at: Date.now(), badge: badgeCount(snapshot), ...(clear.length ? { clear } : {}) })
+  const clearItems = itemNotesDone(snapshot)
+  const message = JSON.stringify({ session: note.sessionId, title: note.title, body: note.body, at: Date.now(), badge: badgeCount(snapshot), ...(clear.length ? { clear } : {}), ...(clearItems.length ? { clearItems } : {}) })
   pushToPhones(to, message, createHash('sha256').update(note.sessionId).digest('base64url').slice(0, 32))
 }
 
@@ -787,7 +804,10 @@ export function mobilePush(note: { sessionId: string; title: string; body: strin
 export function mobilePushItem(note: { n: number; title: string; body: string }): void {
   const to = devices.flatMap((d) => (d.push ?? []).map((subscription) => ({ device: d, subscription })))
   if (!to.length) return
-  const message = JSON.stringify({ item: note.n, title: note.title, body: note.body, at: Date.now(), badge: badgeCount(snapshotOf()) })
+  const snapshot = snapshotOf()
+  const clearItems = itemNotesDone(snapshot).filter((n) => n !== note.n)
+  notedItems.add(note.n)
+  const message = JSON.stringify({ item: note.n, title: note.title, body: note.body, at: Date.now(), badge: badgeCount(snapshot), ...(clearItems.length ? { clearItems } : {}) })
   pushToPhones(to, message, createHash('sha256').update(`item:${note.n}`).digest('base64url').slice(0, 32))
 }
 

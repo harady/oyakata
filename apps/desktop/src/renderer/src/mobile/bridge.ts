@@ -115,6 +115,12 @@ export async function markTurnRead(session: { id: string; since: number }): Prom
   return (await post('/api/read', { session: session.id, since: session.since }))?.ok === true
 }
 
+/** How item n, done for the person, ended, in full; null when the computer did not say. */
+export async function readItemResult(n: number): Promise<string | null> {
+  const r = (await post('/api/item-result', { n })) as { ok?: boolean; result?: unknown } | null
+  return r?.ok === true && typeof r.result === 'string' ? r.result : null
+}
+
 /** Marks as read an item done for the person: the ending shown, done `at`. Whether the computer took it. */
 export async function markItemSeen(n: number, at: number): Promise<boolean> {
   return (await post('/api/item-seen', { n, at }))?.ok === true
