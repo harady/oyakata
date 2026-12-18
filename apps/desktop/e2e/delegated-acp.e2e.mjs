@@ -1,7 +1,7 @@
 // End-to-end check that a turn another session's message starts in an ACP chat (Antigravity, Grok
 // and the others run over the Agent Client Protocol) is the agent's, not the person's: its end is
 // unread but stays out of "Your turn" and notifies no one, as it does for Claude Code and Codex. Also
-// after the app starts again, with the chat's agent not running yet. Drives a build of the app with
+// after the app starts again, before and after the chats are opened. Drives a build of the app with
 // Playwright, hidden like layout.e2e.mjs.
 //
 //   pnpm build && pnpm e2e delegated-acp
@@ -110,6 +110,14 @@ const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'
 /** One round: each chat gets a message from the Lead session, answers it, and is checked. */
 async function round(app, page, word) {
   check(`${word}: the sending session runs`, await until(() => existsSync(urlFile), 40_000))
+  const show = async (name) => page.locator('.workbench', { hasText: name }).first().click()
+  await show('Chats')
+  if (word === 'again') check('opening the chats reads both', await until(async () => (await page.locator('.sidebar .session.unread').count()) === 0))
+  // The sender can start before either chat. Wait for the ACP handshake on this launch.
+  for (const c of CHATS) {
+    check(`${word}: ${c.label} is ready`, await until(() => sent().split('\n').some((line) => line.startsWith(c.vendor + ' ') && /session\/(new|load)/.test(line)), 40_000))
+  }
+  await show('Main')
   const url = readFileSync(urlFile, 'utf8')
   const send = (to, text) =>
     fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_lead', cwd: userData, args: ['session', 'send', '--to', to, text] }) }).then((r) => r.json())
@@ -136,15 +144,13 @@ try {
   await round(app, page, 'first')
   await app.close()
   rmSync(urlFile, { force: true })
-  // Started again: the chats' agents are not running until a message comes.
+  rmSync(sentLog, { force: true })
+  // On restart, check the stored marks before opening the chats.
   app = await launch()
   page = await app.firstWindow()
   await page.waitForSelector('.sidebar', { timeout: 40_000 })
-  // Read now, so the next turn's mark is new.
-  await page.locator('.workbench', { hasText: 'Chats' }).first().click()
-  await until(async () => (await page.locator('.sidebar .session.unread').count()) === 0)
-  await page.locator('.workbench', { hasText: 'Main' }).first().click()
-  await page.waitForTimeout(500)
+  check('both restored chats are still unread', await until(async () => (await page.locator('.sidebar .session.unread').count()) === CHATS.length))
+  check('neither restored chat calls for the person', (await page.locator('.sidebar .side-turn').count()) === 0)
   await round(app, page, 'again')
 } finally {
   await app.close().catch(() => {})
