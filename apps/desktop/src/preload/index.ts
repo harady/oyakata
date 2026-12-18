@@ -117,6 +117,8 @@ const api: OyakataApi = {
   updateBot: (id, change) => ipcRenderer.invoke('bots:update', id, change),
   newBotConversation: (id) => ipcRenderer.invoke('bots:new-conversation', id),
   removeBot: (id) => ipcRenderer.invoke('bots:remove', id),
+  botWakes: () => ipcRenderer.invoke('bots:wakes'),
+  allowMoreWakes: (id) => ipcRenderer.invoke('bots:allow-more', id),
   onBotsChanged: (listener) => {
     const handler = () => listener()
     ipcRenderer.on('bots:changed', handler)

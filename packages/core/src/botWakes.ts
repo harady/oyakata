@@ -1,0 +1,229 @@
+// A bot waking by itself: what comes in for it (a report of a session it started, a message from
+// another session, an item gone quiet) is kept, and given to its work conversation together, at
+// most so many times a day and not while its agent's plan is nearly used up. Whether to wake it now
+// is decided here alone (botWakeDecision), from the time, what is kept, its wakes today and its
+// agent's usage, so it can be checked without the app. The app keeps the entries and the wakes
+// (see the desktop app's main/botWakes.ts), and wakes the bot when this says so.
+
+import type { Bot, BotLimits } from './bots.ts'
+import type { Item } from './items.ts'
+import { currentWindows, type VendorUsage } from './usage.ts'
+
+/** Something that came in for a bot, kept until it is given to its work conversation. */
+export interface BotInboxEntry {
+  /** When it came. */
+  at: number
+  /** A session's report or question, a message from another session, or an item gone quiet. */
+  kind: 'report' | 'mail' | 'item'
+  /** The session it came from, if one. */
+  from?: string
+  /** That session's title, as it was then. */
+  fromTitle?: string
+  /** The item it is about, if one. */
+  item?: number
+  text: string
+}
+
+/** How long the first thing to come in waits for others, to be given together. */
+export const BOT_GATHER_MS = 10 * 60_000
+/** The same once half of the day's wakes are used. */
+export const BOT_GATHER_SLOW_MS = 30 * 60_000
+/** Failed wakes in a row after which the bot is paused, and the person told. */
+export const BOT_FAILURES_TO_PAUSE = 3
+/** The extra wakes "Allow 10 more today" gives. */
+export const BOT_EXTRA_WAKES = 10
+/** A work conversation that has read more than this is replaced by a new one (and on a new day). */
+export const BOT_WORK_TOKENS_MAX = 100_000
+/** How long each entry's words, and all of them together, may be in a wake's message. */
+export const BOT_ENTRY_TEXT_MAX = 4_000
+export const BOT_WAKE_TEXT_MAX = 24_000
+
+/** Midnight before `now`, on this computer's clock. */
+export function startOfLocalDay(now: number): number {
+  const d = new Date(now)
+  d.setHours(0, 0, 0, 0)
+  return d.getTime()
+}
+
+/** The next midnight after `now`, on this computer's clock. */
+export function nextLocalMidnight(now: number): number {
+  const d = new Date(startOfLocalDay(now))
+  d.setDate(d.getDate() + 1)
+  return d.getTime()
+}
+
+/** The day `now` is in, as kept with the extra wakes given for it ("2026-12-18"). */
+export function localDayKey(now: number): string {
+  const d = new Date(now)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+/** How many of these wakes were today. */
+export function wakesToday(wakes: readonly number[], now: number): number {
+  const from = startOfLocalDay(now)
+  return wakes.filter((at) => at >= from && at <= now).length
+}
+
+/** The wakes a bot has today: its limit, and the extra the person gave for today. */
+export function wakesAllowedToday(limits: Pick<BotLimits, 'wakesPerDay'>, extra: { day: string; wakes: number } | undefined, now: number): number {
+  return limits.wakesPerDay + (extra && extra.day === localDayKey(now) ? extra.wakes : 0)
+}
+
+/** Why a bot does not wake by itself now, whatever is kept for it: shown on its row. Null when it may. */
+export type BotStop =
+  | { kind: 'paused' }
+  /** Its wakes for today are used; it may again at midnight. */
+  | { kind: 'limit'; until: number }
+  /** Its agent's plan is used past its limit in this window; it may once the window resets (null: not known when). */
+  | { kind: 'usage'; percent: number; label: string; until: number | null }
+
+export interface BotWakeInput {
+  now: number
+  /** When the first of what is kept came; null when nothing is. */
+  firstAt: number | null
+  /** Its wakes today, and how many it has. */
+  wakes: number
+  allowed: number
+  limits: Pick<BotLimits, 'usagePercent'>
+  paused: boolean
+  /** Its agent's usage, as last read (none for an agent whose usage is not known: then the wakes alone count). */
+  usage?: VendorUsage | null
+  /** Its work conversation is at a turn now. */
+  busy: boolean
+  /** How long what comes in waits for more, when not BOT_GATHER_MS and BOT_GATHER_SLOW_MS (a check). */
+  gather?: { first: number; slow: number }
+}
+
+export function botStop(input: Omit<BotWakeInput, 'firstAt' | 'busy'>): BotStop | null {
+  if (input.paused) return { kind: 'paused' }
+  if (input.wakes >= input.allowed) return { kind: 'limit', until: nextLocalMidnight(input.now) }
+  if (input.usage?.state === 'ok') {
+    const over = currentWindows(input.usage, input.now)
+      .filter((w) => w.usedPercent >= input.limits.usagePercent)
+      .sort((a, b) => b.usedPercent - a.usedPercent)[0]
+    if (over) return { kind: 'usage', percent: Math.round(over.usedPercent), label: over.label, until: over.resetsAt }
+  }
+  return null
+}
+
+export type BotWakeDecision =
+  /** Nothing is kept for it. */
+  | { kind: 'nothing' }
+  /** It is stopped (see BotStop); what is kept stays, for when it may. */
+  | { kind: 'stopped'; stop: BotStop }
+  /** What is kept waits for more until then. */
+  | { kind: 'gather'; until: number }
+  /** Its work conversation is at a turn: after it. */
+  | { kind: 'busy' }
+  /** Give it what is kept, now. */
+  | { kind: 'now' }
+
+/**
+ * Whether to wake a bot now. What comes in waits BOT_GATHER_MS from the first of it (BOT_GATHER_SLOW_MS
+ * once half of today's wakes are used), and then the end of the turn its work conversation is at.
+ * Not while it is paused, its wakes for today are used or its agent's plan is past its limit.
+ */
+export function botWakeDecision(input: BotWakeInput): BotWakeDecision {
+  if (input.firstAt === null) return { kind: 'nothing' }
+  const stop = botStop(input)
+  if (stop) return { kind: 'stopped', stop }
+  const gather = input.wakes * 2 >= input.allowed ? (input.gather?.slow ?? BOT_GATHER_SLOW_MS) : (input.gather?.first ?? BOT_GATHER_MS)
+  const until = input.firstAt + gather
+  if (input.now < until) return { kind: 'gather', until }
+  if (input.busy) return { kind: 'busy' }
+  return { kind: 'now' }
+}
+
+const clip = (text: string, max: number) => ([...text].length > max ? `${[...text].slice(0, max).join('')}…` : text)
+
+function clock(at: number): string {
+  const d = new Date(at)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+function entryHead(e: BotInboxEntry): string {
+  const who = e.from ? `"${e.fromTitle ?? e.from}" (session ${e.from})` : ''
+  if (e.kind === 'report') return `Report from ${who}`
+  if (e.kind === 'mail') return `Message from ${who}`
+  return `Item #${e.item ?? '?'}`
+}
+
+/**
+ * What a bot's work conversation is given when it wakes: what came in, oldest first, each with
+ * where it came from. Long words are cut, and past BOT_WAKE_TEXT_MAX the rest is only counted (the
+ * sessions' own words can be read with `oyakata session read`).
+ */
+export function botWakeMessage(entries: readonly BotInboxEntry[]): string {
+  const sorted = [...entries].sort((a, b) => a.at - b.at)
+  const parts: string[] = []
+  let length = 0
+  let left = 0
+  for (const [i, e] of sorted.entries()) {
+    const part = `${i + 1}. ${entryHead(e)}, ${clock(e.at)}:\n${clip(e.text.trim(), BOT_ENTRY_TEXT_MAX)}`
+    if (length + part.length > BOT_WAKE_TEXT_MAX && parts.length > 0) {
+      left = sorted.length - i
+      break
+    }
+    parts.push(part)
+    length += part.length
+  }
+  const head = sorted.length === 1 ? 'One thing came in for you while you were away.' : `${sorted.length} things came in for you while you were away, oldest first.`
+  const tail = left > 0 ? `\n\n…and ${left} more, cut for length. Read the sessions with \`oyakata session read <id>\`.` : ''
+  return `[Oyakata] ${head} Deal with them, keep your items up to date (\`oyakata item\`), and stop when there is nothing more to do.\n\n${parts.join('\n\n')}${tail}`
+}
+
+/** Whether a bot's work conversation is replaced by a new one before it wakes: on a new day, or once it has read too much. */
+export function botWorkConversationStale(startedAt: number, now: number, contextTokens: number | undefined): boolean {
+  return startOfLocalDay(startedAt) !== startOfLocalDay(now) || (contextTokens ?? 0) > BOT_WORK_TOKENS_MAX
+}
+
+/** An item in progress, none of whose sessions has been at work for this long, has gone quiet. */
+export const ITEM_QUIET_ACTIVE_MS = 2 * 60 * 60_000
+/** A waiting item with no time to look again has gone quiet after this long. */
+export const ITEM_QUIET_WAITING_MS = 3 * 24 * 60 * 60_000
+
+/** What is known of a session an item links to. */
+export interface ItemSessionNow {
+  working: boolean
+  /** When it was last at work. */
+  lastActiveAt?: number
+}
+
+export interface QuietItem {
+  item: Item
+  /** The same while the item stays as it is: its owner is told once. */
+  key: string
+  text: string
+}
+
+/**
+ * Open items that have gone quiet: in progress with none of its sessions at work for
+ * ITEM_QUIET_ACTIVE_MS (nor the item changed), or waiting past its time to look again (without one,
+ * ITEM_QUIET_WAITING_MS after its last change). Not those already told of (`told`, by key).
+ */
+export function quietItems(items: readonly Item[], now: number, sessionNow: (id: string) => ItemSessionNow | undefined, told: ReadonlySet<string>): QuietItem[] {
+  const out: QuietItem[] = []
+  for (const item of items) {
+    const key = `${item.n}:${item.updatedAt}`
+    if (told.has(key)) continue
+    if (item.state === 'active') {
+      const linked = item.links.sessions.map(sessionNow)
+      if (linked.some((s) => s?.working)) continue
+      const last = Math.max(item.updatedAt, ...linked.map((s) => s?.lastActiveAt ?? 0))
+      if (now - last < ITEM_QUIET_ACTIVE_MS) continue
+      out.push({ item, key, text: `"${item.title}" is in progress, but none of its sessions has been at work for ${Math.floor((now - last) / 3_600_000)} hours. Look at it (\`oyakata item show ${item.n}\`): go on with it, say what it waits for, or close it.` })
+    } else if (item.state === 'waiting') {
+      const until = item.waitingFor?.until
+      if (until !== undefined ? now < until : now - item.updatedAt < ITEM_QUIET_WAITING_MS) continue
+      const what = item.waitingFor?.text ? ` for ${item.waitingFor.text}` : ''
+      out.push({ item, key, text: `"${item.title}" has been waiting${what}${until !== undefined ? ', and its time to look again has come' : ' for 3 days'}. Look at it (\`oyakata item show ${item.n}\`).` })
+    }
+  }
+  return out
+}
+
+/** The bot an item belongs to, if a bot owns it. */
+export function itemBot(item: Pick<Item, 'owner'>, bots: readonly Pick<Bot, 'id'>[]): string | null {
+  const owner = item.owner
+  return owner !== 'person' && 'bot' in owner && bots.some((b) => b.id === owner.bot) ? owner.bot : null
+}

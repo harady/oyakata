@@ -1,0 +1,312 @@
+// Bots waking by themselves (see botWakes.ts in packages/core). What comes in for a bot from the
+// other sessions (reports of the sessions its conversations started, messages sent to them) and its
+// items gone quiet are kept here, in bot-wakes.json, and given to its work conversation together
+// when the core says so; with what it used of the day's wakes, the extra the person gave, and its
+// failed wakes in a row. The person's own words go straight to the conversation with them, as before.
+
+import { join } from 'node:path'
+import {
+  BOT_EXTRA_WAKES,
+  BOT_GATHER_MS,
+  BOT_GATHER_SLOW_MS,
+  BOT_FAILURES_TO_PAUSE,
+  botStop,
+  botWakeDecision,
+  botWakeMessage,
+  botWorkConversationStale,
+  itemBot,
+  localDayKey,
+  quietItems,
+  wakesAllowedToday,
+  wakesToday,
+  type Bot,
+  type BotInboxEntry,
+  type ContextUsage,
+  type Item,
+  type SessionStatus,
+  type VendorUsage,
+} from '@oyakata/core'
+import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace.ts'
+import { isTestRun } from './hiddenRun'
+import type { BotWakeInfo } from '../shared/api'
+
+interface BotKept {
+  inbox: BotInboxEntry[]
+  /** When it woke by itself, these two days. */
+  wakes: number[]
+  /** Wakes the person gave for one day. */
+  extra?: { day: string; wakes: number }
+  /** Wakes that failed in a row. */
+  failures: number
+  /** When its work conversation started. */
+  workStartedAt?: number
+  /** Why its last wake failed, while it is paused for it. */
+  failed?: string
+}
+
+export interface BotWakeParts {
+  bots(): Bot[]
+  status(sessionId: string): SessionStatus | undefined
+  session(sessionId: string): { title: string; archived?: boolean; lastActiveAt?: number } | undefined
+  context(sessionId: string): ContextUsage | undefined
+  usage(bot: Bot): VendorUsage | undefined
+  items(): readonly Item[]
+  /** A new id for a session. */
+  newSessionId(): string
+  /** Gives `text` to the bot's work conversation (`work.sessionId`, made first when new): whether it went. */
+  start(bot: Bot, work: { sessionId: string; isNew: boolean; start: boolean; previous?: string }, text: string): Promise<{ ok: true; sent: boolean } | { ok: false; error: string }>
+  setWorkSession(botId: string, sessionId: string): void
+  pause(botId: string): void
+  changed(): void
+}
+
+/** The most kept for a bot: past it, the oldest go. */
+const INBOX_MAX = 300
+/** How often each bot is looked at. */
+const TICK_MS = 30_000
+/** How often the items are looked at for ones gone quiet. */
+const QUIET_LOOK_MS = 5 * 60_000
+/** A check waits this long instead of minutes (OYAKATA_TEST_BOT_GATHER_MS, in a hidden run only). */
+const testGather = isTestRun() && Number(process.env.OYAKATA_TEST_BOT_GATHER_MS) > 0 ? Number(process.env.OYAKATA_TEST_BOT_GATHER_MS) : 0
+const gatherTimes = testGather ? { first: testGather, slow: testGather * 3 } : undefined
+
+let file = ''
+let parts: BotWakeParts | null = null
+let kept = new Map<string, BotKept>()
+let told = new Set<string>()
+const waking = new Set<string>()
+let lastQuietLook = 0
+let timer: ReturnType<typeof setInterval> | undefined
+/** For the soonest time what is kept for a bot has waited enough. */
+let soon: ReturnType<typeof setTimeout> | undefined
+
+function load(): void {
+  kept = new Map()
+  told = new Set()
+  let raw: unknown
+  try {
+    raw = readJsonKeepingUnreadable(file)
+  } catch {
+    return
+  }
+  const r = (raw && typeof raw === 'object' ? raw : {}) as { bots?: Record<string, unknown>; told?: unknown }
+  for (const [id, v] of Object.entries(r.bots ?? {})) {
+    const b = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+    const inbox = Array.isArray(b.inbox) ? b.inbox.filter(isEntry) : []
+    const wakes = Array.isArray(b.wakes) ? b.wakes.filter((w): w is number => typeof w === 'number') : []
+    const extra = b.extra as { day?: unknown; wakes?: unknown } | undefined
+    kept.set(id, {
+      inbox,
+      wakes,
+      ...(extra && typeof extra.day === 'string' && typeof extra.wakes === 'number' ? { extra: { day: extra.day, wakes: extra.wakes } } : {}),
+      failures: typeof b.failures === 'number' ? b.failures : 0,
+      ...(typeof b.workStartedAt === 'number' ? { workStartedAt: b.workStartedAt } : {}),
+      ...(typeof b.failed === 'string' ? { failed: b.failed } : {}),
+    })
+  }
+  if (Array.isArray(r.told)) for (const k of r.told) if (typeof k === 'string') told.add(k)
+}
+
+function isEntry(v: unknown): v is BotInboxEntry {
+  const e = v as Partial<BotInboxEntry> | null
+  return !!e && typeof e.at === 'number' && (e.kind === 'report' || e.kind === 'mail' || e.kind === 'item') && typeof e.text === 'string'
+}
+
+function save(): void {
+  if (!file) return
+  const day = Date.now() - 2 * 24 * 3_600_000
+  const bots: Record<string, BotKept> = {}
+  for (const [id, k] of kept) bots[id] = { ...k, wakes: k.wakes.filter((w) => w >= day) }
+  try {
+    writeFileInPlaceSync(file, JSON.stringify({ version: 1, bots, told: [...told].slice(-500) }))
+  } catch (err) {
+    console.warn('Oyakata could not keep what came in for the bots:', err)
+  }
+}
+
+function keptOf(botId: string): BotKept {
+  let k = kept.get(botId)
+  if (!k) {
+    k = { inbox: [], wakes: [], failures: 0 }
+    kept.set(botId, k)
+  }
+  return k
+}
+
+/** Reads what was kept in `dataDir`, and looks at the bots from now on. */
+export function startBotWakes(dataDir: string, p: BotWakeParts): void {
+  file = join(dataDir, 'bot-wakes.json')
+  parts = p
+  load()
+  clearInterval(timer)
+  timer = setInterval(() => void tick(), testGather ? Math.min(TICK_MS, testGather) : TICK_MS)
+  timer.unref?.()
+}
+
+/** Stops looking (the app going). */
+export function stopBotWakes(): void {
+  clearInterval(timer)
+  clearTimeout(soon)
+  timer = undefined
+}
+
+/** A bot removed: what was kept for it goes. */
+export function botWakesRemoved(botId: string): void {
+  if (kept.delete(botId)) save()
+}
+
+/**
+ * Something for the session `to` from another session (a report, or a message): kept for the bot
+ * when `to` is one of its conversations, and not from one of them. Says for which bot, or null when
+ * it is not one (it goes to the session as before).
+ */
+export function botTakes(to: string, entry: Omit<BotInboxEntry, 'at'>): Bot | null {
+  const bot = botKeepingFor(to, entry.from)
+  if (!bot) return null
+  const k = keptOf(bot.id)
+  k.inbox = [...k.inbox, { ...entry, at: Date.now() }].slice(-INBOX_MAX)
+  save()
+  parts?.changed()
+  void tick()
+  return bot
+}
+
+/** The bot that keeps what `from` sends to `to` (one of its conversations), whether it runs or not; null when it goes as before. */
+export function botKeepingFor(to: string, from: string | undefined): Bot | null {
+  const bot = parts?.bots().find((b) => b.homeSessionId === to || b.workSessionId === to)
+  if (!bot || (from && (from === bot.homeSessionId || from === bot.workSessionId))) return null
+  return bot
+}
+
+/** What a session that sent a bot a message is told. */
+export function botTakenReply(bot: Bot): string {
+  const info = botWakeInfo(bot)
+  const head = `Kept for the bot "${bot.name}": it is given what comes in for it together`
+  if (info.stop?.kind === 'paused') return `${head}, once the person unpauses it`
+  if (info.stop?.kind === 'limit') return `${head}, tomorrow (it has used its wakes for today)`
+  if (info.stop?.kind === 'usage') return `${head}, once its agent's usage is below its limit again`
+  const slow = info.wakes * 2 >= info.allowed
+  const minutes = Math.max(1, Math.round((slow ? (gatherTimes?.slow ?? BOT_GATHER_SLOW_MS) : (gatherTimes?.first ?? BOT_GATHER_MS)) / 60_000))
+  return `${head}, within about ${minutes} minute${minutes === 1 ? '' : 's'}`
+}
+
+/** What a bot's row says of it: why it does not wake by itself, and how much is kept for it. */
+export function botWakeInfo(bot: Bot, now = Date.now()): BotWakeInfo {
+  const k = kept.get(bot.id)
+  const wakes = wakesToday(k?.wakes ?? [], now)
+  const allowed = wakesAllowedToday(bot.limits, k?.extra, now)
+  const stop = botStop({ now, wakes, allowed, limits: bot.limits, paused: !!bot.paused, usage: parts?.usage(bot) })
+  return { stop, ...(bot.paused && k?.failed ? { failed: k.failed } : {}), kept: k?.inbox.length ?? 0, wakes, allowed }
+}
+
+/** "Allow 10 more today": more wakes for today. */
+export function allowMoreWakesToday(botId: string): void {
+  const k = keptOf(botId)
+  const day = localDayKey(Date.now())
+  k.extra = { day, wakes: (k.extra?.day === day ? k.extra.wakes : 0) + BOT_EXTRA_WAKES }
+  save()
+  parts?.changed()
+  void tick()
+}
+
+/** A session's status changed: a bot waiting for its work conversation's turn to end may wake now. */
+export function botWakesStatusChanged(sessionId: string, status: SessionStatus): void {
+  if (status === 'working' || !parts?.bots().some((b) => b.workSessionId === sessionId)) return
+  void tick()
+}
+
+function lookForQuietItems(now: number): void {
+  if (!parts || now - lastQuietLook < QUIET_LOOK_MS) return
+  lastQuietLook = now
+  const p = parts
+  const bots = p.bots()
+  const owned = p.items().filter((i) => itemBot(i, bots) !== null)
+  const found = quietItems(owned, now, (id) => {
+    const s = p.session(id)
+    if (!s) return undefined
+    return { working: p.status(id) === 'working', ...(s.lastActiveAt !== undefined ? { lastActiveAt: s.lastActiveAt } : {}) }
+  }, told)
+  if (found.length === 0) return
+  for (const q of found) {
+    told.add(q.key)
+    const botId = itemBot(q.item, bots)!
+    const k = keptOf(botId)
+    k.inbox = [...k.inbox, { at: now, kind: 'item' as const, item: q.item.n, text: q.text }].slice(-INBOX_MAX)
+  }
+  save()
+  p.changed()
+}
+
+/** Looks at each bot: wakes those the core says to. */
+export async function tick(now = Date.now()): Promise<void> {
+  const p = parts
+  if (!p) return
+  lookForQuietItems(now)
+  let next = Infinity
+  for (const bot of p.bots()) {
+    const k = kept.get(bot.id)
+    // Unpaused by the person since its wakes failed: they count again from none.
+    if (k?.failed && !bot.paused) {
+      k.failures = 0
+      delete k.failed
+      save()
+    }
+    if (!k || k.inbox.length === 0 || waking.has(bot.id)) continue
+    const decision = botWakeDecision({
+      now,
+      firstAt: Math.min(...k.inbox.map((e) => e.at)),
+      wakes: wakesToday(k.wakes, now),
+      allowed: wakesAllowedToday(bot.limits, k.extra, now),
+      limits: bot.limits,
+      paused: !!bot.paused,
+      usage: p.usage(bot),
+      busy: !!bot.workSessionId && p.status(bot.workSessionId) === 'working',
+      ...(gatherTimes ? { gather: gatherTimes } : {}),
+    })
+    if (decision.kind === 'now') void wake(bot, k, now)
+    if (decision.kind === 'gather') next = Math.min(next, decision.until)
+  }
+  // Woken as soon as it has waited enough, not at the next look.
+  clearTimeout(soon)
+  if (next !== Infinity) {
+    soon = setTimeout(() => void tick(), Math.max(0, next - Date.now()) + 50)
+    soon.unref?.()
+  }
+}
+
+async function wake(bot: Bot, k: BotKept, now: number): Promise<void> {
+  const p = parts
+  if (!p) return
+  waking.add(bot.id)
+  const given = k.inbox.slice()
+  try {
+    const was = bot.workSessionId ? p.session(bot.workSessionId) : undefined
+    const stale = !bot.workSessionId || !was || was.archived === true || botWorkConversationStale(k.workStartedAt ?? 0, now, p.context(bot.workSessionId)?.used)
+    let sessionId = bot.workSessionId ?? ''
+    if (stale) {
+      // Its id is the bot's before the conversation starts, so it starts as the bot's (its role, its permissions).
+      sessionId = p.newSessionId()
+      p.setWorkSession(bot.id, sessionId)
+    }
+    const status = p.status(sessionId)
+    const start = stale || status === undefined || status === 'not-started' || status === 'exited'
+    const result = await p.start(bot, { sessionId, isNew: stale, start, ...(stale && bot.workSessionId && was ? { previous: bot.workSessionId } : {}) }, botWakeMessage(given))
+    if (result.ok && result.sent) {
+      if (stale) k.workStartedAt = now
+      k.inbox = k.inbox.filter((e) => !given.includes(e))
+      k.wakes = [...k.wakes, now]
+      k.failures = 0
+      delete k.failed
+    } else {
+      k.failures += 1
+      if (k.failures >= BOT_FAILURES_TO_PAUSE) {
+        k.failed = result.ok ? 'What came in could not be given to its work conversation.' : result.error
+        p.pause(bot.id)
+      }
+    }
+    save()
+    p.changed()
+  } finally {
+    waking.delete(bot.id)
+  }
+}

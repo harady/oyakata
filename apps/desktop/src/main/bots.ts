@@ -144,6 +144,22 @@ export function newBotConversation(id: unknown): BotReply {
   return { ok: true, bot: next }
 }
 
+/** A bot's work conversation is now this session (a new one, the last put away by the page). */
+export function setBotWorkSession(id: string, sessionId: string): void {
+  if (!bots.some((b) => b.id === id)) return
+  bots = bots.map((b) => (b.id === id ? { ...b, workSessionId: sessionId } : b))
+  save()
+  changed()
+}
+
+/** Pauses a bot that could not be woken, for the person to look at. */
+export function pauseBot(id: string): void {
+  if (!bots.some((b) => b.id === id && !b.paused)) return
+  bots = bots.map((b) => (b.id === id ? { ...b, paused: true as const } : b))
+  save()
+  changed()
+}
+
 /** Removes a bot's record. Its folder is left where it is (its path is given back), and so are its sessions. */
 export function removeBot(id: unknown): { ok: true; folder: string } | { ok: false; error: string } {
   if (!isBotId(id)) return { ok: false, error: 'There is no such bot.' }

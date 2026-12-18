@@ -13,7 +13,7 @@ import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 import { runHidden } from './hiddenRun'
 
 /** What starting a run gave: the session it started, or why it did not. */
-export type ScheduledStart = { ok: true; sessionId: string } | { ok: false; error: string }
+export type ScheduledStart = { ok: true; sessionId: string; sent?: boolean } | { ok: false; error: string }
 
 interface Saved {
   tasks: ScheduledTask[]

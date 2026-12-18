@@ -811,6 +811,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Jump to the latest': '最新にジャンプ',
   '{caller} started {title}': '「{caller}」が「{title}」を始めました',
   'Scheduled: {name}': '予定：{name}',
+  '{name} · Work': '{name} · 仕事',
   'Started in {folder}': '{folder} で始めました',
   'Started by {name}': '「{name}」が始めたセッション',
   'Note: {note}': 'メモ：{note}',

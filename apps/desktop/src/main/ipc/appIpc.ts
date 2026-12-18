@@ -274,9 +274,13 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     return starts
   })
   ipcMain.on('scheduled:started', (_e, n: unknown, result: unknown) => {
-    const r = result as Partial<{ ok: boolean; sessionId: string; error: string }> | null
+    const r = result as Partial<{ ok: boolean; sessionId: string; sent: boolean; error: string }> | null
     if (typeof n !== 'number') return
-    scheduledDone.get(n)?.(r?.ok === true && typeof r.sessionId === 'string' ? { ok: true, sessionId: r.sessionId } : { ok: false, error: typeof r?.error === 'string' ? r.error : 'It could not be started' })
+    scheduledDone.get(n)?.(
+      r?.ok === true && typeof r.sessionId === 'string'
+        ? { ok: true, sessionId: r.sessionId, ...(typeof r.sent === 'boolean' ? { sent: r.sent } : {}) }
+        : { ok: false, error: typeof r?.error === 'string' ? r.error : 'It could not be started' },
+    )
   })
   registerScheduledIpc(ipcMain)
   registerItemsIpc(ipcMain)

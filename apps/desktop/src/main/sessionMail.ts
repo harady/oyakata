@@ -79,6 +79,7 @@ import { defaultPermission } from './agentCheck'
 import { countUsage } from './telemetry'
 import { renameInTime, renameSyncInTime } from './fileInPlace'
 import { SendWaits } from './sendWait'
+import { botKeepingFor, botTakenReply, botTakes, botWakesStatusChanged } from './botWakes'
 import { lastAnswer, newAnswerReader, readSession } from './sessionRead'
 
 export interface MailParts {
@@ -455,11 +456,16 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   const target = found.session
   // Each one's agent runs in the default its settings set, when none is passed to it.
   const [callerDefault, targetDefault] = await Promise.all([defaultPermission(caller.vendor, caller.cwd, caller.account?.folder), defaultPermission(target.vendor, target.cwd, target.account?.folder)])
+  // A bot keeps what is sent to it whether its conversation runs or not: it is woken for it.
+  const toBot = !!botKeepingFor(target.id, caller.id)
   const refusal =
-    sessionSendRefusal(caller, target, p.status(target.id), p.agentEnded(target.id)) ??
+    sessionSendRefusal(caller, target, toBot ? 'running' : p.status(target.id), toBot ? false : p.agentEnded(target.id)) ??
     sessionSendPermission(caller, target, p.agentEnded(callerId) || p.status(callerId) === 'exited', { caller: callerDefault, target: targetDefault }) ??
     sessionSendRateRefusal(recent, callerId, Date.now())
   if (refusal) return { ok: false, message: refusal }
+  // To a bot's conversation: kept, and given to its work conversation with what else comes in.
+  const forBot = botTakes(target.id, { kind: 'mail', from: caller.id, fromTitle: caller.title, text: request.message })
+  if (forBot) return { ok: true, message: botTakenReply(forBot) }
   const at = Date.now()
   recent.splice(0, recent.length, ...recent.filter((r) => at - r.at < 60_000), { at, by: callerId })
   const queue = held.get(target.id) ?? []
@@ -772,6 +778,8 @@ function later(sessionId: string, ms: number): void {
 
 /** A session's status changed where it runs: a message held for it may go now, and it may have something to report. */
 export function mailStatusChanged(sessionId: string, status: SessionStatus, turnFailed?: boolean): void {
+  // A bot whose work conversation was at a turn may be given what came in for it.
+  botWakesStatusChanged(sessionId, status)
   const before = lastStatus.get(sessionId)
   lastStatus.set(sessionId, status)
   const boundary = sessionReportOf(before, status)
@@ -858,7 +866,10 @@ async function report(sessionId: string, to: string, what: 'finished' | 'needs-y
   const session = state?.sessions.find((s) => s.id === sessionId)
   if (!session) return
   const answer = what === 'finished' ? await lastAnswer(session) : undefined
-  tell(to, sessionReportText(session, what, answer, how))
+  const text = sessionReportText(session, what, answer, how)
+  // To a bot's conversation: kept, and given to its work conversation with what else comes in.
+  if (botTakes(to, { kind: 'report', from: session.id, fromTitle: session.title, text })) return
+  tell(to, text)
 }
 
 /** Types the app's own word into a session, held as a message is: only to an agent still running (in a shell, it would run as a command). */
