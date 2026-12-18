@@ -97,7 +97,13 @@ function startInPage(what: { task: ScheduledTask } | { bot: BotWorkStart }, ms: 
       if (unseen && !w.win.isDestroyed() && !w.win.isVisible() && !scheduledDone.size && !phoneActs.size) foldLater()
       resolve(result)
     }
-    const timer = setTimeout(() => done({ ok: false, error: 'The window did not start it in time' }), ms)
+    const timer = setTimeout(() => {
+      // Not to be done later: taken off the queue, and the page told (it may have taken it already).
+      const queued = scheduledQueue.get(w.pageId)
+      if (queued) scheduledQueue.set(w.pageId, queued.filter((q) => q.n !== n))
+      if (!w.win.isDestroyed()) w.win.webContents.send('scheduled:expired', n)
+      done({ ok: false, error: 'The window did not start it in time' })
+    }, ms)
     scheduledDone.set(n, done)
     scheduledQueue.set(w.pageId, [...(scheduledQueue.get(w.pageId) ?? []), { n, ...what }])
     if (!w.win.webContents.isLoading()) w.win.webContents.send('scheduled:waiting')

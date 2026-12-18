@@ -6,6 +6,7 @@
 
 import { join } from 'node:path'
 import {
+  atRest,
   BOT_EXTRA_WAKES,
   BOT_GATHER_MS,
   BOT_GATHER_SLOW_MS,
@@ -53,8 +54,12 @@ export interface BotWakeParts {
   items(): readonly Item[]
   /** A new id for a session. */
   newSessionId(): string
-  /** Gives `text` to the bot's work conversation (`work.sessionId`, made first when new): whether it went. */
-  start(bot: Bot, work: { sessionId: string; isNew: boolean; start: boolean; previous?: string }, text: string): Promise<{ ok: true; sent: boolean } | { ok: false; error: string }>
+  /** Types `text` into a work conversation that runs, only if it is at rest now (as a message from another session): whether it went. */
+  send(sessionId: string, text: string): Promise<boolean>
+  /** What is typed into a session is not the person's: its turn is not theirs to be told of. */
+  delegate(sessionId: string): void
+  /** Starts the bot's work conversation (`work.sessionId`, made first when new) and gives it `text` once ready: whether it went. */
+  start(bot: Bot, work: { sessionId: string; isNew: boolean; previous?: string }, text: string): Promise<{ ok: true; sent: boolean } | { ok: false; error: string }>
   setWorkSession(botId: string, sessionId: string): void
   pause(botId: string): void
   changed(): void
@@ -79,6 +84,8 @@ let lastQuietLook = 0
 let timer: ReturnType<typeof setInterval> | undefined
 /** For the soonest time what is kept for a bot has waited enough. */
 let soon: ReturnType<typeof setTimeout> | undefined
+/** The app is going: nothing more is woken. */
+let stopped = false
 
 function load(): void {
   kept = new Map()
@@ -145,6 +152,7 @@ export function startBotWakes(dataDir: string, p: BotWakeParts): void {
 
 /** Stops looking (the app going). */
 export function stopBotWakes(): void {
+  stopped = true
   clearInterval(timer)
   clearTimeout(soon)
   timer = undefined
@@ -185,6 +193,7 @@ export function botTakenReply(bot: Bot): string {
   if (info.stop?.kind === 'paused') return `${head}, once the person unpauses it`
   if (info.stop?.kind === 'limit') return `${head}, tomorrow (it has used its wakes for today)`
   if (info.stop?.kind === 'usage') return `${head}, once its agent's usage is below its limit again`
+  if (stopped) return `${head}, once the app is open again`
   const slow = info.wakes * 2 >= info.allowed
   const minutes = Math.max(1, Math.round((slow ? (gatherTimes?.slow ?? BOT_GATHER_SLOW_MS) : (gatherTimes?.first ?? BOT_GATHER_MS)) / 60_000))
   return `${head}, within about ${minutes} minute${minutes === 1 ? '' : 's'}`
@@ -240,7 +249,7 @@ function lookForQuietItems(now: number): void {
 /** Looks at each bot: wakes those the core says to. */
 export async function tick(now = Date.now()): Promise<void> {
   const p = parts
-  if (!p) return
+  if (!p || stopped) return
   lookForQuietItems(now)
   let next = Infinity
   for (const bot of p.bots()) {
@@ -260,7 +269,8 @@ export async function tick(now = Date.now()): Promise<void> {
       limits: bot.limits,
       paused: !!bot.paused,
       usage: p.usage(bot),
-      busy: !!bot.workSessionId && p.status(bot.workSessionId) === 'working',
+      // At a turn, or waiting for the person (a permission asked): after it.
+      busy: !!bot.workSessionId && isBusy(p.status(bot.workSessionId)),
       ...(gatherTimes ? { gather: gatherTimes } : {}),
     })
     if (decision.kind === 'now') void wake(bot, k, now)
@@ -274,11 +284,17 @@ export async function tick(now = Date.now()): Promise<void> {
   }
 }
 
+/** A work conversation that runs and is not at rest: it is not given more until it is. */
+function isBusy(status: SessionStatus | undefined): boolean {
+  return status !== undefined && status !== 'not-started' && status !== 'exited' && !atRest(status)
+}
+
 async function wake(bot: Bot, k: BotKept, now: number): Promise<void> {
   const p = parts
-  if (!p) return
+  if (!p || stopped) return
   waking.add(bot.id)
-  const given = k.inbox.slice()
+  const message = botWakeMessage(k.inbox)
+  const given = message.given
   try {
     const was = bot.workSessionId ? p.session(bot.workSessionId) : undefined
     const stale = !bot.workSessionId || !was || was.archived === true || botWorkConversationStale(k.workStartedAt ?? 0, now, p.context(bot.workSessionId)?.used)
@@ -290,7 +306,15 @@ async function wake(bot: Bot, k: BotKept, now: number): Promise<void> {
     }
     const status = p.status(sessionId)
     const start = stale || status === undefined || status === 'not-started' || status === 'exited'
-    const result = await p.start(bot, { sessionId, isNew: stale, start, ...(stale && bot.workSessionId && was ? { previous: bot.workSessionId } : {}) }, botWakeMessage(given))
+    p.delegate(sessionId)
+    let result: { ok: true; sent: boolean } | { ok: false; error: string }
+    if (start) result = await p.start(bot, { sessionId, isNew: stale, ...(stale && bot.workSessionId && was ? { previous: bot.workSessionId } : {}) }, message.text)
+    else {
+      // It runs: typed in only if it is at rest now. Not now (it started a turn, or asks the person): later, not a failure.
+      if (!(await p.send(sessionId, message.text))) return
+      result = { ok: true, sent: true }
+    }
+    if (stopped) return
     if (result.ok && result.sent) {
       if (stale) k.workStartedAt = now
       k.inbox = k.inbox.filter((e) => !given.includes(e))

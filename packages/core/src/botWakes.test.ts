@@ -16,6 +16,7 @@ import {
   startOfLocalDay,
   wakesAllowedToday,
   wakesToday,
+  isPersonsPrompt,
   type BotWakeInput,
   type Item,
   type VendorUsage,
@@ -58,18 +59,24 @@ test('a bot does not wake by itself when paused, past its wakes for today or pas
 })
 
 test('what came in is given oldest first, each with where it came from, cut when long', () => {
-  const text = botWakeMessage([
+  const { text, given } = botWakeMessage([
     { at: NOON, kind: 'mail', from: 's_b', fromTitle: 'Docs', text: 'Shall I go on?' },
     { at: NOON - 60_000, kind: 'report', from: 's_a', fromTitle: 'Build', text: 'Built.' },
     { at: NOON + 60_000, kind: 'item', item: 4, text: 'Quiet for 2 hours.' },
   ])
-  assert.match(text, /^\[Oyakata\] 3 things came in/)
+  assert.match(text, /^\[Oyakata: for you, as a bot\] 3 things came in/)
+  assert.equal(given.length, 3)
+  assert.equal(isPersonsPrompt(text), false)
   assert.ok(text.indexOf('1. Report from "Build" (session s_a), 11:59:\nBuilt.') < text.indexOf('2. Message from "Docs" (session s_b), 12:00:\nShall I go on?'))
   assert.match(text, /3\. Item #4, 12:01:\nQuiet for 2 hours\./)
-  const many = botWakeMessage(Array.from({ length: 20 }, (_, i) => ({ at: NOON + i, kind: 'report' as const, from: `s_${i}`, text: 'x'.repeat(5_000) })))
-  assert.ok(many.length < BOT_WAKE_TEXT_MAX + 2_000)
-  assert.match(many, /…and \d+ more, cut for length/)
-  assert.match(botWakeMessage([{ at: NOON, kind: 'report', from: 's_a', text: 'y'.repeat(10_000) }]), /^\[Oyakata\] One thing came in/)
+  // Past the most a wake gives, the rest is left for the next, and only what was given is named as given.
+  const all = Array.from({ length: 7 }, (_, i) => ({ at: NOON + i, kind: 'report' as const, from: `s_${i}`, text: `m${i} ` + 'x'.repeat(4_000) }))
+  const many = botWakeMessage(all)
+  assert.ok(many.text.length < BOT_WAKE_TEXT_MAX + 2_000)
+  assert.ok(many.given.length > 0 && many.given.length < 7)
+  assert.match(many.text, new RegExp(`${7 - many.given.length} more came in; you are given them next time`))
+  for (const e of all) assert.equal(many.text.includes(`m${all.indexOf(e)} `), many.given.includes(e))
+  assert.match(botWakeMessage([{ at: NOON, kind: 'report', from: 's_a', text: 'y'.repeat(10_000) }]).text, /^\[Oyakata: for you, as a bot\] One thing came in/)
 })
 
 test('a work conversation is replaced on a new day, or once it has read too much', () => {

@@ -90,6 +90,13 @@ const api: OyakataApi = {
   },
   scheduledStarts: () => ipcRenderer.invoke('scheduled:starts'),
   scheduledStarted: (n, result) => ipcRenderer.send('scheduled:started', n, result),
+  onScheduledExpired: (listener) => {
+    const handler = (_e: unknown, n: unknown) => {
+      if (typeof n === 'number') listener(n)
+    }
+    ipcRenderer.on('scheduled:expired', handler)
+    return () => ipcRenderer.removeListener('scheduled:expired', handler)
+  },
   onScheduledWaiting: (listener) => {
     const handler = () => listener()
     ipcRenderer.on('scheduled:waiting', handler)

@@ -253,6 +253,9 @@ function phoneSnapshot(): MobileSnapshot {
   const state = parseState(appState())
   if (!state) return { sessions: [], language: ui.language, start: { folders: [], agents: [] }, ...PHONE_SAYS }
   const shown = mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', ui.language)
+  // A bot's work conversation is listed nowhere, nor ever the person's turn.
+  const botWork = new Set(listBots().flatMap((b) => (b.workSessionId ? [b.workSessionId] : [])))
+  shown.sessions = shown.sessions.filter((s) => !botWork.has(s.id))
   for (const s of shown.sessions) if (phoneUnsentAt.has(s.id)) s.unsentAt = phoneUnsentAt.get(s.id)
   const asks = mobileItemAsks(allItems(), (id) => state.sessions.find((s) => s.id === id)?.title)
   return { ...shown, computer: { name: computerName(), version: app.getVersion() }, ...(asks.length ? { asks } : {}) }
@@ -832,6 +835,10 @@ app.whenReady().then(async () => {
     usage: (bot) => usageOf(bot.vendor),
     items: allItems,
     newSessionId: () => newId('s'),
+    send: async (id, text) => (await actInWindow(id, { kind: 'mail', text }, PHONE_ACT_MS).catch(() => false)) === true,
+    // A bot's agent (Claude Code or Codex) tells a person's prompts from the app's, so its turns can be the bot's
+    // (see delegatedTurns.ts), its work conversation included before it is in the state.
+    delegate: (id) => delegated.asked(id),
     start: async (bot, work, text) => {
       const r = await startBotWork({ botId: bot.id, ...work, text })
       return r.ok ? { ok: true, sent: r.sent === true } : r

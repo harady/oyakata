@@ -119,6 +119,9 @@ try {
   // Two messages, sent while its conversation is not running, are kept and given together.
   const first = await asPlain('session', 'send', '--to', 'News', 'The build is green.')
   check('a message to a bot not running is kept for it, saying so', first.ok === true && /^Kept for the bot "News": it is given what comes in for it together, within about 1 minute$/.test(first.message), JSON.stringify(first))
+  const firstSentAt = Date.now()
+  const waited = await asPlain('session', 'send', '--to', 'News', '--wait', 'Answer me now.')
+  check('a bot is not waited for (--wait): it is given messages later', waited.ok === false && /send without --wait/.test(waited.message), JSON.stringify(waited))
   const second = await asPlain('session', 'send', '--to', 'News', 'The docs are out.')
   check('and so is the next', second.ok === true, JSON.stringify(second))
   const botNow = async () => (await page.evaluate(() => window.oyakata.bots())).find((b) => b.id === bot.id)
@@ -131,12 +134,22 @@ try {
   const listed = await page.locator('.sidebar-list').innerText()
   check('the work conversation is listed nowhere', !listed.includes('News · Work'), listed.slice(0, 300))
   const info = async () => (await page.evaluate(() => window.oyakata.botWakes()))[bot.id]
+  // Its turns are not the person's: not in Your turn.
+  if (await page.locator('.sidebar .side-turn').count()) await page.locator('.sidebar .side-turn').click()
+  const turnBox = page.getByRole('dialog', { name: 'Your turn' })
+  await sleep(1_000)
+  const turnText = (await turnBox.innerText().catch(() => ''))
+  check('the work conversation’s turn is not in Your turn', !turnText.includes('News · Work'), turnText.slice(0, 200))
+  await page.keyboard.press('Escape')
   check('the wake is counted, and nothing is left kept', await until(async () => (await info())?.wakes === 1 && (await info())?.kept === 0), JSON.stringify(await info()))
 
   // Past its wakes for the day, it waits; more allowed, it wakes again, in the same work conversation.
   await page.evaluate((id) => window.oyakata.updateBot(id, { limits: { wakesPerDay: 1 } }), bot.id)
   const third = await asPlain('session', 'send', '--to', 'News', 'Third.')
   check('past its wakes for today, a message is kept for tomorrow', third.ok === true && /tomorrow/.test(third.message), JSON.stringify(third))
+  // Messages to a bot count as any: a fourth within the minute is refused.
+  const fourth = await asPlain('session', 'send', '--to', 'News', 'One too many.')
+  check('a fourth message within a minute is refused, as to any session', fourth.ok === false && /in the last minute/.test(fourth.message), JSON.stringify(fourth))
   await sleep(4_000)
   check('and not given', heard(workId).length === 1 && (await info())?.stop?.kind === 'limit' && (await info())?.kept === 1, JSON.stringify(await info()))
   const newsRow = page.locator('.side-section.bots button.workbench.bot', { hasText: 'News' })
@@ -148,7 +161,7 @@ try {
   await menu.getByRole('menuitem', { name: 'Allow 10 more wakes today' }).click()
   check('ten more allowed today, it is given what was kept', await until(() => heard(workId).length === 2 && heard(workId)[1].includes('Third.'), 30_000), JSON.stringify(heard(workId)))
   check('in the same work conversation', (await botNow()).workSessionId === workId)
-  check('and its row no longer says it used its wakes', await until(async () => !(await newsRow.innerText()).includes('Used its wakes')), await newsRow.innerText())
+  check('and its row says how many more times it may wake today', await until(async () => (await newsRow.innerText()).includes('9 wakes left today')), await newsRow.innerText())
 
   // A work conversation that cannot start (its folder gone): three failed wakes pause the bot, saying why.
   // Its conversation with the person fails to start here, so nothing runs in its folder to keep it.
@@ -160,6 +173,8 @@ try {
   check('(its folder removed)', !existsSync(desk.folder))
   const deskInfo = async () => (await page.evaluate(() => window.oyakata.botWakes()))[desk.id]
   const deskNow = async () => (await page.evaluate(() => window.oyakata.bots())).find((b) => b.id === desk.id)
+  // The minute of the messages above over first.
+  await sleep(Math.max(0, firstSentAt + 61_000 - Date.now()))
   const started = Date.now()
   await asPlain('session', 'send', '--to', 'Desk', 'Fourth.')
   check('three failed wakes pause the bot', await until(async () => (await deskNow())?.paused === true, 60_000), `${JSON.stringify(await deskInfo())} after ${Math.round((Date.now() - started) / 1000)} s`)

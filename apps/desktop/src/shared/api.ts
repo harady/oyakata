@@ -23,8 +23,6 @@ export interface BotWorkStart {
   botId: string
   sessionId: string
   isNew: boolean
-  /** It is not running: it is started for the words. */
-  start: boolean
   previous?: string
   text: string
 }
@@ -646,6 +644,8 @@ export interface OyakataApi {
   /** One of them started (or why not); for a bot's wake, whether what it was given went. */
   scheduledStarted(n: number, result: { ok: true; sessionId: string; sent?: boolean } | { ok: false; error: string }): void
   onScheduledWaiting(listener: () => void): () => void
+  /** One of them the main process stopped waiting for: it is not to be done now. */
+  onScheduledExpired(listener: (n: number) => void): () => void
   /** The scheduled tasks and their latest runs. */
   scheduledTasks(): Promise<{ tasks: ScheduledTask[]; runs: Record<string, ScheduledRun[]> }>
   /** The items (see main/items.ts), and each change to them. */

@@ -678,7 +678,10 @@ function SidebarLists(props: {
                 const own = itemsOf(items, b.id)
                 // One line under its name: its question for you first, then why it is stopped, then what it does.
                 const stop = botWakes[b.id]?.stop ?? (b.paused ? { kind: 'paused' as const } : null)
-                const line = own.ask?.ask?.question || (stop ? botStopText(stop) : home?.note || (atWork ? t('{n} at work', { n: atWork }) : ''))
+                // Then, once it has woken by itself today, how many more times it may.
+                const wakes = botWakes[b.id]
+                const left = wakes && wakes.wakes > 0 ? t('{n} wakes left today', { n: Math.max(0, wakes.allowed - wakes.wakes) }) : ''
+                const line = own.ask?.ask?.question || (stop ? botStopText(stop) : home?.note || (atWork ? t('{n} at work', { n: atWork }) : left))
                 return (
                   <Fragment key={b.id}>
                     <li className={w && w.id === props.state.activeWorkbenchId ? 'on' : ''}>

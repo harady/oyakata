@@ -150,10 +150,11 @@ function entryHead(e: BotInboxEntry): string {
 
 /**
  * What a bot's work conversation is given when it wakes: what came in, oldest first, each with
- * where it came from. Long words are cut, and past BOT_WAKE_TEXT_MAX the rest is only counted (the
- * sessions' own words can be read with `oyakata session read`).
+ * where it came from, and which of it that is. Long words are cut; past BOT_WAKE_TEXT_MAX the rest
+ * is left for its next wake, and counted. It starts "[Oyakata:", so it is never taken for the
+ * person's own words.
  */
-export function botWakeMessage(entries: readonly BotInboxEntry[]): string {
+export function botWakeMessage(entries: readonly BotInboxEntry[]): { text: string; given: BotInboxEntry[] } {
   const sorted = [...entries].sort((a, b) => a.at - b.at)
   const parts: string[] = []
   let length = 0
@@ -167,9 +168,10 @@ export function botWakeMessage(entries: readonly BotInboxEntry[]): string {
     parts.push(part)
     length += part.length
   }
-  const head = sorted.length === 1 ? 'One thing came in for you while you were away.' : `${sorted.length} things came in for you while you were away, oldest first.`
-  const tail = left > 0 ? `\n\n…and ${left} more, cut for length. Read the sessions with \`oyakata session read <id>\`.` : ''
-  return `[Oyakata] ${head} Deal with them, keep your items up to date (\`oyakata item\`), and stop when there is nothing more to do.\n\n${parts.join('\n\n')}${tail}`
+  const given = sorted.slice(0, parts.length)
+  const head = given.length === 1 ? 'One thing came in for you while you were away.' : `${given.length} things came in for you while you were away, oldest first.`
+  const tail = left > 0 ? `\n\n${left} more came in; you are given them next time.` : ''
+  return { text: `[Oyakata: for you, as a bot] ${head} Deal with them, keep your items up to date (\`oyakata item\`), and stop when there is nothing more to do.\n\n${parts.join('\n\n')}${tail}`, given }
 }
 
 /** Whether a bot's work conversation is replaced by a new one before it wakes: on a new day, or once it has read too much. */

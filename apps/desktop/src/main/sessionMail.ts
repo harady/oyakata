@@ -463,11 +463,13 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
     sessionSendPermission(caller, target, p.agentEnded(callerId) || p.status(callerId) === 'exited', { caller: callerDefault, target: targetDefault }) ??
     sessionSendRateRefusal(recent, callerId, Date.now())
   if (refusal) return { ok: false, message: refusal }
-  // To a bot's conversation: kept, and given to its work conversation with what else comes in.
-  const forBot = botTakes(target.id, { kind: 'mail', from: caller.id, fromTitle: caller.title, text: request.message })
-  if (forBot) return { ok: true, message: botTakenReply(forBot) }
+  // A bot is given what comes in later, together: there is no answer of its to wait for now.
+  if (toBot && request.waitSeconds) return { ok: false, message: `oyakata: "${target.title}" is a bot's conversation, given messages together later; send without --wait, and it answers when it wakes` }
   const at = Date.now()
   recent.splice(0, recent.length, ...recent.filter((r) => at - r.at < 60_000), { at, by: callerId })
+  // To a bot's conversation: kept, and given to its work conversation with what else comes in (counted as any message).
+  const forBot = toBot ? botTakes(target.id, { kind: 'mail', from: caller.id, fromTitle: caller.title, text: request.message }) : null
+  if (forBot) return { ok: true, message: botTakenReply(forBot) }
   const queue = held.get(target.id) ?? []
   const ahead = queue.length
   // `--compact`: one at rest with a large conversation is compacted first; the message goes in

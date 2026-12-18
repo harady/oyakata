@@ -344,6 +344,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Click to open its conversation': 'クリックで会話を開きます',
   '{n} at work': '{n} つ作業中',
   'Used its wakes for today': '今日の上限まで起きました',
+  '{n} wakes left today': '今日はあと {n} 回起きられます',
   'Usage {percent}%: back at {time}': '使用量 {percent}%：{time} に戻ります',
   'Usage {percent}%': '使用量 {percent}%',
   'Allow 10 more wakes today': '今日はあと 10 回',
