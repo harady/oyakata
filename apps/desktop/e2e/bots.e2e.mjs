@@ -47,7 +47,7 @@ const work = join(data, 'work')
 mkdirSync(work, { recursive: true })
 
 /** Claude Code in its stream mode, as far as a chat needs; "work" starts a session as a bot would. */
-writeFileSync(join(data, 'stand-in.mjs'), `import { appendFileSync } from 'node:fs'
+writeFileSync(join(data, 'stand-in.mjs'), `import { appendFileSync, readFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
@@ -56,6 +56,10 @@ if (args[0] === 'auth' || args.includes('--version')) {
   process.exit(0)
 }
 appendFileSync(join(${JSON.stringify(data)}, process.env.OYAKATA_SESSION_ID + '.starts'), process.cwd() + '\\n')
+// What its settings file for this session allows, one line a start.
+const settingsAt = args.indexOf('--settings')
+const permissions = settingsAt >= 0 ? JSON.parse(readFileSync(args[settingsAt + 1], 'utf8')).permissions ?? null : null
+appendFileSync(join(${JSON.stringify(data)}, process.env.OYAKATA_SESSION_ID + '.permissions'), JSON.stringify(permissions) + '\\n')
 const out = (o) => process.stdout.write(JSON.stringify({ session_id: 'stand-in', ...o }) + '\\n')
 out({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: [] })
 const reply = (text) => {
@@ -146,6 +150,12 @@ try {
   const shownFolder = () => page.locator('.pane').first().locator('.pane-foot .loc-folder').innerText().catch(() => '')
   check('its folder is shown by the bot\'s name', await until(async () => (await shownFolder()) === 'News'), await shownFolder())
   check('and starts in its own folder', await until(() => read(join(data, `${bot.homeSessionId}.starts`)).trim().toLowerCase() === bot.folder.toLowerCase()), read(join(data, `${bot.homeSessionId}.starts`)))
+  /** What the last start of a session was allowed in its own settings file. */
+  const permissionsOf = (id) => JSON.parse(read(join(data, `${id}.permissions`)).trim().split('\n').pop() || 'null')
+  await until(() => read(join(data, `${bot.homeSessionId}.permissions`)).trim() !== '')
+  const allowed = permissionsOf(bot.homeSessionId)
+  check('its conversation runs its own oyakata commands without asking', ['Bash(oyakata item *)', 'PowerShell(oyakata item *)', 'Bash(oyakata session read *)'].every((rule) => allowed?.allow?.includes(rule)) && !allowed.allow.some((rule) => /session (new|send)/.test(rule)), JSON.stringify(allowed))
+  check('and is given no other folder while it has none', !allowed?.additionalDirectories, JSON.stringify(allowed))
   const workbenchNames = () => page.locator('.side-section[aria-label="Workbenches"] .wb-name').allInnerTexts()
   check('its workbench is not among the workbenches', !(await workbenchNames()).includes('News'), JSON.stringify(await workbenchNames()))
   check('nor its conversation among the sessions', (await page.locator(`.side-section[aria-label="Sessions"] button.session[data-session-id="${bot.homeSessionId}"]`).count()) === 0)
@@ -257,6 +267,8 @@ try {
   await renamed.click()
   check('and its conversation takes the name too', await until(async () => (await page.locator('.pane .tab', { hasText: 'Morning news' }).count()) === 1))
 
+  // Folders are picked in a dialog of the system's own; here one is given as the dialog would.
+  await page.evaluate(([id, folder]) => window.oyakata.updateBot(id, { projects: [folder] }), [bot.id, work])
   await renamed.click({ button: 'right' })
   await menu.getByRole('menuitem', { name: 'New conversation' }).click()
   const renewedBot = async () => (await page.evaluate(() => window.oyakata.bots())).find((b) => b.id === bot.id)
@@ -265,6 +277,8 @@ try {
   check('and is shown, started in its folder', await until(async () => (await page.locator(`.pane .chat[data-session-id="${renewed.homeSessionId}"]`).count()) === 1 &&
     read(join(data, `${renewed.homeSessionId}.starts`)).trim().toLowerCase() === bot.folder.toLowerCase()))
   check('the last one is put away', (await page.locator(`.chat[data-session-id="${bot.homeSessionId}"]`).count()) === 0)
+  const folders = () => permissionsOf(renewed.homeSessionId)?.additionalDirectories
+  check('it is given the folders the bot works in', await until(() => folders()?.length === 1 && folders()[0].toLowerCase() === work.toLowerCase()), JSON.stringify(folders()))
 
   // Answered in the window, without a dialog of the system.
   await page.evaluate(() => {

@@ -11,6 +11,7 @@ import { releaseSecrets } from './secrets'
 import { releaseBrowser } from './agentBrowser'
 import { agentsWorkingChanged, appState, isWorkingStatus, noteWorking, savedSettings, sessionAccountFolder, sessionById } from './appState'
 import { delegated, noteStatus } from './attention'
+import { botOfSession } from './bots'
 import { promptsTold } from './sessionKind'
 import { refreshChatFolders } from './chatWatch'
 import { streamEnded, streamStarted } from './claudeStreamSessions'
@@ -246,6 +247,8 @@ export function createSessionRuntime() {
       }
       if (!ready) unconfirmedCodex.delete(req.sessionId)
       const pointer = codexGuidePointer(req.cwd, userEnv(req.env).CODEX_HOME)
+      // A bot's conversation: the folders it works in, written in as its own folder is.
+      const roots = botOfSession(req.sessionId)?.projects ?? []
       runTerminal(req, p, 'hooks', {
         cwd: req.cwd,
         ...(req.stream?.options ? { options: req.stream.options } : {}),
@@ -255,6 +258,7 @@ export function createSessionRuntime() {
         ...(beforeTurn ? { beforeTurn } : {}),
         version: app.getVersion(),
         ...(pointer ? { developerInstructions: pointer } : {}),
+        ...(roots.length ? { writableRoots: roots } : {}),
       }, null, ready)
       return { ok: true, statusSource: 'hooks' }
     } catch (err) {

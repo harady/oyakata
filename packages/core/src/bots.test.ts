@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { BOT_LIMITS, BOT_PROJECTS_MAX, BOT_ROLE_MAX, botAgentsFile, botFolderName, botOfSessionIn, changeBot, cleanBotDraft, newBot, parseBot, type Bot } from './index.ts'
+import { BOT_LIMITS, BOT_PROJECTS_MAX, BOT_ROLE_MAX, botAgentsFile, botClaudePermissions, botFolderName, botOfSessionIn, changeBot, cleanBotDraft, newBot, parseBot, type Bot } from './index.ts'
 
 const ROOT = process.platform === 'win32' ? 'C:\\data' : '/data'
 
@@ -95,4 +95,17 @@ test("the role file says who the bot is, its role, its folders, and to read its 
   assert.ok(text.includes(`  - ${ROOT}/app`))
   assert.ok(text.split('\n').length <= 40)
   assert.match(botAgentsFile(bot({ role: '' })), /No role was given yet/)
+})
+
+test("a bot's Claude Code conversation is given its folders and its own oyakata commands", () => {
+  const given = botClaudePermissions(bot({ projects: [`${ROOT}/app`, `${ROOT}/docs`] }))
+  assert.deepEqual(given.additionalDirectories, [`${ROOT}/app`, `${ROOT}/docs`])
+  assert.deepEqual(given.allow, [
+    'Bash(oyakata item *)', 'PowerShell(oyakata item *)',
+    'Bash(oyakata session list *)', 'PowerShell(oyakata session list *)',
+    'Bash(oyakata session read *)', 'PowerShell(oyakata session read *)',
+  ])
+  // Only commands of its own: none that sends, starts or changes another session.
+  assert.ok(given.allow.every((rule) => /^(Bash|PowerShell)\(oyakata (item|session list|session read) \*\)$/.test(rule)))
+  assert.deepEqual(botClaudePermissions(bot({ projects: [] })).additionalDirectories, [])
 })

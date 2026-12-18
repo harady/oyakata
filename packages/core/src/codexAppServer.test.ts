@@ -12,6 +12,7 @@ import {
   codexThreadOptions,
   codexThreadAtRest,
   codexUserInput,
+  withCodexWritableRoots,
   nextStatus,
   parseCodexServerLine,
   CODEX_OVERLONG_LINE,
@@ -257,6 +258,23 @@ test('what the app sends', () => {
     approvalPolicy: 'on-request',
   })
   assert.deepEqual(codexThreadOptions('/w', undefined), { cwd: '/w' })
+  // A bot's folders, written in as its own folder is, for this thread alone.
+  assert.deepEqual(codexThreadOptions('/w', { effort: 'low' }, ['/work/app', '/work/docs']), {
+    cwd: '/w',
+    config: { model_reasoning_effort: 'low', 'sandbox_workspace_write.writable_roots': ['/work/app', '/work/docs'] },
+  })
+  assert.deepEqual(codexThreadOptions('/w', undefined, []), { cwd: '/w' })
+  // A permission chosen later keeps them; other changes and other sandboxes are left as they are.
+  assert.deepEqual(withCodexWritableRoots({ approvalPolicy: 'on-request', sandboxPolicy: { type: 'workspaceWrite' } }, ['/work/app']), {
+    approvalPolicy: 'on-request',
+    sandboxPolicy: { type: 'workspaceWrite', writableRoots: ['/work/app'] },
+  })
+  const readOnly = { approvalPolicy: 'on-request', sandboxPolicy: { type: 'readOnly' } }
+  assert.equal(withCodexWritableRoots(readOnly, ['/work/app']), readOnly)
+  const model = { model: 'gpt-5.5' }
+  assert.equal(withCodexWritableRoots(model, ['/work/app']), model)
+  const write = { sandboxPolicy: { type: 'workspaceWrite' } }
+  assert.equal(withCodexWritableRoots(write, []), write)
   assert.deepEqual(codexUserInput('Look', ['/tmp/a.png']), [
     { type: 'localImage', path: '/tmp/a.png' },
     { type: 'text', text: 'Look', text_elements: [] },
