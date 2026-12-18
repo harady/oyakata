@@ -85,7 +85,7 @@ export function YourTurn(props: {
                     }}>{t('Keep paused')}</button>
                     <button type="button" className="mini" onClick={(e) => {
                       settle(e)
-                      void window.oyakata.updateBot(bot.id, { paused: false })
+                      void window.oyakata.botFailureResume(bot.id, at)
                     }}>{t('Resume')}</button>
                   </div>
                   {expanded && <p className="turn-done">{t('It could not wake by itself three times in a row: {reason}', { reason: failed })}</p>}

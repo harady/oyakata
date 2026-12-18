@@ -111,7 +111,8 @@ function load(): void {
       failures: typeof b.failures === 'number' ? b.failures : 0,
       ...(typeof b.workStartedAt === 'number' ? { workStartedAt: b.workStartedAt } : {}),
       ...(typeof b.failed === 'string' ? { failed: b.failed } : {}),
-      ...(typeof b.failed === 'string' && typeof b.failedAt === 'number' ? { failedAt: b.failedAt } : {}),
+      // Paused by an earlier version, which kept no time: as from now, so Your turn has it.
+      ...(typeof b.failed === 'string' ? { failedAt: typeof b.failedAt === 'number' ? b.failedAt : Date.now() } : {}),
       ...(typeof b.failed === 'string' && b.failedSeen === true ? { failedSeen: true as const } : {}),
     })
   }
@@ -218,6 +219,24 @@ export function botFailureSeen(botId: string, at: number): void {
   const k = kept.get(botId)
   if (!k?.failed || k.failedAt !== at) return
   k.failedSeen = true
+  save()
+  parts?.changed()
+}
+
+/** Whether the pause its failed wakes made at `at` is still the one there, and not kept paused since (in another window, say). */
+export function botFailurePauseIs(botId: string, at: number): boolean {
+  const k = kept.get(botId)
+  return !!k?.failed && k.failedAt === at && !k.failedSeen
+}
+
+/** The person unpaused the bot: its failed wakes count from none again, now (not only at the next look). */
+export function botUnpaused(botId: string): void {
+  const k = kept.get(botId)
+  if (!k || (!k.failures && !k.failed)) return
+  k.failures = 0
+  delete k.failed
+  delete k.failedAt
+  delete k.failedSeen
   save()
   parts?.changed()
 }

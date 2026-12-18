@@ -194,11 +194,18 @@ try {
   await pausedRow.getByRole('button', { name: 'Keep paused' }).click()
   check('kept paused there, it leaves Your turn and stays paused', await until(async () => (await pausedRow.count()) === 0) && (await deskNow())?.paused === true && (await deskInfo())?.failedSeen === true, JSON.stringify(await deskInfo()))
   await page.keyboard.press('Escape')
+  // "Resume" from a window that still shows it is refused: it was kept paused since.
+  const resumedLate = await page.evaluate(([id, at]) => window.oyakata.botFailureResume(id, at), [desk.id, (await deskInfo()).failedAt])
+  check('resumed from an older showing after it was kept paused, it stays paused', resumedLate === false && (await deskNow())?.paused === true, String(resumedLate))
   rmSync(failFlag, { force: true })
   // Its settings saved, its folder is written again.
   await page.evaluate((id) => window.oyakata.updateBot(id, { role: 'Keep the desk.' }), desk.id)
   check('(its folder back)', existsSync(join(desk.folder, 'AGENTS.md')))
   // Unpaused by the person, it wakes again, its failures counted from none.
+  await page.evaluate((id) => window.oyakata.updateBot(id, { paused: false }), desk.id)
+  // Its failures count from none at once: paused by hand right away, it is not paused for them.
+  await page.evaluate((id) => window.oyakata.updateBot(id, { paused: true }), desk.id)
+  check('unpaused, its failures are let go at once', !(await deskInfo())?.failed, JSON.stringify(await deskInfo()))
   await page.evaluate((id) => window.oyakata.updateBot(id, { paused: false }), desk.id)
   check('unpaused, it is given what was kept', await until(async () => {
     const id = (await deskNow())?.workSessionId

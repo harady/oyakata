@@ -685,6 +685,8 @@ export interface OyakataApi {
   allowMoreWakes(botId: string): Promise<void>
   /** "Keep paused" in Your turn, for the pause its failed wakes made at `at`. */
   botFailureSeen(botId: string, at: number): void
+  /** "Resume" in Your turn, for the pause its failed wakes made at `at`: false when that is no longer the pause there. */
+  botFailureResume(botId: string, at: number): Promise<boolean>
   mobileStatus(): Promise<MobileStatus>
   tailscaleState(): Promise<TailscaleState>
   /** Serves the phone's page through Tailscale (in the tailnet only), or stops. */
