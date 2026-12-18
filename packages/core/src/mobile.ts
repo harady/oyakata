@@ -169,7 +169,13 @@ export function mobileItemAsks(items: readonly Item[], titleOf: (sessionId: stri
  * of different versions as a rule when a relay serves the page: add a name here with each new thing
  * a page asks for, and have the page offer it only where phoneFeatures has it.
  */
-export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen'] as const
+export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message'] as const
+
+/** Only the computer adds Enter. A paste must not carry another Enter or a terminal key. */
+export function isMobileTerminalLine(text: unknown): text is string {
+  return typeof text === 'string' && text.length <= 4096 && !!text.trim() && !/[\p{Cc}\u2028\u2029]/u.test(text)
+}
+
 /** Only what the picker shows and inserts. The project and any preview address stay on the computer. */
 export interface MobileQuickCommand {
   name: string

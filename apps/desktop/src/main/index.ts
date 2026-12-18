@@ -90,6 +90,7 @@ import { startTray } from './tray'
 import { startUpdater } from './updater'
 import {
   foundTerminalOutput,
+  writeFoundTerminal,
   hostHookKeys,
   hostReads,
   initSessionHost,
@@ -453,6 +454,10 @@ app.whenReady().then(async () => {
       : !session.chatOnly
     return { folder: sessionFolders.get(id) ?? session.cwd, terminal }
   }
+  const phoneTerminal = (id: string) => {
+    const session = sessionById(id)
+    return session && !session.draft && !session.archived && !hasChatView(session.vendor) && runningSession(session)?.terminal
+  }
   // What comes to the endpoint for the agents' hooks, the session host's or the app's own.
   const hookHandlers: HookHandlers = {
     event: (event: AgentEvent) => {
@@ -726,13 +731,21 @@ app.whenReady().then(async () => {
         return (session && (await lastAnswer(session, statuses.get(sessionId)?.status === 'needs-approval' ? undefined : turnEndedAt(sessionId)))) ?? ''
       },
       terminalScreen: async (id) => {
-        const session = sessionById(id)
-        if (!session || session.draft || session.archived || hasChatView(session.vendor) || !runningSession(session)?.terminal) return null
+        if (!phoneTerminal(id)) return null
         const recent = await recentOutput(id)
         if (!recent) return null
         // Draw overprinted lines and hide session keys before sending any text, as terminal read does.
         const { lines, more } = await shownLines(recent, 120)
         return (more ? '…\n' : '') + lines.join('\n')
+      },
+      sendTerminalLine: (id, text) => {
+        // The agent may have exited into a shell since the last screen. Never send its reply there.
+        if (!phoneTerminal(id) || agentEndedHere(id)) return false
+        // One write to the current terminal, with no chat queuing, start or Enter retry.
+        const terminal = ptys.get(id)
+        if (!terminal) return writeFoundTerminal(id, text + '\r')
+        terminal.write(text + '\r')
+        return true
       },
       composerList: async (sessionId, kind) => {
         const session = sessionById(sessionId)

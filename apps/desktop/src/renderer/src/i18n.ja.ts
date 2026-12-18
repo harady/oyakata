@@ -45,6 +45,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Delete {name}': '{name}を削除',
   'Delete the quick command "{name}"?': '定型コマンド「{name}」を削除しますか？',
   'This terminal is unavailable.': 'このターミナルは使用できません。',
+  'Send not confirmed. Check the terminal before sending again.': '送信を確認できませんでした。もう一度送信する前にターミナルを確認してください。',
+  'Enter one line of text, up to 4096 characters.': '4096 文字以内のテキストを 1 行で入力してください。',
   'Change working location…': '作業場所を変更…',
   'Change working location': '作業場所を変更',
   'Looking for worktrees…': 'ワークツリーを確認中…',

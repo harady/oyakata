@@ -14,7 +14,7 @@ import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { createServer, request } from 'node:http'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -51,11 +51,15 @@ const agent = join(userData, 'stand-in-claude.mjs')
 const terminal = join(userData, 'terminal.mjs')
 const fakeKey = 'a1b2'.repeat(16)
 writeFileSync(terminal, `
-import { existsSync } from 'node:fs'
+import { appendFileSync, existsSync } from 'node:fs'
 if (process.argv.includes('models') || process.argv.includes('--version')) process.exit(0)
 const name = process.argv[2]
 process.stdout.write('\\x1b[2J\\x1b[H' + name + ' ready\\r\\nFiles checked: 12\\r\\nChecks passed: 12\\r\\n')
-process.stdin.resume()
+process.stdin.setRawMode(true)
+process.stdin.on('data', (data) => {
+  appendFileSync(new URL('./' + name + '.input', import.meta.url), data)
+  if (data.includes(13)) process.stdout.write('Message received\\r\\n')
+})
 const timer = setInterval(() => {
   if (!existsSync(new URL('./' + name + '.update', import.meta.url))) return
   clearInterval(timer)
@@ -122,8 +126,9 @@ const APPS = {
   '0.1.7': { unknown: SINCE_017, says: unsaid },
   '0.1.8': { unknown: SINCE_017.slice(2), says: unsaid },
   '0.1.9': { unknown: ['/api/device', '/api/unpair'], says: unsaid },
-  '0.1.12': { unknown: ['/api/terminal'], says: (s) => ({ ...s, can: s.can.filter((c) => c !== 'quick-commands' && c !== 'terminal-screen') }) },
-  'without terminals': { unknown: ['/api/terminal'], says: (s) => ({ ...s, can: s.can.filter((c) => c !== 'terminal-screen') }) },
+  '0.1.12': { unknown: ['/api/terminal'], says: (s) => ({ ...s, can: s.can.filter((c) => c !== 'quick-commands' && !c.startsWith('terminal-')) }) },
+  'without terminals': { unknown: ['/api/terminal'], says: (s) => ({ ...s, can: s.can.filter((c) => !c.startsWith('terminal-')) }) },
+  'read-only terminals': { unknown: [], says: (s) => ({ ...s, can: s.can.filter((c) => c !== 'terminal-message') }) },
   '0.1.10, turns waiting': { unknown: ['/api/read'], says: (s) => waiting({ ...s, can: s.can.filter((c) => c !== 'mark-read') }) },
   'this one, turns waiting': { unknown: [], says: (s) => waiting(s) },
   'a much later one': { unknown: [], says: (s) => ({ ...s, way: { now: 9, oldestPage: 9 } }) },
@@ -133,9 +138,15 @@ let asked = []
 const open = new Set()
 /** The computer cannot be reached: what follows it ends, and nothing new does. */
 let cut = false
+let rejectLine = false
+let terminalPosts = 0
 const proxy = createServer((req, res) => {
   const url = new URL(req.url, 'http://phone')
   asked.push(url.pathname)
+  if (url.pathname === '/api/terminal' && req.method === 'POST') {
+    terminalPosts++
+    if (rejectLine) return res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":false}')
+  }
   if (url.pathname === '/api/composer') asked.push(url.searchParams.get('kind'))
   if (cut && url.pathname === '/api/events') return res.destroy()
   if (current.unknown.includes(url.pathname)) return res.writeHead(404, { 'content-type': 'application/json' }).end('{"error":"Not found"}')
@@ -360,13 +371,13 @@ try {
     await shot('mobile-terminal-' + vendor + '-before.png')
     if (vendor === 'shell') await phone.goBack()
   }
-  become('this one')
+  become('read-only terminals')
   for (const { title, vendor } of [...terminals].reverse()) {
     if (vendor === 'shell') await phone.locator('.phone-session', { hasText: title }).click()
     const output = chat.locator('.phone-terminal pre')
     const shown = async () => (await output.allTextContents()).join('')
     check(vendor + ' shows all three lines on the paired phone', await until(async () => count(title, await shown()) === 3), count(title, await shown()) + '/3')
-    check(vendor + ' is read only and needs no refresh button', await chat.locator('textarea, input, [contenteditable=true], .phone-terminal button').count() === 0 && !asked.includes('/api/act'))
+    check(vendor + ' is read only and needs no refresh button', await chat.locator('textarea, input, [contenteditable=true], .phone-terminal button').count() === 0 && !asked.includes('/api/act') && terminalPosts === 0)
     await shot('mobile-terminal-' + vendor + '-after.png')
     if (vendor === 'antigravity') {
       writeFileSync(join(userData, title + '.update'), '')
@@ -393,7 +404,42 @@ try {
     }
     await phone.goBack()
   }
+  become('this one')
+  for (const { title, vendor } of terminals) {
+    await phone.locator('.phone-session', { hasText: title }).click()
+    const send = chat.locator('.phone-terminal').getByRole('button', { name: 'Send', exact: true })
+    const file = join(userData, title + '.input')
+    const typed = () => existsSync(file) ? readFileSync(file, 'utf8') : ''
+    const line = vendor === 'shell' ? 'echo Ready' : 'Review the build'
+    await box.waitFor()
+    check(vendor + ' starts with an empty draft', await box.inputValue() === '' && await send.isDisabled())
+    const before = terminalPosts
+    await box.fill(line)
+    await box.press('Enter')
+    check(vendor + ' typing and Enter send nothing', await send.isDisabled() && typed() === '' && terminalPosts === before)
+    await box.fill(line)
+    await shot('mobile-terminal-message-' + vendor + '.png')
+    if (vendor === 'shell') {
+      rejectLine = true
+      await send.click()
+      await chat.locator('.composer [role=alert]').waitFor()
+      check('a rejected send keeps the line for review', await box.inputValue() === line && typed() === '' && terminalPosts === before + 1)
+      rejectLine = false
+    }
+    const attempts = terminalPosts
+    await send.click()
+    check(vendor + ' shows the reply and clears the draft', await until(async () => (await chat.innerText()).includes('Message received') && await box.inputValue() === ''))
+    check(vendor + ' gets the line and one Enter exactly once', typed() === line + '\r' && terminalPosts === attempts + 1 && !asked.includes('/api/act'))
+    await phone.goBack()
+  }
   check('an unpaired reader gets no terminal', (await fetch(base + '/api/terminal?session=s_docs')).status === 401)
+  check('an unpaired writer cannot send', (await fetch(base + '/api/terminal?session=s_docs', { method: 'POST', body: JSON.stringify({ text: 'hello' }) })).status === 401)
+  const submit = (id, text) => phone.evaluate(async ({ id, text }) => {
+    const res = await fetch('/api/terminal?session=' + id, { method: 'POST', headers: { authorization: 'Bearer ' + localStorage.getItem('oyakata-phone-token'), 'content-type': 'application/json' }, body: JSON.stringify({ text }) })
+    return res.ok ? (await res.json()).ok : res.status
+  }, { id, text })
+  check('a chat and an unknown session reject terminal input', await submit('s_web', 'hello') === false && await submit('s_unknown', 'hello') === false)
+  check('the computer rejects pasted keys and extra lines', await submit('s_docs', '\x1b[A') === 400 && await submit('s_docs', 'one\ntwo') === 400)
   const screen = (id) => phone.evaluate(async (id) => {
     const res = await fetch('/api/terminal?session=' + id, { headers: { authorization: 'Bearer ' + localStorage.getItem('oyakata-phone-token') } })
     return (await res.json()).text

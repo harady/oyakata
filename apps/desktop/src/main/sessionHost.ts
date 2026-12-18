@@ -1004,6 +1004,13 @@ export async function foundTerminalOutput(id: string): Promise<RecentOutput | nu
   return foundTerminal(id) && connection ? connection.read(id) : null
 }
 
+/** Type into a terminal still running in the host without opening a window or starting a session. */
+export function writeFoundTerminal(id: string, data: string): boolean {
+  if (!connection || !foundTerminal(id)) return false
+  connection.send({ t: 'write', id, data })
+  return true
+}
+
 /** Whether the host can say what its terminals printed: one left running by an earlier version cannot. */
 export const hostReads = (): boolean => !connection || connection.closed || connection.reads
 

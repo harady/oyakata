@@ -4,6 +4,7 @@ import {
   addSession,
   archiveSession,
   createInitialState,
+  isMobileTerminalLine,
   mobileDeviceName,
   renamedMobileDevice,
   parseMobileAct,
@@ -45,11 +46,20 @@ test('the phone lists the sessions not put away, last active first, with what it
 test('a page offers only what the app on the computer does, also one too old to say', () => {
   const of = (...args: Parameters<typeof phoneFeatures>) => [...phoneFeatures(...args)]
   assert.deepEqual(of(PHONE_SAYS), [...PHONE_FEATURES])
+  assert.deepEqual(of({ can: ['terminal-screen'] }), ['terminal-screen'])
   assert.deepEqual(of({ can: ['photos', 'something newer'] }), ['photos'])
   assert.deepEqual(of({}), [])
   assert.deepEqual(of({}, { changes: true, composer: false }), ['photos', 'changes'], '0.1.8')
   assert.deepEqual(of({}, { changes: true, composer: true }), ['photos', 'changes', 'composer', 'chat-parts'], '0.1.9')
   assert.deepEqual(of({ computer: { name: 'desk', version: '0.1.10' } }), ['photos', 'changes', 'composer', 'chat-parts'])
+})
+
+test('a phone sends one line of terminal text, with no keys or extra submissions', () => {
+  assert.ok(isMobileTerminalLine('  check café 🔎  '))
+  assert.ok(isMobileTerminalLine('a'.repeat(4096)))
+  for (const text of [null, {}, '', '  ', 'a'.repeat(4097), 'a\rb', 'a\nb', 'a\u2028b', '\x1b[A', '\x03', '\t', '\x7f', '\x9b']) {
+    assert.equal(isMobileTerminalLine(text), false)
+  }
 })
 
 test('a page and an app too far apart say which of them is too old', () => {

@@ -18,6 +18,7 @@ import { dirname, extname, join, normalize, relative } from 'node:path'
 import {
   MOBILE_PAIR_MS,
   MOBILE_PHOTO_BYTES,
+  isMobileTerminalLine,
   mobileDeviceName,
   renamedMobileDevice,
   newVapidKeys,
@@ -95,6 +96,7 @@ export interface MobileHooks {
   lastAnswer(sessionId: string): Promise<string>
   /** Recent visible text for a session without a chat, or null if its terminal cannot be read. */
   terminalScreen(sessionId: string): Promise<string | null>
+  sendTerminalLine(sessionId: string, text: string): boolean
   /**
    * What the message box offers for a session: its commands and skills, or the files of its folder.
    * The folder is the session's own, read here: a phone never says one.
@@ -470,9 +472,14 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     // Only its end is shown (see turnAnswer.tsx), so only its end is sent.
     return send(res, 200, { text: /^[A-Za-z0-9_-]{1,80}$/.test(sessionId) ? (await hooks.lastAnswer(sessionId)).slice(-4000) : '' })
   }
-  if (req.method === 'GET' && url === '/api/terminal' && hooks) {
+  if ((req.method === 'GET' || req.method === 'POST') && url === '/api/terminal' && hooks) {
     const id = new URL(req.url ?? '/', 'http://phone').searchParams.get('session') ?? ''
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) return send(res, 400, { error: 'Invalid session.' })
+    if (req.method === 'POST') {
+      const body = (await readBody(req, 32 * 1024)) as { text?: unknown } | null
+      if (!isMobileTerminalLine(body?.text)) return send(res, 400, { error: 'Expected one line of terminal text.' })
+      return send(res, 200, { ok: hooks.sendTerminalLine(id, body.text) })
+    }
     return send(res, 200, { text: await hooks.terminalScreen(id) })
   }
   // What a "/" or an "@" in a message box offers (the page filters it as the person types).
