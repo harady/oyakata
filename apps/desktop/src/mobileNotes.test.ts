@@ -8,10 +8,11 @@ import { phoneNotesDone, phoneNoteStands } from '@oyakata/core'
 
 interface Note { title: string; body: string; data: { session: string }; close: () => void }
 
-function browser(options: { words?: string; unreadable?: boolean; inFront?: boolean } = {}) {
+function browser(options: { words?: string; unreadable?: boolean; inFront?: boolean; navigator?: Partial<Navigator> } = {}) {
   let shown: Note[] = []
   const handlers = new Map<string, (event: unknown) => void>()
   const self = {
+    navigator: options.navigator ?? {},
     addEventListener: (name: string, handler: (event: unknown) => void) => handlers.set(name, handler),
     clients: { matchAll: async () => (options.inFront ? [{ visibilityState: 'visible', focused: true }] : []) },
     registration: {
@@ -36,6 +37,35 @@ function browser(options: { words?: string; unreadable?: boolean; inFront?: bool
   }
   return { push, shown: () => shown.map((n) => `${n.title} | ${n.body}`) }
 }
+
+test('the badge follows the total sent with each note, even in front, and ignores missing or invalid counts', async () => {
+  const calls: (number | undefined | 'clear')[] = []
+  const options = {
+    inFront: false,
+    navigator: {
+      setAppBadge: async (n?: number) => { calls.push(n) },
+      clearAppBadge: async () => { calls.push('clear') },
+    },
+  }
+  const phone = browser(options)
+  await phone.push({ session: 'a', badge: 4 })
+  await phone.push({ item: 1, badge: 2 })
+  await phone.push({ session: 'b' })
+  for (const badge of [-1, 1.5, '0', null]) await phone.push({ badge })
+  options.inFront = true
+  await phone.push({ session: 'c', badge: 0 })
+  assert.deepEqual(calls, [4, 2, 'clear'])
+})
+
+test('missing or denied badges do not stop notes', async () => {
+  const denied = async () => { throw new Error('denied') }
+  for (const navigator of [{}, { setAppBadge: denied, clearAppBadge: denied }]) {
+    const phone = browser({ navigator })
+    await phone.push({ session: 'a', title: 'Docs', badge: 1 })
+    await phone.push({ session: 'b', title: 'Web', badge: 0 })
+    assert.deepEqual(phone.shown(), ['Docs | ', 'Web | '])
+  }
+})
 
 test('a note takes away those of sessions looked at or answered since', async () => {
   const phone = browser()

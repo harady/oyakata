@@ -530,6 +530,7 @@ try {
     check('named with the computer’s key', String(note.headers.authorization).startsWith('vapid t=') && String(note.headers.authorization).endsWith(`, k=${pushKey}`))
     const opened = await browserOpens(note.body).catch((e) => ({ error: String(e) }))
     check('the browser opens it, and it says which session', opened.session === build.id && /Build/.test(opened.title ?? ''), JSON.stringify(opened))
+    check('the push includes the waiting session in the badge', opened.badge === 1, String(opened.badge))
   }
 
   // A subscription its push service says is gone is forgotten.
@@ -557,7 +558,12 @@ try {
   check('the settings offer to notify this phone', await until(async () => (await phone.locator('.phone-push input[type=checkbox]').count()) === 1))
   // As in a browser with notes on (Electron has no Web Push), with three notes shown.
   const notesShown = () => phone.evaluate(() => window.notesShown.map((n) => n.data.session).join())
+  const badge = () => phone.evaluate(() => window.turnBadge)
   await phone.evaluate(() => {
+    Object.defineProperties(navigator, {
+      setAppBadge: { value: async (n) => { window.turnBadge = n } },
+      clearAppBadge: { value: async () => { window.turnBadge = 'clear' } },
+    })
     window.PushManager ??= class {}
     Object.defineProperty(Notification, 'permission', { get: () => 'granted', configurable: true })
     Object.defineProperty(ServiceWorkerRegistration.prototype, 'pushManager', { get: () => ({ getSubscription: async () => ({}) }), configurable: true })
@@ -597,6 +603,7 @@ try {
   await ask('/api/act', asJson({ session: build.id, act: { kind: 'message', text: 'write queue.txt' } }))
   const turns = phone.locator('.phone-turns')
   check('a session waiting for the person is in "Your turn" on the phone', await until(async () => (await turns.locator('.turn-title').allInnerTexts()).join() === 'Build', 20_000))
+  check('the icon counts the waiting session', await until(async () => (await badge()) === 1))
   check('a note of a session that waits stays, one of a session that does not goes, and one newer than what the page knows stays', await until(async () => (await notesShown()) === 's_docs,s_build'), await notesShown())
   await phone.evaluate(() => (location.hash = 'session=s_build'))
   const asked = turns.locator('.approval')
@@ -631,6 +638,7 @@ try {
   await phone.waitForTimeout(600)
   await readButton.click()
   check('marked as read, it leaves the list, and no chat opens', await until(async () => (await turns.count()) === 0) && (await phone.locator('.phone-chat').count()) === 0)
+  check('marking the last turn as read clears the icon', await until(async () => (await badge()) === 'clear'))
   check('it is read on the computer too', unreadBefore === 1 && await until(async () => (await computerUnread.count()) === 0), String(unreadBefore))
   await page.evaluate((id) => window.oyakata.setUnread(id, true), build.id)
   check('marked as unread on the computer, it is back with the reply begun', await until(async () => (await box.inputValue({ timeout: 500 })) === 'for later') && await readButton.isEnabled())
@@ -650,6 +658,7 @@ try {
   const itemRow = turns.locator('li', { hasText: 'Release 2.0' })
   check('its question is in "Your turn" on the phone, with its choices', await until(async () => (await itemRow.locator('.item-question').innerText().catch(() => '')) === 'Ship it tonight?' &&
     (await itemRow.locator('.item-choices button').allInnerTexts()).join('|') === 'Tonight|Tomorrow · Recommended', 20_000), await turns.innerText().catch(() => 'no list'))
+  check('the icon includes item questions', await until(async () => (await badge()) === Number(await turns.locator('.turn-count').innerText())))
   {
     const png = await app.evaluate(async ({ BrowserWindow }) => {
       const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)

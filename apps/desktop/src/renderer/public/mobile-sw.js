@@ -88,6 +88,13 @@ self.addEventListener('push', (event) => {
   const item = typeof note.item === 'number' ? note.item : null
   event.waitUntil(
     (async () => {
+      // Older computers send no count. A badge failure must never prevent a notification.
+      if (Number.isSafeInteger(note.badge) && note.badge >= 0) {
+        try {
+          if (note.badge) await self.navigator.setAppBadge?.(note.badge)
+          else await self.navigator.clearAppBadge?.()
+        } catch {}
+      }
       // Notes of sessions looked at or answered since, elsewhere.
       const clear = Array.isArray(note.clear) ? note.clear : []
       if (clear.length) for (const n of await self.registration.getNotifications()) if (clear.includes(n.data && n.data.session)) n.close()

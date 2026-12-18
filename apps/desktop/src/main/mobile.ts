@@ -30,6 +30,7 @@ import {
   parsePushSubscription,
   phoneHostAllowed,
   phoneNotesDone,
+  phoneTurns,
   pushRequest,
   pushServiceKnown,
   pushSubscriptionGone,
@@ -746,6 +747,11 @@ export function mobileChanged(): void {
 /** Who sends the phones' notifications, for the push services (a way to reach whoever runs the sender). */
 const PUSH_SUBJECT = 'https://github.com/harady/oyakata'
 
+/** The phone's "Your turn" total, including questions that have no session notification. */
+function badgeCount(snapshot: MobileSnapshot): number {
+  return phoneTurns(snapshot.sessions).length + (snapshot.asks?.length ?? 0)
+}
+
 /**
  * Tells each phone that asked to be told (see /api/push) that a session needs the person. A newer
  * note on the same session takes the place of one not yet delivered. A subscription its push
@@ -758,11 +764,12 @@ export function mobilePush(note: { sessionId: string; title: string; body: strin
   // With it, the sessions told of before that someone has looked at or answered since: their notes go.
   // Not told by themselves: a push that shows nothing has a price (an iPhone ends the subscription
   // after three, and Chrome shows words of its own).
-  const clear = phoneNotesDone(noted, snapshotOf().sessions, note.sessionId)
+  const snapshot = snapshotOf()
+  const clear = phoneNotesDone(noted, snapshot.sessions, note.sessionId)
   noted.delete(note.sessionId)
   noted.add(note.sessionId)
   for (const id of [...noted].slice(0, Math.max(0, noted.size - NOTED_KEPT))) noted.delete(id)
-  const message = JSON.stringify({ session: note.sessionId, title: note.title, body: note.body, at: Date.now(), ...(clear.length ? { clear } : {}) })
+  const message = JSON.stringify({ session: note.sessionId, title: note.title, body: note.body, at: Date.now(), badge: badgeCount(snapshot), ...(clear.length ? { clear } : {}) })
   pushToPhones(to, message, createHash('sha256').update(note.sessionId).digest('base64url').slice(0, 32))
 }
 
@@ -773,7 +780,7 @@ export function mobilePush(note: { sessionId: string; title: string; body: strin
 export function mobilePushItem(note: { n: number; title: string; body: string }): void {
   const to = devices.flatMap((d) => (d.push ?? []).map((subscription) => ({ device: d, subscription })))
   if (!to.length) return
-  const message = JSON.stringify({ item: note.n, title: note.title, body: note.body, at: Date.now() })
+  const message = JSON.stringify({ item: note.n, title: note.title, body: note.body, at: Date.now(), badge: badgeCount(snapshotOf()) })
   pushToPhones(to, message, createHash('sha256').update(`item:${note.n}`).digest('base64url').slice(0, 32))
 }
 
