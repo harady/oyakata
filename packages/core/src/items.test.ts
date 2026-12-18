@@ -241,4 +241,3 @@ test('closed items past those kept are moved aside, never one done for the perso
   const seen = run(items, 1, { kind: 'seen' }, 'person')
   assert.deepEqual(itemsToMoveAside(seen, 2).map((i) => i.n), [2, 1])
 })
-
