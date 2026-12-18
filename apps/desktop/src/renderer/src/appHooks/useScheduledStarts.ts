@@ -1,5 +1,6 @@
 import { useEffect, useRef, type RefObject } from 'react'
-import { newSessionView, newId, folderName, type SessionWorktree, newSessionDefaults, worktreeOptions, launchToStartAfterReading, addStartedSession, PHONE_START_TASK_ID, type ScheduledTask, type AppState } from '@oyakata/core'
+import { newSessionView, newId, folderName, type SessionWorktree, newSessionDefaults, worktreeOptions, launchToStartAfterReading, addStartedSession, archiveSession, PHONE_START_TASK_ID, type ScheduledTask, type AppState } from '@oyakata/core'
+import type { BotWorkStart } from '../../../shared/api'
 import * as terminals from '../terminalPool'
 import { t } from '../i18n'
 import { noteOlderBase } from '../worktreeSetupBar'
@@ -7,6 +8,9 @@ import { setUpWorktree } from './setUpWorktree'
 
 export function useScheduledStarts(stateRef: RefObject<AppState | null>, update: (fn: (s: AppState) => AppState) => void) {
   // A scheduled task's runs the main process asked this window to start (see scheduledTasks.ts).
+  // Starts the main process stopped waiting for: not to be done (see startInPage in pageActs.ts).
+  const expired = useRef(new Set<number>())
+  useEffect(() => window.oyakata.onScheduledExpired((n) => expired.current.add(n)), [])
   useEffect(() => {
     let taking = false
     const take = async () => {
@@ -17,8 +21,10 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
           const starts = await window.oyakata.scheduledStarts()
           if (!starts.length) break
           for (const s of starts) {
-            const result = await startScheduledRef.current(s.task).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }))
-            window.oyakata.scheduledStarted(s.n, result)
+            const failed = (e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) })
+            // A bot's wake is answered once what it was given went, which may take its agent's start: the others go meanwhile.
+            if ('bot' in s) void startBotWork(s.bot, () => !expired.current.has(s.n)).catch(failed).then((result) => window.oyakata.scheduledStarted(s.n, result))
+            else window.oyakata.scheduledStarted(s.n, await startScheduledRef.current(s.task).catch(failed))
           }
         }
       } finally {
@@ -28,6 +34,40 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
     void take()
     return window.oyakata.onScheduledWaiting(() => void take())
   }, [])
+  /**
+   * A bot's wake: what came in for it, given to its work conversation in its folder, started first
+   * (it is not running). A new one is listed (in no pane, not marked unread: it is the bot's, not
+   * the person's), the last put away. Whether the words went.
+   */
+  const startBotWork = async (b: BotWorkStart, stillWanted: () => boolean): Promise<{ ok: true; sessionId: string; sent: boolean } | { ok: false; error: string }> => {
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    for (let i = 0; i < 100 && !stateRef.current; i++) await wait(100)
+    const current = stateRef.current
+    if (!current) return { ok: false, error: 'The app is still loading' }
+    const bot = (await window.oyakata.bots()).find((x) => x.id === b.botId)
+    if (!bot) return { ok: false, error: 'The bot is gone' }
+    if ((await window.oyakata.missingFolders([bot.folder])).length) return { ok: false, error: `The bot's folder is not there: ${bot.folder}` }
+    let session = b.isNew ? undefined : current.sessions.find((s) => s.id === b.sessionId && !s.archived)
+    if (!stillWanted()) return { ok: false, error: 'It was not started in time' }
+    if (!session) {
+      const launch = await launchToStartAfterReading(
+        bot.vendor,
+        () => window.oyakata.defaultPermission(bot.vendor, bot.folder),
+        () => ({ settings: (stateRef.current ?? current).settings, launch: { ...newSessionDefaults((stateRef.current ?? current).settings, bot.vendor), ...bot.launch } }),
+      )
+      const input = { id: b.sessionId, vendor: bot.vendor, cwd: bot.folder, title: t('{name} · Work', { name: bot.name }), launch, now: Date.now(), view: newSessionView(current.settings, bot.vendor, 'chat') }
+      session = addStartedSession(stateRef.current ?? current, '', input).session
+      update((s) => {
+        const made = addStartedSession(s, '', input).state
+        return b.previous && made.sessions.some((x) => x.id === b.previous && !x.archived) ? archiveSession(made, b.previous) : made
+      })
+    }
+    const started = session
+    // Started (it is not running, or new), and given the words once its agent is ready; one that
+    // runs is given them by the main process, as a message from another session.
+    const sent = await new Promise<boolean>((resolve) => terminals.startToSend(started, b.text, [], resolve, stillWanted))
+    return { ok: true, sessionId: started.id, sent }
+  }
   const startScheduledRef = useRef<(task: ScheduledTask) => Promise<{ ok: true; sessionId: string } | { ok: false; error: string }>>(async () => ({ ok: false, error: 'The app is still loading' }))
   /**
    * A scheduled task's run: a new session in its folder (in a new worktree if it asks for one),

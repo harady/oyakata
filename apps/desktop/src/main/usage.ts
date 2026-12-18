@@ -42,6 +42,11 @@ let dataFolder = ''
 const readings = new Map<string, VendorUsage>()
 let onChange: (list: VendorUsage[]) => void = () => {}
 
+/** The last reading of an agent's usual account, if any. */
+export function usageOf(vendor: VendorId): VendorUsage | undefined {
+  return readings.get(usageKey(vendor))
+}
+
 /** Loads the last readings from `folder` and says where changes go. */
 export function startUsage(folder: string, changed: (list: VendorUsage[]) => void): void {
   file = join(folder, 'usage.json')

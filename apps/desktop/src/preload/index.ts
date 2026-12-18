@@ -90,6 +90,13 @@ const api: OyakataApi = {
   },
   scheduledStarts: () => ipcRenderer.invoke('scheduled:starts'),
   scheduledStarted: (n, result) => ipcRenderer.send('scheduled:started', n, result),
+  onScheduledExpired: (listener) => {
+    const handler = (_e: unknown, n: unknown) => {
+      if (typeof n === 'number') listener(n)
+    }
+    ipcRenderer.on('scheduled:expired', handler)
+    return () => ipcRenderer.removeListener('scheduled:expired', handler)
+  },
   onScheduledWaiting: (listener) => {
     const handler = () => listener()
     ipcRenderer.on('scheduled:waiting', handler)
@@ -117,6 +124,8 @@ const api: OyakataApi = {
   updateBot: (id, change) => ipcRenderer.invoke('bots:update', id, change),
   newBotConversation: (id) => ipcRenderer.invoke('bots:new-conversation', id),
   removeBot: (id) => ipcRenderer.invoke('bots:remove', id),
+  botWakes: () => ipcRenderer.invoke('bots:wakes'),
+  allowMoreWakes: (id) => ipcRenderer.invoke('bots:allow-more', id),
   onBotsChanged: (listener) => {
     const handler = () => listener()
     ipcRenderer.on('bots:changed', handler)
