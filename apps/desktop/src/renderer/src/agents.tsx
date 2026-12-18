@@ -33,6 +33,7 @@ import {
   type SessionStatus,
   type VendorId,
   type VendorUsage,
+  claudeContextPercent,
   claudeStreamLiveChange,
   usesAcp,
   acpCarriesPermission,
@@ -472,15 +473,17 @@ function shortTokens(n: number): string {
 }
 
 /** Mounted only while the menu is open. Keep the last count until the chat has a breakdown. */
-function ClaudeContextDetails({ sessionId, children }: { sessionId: string; children: ReactNode }) {
+function ClaudeContextDetails({ sessionId, onPercent, children }: { sessionId: string; onPercent: (percent: number | undefined) => void; children: ReactNode }) {
   const [usage, setUsage] = useState<ClaudeContextBreakdown | null>(null)
   useEffect(() => {
     let live = true
     void window.oyakata.streamContext(sessionId).then((reply) => {
-      if (live) setUsage(reply)
+      if (!live) return
+      setUsage(reply)
+      onPercent(reply?.percent)
     }, () => {}) // A stopped chat can still show the last count.
-    return () => { live = false }
-  }, [sessionId])
+    return () => { live = false; onPercent(undefined) }
+  }, [sessionId, onPercent])
   if (!usage) return children
   const { used, size, percent, categories } = usage
   const rows = (deferred: boolean) => categories.filter((row) => row.deferred === deferred).map(({ name, tokens }, i) => (
@@ -494,7 +497,7 @@ function ClaudeContextDetails({ sessionId, children }: { sessionId: string; chil
     <div className="context-breakdown">
       <div className="context-heading">
         <strong>{t('Context')}</strong>
-        <span>{shortTokens(used)}/{shortTokens(size)} ({Math.round(percent * 10) / 10}%)</span>
+        <span>{shortTokens(used)}/{shortTokens(size)} ({percent}%)</span>
       </div>
       <div className="context-track" aria-hidden="true">
         <div style={{ width: `${Math.max(0, Math.min(percent, 100))}%` }} />
@@ -515,7 +518,9 @@ function ContextChip(props: { session: Session; context?: ContextUsage; openRequ
   const { session, context } = props
   const stream = usesClaudeStream(session)
   const canCompact = session.vendor === 'claude' || session.vendor === 'codex'
-  const percent = context?.percent ?? 0
+  // While open, the menu's fresh count can differ from the last reply's input token count.
+  const [menuPercent, setMenuPercent] = useState<number>()
+  const percent = menuPercent ?? (stream && context ? claudeContextPercent(context) : context?.percent) ?? 0
   const level = percent >= 90 ? 'full' : percent >= 70 ? 'filling' : ''
   const codex = usesCodexAppServer(session)
   const count = (
@@ -528,14 +533,14 @@ function ContextChip(props: { session: Session; context?: ContextUsage; openRequ
       className={`context-chip ${level}`}
       scrolls={stream}
       label={
-        context ? <><ContextRing percent={percent} />{percent}%</> : t('Context')
+        context || menuPercent !== undefined ? <><ContextRing percent={percent} />{percent}%</> : t('Context')
       }
       title={t('Context')}
       openRequest={props.openRequest}
     >
       {(close) => (
         <MenuList>
-          {stream ? <ClaudeContextDetails key={session.id} sessionId={session.id}>{count}</ClaudeContextDetails> : count}
+          {stream ? <ClaudeContextDetails key={session.id} sessionId={session.id} onPercent={setMenuPercent}>{count}</ClaudeContextDetails> : count}
           {codex && <CodexContextDetails conversationId={session.vendorSessionId} account={session.account?.folder} />}
           {session.vendor === 'claude' && <hr />}
           {canCompact && (

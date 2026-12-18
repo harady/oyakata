@@ -168,7 +168,7 @@ if (args.includes('--no-session-persistence')) {
     const now = Math.floor(Date.now() / 1000)
     const weekReset = now + 7 * 24 * 3600
     out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'seven_day', resetsAt: weekReset, unifiedWindows: { five_hour: { utilization: 0.12, resetsAt: now + 5 * 3600 }, seven_day: { utilization: 0.38, resetsAt: weekReset } } } })
-    out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed', modelUsage: { 'claude-stand-in': { contextWindow: 200000 } } })
+    out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed', modelUsage: { 'claude-stand-in': { contextWindow: 1000000 } } })
     // Asked to (--prompt-suggestions), it says what it thinks the person sends next, after the turn.
     if (args.includes('--prompt-suggestions') && text.startsWith('Got it: hello')) out({ type: 'prompt_suggestion', suggestion: 'Now say it in one line', uuid: 'ps' + n, session_id: id })
     await hook('Stop')
@@ -187,7 +187,8 @@ if (args.includes('--no-session-persistence')) {
         continue
       }
       if (m.type === 'control_request' && m.request.subtype === 'get_context_usage') {
-        const used = existsSync(${JSON.stringify(finishCompact)}) ? 6000 : 50000
+        // Opening after compaction gives a newer count than the compaction event's estimate.
+        const used = existsSync(${JSON.stringify(finishCompact)}) ? 8000 : 50000
         const categories = [
           { name: 'System prompt', tokens: 3500 },
           { name: 'MCP tools (deferred)', tokens: 18600, isDeferred: true },
@@ -597,13 +598,13 @@ try {
     (await page.locator('.chat-list .chat-tool-run').count()) === 1 && (await thoughtRow.count()) === 0))
   // With no status line, the stream says how full the context is and how much of the limits is used.
   const contextChip = page.locator('.context-chip')
-  check('the ring measures progress toward compaction', await until(async () => (await contextChip.innerText()).includes('28%')), await contextChip.innerText().catch(() => 'none'))
+  check('the ring measures the full window even when compaction comes earlier', await until(async () => (await contextChip.innerText()).includes('25%')), await contextChip.innerText().catch(() => 'none'))
   await contextChip.click()
   const breakdown = page.locator('.options-menu .context-breakdown')
   await breakdown.waitFor()
   const contextRows = await breakdown.locator('.context-row').allTextContents()
   check('the menu shows the count and shares in descending order, with deferred tools counted separately',
-    (await breakdown.locator('.context-heading').textContent()).includes('50k/200k (25%)') &&
+    (await contextChip.innerText()).trim() === '25%' && (await breakdown.locator('.context-heading').textContent()).includes('50k/200k (25%)') &&
     (await breakdown.locator('.context-track > div').evaluate((bar) => bar.style.width)) === '25%' &&
     contextRows.join('|') === 'Free space75%|Messages23.3%|System prompt1.8%|MCP tools (deferred)18.6k' &&
     (await breakdown.locator('.context-deferred').innerText()).includes('Loaded on demand. Not included in usage.'), contextRows.join('|'))
@@ -856,7 +857,8 @@ try {
   check('once done, one line says where it compacted, from how many tokens', await until(async () => (await compacted.count()) === 1 && (await compacted.innerText()) === 'Session compacted · compacted from 108K tokens'), (await compacted.allInnerTexts()).join('|'))
   check('the context chip shows what the compaction left, before any reply', await until(async () => (await contextChip.innerText()).trim() === '3%'), await contextChip.innerText().catch(() => 'none'))
   await contextChip.click()
-  check('opening again asks for the new breakdown', await until(async () => (await breakdown.textContent()).includes('6k/200k (3%)')))
+  check('the ring follows the fresh count in the open menu', await until(async () =>
+    (await breakdown.textContent()).includes('8k/200k (4%)') && (await contextChip.innerText()).trim() === '4%'))
   await page.keyboard.press('Escape')
   check('the summary it goes on from is not shown as the user’s', !(await page.locator('.chat-list').innerText()).includes('continued from a previous conversation'))
   await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-compacted.png') })

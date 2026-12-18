@@ -28,6 +28,7 @@ import {
   permissionReply,
   planLaunch,
   type AppState,
+  claudeContextPercent,
   claudeContextUsageLine,
   claudeStreamLiveChange,
   claudeStreamLiveChangeLines,
@@ -269,11 +270,15 @@ test('what a terminal’s status line would say comes from the stream: the model
   assert.deepEqual(parseClaudeStatusLineUsage(payloads[3], 0)?.windows, [{ label: 'Week', usedPercent: 38, resetsAt: 1796436000000 }])
 })
 
-test('how full the context is counts against the window it compacts at, as the status line does', () => {
+test('the ring uses the reported full window even when the model names a larger one', () => {
   const answer = one('{"type":"control_response","response":{"subtype":"success","request_id":"context-1","response":{"totalTokens":24261,"maxTokens":400000,"rawMaxTokens":400000,"percentage":6}}}')
-  assert.deepEqual(answer, { kind: 'control-response', requestId: 'context-1', ok: true, autoCompactWindow: 400000 })
+  assert.deepEqual(answer, { kind: 'control-response', requestId: 'context-1', ok: true, fullWindow: 400000, autoCompactWindow: 400000 })
   const told = claudeStreamStatusLine({ model: 'm', usedTokens: 100000, contextWindow: 1000000 }, answer)
-  assert.deepEqual(parseClaudeStatusLineInfo(told.payload)?.context, { used: 100000, size: 1000000, percent: 25 })
+  assert.deepEqual(parseClaudeStatusLineInfo(told.payload)?.context, { used: 100000, size: 400000, percent: 25 })
+  const later = claudeStreamStatusLine(told.status, { kind: 'turn-end', contextWindow: 1000000, subtype: 'success', isError: false, interrupted: false })
+  assert.equal(parseClaudeStatusLineInfo(later.payload)?.context?.size, 400000)
+  const changed = claudeStreamStatusLine(later.status, { kind: 'context', model: 'other', usedTokens: 100000 })
+  assert.equal(parseClaudeStatusLineInfo(changed.payload)?.context?.size, 1000000)
   // A Claude Code that does not answer: counted against the model's window, as before.
   const refused = one('{"type":"control_response","response":{"subtype":"error","request_id":"context-2","error":"Unsupported"}}')
   assert.equal(claudeStreamStatusLine({ usedTokens: 100000, contextWindow: 1000000 }, refused).payload, null)
@@ -289,15 +294,19 @@ test('context categories use the full window, keep deferred counts separate and 
   ]
   const answer = reply({ totalTokens: 4000, rawMaxTokens: 20000, maxTokens: 18000, percentage: 22, categories })
   assert.deepEqual(answer, {
-    kind: 'control-response', requestId: 'ctx', ok: true, autoCompactWindow: 18000,
+    kind: 'control-response', requestId: 'ctx', ok: true, fullWindow: 20000, autoCompactWindow: 18000,
     breakdown: { used: 4000, size: 20000, percent: 20, categories: [
       { name: 'Free space', tokens: 16000, deferred: false },
       { name: 'Tools', tokens: 5000, deferred: true },
       { name: 'Messages', tokens: 4000, deferred: false },
     ] },
   })
-  const ring = claudeStreamStatusLine({ usedTokens: 4000, contextWindow: 20000 }, answer)
-  assert.equal(parseClaudeStatusLineInfo(ring.payload)?.context?.percent, 22)
+  const status = claudeStreamStatusLine({ usedTokens: 4000, contextWindow: 1000000 }, answer)
+  const context = parseClaudeStatusLineInfo(status.payload)?.context
+  assert.ok(context)
+  assert.equal(claudeContextPercent(context), 20)
+  assert.equal(context.percent, 22) // The compaction decision for session send --compact is unchanged.
+  assert.equal(claudeContextPercent({ used: 129000, size: 400000 }), 32)
   const fallback = reply({ totalTokens: 4000, maxTokens: 20000, categories })
   assert.equal(fallback.kind === 'control-response' && fallback.breakdown?.percent, 20)
   for (const response of [{ categories }, { totalTokens: 0, maxTokens: 0, categories }, { totalTokens: 1, maxTokens: 4, categories: [] }]) {

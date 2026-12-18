@@ -106,9 +106,8 @@ export type ClaudeStreamEvent =
    * conversation was compacted (`compacted`): what is left of it, until a reply counts it all.
    */
   | { kind: 'context'; model?: string; usedTokens: number; compacted?: true }
-  /** The answer to a request the app sent. */
-  /** `autoCompactWindow` comes with the answer about the context (see claudeContextUsageLine). */
-  | { kind: 'control-response'; requestId: string; ok: boolean; error?: string; autoCompactWindow?: number; breakdown?: ClaudeContextBreakdown; mcpServers?: LiveMcpServer[] }
+  /** The answer to a request the app sent. The context request distinguishes the full window from the compaction threshold. */
+  | { kind: 'control-response'; requestId: string; ok: boolean; error?: string; fullWindow?: number; autoCompactWindow?: number; breakdown?: ClaudeContextBreakdown; mcpServers?: LiveMcpServer[] }
   /**
    * The skills and commands it takes (its bundled skills, the user's, its plugins', its MCP
    * servers'), from its answer to the hello (see claudeInitializeLine and claudeSessionCommands).
@@ -244,12 +243,15 @@ export interface ClaudeContextBreakdown {
   categories: { name: string; tokens: number; deferred: boolean }[]
 }
 
-/** Categories (including free space) describe the full window, even when it compacts earlier. */
-function contextBreakdown(reply: unknown): ClaudeContextBreakdown | undefined {
+/** The ring and menu show the same share of the full window, even when compaction comes earlier. */
+export function claudeContextPercent({ used, size }: { used: number; size: number }): number {
+  return Math.min(100, Math.round((used / size) * 100))
+}
+
+function contextBreakdown(reply: unknown, size: number): ClaudeContextBreakdown | undefined {
   if (!isRecord(reply) || !Array.isArray(reply.categories)) return
   const used = num(reply.totalTokens)
-  const size = num(reply.rawMaxTokens) || num(reply.maxTokens)
-  if (used === undefined || used < 0 || !size || size < 1) return
+  if (used === undefined || used < 0) return
   const categories: ClaudeContextBreakdown['categories'] = []
   for (const row of reply.categories.slice(0, 100)) {
     if (!isRecord(row)) continue
@@ -259,9 +261,7 @@ function contextBreakdown(reply: unknown): ClaudeContextBreakdown | undefined {
   }
   if (!categories.length) return
   categories.sort((a, b) => b.tokens - a.tokens)
-  // The reported percentage can be relative to the compaction threshold used by the ring.
-  const percent = Math.round((used / size) * 1000) / 10
-  return { used, size, percent, categories }
+  return { used, size, percent: claudeContextPercent({ used, size }), categories }
 }
 
 function controlResponse(r: unknown): ClaudeStreamEvent[] {
@@ -272,13 +272,16 @@ function controlResponse(r: unknown): ClaudeStreamEvent[] {
   // 2.1.351): a chat taken up as it runs, which says hello again, asks those again.
   const open = Array.isArray(r.pending_permission_requests) ? r.pending_permission_requests.flatMap((o) => (isRecord(o) ? controlRequest(o) : [])) : []
   if (r.subtype === 'success') {
-    // The answer about the context: the window Claude Code counts "how full" against is its `maxTokens`.
-    const window = isRecord(r.response) && num(r.response.rawMaxTokens) ? num(r.response.maxTokens) : undefined
+    const raw = isRecord(r.response) ? num(r.response.rawMaxTokens) : undefined
+    const max = isRecord(r.response) ? num(r.response.maxTokens) : undefined
+    const fullWindow = raw && raw > 0 ? raw : undefined
+    const size = fullWindow ?? max
     const mcpServers = isRecord(r.response) && Array.isArray(r.response.mcpServers) ? claudeMcpServers(r.response.mcpServers) : undefined
-    const breakdown = contextBreakdown(r.response)
+    const breakdown = size && size > 0 ? contextBreakdown(r.response, size) : undefined
     const answered: ClaudeStreamEvent[] = [{
       kind: 'control-response', requestId, ok: true,
-      ...(window ? { autoCompactWindow: window } : {}),
+      ...(fullWindow || breakdown ? { fullWindow: size } : {}),
+      ...(fullWindow && max && max > 0 ? { autoCompactWindow: max } : {}),
       ...(breakdown ? { breakdown } : {}),
       ...(mcpServers ? { mcpServers } : {}),
     }]
@@ -824,6 +827,8 @@ export interface ClaudeStreamStatus {
   /** `usedTokens` is what a compaction left, not yet counted by a reply. */
   compacted?: true
   contextWindow?: number
+  /** The full window reported by get_context_usage takes precedence over the model's default. */
+  fullWindow?: number
   /** The window the context is compacted at, which can be smaller than the model's. */
   autoCompactWindow?: number
   /** The model of its last reply, as the reply names it (the start of a turn may name it differently). */
@@ -839,8 +844,14 @@ export interface ClaudeStreamStatus {
 export function claudeStreamStatusLine(status: ClaudeStreamStatus, event: ClaudeStreamEvent): { status: ClaudeStreamStatus; payload: Record<string, unknown> | null } {
   let next = status
   if (event.kind === 'init' && event.model) next = { ...status, model: event.model }
-  else if (event.kind === 'context') next = { ...status, usedTokens: event.usedTokens, compacted: event.compacted, ...(event.model ? { model: event.model, repliedModel: event.model } : {}) }
-  else if (event.kind === 'control-response' && event.autoCompactWindow) next = { ...status, autoCompactWindow: event.autoCompactWindow }
+  else if (event.kind === 'context') {
+    next = { ...status, usedTokens: event.usedTokens, compacted: event.compacted }
+    if (event.model && event.model !== status.repliedModel) {
+      next.fullWindow = undefined
+      next.autoCompactWindow = undefined
+    }
+    if (event.model) next.model = next.repliedModel = event.model
+  } else if (event.kind === 'control-response' && event.fullWindow) next = { ...status, fullWindow: event.fullWindow, autoCompactWindow: event.autoCompactWindow }
   else if (event.kind === 'turn-end' && event.contextWindow) next = { ...status, contextWindow: event.contextWindow }
   else if (event.kind === 'rate-limit') {
     if (!event.windows.length) return { status, payload: null }
@@ -851,10 +862,11 @@ export function claudeStreamStatusLine(status: ClaudeStreamStatus, event: Claude
   if (next === status) return { status, payload: null }
   const payload: Record<string, unknown> = {}
   if (next.model) payload.model = { id: next.model }
-  if (next.usedTokens !== undefined && next.contextWindow) {
-    // As the status line counts it: the share is of the window it compacts at, the size the model's.
+  const size = next.fullWindow ?? next.contextWindow
+  if (next.usedTokens !== undefined && size) {
+    // Keep the agent's compaction share for session send --compact. The ring uses the token counts.
     const share = next.autoCompactWindow ? { used_percentage: (next.usedTokens / next.autoCompactWindow) * 100 } : {}
-    payload.context_window = { context_window_size: next.contextWindow, current_usage: { input_tokens: next.usedTokens }, ...share, ...(next.compacted ? { compacted: true } : {}) }
+    payload.context_window = { context_window_size: size, current_usage: { input_tokens: next.usedTokens }, ...share, ...(next.compacted ? { compacted: true } : {}) }
   }
   return { status: next, payload: Object.keys(payload).length ? payload : null }
 }
