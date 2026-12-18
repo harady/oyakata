@@ -172,7 +172,7 @@ function SidebarLists(props: {
   onRemoveWorkbench: (id: string) => void
   /** Puts a session away (it stops), or brings it back to the list. */
   onArchive: (ids: readonly string[]) => void
-  onUnarchive: (id: string) => void
+  onUnarchive: (ids: readonly string[]) => void
   onDragStart: (id: string) => void
   onDragEnd: () => void
   update: (fn: (s: AppState) => AppState) => void
@@ -584,6 +584,7 @@ function SidebarLists(props: {
   const menuFrom = rowMenu?.keyboardFrom ?? rowMenu?.from
   const bulkMenu = !!menuSession && !!menuFrom && selectedHere.length > 1 && selectedHere.includes(menuSession.id) &&
     sessionList.current?.contains(menuFrom)
+  const selectedArchived = bulkMenu ? visibleArchived.filter((s) => selected.has(s.id)).length : 0
   const canReorderProjects = listView.groupBy === 'folder' && !listView.statusFilter && groups.length > 1
   const saveProjectOrder = (keys: string[]) => {
     setProjectOrder(keys)
@@ -1249,7 +1250,7 @@ function SidebarLists(props: {
           key={readingSession.id}
           session={readingSession}
           onUnarchive={() => {
-            props.onUnarchive(readingSession.id)
+            props.onUnarchive([readingSession.id])
             props.onShow(readingSession.id)
           }}
           onClose={() => setReading(null)}
@@ -1298,10 +1299,17 @@ function SidebarLists(props: {
               label: t('Make {count} selected sessions top-level', { count: selectedHere.length }),
               run: () => props.update((st) => setSessionsParent(st, selectedHere, '')),
             }] : []),
-            ...(!visibleArchived.some((s) => selected.has(s.id)) ? [{
+            ...(selectedArchived === 0 ? [{
               label: t('Archive {count} selected sessions', { count: selectedHere.length }),
               run: () => {
                 props.onArchive(selectedHere)
+                clearSessionSelection()
+              },
+            }] : []),
+            ...(selectedArchived === selectedHere.length ? [{
+              label: t('Unarchive'),
+              run: () => {
+                props.onUnarchive(selectedHere)
                 clearSessionSelection()
               },
             }] : []),
@@ -1344,7 +1352,7 @@ function SidebarLists(props: {
               if (ids.length) setSleepingSessions((previous) => new Set([...previous, ...ids]))
             }, () => {})
           } : undefined}
-          onArchive={() => (menuSession.archived ? props.onUnarchive(menuSession.id) : props.onArchive([menuSession.id]))}
+          onArchive={() => (menuSession.archived ? props.onUnarchive([menuSession.id]) : props.onArchive([menuSession.id]))}
           onRemove={() => {
             void askToRemove(props.state, menuSession).then((yes) => { if (yes) props.onRemove(menuSession.id) })
           }}
