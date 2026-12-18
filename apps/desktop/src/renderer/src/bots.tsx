@@ -77,6 +77,12 @@ const REFUSALS = new Set(['Give the bot a name.', 'Another bot has this name.', 
  * how that starts. Its agent is chosen once, as its conversations are that agent's. The rest (its
  * limits, from the stage where it wakes by itself) keeps the usual values.
  */
+/** A limit typed in the settings, when it is a number: left as it was otherwise. */
+function wholeOr(key: 'wakesPerDay' | 'usagePercent', typed: string): Partial<Record<typeof key, number>> {
+  const n = Number(typed)
+  return typed.trim() !== '' && Number.isFinite(n) ? { [key]: Math.round(n) } : {}
+}
+
 export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (vendor: VendorId) => string; onClose: () => void; onSaved: (bot: Bot) => void }) {
   const editing = props.bot
   const dialog = useRef<HTMLDialogElement>(null)
@@ -85,6 +91,10 @@ export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (ven
   const [projects, setProjects] = useState<string[]>(editing?.projects ?? [])
   const [vendor, setVendor] = useState<VendorId>(editing?.vendor ?? (BOT_VENDORS.includes(props.vendor) ? props.vendor : BOT_VENDORS[0]!))
   const [launch, setLaunch] = useState<LaunchOptions>(editing?.launch ?? {})
+  // How much it may wake by itself (kept as whole numbers; the main process keeps them within bounds).
+  const [wakesPerDay, setWakesPerDay] = useState(String(editing?.limits.wakesPerDay ?? ''))
+  const [usagePercent, setUsagePercent] = useState(String(editing?.limits.usagePercent ?? ''))
+  const [paused, setPaused] = useState(!!editing?.paused)
   const [error, setError] = useState('')
   const [making, setMaking] = useState(false)
   useEffect(() => { dialog.current?.showModal() }, [])
@@ -98,7 +108,8 @@ export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (ven
     if (!name.trim()) return setError(t('Give the bot a name.'))
     setMaking(true)
     setError('')
-    const made = await (editing ? window.oyakata.updateBot(editing.id, { name, role, projects, launch }) : window.oyakata.createBot({ name, role, projects, vendor, launch }))
+    const limits = editing ? { ...editing.limits, ...wholeOr('wakesPerDay', wakesPerDay), ...wholeOr('usagePercent', usagePercent) } : undefined
+    const made = await (editing ? window.oyakata.updateBot(editing.id, { name, role, projects, launch, limits, paused }) : window.oyakata.createBot({ name, role, projects, vendor, launch }))
       .catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }))
     if (made.ok) return props.onSaved(made.bot)
     setMaking(false)
@@ -128,6 +139,23 @@ export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (ven
         {projects.length < BOT_PROJECTS_MAX && <button type="button" className="mini" onClick={() => void addFolder()}>{t('Add folder…')}</button>}
       </div>
       <BotStartPicks vendor={vendor} vendorFixed={!!editing} onVendor={(v) => { setVendor(v); setLaunch({}) }} command={props.commandFor(vendor)} launch={launch} onLaunch={setLaunch} />
+      {editing && (
+        <fieldset className="create-bot-limits">
+          <legend>{t('Waking by itself')}</legend>
+          <label>
+            {t('Times a day, at most')}
+            <input type="number" min={0} max={500} step={1} value={wakesPerDay} onChange={(e) => setWakesPerDay(e.target.value)} />
+          </label>
+          <label>
+            {t('Not past this much of its plan (%)')}
+            <input type="number" min={1} max={100} step={1} value={usagePercent} onChange={(e) => setUsagePercent(e.target.value)} />
+          </label>
+          <label className="create-bot-paused">
+            <input type="checkbox" checked={paused} onChange={(e) => setPaused(e.target.checked)} />
+            {t('Paused')}
+          </label>
+        </fieldset>
+      )}
       {editing && (
         <p className="create-bot-files">
           <button type="button" className="link-button" onClick={() => void window.oyakata.openFile(inFolder(editing.folder, 'MEMORY.md'), undefined, 'open')}>{t('Open its memory')}</button>
