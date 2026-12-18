@@ -6,6 +6,7 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { BUSY_PERCENT, watchOtherLoad } from './other-load.mjs'
+import { comparisonRow } from './perf-comparison.mjs'
 import { wrapHeavy } from './turn.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -13,7 +14,6 @@ const project = resolve(here, '../../..')
 const inTurn = join(project, 'scripts', 'in-turn.mjs')
 const QUIET_MS = 30_000
 const MAX_CPU = 35
-const CHANGE_THRESHOLD = 20
 /** A run measured while other programs were busy is measured again, at most this often in all. */
 const ATTEMPTS = 3
 /** The longest wait for other programs before one run, and before all of them together. */
@@ -47,7 +47,9 @@ defaults to HEAD. The executable form uses two unpacked Windows distributions, b
 with -c.electronFuses.enableNodeCliInspectArguments=true (a release build opens no debugger).
 The default is two runs per build, alternating previous and candidate. Before each run
 the turn gate waits for at least 30 seconds below 35% CPU with enough free memory.
-Changes of more than 20% are marked in the table. Baseline files are left as they are.
+Idle CPU is marked Heavier if its median exceeds 0.2% or, with at least five runs per build,
+every candidate reading exceeds the previous maximum. Other metrics mark changes over 20%.
+Baseline files are left as they are.
 
 On Windows it also records how much of the processors other programs used during each run.
 A run where they used more than ${BUSY_PERCENT}% for over a quarter of the time is measured again once they
@@ -161,24 +163,10 @@ async function measure(target) {
   return sample
 }
 
-function median(values) {
-  const sorted = [...values].sort((a, b) => a - b)
-  return (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2
-}
-
 function report(previous, candidate) {
-  console.log('\n| Metric | Previous median | Candidate median | Change | >20% |')
+  console.log('\n| Metric | Previous median | Candidate median | Change | Result |')
   console.log('| --- | ---: | ---: | ---: | --- |')
-  for (const [key, label, unit] of METRICS) {
-    const from = median(previous.map((sample) => sample[key]))
-    const to = median(candidate.map((sample) => sample[key]))
-    const change = from ? (to / from - 1) * 100 : to ? null : 0
-    const difference = change === null ? '—' : `${change > 0 ? '+' : ''}${change.toFixed(1)}%`
-    const note = change === null ? 'Above zero' : Math.abs(change) > CHANGE_THRESHOLD + 1e-9 ? change > 0 ? 'Heavier' : 'Lighter' : ''
-    const digits = unit === '%' ? 3 : 1
-    const format = (value) => `${value.toFixed(digits)}${unit === '%' ? '' : ' '}${unit}`
-    console.log(`| ${label} | ${format(from)} | ${format(to)} | ${difference} | ${note} |`)
-  }
+  for (const metric of METRICS) console.log(comparisonRow(metric, previous, candidate))
 }
 
 /**
