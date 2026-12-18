@@ -19,6 +19,7 @@ import type { CodexReviewResult } from '../shared/api'
 interface SessionFacts {
   title: string
   vendor: VendorId
+  createdAt: number
   cwd: string
   archived: boolean
   draft: boolean
@@ -87,6 +88,7 @@ export function noteState(state: unknown): void {
     sessions.set(id, {
       title: typeof x.title === 'string' ? x.title : '',
       vendor,
+      createdAt: typeof x.createdAt === 'number' ? x.createdAt : Date.now(),
       cwd: typeof x.cwd === 'string' ? x.cwd : '',
       archived: x.archived === true,
       draft: x.draft === true,
@@ -212,8 +214,8 @@ export function setUnread(sessionId: string, on: boolean, agentStart = false): v
   if (on) {
     unread.add(sessionId)
     if (agentStart) forAgent.add(sessionId)
-    // Keep the answer the person marked, even if another agent asks for something next.
-    else if (session && TIMED.includes(session.vendor)) yourTurnAt.set(sessionId, Date.now())
+    // Pin the same answer and position turnSince would show now. Marking it is not activity.
+    else if (session && TIMED.includes(session.vendor)) yourTurnAt.set(sessionId, lastActive.get(sessionId) ?? session.createdAt)
   } else unread.delete(sessionId)
   hooks?.changed()
 }

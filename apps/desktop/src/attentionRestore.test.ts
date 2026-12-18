@@ -77,5 +77,5 @@ test('a real answer and a manual unread mark survive later delegated work', () =
   }
   assert.equal(stored('mine').yourTurnAt, 10)
   assert.equal(stored('fresh').yourTurnAt, end)
-  assert.ok(stored('marked').yourTurnAt)
+  assert.equal(stored('marked').yourTurnAt, 20, 'marking unread keeps its place in the list')
 })
