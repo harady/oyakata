@@ -58,6 +58,9 @@ setInterval(() => {
   if (!existsSync(cue)) return
   const what = readFileSync(cue, 'utf8').trim()
   rmSync(cue)
+  // Hold this prompt on screen through the next edit, until Enter reaches the terminal.
+  if (what === 'filled') draw('Filled', 'x')
+  if (what === 'empty') draw('Empty', '')
   if (what === 'turn') {
     void post('UserPromptSubmit')
     setTimeout(() => void post('Stop'), 300)
@@ -144,6 +147,8 @@ try {
       const box = page.locator('.pane .xterm-helper-textarea').first()
       await box.press('Enter')
       await box.press('x')
+      cue('s_first', 'filled')
+      check('the typed character is visible before Backspace', await drawn('Filled'))
       await box.press('Backspace')
       await box.press('Enter')
       await box.press('x')
@@ -160,7 +165,7 @@ try {
   // A hook alone is also sent for automatic work, including unprefixed prompts.
   cue('s_first', 'turn')
   await page.locator('.sidebar .session.unread', { hasText: 'First to wait' }).waitFor()
-  check('empty Enter does not claim the next automatic turn', await turn.count() === 0)
+  check('empty Enter, including before Backspace is echoed, leaves automatic work unclaimed', await turn.count() === 0)
   await tab('First to wait').click()
   const history = page.locator('.pane .xterm-helper-textarea').first()
   await history.press('ArrowUp')
@@ -235,12 +240,14 @@ try {
 
   // What the session answers afterwards, to another session, is not what "Your turn" shows.
   const terminal = page.locator('.pane .xterm-helper-textarea').first()
-  await terminal.pressSequentially('next question')
+  cue('s_first', 'empty')
+  check('the prompt is empty before typing', await drawn('Empty'))
+  await terminal.press('x')
   await terminal.press('Enter')
-  check('the terminal received the question', await until(page, async () => read('s_first.typed').includes('next question')))
+  check('the terminal received x and Enter', await until(page, async () => read('s_first.typed').endsWith('x\r')))
   await tab('Main work').click()
   cue('s_first', 'turn')
-  check('a turn of yours waits again', await until(page, async () => (await turn.count()) === 1))
+  check('the reply is counted even before the terminal echoes x', await until(page, async () => (await turn.count()) === 1))
   const later = new Date(Date.now() + 60_000).toISOString()
   appendFileSync(
     join(userData, 'claude-home', 'projects', 'stand-in', `${conversations.s_first}.jsonl`),

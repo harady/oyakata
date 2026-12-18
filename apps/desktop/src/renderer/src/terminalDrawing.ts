@@ -235,14 +235,15 @@ export function makeDrawing(session: Session, e: Entry): Drawing {
   }
   const mutedReplies = muteReplayReplies(term, () => replaying(d))
   // Prefer the live prompt: editing and history can change its contents without typing text.
-  // Count edits only as a fallback when the prompt cannot be read. Never keep the words.
+  // Until the terminal echoes the last edit, even a readable prompt can still show the old line.
   let draftLength = 0
   term.onKey(({ key, domEvent }) => {
     if (key !== '\r' || domEvent.isComposing || composing.has(session.id) || replaying(d) || e.status === 'needs-approval') return
     const lines = screenLines(session.id, 40, { currentScreen: true })
     if (selectorOpen(lines)) return
     let empty: boolean | null = null
-    if (e.vendor === 'claude' || e.vendor === 'codex') {
+    const redrawn = (outputAt.get(session.id) ?? 0) > (lastInputAt.get(session.id) ?? 0)
+    if (redrawn && (e.vendor === 'claude' || e.vendor === 'codex')) {
       const text = screenLines(session.id, 40, { currentScreen: true, withoutDim: true })
       empty = e.vendor === 'codex' ? codexInputEmpty(text, lines)
         : claudeInputEmpty(text, !e.claudeDraftEdited && claudeCursorAtPromptStart(d))
