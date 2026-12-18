@@ -432,7 +432,7 @@ try {
     await send.click()
     check(vendor + ' shows the reply and clears the draft', await until(async () => (await chat.innerText()).includes('Message received') && await box.inputValue() === ''))
     if (vendor !== 'shell') {
-      check('a phone terminal line claims its turn', await until(() => {
+      check('a phone terminal line claims its turn', await until(async () => {
         const s = JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.title === title)
         return s?.personPending || s?.personReply
       }))
