@@ -107,8 +107,8 @@ export function itemsSessionStartedWork(sessionId: string): void {
  * The person has seen that item n, done for them, is done ("Your turn" shows it until then): the
  * ending they saw, done at `closedAt`, and not one that came after it.
  */
-export function seeKeptItem(n: unknown, closedAt: unknown): void {
-  if (typeof n === 'number' && Number.isInteger(n) && typeof closedAt === 'number') changeKeptItem(n, { kind: 'seen', closedAt }, 'person')
+export function seeKeptItem(n: unknown, closedAt: unknown): boolean {
+  return typeof n === 'number' && Number.isInteger(n) && typeof closedAt === 'number' && changeKeptItem(n, { kind: 'seen', closedAt }, 'person').ok
 }
 
 /** Cancels the open items a bot owned, once the bot is removed: nobody else would move them. */
