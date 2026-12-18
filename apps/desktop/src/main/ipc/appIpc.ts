@@ -15,7 +15,7 @@ import { answerBrowserAccess, pendingBrowserAccess } from '../agentBrowser'
 import { appState, keepState, savedSettings, sessionById, statePath } from '../appState'
 import { lastAnswer } from '../sessionRead'
 import { saveAttachment } from '../attachments'
-import { clearUnread, setUnread, turnEndedAt } from '../attention'
+import { clearUnread, notePrompt, setUnread, turnEndedAt } from '../attention'
 import { chatImageFile, chatImagePath, grokImageNamed } from '../chatImages'
 import { readCodexInfo } from '../chatWatch'
 import { codexServerPermissions } from '../codexAppServerSessions'
@@ -352,6 +352,9 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     const id = opened ?? foldState.clicked
     foldState.clicked = null
     return id
+  })
+  ipcMain.on('attention:prompt', (_e, id: unknown, source: unknown) => {
+    if (typeof id === 'string') notePrompt(id, source)
   })
   ipcMain.on('attention:set-unread', (_e, sessionId: unknown, on: unknown, agentStart: unknown) => {
     if (typeof sessionId === 'string') setUnread(sessionId, on === true, agentStart === true)

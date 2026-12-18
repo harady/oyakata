@@ -234,6 +234,12 @@ export function makeDrawing(session: Session, e: Entry): Drawing {
     })
   }
   const mutedReplies = muteReplayReplies(term, () => replaying(d))
+  // Only a keyboard submission. Mail, paste retries and terminal replies also fire onData.
+  term.onKey(({ key, domEvent }) => {
+    if (key === '\r' && !domEvent.isComposing && !replaying(d) && e.status !== 'needs-approval') {
+      window.oyakata.notePrompt(session.id, 'terminal')
+    }
+  })
   term.onData((data) => {
     if (!mutedReplies && d.replaying) return
     // Forward terminal-generated focus reports without treating them as input.

@@ -298,7 +298,7 @@ export function mobileSnapshot(state: AppState, statusOf: (sessionId: string) =>
         folder: folderName(s.cwd),
         status: statusOf(s.id),
         unread: Boolean(s.unread),
-        ...(s.unread && s.unreadForAgent ? { forAgent: true as const } : {}),
+        ...(s.unread && !s.personReply ? { forAgent: true as const } : {}),
         since: turnSince(s, statusOf(s.id)),
         hasChat: hasChatView(s.vendor),
         ...(s.vendorSessionId ? { vendorSessionId: s.vendorSessionId } : {}),

@@ -48,8 +48,8 @@ export function usePhoneActs(stateRef: RefObject<AppState | null>) {
         if ((await window.oyakata.missingFolders([session.cwd])).length) return false
         // Taken now and kept until the agent is ready, which may be longer than the phone waits; an
         // item's answer is told whether it went.
-        if (act.untilSent) return new Promise<boolean>((sent) => terminals.startToSend(session, act.text, act.attachments ?? [], sent))
-        terminals.startToSend(session, act.text, act.attachments ?? [])
+        if (act.untilSent) return new Promise<boolean>((sent) => terminals.startToSend(session, act.text, act.attachments ?? [], 'phone', sent))
+        terminals.startToSend(session, act.text, act.attachments ?? [], 'phone')
         return true
       }
       // Another message while the agent starts for the one before (its process may run already): after it.
@@ -67,6 +67,6 @@ export function usePhoneActs(stateRef: RefObject<AppState | null>) {
     if (act.kind === 'mail') return terminals.typeMail(sessionId, act.text, session.vendor, act.midTurn === true, act.checkOnly === true)
     // Its /compact, asked from another session (`oyakata session compact`): only if the agent is at rest now.
     if (act.kind === 'command') return terminals.typeAgentCommand(sessionId, act.text, session.vendor)
-    return terminals.sendMessage(sessionId, act.text, session.vendor, act.attachments ?? [])
+    return terminals.sendMessage(sessionId, act.text, session.vendor, act.attachments ?? [], 'phone')
   }
 }

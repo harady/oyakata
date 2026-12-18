@@ -135,6 +135,11 @@ try {
   const turn = page.locator('.sidebar .side-turn')
   check('nothing waits, so there is no "Your turn"', (await turn.count()) === 0)
 
+  // A hook alone is also sent for automatic work, including unprefixed prompts.
+  cue('s_first', 'turn')
+  await page.locator('.sidebar .session.unread', { hasText: 'First to wait' }).waitFor()
+  check('an unclaimed turn is unread without calling for the person', await turn.count() === 0)
+  await page.evaluate(() => window.oyakata.notePrompt('s_first', 'composer'))
   cue('s_first', 'turn')
   check('a finished turn out of sight is counted', await until(page, async () => (await turn.count()) === 1 && (await turn.innerText()).includes('1')))
   cue('s_second', 'ask')
@@ -200,6 +205,10 @@ try {
   check('"Open" shows the session in its pane', await until(page, async () => (await box.count()) === 0 && (await tab('First to wait').getAttribute('class')).includes('on')))
 
   // What the session answers afterwards, to another session, is not what "Your turn" shows.
+  const terminal = page.locator('.pane .xterm-helper-textarea').first()
+  await terminal.pressSequentially('next question')
+  await terminal.press('Enter')
+  check('the terminal received the question', await until(page, async () => read('s_first.typed').includes('next question')))
   await tab('Main work').click()
   cue('s_first', 'turn')
   check('a turn of yours waits again', await until(page, async () => (await turn.count()) === 1))

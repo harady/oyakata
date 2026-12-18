@@ -717,7 +717,7 @@ export function App() {
     on: autoFixIds, sessions: state?.sessions, pullRequestOf, checksOf, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking,
     send: async (s, text) => {
       const status = terminals.statusOf(s.id)
-      return terminals.drawsHere(s.id) && status !== 'not-started' && status !== 'exited' && !!(await terminals.sendMessage(s.id, text, s.vendor))
+      return terminals.drawsHere(s.id) && status !== 'not-started' && status !== 'exited' && !!(await terminals.sendMessage(s.id, text, s.vendor, [], 'background'))
     },
   })
   if (!state || !active || !activePane) return <div className="loading">{t('Loading…')}</div>
@@ -910,7 +910,7 @@ export function App() {
       ? terminals.sendMessage(targetId, text, session.vendor, attachments)
       : await new Promise<boolean>((done) => {
           if (!terminals.drawsHere(targetId)) terminals.startHidden(session)
-          terminals.sendWhenReady(targetId, text, done, { vendor: session.vendor, attachments })
+          terminals.sendWhenReady(targetId, text, done, { vendor: session.vendor, attachments, source: 'composer' })
         })
   }
   // Notes on parts of web pages, kept with the state; they go to an agent: the one in use first,
@@ -1286,7 +1286,7 @@ export function App() {
       const text = await buildHandoff(session)
       const id = newId('s')
       update((s) => handOffSession(s, session.id, vendor, id)?.state ?? s)
-      terminals.sendWhenReady(id, text)
+      terminals.sendWhenReady(id, text, undefined, { vendor, attachments: [], source: 'composer' })
       window.oyakata.countFeature('handoff')
     },
     // In its own terminal where it has one; else in a shell beside its chat.
