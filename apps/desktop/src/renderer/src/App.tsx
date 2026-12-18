@@ -176,7 +176,7 @@ import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
 import { CodexWorktreeDialog } from './codexWorktree'
-import { BotDialog, useBots } from './bots'
+import { BotDialog, botsPausedByFailures, useBots, useBotWakes } from './bots'
 import { OPEN_CHIP_EVENT, setSkippingAllowed } from './agents'
 import { askAside } from './sideQuestion'
 import { useAppShortcuts } from './appMenu'
@@ -305,6 +305,7 @@ export function App() {
   }, [completeEditorJump, editorJump, state])
   const [showSettings, setShowSettings] = useState(false)
   const bots = useBots()
+  const botWakes = useBotWakes()
   const items = useItems()
   const [creatingBot, setCreatingBot] = useState(false)
   /** The bot whose settings are open. */
@@ -1420,7 +1421,9 @@ export function App() {
   const botWork = new Set(bots.flatMap((b) => (b.workSessionId ? [b.workSessionId] : [])))
   const turns = yourTurnItems(state, paneProps.statusOf).filter((item) => answered.get(item.session.id) !== item.since && (!botWork.has(item.session.id) || botWorkShown(item.status)))
   // Items' questions wait for the person too, in the same box, and the items done for them.
-  const turnCount = turns.length + itemAsks.length + itemsDone.length
+  // And the bots paused as their wakes failed, until resumed or kept paused there.
+  const pausedBots = botsPausedByFailures(bots, botWakes)
+  const turnCount = turns.length + itemAsks.length + itemsDone.length + pausedBots.length
 
   showSessionRef.current = (id, highlight = false) => {
     // A bot's conversation opens as its row opens it, also one made only now (asked from another
@@ -1877,7 +1880,7 @@ export function App() {
             onRemoveMany={(ids) => void removeSelectedWithWorktrees(ids)}
             onRemoveWorkbench={removeWorkbenchWithConfirmation}
             onArchive={(ids) => void archiveWithWorktree(ids)}
-            onUnarchive={(id) => update((s) => unarchiveSession(s, id))}
+            onUnarchive={(ids) => update((s) => ids.reduce(unarchiveSession, s))}
             folderGone={folderGone}
             pullRequestOf={pullRequestOf}
             checksOf={checksOf}
@@ -2065,7 +2068,7 @@ export function App() {
           onClose={closePalette}
         />
       )}
-      {overlay === 'turn' && <YourTurn items={turns} asks={itemAsks} done={itemsDone} sessions={state.sessions} onOpenSession={(id) => { setOverlay(null); showSessionRef.current(id) }} onSent={(item) => setAnswered((all) => new Map(all).set(item.session.id, item.since))} onOpen={(item) => { setOverlay(null); jumpTo(item) }} onClose={() => setOverlay(null)} />}
+      {overlay === 'turn' && <YourTurn items={turns} asks={itemAsks} done={itemsDone} paused={pausedBots} sessions={state.sessions} onOpenSession={(id) => { setOverlay(null); showSessionRef.current(id) }} onSent={(item) => setAnswered((all) => new Map(all).set(item.session.id, item.since))} onOpen={(item) => { setOverlay(null); jumpTo(item) }} onClose={() => setOverlay(null)} />}
       {overlay === 'files' && sideFolder && <QuickOpen folder={sideFolder} initialQuery={paletteQuery}
         onOpen={(path) => openFileTab(path, true)} onClose={closePalette} />}
       {overlay === 'contents' && sideFolder && <FileContentPalette key={sideFolder} folder={sideFolder} onClose={closePalette}
