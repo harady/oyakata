@@ -4,6 +4,17 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.14] - 2026-12-18
+
+### Added
+- **Edit message** beside a sent chat message, on hover or keyboard focus, edits it in place; **Send** opens the conversation at that point and sends only the edited text. **Fork from here** opens a new conversation from that point with the text unsent, and the rewind menu uses the same label. Claude Code edits stay in the same tab; Codex edits open a new tab. Files and images are not restored.
+- The phone's page lists items' questions in its Your turn, answered with a choice or the person's own words. The answer is kept on the item and typed to the session that asked, which is started if it is not running. A phone with notes on is told of each new question.
+- The phone's page shows up to 120 recent lines of the terminal of a session without a chat, read again while the page is visible, and a box that sends one line and Enter to it. An older app on the computer keeps the previous note.
+- On the phone's page, `/` at the start of a message lists the project and global quick commands saved on the computer; tapping one puts it in the draft.
+
+### Changed
+- A bot's conversations get the bot's folders: added directories for Claude Code, writable roots for Codex. A Claude Code bot's conversation runs `oyakata item`, `oyakata session list` and `oyakata session read` without asking.
+
 ## [0.1.13] - 2026-12-18
 
 ### Added
