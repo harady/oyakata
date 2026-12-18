@@ -70,8 +70,10 @@ export async function runLookAround(
   let child: ReturnType<typeof spawnHidden>
   try {
     const { file, args } = pipeCommand(command || 'claude', env)
-    // Run in its own folder, so the folders it may read are that one and those it works in.
-    child = startAsSession(() => spawnHidden(file, [...args, ...lookAroundArgs(bot.projects)], { cwd: bot.folder, env }))
+    // Run in its own folder, so the folders it may read are that one and those it works in; in a
+    // process group of its own (not on Windows, where a tree is ended by its root), so it ends with
+    // whatever it started.
+    child = startAsSession(() => spawnHidden(file, [...args, ...lookAroundArgs(bot.projects)], { cwd: bot.folder, env, detached: process.platform !== 'win32' }))
   } catch {
     return { ok: false, error: 'Its agent could not be started.' }
   }
@@ -79,7 +81,13 @@ export async function runLookAround(
   let tooLong = false
   const timeout = new AbortController()
   const timer = setTimeout(() => timeout.abort(), TIMEOUT_MS)
-  const end = () => killTree(child)
+  // Ended once, whatever asks for it (a stop, the timeout, too long an answer, the end of the run).
+  let ended = false
+  const end = () => {
+    if (ended) return
+    ended = true
+    killTree(child, { group: true })
+  }
   try {
     return await new Promise<LookResult>((resolve) => {
       child.once('error', () => resolve({ ok: false, error: 'Its agent could not be started.' }))
