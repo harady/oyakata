@@ -115,6 +115,11 @@ export async function markTurnRead(session: { id: string; since: number }): Prom
   return (await post('/api/read', { session: session.id, since: session.since }))?.ok === true
 }
 
+/** Marks as read an item done for the person: the ending shown, done `at`. Whether the computer took it. */
+export async function markItemSeen(n: number, at: number): Promise<boolean> {
+  return (await post('/api/item-seen', { n, at }))?.ok === true
+}
+
 /**
  * Sends a photo to the computer, shrunk to fit (see photo.ts): the id the app gives it, to name it by in
  * a message (it never has a path), and the small picture to show it by. Null when it could not be read

@@ -82,6 +82,8 @@ export interface MobileHooks {
   act(sessionId: string, act: MobileAct): Promise<boolean>
   /** Takes a finished turn off "Your turn", as Mark as read does on the computer; false when it is not the one the phone saw (`since`). */
   markRead(sessionId: string, since: number): boolean
+  /** The person has seen that item n, done for them, is done: the ending done at `at`. */
+  itemSeen(n: number, at: number): boolean
   /** Starts a new session as a phone asked (see MobileStart); the id of the session, or why not. */
   startSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string }>
   pendingApprovals(): ApprovalRequest[]
@@ -607,6 +609,11 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (typeof body?.session !== 'string' || typeof body.since !== 'number') return send(res, 400, { error: 'Not something a phone can ask.' })
     return send(res, 200, { ok: hooks.markRead(body.session, body.since) })
   }
+  if (req.method === 'POST' && url === '/api/item-seen' && hooks) {
+    const body = (await readBody(req)) as { n?: unknown; at?: unknown } | null
+    if (typeof body?.n !== 'number' || !Number.isInteger(body.n) || typeof body.at !== 'number') return send(res, 400, { error: 'Not something a phone can ask.' })
+    return send(res, 200, { ok: hooks.itemSeen(body.n, body.at) })
+  }
   if (req.method === 'POST' && url === '/api/new' && hooks) {
     const start = parseMobileStart(await readBody(req, 256 * 1024))
     if (!start) return send(res, 400, { error: 'Not something a phone can start.' })
@@ -749,7 +756,7 @@ const PUSH_SUBJECT = 'https://github.com/harady/oyakata'
 
 /** The phone's "Your turn" total, including questions that have no session notification. */
 function badgeCount(snapshot: MobileSnapshot): number {
-  return phoneTurns(snapshot.sessions).length + (snapshot.asks?.length ?? 0)
+  return phoneTurns(snapshot.sessions).length + (snapshot.asks?.length ?? 0) + (snapshot.done?.length ?? 0) + (snapshot.doneMore ?? 0)
 }
 
 /**

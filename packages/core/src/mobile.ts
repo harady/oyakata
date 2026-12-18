@@ -10,7 +10,7 @@
 import { turnSince } from './yourTurn.ts'
 import { folderName, hasChatView, recentFolders, vendorById, VENDORS, type AppState, type VendorId } from './index.ts'
 import type { SessionStatus } from './status.ts'
-import { itemAsks, type Item } from './items.ts'
+import { ITEM_DONE_SHOWN, itemAsks, itemsDoneUnseen, type Item } from './items.ts'
 import type { KeyStep } from './agentPrompts.ts'
 import type { ApprovalAnswer } from './approval.ts'
 import type { ChatAttachment } from './chat.ts'
@@ -130,6 +130,25 @@ export interface MobileSnapshot {
   way?: { now: number; oldestPage: number }
   /** The items' questions waiting for the person (see items.ts), the longest waiting first; absent from an app without items. */
   asks?: MobileItemAsk[]
+  /** The first of the items a bot did for the person, done and not yet seen (see items.ts), and how many more there are; absent when there are none. */
+  done?: MobileItemDone[]
+  doneMore?: number
+}
+
+/** An item a bot did for the person, done and not yet seen: in Your turn until marked read. */
+export interface MobileItemDone {
+  n: number
+  title: string
+  result?: string
+  /** When it was done: marking it read names this ending, and no newer one. */
+  at: number
+}
+
+/** The items done for the person a phone is shown, as many as the computer's Your turn lists, and how many more there are. */
+export function mobileItemsDone(items: readonly Item[]): { done: MobileItemDone[]; more: number } {
+  const all = itemsDoneUnseen(items)
+  const done = all.slice(0, ITEM_DONE_SHOWN).map(({ n, title, result, closedAt, updatedAt }) => ({ n, title, ...(result ? { result } : {}), at: closedAt ?? updatedAt }))
+  return { done, more: all.length - done.length }
 }
 
 /** An item's question as a phone shows it in Your turn: answered there, as on the computer. */
@@ -169,7 +188,7 @@ export function mobileItemAsks(items: readonly Item[], titleOf: (sessionId: stri
  * of different versions as a rule when a relay serves the page: add a name here with each new thing
  * a page asks for, and have the page offer it only where phoneFeatures has it.
  */
-export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message'] as const
+export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done'] as const
 
 /** Only the computer adds Enter. A paste must not carry another Enter or a terminal key. */
 export function isMobileTerminalLine(text: unknown): text is string {

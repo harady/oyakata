@@ -716,6 +716,37 @@ try {
   check('and the item says it was started to take it, then that it could not be sent', /started to take the answer \| The answer could not be sent/.test(lastTwo()), lastTwo())
   rmSync(join(claudeHome, 'fail-to-start'))
 
+  // An item a bot did for the person shows in "Your turn" on the phone once done, and is marked read there.
+  const helper = (await page.evaluate(() => window.oyakata.createBot({ name: 'Helper', role: '', projects: [], vendor: 'claude' }))).bot
+  const helperRow = page.locator('.side-section.bots button.workbench.bot', { hasText: 'Helper' })
+  await until(async () => (await helperRow.count()) === 1)
+  await helperRow.click()
+  const helperWhere = join(claudeHome, `where-${helper.homeSessionId}.json`)
+  check('a bot’s conversation with the person can use the app’s command', await until(async () => existsSync(helperWhere), 30_000))
+  const hw = JSON.parse(readFileSync(helperWhere, 'utf8'))
+  const asHelper = async (...args) => (await fetch(hw.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: hw.session, args }) })).json()
+  const summaryN = Number((await asHelper('item', 'add', 'Weekly summary')).message?.match(/item (\d+)/)?.[1])
+  const summary = () => itemsFile().find((i) => i.n === summaryN)
+  check('it adds an item asked for there, and marks it done', (await asHelper('item', 'done', String(summaryN), '--result', 'Sent to the team')).ok && summary()?.doneUnseen === true, JSON.stringify(summary()))
+  const doneRow = turns.locator('li', { hasText: 'Weekly summary' })
+  check('done, it is in "Your turn" on the phone', await until(async () => (await doneRow.locator('.turn-meta').innerText().catch(() => '')).includes('Done'), 20_000), await turns.innerText().catch(() => 'no list'))
+  check('the icon counts it', await until(async () => (await badge()) === Number(await turns.locator('.turn-count').innerText())))
+  await doneRow.locator('.turn-pick').click()
+  check('opened, it shows how it ended', await until(async () => (await doneRow.locator('.turn-done').innerText().catch(() => '')) === 'Sent to the team'), await doneRow.innerText().catch(() => 'no row'))
+  {
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
+      w.webContents.invalidate()
+      await new Promise((r) => setTimeout(r, 300))
+      return (await w.webContents.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shotsDir, 'mobile-7-phone-item-done.png'), Buffer.from(png, 'base64'))
+  }
+  const olderEnding = JSON.parse((await ask('/api/item-seen', asJson({ n: summaryN, at: summary().closedAt - 1 }))).body)
+  check('marked read for an ending other than the one shown, it stays unseen', olderEnding.ok === false && summary()?.doneUnseen === true, JSON.stringify(olderEnding))
+  await doneRow.getByRole('button', { name: 'Mark as read' }).click()
+  check('marked read on the phone, it leaves "Your turn" and is seen on the computer', await until(async () => (await doneRow.count()) === 0 && !summary()?.doneUnseen), JSON.stringify(summary()))
+
   // Removed on the computer, the phone is let in no more.
   await page.getByRole('button', { name: 'Settings' }).click()
   await modal.locator('.settings-nav').getByRole('button', { name: 'Phone' }).click()
