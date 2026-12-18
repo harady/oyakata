@@ -7,6 +7,7 @@ import { turnAtHeight, turnFrom, turnTops } from '../../shared/chatOutline'
 import { rangeOfChatMatch, type ChatFindMatch } from './chatFind'
 import { RowHeights, rowAtHeight, widthStep } from './chatHeights'
 import { conversationFor, dropPart, readEarlier, readLater, readLatest, readPart, type useConversation } from './chatConversation'
+import { EndGlide } from './chatEndGlide'
 import { chatViews } from './chatViewState'
 import { logPageProblem } from './pageProblems'
 
@@ -37,16 +38,7 @@ const EARLIER_AT_PX = 300
 const UNREAD_WAIT_MS = 50
 /** The most room the parts not read take: a browser lays out no taller page than about 16 million pixels. */
 const UNREAD_MAX_PX = 8_000_000
-/**
- * Following the end as a reply comes in, the view glides the few lines it grew by instead of
- * jumping them: jumped, the reply moved a line at a time with stops in between, and several lines
- * in one frame as short lines came together. Each frame it goes the share of the way left that
- * this time constant gives (nine tenths in about 100 ms). Growth beyond GLIDE_MOST_PX (a long
- * message laid out at once) is jumped to, as is any while the list changes size.
- */
-const GLIDE_MS = 45
-const GLIDE_MOST_PX = 400
-/** Glides are left out where the person asks for less motion, and in a window not drawn. */
+/** Following the end, glides (see chatEndGlide.ts) are left out where the person asks for less motion, and in a window not drawn. */
 function glides(): boolean {
   return !document.hidden && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
@@ -133,38 +125,13 @@ export function useChatWindow(props: {
   const pinned = useRef<{ key: string; offset: number } | null>(null)
   const [letGoes, setLetGoes] = useState(0)
   useEffect(() => () => held.current?.(), [])
-  // A glide to the end under way (see GLIDE_MS), and the list it was for: its session and height.
-  const glide = useRef(0)
-  const followed = useRef<{ session: string; height: number } | null>(null)
-  useEffect(() => () => cancelAnimationFrame(glide.current), [])
-  /** Following the end, which grew by `gap` pixels: glided to when a few lines, else jumped to. */
-  const toEnd = (el: HTMLElement, gap: number) => {
-    const was = followed.current
-    followed.current = { session: session.id, height: el.clientHeight }
-    if (gap > 0 && gap <= GLIDE_MOST_PX && was?.session === session.id && was.height === el.clientHeight && glides()) {
-      if (glide.current) return
-      let last = performance.now()
-      const step = (now: number) => {
-        glide.current = 0
-        const list = listRef.current
-        if (!list || !stick.current || held.current) return
-        const bottom = Math.max(0, list.scrollHeight - list.clientHeight)
-        const left = bottom - list.scrollTop
-        if (left < 0.5) return
-        const ms = Math.min(50, Math.max(0, now - last))
-        last = now
-        list.scrollTop = left > GLIDE_MOST_PX ? bottom : list.scrollTop + Math.max(1, left * (1 - Math.exp(-ms / GLIDE_MS)))
-        lastTop.current = list.scrollTop
-        glide.current = requestAnimationFrame(step)
-      }
-      glide.current = requestAnimationFrame(step)
-      return
-    }
-    cancelAnimationFrame(glide.current)
-    glide.current = 0
-    el.scrollTop = el.scrollHeight
-    lastTop.current = el.scrollTop
-  }
+  // Following the end as a reply comes in: a few lines more are glided to (see chatEndGlide.ts).
+  const [endGlide] = useState(() => new EndGlide(
+    { request: (step) => requestAnimationFrame(step), cancel: (id) => cancelAnimationFrame(id), now: () => performance.now() },
+    () => stick.current && !held.current,
+    (top) => { lastTop.current = top },
+  ))
+  useEffect(() => () => endGlide.stop(), [endGlide])
   const followLatest = () => {
     // From a part away from the end (see readPart): the end is read again.
     readLatest(conversationFor(session))
@@ -556,10 +523,10 @@ export function useChatWindow(props: {
     if (stick.current) {
       const top = el.scrollTop
       const bottom = Math.max(0, el.scrollHeight - el.clientHeight)
-      if (Math.abs(bottom - top) >= 1) toEnd(el, bottom - top)
+      if (Math.abs(bottom - top) >= 1) endGlide.toEnd(el, session.id, bottom - top, glides())
       else {
         lastTop.current = top
-        followed.current = { session: session.id, height: el.clientHeight }
+        endGlide.at(el, session.id)
       }
       fitWindow(el)
       return
@@ -769,7 +736,9 @@ export function useChatWindow(props: {
     const el = e.currentTarget
     if (!loaded || el.scrollTop === lastTop.current) return
     const near = el.scrollHeight - el.scrollTop - el.clientHeight < 60
-    const movedUp = el.scrollTop < lastTop.current - 1
+    // Up during a glide to the end, however little: the person's, as the glide only goes down. It
+    // stops the glide before anything below takes the view back to the end.
+    const movedUp = endGlide.heardUp(el.scrollTop, lastTop.current, el.scrollHeight - el.clientHeight) || el.scrollTop < lastTop.current - 1
     const from = lastTop.current
     lastTop.current = el.scrollTop
     // Held in a long conversation read in part: the thumb says where, and the rows stay on the screen.
