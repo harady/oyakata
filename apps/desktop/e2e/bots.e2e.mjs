@@ -199,15 +199,29 @@ try {
   await page.locator('.side-section[aria-label="Workbenches"] .section-toggle').click()
 
   // Shown in another window, the bot is put in order there as its row does here.
-  await page.locator('.side-section[aria-label="Workbenches"] .workbench', { hasText: 'Main' }).click()
-  await until(async () => (await row.getAttribute('aria-current')) === null)
-  const opened = app.waitForEvent('window', { timeout: 60_000 })
-  await page.evaluate((id) => window.oyakata.openWindow(id), bot.workbenchId)
-  const other = await opened
-  await other.waitForSelector('.sidebar')
+  const first = await app.browserWindow(page)
+  try {
+    await page.locator('.side-section[aria-label="Workbenches"] .workbench', { hasText: 'Main' }).click()
+    await page.locator('.workbench[aria-current="true"]', { hasText: 'Main' }).waitFor()
+    // The sidebar switches before the main process gets the change. Until the native title
+    // follows, openWindow can bring this window forward instead of making another one.
+    const onMain = () => first.evaluate((win) => win.getTitle().startsWith('Main - '))
+    if (!(await onMain())) {
+      console.log('The sidebar has switched, waiting for the first window to switch to Main')
+      if (!(await until(onMain))) throw new Error('The first window did not switch to Main')
+    }
+  } finally {
+    await first.dispose()
+  }
+  const [other] = await Promise.all([
+    app.waitForEvent('window', { timeout: 60_000 }),
+    page.evaluate((id) => window.oyakata.openWindow(id), bot.workbenchId),
+  ])
+  await other.locator(`button.workbench.bot[data-bot-id="${bot.id}"][aria-current="true"]`).waitFor()
   const otherWork = other.locator('.pane').nth(1).locator('.tab', { hasText: 'Work' })
   const otherFront = () => other.locator('.pane').first().locator('.tab.on').innerText().catch(() => '')
-  check('another window shows the bot', await until(async () => (await otherWork.count()) === 1))
+  await otherWork.waitFor()
+  check('another window shows the bot', (await otherWork.count()) === 1)
   await otherWork.hover()
   await otherWork.getByRole('button', { name: 'Close tab Work' }).click()
   await other.locator('.pane').first().getByRole('button', { name: 'New session in this pane' }).click()
