@@ -19,6 +19,7 @@ import type { CodexReviewResult } from '../shared/api'
 interface SessionFacts {
   title: string
   vendor: VendorId
+  createdAt: number
   cwd: string
   archived: boolean
   draft: boolean
@@ -83,20 +84,17 @@ export function noteState(state: unknown): void {
     const id = x.id
     seen.add(id)
     const wasArchived = sessions.get(id)?.archived === true
+    const vendor = (typeof x.vendor === 'string' ? x.vendor : 'shell') as VendorId
     sessions.set(id, {
       title: typeof x.title === 'string' ? x.title : '',
-      vendor: (typeof x.vendor === 'string' ? x.vendor : 'shell') as VendorId,
+      vendor,
+      createdAt: typeof x.createdAt === 'number' ? x.createdAt : Date.now(),
       cwd: typeof x.cwd === 'string' ? x.cwd : '',
       archived: x.archived === true,
       draft: x.draft === true,
     })
     if (!known) {
       if (x.askedByAgent === true) delegated.restored(id)
-      if (x.unread === true) {
-        unread.add(id)
-        if (x.unreadForAgent === true) forAgent.add(id)
-        else if (typeof x.yourTurnAt === 'number' && Number.isFinite(x.yourTurnAt)) yourTurnAt.set(id, x.yourTurnAt)
-      }
       if (typeof x.lastActiveAt === 'number' && Number.isFinite(x.lastActiveAt)) lastActive.set(id, x.lastActiveAt)
     }
     // Archive clears the mark. Undo can put back the mark the session had before archiving.
@@ -105,10 +103,14 @@ export function noteState(state: unknown): void {
       yourTurnAt.delete(id)
       changed = true
     }
-    if (wasArchived && x.archived !== true && x.unread === true && !unread.has(id)) {
+    if ((!known || wasArchived) && x.archived !== true && x.unread === true && !unread.has(id)) {
       unread.add(id)
+      // Older saves can have a bare unread mark from before another agent's request.
+      // Keep the person's answer when recorded, even if the last request was an agent's.
       if (x.unreadForAgent === true) forAgent.add(id)
-      changed = true
+      else if (typeof x.yourTurnAt === 'number' && Number.isFinite(x.yourTurnAt) && x.yourTurnAt > 0) yourTurnAt.set(id, x.yourTurnAt)
+      else if (x.askedByAgent === true && TIMED.includes(vendor)) forAgent.add(id)
+      if (wasArchived) changed = true
     }
   }
   for (const id of [...sessions.keys()]) {
@@ -155,7 +157,10 @@ export function reviewAsked(sessionId: string, result: CodexReviewResult): void 
 export function noteStatus(sessionId: string, before: SessionStatus, after: SessionStatus, told: boolean): void {
   if (!hooks) return
   let changed = false
-  if (ACTIVE.includes(after) && after !== before) {
+  // A host first reports what was already on screen. An idle prompt as the process opens
+  // likewise says nothing about when the last reply arrived.
+  const alreadyWaiting = after === 'waiting' && (before === 'not-started' || before === 'running')
+  if (ACTIVE.includes(after) && after !== before && !alreadyWaiting) {
     lastActive.set(sessionId, Date.now())
     changed = true
   }
@@ -163,15 +168,16 @@ export function noteStatus(sessionId: string, before: SessionStatus, after: Sess
   const forAgentTurn = delegated.statusChanged(sessionId, before, after, told)
   const session = sessions.get(sessionId)
   if (reason && session && !session.draft && !session.archived && !hooks.looking(sessionId)) {
-    // Whose turn it is, not whether it ended: what the person has not looked at yet stays as it was,
-    // unless the turn is theirs. A turn another agent asked for must not take a turn of the person's
-    // off their list, and what it asks of them on the way (a question) is listed whatever the mark says.
-    if (!unread.has(sessionId)) {
-      unread.add(sessionId)
-      if (forAgentTurn) forAgent.add(sessionId)
-      changed = true
-    } else if (!forAgentTurn && forAgent.delete(sessionId)) changed = true
-    if (reason === 'finished' && !forAgentTurn && TIMED.includes(session.vendor)) {
+    // A bare unread mark can predate the first prompt. Keep a person's recorded answer
+    // across delegated turns. Without answer times, preserve an existing personal mark.
+    const timed = TIMED.includes(session.vendor)
+    const hasAnswer = timed ? yourTurnAt.has(sessionId) : unread.has(sessionId) && !forAgent.has(sessionId)
+    const agentOnly = forAgentTurn && !hasAnswer
+    if (!unread.has(sessionId) || forAgent.has(sessionId) !== agentOnly) changed = true
+    unread.add(sessionId)
+    if (agentOnly) forAgent.add(sessionId)
+    else forAgent.delete(sessionId)
+    if (reason === 'finished' && !forAgentTurn && timed) {
       yourTurnAt.set(sessionId, Date.now())
       changed = true
     }
@@ -198,15 +204,19 @@ function notifyOf(sessionId: string, session: SessionFacts, reason: Attention): 
   else hooks.notify(note)
 }
 
-/** The person marked a session read or unread. A session put away is never unread. */
-export function setUnread(sessionId: string, on: boolean): void {
-  if (on && (sessions.get(sessionId)?.archived ?? false)) return
-  // Marked by the person: theirs, whatever the turn was.
-  if (on ? unread.has(sessionId) && !forAgent.has(sessionId) : !unread.has(sessionId)) return
+/** A new session can be unread for its caller. Marked by hand, it belongs to the person. */
+export function setUnread(sessionId: string, on: boolean, agentStart = false): void {
+  const session = sessions.get(sessionId)
+  if (on && session?.archived) return
+  if (on ? unread.has(sessionId) && (agentStart || !forAgent.has(sessionId)) : !unread.has(sessionId)) return
   forAgent.delete(sessionId)
   yourTurnAt.delete(sessionId)
-  if (on) unread.add(sessionId)
-  else unread.delete(sessionId)
+  if (on) {
+    unread.add(sessionId)
+    if (agentStart) forAgent.add(sessionId)
+    // Pin the same answer and position turnSince would show now. Marking it is not activity.
+    else if (session && TIMED.includes(session.vendor)) yourTurnAt.set(sessionId, lastActive.get(sessionId) ?? session.createdAt)
+  } else unread.delete(sessionId)
   hooks?.changed()
 }
 

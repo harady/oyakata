@@ -151,8 +151,8 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     const { session } = addStartedSession(stateRef.current ?? current, callerId, input)
     update((s) => addStartedSession(s, callerId, input).state)
     if (olderBase) noteOlderBase(session.id, olderBase)
-    // Unread until it is looked at: the main process keeps the mark.
-    window.oyakata.setUnread(session.id, true)
+    // Bold in the sidebar, but starting a session for an agent is not a reply to the person.
+    window.oyakata.setUnread(session.id, true, caller.vendor !== 'shell' && !request.callerEnded)
     if (request.worktree === 'new' && worktree) setUpWorktree(stateRef, update, session.id, worktree, request.cwd ?? caller.cwd)
     terminals.startHidden(session)
     if (request.message) terminals.sendWhenReady(session.id, request.message, undefined, { vendor, attachments: [] })

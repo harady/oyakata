@@ -947,7 +947,7 @@ export interface OyakataApi {
   /** Unsaved file edits and writes still in progress in this window. */
   setFileEdits(dirty: boolean, saving: boolean): void
   /** Marks a session unread or read; the main process keeps the mark. */
-  setUnread(sessionId: string, on: boolean): void
+  setUnread(sessionId: string, on: boolean, agentStart?: boolean): void
   clearUnread(): void
   /** The unread marks and each session's last activity, as the main process keeps them, on each change. */
   onAttention(listener: (marks: AttentionMarks) => void): () => void

@@ -806,12 +806,18 @@ try {
     read('codex', 'paste').slice(-400),
   )
   check('nor does the first turn of a session an agent started with a message', (await finishedNotes('Worker')) === 0, String(await finishedNotes('Worker')))
+  const savedWorker = (matches) => until(() => {
+    const worker = JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.title === 'Worker')
+    return worker && matches(worker)
+  })
+  check('the new session stays unread for its caller alone', await savedWorker((s) => s.unread && s.unreadForAgent && s.askedByAgent && !s.yourTurnAt))
   // From the shell, a person's own: let the first turn age past the input and notification gaps.
   await advancePageTime(page, 6000)
   await advanceMainTime(app, 6000)
   const mine = await send('--to', 'Worker', '--wait', '--timeout', '60', 'my own question')
   check('a shell waits for the answer to its own message', mine.ok && mine.message === 'Answer to the follow-up.', JSON.stringify(mine))
   check('the end of a turn a person asked for notifies', await until(async () => (await finishedNotes('Worker')) === 1, 30_000), String(await finishedNotes('Worker')))
+  check('the answer to the person is saved with its time', await savedWorker((s) => s.yourTurnAt > 0 && !s.unreadForAgent))
   // That turn is reported to Codex too: told before the clock is moved on below, so nothing of it holds up what follows.
   await advancePageTime(page, MAIL_AFTER_INPUT_MS)
   check('and is reported to Codex', await until(() => read('codex', 'received').includes('Answer to the follow-up.'), 30_000), read('codex', 'paste').slice(-300))
