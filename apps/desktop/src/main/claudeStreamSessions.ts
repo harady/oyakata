@@ -37,6 +37,7 @@ import {
   claudeUserMessageLine,
   parseClaudeStreamLine,
   type ChatAttachment,
+  type ClaudeContextBreakdown,
   type ClaudeStreamEvent,
   type ClaudeStreamStatus,
   type CommandItem,
@@ -62,7 +63,7 @@ interface StreamSession {
    * with each message, not before the first), and each one an answer or the chip puts it in.
    */
   tellPermission: (permission: string) => void
-  /** Who waits for the answer to a request of the app's own (see streamMcp), by its id. */
+  /** Who waits for the answer to a request of the app's own, by its id. */
   waiting: Map<string, (event: Extract<ClaudeStreamEvent, { kind: 'control-response' }>) => void>
   /** The chat's approval for each thing it asked and still waits for, by its request. */
   asked: Map<string, { approvalId: string; agentId?: string }>
@@ -251,6 +252,23 @@ export function streamSetOptions(sessionId: string, change: { model?: string | n
   return true
 }
 
+function askStream(s: StreamSession, prefix: string, line: (id: string) => string, timeout: number) {
+  return new Promise<Extract<ClaudeStreamEvent, { kind: 'control-response' }> | null>((resolve) => {
+    const id = `${prefix}-${randomBytes(6).toString('hex')}`
+    const timer = setTimeout(() => { s.waiting.delete(id); resolve(null) }, timeout)
+    s.waiting.set(id, (event) => { clearTimeout(timer); s.waiting.delete(id); resolve(event) })
+    s.p.write(line(id) + '\n')
+  })
+}
+
+/** The window is known per model, but what fills it can change every turn. Ask on opening the ring. */
+export async function streamContext(sessionId: string): Promise<ClaudeContextBreakdown | null> {
+  const s = sessions.get(sessionId)
+  if (!s) return null
+  const reply = await askStream(s, 'context', claudeContextUsageLine, 10_000)
+  return sessions.get(sessionId) === s ? reply?.breakdown ?? null : null
+}
+
 /** How long it may take to answer (asking how its servers stand connects to each one). */
 const MCP_ANSWER_MS = 45_000
 
@@ -262,12 +280,7 @@ export async function streamMcp(sessionId: string, op: StreamMcpOp): Promise<Str
   const s = sessions.get(sessionId)
   if (!s) return { ok: false, error: 'not-running' }
   if ((op.kind !== 'status') && !isLiveMcpName(op.name)) return { ok: false, error: 'invalid' }
-  const ask = (line: (id: string) => string) => new Promise<Extract<ClaudeStreamEvent, { kind: 'control-response' }> | null>((resolve) => {
-    const id = `mcp-${randomBytes(6).toString('hex')}`
-    const timer = setTimeout(() => { s.waiting.delete(id); resolve(null) }, MCP_ANSWER_MS)
-    s.waiting.set(id, (event) => { clearTimeout(timer); s.waiting.delete(id); resolve(event) })
-    s.p.write(line(id) + '\n')
-  })
+  const ask = (line: (id: string) => string) => askStream(s, 'mcp', line, MCP_ANSWER_MS)
   if (op.kind !== 'status') {
     const changed = await ask((id) => (op.kind === 'reconnect' ? claudeMcpReconnectLine(id, op.name) : claudeMcpToggleLine(id, op.name, op.enabled)))
     if (!changed) return { ok: false, error: 'timeout' }

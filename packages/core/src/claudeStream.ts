@@ -108,7 +108,7 @@ export type ClaudeStreamEvent =
   | { kind: 'context'; model?: string; usedTokens: number; compacted?: true }
   /** The answer to a request the app sent. */
   /** `autoCompactWindow` comes with the answer about the context (see claudeContextUsageLine). */
-  | { kind: 'control-response'; requestId: string; ok: boolean; error?: string; autoCompactWindow?: number; mcpServers?: LiveMcpServer[] }
+  | { kind: 'control-response'; requestId: string; ok: boolean; error?: string; autoCompactWindow?: number; breakdown?: ClaudeContextBreakdown; mcpServers?: LiveMcpServer[] }
   /**
    * The skills and commands it takes (its bundled skills, the user's, its plugins', its MCP
    * servers'), from its answer to the hello (see claudeInitializeLine and claudeSessionCommands).
@@ -237,6 +237,32 @@ export function claudeMcpServers(list: readonly unknown[]): LiveMcpServer[] {
   return out
 }
 
+export interface ClaudeContextBreakdown {
+  used: number
+  size: number
+  percent: number
+  categories: { name: string; tokens: number; deferred: boolean }[]
+}
+
+/** Categories (including free space) describe the full window, even when it compacts earlier. */
+function contextBreakdown(reply: unknown): ClaudeContextBreakdown | undefined {
+  if (!isRecord(reply) || !Array.isArray(reply.categories)) return
+  const used = num(reply.totalTokens)
+  const size = num(reply.rawMaxTokens) || num(reply.maxTokens)
+  if (used === undefined || used < 0 || !size || size < 1) return
+  const categories: ClaudeContextBreakdown['categories'] = []
+  for (const row of reply.categories.slice(0, 100)) {
+    if (!isRecord(row)) continue
+    const name = str(row.name)?.trim().slice(0, 120)
+    const tokens = num(row.tokens)
+    if (name && tokens && tokens > 0) categories.push({ name, tokens, deferred: row.isDeferred === true })
+  }
+  if (!categories.length) return
+  categories.sort((a, b) => b.tokens - a.tokens)
+  const percent = num(reply.percentage) ?? Math.round((used / size) * 100)
+  return { used, size, percent, categories }
+}
+
 function controlResponse(r: unknown): ClaudeStreamEvent[] {
   if (!isRecord(r)) return []
   const requestId = str(r.request_id)
@@ -248,7 +274,13 @@ function controlResponse(r: unknown): ClaudeStreamEvent[] {
     // The answer about the context: the window Claude Code counts "how full" against is its `maxTokens`.
     const window = isRecord(r.response) && num(r.response.rawMaxTokens) ? num(r.response.maxTokens) : undefined
     const mcpServers = isRecord(r.response) && Array.isArray(r.response.mcpServers) ? claudeMcpServers(r.response.mcpServers) : undefined
-    const answered: ClaudeStreamEvent[] = [{ kind: 'control-response', requestId, ok: true, ...(window ? { autoCompactWindow: window } : {}), ...(mcpServers ? { mcpServers } : {}) }]
+    const breakdown = contextBreakdown(r.response)
+    const answered: ClaudeStreamEvent[] = [{
+      kind: 'control-response', requestId, ok: true,
+      ...(window ? { autoCompactWindow: window } : {}),
+      ...(breakdown ? { breakdown } : {}),
+      ...(mcpServers ? { mcpServers } : {}),
+    }]
     if (isRecord(r.response) && Array.isArray(r.response.commands)) answered.push({ kind: 'commands', commands: claudeSessionCommands(r.response.commands) })
     return [...answered, ...open]
   }

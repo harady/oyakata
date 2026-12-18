@@ -280,6 +280,28 @@ test('how full the context is counts against the window it compacts at, as the s
   assert.deepEqual(JSON.parse(claudeContextUsageLine('context-3')).request, { subtype: 'get_context_usage' })
 })
 
+test('context categories use the full window, keep deferred counts separate and ignore empty rows', () => {
+  const reply = (response: unknown) => one(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'ctx', response } }))
+  const categories = [
+    { name: ' Messages ', tokens: 4000, details: 'private' },
+    null, { name: ' ', tokens: 100 }, { name: 'Bad', tokens: '9' }, { name: 'Empty', tokens: 0 }, { name: 'Bad', tokens: -2 },
+    { name: 'Tools', tokens: 5000, isDeferred: true }, { name: 'Free space', tokens: 16000 },
+  ]
+  assert.deepEqual(reply({ totalTokens: 4000, rawMaxTokens: 20000, maxTokens: 18000, percentage: 22, categories }), {
+    kind: 'control-response', requestId: 'ctx', ok: true, autoCompactWindow: 18000,
+    breakdown: { used: 4000, size: 20000, percent: 22, categories: [
+      { name: 'Free space', tokens: 16000, deferred: false },
+      { name: 'Tools', tokens: 5000, deferred: true },
+      { name: 'Messages', tokens: 4000, deferred: false },
+    ] },
+  })
+  const fallback = reply({ totalTokens: 4000, maxTokens: 20000, categories })
+  assert.equal(fallback.kind === 'control-response' && fallback.breakdown?.percent, 20)
+  for (const response of [{ categories }, { totalTokens: 0, maxTokens: 0, categories }, { totalTokens: 1, maxTokens: 4, categories: [] }]) {
+    assert.deepEqual(reply(response), { kind: 'control-response', requestId: 'ctx', ok: true })
+  }
+})
+
 test('gives the status events the hooks leave out', () => {
   const status = (line: string) => claudeStreamStatusEvent(one(line))
   assert.deepEqual(status(RESULT_OK), { name: 'Stop' })

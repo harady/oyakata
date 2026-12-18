@@ -186,6 +186,17 @@ if (args.includes('--no-session-persistence')) {
         out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } })
         continue
       }
+      if (m.type === 'control_request' && m.request.subtype === 'get_context_usage') {
+        const used = existsSync(${JSON.stringify(finishCompact)}) ? 6000 : 50000
+        const categories = [
+          { name: 'System prompt', tokens: 3500 },
+          { name: 'MCP tools (deferred)', tokens: 18600, isDeferred: true },
+          { name: 'Messages', tokens: used - 3500 },
+          { name: 'Free space', tokens: 200000 - used },
+        ]
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { totalTokens: used, rawMaxTokens: 200000, maxTokens: 200000, categories } } })
+        continue
+      }
       // Its hello is answered with what it takes: its built-in commands, and a plugin's skill.
       if (m.type === 'control_request' && m.request.subtype === 'initialize') {
         const commands = [
@@ -586,7 +597,17 @@ try {
   const contextChip = page.locator('.context-chip')
   check('the context ring shows how full the context is', await until(async () => (await contextChip.innerText()).includes('25%')), await contextChip.innerText().catch(() => 'none'))
   await contextChip.click()
-  await page.locator('.options-menu .menu-note').waitFor()
+  const breakdown = page.locator('.options-menu .context-breakdown')
+  await breakdown.waitFor()
+  const contextRows = await breakdown.locator('.context-row').allTextContents()
+  check('the menu shows the count and shares in descending order, with deferred tools counted separately',
+    (await breakdown.locator('.context-heading').textContent()).includes('50k/200k (25%)') &&
+    contextRows.join('|') === 'Free space75%|Messages23.3%|System prompt1.8%|MCP tools (deferred)18.6k' &&
+    (await breakdown.locator('.context-deferred').innerText()).includes('Loaded on demand. Not included in usage.'), contextRows.join('|'))
+  const compactAction = page.locator('.options-menu .menu-item', { hasText: 'Compact conversation' })
+  check('only compaction is offered, on one line below the breakdown', await compactAction.evaluate((item) =>
+    item.previousElementSibling?.tagName === 'HR' && item.parentElement.querySelectorAll('.menu-item').length === 1 &&
+    Math.abs(item.querySelector('.mi-label').getBoundingClientRect().top - item.querySelector('.mi-hint').getBoundingClientRect().top) < 3))
   await captureWindow(app, join(shotsDir, 'chat-only-context.png'))
   await page.keyboard.press('Escape')
   const claudeUsage = page.locator('footer.usage-bar .usage-vendor[data-vendor="claude"]')
@@ -821,8 +842,8 @@ try {
   await turnEnded()
 
   // /compact: said while it compacts, and where it did once done, with how much it held before.
-  await box.fill('/compact')
-  await box.press('Enter')
+  await contextChip.click()
+  await compactAction.click()
   const working = page.locator('.chat-working')
   check('while it compacts, the working line says so', await until(async () => (await working.count()) === 1 && (await working.innerText()).includes('Compacting the session')), (await working.allInnerTexts()).join('|'))
   check('with how long it usually takes', (await working.innerText()).includes('usually 1–2 min'))
@@ -831,6 +852,9 @@ try {
   const compacted = page.locator('.chat-compaction')
   check('once done, one line says where it compacted, from how many tokens', await until(async () => (await compacted.count()) === 1 && (await compacted.innerText()) === 'Session compacted · compacted from 108K tokens'), (await compacted.allInnerTexts()).join('|'))
   check('the context chip shows what the compaction left, before any reply', await until(async () => (await contextChip.innerText()).trim() === '3%'), await contextChip.innerText().catch(() => 'none'))
+  await contextChip.click()
+  check('opening again asks for the new breakdown', await until(async () => (await breakdown.textContent()).includes('6k/200k (3%)')))
+  await page.keyboard.press('Escape')
   check('the summary it goes on from is not shown as the user’s', !(await page.locator('.chat-list').innerText()).includes('continued from a previous conversation'))
   await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-compacted.png') })
   await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
