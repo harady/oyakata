@@ -203,5 +203,5 @@ test('a phone is sent the items done for the person with the start of how each e
   assert.equal(mobileItemDone([item(1, long)], 2), null)
   const many = mobileItemsDone(Array.from({ length: MOBILE_DONE_LISTED + 3 }, (_, i) => item(i + 1)))
   assert.equal(many.done.length, MOBILE_DONE_LISTED)
-  assert.deepEqual(many.rest, [MOBILE_DONE_LISTED + 1, MOBILE_DONE_LISTED + 2, MOBILE_DONE_LISTED + 3])
+  assert.deepEqual(many.rest, [1, 2, 3].map((i) => ({ n: MOBILE_DONE_LISTED + i, at: MOBILE_DONE_LISTED + i })))
 })

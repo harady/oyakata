@@ -130,9 +130,9 @@ export interface MobileSnapshot {
   way?: { now: number; oldestPage: number }
   /** The items' questions waiting for the person (see items.ts), the longest waiting first; absent from an app without items. */
   asks?: MobileItemAsk[]
-  /** The items a bot did for the person, done and not yet seen (see items.ts), the first done first, up to MOBILE_DONE_LISTED, and the numbers of the rest (read one by one, /api/item-done); absent when there are none. */
+  /** The items a bot did for the person, done and not yet seen (see items.ts), the first done first, up to MOBILE_DONE_LISTED, and the rest by number and when each was done (read one by one, /api/item-done); absent when there are none. */
   done?: MobileItemDone[]
-  doneRest?: number[]
+  doneRest?: { n: number; at: number }[]
 }
 
 /** An item a bot did for the person, done and not yet seen: in Your turn until marked read. */
@@ -157,14 +157,14 @@ export function doneGist(result: string): { text: string; cut: boolean } {
   return chars.length > MOBILE_DONE_GIST ? { text: chars.slice(0, MOBILE_DONE_GIST - 1).join('') + '…', cut: true } : { text: result, cut: false }
 }
 
-/** The items done for the person a phone is sent, and the numbers of the rest. */
-export function mobileItemsDone(items: readonly Item[]): { done: MobileItemDone[]; rest: number[] } {
+/** The items done for the person a phone is sent, and the rest by number and when each was done. */
+export function mobileItemsDone(items: readonly Item[]): { done: MobileItemDone[]; rest: { n: number; at: number }[] } {
   const all = itemsDoneUnseen(items)
   const done = all.slice(0, MOBILE_DONE_LISTED).map(({ n, title, result, closedAt, updatedAt }): MobileItemDone => {
     const gist = result ? doneGist(result) : null
     return { n, title, ...(gist ? { result: gist.text } : {}), ...(gist?.cut ? { cut: true as const } : {}), at: closedAt ?? updatedAt }
   })
-  return { done, rest: all.slice(MOBILE_DONE_LISTED).map((i) => i.n) }
+  return { done, rest: all.slice(MOBILE_DONE_LISTED).map((i) => ({ n: i.n, at: i.closedAt ?? i.updatedAt })) }
 }
 
 /** Item n as a phone reads it on its own (one past those listed, or how it ended in full): only while it is done for the person and not seen, and, given `at`, still that ending. */

@@ -260,21 +260,24 @@ function App() {
   const turns = phoneTurns(sessions).filter((s) => answered.get(s.id) !== s.since)
   // Items' questions, from a computer that has items (an older one sends none).
   const asks = phase.kind === 'live' && phoneHas('items') ? (phase.snapshot?.asks ?? []) : []
-  // The items a bot did for the person, done and not yet seen, and the numbers of the rest; one of
-  // the rest read on its own when its note is tapped, listed with them while it is still one of them.
+  // The items a bot did for the person, done and not yet seen, and the rest by number and time; one
+  // of the rest read on its own when its note is tapped, listed while it is still one of them, with
+  // that same ending (done again, it is read again).
   const listedDone = phase.kind === 'live' && phoneHas('items-done') ? (phase.snapshot?.done ?? []) : []
   const doneRest = phase.kind === 'live' && phoneHas('items-done') ? (phase.snapshot?.doneRest ?? []) : []
   const [doneAlone, setDoneAlone] = useState<MobileItemDone | null>(null)
-  const readPast = doneAlone && doneRest.includes(doneAlone.n) && !listedDone.some((d) => d.n === doneAlone.n) ? doneAlone : null
+  const readPast = doneAlone && doneRest.some((r) => r.n === doneAlone.n && r.at === doneAlone.at) && !listedDone.some((d) => d.n === doneAlone.n) ? doneAlone : null
   const done = readPast ? [...listedDone, readPast] : listedDone
   const doneMore = doneRest.length - (readPast ? 1 : 0)
   const takeItem = (n: number): boolean => {
     const ask = asks.find((a) => a.n === n)
     const ended = done.find((d) => d.n === n)
+    const rest = doneRest.find((r) => r.n === n)
     if (ask) setPicked(askKey(ask))
     else if (ended) setPicked(doneKey(ended))
-    else if (doneRest.includes(n)) {
-      void readItemDone(n).then((item) => {
+    else if (rest) {
+      // Read for the ending the list has now: one read before, of an older ending, is not used.
+      void readItemDone(n, rest.at).then((item) => {
         if (!item) return
         setDoneAlone(item)
         setPicked(doneKey(item))
@@ -302,7 +305,7 @@ function App() {
     setStarting(false)
     setOpen(null)
   }, [noted, listed])
-  const itemsNow = [...asks.map(askKey), ...done.map(doneKey), ...doneRest].join(' ')
+  const itemsNow = [...asks.map(askKey), ...done.map(doneKey), ...doneRest.map((r) => `${r.n}:${r.at}`)].join(' ')
   useEffect(() => {
     if (wantedItem !== null && takeItem(wantedItem)) setWantedItem(null)
     // A done item picked and done again since (a note of the newer ending, say): its newer row is picked.
@@ -310,6 +313,7 @@ function App() {
       const n = Number(picked.split(':')[1])
       const newer = done.find((d) => d.n === n)
       if (newer) setPicked(doneKey(newer))
+      else takeItem(n)
     }
   }, [wantedItem, itemsNow])
   const opened = open ? sessions.find((s) => s.id === open) : undefined
@@ -452,7 +456,7 @@ function StatusBadge(props: { status: MobileSession['status'] }) {
 /** The items whose notes may stand (asked, or done and not seen), from an app that tells of items; null from one that does not. */
 function waitingItems(snapshot: MobileSnapshot): number[] | null {
   if (!snapshot.can?.includes('items')) return null
-  return [...(snapshot.asks ?? []), ...(snapshot.done ?? [])].map((i) => i.n).concat(snapshot.doneRest ?? [])
+  return [...(snapshot.asks ?? []), ...(snapshot.done ?? []), ...(snapshot.doneRest ?? [])].map((i) => i.n)
 }
 
 /** Right after the rows of "Your turn" moved, a tap may be the second one on a row that has gone. */

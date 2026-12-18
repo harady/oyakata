@@ -775,12 +775,24 @@ try {
     past.push(n)
   }
   const lastN = past.at(-1)
-  await until(async () => JSON.parse((await ask('/api/sessions', withToken())).body).doneRest?.includes(lastN), 20_000)
+  await until(async () => JSON.parse((await ask('/api/sessions', withToken())).body).doneRest?.some((r) => r.n === lastN), 20_000)
   await phone.evaluate((n) => window.notesShown.push({ data: { item: n, shownAt: 1 }, close() { window.notesShown = window.notesShown.filter((x) => x !== this) } }), lastN)
   await phone.evaluate((n) => (location.hash = `item=${n}`), lastN)
   const lastRow = turns.locator('li', { hasText: 'Batch 100' })
   check('one past those sent in full opens from its note, saying how it ended', await until(async () => (await lastRow.getAttribute('class').catch(() => '')) === 'open' && (await lastRow.locator('.turn-done').innerText().catch(() => '')) === 'Batch 100 is done', 20_000), await turns.innerText().catch(() => 'no list'))
   check('and its note stays', await phone.evaluate((n) => window.notesShown.some((x) => x.data.item === n), lastN))
+  // Marked read, then done again with another ending, its new note opens the new ending, marked read in turn.
+  await new Promise((r) => setTimeout(r, 600))
+  await lastRow.getByRole('button', { name: 'Mark as read' }).click()
+  await until(async () => !itemsFile().find((i) => i.n === lastN)?.doneUnseen)
+  await asHelper('item', 'set', String(lastN), '--active')
+  await asHelper('item', 'done', String(lastN), '--result', 'Batch 100 is done again')
+  await until(async () => JSON.parse((await ask('/api/sessions', withToken())).body).doneRest?.some((r) => r.n === lastN), 20_000)
+  await phone.evaluate((n) => (location.hash = `item=${n}`), lastN)
+  check('done again, its new note opens its new ending', await until(async () => (await lastRow.getAttribute('class').catch(() => '')) === 'open' && (await lastRow.locator('.turn-done').innerText().catch(() => '')) === 'Batch 100 is done again', 20_000), await lastRow.innerText().catch(() => 'no row'))
+  await new Promise((r) => setTimeout(r, 600))
+  await lastRow.getByRole('button', { name: 'Mark as read' }).click()
+  check('and is marked read', await until(async () => !itemsFile().find((i) => i.n === lastN)?.doneUnseen), JSON.stringify(itemsFile().find((i) => i.n === lastN)?.log.slice(-2)))
   check('marked read on the computer, its note on the phone goes', await until(async () => !(await phone.evaluate((n) => window.notesShown.some((x) => x.data.item === n), notesN)), 20_000))
 
   // Removed on the computer, the phone is let in no more.

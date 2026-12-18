@@ -138,7 +138,7 @@ const NOTED_KEPT = 30
 /** The items the phones were told of; once one no longer waits (answered, or seen, elsewhere), the next note takes its note away. */
 const notedItems = new Set<number>()
 function itemNotesDone(snapshot: MobileSnapshot): number[] {
-  const stand = new Set([...(snapshot.asks ?? []), ...(snapshot.done ?? [])].map((i) => i.n).concat(snapshot.doneRest ?? []))
+  const stand = new Set([...(snapshot.asks ?? []), ...(snapshot.done ?? []), ...(snapshot.doneRest ?? [])].map((i) => i.n))
   const gone = [...notedItems].filter((n) => !stand.has(n))
   for (const n of gone) notedItems.delete(n)
   return gone
