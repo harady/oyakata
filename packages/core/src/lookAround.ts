@@ -6,6 +6,7 @@
 // What it is given and may do is fixed here; the main process runs it (main/lookAround.ts).
 
 import type { BotLookAround } from './bots.ts'
+import { ITEM_LIMITS } from './items.ts'
 
 /** At most this many suggestions are taken from one look. */
 export const LOOK_AROUND_SUGGESTIONS_MAX = 3
@@ -65,7 +66,7 @@ export function lookAroundPrompt(input: LookAroundInput): string {
     ...(input.notes?.trim() ? [`Gathered for you:\n${input.notes.trim()}`] : []),
     [
       `Read what you need in your folders. Then answer with JSON only, nothing before or after it:`,
-      `{"suggestions":[{"title":"<under 120 characters>","why":"<why it is worth doing, under 500 characters>","ask":"<what you would do, as you would be asked to, under 2000 characters>"}]}`,
+      `{"suggestions":[{"title":"<under 120 characters>","why":"<why it is worth doing, under 500 characters>","ask":"<what you would do, as you would be asked to, under 500 characters>"}]}`,
       `At most ${LOOK_AROUND_SUGGESTIONS_MAX} suggestions, only ones worth the person's time; none is a fine answer: {"suggestions":[]}.`,
     ].join('\n'),
   ].join('\n\n')
@@ -106,7 +107,8 @@ export function parseLookAroundReply(printed: string): LookAroundSuggestion[] | 
     const { title, why, ask } = s as Record<string, unknown>
     if (typeof title !== 'string' || typeof why !== 'string' || typeof ask !== 'string') return null
     const t = title.replace(/\s+/g, ' ').trim()
-    if (!t || !why.trim() || !ask.trim() || [...t].length > 120 || [...why].length > 500 || [...ask].length > 2000) return null
+    // Measured as items measure them (items.ts), so a suggestion taken here is one an item can keep whole.
+    if (!t || !why.trim() || !ask.trim() || t.length > ITEM_LIMITS.title || why.trim().length > ITEM_LIMITS.goal || ask.trim().length > ITEM_LIMITS.goal) return null
     out.push({ title: t, why: why.trim(), ask: ask.trim() })
   }
   return out

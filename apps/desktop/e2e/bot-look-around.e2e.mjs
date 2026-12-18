@@ -2,6 +2,9 @@
 // only, in its folder and those it works in, given what it should look at; its suggestions become
 // suggested items of its own, left alone until the person takes them up. A look counts as a wake;
 // it looks once an hour at most; an answer not in the set form is dropped; a paused bot does not look.
+// It is given only the first part of its memory. Its wake is taken before the look ends, so a
+// message cannot pass a limit of one, and is kept through a restart; a look is stopped, and what it
+// would say dropped, when its bot is removed or the app goes.
 //
 //   pnpm build && node e2e/bot-look-around.e2e.mjs
 //
@@ -10,7 +13,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -35,25 +38,50 @@ const looks = join(data, 'looks')
 mkdirSync(work, { recursive: true })
 mkdirSync(looks, { recursive: true })
 
-/** Claude Code's print mode: it keeps how it was run, and answers with suggestions (or, told to, with words around them). */
-writeFileSync(join(data, 'stand-in.mjs'), `import { writeFileSync } from 'node:fs'
+/**
+ * Claude Code's print mode (a look, run with --tools): it keeps how it was run, and answers with suggestions (or, told to, with
+ * words around them, or after a minute). In its stream mode (a bot's work conversation, a chat) it
+ * keeps what it is given, and says where the app's command answers.
+ */
+writeFileSync(join(data, 'stand-in.mjs'), `import { appendFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
 if (args[0] === 'auth' || args.includes('--version')) {
   console.log(args[0] === 'auth' ? '{"loggedIn":true}' : '2.1.351 (Claude Code)')
   process.exit(0)
 }
-if (!args.includes('-p')) process.exit(1)
+const data = ${JSON.stringify(data)}
+if (!args.includes('--tools')) {
+  if (process.env.OYAKATA_CLI_URL) writeFileSync(join(data, 'where-' + process.env.OYAKATA_SESSION_ID + '.json'), JSON.stringify({ url: process.env.OYAKATA_CLI_URL, session: process.env.OYAKATA_SESSION_ID }))
+  const out = (o) => process.stdout.write(JSON.stringify({ session_id: 'stand-in', ...o }) + '\\n')
+  out({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: [] })
+  let rest = ''
+  process.stdin.setEncoding('utf8').on('data', (d) => {
+    rest += d
+    for (let i; (i = rest.indexOf('\\n')) >= 0; rest = rest.slice(i + 1)) {
+      const m = JSON.parse(rest.slice(0, i))
+      if (m.type === 'control_request') out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request.subtype === 'initialize' ? { commands: [], models: [] } : {} } })
+      if (m.type !== 'user') continue
+      const text = m.message.content.filter((c) => c.type === 'text').map((c) => c.text).join('')
+      appendFileSync(join(data, process.env.OYAKATA_SESSION_ID + '.heard'), JSON.stringify(text) + '\\n')
+      out({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_' + Date.now(), model: 'stand-in', role: 'assistant', content: [{ type: 'text', text: 'Done.' }] } })
+      out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
+    }
+  })
+} else {
 let given = ''
-process.stdin.setEncoding('utf8').on('data', (d) => (given += d)).on('end', () => {
-  writeFileSync(join(${JSON.stringify(looks)}, Date.now() + '-' + process.pid + '.json'), JSON.stringify({ args, cwd: process.cwd(), given }))
+process.stdin.setEncoding('utf8').on('data', (d) => (given += d)).on('end', async () => {
+  writeFileSync(join(${JSON.stringify(looks)}, Date.now() + '-' + process.pid + '.json'), JSON.stringify({ args, cwd: process.cwd(), given, pid: process.pid }))
+  if (given.includes('SLOW')) await new Promise((r) => setTimeout(r, 60_000))
   const suggestions = [
     { title: 'Tidy the release notes', why: 'Two releases have none.', ask: 'Write release notes for the last two releases.' },
     { title: 'Check the broken link', why: 'The docs link to a page that moved.', ask: 'Find the moved page and fix the link.' },
   ]
+  if (given.includes('SLOW')) for (const s of suggestions) s.title = 'Late: ' + s.title
   const result = given.includes('WORDS-AROUND') ? 'Here you are: ' + JSON.stringify({ suggestions }) : JSON.stringify({ suggestions })
   process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result }))
 })
+}
 `)
 
 writeFileSync(join(data, 'state.json'), JSON.stringify({
@@ -68,12 +96,25 @@ writeFileSync(join(data, 'state.json'), JSON.stringify({
 /** The looks (the app also runs `claude -p /usage` to read its usage: not one). */
 const lookFiles = () => readdirSync(looks).sort().map((f) => JSON.parse(readFileSync(join(looks, f), 'utf8'))).filter((l) => l.args.includes('--tools'))
 const everyHour = Array.from({ length: 24 }, (_, h) => h)
-
-const app = await electron.launch({
+const lookOf = (name) => lookFiles().find((l) => l.given.startsWith(`You are ${name},`))
+const running = (pid) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+const heard = (id) => { try { return readFileSync(join(data, `${id}.heard`), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch { return [] } }
+const launch = () => electron.launch({
   executablePath: electronPath,
   args: [appDir],
   env: { ...process.env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_TEST_BOT_GATHER_MS: '2000', CLAUDE_CONFIG_DIR: join(data, 'claude-home') },
 })
+let tightLook
+let tightId
+
+const app = await launch()
 try {
   const page = await app.firstWindow()
   await page.waitForSelector('.sidebar-list', { timeout: 40_000 })
@@ -89,6 +130,8 @@ try {
   check('a bot is made', made.ok, JSON.stringify(made))
   const bot = made.bot
   const before = (await wakes(bot.id))?.wakes ?? 0
+  // Its memory, longer than it is given.
+  writeFileSync(join(bot.folder, 'MEMORY.md'), 'MEMSTART ' + 'x'.repeat(30_000) + ' MEMEND')
   await page.evaluate(([id, hours]) => window.oyakata.updateBot(id, { lookAround: { hours, weekdaysOnly: false, focus: 'The docs and their links.' } }), [bot.id, everyHour])
 
   check('at an hour it looks, it looks around', await until(() => lookFiles().length >= 1), `${lookFiles().length} looks`)
@@ -99,6 +142,7 @@ try {
   check('reading in the folders it works in', arg('--add-dir')?.toLowerCase() === work.toLowerCase(), JSON.stringify(look?.args))
   check('with no settings, MCP servers or slash commands of its own, and nothing kept', ['--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence'].every((a) => look?.args.includes(a)) && arg('--setting-sources') === '', JSON.stringify(look?.args))
   check('given what to look at', !!look?.given.includes('The docs and their links.') && look.given.includes('Keep the docs right.'), look?.given.slice(0, 200))
+  check('and only the first part of its memory', !!look?.given.includes('MEMSTART') && !look.given.includes('MEMEND'))
 
   check('its suggestions become suggested items of its own', await until(async () => (await items()).filter((i) => i.suggested).length === 2), JSON.stringify((await items()).map((i) => [i.n, i.title, i.state, i.owner])))
   const suggested = (await items()).filter((i) => i.suggested)
@@ -117,8 +161,54 @@ try {
   check('another bot looks', await until(() => lookFiles().some((l) => l.given.includes('WORDS-AROUND'))))
   await sleep(2_000)
   check('an answer not in the set form is dropped', (await items()).filter((i) => i.suggested).length === 2, JSON.stringify((await items()).map((i) => [i.n, i.title])))
+
+  // A bot removed while it looks: its look is stopped, and what it would say dropped.
+  const gone = (await page.evaluate(() => window.oyakata.createBot({ name: 'Gone', role: 'Go.', projects: [], vendor: 'claude' }))).bot
+  await page.evaluate(([id, hours]) => window.oyakata.updateBot(id, { lookAround: { hours, weekdaysOnly: false, focus: 'SLOW' } }), [gone.id, everyHour])
+  check('(a slow look starts)', await until(() => !!lookOf('Gone')))
+  await page.evaluate((id) => window.oyakata.removeBot(id), gone.id)
+  check('its bot removed, the look is stopped', await until(() => !running(lookOf('Gone').pid), 15_000), String(lookOf('Gone')?.pid))
+  await sleep(3_000)
+  check('and nothing it would say is kept', !(await items()).some((i) => i.title.startsWith('Late: ')), JSON.stringify((await items()).map((i) => i.title)))
+
+  // A limit of one: the look takes it as it starts, so a message that comes meanwhile waits.
+  const tight = (await page.evaluate(() => window.oyakata.createBot({ name: 'Tight', role: 'Look.', projects: [], vendor: 'claude' }))).bot
+  tightId = tight.id
+  await page.evaluate((id) => window.oyakata.updateBot(id, { limits: { wakesPerDay: 1 } }), tight.id)
+  const tightRow = page.locator('.side-section.bots button.workbench.bot', { hasText: 'Tight' })
+  await until(async () => (await tightRow.count()) === 1)
+  await tightRow.click()
+  const whereFile = join(data, 'where-s_plain.json')
+  check('(the plain chat can use the app’s command)', await until(() => existsSync(whereFile), 30_000), readdirSync(data).filter((f) => f.startsWith('where-')).join())
+  const where = JSON.parse(readFileSync(whereFile, 'utf8'))
+  const asPlain = async (...args) => (await fetch(where.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: where.session, args }) })).json()
+  check('(the bot is known to the app’s command)', await until(async () => (await asPlain('session', 'list')).message?.includes('Tight')))
+  await page.evaluate(([id, hours]) => window.oyakata.updateBot(id, { lookAround: { hours, weekdaysOnly: false, focus: 'SLOW' } }), [tight.id, everyHour])
+  check('(its slow look starts)', await until(() => !!lookOf('Tight')))
+  tightLook = lookOf('Tight')
+  check('the look takes its wake as it starts', (await wakes(tight.id))?.wakes === 1, JSON.stringify(await wakes(tight.id)))
+  await asPlain('session', 'send', '--to', 'Tight', 'Look at this.')
+  await sleep(6_000)
+  const tightNow = (await page.evaluate(() => window.oyakata.bots())).find((b) => b.id === tightId)
+  check('a message meanwhile waits for tomorrow, not passing the limit', (await wakes(tight.id))?.wakes === 1 && (await wakes(tight.id))?.kept === 1 && (!tightNow?.workSessionId || heard(tightNow.workSessionId).length === 0), JSON.stringify(await wakes(tight.id)))
 } finally {
   await app.close().catch(() => {})
+}
+
+// The app gone while a look runs: the look is stopped, its wake kept, and it does not look again this hour.
+if (tightLook) {
+  check('the app gone, its look is stopped', await until(() => !running(tightLook.pid), 15_000), String(tightLook.pid))
+  const keptWakes = JSON.parse(readFileSync(join(data, 'bot-wakes.json'), 'utf8')).bots?.[tightId]
+  check('and its wake and the hour it looked are kept', keptWakes?.wakes?.length === 1 && typeof keptWakes?.lookedAt === 'number', JSON.stringify(keptWakes))
+  const looksBefore = lookFiles().length
+  const again = await launch()
+  try {
+    await (await again.firstWindow()).waitForSelector('.sidebar-list', { timeout: 40_000 })
+    await sleep(8_000)
+    check('started again, it does not look again in that hour', lookFiles().length === looksBefore, `${lookFiles().length - looksBefore} more`)
+  } finally {
+    await again.close().catch(() => {})
+  }
 }
 console.log(failed ? `${failed} failed` : 'all passed')
 process.exit(failed ? 1 : 0)

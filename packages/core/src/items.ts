@@ -191,7 +191,7 @@ export function changeItem(items: readonly Item[], n: number, change: ItemChange
     const why = change.why.trim()
     const ask = change.ask.trim()
     if (!title || !why || !ask) return refuse('a suggestion has a title, why, and what to do')
-    const long = tooLong('title', title, ITEM_LIMITS.title) ?? tooLong('reason', why, ITEM_LIMITS.goal) ?? tooLong('request', ask, ITEM_LIMITS.detail)
+    const long = tooLong('title', title, ITEM_LIMITS.title) ?? tooLong('reason', why, ITEM_LIMITS.goal) ?? tooLong('request', ask, ITEM_LIMITS.goal)
     if (long) return refuse(long)
     if (items.some((i) => i.n === n)) return refuse(`item ${n} is there already`)
     const item: Item = { n, title, state: 'planned', owner: ownerOf(actor), links: { sessions: [], urls: [] }, log: [{ at: now, by: byOf(actor), what: 'Suggested' }], createdAt: now, updatedAt: now, suggested: { why, ask } }
@@ -232,7 +232,7 @@ export function changeItem(items: readonly Item[], n: number, change: ItemChange
     if (actor !== 'person') return refuse('only the person takes up a suggestion')
     if (!was.suggested) return refuse(`item ${n} is not a suggestion`)
     const { suggested, ...taken } = was
-    const item: Item = { ...taken, goal: was.goal ?? suggested.ask.slice(0, ITEM_LIMITS.goal) }
+    const item: Item = { ...taken, goal: was.goal ?? suggested.ask }
     const next = [...items]
     next[index] = logged(item, actor, 'Taken up by the person', now)
     return { ok: true, items: next, item: next[index]!, said: `Item ${n} taken up` }
@@ -450,7 +450,7 @@ export function parseItem(value: unknown): Item | null {
   if (value.doneUnseen === true && state === 'done') item.doneUnseen = true
   if (isRecord(value.suggested)) {
     const why = text(value.suggested.why, ITEM_LIMITS.goal)
-    const ask = text(value.suggested.ask, ITEM_LIMITS.detail)
+    const ask = text(value.suggested.ask, ITEM_LIMITS.goal)
     if (why && ask && !isClosed(item)) item.suggested = { why, ask }
   }
   if (state === 'waiting' && isRecord(value.waitingFor)) {
