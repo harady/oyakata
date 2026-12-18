@@ -5,7 +5,7 @@
 // and the items a bot did for the person, shown once done until they mark them read.
 
 import { useState } from 'react'
-import { vendorById, type Item, type ItemAsk, type Session, type TurnItem } from '@oyakata/core'
+import { ITEM_DONE_SHOWN, vendorById, type Item, type ItemAsk, type Session, type TurnItem } from '@oyakata/core'
 import { AgentMark } from './agentMark'
 import { t } from './i18n'
 import { Overlay } from './palettes'
@@ -44,7 +44,8 @@ export function YourTurn(props: {
   const rows: Row[] = [
     ...props.items.map((turn) => ({ key: turn.session.id, since: turn.since, turn })),
     ...asks.map((item) => ({ key: `item:${item.n}:${item.ask.at}`, since: item.ask.at, item })),
-    ...props.done.map((done) => ({ key: `done:${done.n}`, since: done.closedAt ?? done.updatedAt, done })),
+    // Only the first of many, so the box stays short: the rest follow as these are read.
+    ...props.done.slice(0, ITEM_DONE_SHOWN).map((done) => ({ key: `done:${done.n}:${done.closedAt}`, since: done.closedAt ?? done.updatedAt, done })),
   ].sort((a, b) => a.since - b.since)
   const open = rows.find((row) => row.key === picked) ?? rows[0]
   const now = Date.now()
@@ -70,7 +71,7 @@ export function YourTurn(props: {
                     </button>
                     <button type="button" className="mini" onClick={(e) => {
                       e.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus()
-                      window.oyakata.itemSeen(done.n)
+                      window.oyakata.itemSeen(done.n, done.closedAt ?? 0)
                       if (expanded) setPicked(null)
                     }}>{t('Mark as read')}</button>
                   </div>
@@ -154,6 +155,7 @@ export function YourTurn(props: {
           })}
         </ol>
       )}
+      {props.done.length > ITEM_DONE_SHOWN && <p className="turn-more">{t('{n} more items done; they show here as these are read.', { n: props.done.length - ITEM_DONE_SHOWN })}</p>}
     </Overlay>
   )
 }

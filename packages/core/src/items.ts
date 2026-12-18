@@ -92,8 +92,8 @@ export type ItemChange =
   | { kind: 'cancel'; reason: string }
   /** The person's answer to the open question: one of its choices, or words of their own. */
   | { kind: 'answer'; choice?: number; text?: string }
-  /** The person has seen that it is done. */
-  | { kind: 'seen' }
+  /** The person has seen that it is done: the time it was done that they saw (an older one leaves a newer ending unseen). */
+  | { kind: 'seen'; closedAt?: number }
 
 export interface ItemWorld {
   now: number
@@ -205,6 +205,7 @@ export function changeItem(items: readonly Item[], n: number, change: ItemChange
   if (change.kind === 'seen') {
     if (actor !== 'person') return refuse('only the person sees an item done')
     if (!was.doneUnseen) return { ok: true, items: [...items], item: was, said: `Item ${n} was seen already` }
+    if (change.closedAt !== undefined && change.closedAt !== was.closedAt) return refuse(`item ${n} was done again since; its new ending is not seen yet`)
     const { doneUnseen: _seen, ...seen } = was
     const next = [...items]
     next[index] = seen
@@ -433,6 +434,18 @@ export function parseItem(value: unknown): Item | null {
 /** The items whose question waits for the person, the longest waiting first. */
 export function itemAsks(items: readonly Item[]): (Item & { ask: ItemAsk })[] {
   return items.filter((i): i is Item & { ask: ItemAsk } => i.state === 'needs-you' && !!i.ask).sort((a, b) => a.ask.at - b.ask.at)
+}
+
+/** How many of the items done for the person "Your turn" lists at once; the rest follow as these are read. */
+export const ITEM_DONE_SHOWN = 20
+
+/**
+ * The closed items to move out of the list, past the `kept` latest closed: never one done for the
+ * person and not yet seen, which stays until they see it.
+ */
+export function itemsToMoveAside(items: readonly Item[], kept: number): Item[] {
+  const closed = items.filter((i) => isClosed(i) && !i.doneUnseen).sort((a, b) => (b.closedAt ?? 0) - (a.closedAt ?? 0))
+  return closed.slice(kept)
 }
 
 /** The items done for the person and not yet seen by them, the first done first. */

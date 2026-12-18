@@ -13,5 +13,5 @@ export function registerItemsIpc(ipcMain: IpcMain): void {
   ipcMain.on('items:answer-sent', (_e, n: unknown, sent: unknown) => {
     if (typeof n === 'number') itemAnswerSent(n, sent === true)
   })
-  ipcMain.on('items:seen', (_e, n: unknown) => seeKeptItem(n))
+  ipcMain.on('items:seen', (_e, n: unknown, closedAt: unknown) => seeKeptItem(n, closedAt))
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { changeItem, itemListText, itemsDoneUnseen, itemsWorkStarted, parseItem, type Item, type ItemActor, type ItemChange } from './items.ts'
+import { changeItem, itemListText, itemsDoneUnseen, itemsToMoveAside, itemsWorkStarted, parseItem, type Item, type ItemActor, type ItemChange } from './items.ts'
 import { parseItemCommand, parseItemUntil } from './itemCommand.ts'
 import { parseCliArgs } from './cli.ts'
 
@@ -221,5 +221,24 @@ test('an item a bot adds in its conversation with the person is told to them onc
   // Opened again, it is told again only when done again; done by the person, it is no news.
   const again = run(run(items, 1, { kind: 'set', to: 'active' }, work), 1, { kind: 'done' }, 'person')
   assert.deepEqual(itemsDoneUnseen(again), [])
+})
+
+test('a done item seen from an older showing leaves its newer ending unseen', () => {
+  const home: ItemActor = { session: 's-home', bot: 'bot_a', home: true }
+  let items = run([], 1, { kind: 'add', title: 'Sum up the release' }, home)
+  items = run(items, 1, { kind: 'done', result: 'First' }, home, world([], 2_000))
+  items = run(run(items, 1, { kind: 'set', to: 'active' }, home, world([], 3_000)), 1, { kind: 'done', result: 'Second' }, home, world([], 4_000))
+  assert.match(refusal(items, 1, { kind: 'seen', closedAt: 2_000 }, 'person'), /done again since/)
+  assert.deepEqual(itemsDoneUnseen(run(items, 1, { kind: 'seen', closedAt: 4_000 }, 'person')), [])
+})
+
+test('closed items past those kept are moved aside, never one done for the person and unseen', () => {
+  const home: ItemActor = { session: 's-home', bot: 'bot_a', home: true }
+  let items = run([], 1, { kind: 'add', title: 'Asked for' }, home)
+  items = run(items, 1, { kind: 'done' }, home, world([], 1_000))
+  for (let n = 2; n <= 4; n++) items = run(run(items, n, { kind: 'add', title: 'Other ' + n }), n, { kind: 'cancel', reason: 'no' }, me, world([], 1_000 + n))
+  assert.deepEqual(itemsToMoveAside(items, 2).map((i) => i.n), [2])
+  const seen = run(items, 1, { kind: 'seen' }, 'person')
+  assert.deepEqual(itemsToMoveAside(seen, 2).map((i) => i.n), [2, 1])
 })
 

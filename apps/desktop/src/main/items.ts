@@ -4,7 +4,7 @@
 
 import { appendFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { changeItem, isClosed, itemAnswerMessage, itemsWorkStarted, parseItemAnswer, nextItemNumber, parseItem, type Item, type ItemActor, type ItemChange, type ItemChangeResult } from '@oyakata/core'
+import { changeItem, isClosed, itemAnswerMessage, itemsToMoveAside, itemsWorkStarted, parseItemAnswer, nextItemNumber, parseItem, type Item, type ItemActor, type ItemChange, type ItemChangeResult } from '@oyakata/core'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 
 /** How many closed items stay in items.json, the latest closed first. */
@@ -50,8 +50,7 @@ export function allItems(): readonly Item[] {
 }
 
 function save(items: Item[]): void {
-  const closed = items.filter(isClosed).sort((a, b) => (b.closedAt ?? 0) - (a.closedAt ?? 0))
-  const moved = new Set(closed.slice(CLOSED_KEPT))
+  const moved = new Set(itemsToMoveAside(items, CLOSED_KEPT))
   if (moved.size) {
     try {
       appendFileSync(join(file, '..', 'items-closed.jsonl'), [...moved].map((i) => JSON.stringify(i)).join('\n') + '\n', 'utf8')
@@ -104,9 +103,12 @@ export function itemsSessionStartedWork(sessionId: string): void {
   if (moved.changed.length) save(moved.items)
 }
 
-/** The person has seen that item n, done for them, is done ("Your turn" shows it until then). */
-export function seeKeptItem(n: unknown): void {
-  if (typeof n === 'number' && Number.isInteger(n)) changeKeptItem(n, { kind: 'seen' }, 'person')
+/**
+ * The person has seen that item n, done for them, is done ("Your turn" shows it until then): the
+ * ending they saw, done at `closedAt`, and not one that came after it.
+ */
+export function seeKeptItem(n: unknown, closedAt: unknown): void {
+  if (typeof n === 'number' && Number.isInteger(n) && typeof closedAt === 'number') changeKeptItem(n, { kind: 'seen', closedAt }, 'person')
 }
 
 /** Cancels the open items a bot owned, once the bot is removed: nobody else would move them. */

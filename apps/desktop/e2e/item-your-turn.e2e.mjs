@@ -156,6 +156,13 @@ try {
   const doneRow = box.locator('.turn-list > li', { hasText: 'Changelog' })
   check('it shows as done, with how it ended', await until(async () => (await doneRow.locator('.turn-meta').innerText().catch(() => '')).includes('Done') && (await doneRow.locator('.turn-done').innerText().catch(() => '')) === 'Written in CHANGELOG.md'), await doneRow.innerText().catch(() => 'no row'))
   await shot('item-done-your-turn.png')
+  // Done again since it was shown, it is not marked read by the older showing.
+  const firstDone = items().find((i) => i.title === 'Changelog')?.closedAt
+  await asBot('item', 'set', changelogN, '--active')
+  await asBot('item', 'done', changelogN, '--result', 'Moved to the docs')
+  await until(() => items().find((i) => i.title === 'Changelog')?.closedAt !== firstDone)
+  await page.evaluate(([n, at]) => window.oyakata.itemSeen(n, at), [Number(changelogN), firstDone])
+  check('read from an older showing, its new ending stays to be read', await until(async () => (await doneRow.locator('.turn-done').innerText().catch(() => '')) === 'Moved to the docs') && items().find((i) => i.title === 'Changelog')?.doneUnseen === true, JSON.stringify(items().find((i) => i.title === 'Changelog')))
   await doneRow.getByRole('button', { name: 'Mark as read' }).click()
   check('marked read, it leaves Your turn', await until(async () => (await turn.count()) === 0))
   check('and is seen, for good', await until(() => !items().find((i) => i.title === 'Changelog')?.doneUnseen))
