@@ -241,3 +241,26 @@ test('closed items past those kept are moved aside, never one done for the perso
   const seen = run(items, 1, { kind: 'seen' }, 'person')
   assert.deepEqual(itemsToMoveAside(seen, 2).map((i) => i.n), [2, 1])
 })
+
+test('a bot looking around only suggests; a suggestion is left alone until the person takes it up', () => {
+  const look: ItemActor = { lookAround: 'bot_a' }
+  const bot: ItemActor = { session: 's-work', bot: 'bot_a' }
+  let items = run([], 1, { kind: 'suggest', title: 'Update notes', why: 'Old.', ask: 'Rewrite them.' }, look)
+  assert.deepEqual(items[0]!.owner, { bot: 'bot_a' })
+  assert.equal(items[0]!.state, 'planned')
+  assert.deepEqual(items[0]!.suggested, { why: 'Old.', ask: 'Rewrite them.' })
+  assert.deepEqual(parseItem(JSON.parse(JSON.stringify(items[0]))), items[0])
+  assert.match(refusal([], 1, { kind: 'suggest', title: 'x', why: 'y', ask: 'z' }, bot), /only a bot looking around/)
+  assert.match(refusal(items, 1, { kind: 'set', to: 'active' }, look), /only suggests/)
+  assert.match(refusal([], 2, { kind: 'add', title: 'x' }, look), /only suggests/)
+  assert.match(refusal(items, 1, { kind: 'set', to: 'active' }, bot), /not taken up/)
+  assert.match(refusal(items, 1, { kind: 'take' }, bot), /not taken up/)
+  assert.match(itemListText(items, { all: false, json: false }, () => 'bot'), /suggested, not taken up/)
+  const taken = run(items, 1, { kind: 'take' }, 'person')
+  assert.equal(taken[0]!.suggested, undefined)
+  assert.equal(taken[0]!.goal, 'Rewrite them.')
+  assert.equal(run(taken, 1, { kind: 'set', to: 'active' }, bot)[0]!.state, 'active')
+  assert.match(refusal(taken, 1, { kind: 'take' }, 'person'), /not a suggestion/)
+  const dropped = run(items, 1, { kind: 'cancel', reason: 'Not now' }, 'person')
+  assert.equal(dropped[0]!.suggested, undefined)
+})
