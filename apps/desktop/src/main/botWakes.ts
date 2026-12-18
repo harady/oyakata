@@ -17,6 +17,7 @@ import {
   botWorkConversationStale,
   itemBot,
   localDayKey,
+  lookAroundDue,
   quietItems,
   wakesAllowedToday,
   wakesToday,
@@ -45,6 +46,8 @@ interface BotKept {
   failed?: string
   failedAt?: number
   failedSeen?: true
+  /** When it last looked around. */
+  lookedAt?: number
 }
 
 export interface BotWakeParts {
@@ -64,6 +67,8 @@ export interface BotWakeParts {
   start(bot: Bot, work: { sessionId: string; isNew: boolean; previous?: string }, text: string): Promise<{ ok: true; sent: boolean } | { ok: false; error: string }>
   setWorkSession(botId: string, sessionId: string): void
   pause(botId: string): void
+  /** Has the bot look around once (main/lookAround.ts): whether it ran. */
+  look(bot: Bot): Promise<boolean>
   changed(): void
 }
 
@@ -82,6 +87,7 @@ let parts: BotWakeParts | null = null
 let kept = new Map<string, BotKept>()
 let told = new Set<string>()
 const waking = new Set<string>()
+const looking = new Set<string>()
 let lastQuietLook = 0
 let timer: ReturnType<typeof setInterval> | undefined
 /** For the soonest time what is kept for a bot has waited enough. */
@@ -114,6 +120,7 @@ function load(): void {
       // Paused by an earlier version, which kept no time: as from now, so Your turn has it.
       ...(typeof b.failed === 'string' ? { failedAt: typeof b.failedAt === 'number' ? b.failedAt : Date.now() } : {}),
       ...(typeof b.failed === 'string' && b.failedSeen === true ? { failedSeen: true as const } : {}),
+      ...(typeof b.lookedAt === 'number' ? { lookedAt: b.lookedAt } : {}),
     })
   }
   if (Array.isArray(r.told)) for (const k of r.told) if (typeof k === 'string') told.add(k)
@@ -295,6 +302,7 @@ export async function tick(now = Date.now()): Promise<void> {
       delete k.failedSeen
       save()
     }
+    lookAroundIfDue(bot, now)
     if (!k || k.inbox.length === 0 || waking.has(bot.id)) continue
     const decision = botWakeDecision({
       now,
@@ -317,6 +325,34 @@ export async function tick(now = Date.now()): Promise<void> {
     soon = setTimeout(() => void tick(), Math.max(0, next - Date.now()) + 50)
     soon.unref?.()
   }
+}
+
+/**
+ * At an hour the bot looks around (Claude Code only, for now), and nothing stops its wakes: it looks
+ * once in that hour. A look counts as a wake, as its agent's usage counts toward the limit.
+ */
+function lookAroundIfDue(bot: Bot, now: number): void {
+  const p = parts
+  if (!p || stopped || !bot.lookAround || bot.vendor !== 'claude' || looking.has(bot.id)) return
+  const k = kept.get(bot.id)
+  if (!lookAroundDue(bot.lookAround, k?.lookedAt, now)) return
+  const wakes = wakesToday(k?.wakes ?? [], now)
+  if (botStop({ now, wakes, allowed: wakesAllowedToday(bot.limits, k?.extra, now), limits: bot.limits, paused: !!bot.paused, usage: p.usage(bot) })) return
+  const mine = keptOf(bot.id)
+  mine.lookedAt = now
+  looking.add(bot.id)
+  save()
+  void p
+    .look(bot)
+    .then((ran) => {
+      if (ran && !stopped) {
+        mine.wakes = [...mine.wakes, now]
+        save()
+        p.changed()
+      }
+    })
+    .catch((err) => console.warn('Oyakata: a bot could not look around:', err))
+    .finally(() => looking.delete(bot.id))
 }
 
 /** A work conversation that runs and is not at rest: it is not given more until it is. */

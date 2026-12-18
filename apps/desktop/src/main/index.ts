@@ -84,6 +84,7 @@ import { startScheduledTasks } from './scheduledTasks'
 import { allItems, answerKeptItem, cancelBotItems, itemAnswerSent, itemAnswerStarting, itemsSessionStartedWork, onItemsChanged, startItems } from './items'
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots } from './bots'
 import { botWakesRemoved, startBotWakes } from './botWakes'
+import { lookAroundOnce } from './lookAround'
 import { initMobile, mobileApproval, mobileChanged, mobilePush, mobilePushItem, mobileStatus, startMobile } from './mobile'
 import { initRelay, relayAfterSleep, relayStatus, setRelay } from './relay'
 import { keepWindowsAway, windowsToOpen } from './windowPlace'
@@ -846,6 +847,7 @@ app.whenReady().then(async () => {
     },
     setWorkSession: setBotWorkSession,
     pause: pauseBot,
+    look: (bot) => lookAroundOnce(bot, listBots()),
     changed: () => send('bots:changed'),
   })
   onBotRemoved(botWakesRemoved)
