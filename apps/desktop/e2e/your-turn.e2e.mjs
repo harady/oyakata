@@ -131,14 +131,23 @@ try {
   for (const title of ['First to wait', 'Second to wait', 'Main work']) {
     await tab(title).click()
     await page.waitForTimeout(1500)
+    if (title === 'First to wait') {
+      const box = page.locator('.pane .xterm-helper-textarea').first()
+      await box.press('Enter')
+      await box.press('x')
+      await box.press('Backspace')
+      await box.press('Enter')
+      check('empty submissions reached the terminal', await until(page, async () => read('s_first.typed').split('\r').length >= 3))
+    }
   }
+  const beforeTurn = read('s_first.typed')
   const turn = page.locator('.sidebar .side-turn')
   check('nothing waits, so there is no "Your turn"', (await turn.count()) === 0)
 
   // A hook alone is also sent for automatic work, including unprefixed prompts.
   cue('s_first', 'turn')
   await page.locator('.sidebar .session.unread', { hasText: 'First to wait' }).waitFor()
-  check('an unclaimed turn is unread without calling for the person', await turn.count() === 0)
+  check('empty Enter does not claim the next automatic turn', await turn.count() === 0)
   await page.evaluate(() => window.oyakata.notePrompt('s_first', 'composer'))
   cue('s_first', 'turn')
   check('a finished turn out of sight is counted', await until(page, async () => (await turn.count()) === 1 && (await turn.innerText()).includes('1')))
@@ -159,7 +168,7 @@ try {
   await reply.fill('Use the first')
   await markRead.click()
   check('marked as read, it leaves and the next one opens', await until(page, async () => (await titles()).join() === 'Second to wait' && (await box.locator('.turn-list > li.open .approval').count()) === 1), (await titles()).join())
-  check('its tab was not opened, nor anything sent', (await tab('Main work').getAttribute('class')).includes('on') && read('s_first.typed') === '')
+  check('its tab was not opened, nor anything sent', (await tab('Main work').getAttribute('class')).includes('on') && read('s_first.typed') === beforeTurn)
   await page.keyboard.press('Escape')
   check('Escape closes the box', await until(page, async () => (await box.count()) === 0))
   await page.locator('.sidebar .project .session', { hasText: 'First to wait' }).click({ button: 'right' })

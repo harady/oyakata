@@ -348,8 +348,7 @@ export function createSessionRuntime() {
                 if (codexReady) codexReady(message)
                 else p.kill()
               },
-              // The person's words, as what they send from the message box (see stream:send).
-              () => notePrompt(req.sessionId, 'composer'),
+              (source) => notePrompt(req.sessionId, source),
               retainedCodexThread(req),
             )
           : streamStarted(req.sessionId, p, send, (payload) => onStatusLine(payload, req.sessionId), req.stream.resume ?? req.stream.sessionId)

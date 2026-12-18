@@ -11,7 +11,6 @@
 
 import { attentionFrom, type CodexGoalChange, DelegatedTurns, notificationDelivery, vendorById, withAttentionMarks, type AppSettings, type AppState, type Attention, type AttentionMarks, type SessionStatus, type VendorId } from '@oyakata/core'
 import { basename } from 'node:path'
-import type { CodexReviewResult } from '../shared/api'
 
 /** What is known of a session, from the app's state. */
 interface SessionFacts {
@@ -151,14 +150,22 @@ export function goalChanged(sessionId: string, change: CodexGoalChange): void {
   if (change.kind !== 'pause' && change.kind !== 'clear') notePrompt(sessionId, 'composer')
 }
 
-/** A person asked a Codex chat for a review: it is theirs, with no prompt. One that "failed" may have had a slow answer only, and start yet. */
-export function reviewAsked(sessionId: string, result: CodexReviewResult): void {
-  if (result === 'started' || result === 'failed') notePrompt(sessionId, 'composer')
+/** Called on submission, never inferred from the words a vendor reports back. */
+export function notePrompt(id: string, source: unknown): (() => void) | undefined {
+  const undo = delegated.submitted(id, source)
+  if (!undo) return
+  hooks?.changed()
+  return () => { if (undo()) hooks?.changed() }
 }
 
-/** Called on submission, never inferred from the words a vendor reports back. */
-export function notePrompt(id: string, source: unknown): void {
-  if (delegated.submitted(id, source)) hooks?.changed()
+/** A phone sends one validated line to the live terminal or to one still held by the host. */
+export function sendPhoneLine(id: string, text: string, terminal: { write(data: string): void } | undefined,
+  writeFound: (id: string, data: string) => boolean): boolean {
+  const data = text + '\r'
+  if (terminal) terminal.write(data)
+  else if (!writeFound(id, data)) return false
+  notePrompt(id, 'phone')
+  return true
 }
 
 export function noteStatus(sessionId: string, before: SessionStatus, after: SessionStatus): void {
@@ -171,8 +178,8 @@ export function noteStatus(sessionId: string, before: SessionStatus, after: Sess
     lastActive.set(sessionId, Date.now())
     changed = true
   }
-  const reason = attentionFrom(before, after)
   const personal = delegated.finished(sessionId, before, after)
+  const reason = personal && before === 'not-started' ? 'finished' : attentionFrom(before, after)
   if (personal || after === 'exited') changed = true
   const session = sessions.get(sessionId)
   if (reason && session && !session.draft && !session.archived && !hooks.looking(sessionId)) {

@@ -76,7 +76,7 @@ import { startHookServer } from '../host/hookServer'
 import { startTelemetry } from './telemetry'
 import { proxyFromEnv } from './proxyFromEnv'
 import { startKeepAwake } from './keepAwake'
-import { delegated, noteStatus, setUnread, startAttention, turnEndedAt } from './attention'
+import { delegated, noteStatus, sendPhoneLine, setUnread, startAttention, turnEndedAt } from './attention'
 import { handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
 import { shownLines, terminalReadCommand } from './terminalRead'
@@ -761,10 +761,7 @@ app.whenReady().then(async () => {
         // The agent may have exited into a shell since the last screen. Never send its reply there.
         if (!phoneTerminal(id) || agentEndedHere(id)) return false
         // One write to the current terminal, with no chat queuing, start or Enter retry.
-        const terminal = ptys.get(id)
-        if (!terminal) return writeFoundTerminal(id, text + '\r')
-        terminal.write(text + '\r')
-        return true
+        return sendPhoneLine(id, text, ptys.get(id), writeFoundTerminal)
       },
       composerList: async (sessionId, kind) => {
         const session = sessionById(sessionId)

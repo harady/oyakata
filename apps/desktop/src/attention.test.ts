@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { attentionMarks, delegated, goalChanged, notePrompt, noteState, noteStatus, reviewAsked, seen, startAttention, turnEndedAt } from './main/attention.ts'
+import { attentionMarks, delegated, goalChanged, notePrompt, noteState, noteStatus, seen, startAttention, turnEndedAt } from './main/attention.ts'
 
 test('completion and approval requests use their chosen delivery and keep unread marks', () => {
   const systemNotifications: string[] = []
@@ -79,10 +79,16 @@ test('a goal a person sets, rewords or resumes in a Codex chat puts it to work f
   assert.equal(nextTurnIsThePersons('goal', () => goalChanged('goal', { kind: 'clear' })), false)
 })
 
-test('a review a person starts in a Codex chat is theirs', () => {
-  assert.equal(nextTurnIsThePersons('review', () => reviewAsked('review', 'started')), true)
-  assert.equal(nextTurnIsThePersons('review', () => reviewAsked('review', 'failed')), true)
-  assert.equal(nextTurnIsThePersons('review', () => reviewAsked('review', 'busy')), false)
+test('a rejected start releases only its own claim, even after a timeout', () => {
+  const reject = notePrompt('review', 'composer')!
+  assert.ok(attentionMarks().personPending!.includes('review'))
+  reject()
+  assert.ok(!attentionMarks().personPending!.includes('review'))
+  const old = notePrompt('review', 'composer')!
+  noteStatus('review', 'working', 'waiting')
+  notePrompt('review', 'phone')
+  old()
+  assert.ok(attentionMarks().personPending!.includes('review'))
 })
 
 test('the end of the person\'s turn is kept while unread, whatever another agent asks for after', () => {

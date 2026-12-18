@@ -4,7 +4,7 @@ import type { AcpSideQuestion, ClaudeSideQuestion, CodexSideQuestion } from '../
 import { copyAcpConversation } from '../acpCopy'
 import { acpCancel, acpSend, acpSetOptions } from '../acpSessions'
 import { appState } from '../appState'
-import { notePrompt, goalChanged, reviewAsked } from '../attention'
+import { notePrompt, goalChanged } from '../attention'
 import { streamInterrupt, streamMcp, streamSend, streamSetOptions, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
 import { changeCodexGoal, codexFollowUps, codexGoalOf, codexPlanMode, codexServerInterrupt, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStopTask, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
 import { askClaudeSideQuestion, cancelClaudeSideQuestion } from '../claudeSideQuestion'
@@ -27,7 +27,8 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     const kind = chatKind(sessionId)
     const acp = kind === 'acp'
     const codex = kind === 'codex'
-    const sent = acp ? acpSend(sessionId, text, clean) : codex ? codexServerSend(sessionId, text, clean) : streamSend(sessionId, text, clean)
+    if (codex) return codexServerSend(sessionId, text, clean, source)
+    const sent = acp ? acpSend(sessionId, text, clean) : streamSend(sessionId, text, clean)
     if (sent && (text.trim() || clean.length)) notePrompt(sessionId, source)
     return sent
   })
@@ -170,9 +171,6 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   ipcMain.handle('codex:review', (_e, sessionId: unknown, branch: unknown) => {
     const base = branch === null ? null : cleanStartingPoint(branch)
     if (typeof sessionId !== 'string' || base === undefined) return 'failed'
-    return codexServerReview(sessionId, base).then((result) => {
-      reviewAsked(sessionId, result)
-      return result
-    })
+    return codexServerReview(sessionId, base)
   })
 }

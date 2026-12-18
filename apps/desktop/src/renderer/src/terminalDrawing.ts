@@ -234,16 +234,23 @@ export function makeDrawing(session: Session, e: Entry): Drawing {
     })
   }
   const mutedReplies = muteReplayReplies(term, () => replaying(d))
-  // Only a keyboard submission. Mail, paste retries and terminal replies also fire onData.
+  // onData also receives paste, IME and synthetic input. Count edits without retaining the
+  // words. Only a keyboard Enter can claim them, and every Enter clears them.
+  let draftLength = 0
   term.onKey(({ key, domEvent }) => {
-    if (key === '\r' && !domEvent.isComposing && !replaying(d) && e.status !== 'needs-approval') {
-      window.oyakata.notePrompt(session.id, 'terminal')
-    }
+    if (key !== '\r' || !draftLength || domEvent.isComposing || composing.has(session.id) || replaying(d) || e.status === 'needs-approval') return
+    if (!selectorOpen(screenLines(session.id, 40, { currentScreen: true }))) window.oyakata.notePrompt(session.id, 'terminal')
   })
   term.onData((data) => {
     if (!mutedReplies && d.replaying) return
     // Forward terminal-generated focus reports without treating them as input.
     if (FOCUS_REPORT.test(data)) return void window.oyakata.write(session.id, data)
+    if (data === '\r' || data === '\x03' || data === '\x1b' || data === '\x15') draftLength = 0
+    else if (data === '\x7f' || data === '\b') draftLength = Math.max(0, draftLength - 1)
+    else if (isTextKey(data) && !replaying(d) && e.status !== 'needs-approval') {
+      const typed = data.replace(/^\x1b\[200~|\x1b\[201~$/g, '')
+      if (draftLength || typed.trim()) draftLength += [...typed].length
+    }
     forwardKeys(session.id, data, e.vendor === 'claude' && isTextKey(data) && sendLeftoverMailFirst(session.id))
     const at = Date.now()
     const previousInputAt = lastInputAt.get(session.id) ?? 0
