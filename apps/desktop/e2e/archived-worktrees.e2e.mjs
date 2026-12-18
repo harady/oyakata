@@ -85,8 +85,10 @@ writeFileSync(
     version: 2,
     sessions: [
       { id: 's_one', vendor: 'shell', cwd: work, title: 'One', createdAt: 1 },
+      { id: 's_two', vendor: 'shell', cwd: clean.path, title: 'Two', createdAt: now },
+      { id: 's_three', vendor: 'shell', cwd: clean.path, title: 'Three', createdAt: now },
       { id: 's_dirty', vendor: 'shell', cwd: dirty.path, title: 'Dirty worktree', createdAt: 1, existingWorktree: dirty },
-      { id: 's_clean', vendor: 'shell', cwd: clean.path, title: 'Clean worktree', createdAt: 2, existingWorktree: clean },
+      { id: 's_clean', vendor: 'shell', cwd: clean.path, title: 'Clean worktree', createdAt: 2, worktree: clean },
       { id: 's_spare', vendor: 'shell', cwd: spare.path, title: 'Spare worktree', createdAt: 3, existingWorktree: spare },
       archived('s_done', done, now - 40 * DAY),
       archived('s_unselected', unselected, now - 40 * DAY),
@@ -212,12 +214,30 @@ try {
   await undo.click()
   check('Undo brings the session back to the project', await dirtyRow.isVisible())
 
-  const rows = page.locator('.sidebar button.session[aria-pressed]')
+  const rows = page.locator('.sidebar .project:not(.archived) button.session').filter({ hasText: /worktree/ })
   const selected = page.locator('.sidebar button.session[aria-pressed="true"]')
   const openSelection = async () => {
     await selected.last().click({ button: 'right' })
-    return page.getByRole('menu', { name: 'Selected worktrees' })
+    return page.getByRole('menu', { name: 'Sessions', exact: true })
   }
+  const row = (id) => page.locator(`.sidebar .project [data-session-id="${id}"]`)
+  await row('s_two').click({ modifiers: [COMMAND] })
+  await row('s_clean').click({ modifiers: [COMMAND] })
+  await (await openSelection()).getByRole('menuitem', { name: 'Archive 2 selected sessions' }).click()
+  await undo.waitFor()
+  check('a mixed selection archives both sessions', await row('s_two').count() === 0 && await row('s_clean').count() === 0)
+  await undo.click()
+  await row('s_clean').waitFor()
+
+  // The two sessions use the folder but neither owns its worktree.
+  await row('s_two').click({ modifiers: [COMMAND] })
+  await row('s_three').click({ modifiers: [COMMAND] })
+  await (await openSelection()).getByRole('menuitem', { name: 'Remove 2 selected sessions…' }).click()
+  await row('s_three').waitFor({ state: 'detached' })
+  check('removing both sessions keeps the owner, its worktree files and its branch',
+    await row('s_two').count() === 0 && await row('s_clean').isVisible() &&
+    readFileSync(join(clean.path, 'README.md'), 'utf8').trim() === '# app' && branches().includes(clean.branch))
+
   await rows.first().click({ modifiers: [COMMAND] })
   await rows.last().click({ modifiers: [COMMAND] })
   check('Ctrl-click selects distinct worktree rows', await selected.count() === 2)
@@ -248,6 +268,15 @@ try {
     readFileSync(join(dirty.path, 'draft.txt'), 'utf8') === 'keep this draft\n')
   await undo.click()
   check('Undo restores every session in the batch', await rows.count() === 3)
+
+  await page.locator('.sidebar .archived .project-toggle').click()
+  await page.locator('.sidebar .archived .session').first().click({ modifiers: [COMMAND] })
+  await row('s_one').click({ modifiers: [COMMAND] })
+  const mixed = await openSelection()
+  check('with an archived session selected only removal applies to both',
+    (await mixed.getByRole('menuitem').allTextContents()).join() === 'Remove 2 selected sessions…')
+  await page.keyboard.press('Escape')
+  await page.locator('.sidebar .archived .project-toggle').click()
 } finally {
   await app.close().catch(() => {})
 }
