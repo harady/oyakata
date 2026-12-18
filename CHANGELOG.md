@@ -4,6 +4,11 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.15] - 2026-12-18
+
+### Fixed
+- An earlier unread mark no longer puts a reply to another session in Your turn, and a session started by an agent is no longer taken as one the person marked unread; it stays bold in the sidebar. A restart keeps the time each session last did something. Older unread rows that carry neither clue are still listed.
+
 ## [0.1.14] - 2026-12-18
 
 ### Added
