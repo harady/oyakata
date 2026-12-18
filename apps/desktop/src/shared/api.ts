@@ -660,6 +660,10 @@ export interface OyakataApi {
   itemAnswerSent(n: number, sent: boolean): void
   /** The person has seen that item n, done for them, is done: its ending done at `closedAt`. */
   itemSeen(n: number, closedAt: number): void
+  /** Takes up a bot's suggestion: its bot is given it. */
+  takeItem(n: number): Promise<{ ok: true } | { ok: false; error: string }>
+  /** Dismisses a bot's suggestion. */
+  dismissItem(n: number): Promise<{ ok: true } | { ok: false; error: string }>
   /** Adds a task or replaces the one with its ID; null when it is not a valid task. */
   /** `editing`: the form of a task that exists is being saved, so whether it is paused stays as it is. */
   saveScheduledTask(task: ScheduledTask, editing?: boolean): Promise<ScheduledTask | null>

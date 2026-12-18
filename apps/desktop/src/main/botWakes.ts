@@ -183,12 +183,17 @@ export function botWakesRemoved(botId: string): void {
 export function botTakes(to: string, entry: Omit<BotInboxEntry, 'at'>): Bot | null {
   const bot = botKeepingFor(to, entry.from)
   if (!bot) return null
-  const k = keptOf(bot.id)
+  keepForBot(bot.id, entry)
+  return bot
+}
+
+/** Something for the bot `botId` (a suggestion of its own the person took up, say): kept, and given with the rest. */
+export function keepForBot(botId: string, entry: Omit<BotInboxEntry, 'at'>): void {
+  const k = keptOf(botId)
   k.inbox = [...k.inbox, { ...entry, at: Date.now() }].slice(-INBOX_MAX)
   save()
   parts?.changed()
   void tick()
-  return bot
 }
 
 /** The bot that keeps what `from` sends to `to` (one of its conversations), whether it runs or not; null when it goes as before. */

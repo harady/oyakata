@@ -2,6 +2,8 @@
 // only, in its folder and those it works in, given what it should look at; its suggestions become
 // suggested items of its own, left alone until the person takes them up. A look counts as a wake;
 // it looks once an hour at most; an answer not in the set form is dropped; a paused bot does not look.
+// It is turned on in the bot's settings; its suggestions wait in Items, apart, until the person
+// presses Do it (its bot is given it) or Not this one.
 //
 //   pnpm build && node e2e/bot-look-around.e2e.mjs
 //
@@ -35,15 +37,34 @@ const looks = join(data, 'looks')
 mkdirSync(work, { recursive: true })
 mkdirSync(looks, { recursive: true })
 
-/** Claude Code's print mode: it keeps how it was run, and answers with suggestions (or, told to, with words around them). */
-writeFileSync(join(data, 'stand-in.mjs'), `import { writeFileSync } from 'node:fs'
+/**
+ * Claude Code's print mode: it keeps how it was run, and answers with suggestions (or, told to, with
+ * words around them). In its stream mode (a bot's work conversation) it keeps what it is given.
+ */
+writeFileSync(join(data, 'stand-in.mjs'), `import { appendFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
 if (args[0] === 'auth' || args.includes('--version')) {
   console.log(args[0] === 'auth' ? '{"loggedIn":true}' : '2.1.351 (Claude Code)')
   process.exit(0)
 }
-if (!args.includes('-p')) process.exit(1)
+if (!args.includes('-p')) {
+  const out = (o) => process.stdout.write(JSON.stringify({ session_id: 'stand-in', ...o }) + '\\n')
+  out({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: [] })
+  let rest = ''
+  process.stdin.setEncoding('utf8').on('data', (d) => {
+    rest += d
+    for (let i; (i = rest.indexOf('\\n')) >= 0; rest = rest.slice(i + 1)) {
+      const m = JSON.parse(rest.slice(0, i))
+      if (m.type === 'control_request') out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request.subtype === 'initialize' ? { commands: [], models: [] } : {} } })
+      if (m.type !== 'user') continue
+      const text = m.message.content.filter((c) => c.type === 'text').map((c) => c.text).join('')
+      appendFileSync(join(${JSON.stringify(data)}, process.env.OYAKATA_SESSION_ID + '.heard'), JSON.stringify(text) + '\\n')
+      out({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_' + Date.now(), model: 'stand-in', role: 'assistant', content: [{ type: 'text', text: 'Done.' }] } })
+      out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
+    }
+  })
+} else {
 let given = ''
 process.stdin.setEncoding('utf8').on('data', (d) => (given += d)).on('end', () => {
   writeFileSync(join(${JSON.stringify(looks)}, Date.now() + '-' + process.pid + '.json'), JSON.stringify({ args, cwd: process.cwd(), given }))
@@ -54,6 +75,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => (given += d)).on('end', () =
   const result = given.includes('WORDS-AROUND') ? 'Here you are: ' + JSON.stringify({ suggestions }) : JSON.stringify({ suggestions })
   process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result }))
 })
+}
 `)
 
 writeFileSync(join(data, 'state.json'), JSON.stringify({
@@ -68,6 +90,7 @@ writeFileSync(join(data, 'state.json'), JSON.stringify({
 /** The looks (the app also runs `claude -p /usage` to read its usage: not one). */
 const lookFiles = () => readdirSync(looks).sort().map((f) => JSON.parse(readFileSync(join(looks, f), 'utf8'))).filter((l) => l.args.includes('--tools'))
 const everyHour = Array.from({ length: 24 }, (_, h) => h)
+const heard = (id) => { try { return readFileSync(join(data, `${id}.heard`), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch { return [] } }
 
 const app = await electron.launch({
   executablePath: electronPath,
@@ -89,7 +112,25 @@ try {
   check('a bot is made', made.ok, JSON.stringify(made))
   const bot = made.bot
   const before = (await wakes(bot.id))?.wakes ?? 0
-  await page.evaluate(([id, hours]) => window.oyakata.updateBot(id, { lookAround: { hours, weekdaysOnly: false, focus: 'The docs and their links.' } }), [bot.id, everyHour])
+
+  // Turned on in its settings: off at first; hours it cannot use are refused.
+  const row = page.locator('.side-section.bots button.workbench.bot', { hasText: 'Scout' })
+  await row.click({ button: 'right' })
+  await page.locator('.options-menu.tab-menu').getByRole('menuitem', { name: 'Bot settings…' }).click()
+  const dialog = page.locator('dialog.create-bot')
+  await dialog.waitFor()
+  const lookBox = dialog.getByLabel('Look for work nobody asked for, and suggest it')
+  check('looking around is off at first', !(await lookBox.isChecked()) && (await dialog.getByLabel('At these hours').count()) === 0)
+  await lookBox.check()
+  await dialog.getByLabel('At these hours').fill('25')
+  await dialog.locator('footer button.primary').click()
+  check('hours it cannot use are refused', await until(async () => (await dialog.locator('[role="alert"]').innerText().catch(() => '')) === 'Give the hours it looks around, from 0 to 23.'))
+  await dialog.getByLabel('At these hours').fill(everyHour.join(', '))
+  await dialog.getByLabel('Weekdays only').uncheck()
+  await dialog.getByLabel('What to look at').fill('The docs and their links.')
+  await dialog.locator('footer button.primary').click()
+  check('saved, the bot looks around at those hours', await until(async () => (await dialog.count()) === 0) &&
+    JSON.stringify((await page.evaluate(() => window.oyakata.bots())).find((b) => b.id === bot.id)?.lookAround) === JSON.stringify({ hours: everyHour, weekdaysOnly: false, focus: 'The docs and their links.' }))
 
   check('at an hour it looks, it looks around', await until(() => lookFiles().length >= 1), `${lookFiles().length} looks`)
   const look = lookFiles()[0]
@@ -117,6 +158,30 @@ try {
   check('another bot looks', await until(() => lookFiles().some((l) => l.given.includes('WORDS-AROUND'))))
   await sleep(2_000)
   check('an answer not in the set form is dropped', (await items()).filter((i) => i.suggested).length === 2, JSON.stringify((await items()).map((i) => [i.n, i.title])))
+
+  // In Items, apart, until the person takes them up.
+  await page.locator('.sidebar .side-nav', { hasText: 'Items' }).click()
+  const itemsPage = page.locator('.items-page')
+  const groups = async () => (await itemsPage.locator('.items-group summary').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim()).join(' | ')
+  check('suggestions wait in a group of their own, first', await until(async () => (await groups()) === 'Suggested 2'), await groups())
+  const notes = itemsPage.locator('.items-row', { hasText: 'Tidy the release notes' })
+  check('a row says why, and whose it is', (await notes.locator('.items-said').innerText()) === 'Two releases have none.' && (await notes.locator('.items-owner').innerText()) === 'Scout')
+  await notes.locator('.items-pick').click()
+  check('opened, it says what it would do', await until(async () => (await notes.locator('.items-ask').innerText().catch(() => '')).includes('Write release notes for the last two releases.')))
+  await notes.getByRole('button', { name: 'Do it' }).click()
+  check('taken up, it is planned work of its bot', await until(async () => {
+    const it = (await items()).find((i) => i.title === 'Tidy the release notes')
+    return !!it && !it.suggested && it.state === 'planned' && it.goal === 'Write release notes for the last two releases.'
+  }), JSON.stringify((await items()).find((i) => i.title === 'Tidy the release notes')))
+  check('and its bot is given it', await until(async () => {
+    const id = (await page.evaluate(() => window.oyakata.bots())).find((b) => b.id === bot.id)?.workSessionId
+    return !!id && heard(id).some((t) => t.includes('took up your suggestion') && t.includes('Write release notes for the last two releases.'))
+  }, 60_000))
+  const link = itemsPage.locator('.items-row', { hasText: 'Check the broken link' })
+  await link.locator('.items-pick').click()
+  await link.getByRole('button', { name: 'Not this one' }).click()
+  check('passed on, it is closed', await until(async () => (await items()).find((i) => i.title === 'Check the broken link')?.state === 'canceled'))
+  check('and nothing is left suggested', await until(async () => !(await groups()).includes('Suggested')), await groups())
 } finally {
   await app.close().catch(() => {})
 }

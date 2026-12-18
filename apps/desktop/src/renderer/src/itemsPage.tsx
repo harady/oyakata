@@ -11,12 +11,13 @@ import { answerOnComputer } from './yourTurn'
 
 type Group = { key: string; label: string; open: boolean; has: (item: Item) => boolean }
 
-/** The groups, in order; the first three open at first. */
+/** The groups, in order; all but the last two open at first. A bot's suggestions come first, apart from the planned items, until taken up. */
 const GROUPS: Group[] = [
+  { key: 'suggested', label: 'Suggested', open: true, has: (i) => !!i.suggested && i.state === 'planned' },
   { key: 'needs-you', label: 'Your turn', open: true, has: (i) => i.state === 'needs-you' },
   { key: 'active', label: 'In progress', open: true, has: (i) => i.state === 'active' },
   { key: 'waiting', label: 'Waiting', open: true, has: (i) => i.state === 'waiting' },
-  { key: 'planned', label: 'Planned', open: false, has: (i) => i.state === 'planned' },
+  { key: 'planned', label: 'Planned', open: false, has: (i) => i.state === 'planned' && !i.suggested },
   { key: 'closed', label: 'Closed items', open: false, has: isClosed },
 ]
 
@@ -125,8 +126,18 @@ function ItemRow(props: {
   const { item } = props
   const sessionTitle = (id: string) => props.sessions.find((s) => s.id === id)?.title
   const asker = item.ask ? props.sessions.find((s) => s.id === item.ask!.by) : undefined
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const decide = async (take: boolean) => {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    const done = await (take ? window.oyakata.takeItem(item.n) : window.oyakata.dismissItem(item.n)).catch(() => ({ ok: false as const, error: 'It could not be saved.' }))
+    setBusy(false)
+    if (!done.ok) setError(t(done.error))
+  }
   // What the row says after its title: the question, or what it waits for, or how it ended.
-  const said = item.ask?.question ?? (item.waitingFor ? t('Waits for {what}', { what: item.waitingFor.text }) : item.result)
+  const said = item.ask?.question ?? item.suggested?.why ?? (item.waitingFor ? t('Waits for {what}', { what: item.waitingFor.text }) : item.result)
   return (
     <li className={`items-row ${props.open ? 'open' : ''}`}>
       <button type="button" className="items-pick" aria-expanded={props.open} onClick={props.onToggle}>
@@ -137,6 +148,18 @@ function ItemRow(props: {
       </button>
       {props.open && (
         <div className="items-detail">
+          {item.suggested && item.state === 'planned' && (
+            <div className="items-suggested">
+              <p><span className="items-label">{t('Why')}</span> {item.suggested.why}</p>
+              <p className="items-ask"><span className="items-label">{t('What it would do')}</span> {item.suggested.ask}</p>
+              <p className="hint">{t('Suggested by {bot} while looking around. It does nothing until you take it up.', { bot: props.ownerName(item.owner) })}</p>
+              <div className="items-actions">
+                <button type="button" className="mini" disabled={busy} onClick={() => void decide(false)}>{t('Not this one')}</button>
+                <button type="button" className="primary" disabled={busy} onClick={() => void decide(true)}>{t('Do it')}</button>
+              </div>
+              {error && <p role="alert" className="create-bot-error">{error}</p>}
+            </div>
+          )}
           {item.goal && <p><span className="items-label">{t('Goal')}</span> {item.goal}</p>}
           {item.waitingFor?.until !== undefined && <p><span className="items-label">{t('Until')}</span> {timeText(item.waitingFor.until)}</p>}
           {item.ask && (
