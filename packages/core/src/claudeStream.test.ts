@@ -30,6 +30,7 @@ import {
   type AppState,
   claudeContextPercent,
   claudeContextUsageLine,
+  compactsBeforeMail,
   claudeStreamLiveChange,
   claudeStreamLiveChangeLines,
   claudeStreamPlan,
@@ -285,6 +286,26 @@ test('the ring uses the reported full window even when the model names a larger 
   assert.deepEqual(JSON.parse(claudeContextUsageLine('context-3')).request, { subtype: 'get_context_usage' })
 })
 
+for (const limit of ['maxTokens', 'rawMaxTokens']) {
+  test(`a lone ${limit} sizes the ring but leaves pre-send compaction on the model window`, () => {
+    const response = { totalTokens: 50000, [limit]: 200000, categories: [{ name: 'Messages', tokens: 50000 }] }
+    const answer = one(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'ctx', response } }))
+    const { payload, status } = claudeStreamStatusLine({ usedTokens: 50000, contextWindow: 1000000 }, answer)
+    const context = parseClaudeStatusLineInfo(payload)?.context
+    assert.ok(context)
+    assert.equal(claudeContextPercent(context), 25)
+    assert.equal(answer.kind === 'control-response' && answer.breakdown?.percent, 25)
+    assert.equal(context.percent, 5)
+    assert.equal(compactsBeforeMail('claude', context), false)
+    const later = claudeStreamStatusLine(status, { kind: 'context', usedTokens: 60000 })
+    assert.equal(parseClaudeStatusLineInfo(later.payload)?.context?.percent, 6)
+    const early = claudeStreamStatusLine({ usedTokens: 50000 }, answer)
+    assert.equal(compactsBeforeMail('claude', parseClaudeStatusLineInfo(early.payload)?.context), false)
+    const known = claudeStreamStatusLine({ ...status, autoCompactWindow: 180000 }, answer)
+    assert.equal(parseClaudeStatusLineInfo(known.payload)?.context?.percent, 28)
+  })
+}
+
 test('context categories use the full window, keep deferred counts separate and ignore empty rows', () => {
   const reply = (response: unknown) => one(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'ctx', response } }))
   const categories = [
@@ -306,6 +327,7 @@ test('context categories use the full window, keep deferred counts separate and 
   assert.ok(context)
   assert.equal(claudeContextPercent(context), 20)
   assert.equal(context.percent, 22) // The compaction decision for session send --compact is unchanged.
+  assert.equal(compactsBeforeMail('claude', context), true)
   assert.equal(claudeContextPercent({ used: 129000, size: 400000 }), 32)
   const fallback = reply({ totalTokens: 4000, maxTokens: 20000, categories })
   assert.equal(fallback.kind === 'control-response' && fallback.breakdown?.percent, 20)

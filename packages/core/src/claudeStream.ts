@@ -851,8 +851,9 @@ export function claudeStreamStatusLine(status: ClaudeStreamStatus, event: Claude
       next.autoCompactWindow = undefined
     }
     if (event.model) next.model = next.repliedModel = event.model
-  } else if (event.kind === 'control-response' && event.fullWindow) next = { ...status, fullWindow: event.fullWindow, autoCompactWindow: event.autoCompactWindow }
-  else if (event.kind === 'turn-end' && event.contextWindow) next = { ...status, contextWindow: event.contextWindow }
+  } else if (event.kind === 'control-response' && event.fullWindow) {
+    next = { ...status, fullWindow: event.fullWindow, autoCompactWindow: event.autoCompactWindow ?? status.autoCompactWindow }
+  } else if (event.kind === 'turn-end' && event.contextWindow) next = { ...status, contextWindow: event.contextWindow }
   else if (event.kind === 'rate-limit') {
     if (!event.windows.length) return { status, payload: null }
     const limits: Record<string, unknown> = {}
@@ -864,8 +865,10 @@ export function claudeStreamStatusLine(status: ClaudeStreamStatus, event: Claude
   if (next.model) payload.model = { id: next.model }
   const size = next.fullWindow ?? next.contextWindow
   if (next.usedTokens !== undefined && size) {
-    // Keep the agent's compaction share for session send --compact. The ring uses the token counts.
-    const share = next.autoCompactWindow ? { used_percentage: (next.usedTokens / next.autoCompactWindow) * 100 } : {}
+    // A single limit only sizes the ring. For session send --compact, keep the known threshold
+    // or the model window. Until either is known, the display alone must not trigger compaction.
+    const sendWindow = next.autoCompactWindow ?? next.contextWindow
+    const share = next.fullWindow ? { used_percentage: sendWindow ? (next.usedTokens / sendWindow) * 100 : 0 } : {}
     payload.context_window = { context_window_size: size, current_usage: { input_tokens: next.usedTokens }, ...share, ...(next.compacted ? { compacted: true } : {}) }
   }
   return { status: next, payload: Object.keys(payload).length ? payload : null }
