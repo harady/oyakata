@@ -104,6 +104,11 @@ export function itemsSessionStartedWork(sessionId: string): void {
   if (moved.changed.length) save(moved.items)
 }
 
+/** The person has seen that item n, done for them, is done ("Your turn" shows it until then). */
+export function seeKeptItem(n: unknown): void {
+  if (typeof n === 'number' && Number.isInteger(n)) changeKeptItem(n, { kind: 'seen' }, 'person')
+}
+
 /** Cancels the open items a bot owned, once the bot is removed: nobody else would move them. */
 export function cancelBotItems(botId: string): void {
   for (const item of saved.items) {

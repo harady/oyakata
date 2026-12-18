@@ -630,6 +630,8 @@ export interface OyakataApi {
   answerItem(n: number, answer: { choice: number } | { text: string }, askedAt: number): Promise<{ ok: true; sessionId: string; message: string } | { ok: false; error: string }>
   /** Whether the answer reached the session that asked (said in the item's log). */
   itemAnswerSent(n: number, sent: boolean): void
+  /** The person has seen that item n, done for them, is done. */
+  itemSeen(n: number): void
   /** Adds a task or replaces the one with its ID; null when it is not a valid task. */
   /** `editing`: the form of a task that exists is being saved, so whether it is paused stays as it is. */
   saveScheduledTask(task: ScheduledTask, editing?: boolean): Promise<ScheduledTask | null>

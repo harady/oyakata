@@ -183,7 +183,7 @@ import { setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
 import { FileContentPalette, JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { YourTurn } from './yourTurn'
-import { itemsOf, useItemAsks, useItems } from './items'
+import { itemsOf, useItemAsks, useItems, useItemsDone } from './items'
 import { ConversationVisits } from './conversationVisits'
 import { BrowserLayer, guestIdOf } from './browser'
 import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
@@ -318,6 +318,7 @@ export function App() {
   // Answered from "Your turn" and not yet seen at work: left out of it, and of its count.
   const [answered, setAnswered] = useState<ReadonlyMap<string, number>>(new Map())
   const itemAsks = useItemAsks()
+  const itemsDone = useItemsDone()
   useEffect(() => {
     if (overlay === 'jump') window.oyakata.countFeature('jump')
     else if (overlay === 'files' || overlay === 'contents') window.oyakata.countFeature('search')
@@ -1415,8 +1416,8 @@ export function App() {
     onEvenPanes: () => changeLayout((l) => evenLayout(l)),
   }
   const turns = yourTurnItems(state, paneProps.statusOf).filter((item) => answered.get(item.session.id) !== item.since)
-  // Items' questions wait for the person too, in the same box.
-  const turnCount = turns.length + itemAsks.length
+  // Items' questions wait for the person too, in the same box, and the items done for them.
+  const turnCount = turns.length + itemAsks.length + itemsDone.length
 
   showSessionRef.current = (id, highlight = false) => {
     // A bot's conversation opens as its row opens it, also one made only now (asked from another
@@ -2061,7 +2062,7 @@ export function App() {
           onClose={closePalette}
         />
       )}
-      {overlay === 'turn' && <YourTurn items={turns} asks={itemAsks} sessions={state.sessions} onOpenSession={(id) => { setOverlay(null); showSessionRef.current(id) }} onSent={(item) => setAnswered((all) => new Map(all).set(item.session.id, item.since))} onOpen={(item) => { setOverlay(null); jumpTo(item) }} onClose={() => setOverlay(null)} />}
+      {overlay === 'turn' && <YourTurn items={turns} asks={itemAsks} done={itemsDone} sessions={state.sessions} onOpenSession={(id) => { setOverlay(null); showSessionRef.current(id) }} onSent={(item) => setAnswered((all) => new Map(all).set(item.session.id, item.since))} onOpen={(item) => { setOverlay(null); jumpTo(item) }} onClose={() => setOverlay(null)} />}
       {overlay === 'files' && sideFolder && <QuickOpen folder={sideFolder} initialQuery={paletteQuery}
         onOpen={(path) => openFileTab(path, true)} onClose={closePalette} />}
       {overlay === 'contents' && sideFolder && <FileContentPalette key={sideFolder} folder={sideFolder} onClose={closePalette}

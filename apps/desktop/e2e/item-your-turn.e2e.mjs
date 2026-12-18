@@ -2,7 +2,8 @@
 // counted at the top of the sidebar, shown with its choices as buttons (the recommended one
 // marked), and answered with one of them or in the person's own words. The answer is kept on the
 // item and given to the session that asked as the person's words. A bot's conversation adds items
-// as the bot, and removing the bot cancels them.
+// as the bot, and removing the bot cancels them. One it adds in its conversation with the person is
+// shown in Your turn once done, until marked read.
 //
 //   pnpm build && node e2e/item-your-turn.e2e.mjs
 //
@@ -144,6 +145,20 @@ try {
   check('its conversation adds an item', byBot.ok, byBot.message)
   const botItem = () => items().find((i) => i.title === 'Weekly notes')
   check('which the bot owns', botItem()?.owner?.bot === 'bot_releaser', JSON.stringify(botItem()?.owner))
+  // Asked for in its conversation with the person, an item it does is told to them once done.
+  const asked2 = await asBot('item', 'add', 'Changelog')
+  const changelogN = asked2.message.match(/item (\d+)/)?.[1]
+  check('nothing waits while it is at work on it', (await turn.count()) === 0)
+  await asBot('item', 'done', changelogN, '--result', 'Written in CHANGELOG.md')
+  check('done, it is counted in Your turn', await until(async () => (await turn.count()) === 1), await turn.innerText().catch(() => 'none'))
+  await page.keyboard.press('Escape')
+  await turn.click()
+  const doneRow = box.locator('.turn-list > li', { hasText: 'Changelog' })
+  check('it shows as done, with how it ended', await until(async () => (await doneRow.locator('.turn-meta').innerText().catch(() => '')).includes('Done') && (await doneRow.locator('.turn-done').innerText().catch(() => '')) === 'Written in CHANGELOG.md'), await doneRow.innerText().catch(() => 'no row'))
+  await shot('item-done-your-turn.png')
+  await doneRow.getByRole('button', { name: 'Mark as read' }).click()
+  check('marked read, it leaves Your turn', await until(async () => (await turn.count()) === 0))
+  check('and is seen, for good', await until(() => !items().find((i) => i.title === 'Changelog')?.doneUnseen))
   // The items' page shows one bot's items when asked; once that bot is gone, all of them again.
   await page.keyboard.press('Escape')
   await page.locator('.sidebar .side-nav', { hasText: 'Items' }).click()
@@ -151,12 +166,12 @@ try {
   const titles = async () => (await page.locator('.items-page .items-title').allTextContents()).sort().join(',')
   check('the items can be shown by their bot', await until(async () => (await filter.count()) === 1))
   await filter.selectOption({ label: 'Releaser' })
-  check('showing only that bot’s', await until(async () => (await titles()) === 'Weekly notes'), await titles())
+  check('showing only that bot’s', await until(async () => (await titles()) === 'Changelog,Weekly notes'), await titles())
   const removed = await page.evaluate(() => window.oyakata.removeBot('bot_releaser'))
   check('the bot is removed', removed.ok, removed.error)
   check('removing the bot cancels its open items, saying why', await until(() => botItem()?.state === 'canceled' && JSON.stringify(botItem()?.log).includes('the bot was removed')), JSON.stringify(botItem()?.log.slice(-1)))
   check('and leaves the others as they were', items().find((i) => i.title === 'Release 1.2')?.state === 'waiting')
-  check('the page shows them all again, with no filter left', await until(async () => (await filter.count()) === 0 && (await titles()) === 'Release 1.2,Weekly notes'), await titles())
+  check('the page shows them all again, with no filter left', await until(async () => (await filter.count()) === 0 && (await titles()) === 'Changelog,Release 1.2,Weekly notes'), await titles())
 
   // An answer that cannot be given to the session that asked (removed since) is kept on the item,
   // and its row stays to say so: the item's change must not take the row, and the word, with it.
@@ -183,7 +198,7 @@ try {
   const itemsPage = page.locator('.items-page')
   check('the items open as a tab', await until(async () => (await page.locator('.pane .tab.items-tab.on').count()) === 1 && (await itemsPage.count()) === 1))
   const groups = async () => (await itemsPage.locator('.items-group summary').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim()).join(' | ')
-  check('in groups by state, with their counts', await until(async () => (await groups()) === 'Your turn 1 | In progress 1 | Closed items 1'), await groups())
+  check('in groups by state, with their counts', await until(async () => (await groups()) === 'Your turn 1 | In progress 1 | Closed items 2'), await groups())
   check('the first groups open, the closed ones folded', await itemsPage.locator('.items-group').nth(0).evaluate((d) => d.open) && !(await itemsPage.locator('.items-group').nth(2).evaluate((d) => d.open)))
   const release = itemsPage.locator('.items-row', { hasText: 'Release 1.2' })
   check('a row says its question and its owner', (await release.locator('.items-said').innerText()) === 'Ship the notes?' && (await release.locator('.items-owner').innerText()) === 'Release lead')

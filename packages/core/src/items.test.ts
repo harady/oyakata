@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { changeItem, itemListText, itemsWorkStarted, parseItem, type Item, type ItemActor, type ItemChange } from './items.ts'
+import { changeItem, itemListText, itemsDoneUnseen, itemsWorkStarted, parseItem, type Item, type ItemActor, type ItemChange } from './items.ts'
 import { parseItemCommand, parseItemUntil } from './itemCommand.ts'
 import { parseCliArgs } from './cli.ts'
 
@@ -202,3 +202,24 @@ test('a linked session that starts work puts its planned and waiting items in pr
   assert.deepEqual(moved.items[0]!.log.at(-1), { at: 2_000, by: 's-work', what: 'In progress: a session it links to started work' })
   assert.deepEqual(itemsWorkStarted(items, 's-else', 2_000).changed, [])
 })
+
+test('an item a bot adds in its conversation with the person is told to them once, when done', () => {
+  const home: ItemActor = { session: 's-home', bot: 'bot_a', home: true }
+  const work: ItemActor = { session: 's-work', bot: 'bot_a' }
+  let items = run([], 1, { kind: 'add', title: 'Sum up the release' }, home)
+  items = run(items, 2, { kind: 'add', title: 'Tidy the notes' }, work)
+  assert.equal(items[0]!.fromPerson, true)
+  assert.equal(items[1]!.fromPerson, undefined)
+  items = run(items, 1, { kind: 'done', result: 'Posted' }, work, world([], 2_000))
+  items = run(items, 2, { kind: 'done' }, work, world([], 3_000))
+  assert.deepEqual(itemsDoneUnseen(items).map((i) => i.n), [1])
+  assert.deepEqual(parseItem(JSON.parse(JSON.stringify(items[0]))), items[0])
+  assert.match(refusal(items, 1, { kind: 'seen' }, work), /only the person/)
+  const seen = run(items, 1, { kind: 'seen' }, 'person')
+  assert.deepEqual(itemsDoneUnseen(seen), [])
+  assert.equal(seen[0]!.log.length, items[0]!.log.length)
+  // Opened again, it is told again only when done again; done by the person, it is no news.
+  const again = run(run(items, 1, { kind: 'set', to: 'active' }, work), 1, { kind: 'done' }, 'person')
+  assert.deepEqual(itemsDoneUnseen(again), [])
+})
+

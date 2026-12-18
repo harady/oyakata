@@ -65,7 +65,7 @@ export function itemCommand(sessionId: string, request: ItemRequest): CliReply {
 
 function actorOf(sessionId: string): ItemActor {
   const bot = botOfSession(sessionId)
-  return bot ? { session: sessionId, bot: bot.id } : { session: sessionId }
+  return bot ? { session: sessionId, bot: bot.id, ...(bot.homeSessionId === sessionId ? { home: true } : {}) } : { session: sessionId }
 }
 
 /** Links held for sessions `session new --item` is starting, by item: each takes a place among its links until it is linked or not started. */
