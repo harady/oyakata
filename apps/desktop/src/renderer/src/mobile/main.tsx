@@ -269,6 +269,7 @@ function App() {
   const readPast = doneAlone && doneRest.some((r) => r.n === doneAlone.n && r.at === doneAlone.at) && !listedDone.some((d) => d.n === doneAlone.n) ? doneAlone : null
   const done = readPast ? [...listedDone, readPast] : listedDone
   const doneMore = doneRest.length - (readPast ? 1 : 0)
+  /** Puts item n in front: true when done now; false when it is not listed, or is being read on its own (wanted until it is read). */
   const takeItem = (n: number): boolean => {
     const ask = asks.find((a) => a.n === n)
     const ended = done.find((d) => d.n === n)
@@ -276,12 +277,16 @@ function App() {
     if (ask) setPicked(askKey(ask))
     else if (ended) setPicked(doneKey(ended))
     else if (rest) {
-      // Read for the ending the list has now: one read before, of an older ending, is not used.
+      // Read for the ending the list has now: one read before, of an older ending, is not used. It is
+      // wanted until then; refused (the list is older than its note), it is read again when the list
+      // has a newer ending.
       void readItemDone(n, rest.at).then((item) => {
         if (!item) return
         setDoneAlone(item)
         setPicked(doneKey(item))
+        setWantedItem((w) => (w === n ? null : w))
       })
+      return false
     } else return false
     return true
   }
@@ -313,7 +318,7 @@ function App() {
       const n = Number(picked.split(':')[1])
       const newer = done.find((d) => d.n === n)
       if (newer) setPicked(doneKey(newer))
-      else takeItem(n)
+      else if (!takeItem(n)) setWantedItem(n)
     }
   }, [wantedItem, itemsNow])
   const opened = open ? sessions.find((s) => s.id === open) : undefined
