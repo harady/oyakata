@@ -100,8 +100,8 @@ jobs:
             runner: ubuntu-latest
             script: release:linux
     runs-on: ${{ matrix.runner }}
-    # Where the signing secrets are kept, limited to main (see the top).
-    environment: release
+    # Only releases need the signing secrets. Build-only runs can start on any branch.
+    environment: ${{ needs.draft.outputs.publish == 'true' && 'release' || '' }}
     # A signed Windows build waits for each signing to be approved by hand.
     timeout-minutes: 330
     steps:

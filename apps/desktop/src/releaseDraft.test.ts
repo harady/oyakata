@@ -47,7 +47,7 @@ test('nothing is drafted for a commit off main, another version, a tag already t
 })
 
 interface Step { name?: string; if?: string; uses?: string; with?: Record<string, unknown>; env?: Record<string, string> }
-interface Workflow { on: object; concurrency: { group: string }; jobs: { draft: { outputs: object }; build: { needs: string; steps: Step[] } } }
+interface Workflow { on: object; concurrency: { group: string }; jobs: { draft: { outputs: object }; build: { needs: string; environment: string; steps: Step[] } } }
 
 test('the workflow starts only by hand, and that answer alone tells a release from a build to look at', () => {
   const text = readFileSync(new URL('../../../.github/workflows/release.yml', import.meta.url), 'utf8')
@@ -62,6 +62,13 @@ test('the workflow starts only by hand, and that answer alone tells a release fr
   const { steps } = jobs.build
   const named = (name: string) => steps.find((s) => s.name === name)
   const forRelease = "needs.draft.outputs.publish == 'true'"
+  assert.equal(jobs.build.environment, `\${{ ${forRelease} && 'release' || '' }}`)
+  const mac = named('Build, sign, notarize and publish macOS')
+  assert.ok(mac && mac.if?.includes(forRelease))
+  assert.equal(mac.env?.CSC_LINK, '${{ secrets.MAC_CERTS }}')
+  assert.equal(mac.env?.CSC_KEY_PASSWORD, '${{ secrets.MAC_CERTS_PASSWORD }}')
+  for (const key of ['APPLE_ID', 'APPLE_APP_SPECIFIC_PASSWORD', 'APPLE_TEAM_ID'])
+    assert.equal(mac.env?.[key], `\${{ secrets.${key} }}`)
   assert.ok(named('Sign Windows through SignPath?')?.if?.includes(forRelease))
   // Whatever is given a secret is for a release alone: by the step's condition, by that of the
   // SignPath step before it, or value by value (Windows on Arm, which does both).
