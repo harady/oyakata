@@ -2,7 +2,7 @@
 // they changed. "Your turn" shows the questions among them; a bot's row shows its own.
 
 import { useSyncExternalStore } from 'react'
-import { isClosed, itemAsks, type Item, type ItemAsk } from '@oyakata/core'
+import { isClosed, itemAsks, itemsDoneUnseen, type Item, type ItemAsk } from '@oyakata/core'
 import { createListeners } from './listeners'
 
 let items: Item[] = []
@@ -35,6 +35,12 @@ export function useItems(): readonly Item[] {
 export function useItemAsks(): (Item & { ask: ItemAsk })[] {
   const all = useItems()
   return itemAsks(all)
+}
+
+/** The items a bot did for the person, done and not yet seen by them, the first done first. */
+export function useItemsDone(): Item[] {
+  const all = useItems()
+  return itemsDoneUnseen(all)
 }
 
 /** A bot's open items, and the question of its that has waited longest (for its row in the sidebar). */

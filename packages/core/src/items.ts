@@ -6,6 +6,9 @@
 // States: planned, active (in progress), waiting (on something named), needs-you (a question for
 // the person), done and canceled. Only the owner moves an item; a session the item links to may
 // add notes and links. A closed item is opened again before it is changed.
+//
+// An item a bot adds in its conversation with the person (asked for there, then worked on out of
+// sight) is told to the person once it is done: "Your turn" shows it until they have seen it.
 
 /** Of an item, in the order a list shows them. */
 export const ITEM_STATES = ['needs-you', 'active', 'waiting', 'planned', 'done', 'canceled'] as const
@@ -54,6 +57,10 @@ export interface Item {
   createdAt: number
   updatedAt: number
   closedAt?: number
+  /** Added in a bot's conversation with the person: they asked for it, and are told when it is done. */
+  fromPerson?: true
+  /** Done, and not yet seen by the person who asked for it. */
+  doneUnseen?: true
 }
 
 export const ITEM_LIMITS = {
@@ -72,7 +79,7 @@ export const ITEM_LIMITS = {
 } as const
 
 /** Who makes a change: a session (and the bot whose conversation it is), or the person in the app. */
-export type ItemActor = { session: string; bot?: string } | 'person'
+export type ItemActor = { session: string; bot?: string; /** The bot's conversation with the person. */ home?: boolean } | 'person'
 
 export type ItemChange =
   | { kind: 'add'; title: string; goal?: string; links?: { sessions: string[]; urls: string[] } }
@@ -85,6 +92,8 @@ export type ItemChange =
   | { kind: 'cancel'; reason: string }
   /** The person's answer to the open question: one of its choices, or words of their own. */
   | { kind: 'answer'; choice?: number; text?: string }
+  /** The person has seen that it is done: the time it was done that they saw (an older one leaves a newer ending unseen). */
+  | { kind: 'seen'; closedAt?: number }
 
 export interface ItemWorld {
   now: number
@@ -179,6 +188,7 @@ export function changeItem(items: readonly Item[], n: number, change: ItemChange
       log: [{ at: now, by: byOf(actor), what: 'Added' }],
       createdAt: now,
       updatedAt: now,
+      ...(actor !== 'person' && actor.bot && actor.home ? { fromPerson: true as const } : {}),
     }
     return { ok: true, items: [...items, item], item, said: `Added item ${n}: ${title}` }
   }
@@ -192,6 +202,15 @@ export function changeItem(items: readonly Item[], n: number, change: ItemChange
     return refuse(`item ${n} is not this session's to change; its owner changes it (a session it links to may add notes and links)`)
   }
   if (change.kind === 'answer' && actor !== 'person') return refuse('only the person answers an item’s question')
+  if (change.kind === 'seen') {
+    if (actor !== 'person') return refuse('only the person sees an item done')
+    if (!was.doneUnseen) return { ok: true, items: [...items], item: was, said: `Item ${n} was seen already` }
+    if (change.closedAt !== undefined && change.closedAt !== was.closedAt) return refuse(`item ${n} was done again since; its new ending is not seen yet`)
+    const { doneUnseen: _seen, ...seen } = was
+    const next = [...items]
+    next[index] = seen
+    return { ok: true, items: next, item: seen, said: `Item ${n} seen` }
+  }
   const reopens = change.kind === 'set' && change.to === 'active'
   if (isClosed(was) && !reopens && change.kind !== 'note' && change.kind !== 'link') {
     return refuse(`item ${n} is ${was.state === 'done' ? 'done' : 'canceled'}; open it again first with oyakata item set ${n} --active`)
@@ -202,7 +221,7 @@ export function changeItem(items: readonly Item[], n: number, change: ItemChange
     return { ok: true, items: next, item, said }
   }
   // Moving on from a question leaves it: the person is not asked something no longer asked.
-  const open = ({ ask: _ask, waitingFor: _waiting, result: _result, closedAt: _closed, ...rest }: Item): Item => rest
+  const open = ({ ask: _ask, waitingFor: _waiting, result: _result, closedAt: _closed, doneUnseen: _unseen, ...rest }: Item): Item => rest
   switch (change.kind) {
     case 'set': {
       if (change.to === 'waiting') {
@@ -275,7 +294,9 @@ export function changeItem(items: readonly Item[], n: number, change: ItemChange
         return refuse(`item ${n} links to a session still at work (${busy.join(', ')}); wait for it, or give --force --reason "<why>"`)
       }
       if (change.force && !oneLine(change.force.reason)) return refuse('--force needs --reason "<why>"')
-      const item: Item = { ...open(was), state: 'done', ...(result ? { result } : {}), closedAt: now }
+      // Done by the person themselves, it is no news to them.
+      const tell = was.fromPerson && actor !== 'person'
+      const item: Item = { ...open(was), state: 'done', ...(result ? { result } : {}), closedAt: now, ...(tell ? { doneUnseen: true as const } : {}) }
       const what = change.force ? `Done (forced: ${oneLine(change.force.reason)})` : 'Done'
       return put(logged(item, actor, result ? `${what}: ${result}` : what, now), `Item ${n} is done`)
     }
@@ -385,6 +406,8 @@ export function parseItem(value: unknown): Item | null {
   if (result) item.result = result
   const closedAt = time(value.closedAt)
   if (closedAt !== undefined && isClosed(item)) item.closedAt = closedAt
+  if (value.fromPerson === true) item.fromPerson = true
+  if (value.doneUnseen === true && state === 'done') item.doneUnseen = true
   if (state === 'waiting' && isRecord(value.waitingFor)) {
     const w = text(value.waitingFor.text, ITEM_LIMITS.waiting)
     if (w) item.waitingFor = { text: w, ...(time(value.waitingFor.until) !== undefined ? { until: time(value.waitingFor.until) } : {}) }
@@ -411,6 +434,23 @@ export function parseItem(value: unknown): Item | null {
 /** The items whose question waits for the person, the longest waiting first. */
 export function itemAsks(items: readonly Item[]): (Item & { ask: ItemAsk })[] {
   return items.filter((i): i is Item & { ask: ItemAsk } => i.state === 'needs-you' && !!i.ask).sort((a, b) => a.ask.at - b.ask.at)
+}
+
+/** How many of the items done for the person "Your turn" lists at once; the rest follow as these are read. */
+export const ITEM_DONE_SHOWN = 20
+
+/**
+ * The closed items to move out of the list, past the `kept` latest closed: never one done for the
+ * person and not yet seen, which stays until they see it.
+ */
+export function itemsToMoveAside(items: readonly Item[], kept: number): Item[] {
+  const closed = items.filter((i) => isClosed(i) && !i.doneUnseen).sort((a, b) => (b.closedAt ?? 0) - (a.closedAt ?? 0))
+  return closed.slice(kept)
+}
+
+/** The items done for the person and not yet seen by them, the first done first. */
+export function itemsDoneUnseen(items: readonly Item[]): Item[] {
+  return items.filter((i) => i.state === 'done' && i.doneUnseen).sort((a, b) => (a.closedAt ?? a.updatedAt) - (b.closedAt ?? b.updatedAt))
 }
 
 /** An answer as the window sends it: a choice's number or words of the person's own; null when it is neither. */

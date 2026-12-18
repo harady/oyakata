@@ -1891,6 +1891,8 @@ button.check-name:hover { text-decoration: underline; }
 .turn-write textarea:focus { border-color: var(--focus); outline: 0; }
 
 /* An item's question in Your turn (itemAnswer.tsx). */
+.turn-more { margin: 4px 12px 0; color: var(--muted); font-size: 12px; }
+.turn-done { margin: 0; padding: 2px 12px 10px 36px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .item-mark { flex: none; min-width: 16px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .item-answer { display: flex; flex-direction: column; gap: 8px; padding: 2px 14px 12px; }
 .item-question { margin: 0; white-space: pre-wrap; font-weight: 600; }

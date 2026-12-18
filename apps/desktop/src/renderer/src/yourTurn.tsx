@@ -1,10 +1,11 @@
 // "Your turn": the sessions waiting for the person (see core's yourTurn.ts), answered one after
 // another in one box. The first is open with its answer's last lines and the way to answer it; once
 // answered it leaves the list and the next one opens. The answers are those of the chat. Items'
-// questions (see items.ts) are among them, by how long each has waited, answered with their choices.
+// questions (see items.ts) are among them, by how long each has waited, answered with their choices,
+// and the items a bot did for the person, shown once done until they mark them read.
 
 import { useState } from 'react'
-import { vendorById, type Item, type ItemAsk, type Session, type TurnItem } from '@oyakata/core'
+import { ITEM_DONE_SHOWN, vendorById, type Item, type ItemAsk, type Session, type TurnItem } from '@oyakata/core'
 import { AgentMark } from './agentMark'
 import { t } from './i18n'
 import { Overlay } from './palettes'
@@ -14,12 +15,14 @@ import { TurnAnswer } from './turnAnswer'
 import { agoText } from './usage'
 import { ItemAnswer, type ItemAnswerDone, type ItemAnswerGiven } from './itemAnswer'
 
-type Row = { key: string; since: number } & ({ turn: TurnItem } | { item: Item & { ask: ItemAsk } })
+type Row = { key: string; since: number } & ({ turn: TurnItem } | { item: Item & { ask: ItemAsk } } | { done: Item })
 
 export function YourTurn(props: {
   items: readonly TurnItem[]
   /** Items whose question waits for the person. */
   asks: readonly (Item & { ask: ItemAsk })[]
+  /** Items a bot did for the person, done and not yet seen. */
+  done: readonly Item[]
   sessions: readonly Session[]
   onSent: (item: TurnItem) => void
   onOpen: (item: TurnItem) => void
@@ -41,6 +44,8 @@ export function YourTurn(props: {
   const rows: Row[] = [
     ...props.items.map((turn) => ({ key: turn.session.id, since: turn.since, turn })),
     ...asks.map((item) => ({ key: `item:${item.n}:${item.ask.at}`, since: item.ask.at, item })),
+    // Only the first of many, so the box stays short: the rest follow as these are read.
+    ...props.done.slice(0, ITEM_DONE_SHOWN).map((done) => ({ key: `done:${done.n}:${done.closedAt}`, since: done.closedAt ?? done.updatedAt, done })),
   ].sort((a, b) => a.since - b.since)
   const open = rows.find((row) => row.key === picked) ?? rows[0]
   const now = Date.now()
@@ -54,6 +59,26 @@ export function YourTurn(props: {
         <ol className="turn-list">
           {rows.map((row) => {
             const expanded = row === open
+            if ('done' in row) {
+              const { done } = row
+              return (
+                <li key={row.key} className={expanded ? 'open' : ''}>
+                  <div className="turn-row">
+                    <button type="button" className="turn-pick" aria-expanded={expanded} onClick={() => setPicked(row.key)}>
+                      <span className="item-mark" aria-hidden>#{done.n}</span>
+                      <span className="turn-title">{done.title}</span>
+                      <span className="turn-meta">{[t('Item'), t('Done'), agoText(row.since, now)].join(' · ')}</span>
+                    </button>
+                    <button type="button" className="mini" onClick={(e) => {
+                      e.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus()
+                      window.oyakata.itemSeen(done.n, done.closedAt ?? 0)
+                      if (expanded) setPicked(null)
+                    }}>{t('Mark as read')}</button>
+                  </div>
+                  {expanded && <p className="turn-done">{done.result ?? t('Done')}</p>}
+                </li>
+              )
+            }
             if ('item' in row) {
               const { item } = row
               const asker = props.sessions.find((s) => s.id === item.ask.by)
@@ -130,6 +155,7 @@ export function YourTurn(props: {
           })}
         </ol>
       )}
+      {props.done.length > ITEM_DONE_SHOWN && <p className="turn-more">{t('{n} more items done; they show here as these are read.', { n: props.done.length - ITEM_DONE_SHOWN })}</p>}
     </Overlay>
   )
 }
