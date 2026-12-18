@@ -1,38 +1,73 @@
 // Bots on the page: the list of them (kept by the main process, see main/bots.ts), the face each
 // is shown with, and the dialog that makes one. Their rows are in the sidebar (sidebar.tsx).
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { BOT_NAME_MAX, BOT_PROJECTS_MAX, BOT_ROLE_MAX, BOT_VENDORS, folderName, hasLaunchOptions, vendorById, type Bot, type BotStop, type LaunchOptions, type Session, type VendorId } from '@oyakata/core'
 import type { BotWakeInfo } from '../../shared/api'
 import { ChipMenu, MenuItem, MenuList, offeredPermissions, SessionOptionsChips } from './agents'
 import { t } from './i18n'
+import { createListeners } from './listeners'
 import { revealLabel } from './terminalSearch'
 
 /** How often what the rows say of waking is read again besides when the bots change: the agents' usage moves on its own. */
 const WAKES_LOOK_MS = 60_000
 
 /** What each bot's row says of its waking by itself (see main/botWakes.ts), by bot id. */
-export function useBotWakes(): Record<string, BotWakeInfo> {
-  const [wakes, setWakes] = useState<Record<string, BotWakeInfo>>({})
-  useEffect(() => {
+// Read once for the whole window (the sidebar's rows and Your turn), while anything shows them.
+let wakesNow: Record<string, BotWakeInfo> = {}
+const wakesListeners = createListeners()
+let wakesUsers = 0
+let wakesStop: (() => void) | null = null
+function subscribeWakes(listener: () => void): () => void {
+  const unsubscribe = wakesListeners.subscribe(listener)
+  if (wakesUsers++ === 0) {
     let asked = 0
     const read = () => {
       const n = ++asked
       void window.oyakata.botWakes().then(
-        (info) => { if (n === asked) setWakes(info) },
+        (info) => {
+          if (n !== asked) return
+          wakesNow = info
+          wakesListeners.tell()
+        },
         () => {},
       )
     }
     read()
     const stop = window.oyakata.onBotsChanged(read)
     const timer = setInterval(read, WAKES_LOOK_MS)
-    return () => {
+    wakesStop = () => {
       asked = -1
       stop()
       clearInterval(timer)
     }
-  }, [])
-  return wakes
+  }
+  return () => {
+    unsubscribe()
+    if (--wakesUsers === 0) {
+      wakesStop?.()
+      wakesStop = null
+    }
+  }
+}
+
+/** A bot its failed wakes paused, as Your turn shows it until it is resumed or kept paused there. */
+export interface BotPausedByFailures {
+  bot: Bot
+  at: number
+  failed: string
+}
+
+/** The bots paused as their wakes failed, not yet resumed or kept paused in Your turn, the first paused first. */
+export function botsPausedByFailures(bots: readonly Bot[], wakes: Record<string, BotWakeInfo>): BotPausedByFailures[] {
+  return bots.flatMap((bot) => {
+    const w = wakes[bot.id]
+    return bot.paused && w?.failed && w.failedAt !== undefined && !w.failedSeen ? [{ bot, at: w.failedAt, failed: w.failed }] : []
+  }).sort((a, b) => a.at - b.at)
+}
+
+export function useBotWakes(): Record<string, BotWakeInfo> {
+  return useSyncExternalStore(subscribeWakes, () => wakesNow)
 }
 
 /** Why a bot does not wake by itself, in a few words for its row. */

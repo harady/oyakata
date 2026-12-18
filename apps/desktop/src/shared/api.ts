@@ -9,8 +9,10 @@ import type { ChatFindHit } from './chatFindText'
 /** What a bot's row says of its waking by itself (see main/botWakes.ts). */
 export interface BotWakeInfo {
   stop: BotStop | null
-  /** Why its last wake failed, when that paused it. */
+  /** Why its last wake failed, when that paused it; when that was, and whether the person kept it paused in Your turn since. */
   failed?: string
+  failedAt?: number
+  failedSeen?: boolean
   /** How much is kept for it. */
   kept: number
   /** Its wakes today, and how many it has. */
@@ -681,6 +683,10 @@ export interface OyakataApi {
   botWakes(): Promise<Record<string, BotWakeInfo>>
   /** "Allow 10 more today". */
   allowMoreWakes(botId: string): Promise<void>
+  /** "Keep paused" in Your turn, for the pause its failed wakes made at `at`. */
+  botFailureSeen(botId: string, at: number): void
+  /** "Resume" in Your turn, for the pause its failed wakes made at `at`: false when that is no longer the pause there. */
+  botFailureResume(botId: string, at: number): Promise<boolean>
   mobileStatus(): Promise<MobileStatus>
   tailscaleState(): Promise<TailscaleState>
   /** Serves the phone's page through Tailscale (in the tailnet only), or stops. */

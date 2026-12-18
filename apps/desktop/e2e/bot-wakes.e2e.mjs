@@ -2,7 +2,7 @@
 // not typed into its conversation with the person, and given together, once they have waited, to a
 // work conversation of its own, made in its folder and listed nowhere. Past its wakes for the day
 // it waits for tomorrow, or for more the person allows; a work conversation that cannot start
-// three times pauses it, saying why.
+// three times pauses it, saying why, in its row and in Your turn.
 //
 //   pnpm build && node e2e/bot-wakes.e2e.mjs
 //
@@ -183,11 +183,29 @@ try {
   check('and what came in is still kept', (await deskInfo())?.kept === 1, JSON.stringify(await deskInfo()))
   const deskRow = page.locator('.side-section.bots button.workbench.bot', { hasText: 'Desk' })
   check('its row says it is paused', await until(async () => (await deskRow.innerText()).includes('Paused')), await deskRow.innerText())
+  // Your turn has it, saying why, to be resumed or kept paused.
+  const turnButton = page.locator('.sidebar .side-turn')
+  check('it is in Your turn', await until(async () => (await turnButton.count()) === 1), await turnButton.innerText().catch(() => 'none'))
+  await turnButton.click()
+  const pausedRow = turnBox.locator('.turn-list > li', { hasText: 'Desk' })
+  await pausedRow.locator('.turn-pick').click()
+  check('as a paused bot, saying why', await until(async () => (await pausedRow.locator('.turn-meta').innerText().catch(() => '')).includes('Paused') && (await pausedRow.locator('.turn-done').innerText().catch(() => '')).startsWith('It could not wake by itself three times in a row: ')), await pausedRow.innerText().catch(() => 'no row'))
+  await captureWindow(app, join(shotsDir, 'bot-wakes-paused-turn.png'))
+  await pausedRow.getByRole('button', { name: 'Keep paused' }).click()
+  check('kept paused there, it leaves Your turn and stays paused', await until(async () => (await pausedRow.count()) === 0) && (await deskNow())?.paused === true && (await deskInfo())?.failedSeen === true, JSON.stringify(await deskInfo()))
+  await page.keyboard.press('Escape')
+  // "Resume" from a window that still shows it is refused: it was kept paused since.
+  const resumedLate = await page.evaluate(([id, at]) => window.oyakata.botFailureResume(id, at), [desk.id, (await deskInfo()).failedAt])
+  check('resumed from an older showing after it was kept paused, it stays paused', resumedLate === false && (await deskNow())?.paused === true, String(resumedLate))
   rmSync(failFlag, { force: true })
   // Its settings saved, its folder is written again.
   await page.evaluate((id) => window.oyakata.updateBot(id, { role: 'Keep the desk.' }), desk.id)
   check('(its folder back)', existsSync(join(desk.folder, 'AGENTS.md')))
   // Unpaused by the person, it wakes again, its failures counted from none.
+  await page.evaluate((id) => window.oyakata.updateBot(id, { paused: false }), desk.id)
+  // Its failures count from none at once: paused by hand right away, it is not paused for them.
+  await page.evaluate((id) => window.oyakata.updateBot(id, { paused: true }), desk.id)
+  check('unpaused, its failures are let go at once', !(await deskInfo())?.failed, JSON.stringify(await deskInfo()))
   await page.evaluate((id) => window.oyakata.updateBot(id, { paused: false }), desk.id)
   check('unpaused, it is given what was kept', await until(async () => {
     const id = (await deskNow())?.workSessionId

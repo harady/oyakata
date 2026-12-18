@@ -734,6 +734,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Jump to a session': 'セッションへ移動',
   'Your turn': 'あなたの番',
   'Nothing is waiting for you.': '返事を待っているセッションはありません。',
+  'Keep paused': '止めたままにする',
+  'It could not wake by itself three times in a row: {reason}': '3 回続けて自分で起きられませんでした：{reason}',
   '{n} more items done; they show here as these are read.': 'ほかに完了した案件が {n} 件あります。これらを既読にすると、ここに出ます。',
   'Reply to {title}': '{title} への返事',
   'Write a reply ({key} sends)': '返事を書く（{key} で送信）',
