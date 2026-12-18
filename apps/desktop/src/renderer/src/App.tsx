@@ -1877,7 +1877,7 @@ export function App() {
             onRemoveMany={(ids) => void removeSelectedWithWorktrees(ids)}
             onRemoveWorkbench={removeWorkbenchWithConfirmation}
             onArchive={(ids) => void archiveWithWorktree(ids)}
-            onUnarchive={(id) => update((s) => unarchiveSession(s, id))}
+            onUnarchive={(ids) => update((s) => ids.reduce(unarchiveSession, s))}
             folderGone={folderGone}
             pullRequestOf={pullRequestOf}
             checksOf={checksOf}
