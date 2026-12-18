@@ -24,7 +24,11 @@ import {
   parseState,
   mobileSnapshot,
   mobileItemAsks,
+  mobileItemsDone,
+  mobileItemDone,
+  doneGist,
   itemAsks,
+  itemsDoneUnseen,
   botWorkShown,
   newId,
   type Item,
@@ -81,7 +85,7 @@ import { watchClaudeNames } from './claudeNames'
 import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage, usageOf } from './usage'
 import { startScheduledTasks } from './scheduledTasks'
-import { allItems, answerKeptItem, cancelBotItems, itemAnswerSent, itemAnswerStarting, itemsSessionStartedWork, onItemsChanged, startItems } from './items'
+import { allItems, answerKeptItem, cancelBotItems, itemAnswerSent, itemAnswerStarting, itemsSessionStartedWork, onItemsChanged, seeKeptItem, startItems } from './items'
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots } from './bots'
 import { botWakesRemoved, startBotWakes } from './botWakes'
 import { initMobile, mobileApproval, mobileChanged, mobilePush, mobilePushItem, mobileStatus, startMobile } from './mobile'
@@ -259,11 +263,13 @@ function phoneSnapshot(): MobileSnapshot {
   shown.sessions = shown.sessions.filter((s) => !botWork.has(s.id) || botWorkShown(s.status))
   for (const s of shown.sessions) if (phoneUnsentAt.has(s.id)) s.unsentAt = phoneUnsentAt.get(s.id)
   const asks = mobileItemAsks(allItems(), (id) => state.sessions.find((s) => s.id === id)?.title)
-  return { ...shown, computer: { name: computerName(), version: app.getVersion() }, ...(asks.length ? { asks } : {}) }
+  const { done, rest } = mobileItemsDone(allItems())
+  return { ...shown, computer: { name: computerName(), version: app.getVersion() }, ...(asks.length ? { asks } : {}), ...(done.length ? { done } : {}), ...(rest.length ? { doneRest: rest } : {}) }
 }
 
-/** The items' questions the phones were told of, so each new one is told once (see mobilePushItem). */
+/** The items' questions, and the items done for the person, the phones were told of, so each new one is told once (see mobilePushItem). */
 const pushedAsks = new Set<string>()
+const doneKey = (item: Item) => `done ${item.n} ${item.closedAt}`
 function itemsChangedForPhones(items: readonly Item[]): void {
   mobileChanged()
   const now = new Set<string>()
@@ -271,6 +277,12 @@ function itemsChangedForPhones(items: readonly Item[]): void {
     const key = `${n} ${ask.at}`
     now.add(key)
     if (!pushedAsks.has(key)) mobilePushItem({ n, title, body: ask.question })
+  }
+  for (const item of itemsDoneUnseen(items)) {
+    const key = doneKey(item)
+    now.add(key)
+    const ja = ui.language === 'ja'
+    if (!pushedAsks.has(key)) mobilePushItem({ n: item.n, title: ja ? `完了：${item.title}` : `Done: ${item.title}`, body: item.result ? doneGist(item.result).text : ja ? '完了しました' : 'It is done.' })
   }
   pushedAsks.clear()
   for (const key of now) pushedAsks.add(key)
@@ -720,6 +732,8 @@ app.whenReady().then(async () => {
         const status = statuses.get(sessionId)?.status ?? 'not-started'
         return phoneAct(sessionId, act.kind === 'message' && (status === 'not-started' || status === 'exited') ? { ...act, start: true } : act)
       },
+      itemSeen: (n, at) => seeKeptItem(n, at),
+      itemDone: (n, at) => mobileItemDone(allItems(), n, at),
       markRead: (sessionId, since) => {
         if (!phoneMayMarkRead(phoneSnapshot().sessions, sessionId, since)) return false
         setUnread(sessionId, false)
@@ -822,6 +836,7 @@ app.whenReady().then(async () => {
   onItemsChanged((items) => send('items:changed', items))
   // The questions asked before the app started are not told again.
   for (const { n, ask } of itemAsks(allItems())) pushedAsks.add(`${n} ${ask.at}`)
+  for (const item of itemsDoneUnseen(allItems())) pushedAsks.add(doneKey(item))
   onItemsChanged(itemsChangedForPhones)
   onBotRemoved(cancelBotItems)
   // Bots wake by themselves for what comes in for them (see botWakes.ts).

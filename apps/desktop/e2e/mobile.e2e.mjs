@@ -716,6 +716,85 @@ try {
   check('and the item says it was started to take it, then that it could not be sent', /started to take the answer \| The answer could not be sent/.test(lastTwo()), lastTwo())
   rmSync(join(claudeHome, 'fail-to-start'))
 
+  // An item a bot did for the person shows in "Your turn" on the phone once done, and is marked read there.
+  const helper = (await page.evaluate(() => window.oyakata.createBot({ name: 'Helper', role: '', projects: [], vendor: 'claude' }))).bot
+  const helperRow = page.locator('.side-section.bots button.workbench.bot', { hasText: 'Helper' })
+  await until(async () => (await helperRow.count()) === 1)
+  await helperRow.click()
+  const helperWhere = join(claudeHome, `where-${helper.homeSessionId}.json`)
+  check('a bot’s conversation with the person can use the app’s command', await until(async () => existsSync(helperWhere), 30_000))
+  const hw = JSON.parse(readFileSync(helperWhere, 'utf8'))
+  const asHelper = async (...args) => (await fetch(hw.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: hw.session, args }) })).json()
+  const summaryN = Number((await asHelper('item', 'add', 'Weekly summary')).message?.match(/item (\d+)/)?.[1])
+  const summary = () => itemsFile().find((i) => i.n === summaryN)
+  // A note of it tapped before the list has it: it is put in front once the list does.
+  await phone.evaluate((n) => (location.hash = `item=${n}`), summaryN)
+  await new Promise((r) => setTimeout(r, 500))
+  const longResult = 'Sent to the team, with the numbers for each project and what changed since last week. ' + 'The rest is in the shared notes.'
+  check('it adds an item asked for there, and marks it done', (await asHelper('item', 'done', String(summaryN), '--result', longResult)).ok && summary()?.doneUnseen === true, JSON.stringify(summary()))
+  const doneRow = turns.locator('li', { hasText: 'Weekly summary' })
+  check('done, it is in "Your turn" on the phone, in front as its note was tapped', await until(async () => (await doneRow.locator('.turn-meta').innerText().catch(() => '')).includes('Done') && (await doneRow.getAttribute('class')) === 'open', 20_000), await turns.innerText().catch(() => 'no list'))
+  check('the icon counts it', await until(async () => (await badge()) === Number(await turns.locator('.turn-count').innerText())))
+  const listed = JSON.parse((await ask('/api/sessions', withToken())).body)
+  check('the list carries the start of how it ended only', listed.done?.[0]?.cut === true && [...listed.done[0].result].length === 100 && listed.done[0].result.endsWith('…'), JSON.stringify(listed.done))
+  check('opened, it shows how it ended in full', await until(async () => (await doneRow.locator('.turn-done').innerText().catch(() => '')) === longResult), await doneRow.innerText().catch(() => 'no row'))
+  {
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
+      w.webContents.invalidate()
+      await new Promise((r) => setTimeout(r, 300))
+      return (await w.webContents.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shotsDir, 'mobile-7-phone-item-done.png'), Buffer.from(png, 'base64'))
+  }
+  // Done again while its row is open: the newer ending is the one open, and the older one is not read for it.
+  const firstEnding = summary().closedAt
+  await asHelper('item', 'set', String(summaryN), '--active')
+  await asHelper('item', 'done', String(summaryN), '--result', 'Sent again, with the late numbers.')
+  check('done again while open, its newer ending is the one open', await until(async () => (await doneRow.getAttribute('class')) === 'open' && (await doneRow.locator('.turn-done').innerText().catch(() => '')) === 'Sent again, with the late numbers.', 20_000), await doneRow.innerText().catch(() => 'no row'))
+  const olderRead = JSON.parse((await ask('/api/item-done', asJson({ n: summaryN, at: firstEnding }))).body)
+  check('its older ending is not read for it', olderRead.ok === false, JSON.stringify(olderRead))
+  await new Promise((r) => setTimeout(r, 600))
+  const olderEnding = JSON.parse((await ask('/api/item-seen', asJson({ n: summaryN, at: summary().closedAt - 1 }))).body)
+  check('marked read for an ending other than the one shown, it stays unseen', olderEnding.ok === false && summary()?.doneUnseen === true, JSON.stringify(olderEnding))
+  // Marked read right after the screenshot and while other rows may move: it goes.
+  await doneRow.getByRole('button', { name: 'Mark as read' }).click()
+  check('marked read on the phone, it leaves "Your turn" and is seen on the computer', await until(async () => (await doneRow.count()) === 0 && !summary()?.doneUnseen), (await doneRow.innerText().catch(() => 'no row')) + ' ' + JSON.stringify(summary()?.log.slice(-2)))
+  // Another, its note shown on the phone, marked read on the computer: its note goes.
+  const notesN = Number((await asHelper('item', 'add', 'Tidy the notes')).message?.match(/item (\d+)/)?.[1])
+  await asHelper('item', 'done', String(notesN), '--result', 'Tidied')
+  await until(async () => (await turns.locator('li', { hasText: 'Tidy the notes' }).count()) === 1, 20_000)
+  await phone.evaluate((n) => window.notesShown.push({ data: { item: n, shownAt: 1 }, close() { window.notesShown = window.notesShown.filter((x) => x !== this) } }), notesN)
+  const tidy = itemsFile().find((i) => i.n === notesN)
+  await page.evaluate(([n, at]) => window.oyakata.itemSeen(n, at), [notesN, tidy.closedAt])
+  // Past the items a phone is sent in full: its note opens it, and is not taken away.
+  const past = []
+  for (let i = 0; i <= 100; i++) {
+    const n = Number((await asHelper('item', 'add', `Batch ${i}`)).message?.match(/item (\d+)/)?.[1])
+    await asHelper('item', 'done', String(n), '--result', `Batch ${i} is done`)
+    past.push(n)
+  }
+  const lastN = past.at(-1)
+  await until(async () => JSON.parse((await ask('/api/sessions', withToken())).body).doneRest?.some((r) => r.n === lastN), 20_000)
+  await phone.evaluate((n) => window.notesShown.push({ data: { item: n, shownAt: 1 }, close() { window.notesShown = window.notesShown.filter((x) => x !== this) } }), lastN)
+  await phone.evaluate((n) => (location.hash = `item=${n}`), lastN)
+  const lastRow = turns.locator('li', { hasText: 'Batch 100' })
+  check('one past those sent in full opens from its note, saying how it ended', await until(async () => (await lastRow.getAttribute('class').catch(() => '')) === 'open' && (await lastRow.locator('.turn-done').innerText().catch(() => '')) === 'Batch 100 is done', 20_000), await turns.innerText().catch(() => 'no list'))
+  check('and its note stays', await phone.evaluate((n) => window.notesShown.some((x) => x.data.item === n), lastN))
+  // Marked read, then done again with another ending, its new note opens the new ending, marked read in turn.
+  await new Promise((r) => setTimeout(r, 600))
+  await lastRow.getByRole('button', { name: 'Mark as read' }).click()
+  await until(async () => !itemsFile().find((i) => i.n === lastN)?.doneUnseen)
+  await asHelper('item', 'set', String(lastN), '--active')
+  await asHelper('item', 'done', String(lastN), '--result', 'Batch 100 is done again')
+  await until(async () => JSON.parse((await ask('/api/sessions', withToken())).body).doneRest?.some((r) => r.n === lastN), 20_000)
+  await phone.evaluate((n) => (location.hash = `item=${n}`), lastN)
+  check('done again, its new note opens its new ending', await until(async () => (await lastRow.getAttribute('class').catch(() => '')) === 'open' && (await lastRow.locator('.turn-done').innerText().catch(() => '')) === 'Batch 100 is done again', 20_000), await lastRow.innerText().catch(() => 'no row'))
+  await new Promise((r) => setTimeout(r, 600))
+  await lastRow.getByRole('button', { name: 'Mark as read' }).click()
+  check('and is marked read', await until(async () => !itemsFile().find((i) => i.n === lastN)?.doneUnseen), JSON.stringify(itemsFile().find((i) => i.n === lastN)?.log.slice(-2)))
+  check('marked read on the computer, its note on the phone goes', await until(async () => !(await phone.evaluate((n) => window.notesShown.some((x) => x.data.item === n), notesN)), 20_000))
+
   // Removed on the computer, the phone is let in no more.
   await page.getByRole('button', { name: 'Settings' }).click()
   await modal.locator('.settings-nav').getByRole('button', { name: 'Phone' }).click()

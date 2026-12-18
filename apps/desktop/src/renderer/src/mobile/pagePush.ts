@@ -143,6 +143,26 @@ export function tidyNotes(sessions: readonly MobileSession[], heardAt: number, a
   void closeNotes((id) => !stand.has(id), heardAt)
 }
 
+let standingItems: string | null = null
+/** Keeps the notes of items to those that still wait (asked, or done and not seen): answered or seen elsewhere, theirs go. */
+export function tidyItemNotes(items: readonly number[], heardAt: number, again = false): void {
+  const stand = new Set(items)
+  const now = [...stand].sort((a, b) => a - b).join(' ')
+  if (now === standingItems && !again) return
+  standingItems = now
+  if (!supported() || Notification.permission !== 'granted') return
+  void (async () => {
+    try {
+      for (const note of await (await worker()).getNotifications()) {
+        const { item, shownAt } = (note.data ?? {}) as { item?: unknown; shownAt?: number }
+        if (typeof item === 'number' && !((shownAt ?? 0) > heardAt) && !stand.has(item)) note.close()
+      }
+    } catch {
+      // They stay, to be swiped away.
+    }
+  })()
+}
+
 /** A tapped note asks to open a session (see mobile-sw.js): `open` is called with its id. */
 export function onNoteTapped(open: (sessionId: string) => void, openItem: (n: number) => void): () => void {
   if (!supported()) return () => {}

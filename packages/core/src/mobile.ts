@@ -10,7 +10,7 @@
 import { turnSince } from './yourTurn.ts'
 import { folderName, hasChatView, recentFolders, vendorById, VENDORS, type AppState, type VendorId } from './index.ts'
 import type { SessionStatus } from './status.ts'
-import { itemAsks, type Item } from './items.ts'
+import { itemAsks, itemsDoneUnseen, type Item } from './items.ts'
 import type { KeyStep } from './agentPrompts.ts'
 import type { ApprovalAnswer } from './approval.ts'
 import type { ChatAttachment } from './chat.ts'
@@ -130,6 +130,49 @@ export interface MobileSnapshot {
   way?: { now: number; oldestPage: number }
   /** The items' questions waiting for the person (see items.ts), the longest waiting first; absent from an app without items. */
   asks?: MobileItemAsk[]
+  /** The items a bot did for the person, done and not yet seen (see items.ts), the first done first, up to MOBILE_DONE_LISTED, and the rest by number and when each was done (read one by one, /api/item-done); absent when there are none. */
+  done?: MobileItemDone[]
+  doneRest?: { n: number; at: number }[]
+}
+
+/** An item a bot did for the person, done and not yet seen: in Your turn until marked read. */
+export interface MobileItemDone {
+  n: number
+  title: string
+  /** How it ended, its first MOBILE_DONE_GIST characters; `cut` when there is more, read when it is opened (/api/item-done). */
+  result?: string
+  cut?: true
+  /** When it was done: marking it read names this ending, and no newer one. */
+  at: number
+}
+
+/** How many of the items done for the person a phone is sent: it lists ITEM_DONE_SHOWN, and the rest are there for a note tapped. */
+export const MOBILE_DONE_LISTED = 100
+/** How much of how an item ended a phone is sent with the list, and a note says. */
+export const MOBILE_DONE_GIST = 100
+
+/** The start of how an item ended, as a list or a note shows it. */
+export function doneGist(result: string): { text: string; cut: boolean } {
+  const chars = [...result]
+  return chars.length > MOBILE_DONE_GIST ? { text: chars.slice(0, MOBILE_DONE_GIST - 1).join('') + '…', cut: true } : { text: result, cut: false }
+}
+
+/** The items done for the person a phone is sent, and the rest by number and when each was done. */
+export function mobileItemsDone(items: readonly Item[]): { done: MobileItemDone[]; rest: { n: number; at: number }[] } {
+  const all = itemsDoneUnseen(items)
+  const done = all.slice(0, MOBILE_DONE_LISTED).map(({ n, title, result, closedAt, updatedAt }): MobileItemDone => {
+    const gist = result ? doneGist(result) : null
+    return { n, title, ...(gist ? { result: gist.text } : {}), ...(gist?.cut ? { cut: true as const } : {}), at: closedAt ?? updatedAt }
+  })
+  return { done, rest: all.slice(MOBILE_DONE_LISTED).map((i) => ({ n: i.n, at: i.closedAt ?? i.updatedAt })) }
+}
+
+/** Item n as a phone reads it on its own (one past those listed, or how it ended in full): only while it is done for the person and not seen, and, given `at`, still that ending. */
+export function mobileItemDone(items: readonly Item[], n: number, at?: number): MobileItemDone | null {
+  const item = itemsDoneUnseen(items).find((i) => i.n === n)
+  const closed = item ? (item.closedAt ?? item.updatedAt) : undefined
+  if (!item || (at !== undefined && at !== closed)) return null
+  return { n, title: item.title, ...(item.result ? { result: item.result } : {}), at: closed! }
 }
 
 /** An item's question as a phone shows it in Your turn: answered there, as on the computer. */
@@ -169,7 +212,7 @@ export function mobileItemAsks(items: readonly Item[], titleOf: (sessionId: stri
  * of different versions as a rule when a relay serves the page: add a name here with each new thing
  * a page asks for, and have the page offer it only where phoneFeatures has it.
  */
-export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message'] as const
+export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done'] as const
 
 /** Only the computer adds Enter. A paste must not carry another Enter or a terminal key. */
 export function isMobileTerminalLine(text: unknown): text is string {
