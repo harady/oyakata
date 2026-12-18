@@ -349,8 +349,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     foldState.clicked = null
     return id
   })
-  ipcMain.on('attention:set-unread', (_e, sessionId: unknown, on: unknown) => {
-    if (typeof sessionId === 'string') setUnread(sessionId, on === true)
+  ipcMain.on('attention:set-unread', (_e, sessionId: unknown, on: unknown, agentStart: unknown) => {
+    if (typeof sessionId === 'string') setUnread(sessionId, on === true, agentStart === true)
   })
   ipcMain.on('attention:clear-unread', (e) => {
     if (windowOf(e.sender)) clearUnread()

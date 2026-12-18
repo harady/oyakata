@@ -204,7 +204,7 @@ const api: OyakataApi = {
   startTurn: (sessionId: string, since: number) => ipcRenderer.invoke('start:turn', sessionId, since),
   setFileEdits: (dirty, saving) => ipcRenderer.send('editor:dirty', dirty, saving),
   setShownSessions: (ids) => ipcRenderer.send('attention:shown', ids),
-  setUnread: (sessionId, on) => ipcRenderer.send('attention:set-unread', sessionId, on),
+  setUnread: (sessionId, on, agentStart) => ipcRenderer.send('attention:set-unread', sessionId, on, agentStart),
   clearUnread: () => ipcRenderer.send('attention:clear-unread'),
   onAttention: (listener) => {
     const handler = (_e: IpcRendererEvent, marks: AttentionMarks) => listener(marks)

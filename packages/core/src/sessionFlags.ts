@@ -42,9 +42,12 @@ export function setSessionPinned(state: AppState, id: string, pinned: boolean): 
  * Marks a session unread (shown in bold, counted on the taskbar) or read. Unread, it is the person's
  * turn unless `forAgent` says the turn was another agent's (see delegatedTurns.ts).
  */
-export function setSessionUnread(state: AppState, id: string, unread: boolean, forAgent = false): AppState {
-  // Marked by hand, there is no one turn to show: the latest.
-  return updateSession(state, id, (s) => (s.archived && unread ? s : withTurnAt(withFlag(withFlag(s, 'unread', unread), 'unreadForAgent', unread && forAgent), unread ? s.yourTurnAt : undefined)))
+export function setSessionUnread(state: AppState, id: string, unread: boolean, forAgent = false, restoredTurnAt?: number): AppState {
+  return updateSession(state, id, (s) => {
+    if (s.archived && unread) return s
+    const marked = withFlag(withFlag(s, 'unread', unread), 'unreadForAgent', unread && forAgent)
+    return withTurnAt(marked, unread && !forAgent ? restoredTurnAt ?? s.yourTurnAt : undefined)
+  })
 }
 
 /**

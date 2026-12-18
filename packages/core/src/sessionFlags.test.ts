@@ -191,5 +191,7 @@ test('when the person\'s turn ended is kept only while the session waits for the
   assert.equal(parseState(JSON.parse(JSON.stringify(marked)))!.sessions[0]!.yourTurnAt, 7)
   assert.equal(setSessionUnread(marked, 'a', false).sessions[0]!.yourTurnAt, undefined)
   assert.equal(archiveSession(marked, 'a').sessions[0]!.yourTurnAt, undefined)
+  const restored = unarchiveSession(archiveSession(marked, 'a'), 'a')
+  assert.equal(setSessionUnread(restored, 'a', true, false, marked.sessions[0]!.yourTurnAt).sessions[0]!.yourTurnAt, 7)
   assert.equal(withAttentionMarks(marked, { unread: [], lastActive: {}, yourTurnAt: { a: 7 } }).sessions[0]!.yourTurnAt, undefined)
 })
