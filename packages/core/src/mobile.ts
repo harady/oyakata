@@ -130,16 +130,16 @@ export interface MobileSnapshot {
   way?: { now: number; oldestPage: number }
   /** The items' questions waiting for the person (see items.ts), the longest waiting first; absent from an app without items. */
   asks?: MobileItemAsk[]
-  /** The items a bot did for the person, done and not yet seen (see items.ts), the first done first, up to MOBILE_DONE_LISTED, and how many more there are; absent when there are none. */
+  /** The items a bot did for the person, done and not yet seen (see items.ts), the first done first, up to MOBILE_DONE_LISTED, and the numbers of the rest (read one by one, /api/item-done); absent when there are none. */
   done?: MobileItemDone[]
-  doneMore?: number
+  doneRest?: number[]
 }
 
 /** An item a bot did for the person, done and not yet seen: in Your turn until marked read. */
 export interface MobileItemDone {
   n: number
   title: string
-  /** How it ended, its first MOBILE_DONE_GIST characters; `cut` when there is more, read when it is opened (/api/item-result). */
+  /** How it ended, its first MOBILE_DONE_GIST characters; `cut` when there is more, read when it is opened (/api/item-done). */
   result?: string
   cut?: true
   /** When it was done: marking it read names this ending, and no newer one. */
@@ -157,14 +157,22 @@ export function doneGist(result: string): { text: string; cut: boolean } {
   return chars.length > MOBILE_DONE_GIST ? { text: chars.slice(0, MOBILE_DONE_GIST - 1).join('') + '…', cut: true } : { text: result, cut: false }
 }
 
-/** The items done for the person a phone is sent, and how many more there are. */
-export function mobileItemsDone(items: readonly Item[]): { done: MobileItemDone[]; more: number } {
+/** The items done for the person a phone is sent, and the numbers of the rest. */
+export function mobileItemsDone(items: readonly Item[]): { done: MobileItemDone[]; rest: number[] } {
   const all = itemsDoneUnseen(items)
   const done = all.slice(0, MOBILE_DONE_LISTED).map(({ n, title, result, closedAt, updatedAt }): MobileItemDone => {
     const gist = result ? doneGist(result) : null
     return { n, title, ...(gist ? { result: gist.text } : {}), ...(gist?.cut ? { cut: true as const } : {}), at: closedAt ?? updatedAt }
   })
-  return { done, more: all.length - done.length }
+  return { done, rest: all.slice(MOBILE_DONE_LISTED).map((i) => i.n) }
+}
+
+/** Item n as a phone reads it on its own (one past those listed, or how it ended in full): only while it is done for the person and not seen, and, given `at`, still that ending. */
+export function mobileItemDone(items: readonly Item[], n: number, at?: number): MobileItemDone | null {
+  const item = itemsDoneUnseen(items).find((i) => i.n === n)
+  const closed = item ? (item.closedAt ?? item.updatedAt) : undefined
+  if (!item || (at !== undefined && at !== closed)) return null
+  return { n, title: item.title, ...(item.result ? { result: item.result } : {}), at: closed! }
 }
 
 /** An item's question as a phone shows it in Your turn: answered there, as on the computer. */

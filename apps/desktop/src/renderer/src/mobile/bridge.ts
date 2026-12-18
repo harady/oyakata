@@ -2,7 +2,7 @@
 // a session's terminal (see chatTerminal.ts) goes to the app over HTTP, with the phone's token.
 // Only what the chat needs is here; anything else does nothing and gives nothing.
 
-import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileQuickCommand, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type SessionStatus } from '@oyakata/core'
+import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileItemDone, type MobileQuickCommand, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type SessionStatus } from '@oyakata/core'
 import { setChatTerminal } from '../chatTerminal'
 import type { ItemAnswerDone, ItemAnswerGiven } from '../itemAnswer'
 import { addToChatDraft } from '../chatDraft'
@@ -115,10 +115,11 @@ export async function markTurnRead(session: { id: string; since: number }): Prom
   return (await post('/api/read', { session: session.id, since: session.since }))?.ok === true
 }
 
-/** How item n, done for the person, ended, in full; null when the computer did not say. */
-export async function readItemResult(n: number): Promise<string | null> {
-  const r = (await post('/api/item-result', { n })) as { ok?: boolean; result?: unknown } | null
-  return r?.ok === true && typeof r.result === 'string' ? r.result : null
+/** Item n, done for the person and not yet seen, with how it ended in full; given `at`, only while that is still its ending. Null when it is not (or the computer did not say). */
+export async function readItemDone(n: number, at?: number): Promise<MobileItemDone | null> {
+  const r = (await post('/api/item-done', { n, ...(at !== undefined ? { at } : {}) })) as { ok?: boolean; item?: MobileItemDone } | null
+  const item = r?.ok === true ? r.item : undefined
+  return item && item.n === n && typeof item.title === 'string' && typeof item.at === 'number' && (at === undefined || item.at === at) ? item : null
 }
 
 /** Marks as read an item done for the person: the ending shown, done `at`. Whether the computer took it. */

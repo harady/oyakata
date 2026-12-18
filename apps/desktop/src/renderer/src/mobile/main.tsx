@@ -3,7 +3,7 @@
 // a pairing code (`#pair=…` in the address, from the QR code in Settings → Phone), it keeps the
 // token it gets for it and sends it with every request; it never uses cookies.
 
-import { answerPhoneItem, installPhoneBridge, markItemSeen, readItemResult, markTurnRead, phoneFetch, phoneHas, phoneLink, readFromComputer, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, sendTerminalLine, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
+import { answerPhoneItem, installPhoneBridge, markItemSeen, readItemDone, markTurnRead, phoneFetch, phoneHas, phoneLink, readFromComputer, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, sendTerminalLine, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
 import { pause, tryNow } from './linkWatch'
 import { forgetRelay, RelayLink, relayInviteFromPage, RelayUnreached } from './relayLink'
 import { closeNotes, onNoteTapped, refreshPush, showTurnBadge, tidyItemNotes, tidyNotes, turnPushOff } from './pagePush'
@@ -260,9 +260,28 @@ function App() {
   const turns = phoneTurns(sessions).filter((s) => answered.get(s.id) !== s.since)
   // Items' questions, from a computer that has items (an older one sends none).
   const asks = phase.kind === 'live' && phoneHas('items') ? (phase.snapshot?.asks ?? []) : []
-  // The items a bot did for the person, done and not yet seen, and how many more follow.
-  const done = phase.kind === 'live' && phoneHas('items-done') ? (phase.snapshot?.done ?? []) : []
-  const doneMore = phase.kind === 'live' && phoneHas('items-done') ? (phase.snapshot?.doneMore ?? 0) : 0
+  // The items a bot did for the person, done and not yet seen, and the numbers of the rest; one of
+  // the rest read on its own when its note is tapped, listed with them while it is still one of them.
+  const listedDone = phase.kind === 'live' && phoneHas('items-done') ? (phase.snapshot?.done ?? []) : []
+  const doneRest = phase.kind === 'live' && phoneHas('items-done') ? (phase.snapshot?.doneRest ?? []) : []
+  const [doneAlone, setDoneAlone] = useState<MobileItemDone | null>(null)
+  const readPast = doneAlone && doneRest.includes(doneAlone.n) && !listedDone.some((d) => d.n === doneAlone.n) ? doneAlone : null
+  const done = readPast ? [...listedDone, readPast] : listedDone
+  const doneMore = doneRest.length - (readPast ? 1 : 0)
+  const takeItem = (n: number): boolean => {
+    const ask = asks.find((a) => a.n === n)
+    const ended = done.find((d) => d.n === n)
+    if (ask) setPicked(askKey(ask))
+    else if (ended) setPicked(doneKey(ended))
+    else if (doneRest.includes(n)) {
+      void readItemDone(n).then((item) => {
+        if (!item) return
+        setDoneAlone(item)
+        setPicked(doneKey(item))
+      })
+    } else return false
+    return true
+  }
 
   // A tapped note: its session comes to the front of "Your turn" when it waits there, else its chat.
   const listed = phase.kind === 'live' && phase.snapshot !== null
@@ -272,11 +291,7 @@ function App() {
     const item = notedItemOf(noted)
     if (item !== null) {
       // An item's question: "Your turn" with it in front (a chat open over it is closed).
-      const ask = asks.find((a) => a.n === item)
-      const ended = done.find((d) => d.n === item)
-      if (ask) setPicked(askKey(ask))
-      else if (ended) setPicked(doneKey(ended))
-      setWantedItem(ask || ended ? null : item)
+      setWantedItem(takeItem(item) ? null : item)
       setStarting(false)
       setSettings(false)
       setOpen(null)
@@ -287,14 +302,15 @@ function App() {
     setStarting(false)
     setOpen(null)
   }, [noted, listed])
-  const itemsNow = [...asks.map(askKey), ...done.map(doneKey)].join(' ')
+  const itemsNow = [...asks.map(askKey), ...done.map(doneKey), ...doneRest].join(' ')
   useEffect(() => {
-    if (wantedItem === null) return
-    const ask = asks.find((a) => a.n === wantedItem)
-    const ended = done.find((d) => d.n === wantedItem)
-    if (!ask && !ended) return
-    setPicked(ask ? askKey(ask) : doneKey(ended!))
-    setWantedItem(null)
+    if (wantedItem !== null && takeItem(wantedItem)) setWantedItem(null)
+    // A done item picked and done again since (a note of the newer ending, say): its newer row is picked.
+    if (picked?.startsWith('done:') && !done.some((d) => doneKey(d) === picked)) {
+      const n = Number(picked.split(':')[1])
+      const newer = done.find((d) => d.n === n)
+      if (newer) setPicked(doneKey(newer))
+    }
   }, [wantedItem, itemsNow])
   const opened = open ? sessions.find((s) => s.id === open) : undefined
   // On the list, PhoneTurns includes rows held while an answer is being sent. Elsewhere use
@@ -436,7 +452,7 @@ function StatusBadge(props: { status: MobileSession['status'] }) {
 /** The items whose notes may stand (asked, or done and not seen), from an app that tells of items; null from one that does not. */
 function waitingItems(snapshot: MobileSnapshot): number[] | null {
   if (!snapshot.can?.includes('items')) return null
-  return [...(snapshot.asks ?? []), ...(snapshot.done ?? [])].map((i) => i.n)
+  return [...(snapshot.asks ?? []), ...(snapshot.done ?? [])].map((i) => i.n).concat(snapshot.doneRest ?? [])
 }
 
 /** Right after the rows of "Your turn" moved, a tap may be the second one on a row that has gone. */
@@ -480,14 +496,16 @@ function PhoneTurns(props: {
   const doneShown = [...props.done.slice(0, ITEM_DONE_SHOWN), ...(pickedPast ? [pickedPast] : [])]
   const doneLater = props.done.length - doneShown.length + props.doneMore
   // When each done row came where it is: a tap on one that just came under the finger is not what was meant.
+  // Where each is in the whole list: a row above it gone moves it too.
+  const above = props.turns.length + asks.length
   const doneRows = doneShown.map(doneKey)
   // Its Mark as read cannot be pressed meanwhile, so a tap that would be ignored is not offered.
   const doneSince = useRef(new Map<string, { at: number; index: number }>())
   const [settling, setSettling] = useState<ReadonlySet<string>>(new Set())
   useLayoutEffect(() => {
     const was = doneSince.current
-    const moved = doneRows.filter((key, index) => was.get(key)?.index !== index)
-    doneSince.current = new Map(doneRows.map((key, index) => [key, was.get(key)?.index === index ? was.get(key)! : { at: Date.now(), index }]))
+    const moved = doneRows.filter((key, i) => was.get(key)?.index !== above + i)
+    doneSince.current = new Map(doneRows.map((key, i) => [key, was.get(key)?.index === above + i ? was.get(key)! : { at: Date.now(), index: above + i }]))
     if (!moved.length) return
     setSettling((all) => new Set([...all, ...moved]))
     // Each row settled is let go, whatever moved since (a row that moved again has a time of its own).
@@ -495,14 +513,15 @@ function PhoneTurns(props: {
       const since = doneSince.current.get(key)
       return !!since && Date.now() - since.at < ROWS_SETTLE_MS
     }))), ROWS_SETTLE_MS + 20)
-  }, [doneRows.join(' ')])
+  }, [doneRows.join(' '), above])
   // How an item ended, in full, read once its row is opened (the list has its start only).
   const [results, setResults] = useState<ReadonlyMap<string, string>>(new Map())
   const pickedDone = props.done.find((d) => doneKey(d) === props.picked)
   useEffect(() => {
     if (!pickedDone?.cut || results.has(doneKey(pickedDone))) return
     const key = doneKey(pickedDone)
-    void readItemResult(pickedDone.n).then((full) => { if (full !== null) setResults((all) => new Map(all).set(key, full)) })
+    // Its ending as shown, not a newer one.
+    void readItemDone(pickedDone.n, pickedDone.at).then((full) => { if (full) setResults((all) => new Map(all).set(key, full.result ?? '')) })
   }, [props.picked])
   useLayoutEffect(() => {
     movedAt.current = Date.now()

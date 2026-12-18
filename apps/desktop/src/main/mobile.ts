@@ -41,6 +41,7 @@ import {
   type MobileAct,
   type MobileFileAsk,
   type MobileSnapshot,
+  type MobileItemDone,
   type MobileStart,
   type PushSubscriptionInfo,
 } from '@oyakata/core'
@@ -84,8 +85,8 @@ export interface MobileHooks {
   markRead(sessionId: string, since: number): boolean
   /** The person has seen that item n, done for them, is done: the ending done at `at`. */
   itemSeen(n: number, at: number): boolean
-  /** How item n, done for the person and not yet seen, ended, in full; null when it is not such an item. */
-  itemResult(n: number): string | null
+  /** Item n, done for the person and not yet seen (and, given `at`, still that ending), how it ended in full; null when it is not. */
+  itemDone(n: number, at?: number): MobileItemDone | null
   /** Starts a new session as a phone asked (see MobileStart); the id of the session, or why not. */
   startSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string }>
   pendingApprovals(): ApprovalRequest[]
@@ -137,7 +138,7 @@ const NOTED_KEPT = 30
 /** The items the phones were told of; once one no longer waits (answered, or seen, elsewhere), the next note takes its note away. */
 const notedItems = new Set<number>()
 function itemNotesDone(snapshot: MobileSnapshot): number[] {
-  const stand = new Set([...(snapshot.asks ?? []), ...(snapshot.done ?? [])].map((i) => i.n))
+  const stand = new Set([...(snapshot.asks ?? []), ...(snapshot.done ?? [])].map((i) => i.n).concat(snapshot.doneRest ?? []))
   const gone = [...notedItems].filter((n) => !stand.has(n))
   for (const n of gone) notedItems.delete(n)
   return gone
@@ -624,11 +625,11 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (typeof body?.n !== 'number' || !Number.isInteger(body.n) || typeof body.at !== 'number') return send(res, 400, { error: 'Not something a phone can ask.' })
     return send(res, 200, { ok: hooks.itemSeen(body.n, body.at) })
   }
-  if (req.method === 'POST' && url === '/api/item-result' && hooks) {
-    const body = (await readBody(req)) as { n?: unknown } | null
+  if (req.method === 'POST' && url === '/api/item-done' && hooks) {
+    const body = (await readBody(req)) as { n?: unknown; at?: unknown } | null
     if (typeof body?.n !== 'number' || !Number.isInteger(body.n)) return send(res, 400, { error: 'Not something a phone can ask.' })
-    const result = hooks.itemResult(body.n)
-    return send(res, 200, result === null ? { ok: false } : { ok: true, result })
+    const item = hooks.itemDone(body.n, typeof body.at === 'number' ? body.at : undefined)
+    return send(res, 200, item ? { ok: true, item } : { ok: false })
   }
   if (req.method === 'POST' && url === '/api/new' && hooks) {
     const start = parseMobileStart(await readBody(req, 256 * 1024))
@@ -772,7 +773,7 @@ const PUSH_SUBJECT = 'https://github.com/harady/oyakata'
 
 /** The phone's "Your turn" total, including questions that have no session notification. */
 function badgeCount(snapshot: MobileSnapshot): number {
-  return phoneTurns(snapshot.sessions).length + (snapshot.asks?.length ?? 0) + (snapshot.done?.length ?? 0) + (snapshot.doneMore ?? 0)
+  return phoneTurns(snapshot.sessions).length + (snapshot.asks?.length ?? 0) + (snapshot.done?.length ?? 0) + (snapshot.doneRest?.length ?? 0)
 }
 
 /**

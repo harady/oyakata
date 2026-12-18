@@ -25,6 +25,7 @@ import {
   mobileSnapshot,
   mobileItemAsks,
   mobileItemsDone,
+  mobileItemDone,
   doneGist,
   itemAsks,
   itemsDoneUnseen,
@@ -262,8 +263,8 @@ function phoneSnapshot(): MobileSnapshot {
   shown.sessions = shown.sessions.filter((s) => !botWork.has(s.id) || botWorkShown(s.status))
   for (const s of shown.sessions) if (phoneUnsentAt.has(s.id)) s.unsentAt = phoneUnsentAt.get(s.id)
   const asks = mobileItemAsks(allItems(), (id) => state.sessions.find((s) => s.id === id)?.title)
-  const { done, more } = mobileItemsDone(allItems())
-  return { ...shown, computer: { name: computerName(), version: app.getVersion() }, ...(asks.length ? { asks } : {}), ...(done.length ? { done } : {}), ...(more ? { doneMore: more } : {}) }
+  const { done, rest } = mobileItemsDone(allItems())
+  return { ...shown, computer: { name: computerName(), version: app.getVersion() }, ...(asks.length ? { asks } : {}), ...(done.length ? { done } : {}), ...(rest.length ? { doneRest: rest } : {}) }
 }
 
 /** The items' questions, and the items done for the person, the phones were told of, so each new one is told once (see mobilePushItem). */
@@ -732,10 +733,7 @@ app.whenReady().then(async () => {
         return phoneAct(sessionId, act.kind === 'message' && (status === 'not-started' || status === 'exited') ? { ...act, start: true } : act)
       },
       itemSeen: (n, at) => seeKeptItem(n, at),
-      itemResult: (n) => {
-        const item = allItems().find((i) => i.n === n && i.doneUnseen)
-        return item ? (item.result ?? '') : null
-      },
+      itemDone: (n, at) => mobileItemDone(allItems(), n, at),
       markRead: (sessionId, since) => {
         if (!phoneMayMarkRead(phoneSnapshot().sessions, sessionId, since)) return false
         setUnread(sessionId, false)
