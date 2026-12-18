@@ -64,7 +64,7 @@ import { GitHubIssuesDialog } from './githubIssues'
 import { ProjectPullRequestsDialog } from './projectPullRequests'
 import { useDetachedWorktreePaths } from './gitHead'
 import { ScheduledTaskLinks } from './scheduled'
-import { BotFace } from './bots'
+import { BotFace, botStopText, useBotWakes } from './bots'
 import { SubagentDialog } from './subagentDialog'
 import { AttentionBadge, AttentionDot, ClockIcon, ListIcon, PinIcon, PullRequestBadge, StatusBadge, WindowIcon } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
@@ -303,6 +303,7 @@ function SidebarLists(props: {
   }
   const statusOf = (id: string) => props.statuses[id] ?? terminals.statusOf(id)
   const items = useItems()
+  const botWakes = useBotWakes()
   // Drafts (New session pages) are listed once they start; archived sessions go at the end, folded.
   // A bot's conversations are listed under it (see the Bots group), not with the projects.
   const isBotSession = botSessionTest(props.bots, window.oyakata.platform)
@@ -676,7 +677,8 @@ function SidebarLists(props: {
                 const atWork = work.filter((s) => ['working', 'background'].includes(statusOf(s.id))).length
                 const own = itemsOf(items, b.id)
                 // One line under its name: its question for you first, then why it is stopped, then what it does.
-                const line = own.ask?.ask?.question || (b.paused ? t('Paused') : home?.note || (atWork ? t('{n} at work', { n: atWork }) : ''))
+                const stop = botWakes[b.id]?.stop ?? (b.paused ? { kind: 'paused' as const } : null)
+                const line = own.ask?.ask?.question || (stop ? botStopText(stop) : home?.note || (atWork ? t('{n} at work', { n: atWork }) : ''))
                 return (
                   <Fragment key={b.id}>
                     <li className={w && w.id === props.state.activeWorkbenchId ? 'on' : ''}>
@@ -1270,6 +1272,8 @@ function SidebarLists(props: {
           actions={[
             { label: t('New conversation'), run: () => props.onNewBotConversation(menuBot.id) },
             { label: t('Bot settings…'), run: () => props.onBotSettings(menuBot.id) },
+            // Past its wakes for today: ten more, for today only.
+            ...(botWakes[menuBot.id]?.stop?.kind === 'limit' ? [{ label: t('Allow 10 more wakes today'), run: () => void window.oyakata.allowMoreWakes(menuBot.id) }] : []),
             { label: t('Remove bot…'), run: () => props.onRemoveBot(menuBot.id) },
           ]}
           onClose={closeBotMenu}

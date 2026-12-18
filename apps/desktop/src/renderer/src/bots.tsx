@@ -2,10 +2,46 @@
 // is shown with, and the dialog that makes one. Their rows are in the sidebar (sidebar.tsx).
 
 import { useEffect, useRef, useState } from 'react'
-import { BOT_NAME_MAX, BOT_PROJECTS_MAX, BOT_ROLE_MAX, BOT_VENDORS, folderName, hasLaunchOptions, vendorById, type Bot, type LaunchOptions, type Session, type VendorId } from '@oyakata/core'
+import { BOT_NAME_MAX, BOT_PROJECTS_MAX, BOT_ROLE_MAX, BOT_VENDORS, folderName, hasLaunchOptions, vendorById, type Bot, type BotStop, type LaunchOptions, type Session, type VendorId } from '@oyakata/core'
+import type { BotWakeInfo } from '../../shared/api'
 import { ChipMenu, MenuItem, MenuList, offeredPermissions, SessionOptionsChips } from './agents'
 import { t } from './i18n'
 import { revealLabel } from './terminalSearch'
+
+/** How often what the rows say of waking is read again besides when the bots change: the agents' usage moves on its own. */
+const WAKES_LOOK_MS = 60_000
+
+/** What each bot's row says of its waking by itself (see main/botWakes.ts), by bot id. */
+export function useBotWakes(): Record<string, BotWakeInfo> {
+  const [wakes, setWakes] = useState<Record<string, BotWakeInfo>>({})
+  useEffect(() => {
+    let asked = 0
+    const read = () => {
+      const n = ++asked
+      void window.oyakata.botWakes().then(
+        (info) => { if (n === asked) setWakes(info) },
+        () => {},
+      )
+    }
+    read()
+    const stop = window.oyakata.onBotsChanged(read)
+    const timer = setInterval(read, WAKES_LOOK_MS)
+    return () => {
+      asked = -1
+      stop()
+      clearInterval(timer)
+    }
+  }, [])
+  return wakes
+}
+
+/** Why a bot does not wake by itself, in a few words for its row. */
+export function botStopText(stop: BotStop): string {
+  if (stop.kind === 'paused') return t('Paused')
+  if (stop.kind === 'limit') return t('Used its wakes for today')
+  const at = stop.until === null ? '' : new Date(stop.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  return at ? t('Usage {percent}%: back at {time}', { percent: stop.percent, time: at }) : t('Usage {percent}%', { percent: stop.percent })
+}
 
 /** The bots made, as the main process keeps them: read again each time they change. */
 export function useBots(): Bot[] {

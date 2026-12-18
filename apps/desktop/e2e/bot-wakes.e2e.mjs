@@ -16,8 +16,11 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { captureWindow } from './captureWindow.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
+mkdirSync(shotsDir, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
 let failed = 0
@@ -132,9 +135,16 @@ try {
   check('past its wakes for today, a message is kept for tomorrow', third.ok === true && /tomorrow/.test(third.message), JSON.stringify(third))
   await sleep(4_000)
   check('and not given', heard(workId).length === 1 && (await info())?.stop?.kind === 'limit' && (await info())?.kept === 1, JSON.stringify(await info()))
-  await page.evaluate((id) => window.oyakata.allowMoreWakes(id), bot.id)
+  const newsRow = page.locator('.side-section.bots button.workbench.bot', { hasText: 'News' })
+  check('its row says it has used its wakes for today', await until(async () => (await newsRow.innerText()).includes('Used its wakes for today')), await newsRow.innerText())
+  await captureWindow(app, join(shotsDir, 'bot-wakes-limit.png'))
+  await newsRow.click({ button: 'right' })
+  const menu = page.locator('.options-menu.tab-menu')
+  check('its menu offers ten more wakes today', await until(async () => (await menu.locator('.menu-item').allInnerTexts()).join('|') === 'New conversation|Bot settings…|Allow 10 more wakes today|Remove bot…'), (await menu.locator('.menu-item').allInnerTexts()).join('|'))
+  await menu.getByRole('menuitem', { name: 'Allow 10 more wakes today' }).click()
   check('ten more allowed today, it is given what was kept', await until(() => heard(workId).length === 2 && heard(workId)[1].includes('Third.'), 30_000), JSON.stringify(heard(workId)))
   check('in the same work conversation', (await botNow()).workSessionId === workId)
+  check('and its row no longer says it used its wakes', await until(async () => !(await newsRow.innerText()).includes('Used its wakes')), await newsRow.innerText())
 
   // A work conversation that cannot start (its folder gone): three failed wakes pause the bot, saying why.
   // Its conversation with the person fails to start here, so nothing runs in its folder to keep it.
@@ -152,6 +162,8 @@ try {
   console.log(`(paused after ${Math.round((Date.now() - started) / 1000)} s)`)
   check('saying why', typeof (await deskInfo())?.failed === 'string' && (await deskInfo()).stop?.kind === 'paused', JSON.stringify(await deskInfo()))
   check('and what came in is still kept', (await deskInfo())?.kept === 1, JSON.stringify(await deskInfo()))
+  const deskRow = page.locator('.side-section.bots button.workbench.bot', { hasText: 'Desk' })
+  check('its row says it is paused', await until(async () => (await deskRow.innerText()).includes('Paused')), await deskRow.innerText())
   rmSync(failFlag, { force: true })
   // Its settings saved, its folder is written again.
   await page.evaluate((id) => window.oyakata.updateBot(id, { role: 'Keep the desk.' }), desk.id)
