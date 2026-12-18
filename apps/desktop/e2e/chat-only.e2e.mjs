@@ -585,6 +585,10 @@ try {
   // With no status line, the stream says how full the context is and how much of the limits is used.
   const contextChip = page.locator('.context-chip')
   check('the context ring shows how full the context is', await until(async () => (await contextChip.innerText()).includes('25%')), await contextChip.innerText().catch(() => 'none'))
+  await contextChip.click()
+  await page.locator('.options-menu .menu-note').waitFor()
+  await captureWindow(app, join(shotsDir, 'chat-only-context.png'))
+  await page.keyboard.press('Escape')
   const claudeUsage = page.locator('footer.usage-bar .usage-vendor[data-vendor="claude"]')
   check('the usage bar shows the limits', await until(async () => /5h\s*12%/.test(await claudeUsage.innerText()) && /Week\s*38%/.test(await claudeUsage.innerText())), await claudeUsage.innerText().catch(() => 'none'))
 
