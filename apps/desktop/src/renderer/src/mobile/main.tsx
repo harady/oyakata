@@ -3,7 +3,7 @@
 // a pairing code (`#pair=…` in the address, from the QR code in Settings → Phone), it keeps the
 // token it gets for it and sends it with every request; it never uses cookies.
 
-import { answerPhoneItem, installPhoneBridge, markTurnRead, phoneFetch, phoneHas, phoneLink, readFromComputer, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
+import { answerPhoneItem, installPhoneBridge, markTurnRead, phoneFetch, phoneHas, phoneLink, readFromComputer, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, sendTerminalLine, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
 import { pause, tryNow } from './linkWatch'
 import { forgetRelay, RelayLink, relayInviteFromPage, RelayUnreached } from './relayLink'
 import { closeNotes, onNoteTapped, refreshPush, tidyNotes, turnPushOff } from './pagePush'
@@ -11,7 +11,7 @@ import { PhoneSettings, PushOffer } from './phoneSettings'
 import { ownPhoneName, tellPhoneName } from './phoneName'
 import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { PHONE_FEATURES, phoneMismatch, phoneTurns, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
+import { isMobileTerminalLine, PHONE_FEATURES, phoneMismatch, phoneTurns, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
 import { AgentMark, STATUS_ICON } from '../agentMark'
 import { ChatView } from '../chat'
 import { unsentFirstMessage, waitingFirstMessage } from '../firstMessages'
@@ -573,6 +573,38 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; link: Re
 /** Wait between replies so even a slow computer has at most one read in progress. */
 const TERMINAL_POLL_MS = 3_000
 
+/** The draft stays on the phone. Only the button sends it, never Enter, a poll or a reconnect. */
+function TerminalComposer({ id, disabled }: { id: string; disabled: boolean }) {
+  const [draft, setDraft] = useState('')
+  const [sending, setSending] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const valid = isMobileTerminalLine(draft)
+  const send = async () => {
+    if (disabled || sending || !valid) return
+    setSending(true)
+    const ok = await sendTerminalLine(id, draft)
+    setSending(false)
+    setFailed(!ok)
+    if (ok) setDraft('')
+  }
+  return (
+    <div className="composer">
+      {failed && <div className="composer-note ask" role="alert">{t('Send not confirmed. Check the terminal before sending again.')}</div>}
+      {draft && !valid && <div className="composer-note ask" role="status">{t('Enter one line of text, up to 4096 characters.')}</div>}
+      <div className="composer-box">
+        <textarea
+          rows={1} dir="auto" autoCapitalize="off" autoCorrect="off" spellCheck={false}
+          aria-label={t('Message {agent}', { agent: t('Terminal') })}
+          placeholder={t('Message {agent}…', { agent: t('Terminal') })}
+          value={draft} disabled={disabled || sending}
+          onChange={(e) => { setDraft(e.target.value); setFailed(false) }}
+        />
+        <button type="button" className="primary send" disabled={disabled || sending || !valid} onClick={() => void send()} aria-label={t('Send')}>↑</button>
+      </div>
+    </div>
+  )
+}
+
 function PhoneTerminal({ id, off }: { id: string; off: boolean }) {
   const [text, setText] = useState<string | null>()
   const output = useRef<HTMLPreElement>(null)
@@ -622,7 +654,7 @@ function PhoneTerminal({ id, off }: { id: string; off: boolean }) {
     <section className="phone-terminal" aria-busy={text === undefined && !off}>
       <div className="phone-terminal-bar">
         <strong>{t('Terminal')}</strong>
-        <span>{t('Read only')}</span>
+        {!phoneHas('terminal-message') && <span>{t('Read only')}</span>}
       </div>
       {text ? (
         <pre ref={output} dir="ltr" onScroll={({ currentTarget: el }) => {
@@ -631,6 +663,7 @@ function PhoneTerminal({ id, off }: { id: string; off: boolean }) {
       ) : (
         <p className="phone-note" role="status">{text === undefined ? t('Loading output…') : text === null ? t('This terminal is unavailable.') : t('No output available.')}</p>
       )}
+      {phoneHas('terminal-message') && <TerminalComposer id={id} disabled={off || typeof text !== 'string'} />}
     </section>
   )
 }
