@@ -2183,7 +2183,7 @@ export const ja: Readonly<Record<string, string>> = {
   Paused: '一時停止中',
   'Waking by itself': '自分で起きる',
   'Times a day, at most': '1 日の回数の上限',
-  'Not past this much of its plan (%)': '使用量がこれを超えたら起きない（%）',
+  'Stops waking at this much of its plan (%)': '使用量がこれに達したら起きない（%）',
   Never: 'なし',
   'Next: {when}': '次：{when}',
   'Write what the agent is to do.': 'エージェントにさせることを書いてください。',

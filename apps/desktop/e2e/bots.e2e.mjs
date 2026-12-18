@@ -202,9 +202,9 @@ try {
   await row.click({ button: 'right' })
   await page.locator('.options-menu.tab-menu').getByRole('menuitem', { name: 'Bot settings…' }).click()
   await dialog.waitFor()
-  check('its settings show how much it may wake by itself', (await dialog.getByLabel('Times a day, at most').inputValue()) === '30' && (await dialog.getByLabel('Not past this much of its plan (%)').inputValue()) === '80' && !(await dialog.getByLabel('Paused').isChecked()))
+  check('its settings show how much it may wake by itself', (await dialog.getByLabel('Times a day, at most').inputValue()) === '30' && (await dialog.getByLabel('Stops waking at this much of its plan (%)').inputValue()) === '80' && !(await dialog.getByLabel('Paused').isChecked()))
   await dialog.getByLabel('Times a day, at most').fill('12')
-  await dialog.getByLabel('Not past this much of its plan (%)').fill('150')
+  await dialog.getByLabel('Stops waking at this much of its plan (%)').fill('150')
   await dialog.getByLabel('Paused').check()
   await captureWindow(app, join(shotsDir, 'bots-settings.png'))
   await dialog.locator('footer button.primary').click()
@@ -218,6 +218,18 @@ try {
   await dialog.getByLabel('Paused').uncheck()
   await dialog.locator('footer button.primary').click()
   check('unpaused there, it is paused no more', await until(async () => !(await page.evaluate(() => window.oyakata.bots())).find((b) => b.id === bot.id)?.paused))
+  // Saving only its role keeps what changed while the settings were open: it paused by itself, and
+  // another window changed one of its limits.
+  await row.click({ button: 'right' })
+  await page.locator('.options-menu.tab-menu').getByRole('menuitem', { name: 'Bot settings…' }).click()
+  await dialog.waitFor()
+  await page.evaluate((id) => window.oyakata.updateBot(id, { paused: true, limits: { wakesPerDay: 7 } }), bot.id)
+  await dialog.getByLabel('Role').fill('Sum up the news that matters to us.')
+  await dialog.locator('footer button.primary').click()
+  check('(saved)', await until(async () => (await dialog.count()) === 0))
+  const kept = (await page.evaluate(() => window.oyakata.bots())).find((b) => b.id === bot.id)
+  check('saving only its role keeps the pause and the limit changed meanwhile', kept?.role === 'Sum up the news that matters to us.' && kept?.paused === true && kept?.limits.wakesPerDay === 7 && kept?.limits.usagePercent === 100, JSON.stringify(kept))
+  await page.evaluate((id) => window.oyakata.updateBot(id, { paused: false, role: 'Read the news every morning.' }), bot.id)
 
   // Shown in another window, the bot is put in order there as its row does here.
   await page.locator('.side-section[aria-label="Workbenches"] .workbench', { hasText: 'Main' }).click()

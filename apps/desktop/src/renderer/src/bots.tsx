@@ -77,10 +77,15 @@ const REFUSALS = new Set(['Give the bot a name.', 'Another bot has this name.', 
  * how that starts. Its agent is chosen once, as its conversations are that agent's. The rest (its
  * limits, from the stage where it wakes by itself) keeps the usual values.
  */
-/** A limit typed in the settings, when it is a number: left as it was otherwise. */
-function wholeOr(key: 'wakesPerDay' | 'usagePercent', typed: string): Partial<Record<typeof key, number>> {
+/**
+ * A limit typed in the settings, when it is a number other than the one the settings opened with:
+ * nothing otherwise, so saving leaves alone what changed since (another window, or the bot paused
+ * by itself after failing to wake).
+ */
+function changedLimit(key: 'wakesPerDay' | 'usagePercent', typed: string, opened: number | undefined): Partial<Record<typeof key, number>> {
   const n = Number(typed)
-  return typed.trim() !== '' && Number.isFinite(n) ? { [key]: Math.round(n) } : {}
+  if (typed.trim() === '' || !Number.isFinite(n) || Math.round(n) === opened) return {}
+  return { [key]: Math.round(n) }
 }
 
 export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (vendor: VendorId) => string; onClose: () => void; onSaved: (bot: Bot) => void }) {
@@ -108,8 +113,10 @@ export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (ven
     if (!name.trim()) return setError(t('Give the bot a name.'))
     setMaking(true)
     setError('')
-    const limits = editing ? { ...editing.limits, ...wholeOr('wakesPerDay', wakesPerDay), ...wholeOr('usagePercent', usagePercent) } : undefined
-    const made = await (editing ? window.oyakata.updateBot(editing.id, { name, role, projects, launch, limits, paused }) : window.oyakata.createBot({ name, role, projects, vendor, launch }))
+    // Only what was changed here: the main process puts changed limits onto the bot's current ones.
+    const limits = editing ? { ...changedLimit('wakesPerDay', wakesPerDay, editing.limits.wakesPerDay), ...changedLimit('usagePercent', usagePercent, editing.limits.usagePercent) } : {}
+    const change = { name, role, projects, launch, ...(Object.keys(limits).length ? { limits } : {}), ...(editing && paused !== !!editing.paused ? { paused } : {}) }
+    const made = await (editing ? window.oyakata.updateBot(editing.id, change) : window.oyakata.createBot({ name, role, projects, vendor, launch }))
       .catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }))
     if (made.ok) return props.onSaved(made.bot)
     setMaking(false)
@@ -147,7 +154,7 @@ export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (ven
             <input type="number" min={0} max={500} step={1} value={wakesPerDay} onChange={(e) => setWakesPerDay(e.target.value)} />
           </label>
           <label>
-            {t('Not past this much of its plan (%)')}
+            {t('Stops waking at this much of its plan (%)')}
             <input type="number" min={1} max={100} step={1} value={usagePercent} onChange={(e) => setUsagePercent(e.target.value)} />
           </label>
           <label className="create-bot-paused">
