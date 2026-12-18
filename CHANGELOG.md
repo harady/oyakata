@@ -4,6 +4,11 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.16] - 2026-12-18
+
+### Added
+- Where the browser supports app badges, the phone page kept as an app shows the Your turn count on its icon. It is updated when a notification arrives or the list changes, and cleared when nothing waits. Chrome on Android shows a dot instead of a number.
+
 ## [0.1.15] - 2026-12-18
 
 ### Fixed
