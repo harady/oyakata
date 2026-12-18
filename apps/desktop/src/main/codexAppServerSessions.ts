@@ -28,6 +28,7 @@ import {
   codexServerDeclineLine,
   codexThreadAtRest,
   codexThreadOptions,
+  withCodexWritableRoots,
   codexUserInput,
   codexGoal,
   codexLimitReset,
@@ -41,6 +42,7 @@ import {
   type AgentInfo,
 } from '@oyakata/core'
 import { dropApproval, holdStreamApproval, pendingApprovals, releaseSession } from './approvals'
+import { botOfSession } from './bots'
 import { CodexTasks } from './codexTasks'
 import type { Terminal } from './sessionHost'
 import { sameFolder } from './worktrees'
@@ -143,6 +145,8 @@ export interface CodexServerStart {
   version: string
   /** The pointer to the `oyakata` command's guide (see agentGuide.ts), when Codex's settings set no developer instructions. */
   developerInstructions?: string
+  /** Folders it may write in besides its own: a bot's folders (see codexThreadOptions). */
+  writableRoots?: string[]
 }
 
 /**
@@ -271,7 +275,7 @@ export function codexServerStarted(
   if (start) {
     const initializeId = s.nextId++
     const [hello, ready] = codexInitializeLines(initializeId, start.version, true)
-    const thread = { ...codexThreadOptions(start.cwd, start.options), ...(start.developerInstructions ? { developerInstructions: start.developerInstructions } : {}) }
+    const thread = { ...codexThreadOptions(start.cwd, start.options, start.writableRoots), ...(start.developerInstructions ? { developerInstructions: start.developerInstructions } : {}) }
     const then = (result: unknown, error?: string) => {
       const openedThread = result as { thread?: { id?: unknown; cwd?: unknown }; model?: unknown; reasoningEffort?: unknown; approvalPolicy?: unknown; sandbox?: { type?: unknown } } | undefined
       const resumedThread = openedThread?.thread
@@ -873,7 +877,7 @@ function startTurn(
 export function codexServerSetTurnOptions(sessionId: string, overrides: Record<string, unknown>): boolean {
   const s = sessions.get(sessionId)
   if (!s) return false
-  s.nextTurn = { ...s.nextTurn, ...overrides }
+  s.nextTurn = { ...s.nextTurn, ...withCodexWritableRoots(overrides, botOfSession(sessionId)?.projects ?? []) }
   const next = overridePermission(overrides)
   if (next) {
     s.reportPermissions({ codexNextPermission: next })

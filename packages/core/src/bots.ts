@@ -293,3 +293,19 @@ ${projects}
 - To start other agents, ask them, report to someone or keep track of work, run \`oyakata guide\`.
 `
 }
+
+/** The `oyakata` commands a bot's conversations run without asking: its items, and reading the other sessions. */
+export const BOT_ALLOWED_COMMANDS = ['oyakata item', 'oyakata session list', 'oyakata session read'] as const
+
+/**
+ * What a bot's Claude Code conversation is allowed in the settings file of that conversation alone
+ * (never the user's own settings): the folders it works in, and its `oyakata` commands, from the
+ * Bash and the PowerShell tool. Claude Code checks each command of a line on its own, so one of
+ * them joined to another (`&&`, `;`, a pipe) is still asked about.
+ */
+export function botClaudePermissions(bot: Pick<Bot, 'projects'>): { allow: string[]; additionalDirectories: string[] } {
+  return {
+    allow: BOT_ALLOWED_COMMANDS.flatMap((command) => [`Bash(${command} *)`, `PowerShell(${command} *)`]),
+    additionalDirectories: [...bot.projects],
+  }
+}

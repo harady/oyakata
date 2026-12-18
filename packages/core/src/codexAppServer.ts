@@ -491,13 +491,18 @@ const PRESETS: Record<string, { sandbox: string; approvalPolicy: string }> = {
   'full-access': { sandbox: 'danger-full-access', approvalPolicy: 'never' },
 }
 
-/** What a thread starts with, from the session's options; unset parts are Codex's own defaults. */
-export function codexThreadOptions(cwd: string, options: LaunchOptions | undefined): Record<string, unknown> {
+/**
+ * What a thread starts with, from the session's options; unset parts are Codex's own defaults.
+ * `writableRoots`: folders it may write in besides its own, as it may in its own folder (a bot's
+ * folders, given to the thread alone, never to Codex's own settings).
+ */
+export function codexThreadOptions(cwd: string, options: LaunchOptions | undefined, writableRoots: readonly string[] = []): Record<string, unknown> {
   const params: Record<string, unknown> = { cwd }
   if (options?.model) params.model = options.model
-  const config: Record<string, string> = {}
+  const config: Record<string, unknown> = {}
   if (options?.effort) config.model_reasoning_effort = options.effort
   if (options?.speed) config.service_tier = options.speed
+  if (writableRoots.length) config['sandbox_workspace_write.writable_roots'] = [...writableRoots]
   if (Object.keys(config).length) params.config = config
   const preset = options?.permission ? PRESETS[options.permission] : undefined
   if (preset) Object.assign(params, preset)
@@ -538,6 +543,16 @@ export function codexTurnOverrides(before: LaunchOptions | undefined, after: Lau
     out.sandboxPolicy = sandbox
   }
   return out
+}
+
+/**
+ * A change of permission that a turn takes keeps the folders the thread was given to write in
+ * (see codexThreadOptions): a turn's sandbox replaces the thread's whole, its folders with it.
+ */
+export function withCodexWritableRoots(overrides: Record<string, unknown>, writableRoots: readonly string[]): Record<string, unknown> {
+  const sandbox = overrides.sandboxPolicy as { type?: unknown } | undefined
+  if (sandbox?.type !== 'workspaceWrite' || writableRoots.length === 0) return overrides
+  return { ...overrides, sandboxPolicy: { ...sandbox, writableRoots: [...writableRoots] } }
 }
 
 /** Keeps only what `turn/start` takes of what a change asks for (see codexTurnOverrides). */
