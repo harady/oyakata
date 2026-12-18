@@ -112,6 +112,10 @@ try {
   const where = JSON.parse(read(whereFile))
   const asPlain = async (...args) => (await fetch(where.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: where.session, args }) })).json()
 
+  // The app's command knows a bot once the page has made its conversation.
+  const known = (name) => until(async () => (await asPlain('session', 'list')).message?.includes(name))
+  check('(the bot is known to the app’s command)', await known('News'))
+
   // Two messages, sent while its conversation is not running, are kept and given together.
   const first = await asPlain('session', 'send', '--to', 'News', 'The build is green.')
   check('a message to a bot not running is kept for it, saying so', first.ok === true && /^Kept for the bot "News": it is given what comes in for it together, within about 1 minute$/.test(first.message), JSON.stringify(first))
@@ -150,7 +154,7 @@ try {
   // Its conversation with the person fails to start here, so nothing runs in its folder to keep it.
   writeFileSync(failFlag, '')
   const desk = (await page.evaluate(() => window.oyakata.createBot({ name: 'Desk', role: '', projects: [], vendor: 'claude' }))).bot
-  check('(another bot, opened)', await openBot('Desk'))
+  check('(another bot, opened)', await openBot('Desk') && await known('Desk'))
   await sleep(3_000)
   rmSync(desk.folder, { recursive: true, force: true, maxRetries: 10 })
   check('(its folder removed)', !existsSync(desk.folder))
