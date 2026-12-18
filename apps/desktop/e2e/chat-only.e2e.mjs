@@ -194,7 +194,9 @@ if (args.includes('--no-session-persistence')) {
           { name: 'Messages', tokens: used - 3500 },
           { name: 'Free space', tokens: 200000 - used },
         ]
-        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { totalTokens: used, rawMaxTokens: 200000, maxTokens: 200000, categories } } })
+        // The agent reports progress toward compaction, which happens before the window is full.
+        const response = { totalTokens: used, rawMaxTokens: 200000, maxTokens: 180000, percentage: Math.round(used / 180000 * 100), categories }
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response } })
         continue
       }
       // Its hello is answered with what it takes: its built-in commands, and a plugin's skill.
@@ -595,13 +597,14 @@ try {
     (await page.locator('.chat-list .chat-tool-run').count()) === 1 && (await thoughtRow.count()) === 0))
   // With no status line, the stream says how full the context is and how much of the limits is used.
   const contextChip = page.locator('.context-chip')
-  check('the context ring shows how full the context is', await until(async () => (await contextChip.innerText()).includes('25%')), await contextChip.innerText().catch(() => 'none'))
+  check('the ring measures progress toward compaction', await until(async () => (await contextChip.innerText()).includes('28%')), await contextChip.innerText().catch(() => 'none'))
   await contextChip.click()
   const breakdown = page.locator('.options-menu .context-breakdown')
   await breakdown.waitFor()
   const contextRows = await breakdown.locator('.context-row').allTextContents()
   check('the menu shows the count and shares in descending order, with deferred tools counted separately',
     (await breakdown.locator('.context-heading').textContent()).includes('50k/200k (25%)') &&
+    (await breakdown.locator('.context-track > div').evaluate((bar) => bar.style.width)) === '25%' &&
     contextRows.join('|') === 'Free space75%|Messages23.3%|System prompt1.8%|MCP tools (deferred)18.6k' &&
     (await breakdown.locator('.context-deferred').innerText()).includes('Loaded on demand. Not included in usage.'), contextRows.join('|'))
   const compactAction = page.locator('.options-menu .menu-item', { hasText: 'Compact conversation' })

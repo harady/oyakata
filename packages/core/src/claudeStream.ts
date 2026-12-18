@@ -259,7 +259,8 @@ function contextBreakdown(reply: unknown): ClaudeContextBreakdown | undefined {
   }
   if (!categories.length) return
   categories.sort((a, b) => b.tokens - a.tokens)
-  const percent = num(reply.percentage) ?? Math.round((used / size) * 100)
+  // The reported percentage can be relative to the compaction threshold used by the ring.
+  const percent = Math.round((used / size) * 1000) / 10
   return { used, size, percent, categories }
 }
 

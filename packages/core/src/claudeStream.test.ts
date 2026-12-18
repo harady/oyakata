@@ -287,14 +287,17 @@ test('context categories use the full window, keep deferred counts separate and 
     null, { name: ' ', tokens: 100 }, { name: 'Bad', tokens: '9' }, { name: 'Empty', tokens: 0 }, { name: 'Bad', tokens: -2 },
     { name: 'Tools', tokens: 5000, isDeferred: true }, { name: 'Free space', tokens: 16000 },
   ]
-  assert.deepEqual(reply({ totalTokens: 4000, rawMaxTokens: 20000, maxTokens: 18000, percentage: 22, categories }), {
+  const answer = reply({ totalTokens: 4000, rawMaxTokens: 20000, maxTokens: 18000, percentage: 22, categories })
+  assert.deepEqual(answer, {
     kind: 'control-response', requestId: 'ctx', ok: true, autoCompactWindow: 18000,
-    breakdown: { used: 4000, size: 20000, percent: 22, categories: [
+    breakdown: { used: 4000, size: 20000, percent: 20, categories: [
       { name: 'Free space', tokens: 16000, deferred: false },
       { name: 'Tools', tokens: 5000, deferred: true },
       { name: 'Messages', tokens: 4000, deferred: false },
     ] },
   })
+  const ring = claudeStreamStatusLine({ usedTokens: 4000, contextWindow: 20000 }, answer)
+  assert.equal(parseClaudeStatusLineInfo(ring.payload)?.context?.percent, 22)
   const fallback = reply({ totalTokens: 4000, maxTokens: 20000, categories })
   assert.equal(fallback.kind === 'control-response' && fallback.breakdown?.percent, 20)
   for (const response of [{ categories }, { totalTokens: 0, maxTokens: 0, categories }, { totalTokens: 1, maxTokens: 4, categories: [] }]) {
