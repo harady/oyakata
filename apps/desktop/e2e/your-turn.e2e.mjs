@@ -70,7 +70,15 @@ setInterval(() => {
   }
 }, 150)
 process.stdin.setRawMode?.(true)
-process.stdin.on('data', (d) => appendFileSync(cue + '.typed', d))
+const rule = '\\u2500'.repeat(32)
+const draw = (label, text) => process.stdout.write('\\x1b[2J\\x1b[H' + label + '\\r\\n' + rule + '\\r\\n\\u276f ' + text + '\\r\\n' + rule)
+process.stdin.on('data', (d) => {
+  appendFileSync(cue + '.typed', d)
+  const keys = d.toString()
+  if (keys.includes('\\x1b[3~')) draw('Cleared', '')
+  if (keys.includes('\\x1b[A')) draw('History', 'recalled')
+  if (keys.includes('\\r')) process.stdout.write('\\x1b[2J\\x1b[Hready\\r\\n')
+})
 `,
 )
 const cueDir = join(userData, 'cues')
@@ -127,6 +135,7 @@ try {
   const page = await app.firstWindow()
   await page.waitForSelector('.pane .xterm')
   const tab = (title) => page.locator('.pane .tab', { hasText: title })
+  const drawn = (word) => until(page, async () => (await page.locator('.pane .xterm-rows').allTextContents()).join('').includes(word))
   // Each starts when first shown; then back to the first, so the others are out of sight.
   for (const title of ['First to wait', 'Second to wait', 'Main work']) {
     await tab(title).click()
@@ -137,10 +146,14 @@ try {
       await box.press('x')
       await box.press('Backspace')
       await box.press('Enter')
-      check('empty submissions reached the terminal', await until(page, async () => read('s_first.typed').split('\r').length >= 3))
+      await box.press('x')
+      await box.press('ArrowLeft')
+      await box.press('Delete')
+      check('Delete clears the visible prompt', await drawn('Cleared'))
+      await box.press('Enter')
+      check('empty submissions reached the terminal', await until(page, async () => read('s_first.typed').split('\r').length >= 4))
     }
   }
-  const beforeTurn = read('s_first.typed')
   const turn = page.locator('.sidebar .side-turn')
   check('nothing waits, so there is no "Your turn"', (await turn.count()) === 0)
 
@@ -148,9 +161,16 @@ try {
   cue('s_first', 'turn')
   await page.locator('.sidebar .session.unread', { hasText: 'First to wait' }).waitFor()
   check('empty Enter does not claim the next automatic turn', await turn.count() === 0)
-  await page.evaluate(() => window.oyakata.notePrompt('s_first', 'composer'))
+  await tab('First to wait').click()
+  const history = page.locator('.pane .xterm-helper-textarea').first()
+  await history.press('ArrowUp')
+  check('Up recalls a prompt without typing any new text', await drawn('recalled'))
+  await history.press('Enter')
+  check('the history submission reaches the terminal', await until(page, async () => read('s_first.typed').split('\r').length >= 5))
+  const beforeTurn = read('s_first.typed')
+  await tab('Main work').click()
   cue('s_first', 'turn')
-  check('a finished turn out of sight is counted', await until(page, async () => (await turn.count()) === 1 && (await turn.innerText()).includes('1')))
+  check('a reply to a prompt from history is counted', await until(page, async () => (await turn.count()) === 1 && (await turn.innerText()).includes('1')))
   cue('s_second', 'ask')
   check('and so is a request for approval', await until(page, async () => (await turn.innerText()).includes('2')), await turn.innerText())
 

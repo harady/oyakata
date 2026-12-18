@@ -16,6 +16,7 @@ const state = {
     session('marked', { unreadForAgent: true, askedByAgent: true }),
     session('fresh', { vendor: 'codex', unread: undefined }),
     session('new', { unread: undefined }),
+    session('steer', { unread: undefined, vendor: 'codex' }),
     session('away', { unread: undefined, personPending: true }),
     session('live', { unread: undefined, vendor: 'antigravity' }),
     session('host', { unread: undefined, vendor: 'antigravity' }),
@@ -43,6 +44,28 @@ function checkLists(id: string, expected: boolean) {
   assert.equal(yourTurnItems(state, waiting).some((item) => item.session.id === id), expected)
   assert.equal(phoneTurns(mobileSnapshot(state, waiting, 'en').sessions).some((item) => item.id === id), expected)
 }
+
+test('two steering requests during automatic work can be refused in either order', () => {
+  const id = 'steer'
+  for (const order of [[0, 1], [1, 0]]) {
+    for (const first of [false, true]) {
+      for (const second of [false, true]) {
+        delegated.asked(id)
+        noteStatus(id, 'waiting', 'working')
+        const reject = [notePrompt(id, 'composer')!, notePrompt(id, 'phone')!]
+        const accepted = [first, second]
+        for (const i of order) {
+          if (!accepted[i]) reject[i]!()
+        }
+        assert.equal(stored(id).personPending === true, first || second)
+        assert.equal(stored(id).askedByAgent === true, !first && !second)
+        noteStatus(id, 'working', 'waiting')
+        checkLists(id, first || second)
+        seen([id])
+      }
+    }
+  }
+})
 
 test('the host finished while the app was closed, then receives mail after reconnecting', () => {
   noteStatus('away', 'not-started', 'waiting')

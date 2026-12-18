@@ -7,7 +7,7 @@ export type TurnSource = 'composer' | 'terminal' | 'phone' | 'answer' |
   'mail' | 'session-new' | 'schedule' | 'bot' | 'restart' | 'background'
 
 export class DelegatedTurns {
-  private readonly pending = new Map<string, symbol | 'restored'>()
+  private readonly pending = new Map<string, { count: number; restored: boolean; wasAgent: boolean }>()
   // Retain the previous marker for older builds. It never decides whether a reply is personal.
   private readonly agents = new Set<string>()
 
@@ -18,22 +18,25 @@ export class DelegatedTurns {
   /** A person's input can join a running turn. Automatic input never claims one. */
   submitted(id: string, source: unknown): false | (() => boolean) {
     if (source !== 'composer' && source !== 'terminal' && source !== 'phone' && source !== 'answer') return false
-    const previous = this.pending.get(id)
-    const token = Symbol()
-    const agent = this.agents.delete(id)
-    this.pending.set(id, token)
-    // A server can reject a request after the write. Only undo this submission, never a later one.
+    const turn = this.pending.get(id) ?? { count: 0, restored: false, wasAgent: false }
+    if (this.agents.delete(id)) turn.wasAgent = true
+    turn.count++
+    this.pending.set(id, turn)
+    // Steering requests can be rejected in either order. Each rollback removes just its own
+    // contribution, and only while the same turn is pending.
+    let rejected = false
     return () => {
-      if (this.pending.get(id) !== token) return false
-      if (previous) this.pending.set(id, previous)
-      else this.pending.delete(id)
-      if (agent) this.agents.add(id)
+      if (rejected || this.pending.get(id) !== turn) return false
+      rejected = true
+      if (--turn.count > 0) return false
+      this.pending.delete(id)
+      if (turn.wasAgent) this.agents.add(id)
       return true
     }
   }
 
   restore(id: string, pending: boolean, agent: boolean): void {
-    if (pending) this.pending.set(id, 'restored')
+    if (pending) this.pending.set(id, { count: 1, restored: true, wasAgent: false })
     if (agent) this.agents.add(id)
   }
 
@@ -45,7 +48,7 @@ export class DelegatedTurns {
     }
     // A retained host may have finished while the app was closed. Its initial idle snapshot
     // only completes a request already saved on disk, never one submitted during startup.
-    const completedAway = before === 'not-started' && (after === 'waiting' || after === 'quiet') && this.pending.get(id) === 'restored'
+    const completedAway = before === 'not-started' && (after === 'waiting' || after === 'quiet') && this.pending.get(id)?.restored
     return (completedAway || sessionReportOf(before, after) === 'finished') && this.pending.delete(id)
   }
 
