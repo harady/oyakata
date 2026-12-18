@@ -530,6 +530,7 @@ try {
     check('named with the computer’s key', String(note.headers.authorization).startsWith('vapid t=') && String(note.headers.authorization).endsWith(`, k=${pushKey}`))
     const opened = await browserOpens(note.body).catch((e) => ({ error: String(e) }))
     check('the browser opens it, and it says which session', opened.session === build.id && /Build/.test(opened.title ?? ''), JSON.stringify(opened))
+    check('the push includes the waiting session in the badge', opened.badge === 1, String(opened.badge))
   }
 
   // A subscription its push service says is gone is forgotten.
@@ -557,7 +558,12 @@ try {
   check('the settings offer to notify this phone', await until(async () => (await phone.locator('.phone-push input[type=checkbox]').count()) === 1))
   // As in a browser with notes on (Electron has no Web Push), with three notes shown.
   const notesShown = () => phone.evaluate(() => window.notesShown.map((n) => n.data.session).join())
+  const badge = () => phone.evaluate(() => window.turnBadge)
   await phone.evaluate(() => {
+    Object.defineProperties(navigator, {
+      setAppBadge: { value: async (n) => { window.turnBadge = n } },
+      clearAppBadge: { value: async () => { window.turnBadge = 'clear' } },
+    })
     window.PushManager ??= class {}
     Object.defineProperty(Notification, 'permission', { get: () => 'granted', configurable: true })
     Object.defineProperty(ServiceWorkerRegistration.prototype, 'pushManager', { get: () => ({ getSubscription: async () => ({}) }), configurable: true })
@@ -594,13 +600,6 @@ try {
   await until(async () => (await phone.locator('.phone-sessions').count()) === 1)
 
   // "Your turn": the computer shows another session, so one asking for permission waits.
-  await phone.evaluate(() => {
-    Object.defineProperties(navigator, {
-      setAppBadge: { value: async (n) => { window.turnBadge = n } },
-      clearAppBadge: { value: async () => { window.turnBadge = 'clear' } },
-    })
-  })
-  const badge = () => phone.evaluate(() => window.turnBadge)
   await ask('/api/act', asJson({ session: build.id, act: { kind: 'message', text: 'write queue.txt' } }))
   const turns = phone.locator('.phone-turns')
   check('a session waiting for the person is in "Your turn" on the phone', await until(async () => (await turns.locator('.turn-title').allInnerTexts()).join() === 'Build', 20_000))
