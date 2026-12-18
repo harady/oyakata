@@ -674,7 +674,8 @@ app.whenReady().then(async () => {
       return (terminal !== undefined && inFront(terminal.win)) || openWindows().some((w) => workbenchShowsSession(w, id) && inFront(w.win))
     },
     notify: showNotification,
-    push: mobilePush,
+    // Take the phone's snapshot after noteStatus has applied the new unread mark.
+    push: (note) => queueMicrotask(() => mobilePush(note)),
     sound: () => {
       if (hiddenWindow) {
         const tested = globalThis as { oyakataTestNotificationSounds?: number }

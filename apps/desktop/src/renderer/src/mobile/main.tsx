@@ -6,7 +6,7 @@
 import { answerPhoneItem, installPhoneBridge, markTurnRead, phoneFetch, phoneHas, phoneLink, readFromComputer, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, sendTerminalLine, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
 import { pause, tryNow } from './linkWatch'
 import { forgetRelay, RelayLink, relayInviteFromPage, RelayUnreached } from './relayLink'
-import { closeNotes, onNoteTapped, refreshPush, tidyNotes, turnPushOff } from './pagePush'
+import { closeNotes, onNoteTapped, refreshPush, showTurnBadge, tidyNotes, turnPushOff } from './pagePush'
 import { PhoneSettings, PushOffer } from './phoneSettings'
 import { ownPhoneName, tellPhoneName } from './phoneName'
 import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -76,6 +76,19 @@ async function pairFromAddress(): Promise<string | null> {
 }
 
 type Phase = { kind: 'pairing' } | { kind: 'unpaired'; error?: string } | { kind: 'live'; snapshot: MobileSnapshot | null; connected: boolean; /** The relay has no such computer connected: it sleeps, or the app is closed. */ noComputer?: boolean } | { kind: 'mismatch'; /** Which side is too old for the other. */ old: 'page' | 'app' }
+
+/** Refresh on return too: a push may have changed the icon while the page was away. */
+function useTurnBadge(count: number | null) {
+  useEffect(() => {
+    if (count === null) return
+    const back = () => {
+      if (!document.hidden) void showTurnBadge(count)
+    }
+    void showTurnBadge(count)
+    document.addEventListener('visibilitychange', back)
+    return () => document.removeEventListener('visibilitychange', back)
+  }, [count])
+}
 
 function App() {
   const [phase, setPhase] = useState<Phase>({ kind: 'pairing' })
@@ -263,6 +276,11 @@ function App() {
     setOpen(null)
   }, [noted, listed])
   const opened = open ? sessions.find((s) => s.id === open) : undefined
+  // On the list, PhoneTurns includes rows held while an answer is being sent. Elsewhere use
+  // the live list directly. A saved offline list must not replace a newer badge from a push.
+  const live = phase.kind === 'live' && phase.connected
+  const showTurns = !starting && !settings && !opened && (turns.length > 0 || phoneHas('items'))
+  useTurnBadge(phase.kind === 'unpaired' ? 0 : live && !showTurns ? turns.length + asks.length : null)
   // Nothing that would be sent can be pressed, and what is shown is marked as old.
   const off = useStillLost(phase.kind === 'live' && !phase.connected)
   const link = phase.kind === 'live' && <span className={`phone-link ${phase.connected ? 'on' : ''}`}>{phase.connected ? t('Connected') : t('Reconnecting…')}</span>
@@ -307,8 +325,9 @@ function App() {
       {phase.kind === 'live' && phase.snapshot && <PushOffer onShown={setOfferingPush} />}
       {phase.kind === 'live' && phase.snapshot && !offeringPush && <InstallOffer />}
       {/* Kept while items can be asked: a question answered here is held in it until it is sent. */}
-      {(turns.length > 0 || phoneHas('items')) && (
+      {showTurns && (
         <PhoneTurns
+          live={live}
           off={off}
           turns={turns}
           asks={asks}
@@ -401,6 +420,7 @@ const notedItemOf = (noted: string): number | null => (noted.startsWith('item:')
 
 /** The sessions waiting for the person, one open at a time with the way to answer it (see turnAnswer.tsx). */
 function PhoneTurns(props: {
+  live: boolean
   /** The computer is out of reach: nothing can be sent. */
   off: boolean
   turns: readonly MobileSession[]
@@ -434,10 +454,12 @@ function PhoneTurns(props: {
     if (ok && s.id === props.picked) props.onPick(null)
     if (!ok) setMarks((all) => (all.has(key) ? new Map(all).set(key, 'failed') : all))
   }
-  if (props.turns.length + asks.length === 0) return null
+  const count = props.turns.length + asks.length
+  useTurnBadge(props.live ? count : null)
+  if (count === 0) return null
   return (
     <section className="phone-turns" aria-label={t('Your turn')}>
-      <h2 className="phone-heading">{t('Your turn')} <span className="turn-count">{props.turns.length + asks.length}</span></h2>
+      <h2 className="phone-heading">{t('Your turn')} <span className="turn-count">{count}</span></h2>
       <ol className="turn-list">
         {props.turns.map((s) => (
           <li key={s.id} className={s === open ? 'open' : ''}>

@@ -11,6 +11,16 @@ import { phoneFetch } from './bridge'
 
 export type PushState = 'unsupported' | 'blocked' | 'off' | 'on'
 
+/** The installed page's icon, where the browser and the system allow a badge. */
+export async function showTurnBadge(count: number): Promise<void> {
+  try {
+    if (count) await navigator.setAppBadge?.(count)
+    else await navigator.clearAppBadge?.()
+  } catch {
+    // The browser can deny badges even when it offers the methods.
+  }
+}
+
 const supported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext
 
 let registered: Promise<ServiceWorkerRegistration> | null = null
