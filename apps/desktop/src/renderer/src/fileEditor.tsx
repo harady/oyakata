@@ -315,9 +315,29 @@ export function FileEditor(props: {
         }
       }
       const selectionWatch = editor.onDidChangeCursorSelection(() => { if (pressed) hideOffer(); else showOffer() })
-      const downWatch = editor.onMouseDown((e) => { if (e.target.element !== offerButton) { pressed = true; hideOffer() } })
-      const upWatch = editor.onMouseUp(() => { pressed = false; showOffer() })
-      cleanups.push(() => { selectionWatch.dispose(); downWatch.dispose(); upWatch.dispose(); hideOffer() })
+      // The mouse is read on the whole page: its release may fall outside the editor (or on a menu).
+      const down = (e: MouseEvent) => {
+        if (e.button !== 0 || !(e.target instanceof Node) || offer.contains(e.target) || !editor.getDomNode()?.contains(e.target)) return
+        pressed = true
+        hideOffer()
+      }
+      let settle: ReturnType<typeof setTimeout> | undefined
+      const up = () => {
+        if (!pressed) return
+        pressed = false
+        // The selection settles after the release.
+        clearTimeout(settle)
+        settle = setTimeout(showOffer, 0)
+      }
+      document.addEventListener('mousedown', down, true)
+      document.addEventListener('mouseup', up, true)
+      cleanups.push(() => {
+        clearTimeout(settle)
+        document.removeEventListener('mousedown', down, true)
+        document.removeEventListener('mouseup', up, true)
+        selectionWatch.dispose()
+        hideOffer()
+      })
       let wasDirty = false
       const sync = () => {
         setDirty(file.dirty)
