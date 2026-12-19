@@ -61,17 +61,35 @@ test('a ! or a bracket in a sentence is not taken for part of a path', () => {
 })
 
 test('a grep -n context line names its file and the line it shows', () => {
-  const only = (text: string) => findPathsInLine(text).map((p) => [text.slice(p.start, p.end), p.path, p.line, p.other?.path])
-  assert.deepEqual(only('src/app.ts-12-const x = 1'), [['src/app.ts-12', 'src/app.ts', 12, undefined]])
-  assert.deepEqual(only('/home/me/app.ts-12-text here'), [['/home/me/app.ts-12', '/home/me/app.ts', 12, '/home/me/app.ts-12-text']])
-  assert.deepEqual(only('./Makefile-7-all: build'), [['./Makefile-7', './Makefile', 7, undefined]])
+  // Each reading of a text as [text, path, line], the first being the one to try first.
+  const readings = (text: string) =>
+    findPathsInLine(text).map((p) => [p, ...(p.others ?? [])].map((r) => [text.slice(r.start, r.end), r.path, r.line]))
+  assert.deepEqual(readings('src/app.ts-12-const x = 1'), [[['src/app.ts-12', 'src/app.ts', 12]]])
+  assert.deepEqual(readings('./Makefile-7-all: build'), [[['./Makefile-7', './Makefile', 7]]])
   // The match line of the same grep keeps its colon form.
-  assert.deepEqual(only('src/app.ts:12:const x = 1'), [['src/app.ts:12', 'src/app.ts', 12, undefined]])
-  // A name that has a number between dashes may be a file as written: both readings are given.
-  assert.deepEqual(only('/data/report-2024-final.md'), [['/data/report-2024', '/data/report', 2024, '/data/report-2024-final.md']])
+  assert.deepEqual(readings('src/app.ts:12:const x = 1'), [[['src/app.ts:12', 'src/app.ts', 12]]])
+  // A name with a number between dashes may be a file by that name: it comes first, then the cut.
+  assert.deepEqual(readings('/data/report-2024-final.md'), [
+    [['/data/report-2024-final.md', '/data/report-2024-final.md', undefined], ['/data/report-2024', '/data/report', 2024]],
+  ])
+  // A number between dashes in a folder or a file name, then a real line marker: every cut is given.
+  assert.deepEqual(readings('/w/folder-1-test/app.ts-12-text'), [
+    [
+      ['/w/folder-1-test/app.ts-12-text', '/w/folder-1-test/app.ts-12-text', undefined],
+      ['/w/folder-1', '/w/folder', 1],
+      ['/w/folder-1-test/app.ts-12', '/w/folder-1-test/app.ts', 12],
+    ],
+  ])
+  assert.deepEqual(readings('/w/app-3-b.ts-12-x')[0]!.map((r) => r[2]), [undefined, 3, 12])
+  // What is printed after the line marker, a colon and a number among it, does not take the link away.
+  assert.deepEqual(readings('/w/app.ts-12-time:42'), [
+    [['/w/app.ts-12-time:42', '/w/app.ts-12-time', 42], ['/w/app.ts-12', '/w/app.ts', 12]],
+  ])
+  // An explicit position in a name is kept as it is.
+  assert.deepEqual(readings('/w/app.ts:7:3 and more'), [[['/w/app.ts:7:3', '/w/app.ts', 7]]])
   // Only at the start of a line, where grep prints it.
-  assert.deepEqual(only('see src/app.ts-12-const x'), [['src/app.ts', 'src/app.ts', undefined, undefined]])
-  assert.deepEqual(only('-12-text'), [])
+  assert.deepEqual(readings('see src/app.ts-12-const x'), [[['src/app.ts', 'src/app.ts', undefined]]])
+  assert.deepEqual(readings('-12-text'), [])
 })
 
 test('a link in a message points to a file only when it names one on this computer', () => {
