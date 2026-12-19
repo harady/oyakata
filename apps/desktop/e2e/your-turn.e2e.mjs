@@ -230,6 +230,7 @@ try {
   check('and the next one opens', await until(page, async () => (await titles()).join() === 'Second to wait'), (await titles()).join())
   const allow = box.locator('.approval').getByRole('button', { name: 'Yes', exact: true })
   check('with its request and the buttons to answer it', await until(page, async () => (await allow.count()) === 1))
+  check('and, as it runs in a terminal, the way to it', (await box.getByText('Show terminal').count()) === 1)
   await shot('your-turn-2-approval.png')
   await allow.click()
   check('allowing it reaches the agent', await until(page, async () => read('s_second.decision').includes('"allow"')), read('s_second.decision'))
