@@ -4,7 +4,7 @@
 // of the pane or the terminal is shown.
 
 import { useSyncExternalStore } from 'react'
-import type { ChatAttachment } from '@oyakata/core'
+import type { ChatAttachment, SessionStatus } from '@oyakata/core'
 import { chatTerminal } from './chatTerminal'
 import { createListeners } from './listeners'
 import type { QueuedMessageChange } from './queuedMessageRows'
@@ -23,6 +23,26 @@ export interface HeldMessage {
 const NONE: readonly HeldMessage[] = []
 const all = new Map<string, readonly HeldMessage[]>()
 const listeners = createListeners()
+// A status change and the result that explains it can arrive separately. Remember the
+// outcome outside the chat as well: an inactive tab releases from a status listener.
+const paused = new Map<string, 'pending' | 'failed'>()
+
+export function noteQueueState(sessionId: string, state: 'pending' | 'failed' | undefined): boolean {
+  if (paused.get(sessionId) === state) return false
+  if (state) paused.set(sessionId, state)
+  else paused.delete(sessionId)
+  if (state === 'failed') {
+    firstOnlyUntil.delete(sessionId)
+    afterFirst.delete(sessionId)
+  }
+  listeners.tell()
+  return true
+}
+
+export function useQueuePaused(sessionId: string): boolean {
+  return useSyncExternalStore(listeners.subscribe, () => paused.get(sessionId) === 'failed')
+}
+
 let nextId = 1
 
 export function heldOf(sessionId: string): readonly HeldMessage[] {
@@ -99,6 +119,9 @@ const AFTER_FIRST_MS = 30_000
 
 /** Tells that a session works or not, so that what waits for its turn knows the turn began and ended. */
 export function noteWorking(sessionId: string, working: boolean): void {
+  // A failure belongs to one turn. The next can end with Esc alone, without a Stop hook.
+  // Keep a pending stream result until it distinguishes failure from interruption.
+  if (working && paused.get(sessionId) === 'failed') noteQueueState(sessionId, undefined)
   const wait = afterFirst.get(sessionId)
   if (!wait) return
   if (working) wait.sawWorking = true
@@ -106,8 +129,14 @@ export function noteWorking(sessionId: string, working: boolean): void {
   else if (wait.sawWorking) wait.ended = true
 }
 
-/** Hands the kept messages to the agent in queue order, all of them or the first `count`. Each goes once: they are taken first. */
-export async function releaseHeld(sessionId: string, count?: number): Promise<void> {
+/** Both the chat and the window watching a hidden tab may see the turn end. */
+export function releaseHeld(sessionId: string, status: SessionStatus): void {
+  if (paused.has(sessionId) || !heldOf(sessionId).length) return
+  if (status === 'waiting' || status === 'background' || status === 'quiet' || status === 'running') void sendHeld(sessionId)
+}
+
+/** An explicit send also works while paused. Take the batch first, so each message goes once. */
+export async function sendHeld(sessionId: string, count?: number): Promise<void> {
   const kept = heldOf(sessionId)
   const waiting = afterFirst.get(sessionId)
   if (count === undefined && waiting) {

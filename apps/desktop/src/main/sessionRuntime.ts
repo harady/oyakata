@@ -323,7 +323,15 @@ export function createSessionRuntime() {
         : acpStart
           ? acpStarted(req.sessionId, p, acpStart, {
               onSession: (id) => send('agent:vendor-session', req.sessionId, id),
-              onStatus: (event) => p.statusHook({ ...event, sessionId: '' }),
+              onStatus: (event) => {
+                // Tell the queue how the prompt ended before the host reports an idle session.
+                if (event.name === 'Stop' || event.name === 'StopFailure' || event.name === 'Interrupt') {
+                  send('stream:event', req.sessionId, {
+                    kind: 'turn-end', isError: event.name === 'StopFailure', interrupted: event.name === 'Interrupt', subtype: event.name,
+                  } satisfies ClaudeStreamEvent)
+                }
+                p.statusHook({ ...event, sessionId: '' })
+              },
               onInfo: (info) => send('agent:info', req.sessionId, info),
               onCommands: (commands) => send('stream:event', req.sessionId, { kind: 'commands', commands } satisfies ClaudeStreamEvent),
               onQueued: (pending) => send('stream:event', req.sessionId, { kind: 'send-queued', pending } satisfies ClaudeStreamEvent),
@@ -398,7 +406,10 @@ export function createSessionRuntime() {
         if (ptys.get(req.sessionId) !== p) return
         const before = statuses.get(req.sessionId)?.status ?? 'not-started'
         statuses.set(req.sessionId, status)
-        send('agent:status', req.sessionId, status.status, status.source)
+        // The host reports idle before forwarding the stream result. Its flag covers both
+        // failure and interruption: wait for the result to distinguish them.
+        const awaitResult = !!(req.stream && req.vendor === 'claude' && status.turnFailed)
+        send('agent:status', req.sessionId, status.status, status.source, awaitResult)
         mobileChanged()
         noteWorking(req.sessionId, status.status)
         noteStatus(req.sessionId, before, status.status)

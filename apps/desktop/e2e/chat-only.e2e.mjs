@@ -336,6 +336,7 @@ if (args.includes('--no-session-persistence')) {
         continue
       }
       if (text === 'hit limit') {
+        await waitForSignal(join(process.env.CLAUDE_CONFIG_DIR, 'finish-limit'))
         // As Claude Code says the plan's limit was reached: it resets a few seconds from now.
         const resetsAt = Math.floor(Date.now() / 1000) + 3
         out({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt, unifiedWindows: { five_hour: { utilization: 1, resetsAt } } } })
@@ -343,6 +344,7 @@ if (args.includes('--no-session-persistence')) {
         continue
       }
       if (text === 'old sign-in') {
+        await waitForSignal(join(process.env.CLAUDE_CONFIG_DIR, 'finish-sign-in'))
         // As Claude Code says a request failed on the sign-in; no hook reports the turn's end.
         out({ type: 'assistant', error: 'authentication_failed', parent_tool_use_id: null, message: { id: 'msg_x' + ++n, model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text: 'Login reached its time limit · Please run /login' }] } })
         out({ type: 'result', subtype: 'success', is_error: true, terminal_reason: 'completed' })
@@ -427,7 +429,8 @@ writeFileSync(
       { id: 's_chat', vendor: 'claude', cwd: work, title: 'Chat only', createdAt: 1, view: 'chat', chatOnly: true },
       { id: 's_shell', vendor: 'shell', cwd: work, title: 'Shell', createdAt: 2 },
     ],
-    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_chat' } }],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_chat' } },
+      { id: 'wb_away', name: 'Away', layout: { kind: 'pane', id: 'p_away', sessionId: null } }],
     activeWorkbenchId: 'wb_main',
     settings: { commands: { claude: 'claude' } },
   }),
@@ -956,10 +959,23 @@ try {
   // The page's clock is moved on from here, for the app's own waits of several seconds.
   await page.clock.install()
   const pageTime = () => page.evaluate(() => Date.now())
-  const limitedAt = await pageTime()
   await box.fill('hit limit')
   await box.press('Enter')
+  await page.locator('.composer .stop').waitFor()
+  await box.fill('After the limit')
+  await box.press(command('Control+Enter'))
+  const behindLimit = page.locator('.chat-sent-card').filter({ hasText: 'After the limit' })
+  const cancelBehindLimit = behindLimit.getByRole('button', { name: 'Cancel queued message' })
+  await cancelBehindLimit.waitFor()
+  const limitedAt = await pageTime()
+  writeFileSync(join(claudeConfig, 'finish-limit'), '')
   const limitBar = page.locator('.usage-limit')
+  await turnEnded()
+  const resumeQueue = page.locator('.composer-note').getByRole('button', { name: 'Resume', exact: true })
+  await resumeQueue.waitFor()
+  await captureWindow(app, join(shotsDir, 'chat-queue-limit.png'))
+  check('a failed turn leaves the next message queued and cancellable', await cancelBehindLimit.isVisible(),
+    (await page.locator('.chat-list').innerText()).slice(-200))
   check('a limit reached shows which one and when it resets', await until(async () => /Claude hit its 5-hour limit\. It resets at /.test(await limitBar.innerText().catch(() => ''))))
   check('it does not go on by itself unless chosen', !(await limitBar.innerText()).includes('The app will continue then.') && (await page.locator('.chat-list').innerText()).split('Continue where you left off.').length === 1)
   await limitBar.getByRole('button', { name: 'Continue when it resets' }).click()
@@ -967,11 +983,17 @@ try {
   // It resets two or three seconds after it was reached, and the app sends five seconds after that.
   await page.clock.fastForward(Math.max(0, limitedAt + 6_000 - (await pageTime())))
   check('nothing is sent before the reset', (await limitBar.count()) === 1 && !(await page.locator('.chat-list').innerText()).includes('Continue where you left off.'))
+  check('the queue waits too', await cancelBehindLimit.isVisible() && !(await page.locator('.chat-list').innerText()).includes('After the limit'))
   // What the stop dropped says so once the agent has been quiet for eight seconds, to be sent again.
   const droppedUpdate = page.locator('.chat-sent-card.lost').filter({ hasText: 'update the running reply' })
   check('a message the stop dropped is not said to be lost while it may still be on its way', (await queuedUpdate.count()) === 1 && (await droppedUpdate.count()) === 0)
   await page.clock.fastForward(5_000)
   check('at the reset the app sends the one message, and the bar goes', await until(async () => (await page.locator('.chat-list').innerText()).includes('Continue where you left off.') && (await limitBar.count()) === 0, 20_000))
+  check('only a successful continuation releases the queue, once', await until(async () => {
+    const log = await page.locator('.chat-list').innerText()
+    return log.includes('Got it: After the limit.') && log.indexOf('After the limit') > log.indexOf('Got it: Continue where you left off.') &&
+      log.split('Got it: After the limit.').length === 2 && !await resumeQueue.isVisible()
+  }))
   await page.screenshot({ path: join(shotsDir, 'chat-only.png') })
   // The turn just sent may have begun the eight seconds anew.
   await turnEnded()
@@ -1014,6 +1036,22 @@ try {
   const signInBar = page.locator('.pane .sign-in-bar')
   await box.fill('old sign-in')
   await box.press('Enter')
+  await page.locator('.composer .stop').waitFor()
+  await box.fill('Keep until signed in')
+  await box.press(command('Control+Enter'))
+  const cancelAfterFailure = page.locator('.chat-sent-card').filter({ hasText: 'Keep until signed in' }).getByRole('button', { name: 'Cancel queued message' })
+  await cancelAfterFailure.waitFor()
+  await page.locator('.workbench', { hasText: 'Away' }).first().click()
+  await page.locator('.chat').waitFor({ state: 'hidden' })
+  writeFileSync(join(claudeConfig, 'finish-sign-in'), '')
+  check('the sign-in failure ends the turn out of sight', await until(() => page.evaluate(async () =>
+    new Map(await window.oyakata.agentStatuses()).get('s_chat') === 'waiting')))
+  await page.locator('.workbench', { hasText: 'Main' }).first().click()
+  await resumeQueue.waitFor()
+  await cancelAfterFailure.click()
+  check('a queue held off screen can be taken back after returning', await box.inputValue() === 'Keep until signed in' &&
+    !await resumeQueue.isVisible() && !(await page.locator('.chat-list').innerText()).includes('Keep until signed in'))
+  await box.fill('')
   check('a chat with no terminal says its sign-in failed', await until(async () => (await signInBar.getByRole('button', { name: 'Sign in' }).count()) === 1))
   await signInBar.getByRole('button', { name: 'Sign in' }).click()
   check('pressed, a shell opens beside it', await until(async () => (await page.locator('.pane').count()) === 2))
