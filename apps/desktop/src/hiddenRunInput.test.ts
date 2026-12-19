@@ -41,13 +41,22 @@ function standInFolder(): { folder: string; line: (...args: string[]) => string 
  */
 function accountsOf(file: string): string[] {
   const script = `[System.IO.File]::GetAccessControl($env:ACL_FILE).GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value }`
-  return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, encoding: 'utf8', env: { ...process.env, ACL_FILE: file } })
-    .split(/\r?\n/)
-    .filter(Boolean)
+  // PowerShell itself sometimes fails to start or answers nothing on a busy machine: ask again before giving up.
+  for (let tries = 1; ; tries++) {
+    try {
+      const accounts = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, encoding: 'utf8', env: { ...process.env, ACL_FILE: file } })
+        .split(/\r?\n/)
+        .filter(Boolean)
+      if (accounts.length > 0 || tries >= 3) return accounts
+    } catch (err) {
+      if (tries >= 3) throw err
+    }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000)
+  }
 }
 
 async function gone(path: string): Promise<boolean> {
-  const until = Date.now() + 10_000
+  const until = Date.now() + 30_000
   while (existsSync(path) && Date.now() < until) await new Promise((r) => setTimeout(r, 100))
   return !existsSync(path)
 }

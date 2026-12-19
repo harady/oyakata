@@ -2,7 +2,7 @@
 // is shown with, and the dialog that makes one. Their rows are in the sidebar (sidebar.tsx).
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { BOT_NAME_MAX, BOT_PROJECTS_MAX, BOT_ROLE_MAX, BOT_VENDORS, folderName, hasLaunchOptions, vendorById, type Bot, type BotStop, type LaunchOptions, type Session, type VendorId } from '@oyakata/core'
+import { BOT_NAME_MAX, BOT_PROJECTS_MAX, BOT_ROLE_MAX, BOT_VENDORS, folderName, hasLaunchOptions, vendorById, type Bot, type BotLookAround, type BotStop, type LaunchOptions, type Session, type VendorId } from '@oyakata/core'
 import type { BotWakeInfo } from '../../shared/api'
 import { ChipMenu, MenuItem, MenuList, offeredPermissions, SessionOptionsChips } from './agents'
 import { t } from './i18n'
@@ -159,6 +159,18 @@ function changedLimit(key: 'wakesPerDay' | 'usagePercent', typed: string, opened
   return { [key]: Math.round(n) }
 }
 
+/**
+ * Looking around as set in the settings, when it differs from what they opened with: null to stop
+ * it, 'no hours' when none was given or one is not an hour from 0 to 23, nothing when unchanged.
+ */
+function changedLookAround(on: boolean, hours: string, weekdaysOnly: boolean, focus: string, opened: BotLookAround | undefined): BotLookAround | null | 'no hours' | undefined {
+  if (!on) return opened ? null : undefined
+  const list = [...new Set(hours.split(/[\s,、]+/).filter(Boolean).map(Number))].sort((a, b) => a - b)
+  if (list.length === 0 || list.some((h) => !Number.isInteger(h) || h < 0 || h > 23)) return 'no hours'
+  const look = { hours: list, weekdaysOnly, focus: focus.trim() }
+  return opened && JSON.stringify(look) === JSON.stringify({ hours: opened.hours, weekdaysOnly: opened.weekdaysOnly, focus: opened.focus }) ? undefined : look
+}
+
 export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (vendor: VendorId) => string; onClose: () => void; onSaved: (bot: Bot) => void }) {
   const editing = props.bot
   const dialog = useRef<HTMLDialogElement>(null)
@@ -171,6 +183,11 @@ export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (ven
   const [wakesPerDay, setWakesPerDay] = useState(String(editing?.limits.wakesPerDay ?? ''))
   const [usagePercent, setUsagePercent] = useState(String(editing?.limits.usagePercent ?? ''))
   const [paused, setPaused] = useState(!!editing?.paused)
+  // Looking around: off until the person gives it hours.
+  const [looks, setLooks] = useState(!!editing?.lookAround)
+  const [lookHours, setLookHours] = useState(editing?.lookAround?.hours.join(', ') ?? '9')
+  const [lookWeekdays, setLookWeekdays] = useState(editing?.lookAround?.weekdaysOnly ?? true)
+  const [lookFocus, setLookFocus] = useState(editing?.lookAround?.focus ?? '')
   const [error, setError] = useState('')
   const [making, setMaking] = useState(false)
   useEffect(() => { dialog.current?.showModal() }, [])
@@ -186,7 +203,12 @@ export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (ven
     setError('')
     // Only what was changed here: the main process puts changed limits onto the bot's current ones.
     const limits = editing ? { ...changedLimit('wakesPerDay', wakesPerDay, editing.limits.wakesPerDay), ...changedLimit('usagePercent', usagePercent, editing.limits.usagePercent) } : {}
-    const change = { name, role, projects, launch, ...(Object.keys(limits).length ? { limits } : {}), ...(editing && paused !== !!editing.paused ? { paused } : {}) }
+    const look = editing ? changedLookAround(looks, lookHours, lookWeekdays, lookFocus, editing.lookAround) : undefined
+    if (look === 'no hours') {
+      setMaking(false)
+      return setError(t('Give the hours it looks around, from 0 to 23.'))
+    }
+    const change = { name, role, projects, launch, ...(Object.keys(limits).length ? { limits } : {}), ...(editing && paused !== !!editing.paused ? { paused } : {}), ...(look !== undefined ? { lookAround: look } : {}) }
     const made = await (editing ? window.oyakata.updateBot(editing.id, change) : window.oyakata.createBot({ name, role, projects, vendor, launch }))
       .catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }))
     if (made.ok) return props.onSaved(made.bot)
@@ -232,6 +254,32 @@ export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (ven
             <input type="checkbox" checked={paused} onChange={(e) => setPaused(e.target.checked)} />
             {t('Paused')}
           </label>
+        </fieldset>
+      )}
+      {editing && editing.vendor === 'claude' && (
+        <fieldset className="create-bot-limits create-bot-look">
+          <legend>{t('Looking around')}</legend>
+          <label className="create-bot-paused create-bot-look-on">
+            <input type="checkbox" checked={looks} onChange={(e) => { setLooks(e.target.checked); setError('') }} />
+            {t('Look for work nobody asked for, and suggest it')}
+          </label>
+          {looks && (
+            <>
+              <label>
+                {t('At these hours')}
+                <input value={lookHours} placeholder="9, 17" onChange={(e) => { setLookHours(e.target.value); setError('') }} />
+              </label>
+              <label className="create-bot-paused">
+                <input type="checkbox" checked={lookWeekdays} onChange={(e) => setLookWeekdays(e.target.checked)} />
+                {t('Weekdays only')}
+              </label>
+              <label className="create-bot-look-focus">
+                {t('What to look at')}
+                <textarea rows={2} value={lookFocus} maxLength={1000} placeholder={t('Open issues, failing checks, docs that are out of date.')} onChange={(e) => setLookFocus(e.target.value)} />
+              </label>
+              <p className="hint">{t('It only reads, in its folders, and counts as a wake. What it suggests waits in Items until you take it up.')}</p>
+            </>
+          )}
         </fieldset>
       )}
       {editing && (

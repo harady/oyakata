@@ -66,6 +66,11 @@ export interface Item {
   doneUnseen?: true
   /** Suggested by its bot looking around, nobody having asked: why, and what the bot would do. Left alone until the person takes it up. */
   suggested?: { why: string; ask: string }
+  /**
+   * A suggestion the person took up (when), which its bot has not been given yet. Kept here, with the
+   * taking up itself, so the two are saved together and the bot is owed it until it is told.
+   */
+  owed?: number
 }
 
 export const ITEM_LIMITS = {
@@ -167,6 +172,16 @@ export function itemsWorkStarted(items: readonly Item[], sessionId: string, now:
   return { items: next, changed }
 }
 
+/** The bots were given the suggestions taken up in items `given`: they are owed them no more. The same list when none was. */
+export function itemsGiven(items: readonly Item[], given: readonly number[]): readonly Item[] {
+  if (!items.some((i) => i.owed !== undefined && given.includes(i.n))) return items
+  return items.map((item) => {
+    if (item.owed === undefined || !given.includes(item.n)) return item
+    const { owed: _owed, ...rest } = item
+    return rest
+  })
+}
+
 function mergedLinks(links: Item['links'], add: { sessions: string[]; urls: string[] }): Item['links'] | null {
   const sessions = [...new Set([...links.sessions, ...add.sessions])]
   const urls = [...new Set([...links.urls, ...add.urls])]
@@ -232,7 +247,7 @@ export function changeItem(items: readonly Item[], n: number, change: ItemChange
     if (actor !== 'person') return refuse('only the person takes up a suggestion')
     if (!was.suggested) return refuse(`item ${n} is not a suggestion`)
     const { suggested, ...taken } = was
-    const item: Item = { ...taken, goal: was.goal ?? suggested.ask }
+    const item: Item = { ...taken, goal: was.goal ?? suggested.ask, owed: now }
     const next = [...items]
     next[index] = logged(item, actor, 'Taken up by the person', now)
     return { ok: true, items: next, item: next[index]!, said: `Item ${n} taken up` }
@@ -262,6 +277,11 @@ export function changeItem(items: readonly Item[], n: number, change: ItemChange
   }
   // Moving on from a question leaves it: the person is not asked something no longer asked.
   const open = ({ ask: _ask, waitingFor: _waiting, result: _result, closedAt: _closed, doneUnseen: _unseen, suggested: _suggested, ...rest }: Item): Item => rest
+  /** The same, to be closed: nothing of it is owed its bot any more. */
+  const ended = (item: Item): Item => {
+    const { owed: _owed, ...rest } = open(item)
+    return rest
+  }
   switch (change.kind) {
     case 'set': {
       if (change.to === 'waiting') {
@@ -336,7 +356,7 @@ export function changeItem(items: readonly Item[], n: number, change: ItemChange
       if (change.force && !oneLine(change.force.reason)) return refuse('--force needs --reason "<why>"')
       // Done by the person themselves, it is no news to them.
       const tell = was.fromPerson && actor !== 'person'
-      const item: Item = { ...open(was), state: 'done', ...(result ? { result } : {}), closedAt: now, ...(tell ? { doneUnseen: true as const } : {}) }
+      const item: Item = { ...ended(was), state: 'done', ...(result ? { result } : {}), closedAt: now, ...(tell ? { doneUnseen: true as const } : {}) }
       const what = change.force ? `Done (forced: ${oneLine(change.force.reason)})` : 'Done'
       return put(logged(item, actor, result ? `${what}: ${result}` : what, now), `Item ${n} is done`)
     }
@@ -345,7 +365,7 @@ export function changeItem(items: readonly Item[], n: number, change: ItemChange
       if (!reason) return refuse(`say why with --reason, as in: oyakata item cancel ${n} --reason "Not needed after the redesign"`)
       const long = tooLong('reason', reason, ITEM_LIMITS.result)
       if (long) return refuse(long)
-      const item: Item = { ...open(was), state: 'canceled', result: reason, closedAt: now }
+      const item: Item = { ...ended(was), state: 'canceled', result: reason, closedAt: now }
       return put(logged(item, actor, `Canceled: ${reason}`, now), `Item ${n} is canceled`)
     }
   }
@@ -453,6 +473,8 @@ export function parseItem(value: unknown): Item | null {
     const ask = text(value.suggested.ask, ITEM_LIMITS.goal)
     if (why && ask && !isClosed(item)) item.suggested = { why, ask }
   }
+  const owed = time(value.owed)
+  if (owed !== undefined && !isClosed(item)) item.owed = owed
   if (state === 'waiting' && isRecord(value.waitingFor)) {
     const w = text(value.waitingFor.text, ITEM_LIMITS.waiting)
     if (w) item.waitingFor = { text: w, ...(time(value.waitingFor.until) !== undefined ? { until: time(value.waitingFor.until) } : {}) }

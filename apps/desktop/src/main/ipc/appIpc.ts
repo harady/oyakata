@@ -44,6 +44,7 @@ import { mobileChanged } from '../mobile'
 import { openLocalPath, openUrl, revealPath } from '../outsideApp'
 import { scheduledDone, scheduledQueue } from '../pageActs'
 import { isFullPath, isLocalPath, previewProjectRoot, sessionPath } from '../pathChecks'
+import { imagePeek } from '../imagePeek'
 import { pipeCommand } from '../pipeCommand'
 import { projectPreviews } from '../projectPreviews'
 import { mcpAdd, mcpList, mcpLogin, mcpLogout, mcpRemove, mcpSwitch } from '../mcpManage'
@@ -413,6 +414,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     const full = sessionPath(path, cwd)
     return full ? imagePreview(full) : null
   })
+  // A small picture of an image the chat names, for a hover; only inside the session's folder (see imagePeek).
+  ipcMain.handle('file:image-peek', (_e, path: unknown, cwd: unknown) => imagePeek(sessionPath(path, cwd), cwd))
   registerChangesIpc(ipcMain)
   registerPullRequestsIpc(ipcMain)
   registerWorktreeIpc(ipcMain)

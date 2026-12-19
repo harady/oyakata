@@ -1,6 +1,7 @@
 // How the chat draws a message's text: Markdown with tables, code blocks with a copy button,
 // diagrams, and the file paths and links in it, which open as the app opens files and pages.
 import { Fragment, isValidElement, memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
@@ -121,12 +122,44 @@ const grokImageName = (path: string): string | null => /^(?:\.\/)?images\/([\w.-
  * relative), a click opens it the way the app opens files; until then, or when it is not
  * there, it stays plain text.
  */
+/** A small picture of an image a reply names, shown while the mouse rests on its path. */
+function ImagePeekCard(props: { peek: { url: string; width: number; height: number; bytes: number }; at: DOMRect }) {
+  const { peek, at } = props
+  const size = peek.bytes < 1024 ? `${peek.bytes} B` : peek.bytes < 1024 * 1024 ? `${Math.round(peek.bytes / 1024)} KB` : `${(peek.bytes / 1024 / 1024).toFixed(1)} MB`
+  const below = at.top < 260
+  return createPortal(
+    <div className="image-peek" role="img" aria-label={`${peek.width} × ${peek.height}`} style={{ left: Math.max(8, Math.min(at.left, window.innerWidth - 220)), ...(below ? { top: at.bottom + 6 } : { bottom: window.innerHeight - at.top + 6 }) }}>
+      <img src={peek.url} alt="" />
+      <span>{peek.width} × {peek.height} · {size}</span>
+    </div>,
+    document.body,
+  )
+}
+
+const PEEKABLE_IMAGE = /\.(png|jpe?g)$/i
+
 function FilePath(props: { path: string; children: ReactNode; code?: boolean; position?: FileLinkPosition }) {
   const { folder, origin, grokConversation } = useContext(ChatLocation)
   const [there, setThere] = useState(false)
   // An image a Grok Build reply names, which that conversation holds (see grokImageName).
   const [grokImage, setGrokImage] = useState<string | null>(null)
   const [problem, setProblem] = useState('')
+  const [peek, setPeek] = useState<{ peek: { url: string; width: number; height: number; bytes: number }; at: DOMRect } | null>(null)
+  const peekTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const peekLive = useRef(0)
+  const stopPeek = () => {
+    clearTimeout(peekTimer.current)
+    peekLive.current++
+    setPeek(null)
+  }
+  useEffect(() => () => clearTimeout(peekTimer.current), [])
+  // A reply that goes on streaming can change the path under the card; a scroll moves the path away from it.
+  useEffect(stopPeek, [props.path, folder])
+  useEffect(() => {
+    if (!peek) return
+    window.addEventListener('scroll', stopPeek, true)
+    return () => window.removeEventListener('scroll', stopPeek, true)
+  }, [peek])
   useEffect(() => {
     // Another computer's files are never looked at (the main process refuses them too).
     if (isNetworkPath(props.path)) return
@@ -160,10 +193,24 @@ function FilePath(props: { path: string; children: ReactNode; code?: boolean; po
           if (grokImage) return showChatImage(grokImage, props.path, e.currentTarget)
           void openFile(props.path, folder, origin, props.position).then((why) => setProblem(why ? t(why) : ''))
         }}
-        onContextMenu={(e) => showPathMenu(e, props.path, folder, props.position)}
+        onContextMenu={(e) => { stopPeek(); showPathMenu(e, props.path, folder, props.position) }}
+        // Resting on the path of an image shows it small; only while the mouse stays, nothing in the layout.
+        onMouseEnter={PEEKABLE_IMAGE.test(props.path) && folder ? (e) => {
+          const el = e.currentTarget
+          const mine = ++peekLive.current
+          clearTimeout(peekTimer.current)
+          peekTimer.current = setTimeout(() => {
+            void window.oyakata.imagePeek(props.path, folder).catch(() => null).then((found) => {
+              if (found && peekLive.current === mine && el.isConnected) setPeek({ peek: found, at: el.getBoundingClientRect() })
+            })
+          }, 350)
+        } : undefined}
+        onMouseLeave={stopPeek}
+        onClickCapture={stopPeek}
       >
         {content}
       </button>
+      {peek && <ImagePeekCard peek={peek.peek} at={peek.at} />}
       {problem && <span className="file-link-problem"> ({problem})</span>}
     </>
   )

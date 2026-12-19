@@ -108,6 +108,8 @@ const api: OyakataApi = {
   answerItem: (n, answer, askedAt) => ipcRenderer.invoke('items:answer', n, answer, askedAt),
   itemAnswerSent: (n, sent) => ipcRenderer.send('items:answer-sent', n, sent),
   itemSeen: (n, closedAt) => ipcRenderer.send('items:seen', n, closedAt),
+  takeItem: (n) => ipcRenderer.invoke('items:take', n),
+  dismissItem: (n) => ipcRenderer.invoke('items:dismiss', n),
   onItemsChanged: (listener) => {
     const handler = (_e: unknown, items: Item[]) => listener(items)
     ipcRenderer.on('items:changed', handler)
@@ -255,6 +257,7 @@ const api: OyakataApi = {
   grokImageNamed: (conversation, name) => ipcRenderer.invoke('chat-image:grok-named', conversation, name),
   editors: () => ipcRenderer.invoke('editors:list'),
   imageFile: (path, cwd) => ipcRenderer.invoke('file:image', path, cwd),
+  imagePeek: (path, cwd) => ipcRenderer.invoke('file:image-peek', path, cwd),
   chatEditorPath: (path, cwd) => ipcRenderer.invoke('file:chat-editor-path', path, cwd),
   repositoryRoot: (folder) => ipcRenderer.invoke('worktree:root', folder),
   repoSetup: (root) => ipcRenderer.invoke('worktree:repo-setup', root),
