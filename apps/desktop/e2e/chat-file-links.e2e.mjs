@@ -189,7 +189,6 @@ try {
   const savedCopy = join(userData, 'saved-white.png')
   for (let i = 0; i < 100 && !existsSync(savedCopy); i++) await new Promise((r) => setTimeout(r, 100))
   assert.ok(readFileSync(savedCopy).equals(readFileSync(join(cwd, 'white.png'))), 'the saved copy is the picture’s file')
-  await page.keyboard.press('Escape')
   await pictureMenu.waitFor({ state: 'detached' })
   await picture.waitFor({ state: 'visible' })
   console.log('PASS a right-click on the picture offers its file’s menu with Save as…, and the copy saved is the file')
