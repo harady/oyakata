@@ -149,6 +149,38 @@ export function stopHiddenRuns(): void {
   children.clear()
 }
 
+/** The pseudoconsoles the app was not told the end of yet (Windows). */
+const pseudoconsoles = new Set<{ kill(): void; told(): boolean }>()
+/** The app is quitting: no more are started. */
+let closing = false
+
+/**
+ * As the app quits, on Windows: stops the commands in pseudoconsoles, starts no more, and waits
+ * until the app was told the end of each, at most `ms`. An app that went on quitting right after
+ * stopping them ended in an abort now and then (0xc0000409): the word of an end seems to reach
+ * node-pty while the app's JavaScript is taken down (as in microsoft/node-pty#951). Null when there
+ * is none to wait for, as everywhere else.
+ */
+export function endPseudoconsoles(ms: number): Promise<void> | null {
+  closing = true
+  const left = () => {
+    for (const p of pseudoconsoles) if (p.told()) pseudoconsoles.delete(p)
+    return pseudoconsoles.size
+  }
+  if (!left()) return null
+  for (const p of pseudoconsoles) p.kill()
+  return new Promise((resolve) => {
+    // Not by the clock, which may be set back meanwhile.
+    const late = setTimeout(() => done(), ms)
+    const looks = setInterval(() => left() || done(), 10)
+    const done = () => {
+      clearTimeout(late)
+      clearInterval(looks)
+      resolve()
+    }
+  })
+}
+
 function runAsChild(commandLine: string, options: HiddenRunOptions): HiddenRun {
   const events = new EventEmitter()
   const child = spawnHidden(process.env.SHELL || '/bin/sh', ['-l', '-c', `exec ${commandLine}`], {
@@ -271,10 +303,26 @@ function runInPseudoconsole(commandLine: string, options: HiddenRunOptions): Hid
   const from = options.stdin !== undefined ? '"%OYAKATA_STDIN_FILE%"' : streamed ? `${name}-in` : 'NUL'
   const redirect = ` < ${from} > ${name}-out${errors}`
   let term: import('node-pty').IPty | null = null
+  // Once: its pseudoconsole is closed by it, and is there until the program's end is told.
+  let stopped = false
+  const stop = () => {
+    if (stopped || !term) return
+    stopped = true
+    try {
+      term.kill()
+    } catch {
+      // Gone already.
+    }
+  }
   // Loaded when first needed: the main process starts no pseudoconsole otherwise.
   void import('node-pty')
     .then((pty) => {
       if (ended) return
+      if (closing) {
+        processDone = true
+        outputDone = true
+        return finish()
+      }
       let env = options.env
       if (options.stdin !== undefined) {
         inputFolder = mkdtempSync(join(ownTempFolder(), 'oyakata-in-'))
@@ -291,6 +339,11 @@ function runInPseudoconsole(commandLine: string, options: HiddenRunOptions): Hid
         env: env as Record<string, string>,
       })
       if (options.background) lowerPriority(term.pid)
+      // Its own word of the end (onExit) comes a second after the program's, once all it drew is read.
+      const own = term as unknown as { _agent?: { exitCode?: number } }
+      const entry = { kill: stop, told: () => own._agent?.exitCode !== undefined }
+      pseudoconsoles.add(entry)
+      term.onExit(() => pseudoconsoles.delete(entry))
       // What it draws is not read: its output comes through the pipe.
       term.onData(() => {})
       term.onExit(({ exitCode: code }) => {
@@ -323,11 +376,7 @@ function runInPseudoconsole(commandLine: string, options: HiddenRunOptions): Hid
       else closeInput = true
     },
     kill: () => {
-      try {
-        term?.kill()
-      } catch {
-        // Gone already.
-      }
+      stop()
       processDone = true
       outputDone = true
       finish()

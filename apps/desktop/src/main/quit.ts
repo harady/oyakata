@@ -10,10 +10,11 @@ import { stopWatchingClaudeNames } from './claudeNames'
 import { stopWatchingCodexNames } from './codexNames'
 import { stopAllCodexWatches } from './codexSessions'
 import type { DraftAttachments } from './draftAttachments'
-import { stopHiddenRuns } from './hiddenRun'
+import { endPseudoconsoles, stopHiddenRuns } from './hiddenRun'
 import { stopKeepAwake } from './keepAwake'
 import { type AppWindow, closesToTray, hiddenWindow, openWindows, ptys, say, statuses } from './mainContext'
 import { stopMobile } from './mobile'
+import { holdQuit, quitHeld } from './quitHold'
 import { setRelay } from './relay'
 import { stopScheduledTasks } from './scheduledTasks'
 import { hooksDir, hookSetup, removeQuietly } from './sessionHooks'
@@ -30,7 +31,7 @@ import { showWindow } from './windowManager'
  * whether to stop it; it says it is asking, or a page that does not answer (stuck, gone)
  * would keep the app from quitting, so without that word in a few seconds the app quits.
  */
-export const quitState = { agreed: false, asked: false }
+export const quitState = { agreed: false, asked: false, sessionEnds: false }
 const QUIT_ASK_WAIT_MS = 3_000
 let quitAskTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -61,6 +62,20 @@ export function finishFileSaves(entry: AppWindow): void {
   const saves = entry.fileSaves
   entry.fileSaves = undefined
   saves?.finish()
+}
+
+/** How long quitting, once agreed to, waits for a page to say its files are saved: one that never does is not waited for again. */
+const FILE_SAVES_WAIT_MS = 10_000
+
+/** The files the windows are saving now, waited for; null with none. */
+function savingFiles(): Promise<unknown> | null {
+  const saving = openWindows().flatMap((entry) => (entry.fileSaves ? [{ entry, saves: entry.fileSaves }] : []))
+  if (!saving.length) return null
+  // Only those waited for here: a window may be done with them, and saving others, by then.
+  const late = setTimeout(() => {
+    for (const { entry, saves } of saving) if (entry.fileSaves === saves) finishFileSaves(entry)
+  }, FILE_SAVES_WAIT_MS)
+  return Promise.all(saving.map(({ saves }) => saves.done)).then(() => clearTimeout(late))
 }
 
 let quitWaitingForFileSaves = false
@@ -156,6 +171,31 @@ ipcMain.on('app:quit-answer', (_e, answer: unknown) => {
 
 /** How long quitting waits for the session host to end (an update may be installed next). */
 export const HOST_END_WAIT_MS = 5_000
+/** How long quitting waits for the commands it stopped to end: it goes on then, whatever they do. */
+const COMMANDS_END_WAIT_MS = 2_000
+let commandsEnded = false
+
+/** Ends the commands run out of sight before the app does, once (see endPseudoconsoles); null when there is nothing to wait for. */
+function endHiddenCommands(): Promise<void> | null {
+  if (commandsEnded) return null
+  commandsEnded = true
+  return endPseudoconsoles(COMMANDS_END_WAIT_MS)
+}
+
+/**
+ * Restarting to update, once agreed to: what has to end first, the commands run out of sight and the
+ * files begun to be saved meanwhile too, then `restart`, which starts the installer. Quitting waits
+ * for it, so the app is not gone before.
+ */
+export function restartOnceEnded(ending: Promise<unknown>, restart: () => void): void {
+  const commands = endHiddenCommands()
+  const all = async () => {
+    await Promise.all([ending, commands])
+    for (let saves = savingFiles(); saves; saves = savingFiles()) await saves
+  }
+  holdQuit(all(), restart)
+}
+
 /**
  * The session host on quitting: tests leave it running with its terminals, to be found again
  * (`keepSessionsOnQuit`); `left` once it has been told it stays (see keepSessionsOnQuit and update:restart).
@@ -205,6 +245,18 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
       askToQuit()
       return
     }
+    // Windows shutting down is not held up; else one wait at a time, and what comes after it once.
+    if (quitHeld() && !quitState.sessionEnds) {
+      e.preventDefault()
+      return
+    }
+    const waitFor = (what: Promise<unknown>) => {
+      e.preventDefault()
+      holdQuit(what, () => app.quit())
+    }
+    // Begun while something else was waited for: the app was agreed to quit, and its windows are still there.
+    const saves = quitState.sessionEnds ? null : savingFiles()
+    if (saves) return waitFor(saves)
     // Before the sessions stop, or are left to the host: what is held for them waits for the next start.
     keepMailForNextStart()
     // No bot is woken as the app goes: what is kept for them waits for the next start.
@@ -215,25 +267,18 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     // the last (an earlier one put in place after it would undo what came since). What is not
     // written yet is written then.
     const stateWriting = stateWriteOnItsWay()
-    if (stateWriting) {
-      e.preventDefault()
-      void stateWriting.then(() => app.quit())
-      return
-    }
+    if (stateWriting) return waitFor(stateWriting)
     const draftWrites = draftAttachments.flushing()
-    if (draftWrites) {
-      e.preventDefault()
-      void draftWrites.then(() => app.quit())
-      return
-    }
+    if (draftWrites) return waitFor(draftWrites)
     // Left running for the next start (only in tests for now): its terminals, and their settings
     // files, stay. Quitting goes on once the host has been told.
     if (hostState.keepSessionsOnQuit && !hostState.left) {
-      e.preventDefault()
       hostState.left = true
-      void leaveSessionHost(null).then(() => app.quit())
-      return
+      return waitFor(leaveSessionHost(null))
     }
+    // Windows shutting down is not held up for it.
+    const ending = quitState.sessionEnds ? null : endHiddenCommands()
+    if (ending) return waitFor(ending)
     if (hostState.left) {
       // The host's endpoint stays with it: the Grok relay's note of it too.
       writeStateNow()
@@ -253,11 +298,7 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     }
     // The session host ends first: an update installed on quitting must not find the app's
     // files held by it. Quitting goes on once it has ended (or after a few seconds).
-    if (sessionHostRunning()) {
-      e.preventDefault()
-      void stopSessionHostAndWait(HOST_END_WAIT_MS).then(() => app.quit())
-      return
-    }
+    if (sessionHostRunning()) return waitFor(stopSessionHostAndWait(HOST_END_WAIT_MS))
     writeStateNow()
     stopTray()
     for (const p of ptys.values()) p.kill()
