@@ -549,6 +549,7 @@ app.whenReady().then(async () => {
       command: (id, text) => phoneAct(id, { kind: 'command', text }),
       context: contextOf,
       compactsIdle: () => compactsIdleClaude(savedSettings()),
+      subagentsRunning: (id) => (watchedSubagents.get(id)?.running.size ?? 0) > 0,
       delegated: (id) => delegated.asked(id),
       // A Codex chat takes a message into the turn under way, as its chat's send does: no window
       // needed. So does Claude Code, as it does one a person sends while it works: written to its

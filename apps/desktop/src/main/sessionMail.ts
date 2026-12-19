@@ -126,6 +126,8 @@ export interface MailParts {
   context?(sessionId: string): ContextUsage | undefined
   /** Whether a large Claude Code conversation resting long is compacted (the setting). */
   compactsIdle?(): boolean
+  /** Whether a subagent of the session is working now (a subagent's work in the background is not a break). */
+  subagentsRunning?(sessionId: string): boolean
 }
 
 interface Held {
@@ -170,6 +172,8 @@ const LOOK_AGAIN_MS = 60_000
 const LONG_HELD_MS = 30 * 60_000
 /** How long to wait before trying again to give one at work a message its input could not take just now (see MailParts.steer's 'later'). */
 const MID_TURN_AGAIN_MS = 10_000
+/** How soon a session resting long is looked at again when a subagent of it was working. */
+const SUBAGENT_RECHECK_MS = Number(process.env.OYAKATA_IDLE_COMPACT_MS) > 0 ? Math.min(Number(process.env.OYAKATA_IDLE_COMPACT_MS), 5 * 60_000) : 5 * 60_000
 /** How long a Claude Code session rests before the app looks at compacting it (IDLE_COMPACT_AFTER_MS; shorter in the end-to-end check). */
 const RESTED_LONG_MS = Number(process.env.OYAKATA_IDLE_COMPACT_MS) > 0 ? Number(process.env.OYAKATA_IDLE_COMPACT_MS) : IDLE_COMPACT_AFTER_MS
 
@@ -847,10 +851,12 @@ function compactingStill(sessionId: string): boolean {
 
 /**
  * Follows how long each Claude Code session has rested: one that rests long is looked at then (see
- * restedLong). Working in the background (a task of its own under way) is not resting.
+ * restedLong). Waiting while a command it started goes on in the background counts as resting: it
+ * is the same wait, and a conversation that only watches over a command would otherwise never be
+ * compacted and be read again in full each time it wakes.
  */
 function restingChanged(sessionId: string, status: SessionStatus): void {
-  const rests = status === 'waiting' || status === 'quiet' || status === 'running'
+  const rests = status === 'waiting' || status === 'quiet' || status === 'running' || status === 'background'
   const was = resting.get(sessionId)
   if (rests && was) return
   if (was) clearTimeout(was.timer)
@@ -870,6 +876,13 @@ function restedLong(sessionId: string): void {
   const rest = resting.get(sessionId)
   const p = parts
   if (!rest || !p?.compactsIdle?.() || going) return
+  // Never in the middle of a subagent's work: it is looked at again a little later.
+  if (p.subagentsRunning?.(sessionId)) {
+    clearTimeout(rest.timer)
+    rest.timer = setTimeout(() => restedLong(sessionId), SUBAGENT_RECHECK_MS)
+    rest.timer.unref?.()
+    return
+  }
   const session = p.state()?.sessions.find((s) => s.id === sessionId)
   const context = p.context?.(sessionId)
   if (!session || !compactsAtRest(session.vendor, context, Date.now() - rest.since + IDLE_COMPACT_AFTER_MS - RESTED_LONG_MS)) return
