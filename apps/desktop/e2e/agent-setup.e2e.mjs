@@ -45,6 +45,7 @@ const standIn = (name, body) => {
   return file
 }
 const codexSignedOut = `node "${standIn('codex-signed-out', `if (process.argv.slice(2).join(' ') === 'login status') { console.log('Not logged in'); process.exit(1) }\n`)}"`
+const brokenHelper = `node "${standIn('helper-missing', "console.log('helper: command not found')")}"`
 const installedVersion = join(root, 'installed-version')
 const ranUpdate = join(root, 'ran-update')
 writeFileSync(installedVersion, '1.2.9')
@@ -72,7 +73,7 @@ writeFileSync(
     sessions: [{ id: 's_one', vendor: 'shell', cwd: work, title: 'One', createdAt: 1 }],
     workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_one' } }],
     activeWorkbenchId: 'wb',
-    settings: { trustedFolders: [work], commands: { claude: claudeLater, codex: codexSignedOut, antigravity: agy } },
+    settings: { trustedFolders: [work], commands: { claude: claudeLater, codex: codexSignedOut, grok: brokenHelper, antigravity: agy } },
   }),
 )
 
@@ -107,6 +108,10 @@ try {
   check('back on the page, it is asked again: installed, it now needs signing in', await until(async () => (await signInButton.count()) === 1), await next.innerText().catch(() => ''))
 
   check('installing makes the same draft startable without relaunching', await until(() => start.isEnabled()))
+  await agents.getByRole('radio', { name: /Grok/ }).click()
+  await next.getByRole('button', { name: 'Check again' }).waitFor()
+  check('a missing helper in the sign-in output cannot block an installed CLI',
+    await start.isEnabled() && (await next.innerText()).includes('Could not check'))
   await agents.getByRole('radio', { name: /Codex/ }).click()
   check('an agent signed out has a Sign in button', await until(async () => (await signInButton.count()) === 1))
   await signInButton.click()

@@ -41,7 +41,7 @@ import { useHalfPane } from './halfPane'
 import { t } from './i18n'
 import { useSendWithModifierEnter } from './sendKeyChoice'
 import { MissingAgentNote, useMissingAgent, missingMessage } from './missingAgent'
-import type { AgentCheck, WorktreeList } from '../../shared/api'
+import type { WorktreeList } from '../../shared/api'
 
 export interface DraftWorktreeAttempt {
   creating: boolean
@@ -82,10 +82,8 @@ export function NewSessionPage(props: {
   const account = session.account?.folder
   const command = props.commandFor(session.vendor)
   const program = useMissingAgent(session.vendor, command)
-  const selected = useAgentCheck(session.vendor, command, undefined, true, account)
-  const check = selected.check?.vendor === session.vendor && selected.check.command === command ? selected.check : null
-  useAskedOnceChosen(session.vendor, command, check?.notRun === true, true, selected.reread)
-  const missing = program.missing || check?.installed === false
+  // Only a fresh program lookup can block a start. The sign-in answer may predate installation.
+  const missing = program.missing
   // Each agent's checks asked again and answered, so its row and its next step read the new answer
   // (whichever agent is chosen by then), and the agents asked again and not yet answered.
   const [checkedAgain, setCheckedAgain] = useState<Partial<Record<VendorId, number>>>({})
@@ -96,7 +94,6 @@ export function NewSessionPage(props: {
     try {
       if (hasLaunchOptions(vendor)) {
         await window.oyakata.checkAgent(vendor, command, true, undefined, true, account).catch(() => undefined)
-        selected.reread()
         program.reread()
       } else {
         await program.check(true)
@@ -300,7 +297,7 @@ export function NewSessionPage(props: {
               key={`${session.vendor} ${props.commandFor(session.vendor)} ${account ?? ''} ${checkedAgain[session.vendor] ?? 0}`}
               vendor={session.vendor}
               command={command}
-              check={check}
+              account={account}
               missing={missing}
               checking={checkingAgain.has(session.vendor)}
               onCheckAgain={checkAgain}
@@ -813,10 +810,11 @@ const READINESS_NOTE: Record<AgentReadiness, () => string> = {
  * with the vendor's own page. The app runs none of it: the person signs in or installs in their
  * own terminal. An agent whose check gave no answer can be checked again, and has the guide too.
  */
-function AgentNextStep(props: { vendor: VendorId; command: string; check: AgentCheck | null; missing: boolean; checking: boolean; onCheckAgain: () => void; onSetup: (step: SetupStep) => void }) {
-  const { check } = props
+function AgentNextStep(props: { vendor: VendorId; command: string; account?: string; missing: boolean; checking: boolean; onCheckAgain: () => void; onSetup: (step: SetupStep) => void }) {
+  const { check, reread } = useAgentCheck(props.vendor, props.command, undefined, true, props.account)
+  useAskedOnceChosen(props.vendor, props.command, check?.notRun === true, true, reread)
   const v = vendorById(props.vendor)
-  const readiness = props.missing ? 'not-installed' : check?.readiness
+  const readiness = props.missing ? 'not-installed' : check?.readiness === 'not-installed' ? 'unknown' : check?.readiness
   const updateVersion = useAgentUpdate(props.vendor, props.command, check?.installed)
   // Back in the window after signing in in a terminal: asked again, at most every 10 seconds.
   const lastAsked = useRef(0)

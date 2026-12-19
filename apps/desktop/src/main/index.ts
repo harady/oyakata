@@ -742,7 +742,7 @@ app.whenReady().then(async () => {
         setUnread(sessionId, false)
         return true
       },
-      agentMissing: (vendor) => agentInstalled(vendor, vendorCommand(savedSettings(), vendor)) === false,
+      agentMissing: async (vendor) => (await agentInstalled(vendor, vendorCommand(savedSettings(), vendor))) === false,
       // As a scheduled run starts: a window's page makes the session with the new-session defaults (see useScheduledStarts).
       startSession: async (start) => {
         const state = parseState(appState())

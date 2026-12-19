@@ -79,6 +79,8 @@ function tellsOfModels(probe: Probe): boolean {
  */
 function probeAndKeep(vendor: VendorId, command: string, key: string, account?: string): Promise<Probe> {
   const result: Promise<Probe> = runProbe(vendor, command, false, account).then((probe) => {
+    // A missing executable may appear while the app is open. A miss is cheap to look up again.
+    if (probe.installed === false && cache.get(key) === result) cache.delete(key)
     if (probe.timedOut)
       setTimeout(() => {
         if (cache.get(key) === result) cache.delete(key)
@@ -114,7 +116,7 @@ export async function checkAgent(vendor: VendorId, command: string, force = fals
   let result = cache.get(key)
   let notRun = false
   if (!result && light && !force && RUN_WHEN_CHOSEN.has(vendor)) {
-    result = Promise.resolve<Probe>({ installed: agentInstalled(vendor, command), signIn: 'unknown', output: '' })
+    result = agentInstalled(vendor, command).then((installed): Probe => ({ installed, signIn: 'unknown', output: '' }))
     notRun = true
   } else if (!result) {
     result = probeAndKeep(vendor, command, key, account)
@@ -177,12 +179,13 @@ export function claudePlanText(command: string, account?: string): Promise<strin
 }
 
 async function runProbe(vendor: VendorId, command: string, background = false, account?: string): Promise<Probe> {
-  const installed = agentInstalled(vendor, command)
+  const installed = await agentInstalled(vendor, command)
   if (installed !== true) return { installed, signIn: 'unknown', output: '' }
   const args = signInCheckArgs(vendor) ?? ['--version']
   const { output, code, timedOut } = await runAgentCommand([command, ...args].join(' '), background, undefined, accountEnv(vendor, account))
   if (timedOut) return { installed: null, signIn: 'unknown', detail: 'The check timed out.', timedOut: true, output: '' }
-  if (looksNotFound(output, code)) return { installed: false, signIn: 'unknown', output: '' }
+  // A helper can be missing even when the CLI itself was found.
+  if (looksNotFound(output, code)) return { installed: null, signIn: 'unknown', output: '' }
   return { installed: true, signIn: parseSignIn(vendor, output), output }
 }
 

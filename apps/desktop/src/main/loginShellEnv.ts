@@ -72,7 +72,7 @@ export function readShellEnv(shell: string, execPath: string, timeoutMs = SHELL_
   })
 }
 
-let taken: Promise<void> | null = null
+let taken: Promise<boolean> | null = null
 
 /** The shell's folders first, then those of `current` it does not have, each once. */
 export function mergePath(shell: string, current: string | undefined, delimiter = ':'): string {
@@ -88,23 +88,25 @@ export function mergePath(shell: string, current: string | undefined, delimiter 
 
 /**
  * Takes the person's shell's PATH as the app's own, once (not on Windows, nor when the app was
- * started from a terminal, which gave it that PATH already). Resolves when done or given up.
+ * started from a terminal, which gave it that PATH already). True when the PATH is known.
  */
-export function takeLoginShellEnv(): Promise<void> {
+export function takeLoginShellEnv(): Promise<boolean> {
   taken ??= (async () => {
-    if (process.platform === 'win32' || process.env.OYAKATA_SHELL_ENV === '0') return
+    if (process.platform === 'win32') return true
+    if (process.env.OYAKATA_SHELL_ENV === '0') return false
     // Started from a terminal: its environment is the shell's already.
-    if (process.env.TERM && process.env.TERM !== 'dumb' && process.stdout.isTTY) return
+    if (process.env.TERM && process.env.TERM !== 'dumb' && process.stdout.isTTY) return true
     const shell = process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash')
     const env = await readShellEnv(shell, process.execPath)
     if (!env) {
       console.warn(`Oyakata could not read the environment of ${shell}: agent CLIs are looked for in ${process.env.PATH ?? ''}`)
-      return
+      return false
     }
     process.env.PATH = mergePath(env.PATH!, process.env.PATH)
     // What version managers keep beside the PATH they made, which goes with it: mise's record of
     // the folders it added (without it, a CLI it wraps can call itself again and again), fnm's.
     for (const name of WITH_PATH) if (env[name]) process.env[name] = env[name]
+    return true
   })()
   return taken
 }

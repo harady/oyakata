@@ -28,7 +28,7 @@ export function registerAgentCheckIpc(ipcMain: IpcMain): void {
     const command = cleanCommand(raw)
     if (!command || vendor === 'shell' || typeof vendor !== 'string') return false
     if (refresh && process.platform === 'win32' && !isTestRun()) await refreshWindowsPath()
-    return agentInstalled(vendor, command) === false
+    return (await agentInstalled(vendor, command)) === false
   })
   ipcMain.handle('agent:check', async (_e, vendor: VendorId, command: unknown, force: boolean, cwd: unknown, light: unknown, account: unknown) => {
     // Asked again: it may have been installed since the app started.

@@ -950,12 +950,13 @@ export interface OyakataApi {
   /** A folder's files, relative to it. */
   composerFiles(cwd: string, sessionId?: string): Promise<string[]>
   findFileContents(folder: string, query: string): Promise<FileContentSearch>
+  /** Fresh file lookup. Only a confirmed absence blocks a start. */
+  agentMissing(vendor: VendorId, command: string, refresh?: boolean): Promise<boolean>
   /**
    * Installed and signed in? Cached until `force`; the model lists and default
    * settings are read again each time. `cwd` adds that folder's own settings. `light`: for a list
    * of the agents, running only the CLIs that may run unasked (see agentCheck.ts).
    */
-  agentMissing(vendor: VendorId, command: string, refresh?: boolean): Promise<boolean>
   checkAgent(vendor: VendorId, command: string, force?: boolean, cwd?: string, light?: boolean, account?: string): Promise<AgentCheck>
   /** The newer release of an agent's program than the installed one (its version), or null. */
   agentUpdate(vendor: VendorId): Promise<string | null>
