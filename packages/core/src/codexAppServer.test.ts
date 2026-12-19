@@ -227,11 +227,13 @@ test('only an explicit Codex prefix choice can save a command rule', () => {
   assert.equal(decide({ behavior: 'allow' }), 'accept')
   assert.equal(decide({ behavior: 'deny' }), 'decline')
   assert.equal(decide(null), 'decline')
-  assert.deepEqual(decide({ behavior: 'allow', suggestion: 0 }), proposal(prefix))
+  assert.equal(decide({ behavior: 'allow', suggestion: 0 }), 'decline')
+  assert.deepEqual(decide({ behavior: 'allow', suggestion: 0, saveCodexRule: true }), proposal(prefix))
   assert.equal(decide({ behavior: 'allow', suggestion: 1 }), 'decline')
   const both = command(['acceptForSession', proposal(prefix)])
   assert.equal(both.decide({ behavior: 'allow', suggestion: 0 }), 'acceptForSession')
-  assert.deepEqual(both.decide({ behavior: 'allow', suggestion: 1 }), proposal(prefix))
+  assert.equal(both.decide({ behavior: 'allow', suggestion: 0, saveCodexRule: true }), 'decline')
+  assert.deepEqual(both.decide({ behavior: 'allow', suggestion: 1, saveCodexRule: true }), proposal(prefix))
 
   for (const invalid of [null, [], [''], ['git', 1], ['git', 'a\nb'], ['git', '\u202estatus']]) {
     assert.deepEqual(command([proposal(invalid)], invalid).card.suggestions, [])
@@ -239,7 +241,7 @@ test('only an explicit Codex prefix choice can save a command rule', () => {
   for (const choices of [[], [proposal(['git'])], [{ acceptWithExecpolicyAmendment: {} }]]) {
     const plain = command(choices)
     assert.deepEqual(plain.card.suggestions, [])
-    assert.equal(plain.decide({ behavior: 'allow', suggestion: 0 }), 'decline')
+    assert.equal(plain.decide({ behavior: 'allow', suggestion: 0, saveCodexRule: true }), 'decline')
   }
 })
 

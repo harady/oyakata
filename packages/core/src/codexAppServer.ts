@@ -439,7 +439,7 @@ function commandSuggestion(choice: CommandChoice): PermissionSuggestion {
   if (choice === 'acceptForSession') return ALLOW_FOR_SESSION
   const args = choice.acceptWithExecpolicyAmendment.execpolicy_amendment
   const prefix = args.map((arg) => /[\s"'“”]/u.test(arg) ? JSON.stringify(arg) : arg).join(' ')
-  const label = `Yes, and don't ask again for commands that start with “${prefix}” (saved in Codex settings)`
+  const label = `Yes, and don't ask again for commands that start with “${prefix}” (saved in Codex settings across chats and folders)`
   return { label, update: { codexPrefix: prefix } }
 }
 
@@ -484,8 +484,13 @@ export function codexServerAnswerLine(ask: CodexServerAsk, answer: ApprovalAnswe
   // "No" declines this command. "cancel" would also interrupt the turn.
   let decision: CommandChoice | 'accept' | 'decline' = 'decline'
   if (answer?.behavior === 'allow') {
-    if (answer.suggestion === undefined) decision = 'accept'
-    else if (Number.isInteger(answer.suggestion)) decision = choicesFor(ask)[answer.suggestion] ?? 'decline'
+    if (answer.suggestion === undefined && !answer.saveCodexRule) decision = 'accept'
+    else if (answer.suggestion !== undefined && Number.isInteger(answer.suggestion)) {
+      // An older card can return an index alone. Never turn that into a persistent grant.
+      const choice = choicesFor(ask)[answer.suggestion]
+      if (choice === 'acceptForSession' && !answer.saveCodexRule) decision = choice
+      if (typeof choice === 'object' && answer.saveCodexRule === true) decision = choice
+    }
   }
   const legacyDecision = decision === 'accept' ? 'approved' : decision === 'acceptForSession' ? 'approved_for_session' : 'denied'
   return JSON.stringify({ id: ask.rpcId, result: { decision: legacy ? legacyDecision : decision } })

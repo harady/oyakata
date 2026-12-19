@@ -483,7 +483,7 @@ function TerminalPlanCard(props: { sessionId: string; plan: string; label: strin
 function suggestionText(s: PermissionSuggestion): string {
   const words = suggestionWords(s.update)
   if (words) return t(words.text, words.values)
-  if (typeof s.update.codexPrefix === 'string') return t("Yes, and don't ask again for commands that start with “{prefix}” (saved in Codex settings)", { prefix: s.update.codexPrefix })
+  if (typeof s.update.codexPrefix === 'string') return t("Yes, and don't ask again for commands that start with “{prefix}” (saved in Codex settings across chats and folders)", { prefix: s.update.codexPrefix })
   return t(s.label)
 }
 
@@ -568,11 +568,15 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
         <button className="primary" disabled={busy} onClick={() => reply({ behavior: 'allow' })}>
           {permissions ? t('Allow for this turn') : t('Yes')}
         </button>
-        {request.suggestions.map((s, i) => (
-          <button key={i} className="mini" data-prefix={s.update.codexPrefix ? true : undefined} disabled={busy} onClick={() => reply({ behavior: 'allow', suggestion: i })}>
-            {suggestionText(s)}
-          </button>
-        ))}
+        {request.suggestions.map((s, i) => {
+          const save = typeof s.update.codexPrefix === 'string'
+          return (
+            <button key={i} className="mini" data-prefix={save || undefined} disabled={busy}
+              onClick={() => reply(save ? { behavior: 'allow', suggestion: i, saveCodexRule: true } : { behavior: 'allow', suggestion: i })}>
+              {suggestionText(s)}
+            </button>
+          )
+        })}
         <button className="mini" disabled={busy} onClick={() => reply({ behavior: 'deny' })}>
           {t('No')}
         </button>

@@ -770,7 +770,7 @@ try {
     await phone.locator('.phone-session', { hasText: 'Codex chat only' }).click()
     await box.fill('save rule')
     await box.press('Enter')
-    const label = /don't ask again for commands that start with “git status” \(saved in Codex settings\)/
+    const label = /don't ask again for commands that start with “git status” \(saved in Codex settings across chats and folders\)/
     const save = phone.locator('.phone-chat .approval').getByRole('button', { name: label })
     await save.waitFor()
     check('both cards name the exact prefix and say where it will be saved',
