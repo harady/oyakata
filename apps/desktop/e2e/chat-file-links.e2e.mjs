@@ -1,6 +1,6 @@
 // A chat link opens the requested editor location only in the tab that received it.
 import assert from 'node:assert/strict'
-import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -137,6 +137,31 @@ try {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomLevel(0))
     await page.waitForFunction(() => Math.abs(outerWidth / innerWidth - 1) < 0.05)
   }
+
+  // Resting the mouse on a picture's path shows it small, with its size, and nothing stays when the mouse leaves.
+  const pictureLink = page.locator('.md .file-link', { hasText: 'Large picture' })
+  await pictureLink.hover()
+  const peek = page.locator('.image-peek')
+  await peek.waitFor({ timeout: 10_000 })
+  await peek.getByText(/^3200 × 2400 · /).waitFor()
+  const peeked = await peek.locator('img').evaluate((el) => ({ width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height, natural: el.naturalWidth, src: el.src.slice(0, 22) }))
+  assert.ok(peeked.width <= 192 && peeked.height <= 192 && peeked.natural <= 192 && peeked.src.startsWith('data:image/png'), `the hover picture is small: ${JSON.stringify(peeked)}`)
+  await page.mouse.move(2, 2)
+  await peek.waitFor({ state: 'detached' })
+  // A picture outside the session's folder is not shown, even by its full path.
+  const outside = join(userData, 'outside.png')
+  copyFileSync(join(cwd, 'white.png'), outside)
+  assert.equal(await page.evaluate(([path, folder]) => window.oyakata.imagePeek(path, folder), [outside, cwd]), null, 'a picture outside the folder gives nothing')
+  // A tiny file that declares a huge picture is not decoded; asking again for one that is shown reads nothing new.
+  const huge = Buffer.from(readFileSync(join(cwd, 'white.png')))
+  huge.writeUInt32BE(60_000, 16)
+  huge.writeUInt32BE(50_000, 20)
+  writeFileSync(join(cwd, 'huge.png'), huge)
+  assert.equal(await page.evaluate(([path, folder]) => window.oyakata.imagePeek(path, folder), ['huge.png', cwd]), null, 'a picture declaring billions of pixels gives nothing')
+  const first = await page.evaluate(([path, folder]) => window.oyakata.imagePeek(path, folder), ['white.png', cwd])
+  const again = await page.evaluate(([path, folder]) => window.oyakata.imagePeek(path, folder), ['white.png', cwd])
+  assert.deepEqual(again, first, 'asking again gives the same picture')
+  console.log('PASS the path of a picture shows it small with its size while the mouse rests on it, and nothing outside the folder')
 
   const picture = page.getByRole('dialog', { name: 'white.png' })
   const openPicture = async () => {

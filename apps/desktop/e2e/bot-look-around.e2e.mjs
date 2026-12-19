@@ -5,6 +5,8 @@
 // It is given only the first part of its memory. Its wake is taken before the look ends, so a
 // message cannot pass a limit of one, and is kept through a restart; a look is stopped, and what it
 // would say dropped, when its bot is removed or the app goes.
+// It is turned on in the bot's settings; its suggestions wait in Items, apart, until the person
+// presses Do it (its bot is given it) or Not this one.
 //
 //   pnpm build && node e2e/bot-look-around.e2e.mjs
 //
@@ -132,7 +134,25 @@ try {
   const before = (await wakes(bot.id))?.wakes ?? 0
   // Its memory, longer than it is given.
   writeFileSync(join(bot.folder, 'MEMORY.md'), 'MEMSTART ' + 'x'.repeat(30_000) + ' MEMEND')
-  await page.evaluate(([id, hours]) => window.oyakata.updateBot(id, { lookAround: { hours, weekdaysOnly: false, focus: 'The docs and their links.' } }), [bot.id, everyHour])
+
+  // Turned on in its settings: off at first; hours it cannot use are refused.
+  const row = page.locator('.side-section.bots button.workbench.bot', { hasText: 'Scout' })
+  await row.click({ button: 'right' })
+  await page.locator('.options-menu.tab-menu').getByRole('menuitem', { name: 'Bot settings…' }).click()
+  const dialog = page.locator('dialog.create-bot')
+  await dialog.waitFor()
+  const lookBox = dialog.getByLabel('Look for work nobody asked for, and suggest it')
+  check('looking around is off at first', !(await lookBox.isChecked()) && (await dialog.getByLabel('At these hours').count()) === 0)
+  await lookBox.check()
+  await dialog.getByLabel('At these hours').fill('9, 25')
+  await dialog.locator('footer button.primary').click()
+  check('hours it cannot use are refused', await until(async () => (await dialog.locator('[role="alert"]').innerText().catch(() => '')) === 'Give the hours it looks around, from 0 to 23.'))
+  await dialog.getByLabel('At these hours').fill(everyHour.join(', '))
+  await dialog.getByLabel('Weekdays only').uncheck()
+  await dialog.getByLabel('What to look at').fill('The docs and their links.')
+  await dialog.locator('footer button.primary').click()
+  check('saved, the bot looks around at those hours', await until(async () => (await dialog.count()) === 0) &&
+    JSON.stringify((await page.evaluate(() => window.oyakata.bots())).find((b) => b.id === bot.id)?.lookAround) === JSON.stringify({ hours: everyHour, weekdaysOnly: false, focus: 'The docs and their links.' }))
 
   check('at an hour it looks, it looks around', await until(() => lookFiles().length >= 1), `${lookFiles().length} looks`)
   const look = lookFiles()[0]
@@ -161,6 +181,34 @@ try {
   check('another bot looks', await until(() => lookFiles().some((l) => l.given.includes('WORDS-AROUND'))))
   await sleep(2_000)
   check('an answer not in the set form is dropped', (await items()).filter((i) => i.suggested).length === 2, JSON.stringify((await items()).map((i) => [i.n, i.title])))
+
+  // In Items, apart, until the person takes them up.
+  await page.locator('.sidebar .side-nav', { hasText: 'Items' }).click()
+  const itemsPage = page.locator('.items-page')
+  const groups = async () => (await itemsPage.locator('.items-group summary').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim()).join(' | ')
+  check('suggestions wait in a group of their own, first', await until(async () => (await groups()) === 'Suggested 2'), await groups())
+  const notes = itemsPage.locator('.items-row', { hasText: 'Tidy the release notes' })
+  check('a row says why, and whose it is', (await notes.locator('.items-said').innerText()) === 'Two releases have none.' && (await notes.locator('.items-owner').innerText()) === 'Scout')
+  await notes.locator('.items-pick').click()
+  check('opened, it says what it would do', await until(async () => (await notes.locator('.items-ask').innerText().catch(() => '')).includes('Write release notes for the last two releases.')))
+  check('and its log says where it came from', (await notes.locator('.items-log li').allInnerTexts()).some((x) => x.endsWith('Looking around: Suggested')), (await notes.locator('.items-log li').allInnerTexts()).join(' | '))
+  await notes.getByRole('button', { name: 'Do it' }).click()
+  check('taken up, it is planned work of its bot', await until(async () => {
+    const it = (await items()).find((i) => i.title === 'Tidy the release notes')
+    return !!it && !it.suggested && it.state === 'planned' && it.goal === 'Write release notes for the last two releases.'
+  }), JSON.stringify((await items()).find((i) => i.title === 'Tidy the release notes')))
+  check('and its bot is given it', await until(async () => {
+    const id = (await page.evaluate(() => window.oyakata.bots())).find((b) => b.id === bot.id)?.workSessionId
+    return !!id && heard(id).some((t) => t.includes('took up your suggestion') && t.includes('Write release notes for the last two releases.'))
+  }, 60_000))
+  const link = itemsPage.locator('.items-row', { hasText: 'Check the broken link' })
+  await link.locator('.items-pick').click()
+  await link.getByRole('button', { name: 'Not this one' }).click()
+  check('passed on, it is closed', await until(async () => (await items()).find((i) => i.title === 'Check the broken link')?.state === 'canceled'))
+  const closedGroup = itemsPage.locator('.items-group', { hasText: 'Closed items' })
+  if ((await closedGroup.getAttribute('open')) === null) await closedGroup.locator('summary').click()
+  check('shown as passed on', await until(async () => (await link.locator('.items-said').innerText().catch(() => '')) === 'Passed on' && (await link.locator('.items-log li').allInnerTexts()).some((x) => x.endsWith('You: Passed on'))), (await link.innerText().catch(() => '')).replace(/\s+/g, ' '))
+  check('and nothing is left suggested', await until(async () => !(await groups()).includes('Suggested')), await groups())
 
   // A bot removed while it looks: its look is stopped, and what it would say dropped.
   const gone = (await page.evaluate(() => window.oyakata.createBot({ name: 'Gone', role: 'Go.', projects: [], vendor: 'claude' }))).bot

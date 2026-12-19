@@ -85,7 +85,7 @@ import { watchClaudeNames } from './claudeNames'
 import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage, usageOf } from './usage'
 import { startScheduledTasks } from './scheduledTasks'
-import { allItems, answerKeptItem, cancelBotItems, itemAnswerSent, itemAnswerStarting, itemsSessionStartedWork, onItemsChanged, seeKeptItem, startItems } from './items'
+import { allItems, answerKeptItem, cancelBotItems, itemAnswerSent, itemAnswerStarting, itemsSessionStartedWork, keptItemsGiven, onItemsChanged, seeKeptItem, startItems } from './items'
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots } from './bots'
 import { botWakesRemoved, startBotWakes } from './botWakes'
 import { lookAroundOnce, stopLookAround } from './lookAround'
@@ -846,6 +846,7 @@ app.whenReady().then(async () => {
     context: contextOf,
     usage: (bot) => usageOf(bot.vendor),
     items: allItems,
+    itemsGiven: keptItemsGiven,
     newSessionId: () => newId('s'),
     send: async (id, text) => (await actInWindow(id, { kind: 'mail', text }, PHONE_ACT_MS).catch(() => false)) === true,
     // A bot's agent (Claude Code or Codex) tells a person's prompts from the app's, so its turns can be the bot's

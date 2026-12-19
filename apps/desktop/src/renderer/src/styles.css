@@ -678,6 +678,9 @@ button.p-branch:hover { text-decoration: underline; }
 .create-bot-limits label { margin-top: 4px; }
 .create-bot-limits input[type=number] { width: 7em; }
 .create-bot-limits .create-bot-paused { flex-direction: row; align-items: center; gap: 6px; color: var(--ink); }
+.create-bot-look .create-bot-look-on, .create-bot-look .create-bot-look-focus { flex: 1 1 100%; }
+.create-bot-look .create-bot-look-focus textarea { width: 100%; }
+.create-bot-look .hint { flex: 1 1 100%; margin: 0; }
 /* The agent, model and permission picks: the chips under a chat, drawn as fields. */
 .bot-picks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 8px; row-gap: 4px; margin-top: 10px; }
 .bot-picks > .field-name { grid-row: 1; font-size: 12px; color: var(--muted); }
@@ -970,6 +973,8 @@ button.p-branch:hover { text-decoration: underline; }
 .file-link { display: inline; padding: 0; border: 0; background: none; font: inherit; color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 2px; cursor: pointer; }
 .file-link:hover { text-decoration-color: currentColor; }
 .file-link code { color: inherit; }
+.image-peek { position: fixed; z-index: 60; display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel, var(--bg)); box-shadow: 0 6px 20px rgba(0, 0, 0, .25); pointer-events: none; font-size: 11px; color: var(--muted); }
+.image-peek img { max-width: 192px; max-height: 192px; object-fit: contain; border-radius: 4px; }
 .file-link-problem { color: var(--ask); font-size: 12px; }
 /* A code block: the language and a copy button above, or the button on hover. */
 .code-block { position: relative; background: var(--off-soft); border: 1px solid var(--line); border-radius: 8px; margin: 0 0 8px; min-width: 0; }
@@ -1940,6 +1945,9 @@ button.check-name:hover { text-decoration: underline; }
 .items-detail { padding: 2px 10px 10px 32px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
 .items-detail p { margin: 0; line-height: 1.5; }
 .items-label { color: var(--muted); margin-right: 6px; }
+.items-suggested { display: flex; flex-direction: column; gap: 6px; }
+.items-ask { white-space: pre-wrap; }
+.items-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .items-at { color: var(--muted); font-variant-numeric: tabular-nums; }
 .items-links { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .items-log { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; color: var(--ink); }
