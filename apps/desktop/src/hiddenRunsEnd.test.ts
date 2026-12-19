@@ -9,7 +9,7 @@ const windows = process.platform === 'win32'
 
 /** A command that goes on for a minute, once it runs. */
 const running = () => {
-  const run = runHidden(windows ? 'ping -n 60 127.0.0.1' : 'echo on; sleep 60')
+  const run = runHidden(windows ? 'ping -n 60 127.0.0.1' : "sh -c 'echo on; sleep 60'")
   const ended = new Promise<number | null>((done) => run.onExit(done))
   return new Promise<{ run: typeof run; ended: typeof ended }>((ready) => run.onData(() => ready({ run, ended })))
 }
