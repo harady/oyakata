@@ -152,6 +152,18 @@ export function setBotWorkSession(id: string, sessionId: string): void {
   changed()
 }
 
+/** A bot whose looks failed over and over stops looking around; its other wakes go on. */
+export function stopBotLooking(id: string): void {
+  if (!bots.some((b) => b.id === id && b.lookAround)) return
+  bots = bots.map((b) => {
+    if (b.id !== id) return b
+    const { lookAround: _off, ...rest } = b
+    return rest
+  })
+  save()
+  changed()
+}
+
 /** Pauses a bot that could not be woken, for the person to look at. */
 export function pauseBot(id: string): void {
   if (!bots.some((b) => b.id === id && !b.paused)) return

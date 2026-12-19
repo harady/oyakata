@@ -31,6 +31,8 @@ export const BOT_GATHER_MS = 10 * 60_000
 export const BOT_GATHER_SLOW_MS = 30 * 60_000
 /** Failed wakes in a row after which the bot is paused, and the person told. */
 export const BOT_FAILURES_TO_PAUSE = 3
+/** Failed looks in a row after which it stops looking around (its wakes go on), and the person is told. */
+export const BOT_LOOK_FAILURES_TO_STOP = 10
 /** The extra wakes "Allow 10 more today" gives. */
 export const BOT_EXTRA_WAKES = 10
 /** A work conversation that has read more than this is replaced by a new one (and on a new day). */

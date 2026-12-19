@@ -13,6 +13,10 @@ export interface BotWakeInfo {
   failed?: string
   failedAt?: number
   failedSeen?: boolean
+  /** Why its looks failed in a row, when that stopped it looking around; when that was, and whether the person has seen that in Your turn. */
+  lookFailed?: string
+  lookFailedAt?: number
+  lookFailedSeen?: boolean
   /** How much is kept for it. */
   kept: number
   /** Its wakes today, and how many it has. */
@@ -696,6 +700,8 @@ export interface OyakataApi {
   allowMoreWakes(botId: string): Promise<void>
   /** "Keep paused" in Your turn, for the pause its failed wakes made at `at`. */
   botFailureSeen(botId: string, at: number): void
+  /** "Mark as read" in Your turn, for the stop its failed looks made at `at`. */
+  lookFailureSeen(botId: string, at: number): void
   /** "Resume" in Your turn, for the pause its failed wakes made at `at`: false when that is no longer the pause there. */
   botFailureResume(botId: string, at: number): Promise<boolean>
   mobileStatus(): Promise<MobileStatus>

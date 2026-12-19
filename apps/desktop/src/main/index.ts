@@ -87,7 +87,7 @@ import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage, usageOf } from './usage'
 import { startScheduledTasks } from './scheduledTasks'
 import { allItems, answerKeptItem, cancelBotItems, itemAnswerSent, itemAnswerStarting, itemsSessionStartedWork, keptItemsGiven, onItemsChanged, seeKeptItem, startItems } from './items'
-import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots } from './bots'
+import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
 import { botWakesRemoved, startBotWakes } from './botWakes'
 import { lookAroundOnce, stopLookAround } from './lookAround'
 import { initMobile, mobileApproval, mobileChanged, mobilePush, mobilePushItem, mobileStatus, startMobile } from './mobile'
@@ -860,6 +860,7 @@ app.whenReady().then(async () => {
     inUse: (id) => mailOnItsWay(id) || !!(appState() as AppState | null)?.workbenches.some((w) => sessionsInLayout(w.layout).includes(id)),
     setWorkSession: setBotWorkSession,
     pause: pauseBot,
+    stopLooking: stopBotLooking,
     look: lookAroundOnce,
     changed: () => send('bots:changed'),
   })
