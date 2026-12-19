@@ -1073,6 +1073,7 @@ button.p-branch:hover { text-decoration: underline; }
 .approval-actions .primary { padding: 4px 16px; }
 /* A rule to remember can be long: its button wraps inside a narrow card. */
 .approval-actions > button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.approval-actions > button[data-prefix] { white-space: pre-wrap; }
 .approval-terminal { margin-left: auto; font-size: 12px; }
 /* Messages sent while the agent works, held above the box until it takes them in. */
 .chat-sent { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 4px; }

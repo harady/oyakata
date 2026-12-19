@@ -145,6 +145,9 @@ test('a phone asks only for what the chat does: a message, keys, or Esc', () => 
 test('a phone answers an approval only as the chat does', () => {
   assert.deepEqual(parseMobileAnswer({ behavior: 'allow' }), { behavior: 'allow' })
   assert.deepEqual(parseMobileAnswer({ behavior: 'allow', suggestion: 0 }), { behavior: 'allow', suggestion: 0 })
+  const save = { behavior: 'allow', suggestion: 0, saveCodexRule: true }
+  assert.deepEqual(parseMobileAnswer(save), save)
+  assert.equal(parseMobileAnswer({ behavior: 'allow', saveCodexRule: true }), null)
   assert.deepEqual(parseMobileAnswer({ behavior: 'deny', extra: 1 }), { behavior: 'deny' })
   assert.deepEqual(parseMobileAnswer({ behavior: 'plan', approve: true, mode: 'acceptEdits' }), { behavior: 'plan', approve: true, mode: 'acceptEdits' })
   assert.deepEqual(parseMobileAnswer({ behavior: 'plan', approve: false, feedback: 'smaller steps' }), { behavior: 'plan', approve: false, feedback: 'smaller steps' })

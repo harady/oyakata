@@ -307,9 +307,23 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         await waitForSignal(${JSON.stringify(sendFourthApproval)})
         asked.set('fourth-change', 'fourth')
         out({ method: 'item/fileChange/requestApproval', id: 'fourth-change', params: { threadId, turnId: turn, itemId: 'patch-2', reason: 'Check the fourth change' } })
-      } else if (text === 'run') {
+      } else if (text === 'run' || text === 'skip command') {
         asked.set(100 + n, 'run')
-        out({ method: 'item/commandExecution/requestApproval', id: 100 + n, params: { kind: 'command', threadId, turnId: turn, itemId: 'exec-1', startedAtMs: 1, command: 'echo hi > c.txt', cwd: m.params.cwd ?? '', reason: null } })
+        out({ method: 'item/commandExecution/requestApproval', id: 100 + n, params: { kind: 'command', threadId, turnId: turn, itemId: 'exec-' + turn, startedAtMs: 1, command: 'echo hi > c.txt', cwd: m.params.cwd ?? '', reason: null, availableDecisions: ['accept', 'cancel'] } })
+      } else if (text === 'save rule') {
+        const prefix = ['git', 'status']
+        asked.set('save-rule', 'save-rule')
+        out({ method: 'item/commandExecution/requestApproval', id: 'save-rule', params: {
+          kind: 'command', threadId, turnId: turn, itemId: 'status', startedAtMs: 1, command: 'git status --short',
+          cwd: process.cwd(), proposedExecpolicyAmendment: prefix,
+          availableDecisions: ['accept', { acceptWithExecpolicyAmendment: { execpolicy_amendment: prefix } }, 'cancel'],
+        } })
+      } else if (text === 'retry once' || text === 'stop retry') {
+        const params = { kind: 'command', threadId, turnId: turn, itemId: 'cmd-' + turn, startedAtMs: 1,
+          command: 'echo sample', cwd: process.cwd(), environmentId: null, availableDecisions: ['accept', 'cancel'] }
+        const id = 'initial-' + turn
+        asked.set(id, { params })
+        out({ method: 'item/commandExecution/requestApproval', id, params })
       } else if (text === 'ask') {
         asked.set('q' + n, 'ask')
         out({ method: 'item/tool/requestUserInput', id: 'q' + n, params: { threadId, turnId: turn, itemId: 'ask-1', isBlocking: true, questions: [{ id: 'color', header: 'Color', question: 'Which color?', isOther: true, isSecret: false, options: [{ label: 'Red', description: 'r' }, { label: 'Blue', description: 'b' }] }] } })
@@ -344,7 +358,19 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
     } else if (m.id !== undefined && asked.has(m.id)) {
       const was = asked.get(m.id)
       asked.delete(m.id)
-      if (was === 'run') await reply('Ran it: ' + m.result?.decision + '.')
+      if (was.params) {
+        // Codex 0.179 retries outside the sandbox with another request for the same command item.
+        if (m.result?.decision !== 'accept') throw new Error('Expected approval for the sandboxed command')
+        const id = 'retry-' + turn
+        asked.set(id, 'retry')
+        out({ method: 'item/commandExecution/requestApproval', id, params: { ...was.params,
+          startedAtMs: 2, approvalId: randomUUID(), reason: 'command failed; retry without sandbox?' } })
+        out({ method: 'serverRequest/resolved', params: { threadId, requestId: m.id } })
+        continue
+      }
+      if (was === 'retry') await reply('Retry decision: ' + m.result?.decision + '.')
+      if (was === 'run') await reply('Command decision: ' + m.result?.decision + '.')
+      if (was === 'save-rule') await reply('Received the rule decision.')
       if (was === 'last') await reply('Reviewed the requests.')
       if (was === 'ask') await reply('You chose ' + (m.result?.answers?.color?.answers ?? []).join(', ') + '.')
       if (was.endsWith(' access')) await reply('Received the decision.')
@@ -548,7 +574,7 @@ async function checkAdoptedHandoff() {
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CODEX_HOME: codexHome, OYAKATA_KEEP_SESSIONS: '0' },
+  env: { ...process.env, OYAKATA_MOBILE_PORT: '0', OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CODEX_HOME: codexHome, OYAKATA_KEEP_SESSIONS: '0' },
 })
 const capture = (name) => captureWindow(app, join(shotsDir, name))
 try {
@@ -715,15 +741,79 @@ try {
   writeFileSync(finishOrdinaryCompactPrompt, '')
   await settled(page)
 
-  await box.fill('run')
-  await box.press('Enter')
   const allow = page.locator('.composer .approval').filter({ hasText: 'wants to use' })
-  check('a command to allow shows as an approval', await until(async () => (await allow.count()) === 1))
-  check('with Codex’s own choice to stop asking', (await allow.getByRole('button', { name: /don.t ask again this session/ }).count()) === 1)
-  check('and no terminal to show', (await allow.getByText('Show terminal').count()) === 0)
-  await allow.getByRole('button', { name: 'Yes', exact: true }).click()
-  check('allowing it goes back by its ID', await until(async () => (await page.locator('.chat-list').innerText()).includes('Ran it: accept.')))
-  await settled(page)
+  for (const [prompt, button, decision] of [['run', 'Yes', 'accept'], ['skip command', 'No', 'decline']]) {
+    await box.fill(prompt)
+    await box.press('Enter')
+    await allow.waitFor()
+    check('an ordinary command offers only Yes and No', (await allow.getByRole('button').allInnerTexts()).join('|') === 'Yes|No')
+    await allow.getByRole('button', { name: button, exact: true }).click()
+    check('an ordinary command receives ' + decision, await until(async () =>
+      (await page.locator('.chat-list').innerText()).includes('Command decision: ' + decision + '.')))
+    await settled(page)
+  }
+
+  // A paired phone answers the same card. Only the stand-in receives the proposed rule.
+  const address = await page.evaluate(async () => {
+    const { port } = await window.oyakata.mobileOpen(true)
+    const { code } = await window.oyakata.mobilePair()
+    return 'http://127.0.0.1:' + port + '/#pair=' + code
+  })
+  const opening = app.waitForEvent('window')
+  await app.evaluate(({ BrowserWindow }, url) => {
+    const w = new BrowserWindow({ width: 375, height: 812, x: -32000, y: -32000, show: false, skipTaskbar: true, focusable: false, webPreferences: { backgroundThrottling: false } })
+    w.once('ready-to-show', () => w.showInactive())
+    void w.loadURL(url)
+  }, address)
+  const phone = await opening
+  try {
+    await phone.locator('.phone-session', { hasText: 'Codex chat only' }).click()
+    await box.fill('save rule')
+    await box.press('Enter')
+    const label = /don't ask again for commands that start with “git status” \(saved in Codex settings across chats and folders\)/
+    const save = phone.locator('.phone-chat .approval').getByRole('button', { name: label })
+    await save.waitFor()
+    check('both cards name the exact prefix and say where it will be saved',
+      await allow.getByRole('button', { name: label }).isVisible() &&
+      await save.evaluate((b) => b.scrollWidth <= b.clientWidth && b.getBoundingClientRect().right <= innerWidth))
+    for (const [target, name] of [[page, 'codex-command-prefix.png'], [phone, 'codex-command-prefix-phone.png']]) {
+      const window = await app.browserWindow(target)
+      const png = await window.evaluate(async (w) => {
+        w.webContents.invalidate()
+        await new Promise((done) => setTimeout(done, 300))
+        return (await w.webContents.capturePage()).toPNG().toString('base64')
+      })
+      await window.dispose()
+      writeFileSync(join(shotsDir, name), Buffer.from(png, 'base64'))
+    }
+    await save.click()
+    check('the phone returns the offered rule to the waiting command', await until(() =>
+      JSON.stringify(sent().find((m) => m.id === 'save-rule')?.result?.decision) ===
+        JSON.stringify({ acceptWithExecpolicyAmendment: { execpolicy_amendment: ['git', 'status'] } })))
+    await settled(page)
+  } finally {
+    await phone.close()
+    await page.evaluate(() => window.oyakata.mobileOpen(false))
+  }
+
+  for (const [prompt, button, decision] of [['retry once', 'Yes', 'accept'], ['stop retry', 'No', 'decline']]) {
+    await box.fill(prompt)
+    await box.press('Enter')
+    const command = allow.filter({ hasText: 'echo sample' })
+    await command.waitFor()
+    const original = await page.evaluate(async () => (await window.oyakata.pendingApprovals()).find((r) => r.detail.includes('echo sample')).id)
+    if (button === 'Yes') await capture('codex-command-initial.png')
+    await command.getByRole('button', { name: 'Yes', exact: true }).click()
+    const retry = command.filter({ hasText: 'retry without sandbox?' })
+    await retry.waitFor()
+    check('the retry waits for its own decision and offers no session grant', (await retry.getByRole('button').count()) === 2 &&
+      !(await page.evaluate((id) => window.oyakata.answerApproval(id, { behavior: 'allow' }), original)) && await retry.isVisible())
+    if (button === 'Yes') await capture('codex-command-retry.png')
+    await retry.getByRole('button', { name: button, exact: true }).click()
+    check('the retry receives ' + decision + ' by its own request ID', await until(async () =>
+      (await page.locator('.chat-list').innerText()).includes('Retry decision: ' + decision + '.')))
+    await settled(page)
+  }
 
   await box.fill('background')
   await box.press('Enter')

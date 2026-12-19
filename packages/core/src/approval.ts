@@ -59,7 +59,12 @@ export interface ApprovalRequest {
 }
 
 export type ApprovalAnswer =
-  | { behavior: 'allow'; suggestion?: number }
+  | {
+      behavior: 'allow'
+      suggestion?: number
+      /** Only a card that showed the lasting effect can choose a Codex rule. */
+      saveCodexRule?: true
+    }
   | { behavior: 'deny' }
   /** A question's answers, for a request asked in the stream mode. */
   | { behavior: 'answer'; selections: AskSelection[] }

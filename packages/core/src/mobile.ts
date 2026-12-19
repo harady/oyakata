@@ -62,7 +62,13 @@ export function parseMobileAnswer(raw: unknown): ApprovalAnswer | null {
   const a = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
   if (!a) return null
   if (a.behavior === 'deny') return { behavior: 'deny' }
-  if (a.behavior === 'allow') return Number.isInteger(a.suggestion) && (a.suggestion as number) >= 0 && (a.suggestion as number) < 20 ? { behavior: 'allow', suggestion: a.suggestion as number } : { behavior: 'allow' }
+  if (a.behavior === 'allow') {
+    const suggestion = a.suggestion
+    if (typeof suggestion === 'number' && Number.isInteger(suggestion) && suggestion >= 0 && suggestion < 20) {
+      return a.saveCodexRule === true ? { behavior: 'allow', suggestion, saveCodexRule: true } : { behavior: 'allow', suggestion }
+    }
+    return a.saveCodexRule === true ? null : { behavior: 'allow' }
+  }
   if (a.behavior === 'plan' && a.approve === true) return typeof a.mode === 'string' && /^[A-Za-z]{1,40}$/.test(a.mode) ? { behavior: 'plan', approve: true, mode: a.mode } : { behavior: 'plan', approve: true }
   if (a.behavior === 'plan' && a.approve === false && typeof a.feedback === 'string' && a.feedback.length <= 20_000) return { behavior: 'plan', approve: false, feedback: a.feedback }
   if (a.behavior === 'answer' && Array.isArray(a.selections) && a.selections.length <= 20) {

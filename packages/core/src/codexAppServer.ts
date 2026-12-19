@@ -56,7 +56,7 @@ export type CodexServerEvent =
   /** A whole message an agent wrote, in any conversation. */
   | { kind: 'agent-message'; threadId: string; text: string }
   /** A command or a file change to allow. */
-  | { kind: 'approval'; rpcId: RpcId; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string }
+  | { kind: 'approval'; rpcId: RpcId; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string; choices?: CommandChoice[] }
   | { kind: 'permissions'; rpcId: RpcId; threadId: string; turnId: string; reason: string; permissions: CodexPermissionGrant; preview: TurnPermissions }
   /** Questions to answer (request_user_input). */
   | { kind: 'question'; rpcId: RpcId; itemId: string; questions: CodexQuestion[] }
@@ -314,7 +314,32 @@ function approval(id: RpcId, method: string, p: Record<string, unknown>): CodexS
   const command = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw.filter((c): c is string => typeof c === 'string').join(' ') : ''
   const shown = command ? codexToolSummary('shell', JSON.stringify({ command })).summary || command : 'A command'
   const reason = str(p.reason)
-  return [{ kind: 'approval', rpcId: id, method, itemId, toolName: 'Shell', summary: shown, detail: clip([command, reason].filter(Boolean).join('\n\n') || shown) }]
+  // A sandbox retry can share the command item. Keep its reason visible even for a long command.
+  const parts = str(p.approvalId) ? [reason, command] : [command, reason]
+  const detail = clip(parts.filter(Boolean).join('\n\n') || shown)
+  // Only the server's choices authorize a lasting rule. Do not infer one from the command.
+  if (p.availableDecisions != null && (!Array.isArray(p.availableDecisions) || !p.availableDecisions.includes('accept'))) {
+    return [{ kind: 'unsupported-request', rpcId: id, method }]
+  }
+  const choices = Array.isArray(p.availableDecisions) ? commandChoices(p.availableDecisions, p.proposedExecpolicyAmendment) : undefined
+  return [{ kind: 'approval', rpcId: id, method, itemId, toolName: 'Shell', summary: shown, detail, choices }]
+}
+
+type CommandChoice = 'acceptForSession' | { acceptWithExecpolicyAmendment: { execpolicy_amendment: string[] } }
+
+/** Keep the exact arguments for the reply. Skip empty, multiline or invisible control arguments. */
+function commandChoices(decisions: unknown[], proposed: unknown): CommandChoice[] {
+  const choices: CommandChoice[] = []
+  for (const decision of decisions) {
+    if (decision === 'acceptForSession') choices.push(decision)
+    if (!isRecord(decision) || !isRecord(decision.acceptWithExecpolicyAmendment)) continue
+    const prefix = decision.acceptWithExecpolicyAmendment.execpolicy_amendment
+    if (!Array.isArray(prefix) || !prefix.length || !prefix.every((arg): arg is string =>
+      typeof arg === 'string' && arg.trim() !== '' && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(arg))) continue
+    if (proposed != null && (!Array.isArray(proposed) || proposed.length !== prefix.length || prefix.some((arg, i) => arg !== proposed[i]))) continue
+    choices.push({ acceptWithExecpolicyAmendment: { execpolicy_amendment: prefix } })
+  }
+  return choices
 }
 
 const clip = (text: string) => (text.length > DETAIL_LIMIT ? `${text.slice(0, DETAIL_LIMIT)}\n… (${text.length - DETAIL_LIMIT} more characters)` : text)
@@ -405,6 +430,19 @@ const ALLOW_FOR_SESSION: PermissionSuggestion = { label: "Yes, and don't ask aga
 
 export type CodexServerAsk = Extract<CodexServerEvent, { kind: 'approval' | 'permissions' | 'question' }>
 
+// A server without a decision list keeps the older session option.
+function choicesFor(ask: Extract<CodexServerAsk, { kind: 'approval' }>): CommandChoice[] {
+  return ask.choices ?? ['acceptForSession']
+}
+
+function commandSuggestion(choice: CommandChoice): PermissionSuggestion {
+  if (choice === 'acceptForSession') return ALLOW_FOR_SESSION
+  const args = choice.acceptWithExecpolicyAmendment.execpolicy_amendment
+  const prefix = args.map((arg) => /[\s"'“”]/u.test(arg) ? JSON.stringify(arg) : arg).join(' ')
+  const label = `Yes, and don't ask again for commands that start with “${prefix}” (saved in Codex settings across chats and folders)`
+  return { label, update: { codexPrefix: prefix } }
+}
+
 /** The chat's approval for what Codex asks (see claudeStreamApproval). */
 export function codexServerApproval(id: string, sessionId: string, ask: CodexServerAsk): ApprovalRequest {
   if (ask.kind === 'permissions') {
@@ -419,7 +457,8 @@ export function codexServerApproval(id: string, sessionId: string, ask: CodexSer
     }))
     return { id, sessionId, toolName: 'request_user_input', summary: questions[0]?.question ?? '', detail: '', suggestions: [], answerInTerminal: false, viaStream: true, questions }
   }
-  return { id, sessionId, toolName: ask.toolName, summary: ask.summary, detail: ask.detail, suggestions: [ALLOW_FOR_SESSION], answerInTerminal: false, viaStream: true }
+  const suggestions = choicesFor(ask).map(commandSuggestion)
+  return { id, sessionId, toolName: ask.toolName, summary: ask.summary, detail: ask.detail, suggestions, answerInTerminal: false, viaStream: true }
 }
 
 /** The line that answers what Codex asked. No answer declines it, so Codex never waits on the app. */
@@ -442,9 +481,18 @@ export function codexServerAnswerLine(ask: CodexServerAsk, answer: ApprovalAnswe
     return JSON.stringify({ id: ask.rpcId, result: { answers } })
   }
   const legacy = ask.method === 'execCommandApproval' || ask.method === 'applyPatchApproval'
-  const decision = answer?.behavior === 'allow' ? (answer.suggestion === 0 ? 'acceptForSession' : 'accept') : 'decline'
-  // The older requests take the older words.
-  const legacyDecision = { accept: 'approved', acceptForSession: 'approved_for_session', decline: 'denied' }[decision]
+  // "No" declines this command. "cancel" would also interrupt the turn.
+  let decision: CommandChoice | 'accept' | 'decline' = 'decline'
+  if (answer?.behavior === 'allow') {
+    if (answer.suggestion === undefined && !answer.saveCodexRule) decision = 'accept'
+    else if (answer.suggestion !== undefined && Number.isInteger(answer.suggestion)) {
+      // An older card can return an index alone. Never turn that into a persistent grant.
+      const choice = choicesFor(ask)[answer.suggestion]
+      if (choice === 'acceptForSession' && !answer.saveCodexRule) decision = choice
+      if (typeof choice === 'object' && answer.saveCodexRule === true) decision = choice
+    }
+  }
+  const legacyDecision = decision === 'accept' ? 'approved' : decision === 'acceptForSession' ? 'approved_for_session' : 'denied'
   return JSON.stringify({ id: ask.rpcId, result: { decision: legacy ? legacyDecision : decision } })
 }
 

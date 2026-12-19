@@ -1669,6 +1669,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Yes, and switch to plan mode': 'はい、プランモードに切り替え',
   'Yes, and ask every time': 'はい、毎回確認する',
   'Yes, and switch to {mode}': 'はい、{mode} に切り替え',
+  "Yes, and don't ask again for commands that start with “{prefix}” (saved in Codex settings across chats and folders)": 'はい、「{prefix}」で始まるコマンドは今後確認しない（Codex の設定に保存し、ほかの会話やフォルダにも適用）',
   "Yes, and don't ask again this session": 'はい、このセッションでは今後確認しない',
   "Yes, and don't ask again this session for {rules}": 'はい、このセッションでは {rules} を今後確認しない',
   "Yes, and don't ask again for {rules}": 'はい、{rules} は今後確認しない',
