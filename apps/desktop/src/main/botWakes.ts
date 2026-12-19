@@ -29,7 +29,7 @@ import {
   type VendorUsage,
 } from '@oyakata/core'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace.ts'
-import { isTestRun } from './hiddenRun'
+import { isTestRun } from './hiddenRun.ts'
 import type { BotWakeInfo } from '../shared/api'
 
 interface BotKept {
@@ -376,7 +376,9 @@ async function wake(bot: Bot, k: BotKept, now: number): Promise<void> {
   const given = message.given
   try {
     const was = bot.workSessionId ? p.session(bot.workSessionId) : undefined
-    const stale = !bot.workSessionId || !was || was.archived === true || botWorkConversationStale(k.workStartedAt ?? 0, now, p.context(bot.workSessionId)?.used)
+    // Replaced, the last one is stopped: not while something it started goes on in the background, which would end with it.
+    const last = bot.workSessionId
+    const stale = !last || !was || was.archived === true || (p.status(last) !== 'background' && botWorkConversationStale(k.workStartedAt ?? 0, now, p.context(last)?.used))
     let sessionId = bot.workSessionId ?? ''
     if (stale) {
       // Its id is the bot's before the conversation starts, so it starts as the bot's (its role, its permissions).

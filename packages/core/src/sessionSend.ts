@@ -311,13 +311,17 @@ function listed(state: AppState): Session[] {
 
 /**
  * The session `--to` names: by its name as shown, else by its ID, else by its name in any case.
- * Two by the same name are told apart by their IDs, which the answer gives.
+ * Two by the same name are told apart by their IDs, which the answer gives. One put away (archived)
+ * does not stand in the way of one there now by the same name (a bot's conversation and its earlier
+ * ones): it is found only when nothing else is, to say that it is put away.
  */
 export function findSession(state: AppState, to: string): { session: Session } | { error: string } {
   const want = to.trim()
   const candidates = state.sessions.filter((s) => !s.draft)
-  const byName = candidates.filter((s) => s.title === want)
-  const found = byName.length ? byName : candidates.filter((s) => s.id === want).length ? candidates.filter((s) => s.id === want) : candidates.filter((s) => s.title.toLowerCase() === want.toLowerCase())
+  const there = candidates.filter((s) => !s.archived)
+  const inAnyCase = (s: Session) => s.title.toLowerCase() === want.toLowerCase()
+  const tries = [there.filter((s) => s.title === want), candidates.filter((s) => s.id === want), there.filter(inAnyCase), candidates.filter(inAnyCase).slice(0, 1)]
+  const found = tries.find((t) => t.length) ?? []
   if (found.length > 1) {
     return { error: `oyakata: ${found.length} sessions are named "${want}"; give one by its ID: ${found.map((s) => `--to ${s.id}`).join(' or ')}` }
   }

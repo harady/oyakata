@@ -2,7 +2,8 @@
 // not typed into its conversation with the person, and given together, once they have waited, to a
 // work conversation of its own, made in its folder and listed nowhere. Past its wakes for the day
 // it waits for tomorrow, or for more the person allows; a work conversation that cannot start
-// three times pauses it, saying why, in its row and in Your turn.
+// three times pauses it, saying why, in its row and in Your turn. On a new day a new work
+// conversation takes the place of the last, which is stopped.
 //
 //   pnpm build && node e2e/bot-wakes.e2e.mjs
 //
@@ -57,7 +58,7 @@ if (args[0] === 'auth' || args.includes('--version')) {
 const data = ${JSON.stringify(data)}
 // Told to by the check, an agent started in a bot's folder fails at once.
 if (existsSync(join(data, 'fail-in-bot-folders')) && /[\\\\/]bots[\\\\/]/.test(process.cwd())) process.exit(1)
-if (process.env.OYAKATA_CLI_URL) writeFileSync(join(data, 'where-' + process.env.OYAKATA_SESSION_ID + '.json'), JSON.stringify({ url: process.env.OYAKATA_CLI_URL, session: process.env.OYAKATA_SESSION_ID }))
+if (process.env.OYAKATA_CLI_URL) writeFileSync(join(data, 'where-' + process.env.OYAKATA_SESSION_ID + '.json'), JSON.stringify({ url: process.env.OYAKATA_CLI_URL, session: process.env.OYAKATA_SESSION_ID, pid: process.pid }))
 const out = (o) => process.stdout.write(JSON.stringify({ session_id: 'stand-in', ...o }) + '\\n')
 out({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: [] })
 let rest = ''
@@ -212,6 +213,29 @@ try {
     return !!id && heard(id).some((t) => t.includes('Fourth.'))
   }, 120_000), JSON.stringify(await deskInfo()))
   check('and is not paused', !(await deskNow())?.paused && !(await deskInfo())?.failed)
+
+  // On a new day its work conversation is replaced: the last one is stopped, and the name the bot's
+  // messages are answered to is the new one's.
+  const running = (pid) => {
+    try {
+      process.kill(pid, 0)
+      return true
+    } catch {
+      return false
+    }
+  }
+  const last = JSON.parse(read(join(data, `where-${workId}.json`)))
+  check('(its work conversation runs)', running(last.pid))
+  await app.evaluate(() => {
+    const now = Date.now
+    Date.now = () => now() + 24 * 3_600_000
+  })
+  await asPlain('session', 'send', '--to', 'News · Work', 'A new day.')
+  const nextId = async () => (await botNow()).workSessionId
+  check('on a new day, it is given what came in a new work conversation', await until(async () => (await nextId()) !== workId && heard(await nextId()).some((t) => t.includes('A new day.')), 60_000), await nextId())
+  check('the last one is stopped', await until(() => !running(last.pid), 15_000), String(last.pid))
+  const again = await asPlain('session', 'send', '--to', 'News · Work', 'And again.')
+  check('and one put away by the same name is not in the way of it', again.ok === true && /^Kept for the bot "News"/.test(again.message), JSON.stringify(again))
 } finally {
   await app.close().catch(() => {})
 }

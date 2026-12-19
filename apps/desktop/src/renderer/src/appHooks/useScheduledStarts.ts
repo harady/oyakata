@@ -37,7 +37,7 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
   /**
    * A bot's wake: what came in for it, given to its work conversation in its folder, started first
    * (it is not running). A new one is listed (in no pane, not marked unread: it is the bot's, not
-   * the person's), the last put away. Whether the words went.
+   * the person's), the last stopped and put away. Whether the words went.
    */
   const startBotWork = async (b: BotWorkStart, stillWanted: () => boolean): Promise<{ ok: true; sessionId: string; sent: boolean } | { ok: false; error: string }> => {
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -57,6 +57,8 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
       )
       const input = { id: b.sessionId, vendor: bot.vendor, cwd: bot.folder, title: t('{name} · Work', { name: bot.name }), launch, now: Date.now(), view: newSessionView(current.settings, bot.vendor, 'chat') }
       session = addStartedSession(stateRef.current ?? current, '', input).session
+      // Put away, as by the person, it does not go on running where nobody sees it.
+      if (b.previous) terminals.dispose(b.previous)
       update((s) => {
         const made = addStartedSession(s, '', input).state
         return b.previous && made.sessions.some((x) => x.id === b.previous && !x.archived) ? archiveSession(made, b.previous) : made
