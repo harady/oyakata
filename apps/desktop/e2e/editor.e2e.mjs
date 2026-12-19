@@ -600,6 +600,20 @@ try {
   await quoteAction.click({ timeout: 5000 })
   check('the right-click item quotes the selected lines', await until(page, async () =>
     (await recentBox.inputValue({ timeout: 500 })).endsWith('> @src/reference.ts#L1-2\n> const first = 10\n> const second = 20\n\n')))
+  // A rendered document has no lines: the quote names the file only.
+  writeFileSync(join(work, 'src', 'quoted.md'), '# Quoted\n\nThe second paragraph says something.\n')
+  await page.keyboard.press(command('Control+P'))
+  await palette.locator('input').fill('quoted.md')
+  await palette.getByRole('option').filter({ hasText: 'quoted.md' }).waitFor({ timeout: 8_000 })
+  await palette.locator('input').press('Enter')
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
+  await page.getByRole('article', { name: 'Preview' }).getByText('The second paragraph says something.').click({ clickCount: 3 })
+  const previewOffer = page.locator('.quote-selection-fixed')
+  check('a selection in a rendered document offers to add it to the chat', await until(page, async () => (await previewOffer.count()) === 1))
+  await previewOffer.click()
+  check('the quote from a document names the file', await until(page, async () =>
+    (await recentBox.inputValue({ timeout: 500 })).endsWith('> @src/quoted.md\n> The second paragraph says something.\n\n')),
+    await recentBox.inputValue({ timeout: 500 }).catch(() => 'Editor still shown'))
   await sourceTab.click()
   await page.locator('.pane .tab', { hasText: 'First chat' }).click()
   check('another chat retains its own draft', (await firstBox.inputValue()) === 'Keep this first draft')
