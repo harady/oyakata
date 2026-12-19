@@ -459,13 +459,29 @@ export function firstPromptOf(vendor: HistoryVendor, head: string, whole: boolea
   return ''
 }
 
-/**
- * Whether a line says it was written at `time` or before: Claude Code and Codex say `timestamp`,
- * Antigravity `created_at`. A line that gives no time does not say so.
- */
-function writtenBy(line: string, time: number): boolean {
+/** How far past the end of a turn its last lines may be dated: the agent's clock and ours differ by a few ms. */
+export const TURN_END_SLACK_MS = 1000
+
+/** The line's own time, or NaN when it gives none. */
+function lineTime(line: string): number {
   const o = parse(line)
-  return !!o && Date.parse(str(o.timestamp) || str(o.created_at)) <= time
+  return o ? Date.parse(str(o.timestamp) || str(o.created_at)) : NaN
+}
+
+/**
+ * Drops the lines after `until` from the end of `lines`, with a little slack (the answer that ended
+ * the turn may be dated a few ms after it) that never reaches into the next turn: lines from a
+ * question asked after `until` on do not count.
+ */
+function cutAfter(vendor: HistoryVendor, lines: string[], until: number): void {
+  let keep = lines.length
+  while (keep > 0 && !(lineTime(lines[keep - 1]!) <= until + TURN_END_SLACK_MS)) keep--
+  // Within the slack: stop at a question that came after `until`.
+  for (let i = keep - 1; i >= 0 && lineTime(lines[i]!) > until; i--) {
+    const entries = vendor === 'grok' || vendor === 'antigravity' ? [turnOfLine(vendor, lines[i]!)] : vendor === 'claude' ? parseClaudeTranscriptLine(lines[i]!) : parseCodexRolloutLine(lines[i]!)
+    if (entries.some((e) => e && ('who' in e ? e.who === 'user' : e.kind === 'user'))) keep = i
+  }
+  lines.length = keep
 }
 
 /**
@@ -476,7 +492,7 @@ export function latestTurnsOf(vendor: HistoryVendor, tail: string, whole: boolea
   const turns: PastTurn[] = []
   const lines = wholeLines(tail, 'tail', whole)
   // Lines with no time of their own lie among later ones too: they go with them.
-  if (until !== undefined) while (lines.length && !writtenBy(lines[lines.length - 1]!, until)) lines.pop()
+  if (until !== undefined) cutAfter(vendor, lines, until)
   if (vendor === 'grok' || vendor === 'antigravity') {
     for (let i = lines.length - 1; i >= 0 && turns.length < count; i--) {
       const turn = turnOfLine(vendor, lines[i]!)
