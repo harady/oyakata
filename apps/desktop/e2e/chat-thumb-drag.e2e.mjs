@@ -160,6 +160,25 @@ process.stdin.resume()
       assert.ok(!over && Math.abs(thumb - by) < 12, `let go while moving ${by} px, the thumb went ${thumb} px`)
       assert.ok(Math.abs(rows[0].turn / TURNS - at) < 0.08, `with the turns there: turn ${rows[0].turn} at ${Math.round(at * 100)}%`)
     }
+    // The same with the last of the drag not told to the page yet as the button is let go.
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x, y - 20, { steps: 3 })
+    await page.waitForTimeout(200)
+    const wanted = await list.evaluate((el) => {
+      el.scrollTop += Math.round(el.scrollHeight / 20)
+      const to = el.scrollTop
+      window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+      return to / (el.scrollHeight - el.clientHeight)
+    })
+    await page.waitForTimeout(500)
+    await page.mouse.up()
+    const ended = await geometry()
+    const endedAt = ended.top / (ended.height - ended.view)
+    console.log(`${name}: let go before the last of a drag was heard of: at ${(wanted * 100).toFixed(1)}%, then ${(endedAt * 100).toFixed(1)}%`)
+    assert.ok(Math.abs(endedAt - wanted) * track < 12, 'let go before the last of the drag was heard of, the view is where it ended')
+    assert.ok(Math.abs((await shown()).rows[0].turn / TURNS - endedAt) < 0.08, 'with the turns there')
+    y = from - (start.top / (start.height - start.view) - endedAt) * track
     // Taken away from the pointer, with no button heard to be let go: the list is seen again, where it was.
     await page.mouse.move(x, y)
     await page.mouse.down()
