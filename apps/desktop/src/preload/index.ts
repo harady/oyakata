@@ -216,6 +216,7 @@ const api: OyakataApi = {
   setLanguage: (language) => ipcRenderer.send('language:set', language),
   copyText: (text) => ipcRenderer.send('clipboard:write', text),
   copyFile: (path) => ipcRenderer.invoke('clipboard:file', path),
+  saveCopy: (path, cwd) => ipcRenderer.invoke('file:save-copy', path, cwd),
   workingAtStart: () => ipcRenderer.invoke('working:atStart'),
   goOnTurn: (sessionId: string, shown: boolean, since?: number) => ipcRenderer.invoke('go-on:turn', sessionId, shown, since),
   startTurn: (sessionId: string, since: number) => ipcRenderer.invoke('start:turn', sessionId, since),

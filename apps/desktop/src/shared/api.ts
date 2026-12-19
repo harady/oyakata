@@ -989,6 +989,8 @@ export interface OyakataApi {
    * is there, else why not, in words to show.
    */
   copyFile(path: string): Promise<string>
+  /** Asks where to save a copy of a file (a picture the chat names, say), then saves it; resolves to why it could not, or '' (also when the person cancels). */
+  saveCopy(path: string, cwd?: string): Promise<string>
   /** The sessions that were in the middle of a turn when the app last went away. */
   workingAtStart(): Promise<string[]>
   /**

@@ -2,10 +2,10 @@
 // windows and workbenches, sessions and their terminals, the oyakata command, phones and more.
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme } from 'electron'
 import { existsSync, readFileSync, type Stats } from 'node:fs'
-import { mkdir, stat } from 'node:fs/promises'
+import { copyFile, mkdir, stat } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { freemem, homedir, totalmem } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId } from '@oyakata/core'
 import type { AgentEvent, AppInfo, SpawnReply, SpawnRequest } from '../../shared/api'
 import { execFileHidden } from '../../shared/hiddenChild'
@@ -43,6 +43,7 @@ import { type AppWindow, appWindows, closesToTray, ending, exitedSessions, hidde
 import { mobileChanged } from '../mobile'
 import { openLocalPath, openUrl, revealPath } from '../outsideApp'
 import { scheduledDone, scheduledQueue } from '../pageActs'
+import { isTestRun } from '../hiddenRun'
 import { isFullPath, isLocalPath, previewProjectRoot, sessionPath } from '../pathChecks'
 import { imagePeek } from '../imagePeek'
 import { pipeCommand } from '../pipeCommand'
@@ -392,6 +393,30 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     const r = await copyFileToClipboard(path, hiddenWindow)
     if (r.ok) return ''
     return r.reason === 'not-a-file' ? 'Only a file can be copied, not a folder.' : r.reason === 'unsupported' ? 'Copying a file needs wl-copy or xclip.' : 'The file could not be put on the clipboard.'
+  })
+  // A copy of a file, saved where the person picks (a test run names the place by OYAKATA_SAVE_COPY_TO, as no one is there to pick).
+  ipcMain.handle('file:save-copy', async (e, path: unknown, cwd: unknown) => {
+    const full = sessionPath(path, cwd)
+    if (!full) return 'No file'
+    try {
+      if (!(await stat(full)).isFile()) return 'Only a file can be saved, not a folder.'
+    } catch {
+      return 'The file is not there'
+    }
+    let to = isTestRun() ? process.env.OYAKATA_SAVE_COPY_TO : undefined
+    if (!to) {
+      const window = BrowserWindow.fromWebContents(e.sender)
+      const options = { defaultPath: join(app.getPath('downloads'), basename(full)) }
+      const picked = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options)
+      if (picked.canceled || !picked.filePath) return ''
+      to = picked.filePath
+    }
+    try {
+      await copyFile(full, to)
+      return ''
+    } catch {
+      return 'The file could not be saved there.'
+    }
   })
   ipcMain.handle('attachment:save', (_e, data: unknown, mime: unknown) => saveAttachment(app.getPath('userData'), data, mime))
   registerDraftAttachmentsIpc(ipcMain, draftAttachments)

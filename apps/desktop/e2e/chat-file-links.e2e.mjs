@@ -1,6 +1,6 @@
 // A chat link opens the requested editor location only in the tab that received it.
 import assert from 'node:assert/strict'
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -70,7 +70,7 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
 const app = await electron.launch({
   executablePath: createRequire(join(appDir, 'package.json'))('electron'),
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: config },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: config, OYAKATA_SAVE_COPY_TO: join(userData, 'saved-white.png') },
 })
 try {
   const page = await app.firstWindow()
@@ -181,6 +181,23 @@ try {
     return { left: image.left - body.left, right: body.right - image.right, top: image.top - body.top, bottom: body.bottom - image.bottom, x: body.left, y: body.top }
   })
   assert.ok(Math.min(around.left, around.right, around.top, around.bottom) >= 16, `dark to press is left all around the picture: ${JSON.stringify(around)}`)
+  // Right-clicking the picture offers its file's menu, with saving a copy of it.
+  await picture.locator('.image-viewer-canvas img').click({ button: 'right' })
+  const pictureMenu = page.locator('.link-menu')
+  await pictureMenu.getByRole('menuitemradio', { name: 'Copy path' }).waitFor()
+  await pictureMenu.getByRole('menuitemradio', { name: 'Save as…' }).click()
+  const savedCopy = join(userData, 'saved-white.png')
+  for (let i = 0; i < 100 && !existsSync(savedCopy); i++) await new Promise((r) => setTimeout(r, 100))
+  assert.ok(readFileSync(savedCopy).equals(readFileSync(join(cwd, 'white.png'))), 'the saved copy is the picture’s file')
+  await pictureMenu.waitFor({ state: 'detached' })
+  await picture.waitFor({ state: 'visible' })
+  // Esc closes the menu and leaves the picture open.
+  await picture.locator('.image-viewer-canvas img').click({ button: 'right' })
+  await pictureMenu.waitFor()
+  await page.keyboard.press('Escape')
+  await pictureMenu.waitFor({ state: 'detached' })
+  assert.ok(await picture.isVisible(), 'Esc on the picture’s menu leaves the picture open')
+  console.log('PASS a right-click on the picture offers its file’s menu with Save as…, and the copy saved is the file')
   await page.mouse.click(around.x + around.left / 2, around.y + around.top / 2)
   await picture.waitFor({ state: 'detached' })
   console.log('PASS a picture larger than the window opens clear of the title bar, and its close button and the dark around it close it')
