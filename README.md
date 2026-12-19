@@ -76,7 +76,7 @@ If the AppImage says that AppImages require FUSE, [install FUSE 2](https://docs.
 
 1. On first launch, **New session** is already open on the left. Pick an agent. Use **Choose a folder…** for a project or **No project** for a chat with a folder of its own. In a Git repository, you can also create a worktree.
 2. For a first chat with Claude Code or Codex, type a short request, review **Default permissions** and click **Start chat**. If the agent asks for approval, read the proposed action before answering. For a terminal session, choose **Start in the terminal**.
-3. Click **＋ New session here** in the empty pane on the right to start a second session side by side. Use **＋ New session** to add a tab to the active pane, or drag a tab to the edge of a pane to split it.
+3. Click **＋ New session here** in the empty pane on the right to start a second session side by side. Use **＋ New session** to open the setup page again. Drag a tab to the edge of a pane to split it.
 4. To name this layout, right-click **Main** under **Workbenches**, choose **Rename…**, type a name and press **Enter**. When you reopen Oyakata, the tabs return to their places.
 
 **Ctrl+J** jumps to any session, those waiting for you first, and **Ctrl+/** lists every shortcut.
