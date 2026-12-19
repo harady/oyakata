@@ -52,7 +52,7 @@ The agent CLIs are not bundled. Install and sign in to the ones you want: for Cl
 
 1. Download `Oyakata-Setup-<version>.exe` (on Windows on Arm, `Oyakata-Setup-<version>-arm64.exe`) from [Releases](https://github.com/harady/oyakata/releases/latest) and run it. It installs for your user only, with no administrator rights. The installer is not code-signed yet, so Windows SmartScreen asks the first time: choose **More info**, then **Run anyway**.
 2. Install and sign in to at least one agent CLI: for example [Claude Code](https://code.claude.com/docs/en/setup) or [Codex](https://learn.chatgpt.com/docs/codex/cli).
-3. Open Oyakata. Its first screen shows which agent CLIs it found and whether each is signed in.
+3. Open Oyakata and select your agent. If it says **Not installed** or **Not signed in**, follow the instructions below the agent list before starting a session.
 
 Oyakata updates itself. When a new version is ready, **Update x.y.z ready · Restart** appears in the top bar, and nothing restarts until you choose. See [Install and update](docs/install-and-update.md).
 
@@ -74,9 +74,12 @@ If the AppImage says that AppImages require FUSE, [install FUSE 2](https://docs.
 
 ## Getting started
 
-1. Click **＋ New session**. Pick an agent and a folder, optionally a new git worktree, and start it in a terminal or as a chat.
-2. Start a few more, and drag a tab to the edge of a pane to split the window.
-3. Watch the tabs. **Ctrl+J** jumps to any session, those waiting for you first, and **Ctrl+/** lists every shortcut.
+1. On first launch, **New session** is already open on the left. Pick an agent. Use **Choose a folder…** for a project or **No project** for a chat with a folder of its own. In a Git repository, you can also create a worktree.
+2. For a first chat with Claude Code or Codex, type a short request, review **Default permissions** and click **Start chat**. If the agent asks for approval, read the proposed action before answering. For a terminal session, choose **Start in the terminal**.
+3. Click **＋ New session here** in the empty pane on the right to start a second session side by side. Use **＋ New session** to open the setup page again. Drag a tab to the edge of a pane to split it.
+4. To name this layout, right-click **Main** under **Workbenches**, choose **Rename…**, type a name and press **Enter**. When you reopen Oyakata, the tabs return to their places.
+
+**Ctrl+J** jumps to any session, those waiting for you first, and **Ctrl+/** lists every shortcut.
 
 ## How it runs your agents
 
