@@ -103,13 +103,16 @@ try {
   /** Until the list has stopped moving for `quiet` ms and the chat says nothing is being read (instead of a wait for a time). */
   const settled = (quiet = 300) => list.evaluate(async (el, quiet) => {
     const chat = el.closest('.chat')
-    let [top, height, since] = [el.scrollTop, el.scrollHeight, performance.now()]
-    for (;;) {
+    const begun = performance.now()
+    let [top, height, since] = [el.scrollTop, el.scrollHeight, begun]
+    // Not for ever: a list that never rests fails the check here, with what it was doing.
+    while (performance.now() - begun < 30_000) {
       await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)))
       const busy = /Loading (the conversation|earlier|later)/.test(chat.innerText)
       if (el.scrollTop !== top || el.scrollHeight !== height || busy) [top, height, since] = [el.scrollTop, el.scrollHeight, performance.now()]
       else if (performance.now() - since >= quiet) return
     }
+    throw new Error(`the list did not settle in 30 s (top ${el.scrollTop}, height ${el.scrollHeight})`)
   }, quiet)
   // The question at the top of the view.
   const topQuestion = () => list.evaluate((el) => {
