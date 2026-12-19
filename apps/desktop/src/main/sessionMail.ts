@@ -329,6 +329,9 @@ function listSessions(callerId: string, request: SessionListRequest): CliReply {
  * (see sessionCompact.ts in @oyakata/core), as a held message is typed in: once it is at rest, after
  * what is held for it. Waited for a while, so the answer says whether it began or is held.
  */
+/** What a command that would hold something is answered once the app is going: what is held was written already, for the next start. */
+const GOING: CliReply = { ok: false, message: 'oyakata: the app is quitting or restarting: nothing was sent; try again once it is open' }
+
 async function compactCommand(callerId: string, request: SessionCompactRequest, p: MailParts, state: AppState): Promise<CliReply> {
   const caller = state.sessions.find((s) => s.id === callerId)
   if (!caller) return { ok: false, message: 'oyakata: this session is no longer in the app' }
@@ -341,6 +344,7 @@ async function compactCommand(callerId: string, request: SessionCompactRequest, 
     sessionSendPermission(caller, target, p.agentEnded(callerId) || p.status(callerId) === 'exited', { caller: callerDefault, target: targetDefault }) ??
     sessionSendRateRefusal(recent, callerId, Date.now())
   if (refusal) return { ok: false, message: refusal }
+  if (going) return GOING
   // The app's own for one at rest gives way to one asked for: the same, said who asked it.
   if (compactions.has(target.id) && !compactions.get(target.id)!.idle) return { ok: false, message: `oyakata: "${target.title}" is to be compacted already, once it is at rest` }
   const at = Date.now()
@@ -462,6 +466,8 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   if (refusal) return { ok: false, message: refusal }
   // A bot is given what comes in later, together: there is no answer of its to wait for now.
   if (toBot && request.waitSeconds) return { ok: false, message: `oyakata: "${target.title}" is a bot's conversation, given messages together later; send without --wait, and it answers when it wakes` }
+  // What a bot is sent is kept in a file of its own, as it comes.
+  if (going && !toBot) return GOING
   const at = Date.now()
   recent.splice(0, recent.length, ...recent.filter((r) => at - r.at < 60_000), { at, by: callerId })
   // To a bot's conversation: kept, and given to its work conversation with what else comes in (counted as any message).
