@@ -8,9 +8,9 @@ Run Claude Code, Codex, Grok Build, Antigravity and other agent CLIs in one wind
 
 *Oyakata* (親方) is Japanese for the master of a workshop: the person who leads a crew of skilled craftsmen and keeps the work moving. In this app, the agents are the craftsmen. You are the oyakata.
 
-> **Status:** early preview (v0.1.13). Windows, with an experimental Linux build. macOS is coming in a later version.
+> **Status:** early preview (v0.1.13). Windows, with an experimental Linux build. Signed macOS builds are available starting with v0.1.16.
 
-[Download for Windows or Linux](https://github.com/harady/oyakata/releases/latest) · [Features](docs/features.md) · [Troubleshooting](docs/troubleshooting.md)
+[Download for Windows or Linux](https://github.com/harady/oyakata/releases/latest) · [macOS](#macos) · [Features](docs/features.md) · [Troubleshooting](docs/troubleshooting.md)
 
 ![The Oyakata window: a workbench for one job, with sessions from three projects and three vendors side by side; one is working, one waits for approval and one is done.](docs/images/workbench.png)
 
@@ -55,6 +55,12 @@ The agent CLIs are not bundled. Install and sign in to the ones you want: for Cl
 3. Open Oyakata and select your agent. If it says **Not installed** or **Not signed in**, follow the instructions below the agent list before starting a session.
 
 Oyakata updates itself. When a new version is ready, **Update x.y.z ready · Restart** appears in the top bar, and nothing restarts until you choose. See [Install and update](docs/install-and-update.md).
+
+### macOS
+
+1. Open [Releases](https://github.com/harady/oyakata/releases) and choose v0.1.16 or later. The app is signed and notarized.
+2. Download `Oyakata-<version>-arm64.dmg` for Apple silicon or `Oyakata-<version>-x64.dmg` for Intel.
+3. Open the disk image and drag **Oyakata** to **Applications**. Install and sign in to an [agent CLI](docs/agents.md), then open Oyakata.
 
 ### Linux (experimental)
 
