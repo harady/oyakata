@@ -24,7 +24,7 @@ A single job can span agents, projects and worktrees. In Oyakata, put the sessio
 - **The session is the unit.** Each session runs in its own folder; a git worktree is just one property of it. Split the window freely and put any session in any pane.
 - **Workbenches.** Keep a named set of tabs and their layout for each kind of work, and switch between them in one click. Sessions keep running in the background, and one session can be in several workbenches.
 - **Status at a glance.** Working, needs your approval, and done and waiting for you are shown on each tab, in words as well as color. When an agent finishes while you look elsewhere, you get a notification and an unread count.
-- **Terminal or chat.** Claude Code and Codex run in a terminal or as a chat, and either can continue in the other. Grok Build, Antigravity and OpenCode can be started as a chat too. In the chat, answer permission prompts, attach images and files, and read each turn's diffs.
+- **Terminal or chat.** Claude Code and Codex run in a terminal or as a chat, and either can continue in the other. Grok Build, Antigravity, OpenCode and GitHub Copilot CLI can be started as a chat too. In the chat, answer permission prompts, attach images and files, and read each turn's diffs.
 - **Git and GitHub.** Start a session in a new git worktree, see what it changed in a panel beside it, and see whether its pull request is open, merged or closed.
 - **Hand off.** Continue a Claude Code or Codex conversation with another vendor's agent, in the same folder.
 - **Usage in one place.** How much of each subscription's limits is used, and when each resets.
@@ -41,7 +41,8 @@ The full list is in [docs/features.md](docs/features.md).
 | Grok Build | ✓ | ✓ | reported by the agent |
 | Antigravity | ✓ | ✓ | reported in a chat, estimated in a terminal |
 | OpenCode | ✓ | ✓ | reported in a chat, estimated in a terminal |
-| Other agent CLIs found on your computer (GitHub Copilot, Gemini CLI, Cursor, Goose, Aider and more) | ✓ | | estimated from its output |
+| GitHub Copilot CLI | ✓ | ✓ | reported in a chat, estimated in a terminal |
+| Other agent CLIs found on your computer (Gemini CLI, Cursor, Goose, Aider and more) | ✓ | | estimated from its output |
 | A shell of your choice | ✓ | | |
 
 The agent CLIs are not bundled. Install and sign in to the ones you want: for Claude Code, Codex, Grok Build and Antigravity, the New session page has an **Install** or **Sign in** button that opens a terminal with the vendor's own command typed, for you to run. [Supported agents](docs/agents.md) lists each one, how to install and sign in to it, and what Oyakata shows for it.

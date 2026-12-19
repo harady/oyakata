@@ -9,6 +9,7 @@ import type { LaunchOptions } from './launch.ts'
 
 /** How each vendor's CLI is started as an ACP agent, with the options chosen for the session. */
 const ACP_COMMANDS: Partial<Record<VendorId, (options?: LaunchOptions) => string[]>> = {
+  copilot: () => ['--acp'],
   opencode: () => ['acp'],
   // Antigravity CLI 1.5.25: `agy acp` ("Start the Agent Client Protocol (ACP) stdio server").
   // `--dangerously-skip-permissions` auto-approves every tool request. Plan, Accept edits and Auto
@@ -166,6 +167,7 @@ export function acpLiveModes(vendor: VendorId): readonly string[] {
 
 /** The permission modes a chat of an ACP agent can really carry; one not listed here carries any. */
 const ACP_PERMISSIONS: Partial<Record<VendorId, readonly string[]>> = {
+  copilot: [], // Keep the CLI’s own approval policy.
   opencode: [], // Its primary agents are advertised at runtime, independently of permissions.
   // Never asking is its flag, the others a session mode (acpSessionMode); it also asks by default.
   antigravity: ['acceptEdits', 'auto', 'plan', 'bypassPermissions'],

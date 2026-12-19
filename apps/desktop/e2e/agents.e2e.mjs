@@ -79,7 +79,8 @@ try {
   await copilot.click()
   await draft.locator('[aria-label="Folder"] .pick-item').first().click()
   await draft.getByRole('textbox').first().fill('hello copilot')
-  await page.locator('.new-page .start').click()
+  check('Copilot offers chat alongside the terminal', await draft.getByRole('button', { name: /Start chat/ }).isVisible())
+  await draft.getByRole('button', { name: /Start in the terminal/ }).click()
   const rows = () => page.evaluate(() => [...document.querySelectorAll('.pane .xterm-rows > div')].map((d) => d.textContent.trim()).filter(Boolean).join('\n'))
   let screen = ''
   for (let i = 0; i < 40 && !screen.includes('got: hello copilot'); i++) {

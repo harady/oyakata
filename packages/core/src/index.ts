@@ -516,6 +516,11 @@ export function removeTaskShell(state: AppState, id: string): AppState {
   return removeSession({ ...state, workbenches }, id)
 }
 
+/** A terminal needs its own copy. Resuming the live chat in two processes would share writes. */
+export function canContinueInTerminal(vendor: VendorId): boolean {
+  return vendor === 'claude' || vendor === 'codex' || vendor === 'grok' || acpCopiesForTerminal(vendor)
+}
+
 /**
  * Continues a chat-only session's conversation in a terminal: a new session, as a tab beside it,
  * that starts from a copy of the conversation (as Claude Code's `--fork-session` and `codex fork`
@@ -525,7 +530,7 @@ export function removeTaskShell(state: AppState, id: string): AppState {
  */
 export function continueInTerminal(state: AppState, fromSessionId: string, id: string = newId('s'), copy?: string): { state: AppState; session: Session } | null {
   const from = state.sessions.find((s) => s.id === fromSessionId)
-  if (!from?.chatOnly) return null
+  if (!from?.chatOnly || !canContinueInTerminal(from.vendor)) return null
   if (!acpCopiesForTerminal(from.vendor)) return copyConversationToTab(state, from, id)
   return isSessionConversationId(from.vendor, copy) && copy !== from.vendorSessionId ? copyConversationToTab(state, from, id, undefined, undefined, copy) : null
 }

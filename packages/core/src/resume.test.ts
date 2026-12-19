@@ -62,6 +62,15 @@ test('setVendorSessionId stores, replaces and forgets', () => {
   assert.equal('vendorSessionId' in setVendorSessionId(stored, s.id, null).sessions[0]!, false)
 })
 
+test('Copilot keeps the chat ID across restarts without sharing it with a terminal', () => {
+  const chat = { ...session('copilot', ID), chatOnly: true as const }
+  const saved = parseState({ ...createInitialState(), sessions: [chat] })!
+  assert.equal(saved.sessions[0]?.vendorSessionId, ID)
+  assert.equal(saved.sessions[0]?.chatOnly, true)
+  assert.equal(continueInTerminal(saved, chat.id), null)
+  assert.deepEqual(planLaunch(session('copilot'), NEW), { command: 'copilot', resumed: false })
+})
+
 test('only OpenCode keeps its ACP ID through a restart', () => {
   const { state, session: s } = addSession(createInitialState(), { vendor: 'opencode', cwd: '/w' })
   const id = 'ses_123abcABC'
