@@ -58,6 +58,13 @@ const clearedListeners = new Set<(sessionId: string) => void>()
 
 let wired = false
 
+function queueTurnEnded(id: string, failed: boolean): void {
+  const changed = noteQueueState(id, failed ? 'failed' : undefined)
+  // Esc can report idle before the result or cancellation hook. A hidden chat will
+  // have no render or further status change to release its queue.
+  if (changed && !failed) releaseHeld(id, statusOf(id))
+}
+
 function wireIpc(): void {
   if (wired) return
   wired = true
@@ -99,12 +106,7 @@ function wireIpc(): void {
   })
   // A chat with no terminal says it as it prints.
   window.oyakata.onStreamEvent((id, event) => {
-    if (event.kind === 'turn-end') {
-      const failed = event.isError && !event.interrupted
-      const changed = noteQueueState(id, failed ? 'failed' : undefined)
-      // A stopped turn can already be idle. No further status change will release a hidden tab.
-      if (changed && !failed) releaseHeld(id, statusOf(id))
-    }
+    if (event.kind === 'turn-end') queueTurnEnded(id, event.isError && !event.interrupted)
     noteUsageLimit(id, event)
     if (event.kind === 'compacting' || event.kind === 'turn-end') noteCompacting(id, event.kind === 'compacting' && event.on)
     const news = event.kind === 'sign-in-failed' ? 'failed' : event.kind === 'turn-end' && !event.isError && !event.interrupted ? 'worked' : null
@@ -131,8 +133,8 @@ function wireIpc(): void {
     const session = sessionsSource().find((s) => s.id === id)
     if (!event.sessionId && session && usesAcp(session)) return
     if (!event.agentId && !e.stream) {
-      if (event.name === 'StopFailure') noteQueueState(id, 'failed')
-      if (event.name === 'Stop' || event.name === 'StopCancelled' || event.name === 'Interrupt') noteQueueState(id, undefined)
+      if (event.name === 'StopFailure') queueTurnEnded(id, true)
+      if (event.name === 'Stop' || event.name === 'StopCancelled' || event.name === 'Interrupt') queueTurnEnded(id, false)
     }
     // One that names no session reached no status yet: whose it is, is known here (and told by
     // the one window that looks after the terminal).

@@ -119,6 +119,9 @@ const AFTER_FIRST_MS = 30_000
 
 /** Tells that a session works or not, so that what waits for its turn knows the turn began and ended. */
 export function noteWorking(sessionId: string, working: boolean): void {
+  // A failure belongs to one turn. The next can end with Esc alone, without a Stop hook.
+  // Keep a pending stream result until it distinguishes failure from interruption.
+  if (working && paused.get(sessionId) === 'failed') noteQueueState(sessionId, undefined)
   const wait = afterFirst.get(sessionId)
   if (!wait) return
   if (working) wait.sawWorking = true
