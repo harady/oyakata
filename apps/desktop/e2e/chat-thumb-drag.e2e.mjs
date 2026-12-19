@@ -3,7 +3,8 @@
 // than estimated, and keeping the block read in place would move the thumb away from the pointer).
 // At every step the turns at the thumb's place are shown, the further up the earlier, and both ends
 // are reached. Let go, the rows shown stay where they are, and the view keeps to what is read there
-// again. A press on the track beside the thumb goes a page, as anywhere.
+// again. A press on the track beside the thumb goes a page, as anywhere. Held at the end as replies come
+// in, the thumb stays there, and the end is followed once it is let go.
 //
 //   pnpm build && node e2e/chat-thumb-drag.e2e.mjs
 import assert from 'node:assert/strict'
@@ -38,10 +39,36 @@ async function dragged(name, answer) {
   const big = randomUUID()
   writeFileSync(join(projects, `${big}.jsonl`), lines.join('\n') + '\n')
 
-  // A chat-only session's Claude Code: a stand-in that says nothing.
+  // A chat-only session's Claude Code: a stand-in that says nothing until it is written to, then one
+  // reply after another, each a piece at a time and then whole in the conversation's file.
   const script = join(userData, 'stand-in.mjs')
-  writeFileSync(script, `if (process.argv.includes('--version')) { console.log('2.1.337 (Claude Code)'); process.exit(0) }
-process.stdin.resume()
+  writeFileSync(script, `import { appendFileSync } from 'node:fs'
+if (process.argv.includes('--version')) { console.log('2.1.337 (Claude Code)'); process.exit(0) }
+const out = (o) => process.stdout.write(JSON.stringify({ session_id: ${JSON.stringify(big)}, ...o }) + '\\n')
+const record = (type, uuid, content) => appendFileSync(${JSON.stringify(join(projects, `${big}.jsonl`))}, JSON.stringify({ type, uuid, message: { role: type, content } }) + '\\n')
+const answer = async (message) => {
+  record('user', 'asked', message.content)
+  for (let i = 0; i < 20; i++) {
+    const content = [{ type: 'text', text: 'Reply ' + i + '.' + '\\n\\nA line of the reply as it is written.'.repeat(4) }]
+    out({ type: 'stream_event', event: { type: 'message_start', message: { id: 'msg_' + i } } })
+    for (const text of content[0].text.match(/.{1,16}/gs)) {
+      out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } })
+      await new Promise((r) => setTimeout(r, 40))
+    }
+    record('assistant', 'reply' + i, content)
+    out({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_' + i, role: 'assistant', content } })
+  }
+  out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
+}
+let rest = ''
+process.stdin.setEncoding('utf8').on('data', (d) => {
+  rest += d
+  for (let i; (i = rest.indexOf('\\n')) >= 0; rest = rest.slice(i + 1)) {
+    const m = JSON.parse(rest.slice(0, i))
+    if (m.type === 'control_request') out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request.subtype === 'initialize' ? { commands: [], models: [] } : {} } })
+    if (m.type === 'user') void answer(m.message)
+  }
+})
 `)
   writeFileSync(join(userData, 'state.json'), JSON.stringify({
     version: 2, chosenPermissions: true, activeWorkbenchId: 'wb',
@@ -233,6 +260,41 @@ process.stdin.resume()
     await page.waitForTimeout(400)
     const after = await geometry()
     assert.ok(after.top < paged.top, 'the wheel scrolls on from there')
+    // Held at the end as replies come in: each ends as a piece being written and comes back from the
+    // file, the list shorter in between. The view stays at the end, and follows it once let go.
+    const written = page.locator('.composer textarea')
+    await written.fill('Go on')
+    await written.press('Enter')
+    await list.getByText('Reply 0.').waitFor({ timeout: 20_000 })
+    await page.waitForTimeout(300)
+    const now = await list.boundingBox()
+    const end = now.y + now.height
+    const thumb = from + 4 + end - (box.y + box.height)
+    await page.mouse.move(x, thumb)
+    await page.mouse.down()
+    await dragThumb(page, x, thumb, thumb - 60, 3)
+    const up = await geometry()
+    assert.ok(up.height - up.view - up.top > 1000, 'the thumb is taken hold of as a reply comes in')
+    await dragThumb(page, x, thumb - 60, end + 40, 4)
+    let short = 0
+    for (let i = 0; i < 200 && !(await list.getByText('Reply 8.').count()); i++) {
+      const g = await geometry()
+      short = Math.max(short, g.height - g.view - g.top)
+      await page.waitForTimeout(50)
+    }
+    await page.mouse.up()
+    await list.getByText('Reply 12.').waitFor({ timeout: 20_000 })
+    // What comes is glided to: now and then the view is a few lines from the end.
+    let followed = Infinity
+    for (let i = 0; i < 40 && followed >= 60; i++) {
+      const g = await geometry()
+      followed = Math.min(followed, g.height - g.view - g.top)
+      await page.waitForTimeout(50)
+    }
+    console.log(`${name}: held at the end as replies come in, ${Math.round(short)} px from it at most; let go, ${Math.round(followed)} px from it`)
+    assert.ok(short <= 1, 'held at the end as replies come in, the thumb stays there')
+    assert.equal(await page.getByRole('button', { name: 'Jump to the latest' }).count(), 0, 'let go there, the end is followed')
+    assert.ok(followed < 60, 'and what comes next is in view')
   } finally {
     await app.close().catch(() => {})
   }

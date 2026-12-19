@@ -402,28 +402,19 @@ export function useChatWindow(props: {
   /** The rooms as tall as they are drawn again, not as they were made while the scrollbar was held. */
   const roomsAsDrawn = () => {
     for (const room of [beforeRef.current, afterRef.current]) if (room) room.style.flexBasis = ''
-    if (listRef.current) listRef.current.style.paddingBottom = ''
+    listRef.current?.style.removeProperty('--held-height')
   }
   // The list changes while the scrollbar is held too (a reply comes in, a part is read): the room
   // below the rows, then above, gives or takes the difference. Their flex basis, which stands in
   // for the height set as they are drawn until it is cleared. (A negative margin would not do: the
-  // list goes no shorter than where its last box ends.) With the last row drawn there is no room
-  // below it: the list's own padding takes its place.
+  // list goes no shorter than where its last box ends.) Nor is it shorter for a moment, before this
+  // is heard of: the browser would move a view at its end up right then, and the end would not be
+  // followed. --held-height keeps it (see styles.css); what it holds is kept a pixel shorter, as
+  // heights are told in whole pixels.
   const keepHeight = (el: HTMLElement) => {
-    // What the padding was given goes to the room below once there is one, before anything is laid out
-    // without it: the list shorter for a moment would move the view.
-    const given = el.style.paddingBottom ? parseFloat(el.style.paddingBottom) - heldPadding.current : 0
-    const below = afterRef.current
-    if (below && given > 0) {
-      below.style.flexBasis = `${below.offsetHeight + given}px`
-      el.style.paddingBottom = ''
-    }
-    let off = heldHeight.current - el.scrollHeight
-    if (!below && off) {
-      const next = Math.max(0, given + off)
-      el.style.paddingBottom = `${heldPadding.current + next}px`
-      off -= next - given
-    }
+    const last = el.lastElementChild as HTMLElement | null
+    if (!last) return
+    let off = heldHeight.current - 1 - (last.offsetTop + last.offsetHeight + heldPadding.current)
     for (const room of [afterRef.current, beforeRef.current]) {
       if (!room || !off) continue
       const was = room.offsetHeight
@@ -854,6 +845,7 @@ export function useChatWindow(props: {
     if (!peeked.current || !heldView.current) heldView.current = takePlaces(el)
     heldHeight.current = el.scrollHeight
     heldPadding.current = parseFloat(getComputedStyle(el).paddingBottom) || 0
+    el.style.setProperty('--held-height', `${heldHeight.current}px`)
     const { glimpses } = conversationFor(session)
     let frame = 0
     let timer: ReturnType<typeof setTimeout> | undefined
