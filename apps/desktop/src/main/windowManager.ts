@@ -16,6 +16,7 @@ import { appPage } from './ipcGuard'
 import { type AppWindow, appWindows, baseWindowTitle, closesToTray, hiddenWindow, leadWindow, openWindows, phoneActs, productName, ptys, say, send, statuses, terminalWindows, ui, viewers } from './mainContext'
 import { openLocalPath, openUrl } from './outsideApp'
 import { askToQuit, confirmDiscardFileEdits, finishFileSaves, forgetQuitQuestion, quitNow, quitState } from './quit'
+import { quitHeld } from './quitHold'
 import { tellFromTray, type TrayWords } from './tray'
 import { chatsShownChanged, dropViewer, inFront, readWorkbench } from './viewers'
 import { withDot } from './windowMark'
@@ -306,7 +307,14 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
   // one leaves the app running by its icon (see closesToTray); where it has none, closing quits,
   // and the page is asked first whether agents are working.
   w.on('close', (e) => {
-    if (quitState.agreed) return
+    if (quitState.agreed) {
+      // Closed while the app waits to quit, or as it quits: not before the files it saves are
+      // written. What quitting waits for includes them; else it is quit again, to wait for them.
+      if (!me.fileSaves || quitState.sessionEnds) return
+      e.preventDefault()
+      if (!quitHeld()) setImmediate(() => app.quit())
+      return
+    }
     if (openWindows().some((o) => o !== me)) {
       if (me.fileSaves) {
         e.preventDefault()
@@ -335,6 +343,7 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
   // (Set when it is certain: a shutdown can still be called off after it is asked about.)
   w.on('session-end', () => {
     quitState.agreed = true
+    quitState.sessionEnds = true
   })
   page.on('render-process-gone', forgetQuitQuestion)
   pageLoadsAgain(forgetQuitQuestion)
