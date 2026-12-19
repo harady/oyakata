@@ -31,6 +31,7 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
 const sentLog = join(userData, 'sent.log')
 const finishRefusal = join(userData, 'finish-refusal')
+const askAgain = join(userData, 'ask-again')
 const historyFile = join(userData, 'history.json')
 const OPEN_COPY = 'ses_sampleCopy123'
 const OPEN_SESSION = 'ses_sampleOpenCode123'
@@ -114,10 +115,14 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
       update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Thinking' } })
       if (openCode && text === 'sign-in test') {
         out({ id: m.id, error: { code: -32000, message: 'Authentication required' } })
-      } else if (text === 'run') {
-        update({ sessionUpdate: 'tool_call', toolCallId: 'call_1', status: 'pending', kind: 'execute', title: 'echo hi > c.txt' })
-        asked.set(50, m.id)
-        out({ id: 50, method: 'session/request_permission', params: { sessionId, toolCall: { toolCallId: 'call_1', kind: 'execute', title: 'echo hi > c.txt', rawInput: { CommandLine: 'echo hi > c.txt' } }, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }] } })
+      } else if (text === 'run' || text === 'run again') {
+        const id = text === 'run' ? 50 : 51
+        if (id === 51) while (!existsSync(${JSON.stringify(askAgain)})) await new Promise((r) => setTimeout(r, 50))
+        const toolCallId = 'call_' + id
+        const title = id === 50 ? 'echo hi > c.txt' : 'echo bye > d.txt'
+        update({ sessionUpdate: 'tool_call', toolCallId, status: 'pending', kind: 'execute', title })
+        asked.set(id, m.id)
+        out({ id, method: 'session/request_permission', params: { sessionId, toolCall: { toolCallId, kind: 'execute', title, rawInput: { CommandLine: title } }, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }] } })
       } else if (text === 'draw') {
         // An image file read (its data comes back), and an image made (the file it was saved to).
         update({ sessionUpdate: 'tool_call', toolCallId: 'call_read', status: 'pending', kind: 'read', title: 'read_file' })
@@ -144,7 +149,7 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
       const promptId = asked.get(m.id)
       asked.delete(m.id)
       const chose = m.result?.outcome?.optionId ?? 'cancelled'
-      update({ sessionUpdate: 'tool_call_update', toolCallId: 'call_1', status: chose === 'allow' ? 'completed' : 'failed', content: [{ type: 'content', content: { type: 'text', text: chose === 'allow' ? 'hi written' : 'Denied' } }] })
+      update({ sessionUpdate: 'tool_call_update', toolCallId: 'call_' + m.id, status: chose === 'allow' ? 'completed' : 'failed', content: [{ type: 'content', content: { type: 'text', text: chose === 'allow' ? 'hi written' : 'Denied' } }] })
       await reply(promptId, 'Ran it: ' + chose + '.')
     }
   }
@@ -302,12 +307,13 @@ try {
   check('the tool call shows, and the reply', await until(async () => (await list.innerText()).includes('Ran it: allow.')))
   await idle(page)
 
-  await box.fill('run')
+  await box.fill('run again')
   await box.press('Enter')
-  await allow.waitFor()
+  await page.locator('.composer .stop').waitFor()
   await box.fill('after declining a tool')
   await box.press('Enter')
   await page.locator('.chat-sent-card', { hasText: 'after declining a tool' }).waitFor()
+  writeFileSync(askAgain, '')
   await allow.getByRole('button', { name: 'No', exact: true }).click()
   check('declining a tool does not pause the queue after a successful turn', await until(async () => {
     const log = await list.innerText()
