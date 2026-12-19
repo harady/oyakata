@@ -132,6 +132,7 @@ const api: OyakataApi = {
   botWorkInUse: (sessionId) => ipcRenderer.invoke('bots:work-in-use', sessionId),
   allowMoreWakes: (id) => ipcRenderer.invoke('bots:allow-more', id),
   botFailureSeen: (id, at) => ipcRenderer.send('bots:failure-seen', id, at),
+  lookFailureSeen: (id, at) => ipcRenderer.send('bots:look-failure-seen', id, at),
   botFailureResume: (id, at) => ipcRenderer.invoke('bots:failure-resume', id, at),
   onBotsChanged: (listener) => {
     const handler = () => listener()

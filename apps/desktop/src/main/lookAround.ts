@@ -119,7 +119,7 @@ export async function runLookAround(
  * item, its own (left alone until the person takes it up). Whether it ran (it counts as a wake).
  * What comes back after the look was stopped (the app going, the bot removed) is dropped.
  */
-export async function lookAroundOnce(bot: Bot): Promise<boolean> {
+export async function lookAroundOnce(bot: Bot): Promise<boolean | string | null> {
   if (stoppedAll || bot.vendor !== 'claude' || !bot.lookAround || active.has(bot.id)) return false
   const stop = new AbortController()
   active.set(bot.id, stop)
@@ -135,10 +135,11 @@ export async function lookAroundOnce(bot: Bot): Promise<boolean> {
       { name: bot.name, role: bot.role, focus: bot.lookAround.focus, items, ...(memory ? { memory } : {}) },
       { command: vendorCommand(settings, 'claude'), env: { ...process.env, ...vendorEnv(settings, 'claude') }, signal: stop.signal },
     )
-    if (stop.signal.aborted || stoppedAll || !listBots().some((b) => b.id === bot.id)) return true
+    // Cut short, not finished: neither a failed look nor one that went through.
+    if (stop.signal.aborted || stoppedAll || !listBots().some((b) => b.id === bot.id)) return null
     if (!result.ok) {
       console.warn(`Oyakata: the bot "${bot.name}" could not look around: ${result.error}`)
-      return true
+      return result.error
     }
     for (const s of result.suggestions) changeKeptItem(0, { kind: 'suggest', title: s.title, why: s.why, ask: s.ask }, { lookAround: bot.id })
     return true

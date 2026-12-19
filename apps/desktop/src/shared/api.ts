@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { Bot, BotChange, BotDraft, BotStop, LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
+import type { Bot, BotChange, BotLookAround, BotDraft, BotStop, LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
 import type { BrowserAccessRequest, Item, MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, SecretRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeContextBreakdown, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PastTurn, PullRequestCheck } from '@oyakata/core'
 import type { TurnSource, AgentGoal, CodexGoalChange, GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestCommit, PullRequestFile, PullRequestToMerge, ProjectPullRequest, ShortcutKeyChoices, SystemRoom, UpdateChannel } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
@@ -13,6 +13,12 @@ export interface BotWakeInfo {
   failed?: string
   failedAt?: number
   failedSeen?: boolean
+  /** Why its looks failed in a row, when that stopped it looking around; when that was, and whether the person has seen that in Your turn. */
+  lookFailed?: string
+  lookFailedAt?: number
+  lookFailedSeen?: boolean
+  /** What it looked at, hours and all, when it stopped: the settings open with these when it is turned on again. */
+  lookWas?: BotLookAround
   /** When it looks around next (the start of that hour), when it does and is not due now. */
   nextLookAt?: number
   /** How much is kept for it. */
@@ -698,6 +704,8 @@ export interface OyakataApi {
   allowMoreWakes(botId: string): Promise<void>
   /** "Keep paused" in Your turn, for the pause its failed wakes made at `at`. */
   botFailureSeen(botId: string, at: number): void
+  /** "Mark as read" in Your turn, for the stop its failed looks made at `at`. */
+  lookFailureSeen(botId: string, at: number): void
   /** "Resume" in Your turn, for the pause its failed wakes made at `at`: false when that is no longer the pause there. */
   botFailureResume(botId: string, at: number): Promise<boolean>
   mobileStatus(): Promise<MobileStatus>

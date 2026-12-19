@@ -750,6 +750,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Your turn': 'あなたの番',
   'Nothing is waiting for you.': '返事を待っているセッションはありません。',
   'Keep paused': '止めたままにする',
+  'Not looking around': '見回りを止めました',
+  'Its looks failed ten times in a row, so it stopped looking around: {reason} Turn it on again in its settings.': '見回りが 10 回続けて失敗したので、見回りを止めました：{reason} もう一度の見回りは、ボットの設定で入れてください。',
   'It could not wake by itself three times in a row: {reason}': '3 回続けて自分で起きられませんでした：{reason}',
   '{n} more items done; they show here as these are read.': 'ほかに完了した案件が {n} 件あります。これらを既読にすると、ここに出ます。',
   'Reply to {title}': '{title} への返事',

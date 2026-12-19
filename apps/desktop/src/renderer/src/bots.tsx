@@ -56,13 +56,17 @@ export interface BotPausedByFailures {
   bot: Bot
   at: number
   failed: string
+  /** Not paused: it stopped looking around (its looks failed over and over); the rest of its wakes go on. */
+  look?: true
 }
 
-/** The bots paused as their wakes failed, not yet resumed or kept paused in Your turn, the first paused first. */
+/** The bots paused as their wakes failed, or stopped looking around as their looks did, not yet dealt with in Your turn, the first stopped first. */
 export function botsPausedByFailures(bots: readonly Bot[], wakes: Record<string, BotWakeInfo>): BotPausedByFailures[] {
-  return bots.flatMap((bot) => {
+  return bots.flatMap((bot): BotPausedByFailures[] => {
     const w = wakes[bot.id]
-    return bot.paused && w?.failed && w.failedAt !== undefined && !w.failedSeen ? [{ bot, at: w.failedAt, failed: w.failed }] : []
+    const paused = bot.paused && w?.failed && w.failedAt !== undefined && !w.failedSeen ? [{ bot, at: w.failedAt, failed: w.failed }] : []
+    const looked = !bot.lookAround && w?.lookFailed && w.lookFailedAt !== undefined && !w.lookFailedSeen ? [{ bot, at: w.lookFailedAt, failed: w.lookFailed, look: true as const }] : []
+    return [...paused, ...looked]
   }).sort((a, b) => a.at - b.at)
 }
 
@@ -185,9 +189,12 @@ export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (ven
   const [paused, setPaused] = useState(!!editing?.paused)
   // Looking around: off until the person gives it hours.
   const [looks, setLooks] = useState(!!editing?.lookAround)
-  const [lookHours, setLookHours] = useState(editing?.lookAround?.hours.join(', ') ?? '9')
-  const [lookWeekdays, setLookWeekdays] = useState(editing?.lookAround?.weekdaysOnly ?? true)
-  const [lookFocus, setLookFocus] = useState(editing?.lookAround?.focus ?? '')
+  // What it looked at before its looks failed and it stopped: still there to turn on again.
+  const wakeInfo = useBotWakes()
+  const was = editing?.lookAround ?? (editing ? wakeInfo[editing.id]?.lookWas : undefined)
+  const [lookHours, setLookHours] = useState(was?.hours.join(', ') ?? '9')
+  const [lookWeekdays, setLookWeekdays] = useState(was?.weekdaysOnly ?? true)
+  const [lookFocus, setLookFocus] = useState(was?.focus ?? '')
   const [error, setError] = useState('')
   const [making, setMaking] = useState(false)
   useEffect(() => { dialog.current?.showModal() }, [])

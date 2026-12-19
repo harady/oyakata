@@ -38,6 +38,7 @@ async function start(dir: string, bot: Partial<Bot> = {}, send: () => Promise<{ 
     setWorkSession: () => {},
     pause: () => {},
     look: async () => false,
+    stopLooking: () => {},
     changed: () => {},
   })
   return { items, wakes, given, bots, end: () => wakes.stopBotWakes() }

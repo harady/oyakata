@@ -49,6 +49,7 @@ test('on a new day a new work conversation is started, once the last is not in u
       paused = true
     },
     look: async () => false,
+    stopLooking: () => {},
     changed: () => {},
   } as BotWakeParts)
   const look = async () => {

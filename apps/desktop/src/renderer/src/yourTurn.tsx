@@ -50,7 +50,7 @@ export function YourTurn(props: {
     ...asks.map((item) => ({ key: `item:${item.n}:${item.ask.at}`, since: item.ask.at, item })),
     // Only the first of many, so the box stays short: the rest follow as these are read.
     ...props.done.slice(0, ITEM_DONE_SHOWN).map((done) => ({ key: `done:${done.n}:${done.closedAt}`, since: done.closedAt ?? done.updatedAt, done })),
-    ...props.paused.map((paused) => ({ key: `paused:${paused.bot.id}:${paused.at}`, since: paused.at, paused })),
+    ...props.paused.map((paused) => ({ key: `${paused.look ? 'look' : 'paused'}:${paused.bot.id}:${paused.at}`, since: paused.at, paused })),
   ].sort((a, b) => a.since - b.since)
   const open = rows.find((row) => row.key === picked) ?? rows[0]
   const now = Date.now()
@@ -77,18 +77,28 @@ export function YourTurn(props: {
                     <button type="button" className="turn-pick" aria-expanded={expanded} onClick={() => setPicked(row.key)}>
                       <BotFace bot={bot} />
                       <span className="turn-title">{bot.name}</span>
-                      <span className="turn-meta">{[t('Bot'), t('Paused'), agoText(at, now)].join(' · ')}</span>
+                      <span className="turn-meta">{[t('Bot'), row.paused.look ? t('Not looking around') : t('Paused'), agoText(at, now)].join(' · ')}</span>
                     </button>
-                    <button type="button" className="mini" onClick={(e) => {
-                      settle(e)
-                      window.oyakata.botFailureSeen(bot.id, at)
-                    }}>{t('Keep paused')}</button>
-                    <button type="button" className="mini" onClick={(e) => {
-                      settle(e)
-                      void window.oyakata.botFailureResume(bot.id, at)
-                    }}>{t('Resume')}</button>
+                    {row.paused.look ? (
+                      // Looking around is turned on again in the bot's settings, as it was turned on.
+                      <button type="button" className="mini" onClick={(e) => {
+                        settle(e)
+                        window.oyakata.lookFailureSeen(bot.id, at)
+                      }}>{t('Mark as read')}</button>
+                    ) : (
+                      <>
+                        <button type="button" className="mini" onClick={(e) => {
+                          settle(e)
+                          window.oyakata.botFailureSeen(bot.id, at)
+                        }}>{t('Keep paused')}</button>
+                        <button type="button" className="mini" onClick={(e) => {
+                          settle(e)
+                          void window.oyakata.botFailureResume(bot.id, at)
+                        }}>{t('Resume')}</button>
+                      </>
+                    )}
                   </div>
-                  {expanded && <p className="turn-done">{t('It could not wake by itself three times in a row: {reason}', { reason: failed })}</p>}
+                  {expanded && <p className="turn-done">{row.paused.look ? t('Its looks failed ten times in a row, so it stopped looking around: {reason} Turn it on again in its settings.', { reason: failed }) : t('It could not wake by itself three times in a row: {reason}', { reason: failed })}</p>}
                 </li>
               )
             }
