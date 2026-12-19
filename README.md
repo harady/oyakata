@@ -8,9 +8,9 @@ Run Claude Code, Codex, Grok Build, Antigravity and other agent CLIs in one wind
 
 *Oyakata* (親方) is Japanese for the master of a workshop: the person who leads a crew of skilled craftsmen and keeps the work moving. In this app, the agents are the craftsmen. You are the oyakata.
 
-> **Status:** early preview (v0.1.13). Windows, with an experimental Linux build. macOS is coming in a later version.
+> **Status:** early preview (v0.1.13). Windows, with an experimental Linux build. Signed macOS builds are available starting with v0.1.16.
 
-[Download for Windows or Linux](https://github.com/harady/oyakata/releases/latest) · [Features](docs/features.md) · [Troubleshooting](docs/troubleshooting.md)
+[Download for Windows or Linux](https://github.com/harady/oyakata/releases/latest) · [macOS](#macos) · [Features](docs/features.md) · [Troubleshooting](docs/troubleshooting.md)
 
 ![The Oyakata window: a workbench for one job, with sessions from three projects and three vendors side by side; one is working, one waits for approval and one is done.](docs/images/workbench.png)
 
@@ -20,15 +20,15 @@ A single job can span agents, projects and worktrees. In Oyakata, put the sessio
 
 ## What you get
 
-- **Your agents, your subscriptions.** Oyakata runs the official CLIs you installed and signed in to, as they are. It never asks for an API key.
-- **The session is the unit.** Each session runs in its own folder; a git worktree is just one property of it. Split the window freely and put any session in any pane.
-- **Workbenches.** Keep a named set of tabs and their layout for each kind of work, and switch between them in one click. Sessions keep running in the background, and one session can be in several workbenches.
-- **Status at a glance.** Working, needs your approval, and done and waiting for you are shown on each tab, in words as well as color. When an agent finishes while you look elsewhere, you get a notification and an unread count.
-- **Terminal or chat.** Claude Code and Codex run in a terminal or as a chat, and either can continue in the other. Grok Build, Antigravity and OpenCode can be started as a chat too. In the chat, answer permission prompts, attach images and files, and read each turn's diffs.
-- **Git and GitHub.** Start a session in a new git worktree, see what it changed in a panel beside it, and see whether its pull request is open, merged or closed.
+- **Your agents, your subscriptions.** Oyakata runs the official CLIs you've installed and signed in to. It never asks for an API key.
+- **Workbenches.** Save the tabs and pane layout for each job. Switch jobs while your agents keep working.
+- **Chat or terminal.** Start a conversation with Claude Code or Codex in either view and continue in the other.
+- **Your turn.** Review approval requests, answer questions and catch up on replies in one place.
+- **Bots.** Give a Claude Code or Codex bot a role and choose the folders it works in. It carries what it learns into the next conversation.
 - **Hand off.** Continue a Claude Code or Codex conversation with another vendor's agent, in the same folder.
-- **Usage in one place.** How much of each subscription's limits is used, and when each resets.
-- **Sessions outlive the window.** On Windows, agents keep running while the app updates. Conversations resume after a restart.
+- **On your phone.** Read chats, reply and answer approval requests in your phone's browser, over your own Tailscale network.
+- **Git and GitHub.** Start a session in a Git worktree, review its changes and check the status of its pull request.
+- **Usage.** See how much of each subscription's limit you've used and when it resets.
 
 The full list is in [docs/features.md](docs/features.md).
 
@@ -56,6 +56,12 @@ The agent CLIs are not bundled. Install and sign in to the ones you want: for Cl
 
 Oyakata updates itself. When a new version is ready, **Update x.y.z ready · Restart** appears in the top bar, and nothing restarts until you choose. See [Install and update](docs/install-and-update.md).
 
+### macOS
+
+1. Open [Releases](https://github.com/harady/oyakata/releases) and choose v0.1.16 or later. The app is signed and notarized.
+2. Download `Oyakata-<version>-arm64.dmg` for Apple silicon or `Oyakata-<version>-x64.dmg` for Intel.
+3. Open the disk image and drag **Oyakata** to **Applications**. Install and sign in to an [agent CLI](docs/agents.md), then open Oyakata.
+
 ### Linux (experimental)
 
 The Linux build is tested much less than the Windows one, so expect rough edges.
@@ -74,10 +80,10 @@ If the AppImage says that AppImages require FUSE, [install FUSE 2](https://docs.
 
 ## Getting started
 
-1. On first launch, **New session** is already open on the left. Pick an agent. Use **Choose a folder…** for a project or **No project** for a chat with a folder of its own. In a Git repository, you can also create a worktree.
-2. For a first chat with Claude Code or Codex, type a short request, review **Default permissions** and click **Start chat**. If the agent asks for approval, read the proposed action before answering. For a terminal session, choose **Start in the terminal**.
-3. Click **＋ New session here** in the empty pane on the right to start a second session side by side. Use **＋ New session** to open the setup page again. Drag a tab to the edge of a pane to split it.
-4. To name this layout, right-click **Main** under **Workbenches**, choose **Rename…**, type a name and press **Enter**. When you reopen Oyakata, the tabs return to their places.
+1. In **New session** on the left, pick an agent and click **Choose a folder…** or **No project**. A check mark beside **No project** confirms the session has its own folder.
+2. With Claude Code or Codex, type a request, review **Default permissions** and click **Start chat**. Read any approval request before you answer.
+3. Click **＋ New session here** in the empty pane on the right to start a second session alongside the first.
+4. Right-click **Main** under **Workbenches**, choose **Rename…**, type a name and press **Enter**. Your tabs return to the same places when you reopen Oyakata.
 
 **Ctrl+J** jumps to any session, those waiting for you first, and **Ctrl+/** lists every shortcut.
 
