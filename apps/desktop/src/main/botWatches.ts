@@ -69,10 +69,10 @@ export class SessionWatches {
     return this.watches.has(target)
   }
 
-  /** How many sessions each session, or bot, watches now. */
-  counts(): Map<string, number> {
+  /** How many sessions each session, or bot, watches now, of those that run: one a bot watched before a restart may never be started again. */
+  counts(runs: (sessionId: string) => boolean): Map<string, number> {
     const counts = new Map<string, number>()
-    for (const by of this.watches.values()) for (const w of by) counts.set(w, (counts.get(w) ?? 0) + 1)
+    for (const [target, by] of this.watches) if (runs(target)) for (const w of by) counts.set(w, (counts.get(w) ?? 0) + 1)
     return counts
   }
 

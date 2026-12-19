@@ -59,6 +59,14 @@ test('a bot taken to be told stays in the file until it is, whatever else is kep
   rmSync(dir, { recursive: true, force: true })
 })
 
+test('a watch on a session not started again is kept, and does not count toward the limit', () => {
+  const watches = new SessionWatches()
+  for (const target of ['s_1', 's_2', 's_3']) watches.watch(target, 'bot_a')
+  assert.deepEqual([...watches.counts(() => true)], [['bot_a', 3]])
+  assert.deepEqual([...watches.counts((id) => id === 's_2')], [['bot_a', 1]])
+  assert.ok(watches.watched('s_1'))
+})
+
 test('a saved state with no list of sessions, or one not as it should be, does not stop the start', () => {
   const dir = mkdtempSync(join(tmpdir(), 'oyakata-watches-'))
   const file = join(dir, 'bot-watches.json')

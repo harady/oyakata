@@ -433,7 +433,7 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
     const target = found.session
     // Asked in a bot's conversation, it is the bot that watches.
     const by = toldFor(callerId)
-    const refusal = sessionWatchRefusal(watcher, target, p.status(target.id), p.agentEnded(target.id), watches.counts(), by, isBotId(by) && toldFor(target.id) === by)
+    const refusal = sessionWatchRefusal(watcher, target, p.status(target.id), p.agentEnded(target.id), watches.counts((id) => (p.status(id) ?? 'not-started') !== 'not-started'), by, isBotId(by) && toldFor(target.id) === by)
     if (refusal) return { ok: false, message: refusal }
     watches.watch(target.id, by)
     if (isBotId(by)) return { ok: true, message: `Watching "${target.title}": the next time it finishes its turn or waits for a person, you are given it with what else comes in for you` }
