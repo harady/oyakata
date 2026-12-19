@@ -85,6 +85,8 @@ export interface MobileStatus {
   open: boolean
   port: number
   error?: string
+  /** A phone's removal could not be saved yet; it is tried again until it is. */
+  removalUnsaved?: true
 }
 
 /** What Tailscale has on this computer, for reaching the phone's page (see mobile.ts in main). */

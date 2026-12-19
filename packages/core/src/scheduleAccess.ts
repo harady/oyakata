@@ -49,14 +49,28 @@ export function scheduleAddPermission(
  * Why a session may not start a task there already (`run`, or `resume` with its check too), or null.
  * Looked at as it would start: its own permission mode, else the app's, else the agent's.
  */
-export function scheduleStartRefusal(caller: ScheduleCaller, task: Pick<ScheduledTask, 'name' | 'vendor' | 'launch' | 'prompt' | 'precheck'>, withCheck: boolean): string | null {
-  const refusal = `oyakata: "${task.name}" may do more than this session may, so it cannot start it`
-  if (withCheck && task.precheck && !mayRunUnasked(caller)) return refusal
+export function scheduleStartRefusal(caller: ScheduleCaller, task: KeptTask, withCheck: boolean): string | null {
+  return mayDoAsMuch(caller, task, withCheck) ? null : `oyakata: "${task.name}" may do more than this session may, so it cannot start it`
+}
+
+/**
+ * Why a session may not pause or remove a task, or null: it may where it could have added it (its
+ * check too). The person can do either to any task, on the page.
+ */
+export function scheduleStopRefusal(caller: ScheduleCaller, task: KeptTask, doing: 'pause' | 'remove'): string | null {
+  return mayDoAsMuch(caller, task, true) ? null : `oyakata: "${task.name}" may do more than this session may, so it cannot ${doing} it; the person can, on the Scheduled page`
+}
+
+type KeptTask = Pick<ScheduledTask, 'name' | 'vendor' | 'launch' | 'prompt' | 'precheck'>
+
+/** Whether the session may do all that a task may. */
+function mayDoAsMuch(caller: ScheduleCaller, task: KeptTask, withCheck: boolean): boolean {
+  if (withCheck && task.precheck && !mayRunUnasked(caller)) return false
   const mode = task.launch?.permission ?? caller.defaults.permission ?? caller.agentDefaults.started?.runs ?? VENDOR_DEFAULT_PERMISSION[task.vendor]
   const level = permissionChoices(task.vendor).length && mode !== undefined ? PERMISSION_LEVELS[mode] : undefined
   // A mode not known, or a prompt a chat would run as a shell command: as much as anything may do.
-  if (level === undefined || chatInput(task.prompt)?.trimStart().startsWith('!')) return mayRunUnasked(caller) ? null : refusal
+  if (level === undefined || chatInput(task.prompt)?.trimStart().startsWith('!')) return mayRunUnasked(caller)
   const own = sessionPermissionLevel(caller.session, caller.agentDefaults.caller)
   const limit = Math.min(caller.ended ? Math.min(own, 1) : own, caller.allowSkipping ? 4 : 3)
-  return level <= limit ? null : refusal
+  return level <= limit
 }

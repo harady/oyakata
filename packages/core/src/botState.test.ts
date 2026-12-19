@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addStartedSession, archiveSession, botSessionTest, sessionsInLayout, botWorkbenchIds, botWorkSessions, closeTab, createInitialState, newBot, panesOf, paneHolding, setPaneSession, showBotWork, tabsOf, updateLayout, clearSession, renameSession, withBotSettings, withBotWorkbench, type AppState, type Bot, type LayoutNode } from './index.ts'
+import { addStartedSession, archiveSession, botSendPermission, botSessionTest, sessionsInLayout, botWorkbenchIds, botWorkSessions, closeTab, createInitialState, newBot, panesOf, paneHolding, setPaneSession, showBotWork, tabsOf, updateLayout, clearSession, renameSession, withBotSettings, withBotWorkbench, type AppState, type Bot, type LayoutNode } from './index.ts'
 
 const bot: Bot = newBot({ name: 'News', role: '', projects: [], vendor: 'claude', launch: { model: 'opus' } }, { id: 'bot_a1', folder: '/data/bots/news', workbenchId: 'wb_bot', homeSessionId: 's_home', now: 1 }, [])
 
@@ -154,4 +154,21 @@ test("a bot renamed renames its workbench and its conversation, unless the perso
   assert.equal(withBotSettings(named, bot, renamed, 300).sessions.find((s) => s.id === 's_home')?.title, 'Talk')
   // Only its role changed: nothing else does.
   assert.deepEqual(withBotSettings(state, bot, { ...bot, role: 'Other' }, 300), state)
+})
+
+test('a message to a bot is held to what any of its conversations may do, whichever was named', () => {
+  const as = (id: string, permission: string) => ({ id, vendor: 'claude' as const, cwd: '/data/bots/news', title: id, createdAt: 1, launch: { permission } })
+  const refused = (home: string, work: string, settings: string, sender = 'auto') => {
+    const state = { ...createInitialState(), sessions: [as('s_home', home), as('s_work', work)] }
+    const its = { ...bot, workSessionId: 's_work', launch: { permission: settings } }
+    return state.sessions.map((named) => botSendPermission(state, { ...as('s_sender', sender), chosenPermission: sender }, named, its, false, {}) !== null)
+  }
+  assert.deepEqual(refused('auto', 'auto', 'auto'), [false, false])
+  assert.deepEqual(refused('manual', 'bypassPermissions', 'manual'), [true, true])
+  assert.deepEqual(refused('bypassPermissions', 'manual', 'manual'), [true, true])
+  // The work conversation a new day starts has the bot's settings as they are now.
+  assert.deepEqual(refused('manual', 'manual', 'bypassPermissions'), [true, true])
+  // One that may do as much, and one whose commands a person sees first.
+  assert.deepEqual(refused('manual', 'bypassPermissions', 'bypassPermissions', 'bypassPermissions'), [false, false])
+  assert.deepEqual(refused('manual', 'bypassPermissions', 'bypassPermissions', 'manual'), [false, false])
 })

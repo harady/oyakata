@@ -14,7 +14,7 @@
 import { _electron as electron } from 'playwright-core'
 import { createServer, get } from 'node:http'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -253,6 +253,26 @@ try {
     check('a phone can unpair itself', (await ask('/api/unpair', { method: 'POST', ...its })).status === 200)
     check('and its token is refused from then on', (await ask('/api/sessions', its)).status === 401)
     check('the computer lists the other phone only', await until(async () => (await modal.locator('.mobile-devices li').count()) === 1))
+  }
+  {
+    // A phone removed on the computer, which cannot save that at first: said, until it is saved.
+    const third = await modal.evaluate(() => window.oyakata.mobilePair())
+    const paired = JSON.parse((await ask('/api/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: third.code, name: 'Third' }) })).body)
+    const inTheWay = join(userData, 'mobile-devices.json.tmp')
+    mkdirSync(inTheWay)
+    await modal.locator('.mobile-devices li', { hasText: 'Third' }).getByRole('button', { name: 'Remove' }).click()
+    const unsaved = modal.getByRole('alert').filter({ hasText: 'could not be saved yet' })
+    check('a phone’s removal that is not saved is said', await until(async () => (await unsaved.count()) === 1))
+    check('the phone is out already', (await ask('/api/sessions', { headers: { authorization: `Bearer ${paired.token}` } })).status === 401)
+    writeFileSync(join(shotsDir, 'mobile-removal-unsaved.png'), Buffer.from(await app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] >= 500)
+      w.webContents.invalidate()
+      await new Promise((r) => setTimeout(r, 300))
+      return (await w.webContents.capturePage()).toPNG().toString('base64')
+    }), 'base64'))
+    rmdirSync(inTheWay)
+    check('and no longer once it is saved', await until(async () => (await unsaved.count()) === 0, 20_000))
+    check('the file has the other phone only', JSON.parse(readFileSync(join(userData, 'mobile-devices.json'), 'utf8')).length === 1)
   }
   {
     // A phone is named on either side, and the computer says which is connected.

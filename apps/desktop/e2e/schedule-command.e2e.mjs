@@ -40,7 +40,7 @@ const standIn = join(userData, 'stand-in.mjs')
 writeFileSync(
   standIn,
   `import { writeFileSync } from 'node:fs'
-if (process.env.OYAKATA_CLI_URL) writeFileSync(${JSON.stringify(where)}, JSON.stringify({ url: process.env.OYAKATA_CLI_URL, session: process.env.OYAKATA_SESSION_ID }))
+if (process.env.OYAKATA_CLI_URL) writeFileSync(process.env.OYAKATA_SESSION_ID === 's_manual' ? ${JSON.stringify(`${where}.manual`)} : ${JSON.stringify(where)}, JSON.stringify({ url: process.env.OYAKATA_CLI_URL, session: process.env.OYAKATA_SESSION_ID }))
 process.stdout.write('stand-in ready\\r\\n> ')
 setInterval(() => {}, 1000)
 `,
@@ -50,8 +50,8 @@ writeFileSync(
   JSON.stringify({
     version: 2,
     chosenPermissions: true,
-    sessions: [{ id: 's_asks', vendor: 'claude', cwd: work, title: 'Caller', createdAt: Date.now(), launch: { permission: 'bypassPermissions' }, chosenPermission: 'bypassPermissions' }],
-    workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_asks' } }],
+    sessions: [{ id: 's_asks', vendor: 'claude', cwd: work, title: 'Caller', createdAt: Date.now(), launch: { permission: 'bypassPermissions' }, chosenPermission: 'bypassPermissions' }, { id: 's_manual', vendor: 'claude', cwd: work, title: 'Asks first', createdAt: Date.now(), launch: { permission: 'manual' }, chosenPermission: 'manual' }],
+    workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [0.5, 0.5], children: [{ kind: 'pane', id: 'p', sessionId: 's_asks' }, { kind: 'pane', id: 'p_2', sessionId: 's_manual' }] } }],
     activeWorkbenchId: 'wb',
     settings: { commands: { claude: `node "${standIn}"` } },
   }),
@@ -74,7 +74,10 @@ try {
   await page.locator('.sidebar').waitFor({ timeout: 20_000 })
   check('the calling session is running', await until(() => existsSync(where)))
   const { url, session } = JSON.parse(readFileSync(where, 'utf8'))
-  const oyakata = async (...args) => (await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session, args, cwd: work }) })).json()
+  const as = (from) => async (...args) => (await fetch(from.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: from.session, args, cwd: work }) })).json()
+  const oyakata = as({ url, session })
+  check('so is one that asks first', await until(() => existsSync(`${where}.manual`)))
+  const asksFirst = as(JSON.parse(readFileSync(`${where}.manual`, 'utf8')))
 
   const added = await oyakata('schedule', 'add', '--name', 'By command', '--agent', 'shell', '--hourly', '0', '--prompt', writes('ran.txt'))
   check('add answers with the task', added.ok && /By command/.test(added.message), added.message)
@@ -100,6 +103,15 @@ try {
   check('resume', resumed.ok && taskNamed('By command')?.enabled === true, resumed.message)
   const ran = await oyakata('schedule', 'run', 'Gated by command')
   check('run starts it now, without its check', ran.ok && (await until(() => lines('gated.txt') === 1)), ran.message)
+
+  for (const doing of ['pause', 'remove']) {
+    const refused = await asksFirst('schedule', doing, 'By command')
+    check(`a session that asks first may not ${doing} it, and is told where the person can`, !refused.ok && /on the Scheduled page$/.test(refused.message) && taskNamed('By command')?.enabled === true, refused.message)
+  }
+  const itsOwn = await asksFirst('schedule', 'add', '--name', 'Its own', '--agent', 'claude', '--manual', '--prompt', 'Look')
+  check('it may add one of its own', itsOwn.ok && taskNamed('Its own')?.enabled === true, itsOwn.message)
+  check('pause it', (await asksFirst('schedule', 'pause', 'Its own')).ok && taskNamed('Its own')?.enabled === false)
+  check('and remove it', (await asksFirst('schedule', 'remove', 'Its own')).ok && !taskNamed('Its own'))
 
   const removed = await oyakata('schedule', 'remove', 'By command')
   check('remove takes it away', removed.ok && !taskNamed('By command'), removed.message)
