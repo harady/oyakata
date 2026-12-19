@@ -71,6 +71,45 @@ test('when the conversation cannot be read, it is not asked for over and over', 
   assert.equal(asks, 1)
 })
 
+test('what could not be read is read as the thumb next moves', async () => {
+  for (const fail of [async () => null, async () => { throw new Error('the worker ended') }]) {
+    const outline = outlineOf(140)
+    const asked: number[][] = []
+    const glimpses = new Glimpses(async (turns) => {
+      asked.push(turns.map(([question]) => question / 1000))
+      return asked.length === 1 ? fail() : answer(turns)
+    })
+    glimpses.read(outline, 70, () => {})
+    for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r))
+    assert.equal(asked.length, 1, 'not again by itself')
+    assert.equal(glimpses.of(outline, 70), undefined)
+    glimpses.read(outline, 71, () => {})
+    await settled(() => outline.at.every((_, i) => glimpses.of(outline, i)))
+    assert.ok(asked[1]!.includes(71) && asked[1]!.includes(70), `first again: ${asked[1]}`)
+    assert.equal(asked.slice(1).flat().length, 140, 'each once')
+  }
+})
+
+test('read in part, only the turns that could not be read are asked for again', async () => {
+  const outline = outlineOf(140)
+  const asked: number[][] = []
+  let fail = () => {}
+  const glimpses = new Glimpses(async (turns) => {
+    asked.push(turns.map(([question]) => question / 1000))
+    return asked.length === 2 ? new Promise((done) => { fail = () => done(null) }) : answer(turns)
+  })
+  glimpses.read(outline, 70, () => {})
+  await settled(() => asked.length === 2)
+  // Moved on while it was on its way.
+  glimpses.read(outline, 75, () => {})
+  fail()
+  for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r))
+  assert.equal(asked.length, 2)
+  glimpses.read(outline, 76, () => {})
+  await settled(() => outline.at.every((_, i) => glimpses.of(outline, i)))
+  assert.deepEqual([...asked[0]!, ...asked.slice(2).flat()].sort((a, b) => a - b), outline.at.map((_, i) => i), 'each once but those that failed')
+})
+
 /** Turns of a question and a reply `length` characters long; `looks` counts how often one is looked up. */
 function conversation(turns: number, length: number, told = length) {
   const looks = { count: 0 }

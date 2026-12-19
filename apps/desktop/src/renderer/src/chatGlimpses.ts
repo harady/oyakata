@@ -90,7 +90,11 @@ export class Glimpses {
         const read = await this.ask(turns.map((i) => [outline.ask[i]! < 0 ? -1 : outline.at[i]!, outline.replyAt[i]!])).catch(() => null)
         // Another conversation's by now (it was read anew).
         if (cleared !== this.cleared) continue
-        if (!read) return
+        if (!read) {
+          // Not here after all: asked for again as the thumb next moves, not over and over by itself.
+          this.reach = Math.min(this.reach, ...turns.map((i) => Math.abs(i - this.near)))
+          return
+        }
         turns.forEach((i, n) => this.keep(i, outline.replyAt[i]!, shownOf(outline, i, read[n] ?? [])))
         while (this.kept > KEPT_MAX && this.first < this.last) this.letGo(this.farthest(this.first, this.last))
         this.came?.()
