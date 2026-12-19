@@ -99,6 +99,7 @@ const AFTER_FIRST_MS = 30_000
 
 /** Tells that a session works or not, so that what waits for its turn knows the turn began. */
 export function noteWorking(sessionId: string, working: boolean): void {
+  console.log('HELD note', sessionId, working, Date.now() % 100000, JSON.stringify(afterFirst.get(sessionId) ?? null))
   const wait = afterFirst.get(sessionId)
   if (wait && working) wait.sawWorking = true
 }
@@ -106,6 +107,7 @@ export function noteWorking(sessionId: string, working: boolean): void {
 /** Hands the kept messages to the agent in queue order, all of them or the first `count`. Each goes once: they are taken first. */
 export async function releaseHeld(sessionId: string, count?: number): Promise<void> {
   const kept = heldOf(sessionId)
+  console.log('HELD release', sessionId, count, kept.length, Date.now() % 100000, JSON.stringify(afterFirst.get(sessionId) ?? null), firstOnlyUntil.has(sessionId))
   const waiting = afterFirst.get(sessionId)
   if (count === undefined && waiting) {
     // Asked again by every look at a session that is not busy yet: the turn of the first one is still to begin.
