@@ -11,14 +11,14 @@ test('quitting waits for one thing at a time, and goes on once', async () => {
   holdQuit(Promise.resolve(), () => went.push('quit'))
   await new Promise((r) => setTimeout(r, 20))
   assert.ok(quitHeld())
-  assert.deepEqual(went, [])
+  assert.equal(went.length, 0)
   end()
   await first
   await new Promise((r) => setTimeout(r, 20))
-  assert.deepEqual(went, ['restart to update'])
+  assert.equal(went.join(), 'restart to update')
   assert.equal(quitHeld(), false)
   // What failed is over too.
   holdQuit(Promise.reject(new Error('gone')), () => went.push('quit'))
   await new Promise((r) => setTimeout(r, 20))
-  assert.deepEqual(went, ['restart to update', 'quit'])
+  assert.equal(went.join(), 'restart to update,quit')
 })
