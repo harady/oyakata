@@ -260,7 +260,13 @@ try {
   // A relay that accepts the connection but gives no close code or answer.
   relay.silence(true)
   await phone.reload()
-  check('a silent handshake does not claim the computer is disconnected', (await advice('Connected to the relay, but the computer did not answer.', 'Check the computer’s internet connection and open Oyakata.')) < Infinity)
+  // The page gives the relay ten seconds to meet it (MEET_MS in relayLink.ts): its clock is moved past them.
+  const unmet = until(async () => {
+    await phone.clock.fastForward(10_000)
+    const text = await lost.innerText()
+    return text.includes('Connected to the relay, but the computer did not answer.') && text.includes('Check the computer’s internet connection and open Oyakata.')
+  }, 20_000)
+  check('a silent handshake does not claim the computer is disconnected', (await unmet) < Infinity)
   relay.silence()
   await phone.goto('about:blank')
   await phone.goto(address)
