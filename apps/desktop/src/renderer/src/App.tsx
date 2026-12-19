@@ -701,7 +701,7 @@ export function App() {
   const firstRunAsked = useRef(false)
   const shown = !!state && !!activePane
   useEffect(() => {
-    if (shown) firstScreen.shown()
+    if (shown) firstScreen.shown(() => !!stateRef.current && panesOf(activeWorkbench(stateRef.current).layout).some((p) => !!p.sessionId && terminals.comingUp(p.sessionId)))
   }, [shown])
   useEffect(() => {
     if (!shown || firstRunAsked.current) return
