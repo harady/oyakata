@@ -17,8 +17,10 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Changed
 - The chat glides down to each new line of a reply instead of jumping to it, except when the system asks for less motion. A long chat takes less of the processor while a reply is written.
+- While the scrollbar of a chat is dragged, the conversation at the thumb's place is shown and the thumb stays under the pointer. In parts not read yet, each turn's question and last reply are shown.
 - What a bot watches, and the sessions it started that report to it, are kept past a new conversation and a restart. A bot may watch 20 sessions at once, counting only those that run.
-- As the app opens, the agents' programs are asked for sign-in and usage once the first screen is there.
+- As the app opens, the agents' programs are asked for sign-in and usage, and pull requests are looked up, once the first screen is there.
+- A large Claude Code conversation that only waits for a command in the background is compacted after a long rest too, unless one of its subagents is at work.
 - Codex command approvals offer only the choices Codex gives, with the reason for a second request first. A prefix rule is shown before it is saved.
 
 ### Fixed
