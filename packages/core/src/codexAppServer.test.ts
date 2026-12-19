@@ -199,13 +199,48 @@ test('a sandbox retry keeps the command item but has its own request and decisio
   const answer = (behavior: ApprovalAnswer | null) => JSON.parse(codexServerAnswerLine(ask, behavior))
   assert.deepEqual(answer({ behavior: 'allow' }), { id: 7, result: { decision: 'accept' } })
   for (const refused of [{ behavior: 'deny' }, { behavior: 'allow', suggestion: 0 }, null] as const) {
-    assert.deepEqual(answer(refused), { id: 7, result: { decision: 'cancel' } })
+    assert.deepEqual(answer(refused), { id: 7, result: { decision: 'decline' } })
   }
   assert.ok(retry(['accept', 'cancel'], 'echo ' + 'x'.repeat(5000)).detail.startsWith(reason))
   const network = retry(['accept', 'acceptForSession', 'decline', 'cancel'])
   assert.equal(codexServerApproval('network', 's_1', network).suggestions.length, 1)
   assert.equal(JSON.parse(codexServerAnswerLine(network, { behavior: 'allow', suggestion: 0 })).result.decision, 'acceptForSession')
   assert.equal(JSON.parse(codexServerAnswerLine(network, { behavior: 'deny' })).result.decision, 'decline')
+})
+
+test('only an explicit Codex prefix choice can save a command rule', () => {
+  const proposal = (args: unknown) => ({ acceptWithExecpolicyAmendment: { execpolicy_amendment: args } })
+  const prefix = ['git', '-C', 'my work', 'status']
+  const command = (choices: unknown[], proposed: unknown = prefix) => {
+    const params = { command: 'git -C "my work" status --short', proposedExecpolicyAmendment: proposed,
+      availableDecisions: ['accept', ...choices, 'cancel'] }
+    const ask = one(JSON.stringify({ id: 4, method: 'item/commandExecution/requestApproval', params }))
+    if (ask.kind !== 'approval') throw new Error('not an approval')
+    const card = codexServerApproval('a', 's', ask)
+    const decide = (answer: ApprovalAnswer | null) => JSON.parse(codexServerAnswerLine(ask, answer)).result.decision
+    return { card, decide }
+  }
+  const { card, decide } = command([proposal(prefix)])
+  assert.equal(card.suggestions.length, 1)
+  assert.ok(card.suggestions[0]!.label.includes('git -C "my work" status'))
+  assert.ok(card.suggestions[0]!.label.includes('saved in Codex settings'))
+  assert.equal(decide({ behavior: 'allow' }), 'accept')
+  assert.equal(decide({ behavior: 'deny' }), 'decline')
+  assert.equal(decide(null), 'decline')
+  assert.deepEqual(decide({ behavior: 'allow', suggestion: 0 }), proposal(prefix))
+  assert.equal(decide({ behavior: 'allow', suggestion: 1 }), 'decline')
+  const both = command(['acceptForSession', proposal(prefix)])
+  assert.equal(both.decide({ behavior: 'allow', suggestion: 0 }), 'acceptForSession')
+  assert.deepEqual(both.decide({ behavior: 'allow', suggestion: 1 }), proposal(prefix))
+
+  for (const invalid of [null, [], [''], ['git', 1], ['git', 'a\nb'], ['git', '\u202estatus']]) {
+    assert.deepEqual(command([proposal(invalid)], invalid).card.suggestions, [])
+  }
+  for (const choices of [[], [proposal(['git'])], [{ acceptWithExecpolicyAmendment: {} }]]) {
+    const plain = command(choices)
+    assert.deepEqual(plain.card.suggestions, [])
+    assert.equal(plain.decide({ behavior: 'allow', suggestion: 0 }), 'decline')
+  }
 })
 
 test('questions become the chat’s question card, and the answers go back by question', () => {

@@ -479,8 +479,9 @@ function TerminalPlanCard(props: { sessionId: string; plan: string; label: strin
   )
 }
 
-// Claude Code's suggestions are worded here so they can be translated; another agent's label is its own.
+// Keep command prefixes separate from the translated text of the button.
 function suggestionText(s: PermissionSuggestion): string {
+  if (typeof s.update.codexPrefix === 'string') return t("Yes, and don't ask again for commands that start with “{prefix}” (saved in Codex settings)", { prefix: s.update.codexPrefix })
   const words = suggestionWords(s.update)
   return words ? t(words.text, words.values) : t(s.label)
 }
@@ -567,7 +568,7 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
           {permissions ? t('Allow for this turn') : t('Yes')}
         </button>
         {request.suggestions.map((s, i) => (
-          <button key={i} className="mini" disabled={busy} onClick={() => reply({ behavior: 'allow', suggestion: i })}>
+          <button key={i} className="mini" data-prefix={s.update.codexPrefix ? true : undefined} disabled={busy} onClick={() => reply({ behavior: 'allow', suggestion: i })}>
             {suggestionText(s)}
           </button>
         ))}
