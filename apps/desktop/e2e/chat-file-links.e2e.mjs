@@ -138,6 +138,22 @@ try {
     await page.waitForFunction(() => Math.abs(outerWidth / innerWidth - 1) < 0.05)
   }
 
+  // Resting the mouse on a picture's path shows it small, with its size, and nothing stays when the mouse leaves.
+  const pictureLink = page.locator('.md .file-link', { hasText: 'Large picture' })
+  await pictureLink.hover()
+  const peek = page.locator('.image-peek')
+  await peek.waitFor({ timeout: 10_000 })
+  await peek.getByText(/^3200 × 2400 · /).waitFor()
+  const peeked = await peek.locator('img').evaluate((el) => ({ width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height, natural: el.naturalWidth, src: el.src.slice(0, 22) }))
+  assert.ok(peeked.width <= 192 && peeked.height <= 192 && peeked.natural <= 192 && peeked.src.startsWith('data:image/png'), `the hover picture is small: ${JSON.stringify(peeked)}`)
+  await page.mouse.move(2, 2)
+  await peek.waitFor({ state: 'detached' })
+  // A picture outside the session's folder is not shown, even by its full path.
+  const outside = join(userData, 'outside.png')
+  copyFileSync(join(cwd, 'white.png'), outside)
+  assert.equal(await page.evaluate(([path, folder]) => window.oyakata.imagePeek(path, folder), [outside, cwd]), null, 'a picture outside the folder gives nothing')
+  console.log('PASS the path of a picture shows it small with its size while the mouse rests on it, and nothing outside the folder')
+
   const picture = page.getByRole('dialog', { name: 'white.png' })
   const openPicture = async () => {
     await page.locator('.md .file-link', { hasText: 'Large picture' }).click()

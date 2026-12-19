@@ -751,6 +751,8 @@ export interface OyakataApi {
   grokImageNamed(conversation: string, name: string): Promise<string | null>
   /** An image the chat names, as a data URL to show in the app; null when it cannot be shown (missing, too large). */
   imageFile(path: string, cwd?: string): Promise<string | null>
+  /** A small picture and the size of a PNG or JPEG the chat names inside the session's folder, for a hover; null otherwise. */
+  imagePeek(path: string, cwd?: string): Promise<{ url: string; width: number; height: number; bytes: number } | null>
   /** The main folder of the git repository a folder is in, or null when it is in none. */
   repositoryRoot(folder: string): Promise<string | null>
   /** The setup command in the repository's oyakata.yaml, and whether it was allowed as it is; null when none. */

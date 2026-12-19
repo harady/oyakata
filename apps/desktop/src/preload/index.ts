@@ -255,6 +255,7 @@ const api: OyakataApi = {
   grokImageNamed: (conversation, name) => ipcRenderer.invoke('chat-image:grok-named', conversation, name),
   editors: () => ipcRenderer.invoke('editors:list'),
   imageFile: (path, cwd) => ipcRenderer.invoke('file:image', path, cwd),
+  imagePeek: (path, cwd) => ipcRenderer.invoke('file:image-peek', path, cwd),
   chatEditorPath: (path, cwd) => ipcRenderer.invoke('file:chat-editor-path', path, cwd),
   repositoryRoot: (folder) => ipcRenderer.invoke('worktree:root', folder),
   repoSetup: (root) => ipcRenderer.invoke('worktree:repo-setup', root),
