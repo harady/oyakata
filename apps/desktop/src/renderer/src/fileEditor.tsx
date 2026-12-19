@@ -264,7 +264,8 @@ export function FileEditor(props: {
         const range = source.getSelection()
         if (!range || range.isEmpty() || !onReference.current) return
         // The lines the selection reaches; the quote drops its blank ends and the range with them.
-        onReference.current(range.startLineNumber, range.endLineNumber, file.model.getValueInRange(range))
+        // Lines of unsaved text are not the file's lines: it is then quoted by name only.
+        onReference.current(file.dirty ? 0 : range.startLineNumber, file.dirty ? 0 : range.endLineNumber, file.model.getValueInRange(range))
       }
       const quoteAction = editor.addAction({
         id: 'quote-selection-in-chat',
@@ -313,7 +314,8 @@ export function FileEditor(props: {
           editor.addContentWidget(offerWidget)
         }
       }
-      const selectionWatch = editor.onDidChangeCursorSelection(() => { if (pressed) hideOffer(); else showOffer() })
+      // Offered for a selection made with the mouse or the keyboard, not one a search makes.
+      const selectionWatch = editor.onDidChangeCursorSelection((e) => { if (!pressed && e.source === 'keyboard') showOffer(); else hideOffer() })
       // The mouse is read on the whole page: its release may fall outside the editor (or on a menu).
       const down = (e: MouseEvent) => {
         if (e.button !== 0 || !(e.target instanceof Node) || offer.contains(e.target) || !editor.getDomNode()?.contains(e.target)) return

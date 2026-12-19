@@ -81,10 +81,23 @@ function useSelectionOffer(area: { current: HTMLElement | null }, enabled: boole
       const el = area.current
       if (pressed || !el || !selection || selection.isCollapsed || !selection.rangeCount) return setFound(null)
       const range = selection.getRangeAt(0)
-      const text = selection.toString()
-      if (!text.trim() || !el.contains(range.startContainer)) return setFound(null)
-      const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0 || r.height > 0)
-      const last = rects[rects.length - 1] ?? range.getBoundingClientRect()
+      // A selection that starts in the document, and ends in it or only in blank space after it
+      // (a triple click ends at the start of the next block), is quoted up to the document's end.
+      if (!el.contains(range.startContainer)) return setFound(null)
+      const inside = range.cloneRange()
+      const whole = document.createRange()
+      whole.selectNodeContents(el)
+      if (range.compareBoundaryPoints(Range.END_TO_END, whole) > 0) {
+        // Past the document there may be only blank space; text of something else is not quoted.
+        const beyond = range.cloneRange()
+        beyond.setStart(whole.endContainer, whole.endOffset)
+        if (beyond.toString().trim()) return setFound(null)
+        inside.setEnd(whole.endContainer, whole.endOffset)
+      }
+      const text = inside.toString()
+      if (!text.trim()) return setFound(null)
+      const rects = Array.from(inside.getClientRects()).filter((r) => r.width > 0 || r.height > 0)
+      const last = rects[rects.length - 1] ?? inside.getBoundingClientRect()
       const view = el.getBoundingClientRect()
       // Not while the end of the selection is out of the document's view.
       if (last.bottom < view.top || last.bottom + 30 > view.bottom) return setFound(null)
