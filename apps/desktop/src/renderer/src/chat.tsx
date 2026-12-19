@@ -263,7 +263,7 @@ export function ChatView(props: {
     searchMatch,
     matchShown,
   })
-  // The width its scrollbar takes (held free whether or not there is one to show: scrollbar-gutter),
+  // The width its scrollbar takes now (none while it has nothing to scroll),
   // told to the cards under the conversation so that they stand in the same column as its rows.
   useEffect(() => {
     const list = listRef.current
