@@ -9,6 +9,9 @@
 //
 // An item a bot adds in its conversation with the person (asked for there, then worked on out of
 // sight) is told to the person once it is done: "Your turn" shows it until they have seen it.
+//
+// A bot that looks around (lookAround.ts) suggests items nobody asked for: planned, marked as
+// suggested, and left alone (by the bot too) until the person takes one up, or cancels it.
 
 /** Of an item, in the order a list shows them. */
 export const ITEM_STATES = ['needs-you', 'active', 'waiting', 'planned', 'done', 'canceled'] as const
@@ -61,6 +64,8 @@ export interface Item {
   fromPerson?: true
   /** Done, and not yet seen by the person who asked for it. */
   doneUnseen?: true
+  /** Suggested by its bot looking around, nobody having asked: why, and what the bot would do. Left alone until the person takes it up. */
+  suggested?: { why: string; ask: string }
 }
 
 export const ITEM_LIMITS = {
@@ -79,7 +84,11 @@ export const ITEM_LIMITS = {
 } as const
 
 /** Who makes a change: a session (and the bot whose conversation it is), or the person in the app. */
-export type ItemActor = { session: string; bot?: string; /** The bot's conversation with the person. */ home?: boolean } | 'person'
+export type ItemActor =
+  | { session: string; bot?: string; /** The bot's conversation with the person. */ home?: boolean }
+  /** A bot looking around (lookAround.ts): it only suggests. */
+  | { lookAround: string }
+  | 'person'
 
 export type ItemChange =
   | { kind: 'add'; title: string; goal?: string; links?: { sessions: string[]; urls: string[] } }
@@ -94,6 +103,10 @@ export type ItemChange =
   | { kind: 'answer'; choice?: number; text?: string }
   /** The person has seen that it is done: the time it was done that they saw (an older one leaves a newer ending unseen). */
   | { kind: 'seen'; closedAt?: number }
+  /** A bot looking around suggests it. */
+  | { kind: 'suggest'; title: string; why: string; ask: string }
+  /** The person takes up a suggested item: it is its bot's to do now. */
+  | { kind: 'take' }
 
 export interface ItemWorld {
   now: number
@@ -118,19 +131,21 @@ export function isClosed(item: Pick<Item, 'state'>): boolean {
 
 export function ownerOf(actor: ItemActor): ItemOwner {
   if (actor === 'person') return 'person'
+  if ('lookAround' in actor) return { bot: actor.lookAround }
   return actor.bot ? { bot: actor.bot } : { session: actor.session }
 }
 
 /** Whether the actor owns the item: the person always may act on it. */
 export function ownsItem(item: Pick<Item, 'owner'>, actor: ItemActor): boolean {
   if (actor === 'person') return true
+  if ('lookAround' in actor) return false
   const owner = item.owner
   if (owner === 'person') return false
   return 'bot' in owner ? owner.bot === actor.bot : owner.session === actor.session
 }
 
 function byOf(actor: ItemActor): string {
-  return actor === 'person' ? 'person' : actor.session
+  return actor === 'person' ? 'person' : 'lookAround' in actor ? 'look-around' : actor.session
 }
 
 function logged(item: Item, actor: ItemActor, what: string, now: number): Item {
@@ -169,6 +184,19 @@ export function nextItemNumber(items: readonly Pick<Item, 'n'>[], lastUsed = 0):
  */
 export function changeItem(items: readonly Item[], n: number, change: ItemChange, actor: ItemActor, world: ItemWorld): ItemChangeResult {
   const { now } = world
+  // A bot looking around only suggests, and only it does.
+  if ((actor !== 'person' && 'lookAround' in actor) !== (change.kind === 'suggest')) return refuse(change.kind === 'suggest' ? 'only a bot looking around suggests items' : 'a bot looking around only suggests items')
+  if (change.kind === 'suggest') {
+    const title = oneLine(change.title)
+    const why = change.why.trim()
+    const ask = change.ask.trim()
+    if (!title || !why || !ask) return refuse('a suggestion has a title, why, and what to do')
+    const long = tooLong('title', title, ITEM_LIMITS.title) ?? tooLong('reason', why, ITEM_LIMITS.goal) ?? tooLong('request', ask, ITEM_LIMITS.goal)
+    if (long) return refuse(long)
+    if (items.some((i) => i.n === n)) return refuse(`item ${n} is there already`)
+    const item: Item = { n, title, state: 'planned', owner: ownerOf(actor), links: { sessions: [], urls: [] }, log: [{ at: now, by: byOf(actor), what: 'Suggested' }], createdAt: now, updatedAt: now, suggested: { why, ask } }
+    return { ok: true, items: [...items, item], item, said: `Suggested item ${n}: ${title}` }
+  }
   if (change.kind === 'add') {
     const title = oneLine(change.title)
     if (!title) return refuse('give the item a title, as in: oyakata item add "Release 1.2"')
@@ -188,15 +216,27 @@ export function changeItem(items: readonly Item[], n: number, change: ItemChange
       log: [{ at: now, by: byOf(actor), what: 'Added' }],
       createdAt: now,
       updatedAt: now,
-      ...(actor !== 'person' && actor.bot && actor.home ? { fromPerson: true as const } : {}),
+      ...(actor !== 'person' && 'session' in actor && actor.bot && actor.home ? { fromPerson: true as const } : {}),
     }
     return { ok: true, items: [...items, item], item, said: `Added item ${n}: ${title}` }
   }
   const index = items.findIndex((i) => i.n === n)
   const was = items[index]
   if (!was) return refuse(`there is no item ${n}; see oyakata item list`)
+  if (actor !== 'person' && 'lookAround' in actor) return refuse('a bot looking around only suggests items')
   const owner = ownsItem(was, actor)
   const linked = actor !== 'person' && was.links.sessions.includes(actor.session)
+  // A suggestion is left alone until the person takes it up (or cancels it): nobody asked for it.
+  if (was.suggested && actor !== 'person') return refuse(`item ${n} is a suggestion the person has not taken up; it is left alone until they do`)
+  if (change.kind === 'take') {
+    if (actor !== 'person') return refuse('only the person takes up a suggestion')
+    if (!was.suggested) return refuse(`item ${n} is not a suggestion`)
+    const { suggested, ...taken } = was
+    const item: Item = { ...taken, goal: was.goal ?? suggested.ask }
+    const next = [...items]
+    next[index] = logged(item, actor, 'Taken up by the person', now)
+    return { ok: true, items: next, item: next[index]!, said: `Item ${n} taken up` }
+  }
   // Notes and links are open to the sessions the item links to; the rest is the owner's.
   if (!owner && !((change.kind === 'note' || change.kind === 'link') && linked)) {
     return refuse(`item ${n} is not this session's to change; its owner changes it (a session it links to may add notes and links)`)
@@ -221,7 +261,7 @@ export function changeItem(items: readonly Item[], n: number, change: ItemChange
     return { ok: true, items: next, item, said }
   }
   // Moving on from a question leaves it: the person is not asked something no longer asked.
-  const open = ({ ask: _ask, waitingFor: _waiting, result: _result, closedAt: _closed, doneUnseen: _unseen, ...rest }: Item): Item => rest
+  const open = ({ ask: _ask, waitingFor: _waiting, result: _result, closedAt: _closed, doneUnseen: _unseen, suggested: _suggested, ...rest }: Item): Item => rest
   switch (change.kind) {
     case 'set': {
       if (change.to === 'waiting') {
@@ -338,7 +378,7 @@ export function itemListText(items: readonly Item[], options: { all: boolean; js
   if (!shown.length) return options.all ? 'No items yet. Add one with oyakata item add "<title>"' : 'No open items (oyakata item list --all shows the closed ones too)'
   return shown
     .map((i) => {
-      const extra = i.state === 'waiting' && i.waitingFor ? ` — waits for ${i.waitingFor.text}` : i.state === 'needs-you' && i.ask ? ` — asks: ${i.ask.question.split('\n')[0]}` : ''
+      const extra = i.suggested ? ' — suggested, not taken up' : i.state === 'waiting' && i.waitingFor ? ` — waits for ${i.waitingFor.text}` : i.state === 'needs-you' && i.ask ? ` — asks: ${i.ask.question.split('\n')[0]}` : ''
       return `#${i.n}  ${STATE_WORDS[i.state].padEnd(11)}  ${i.title}  (${ownerName(i.owner)})${extra}`
     })
     .join('\n')
@@ -408,6 +448,11 @@ export function parseItem(value: unknown): Item | null {
   if (closedAt !== undefined && isClosed(item)) item.closedAt = closedAt
   if (value.fromPerson === true) item.fromPerson = true
   if (value.doneUnseen === true && state === 'done') item.doneUnseen = true
+  if (isRecord(value.suggested)) {
+    const why = text(value.suggested.why, ITEM_LIMITS.goal)
+    const ask = text(value.suggested.ask, ITEM_LIMITS.goal)
+    if (why && ask && !isClosed(item)) item.suggested = { why, ask }
+  }
   if (state === 'waiting' && isRecord(value.waitingFor)) {
     const w = text(value.waitingFor.text, ITEM_LIMITS.waiting)
     if (w) item.waitingFor = { text: w, ...(time(value.waitingFor.until) !== undefined ? { until: time(value.waitingFor.until) } : {}) }
