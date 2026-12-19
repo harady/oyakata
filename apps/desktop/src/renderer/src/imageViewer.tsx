@@ -164,6 +164,8 @@ export function ImageViewer() {
     // Taken first: Esc closes the image and must not reach a terminal, where it would stop the agent.
     const onKey = (e: KeyboardEvent) => {
       if (e.isComposing || e.keyCode === 229) return
+      // The picture's right-click menu is open: its keys are its own (Esc closes the menu, not the picture).
+      if (document.querySelector('.link-menu')) return
       // Ctrl/Cmd+W closes the image too (even from a note box), and must not close the tab behind it.
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'w') {
         close()
@@ -348,13 +350,19 @@ export function ImageViewer() {
                 style={natural ? { width: '100%', height: '100%' } : undefined}
                 onContextMenu={(e) => {
                   // The file's own menu (copy it, copy its path, show it in its folder), with saving a copy added.
-                  // A pasted image, or one of a remote computer, has no file here to offer.
-                  const file = image.inChat ? image.source : image.path
-                  if (!file || chatTerminal().remote) return
+                  // One of a remote computer has no file here to offer.
+                  if (chatTerminal().remote) return
                   e.preventDefault()
-                  const link: TerminalLink = { kind: 'file', target: file, sessionId: image.sessionId ?? '', ...(image.cwd ? { cwd: image.cwd } : {}) }
-                  const save = () => void window.oyakata.saveCopy(file, image.cwd)
-                  window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail: { link, x: e.clientX, y: e.clientY, fileActions: [{ label: 'Save as…', run: save }] } }))
+                  const [x, y] = [e.clientX, e.clientY]
+                  const show = (file: string | null) => {
+                    if (!file) return
+                    const link: TerminalLink = { kind: 'file', target: file, sessionId: image.sessionId ?? '', ...(image.cwd ? { cwd: image.cwd } : {}) }
+                    const save = () => void window.oyakata.saveCopy(file, image.cwd).then((why) => why && alert(t(why)))
+                    window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail: { link, x, y, fileActions: [{ label: 'Save as…', run: save }] } }))
+                  }
+                  // A picture of the chat: the file it was read from while that still holds the same picture, else the app's own copy.
+                  if (image.inChat) void window.oyakata.chatImagePath(image.url, image.source, image.readAt).catch(() => null).then(show)
+                  else show(image.path)
                 }}
                 onLoad={(e) => setNatural({ w: e.currentTarget.naturalWidth || 300, h: e.currentTarget.naturalHeight || 300 })}
               />

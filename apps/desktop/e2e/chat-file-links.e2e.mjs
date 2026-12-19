@@ -191,6 +191,12 @@ try {
   assert.ok(readFileSync(savedCopy).equals(readFileSync(join(cwd, 'white.png'))), 'the saved copy is the picture’s file')
   await pictureMenu.waitFor({ state: 'detached' })
   await picture.waitFor({ state: 'visible' })
+  // Esc closes the menu and leaves the picture open.
+  await picture.locator('.image-viewer-canvas img').click({ button: 'right' })
+  await pictureMenu.waitFor()
+  await page.keyboard.press('Escape')
+  await pictureMenu.waitFor({ state: 'detached' })
+  assert.ok(await picture.isVisible(), 'Esc on the picture’s menu leaves the picture open')
   console.log('PASS a right-click on the picture offers its file’s menu with Save as…, and the copy saved is the file')
   await page.mouse.click(around.x + around.left / 2, around.y + around.top / 2)
   await picture.waitFor({ state: 'detached' })
