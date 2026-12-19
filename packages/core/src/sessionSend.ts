@@ -6,6 +6,7 @@
 
 import { allVendors, vendorById, type AppState, type Session, type VendorId } from './index.ts'
 import { vendorsWith } from './vendorAbilities.ts'
+import { isBotId } from './bots.ts'
 import { STATUS_LABEL, type SessionStatus } from './status.ts'
 import type { PastTurn } from './history.ts'
 import { sessionsInLayout } from './layout.ts'
@@ -97,8 +98,8 @@ export interface SessionWatchRequest {
   name: string
 }
 
-/** How many sessions one session may watch at once, and all together. */
-export const SESSION_WATCH_LIMITS = { perSession: 5, overall: 20 } as const
+/** How many sessions one session may watch at once, and all sessions together; and one bot, which may look after many, its watches counted apart from the sessions'. */
+export const SESSION_WATCH_LIMITS = { perSession: 5, overall: 20, perBot: 20 } as const
 
 export const SESSION_SEND_HELP = [
   '  session list [--json]     List the sessions, with their names, statuses and IDs',
@@ -177,8 +178,9 @@ export function sessionWatchRefusal(watcher: Session, target: Session, status: S
   if (ownBot) return 'oyakata: a bot cannot watch its own conversations'
   if (target.vendor === 'shell') return `oyakata: "${target.title}" is a shell, which has no turns to watch`
   if (status === undefined || status === 'not-started' || status === 'exited' || agentEnded) return `oyakata: "${target.title}" is not running; start it first`
+  if (isBotId(by)) return (watching.get(by) ?? 0) >= SESSION_WATCH_LIMITS.perBot ? `oyakata: this bot watches ${SESSION_WATCH_LIMITS.perBot} sessions already; wait for one to report` : null
   if ((watching.get(by) ?? 0) >= SESSION_WATCH_LIMITS.perSession) return `oyakata: this session watches ${SESSION_WATCH_LIMITS.perSession} sessions already; wait for one to report`
-  if ([...watching.values()].reduce((a, b) => a + b, 0) >= SESSION_WATCH_LIMITS.overall) return `oyakata: ${SESSION_WATCH_LIMITS.overall} sessions are watched already; wait for one to report`
+  if ([...watching].reduce((sum, [who, n]) => (isBotId(who) ? sum : sum + n), 0) >= SESSION_WATCH_LIMITS.overall) return `oyakata: ${SESSION_WATCH_LIMITS.overall} sessions are watched already; wait for one to report`
   return null
 }
 
