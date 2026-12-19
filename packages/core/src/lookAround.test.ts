@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { lookAroundArgs, lookAroundDue, lookAroundPrompt, parseLookAroundReply } from './lookAround.ts'
+import { lookAroundArgs, lookAroundDue, lookAroundPrompt, nextLookAt, parseLookAroundReply } from './lookAround.ts'
 
 const at = (y: number, m: number, d: number, h: number, min = 0) => new Date(y, m - 1, d, h, min).getTime()
 
@@ -14,6 +14,18 @@ test('a look is due at its hours, on weekdays when only those, once an hour', ()
   assert.equal(lookAroundDue(look, at(2026, 12, 13, 9, 1), monday9), true)
   assert.equal(lookAroundDue(look, undefined, at(2026, 12, 13, 9)), false)
   assert.equal(lookAroundDue({ ...look, weekdaysOnly: false }, undefined, at(2026, 12, 13, 9)), true)
+})
+
+test('the next look is the start of the next hour it looks at', () => {
+  const look = { hours: [9, 17], weekdaysOnly: true, focus: '' }
+  assert.equal(nextLookAt(undefined, undefined, at(2026, 12, 14, 8)), undefined)
+  assert.equal(nextLookAt(look, undefined, at(2026, 12, 14, 8, 30)), at(2026, 12, 14, 9))
+  assert.equal(nextLookAt(look, undefined, at(2026, 12, 14, 9, 30)), undefined, 'due in this hour already')
+  assert.equal(nextLookAt(look, at(2026, 12, 14, 9, 1), at(2026, 12, 14, 9, 30)), at(2026, 12, 14, 17))
+  assert.equal(nextLookAt(look, at(2026, 12, 14, 17, 1), at(2026, 12, 14, 18)), at(2026, 12, 15, 9))
+  assert.equal(nextLookAt(look, at(2026, 12, 18, 17, 1), at(2026, 12, 18, 18)), at(2026, 12, 21, 9), 'weekdays only: over the weekend')
+  assert.equal(nextLookAt({ ...look, weekdaysOnly: false }, at(2026, 12, 18, 17, 1), at(2026, 12, 18, 18)), at(2026, 12, 19, 9))
+  assert.equal(nextLookAt({ ...look, hours: [] }, undefined, at(2026, 12, 14, 8)), undefined)
 })
 
 test('it is run reading only, in its folders, with nothing of the folders or the user', () => {

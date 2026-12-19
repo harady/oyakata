@@ -13,6 +13,8 @@ export interface BotWakeInfo {
   failed?: string
   failedAt?: number
   failedSeen?: boolean
+  /** When it looks around next (the start of that hour), when it does and is not due now. */
+  nextLookAt?: number
   /** How much is kept for it. */
   kept: number
   /** Its wakes today, and how many it has. */

@@ -696,7 +696,9 @@ function SidebarLists(props: {
                 // Then, once it has woken by itself today, how many more times it may.
                 const wakes = botWakes[b.id]
                 const left = wakes && wakes.wakes > 0 ? t('{n} wakes left today', { n: Math.max(0, wakes.allowed - wakes.wakes) }) : ''
-                const line = own.ask?.ask?.question || (stop ? botStopText(stop) : home?.note || (atWork ? t('{n} at work', { n: atWork }) : left))
+                // The look it makes next, small, when nothing more pressing is said (a stale time, from before the app was asleep, is left out).
+                const nextLook = wakes?.nextLookAt !== undefined && wakes.nextLookAt > Date.now() ? t('Next look {time}', { time: new Date(wakes.nextLookAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }) : ''
+                const line = own.ask?.ask?.question || (stop ? botStopText(stop) : home?.note || (atWork ? t('{n} at work', { n: atWork }) : nextLook || left))
                 return (
                   <Fragment key={b.id}>
                     <li className={w && w.id === props.state.activeWorkbenchId ? 'on' : ''}>

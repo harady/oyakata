@@ -18,6 +18,7 @@ import {
   itemBot,
   localDayKey,
   lookAroundDue,
+  nextLookAt,
   owedKey,
   owedToBot,
   quietItems,
@@ -242,7 +243,8 @@ export function botWakeInfo(bot: Bot, now = Date.now()): BotWakeInfo {
   const allowed = wakesAllowedToday(bot.limits, k?.extra, now)
   const stop = botStop({ now, wakes, allowed, limits: bot.limits, paused: !!bot.paused, usage: parts?.usage(bot) })
   const failed = bot.paused && k?.failed ? { failed: k.failed, ...(k.failedAt !== undefined ? { failedAt: k.failedAt } : {}), ...(k.failedSeen ? { failedSeen: true } : {}) } : {}
-  return { stop, ...failed, kept: (k?.inbox.length ?? 0) + owedTo(bot.id).length, wakes, allowed }
+  const nextLook = bot.vendor === 'claude' ? nextLookAt(bot.lookAround, k?.lookedAt, now) : undefined
+  return { stop, ...failed, ...(nextLook !== undefined ? { nextLookAt: nextLook } : {}), kept: (k?.inbox.length ?? 0) + owedTo(bot.id).length, wakes, allowed }
 }
 
 /** The person kept the bot paused after its wakes failed (`at`: when, as Your turn showed it): it leaves Your turn. */

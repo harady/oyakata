@@ -155,6 +155,8 @@ try {
     JSON.stringify((await page.evaluate(() => window.oyakata.bots())).find((b) => b.id === bot.id)?.lookAround) === JSON.stringify({ hours: everyHour, weekdaysOnly: false, focus: 'The docs and their links.' }))
 
   check('at an hour it looks, it looks around', await until(() => lookFiles().length >= 1), `${lookFiles().length} looks`)
+  // Looked at this hour: its row says when it looks next, at the start of a later hour.
+  check('its row says when it looks next', await until(async () => /Next look \d{1,2}[:.]00/.test(await row.innerText())), await row.innerText())
   const look = lookFiles()[0]
   const arg = (name) => look?.args[look.args.indexOf(name) + 1]
   check('in its own folder', look?.cwd.toLowerCase() === bot.folder.toLowerCase(), `${look?.cwd} / ${bot.folder}`)
