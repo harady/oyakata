@@ -185,7 +185,7 @@ export function useChatWindow(props: {
       const row = blockElement(i)
       if (!row) break
       const next = row.nextElementSibling as HTMLElement | null
-      heights.note(blockKey(onPage[i]!), next ? next.offsetTop - row.offsetTop : row.offsetHeight + (parseFloat(getComputedStyle(el).rowGap) || 0))
+      heights.note(blockKey(onPage[i]!), next ? next.offsetTop - row.offsetTop : row.offsetHeight + (parseFloat(getComputedStyle(el).rowGap) || 0), blocks, start + i)
     }
   }
   /** The first and last rows in view, drawn or not: where the view is in the room of rows not drawn, by `tops`. */
