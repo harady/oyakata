@@ -3,13 +3,14 @@
 
 import { useEffect } from 'react'
 import { RUNNING } from '../chatComposer'
-import { heldOf, releaseHeld } from '../heldMessages'
+import { heldOf, noteWorking, releaseHeld } from '../heldMessages'
 import * as terminals from '../terminalPool'
 
 export function useHeldRelease(): void {
   useEffect(
     () =>
       terminals.onStatus((id, status) => {
+        noteWorking(id, status === 'working')
         if (status !== 'working' && status !== 'needs-approval' && RUNNING.includes(status) && heldOf(id).length) void releaseHeld(id)
       }),
     [],

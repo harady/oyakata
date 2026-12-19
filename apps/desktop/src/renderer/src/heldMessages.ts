@@ -90,15 +90,35 @@ export function releaseFirstOnly(sessionId: string): void {
   firstOnlyUntil.set(sessionId, Date.now() + FIRST_ONLY_MS)
 }
 
+/**
+ * Sessions whose first message went alone: the rest wait for the turn it starts, until it has been
+ * seen working (then they go when it ends) or until `until`, should it never start one.
+ */
+const afterFirst = new Map<string, { until: number; sawWorking: boolean }>()
+const AFTER_FIRST_MS = 30_000
+
+/** Tells that a session works or not, so that what waits for its turn knows the turn began. */
+export function noteWorking(sessionId: string, working: boolean): void {
+  const wait = afterFirst.get(sessionId)
+  if (wait && working) wait.sawWorking = true
+}
+
 /** Hands the kept messages to the agent in queue order, all of them or the first `count`. Each goes once: they are taken first. */
 export async function releaseHeld(sessionId: string, count?: number): Promise<void> {
   const kept = heldOf(sessionId)
+  const waiting = afterFirst.get(sessionId)
+  if (count === undefined && waiting) {
+    // Asked again by every look at a session that is not busy yet: the turn of the first one is still to begin.
+    if (!waiting.sawWorking && waiting.until > Date.now()) return
+    afterFirst.delete(sessionId)
+  }
   const only = firstOnlyUntil.get(sessionId)
   firstOnlyUntil.delete(sessionId)
   const limit = count ?? (only !== undefined && only > Date.now() ? 1 : undefined)
   const batch = limit === undefined ? kept : kept.slice(0, limit)
   if (!batch.length) return
   setHeld(sessionId, kept.slice(batch.length))
+  if (limit !== undefined && count === undefined && kept.length > batch.length) afterFirst.set(sessionId, { until: Date.now() + AFTER_FIRST_MS, sawWorking: false })
   const releaser = releasers.get(sessionId)
   if (releaser) return releaser(batch)
   // No chat on the page to show them: the conversation shows them once they are in.
