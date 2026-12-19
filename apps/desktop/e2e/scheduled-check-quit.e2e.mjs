@@ -37,7 +37,7 @@ if (!existsSync(${JSON.stringify(checking)})) {
 `)
 writeFileSync(
   join(userData, 'scheduled-tasks.json'),
-  JSON.stringify({ tasks: [{ id: 't-cut', name: 'Cut short', enabled: true, schedule: { kind: 'hourly', minute: 0 }, vendor: 'shell', background: true, cwd: work, prompt: 'echo done', precheck: `node "${join(userData, 'look.mjs')}"`, createdAt: created }], runs: {}, checkedAt: { 't-cut': created } }),
+  JSON.stringify({ tasks: [{ id: 't-before', name: 'Before it', enabled: true, schedule: { kind: 'hourly', minute: 0 }, vendor: 'shell', cwd: work, prompt: 'echo before', createdAt: created }, { id: 't-cut', name: 'Cut short', enabled: true, schedule: { kind: 'hourly', minute: 0 }, vendor: 'shell', background: true, cwd: work, prompt: 'echo done', precheck: `node "${join(userData, 'look.mjs')}"`, createdAt: created }], runs: {}, checkedAt: { 't-before': created, 't-cut': created } }),
 )
 writeFileSync(
   join(userData, 'state.json'),
@@ -55,7 +55,7 @@ const launch = () => electron.launch({
   args: [appDir],
   env: { ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: join(userData, 'claude-home') },
 })
-const runs = () => saved().runs['t-cut'] ?? []
+const runs = (id = 't-cut') => saved().runs[id] ?? []
 const at = tomorrowAt(10, 0, 20)
 let app = await launch()
 try {
@@ -64,11 +64,13 @@ try {
   check('(its check runs)', await until(() => existsSync(checking)))
   await app.close()
   check('closed during its check, the run is not recorded as skipped', runs().length === 0, JSON.stringify(saved()))
+  check('one due at the same time and started before it is recorded', runs('t-before').map((r) => r.status).join() === 'started', JSON.stringify(runs('t-before')))
   app = await launch()
   await (await app.firstWindow({ timeout: 20_000 })).locator('.sidebar').waitFor({ timeout: 20_000 })
   await app.evaluate((_e, at) => globalThis.oyakataLookAtScheduled(at), at)
   check('started again, it runs', await until(() => runs().some((r) => r.status === 'completed' && r.detail === 'done')), JSON.stringify(saved()))
   check('once', runs().length === 1, JSON.stringify(runs()))
+  check('and the one before it not again', runs('t-before').length === 1, JSON.stringify(runs('t-before')))
 } finally {
   await app.close().catch(() => {})
 }
