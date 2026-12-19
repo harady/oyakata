@@ -254,6 +254,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Loading models…': 'モデルを読み込み中…',
   'Other model': 'ほかのモデル',
   'Model ID': 'モデル ID',
+  'Search models': 'モデルを検索',
+  'No models match.': '一致するモデルがありません',
   'for example opus[1m]': '例：opus[1m]',
   'Use this model': 'このモデルを使う',
   'Fable (latest)': 'Fable（最新）',
