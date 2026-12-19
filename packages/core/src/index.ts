@@ -234,6 +234,7 @@ export * from './tabWindow.ts'
 export * from './sessionCompact.ts'
 import { cleanAccount, hasAccounts, lastAccount, type VendorAccount } from './accounts.ts'
 import { cleanName, cleanNote } from './names.ts'
+import { isScratchFolder } from './projects.ts'
 import { parseDiffNotes, type DiffNote } from './diffNotes.ts'
 import { isWorkbenchColor, nextWorkbenchColor, withWorkbenchColors, type WorkbenchColor } from './workbenchColors.ts'
 import { forgetClosedPages, parseBrowserPages, parseRecentLocalPages, type BrowserPage } from './browserPages.ts'
@@ -717,10 +718,17 @@ export function titleFromMessage(text: string, max = 60): string {
   return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line
 }
 
-/**
- * Starts a draft: it becomes an ordinary session that runs where it is shown.
- * The title comes from the first message, or else from the agent and folder.
- */
+/** Keep generated folder names out of the title and leave each session addressable by name. */
+function emptyDraftTitle(state: AppState, draft: Session): string {
+  if (!isScratchFolder(draft.cwd)) return defaultTitle(draft.vendor, draft.cwd)
+  const label = vendorById(draft.vendor).label
+  const taken = new Set(state.sessions.filter((s) => !s.draft).map((s) => s.title.toLowerCase()))
+  let title = label
+  for (let n = 2; taken.has(title.toLowerCase()); n++) title = `${label} ${n}`
+  return title
+}
+
+/** Starts a draft: it becomes an ordinary session that runs where it is shown. */
 export function startDraft(
   state: AppState,
   id: string,
@@ -733,7 +741,7 @@ export function startDraft(
       const { draft: _draft, view: _view, chatOnly: _chatOnly, useWorktree: _useWorktree, ...rest } = s
       const next: Session = {
         ...rest,
-        title: titleFromMessage(input.message ?? '') || defaultTitle(s.vendor, s.cwd),
+        title: titleFromMessage(input.message ?? '') || emptyDraftTitle(state, s),
         createdAt: Date.now(),
         ...(s.vendor === 'codex' ? { titleTracksCodex: true } : {}),
         ...(s.vendor === 'claude' ? { titleTracksClaude: true } : {}),

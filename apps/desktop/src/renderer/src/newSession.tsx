@@ -116,8 +116,11 @@ export function NewSessionPage(props: {
   const viewLabel = (view: SessionView) => view === 'chat' ? t('Start chat') : t('Start in the terminal')
   const shell = session.vendor === 'shell'
   const [madeScratch, setMadeScratch] = useState<string>()
-  // A folder carried over from a project-less session is not startable (no second session in it).
-  const folderReady = Boolean(session.cwd) && !(session.cwd && isScratchFolder(session.cwd) && session.cwd !== madeScratch)
+  const [makingScratch, setMakingScratch] = useState(false)
+  const scratchSelected = !!madeScratch && session.cwd === madeScratch
+  // A folder carried over from another session must never be shared.
+  const carriedScratch = !!session.cwd && isScratchFolder(session.cwd) && !scratchSelected
+  const folderReady = !!session.cwd && !carriedScratch
   const ready = folderReady && !missing
   const [folderQuery, setFolderQuery] = useState('')
   const asSearchText = (path: string) => path.replace(/\\/g, '/').toLowerCase()
@@ -194,10 +197,7 @@ export function NewSessionPage(props: {
   }, [haveFew])
   // A project-less session's own folder is not a place to pick again.
   const ownFolders = (haveFew ? withAgentFolders(props.folders, agentFolders, RECENT_FOLDERS) : props.folders).filter((f) => !isScratchFolder(f))
-  // Only the folder made by "No project" on this page is shown; one carried over from the session
-  // that was open is swapped for the latest real folder, so two sessions do not share one.
-  const carriedScratch = Boolean(shownFolder && isScratchFolder(shownFolder) && shownFolder !== madeScratch)
-  const folders = shownFolder && !carriedScratch && !ownFolders.includes(shownFolder) ? [shownFolder, ...ownFolders] : ownFolders
+  const folders = shownFolder && !isScratchFolder(shownFolder) && !ownFolders.includes(shownFolder) ? [shownFolder, ...ownFolders] : ownFolders
   const { onPickFolder: pickFolderProp } = props
   const swapFolder = ownFolders[0]
   useEffect(() => {
@@ -254,11 +254,15 @@ export function NewSessionPage(props: {
     e.preventDefault()
     takeFiles(pasted)
   }
-  const startWithoutProject = () => void window.oyakata.createScratchFolder().then((p) => {
-    setMadeScratch(p)
-    props.onPickFolder(p)
-    setFolderQuery('')
-  }).catch(() => undefined)
+  const startWithoutProject = () => {
+    if (scratchSelected || makingScratch) return
+    if (madeScratch) return pickListedFolder(madeScratch)
+    setMakingScratch(true)
+    void window.oyakata.createScratchFolder().then((p) => {
+      setMadeScratch(p)
+      pickListedFolder(p)
+    }).catch(() => undefined).finally(() => setMakingScratch(false))
+  }
   const chooseFolder = () => void window.oyakata.pickFolder().then((p) => {
     if (!p) return
     props.onPickFolder(p)
@@ -352,8 +356,8 @@ export function NewSessionPage(props: {
                   onClick={() => pickListedFolder(f)}
                 >
                   <span className="pi-text">
-                    <span className="pi-label">{isScratchFolder(f) ? t('No project') : folderName(f)}</span>
-                    {!isScratchFolder(f) && <span className="pi-detail">{f}</span>}
+                    <span className="pi-label">{folderName(f)}</span>
+                    <span className="pi-detail">{f}</span>
                   </span>
                   {f === shownFolder && (
                     <span className="pi-check" aria-hidden="true">
@@ -363,11 +367,12 @@ export function NewSessionPage(props: {
                 </button>
               ))}
               {folderNeedle && matchingFolders.length === 0 && <p className="hint" role="status">{t('No matching folders')}</p>}
-              <button className="pick-item more" onClick={startWithoutProject}>
+              <button className="pick-item more" role="radio" aria-checked={scratchSelected} disabled={makingScratch} onClick={startWithoutProject}>
                 <span className="pi-text">
                   <span className="pi-label">{t('No project')}</span>
                   <span className="pi-detail">{t('A folder of its own, for a short talk')}</span>
                 </span>
+                {scratchSelected && <span className="pi-check" aria-hidden="true">✓</span>}
               </button>
               <button className="pick-item more" onClick={chooseFolder}>
                 <span className="pi-text">

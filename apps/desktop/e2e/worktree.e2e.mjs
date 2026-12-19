@@ -261,14 +261,15 @@ try {
   await newSessionIn('Plain folder')
   const folderSearch = page.getByRole('searchbox', { name: 'Filter folders' })
   const folderChoices = page.getByRole('radiogroup', { name: 'Folder' })
+  const listedFolders = folderChoices.locator('[role=radio][title]')
   await folderSearch.fill('no-such-folder')
   check('an empty folder search keeps the native folder picker available', await page.getByText('No matching folders').isVisible() &&
     await folderChoices.getByRole('button', { name: 'Choose a folder…' }).isVisible())
   await folderSearch.fill('WORKTREES/HANDED')
-  check('a worktree folder is not listed on its own', (await folderChoices.getByRole('radio').count()) === 0)
+  check('a worktree folder is not listed on its own', (await listedFolders.count()) === 0)
   await folderSearch.fill(repo.toUpperCase().replace(/\\/g, '/'))
-  check('folder search matches part of a path regardless of case or separators, the repository standing for its worktrees', (await folderChoices.getByRole('radio').count()) === 1 &&
-    (await folderChoices.getByRole('radio').getAttribute('title')) === repo)
+  check('folder search matches part of a path regardless of case or separators, the repository standing for its worktrees', (await listedFolders.count()) === 1 &&
+    (await listedFolders.getAttribute('title')) === repo)
   await shot('worktree-0b-folder-search.png')
   await folderSearch.fill('PLAIN')
   await folderSearch.press('Enter')
