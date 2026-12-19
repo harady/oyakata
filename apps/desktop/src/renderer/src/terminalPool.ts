@@ -24,7 +24,7 @@ import { typeMail, mailNotTypedWhy, mailNotNow } from './terminalMail'
 import { pasteWithoutSending, sendMessage as sendToAgent, SUBMIT_AFTER_MS } from './terminalSend'
 import { childrenOf, infoOf } from './terminalStores'
 import { applyAppearance, type Appearance } from './terminalAppearance'
-import { replaying, screenLines } from './terminalScreen'
+import { bottomLines, replaying, screenLines } from './terminalScreen'
 import { safeFit } from './terminalDrawing'
 
 // What other files use of these lives with their owners now; the pool stays the one place they import from.
@@ -288,6 +288,13 @@ export function composingIn(sessionId: string): boolean {
 /** Whether a message waits to be sent once the agent is ready (see sendWhenReady). */
 export function messagePending(sessionId: string): boolean {
   return firstMessages.has(sessionId)
+}
+
+/** Whether a session is on its way up here: being started, or its terminal running with nothing drawn yet. */
+export function comingUp(sessionId: string): boolean {
+  const e = entries.get(sessionId)
+  if (!e || e.starting) return !!e
+  return !e.stream && e.status !== 'not-started' && e.status !== 'exited' && !!e.drawing?.opened && !bottomLines(e.drawing, 1).length
 }
 
 /** Whether this window has a view ready to use, shown or in the hidden pool. */

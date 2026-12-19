@@ -197,6 +197,7 @@ import { cycleTranscriptView, keptChatViews } from './chatViewState'
 import { addToChatDraft, insertChatReference } from './chatDraft'
 import { attachDroppedFiles } from './draftAttachments'
 import { UsageBar } from './usage'
+import { firstScreen } from './firstScreen'
 import { buildHandoff, waitForTurnEnd } from './handoff'
 import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
@@ -699,6 +700,9 @@ export function App() {
   const openNewRef = useRef<(() => void) | null>(null)
   const firstRunAsked = useRef(false)
   const shown = !!state && !!activePane
+  useEffect(() => {
+    if (shown) firstScreen.shown(() => !!stateRef.current && panesOf(activeWorkbench(stateRef.current).layout).some((p) => !!p.sessionId && terminals.comingUp(p.sessionId)))
+  }, [shown])
   useEffect(() => {
     if (!shown || firstRunAsked.current) return
     firstRunAsked.current = true
