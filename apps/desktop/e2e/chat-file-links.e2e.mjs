@@ -184,8 +184,8 @@ try {
   // Right-clicking the picture offers its file's menu, with saving a copy of it.
   await picture.locator('.image-viewer-canvas img').click({ button: 'right' })
   const pictureMenu = page.locator('.link-menu')
-  await pictureMenu.getByRole('menuitem', { name: 'Copy path' }).waitFor()
-  await pictureMenu.getByRole('menuitem', { name: 'Save as…' }).click()
+  await pictureMenu.getByRole('menuitemradio', { name: 'Copy path' }).waitFor()
+  await pictureMenu.getByRole('menuitemradio', { name: 'Save as…' }).click()
   const savedCopy = join(userData, 'saved-white.png')
   for (let i = 0; i < 100 && !existsSync(savedCopy); i++) await new Promise((r) => setTimeout(r, 100))
   assert.ok(readFileSync(savedCopy).equals(readFileSync(join(cwd, 'white.png'))), 'the saved copy is the picture’s file')
