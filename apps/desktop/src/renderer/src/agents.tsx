@@ -554,6 +554,16 @@ function ContextChip(props: { session: Session; context?: ContextUsage; openRequ
               }}
             />
           )}
+          {session.vendor === 'claude' && !stream && session.view !== 'chat' && (
+            <MenuItem
+              label={t('See what fills it')}
+              hint="/context"
+              onPick={() => {
+                close()
+                terminals.sendMessage(session.id, '/context', session.vendor)
+              }}
+            />
+          )}
         </MenuList>
       )}
     </ChipMenu>
