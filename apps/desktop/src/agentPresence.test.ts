@@ -23,6 +23,22 @@ test('a shell or an unknown command is not evidence of a missing agent', async (
   assert.equal(await agentInstalled('codex', ''), null)
 })
 
+test('a found program stays available with a complex path or quoted punctuation in arguments', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tools (x86) Jos\u00e9-'))
+  try {
+    const file = join(dir, process.platform === 'win32' ? 'agent.cmd' : 'agent')
+    writeFileSync(file, '', { mode: 0o755 })
+    assert.equal(await agentInstalled('claude', '"' + file + '"', false, ready), true)
+    assert.equal(await agentInstalled('claude', 'node --label "a;b"', false, ready), true)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a failed login PATH read still finds programs on the inherited PATH', async () => {
+  assert.equal(await agentInstalled('claude', 'node', false, async () => false), true)
+})
+
 test('leave shell syntax and session-relative paths to the shell', async () => {
   for (const command of [
     "& 'C:\\my agent\\claude.cmd'",

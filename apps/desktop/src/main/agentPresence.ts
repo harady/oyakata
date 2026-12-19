@@ -20,11 +20,13 @@ function plainProgram(command: string): boolean {
 export async function agentInstalled(
   vendor: VendorId, command: string, hidden = isTestRun(), pathReady = takeLoginShellEnv,
 ): Promise<boolean | null> {
-  if (vendor === 'shell' || !plainProgram(command) || (hidden && command === vendorById(vendor).command)) return null
-  if (!(await pathReady())) return null
+  if (vendor === 'shell' || !command.trim() || (hidden && command === vendorById(vendor).command)) return null
+  const pathKnown = await pathReady()
   const found = programOnPath(command, process.platform, process.env.PATH, process.env.PATHEXT)
+  if (found !== false) return found
+  if (!pathKnown || !plainProgram(command)) return null
   // PowerShell can also resolve a script beside the regular executables. Leave it to the
   // shell, without treating it as a program that can be run directly for a sign-in check.
-  if (process.platform === 'win32' && found === false && programOnPath(command, 'win32', process.env.PATH, '.PS1') !== false) return null
-  return found
+  if (process.platform === 'win32' && programOnPath(command, 'win32', process.env.PATH, '.PS1') !== false) return null
+  return false
 }
