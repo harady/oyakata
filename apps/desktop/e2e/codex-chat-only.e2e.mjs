@@ -307,9 +307,9 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         await waitForSignal(${JSON.stringify(sendFourthApproval)})
         asked.set('fourth-change', 'fourth')
         out({ method: 'item/fileChange/requestApproval', id: 'fourth-change', params: { threadId, turnId: turn, itemId: 'patch-2', reason: 'Check the fourth change' } })
-      } else if (text === 'run') {
+      } else if (text === 'run' || text === 'skip command') {
         asked.set(100 + n, 'run')
-        out({ method: 'item/commandExecution/requestApproval', id: 100 + n, params: { kind: 'command', threadId, turnId: turn, itemId: 'exec-1', startedAtMs: 1, command: 'echo hi > c.txt', cwd: m.params.cwd ?? '', reason: null, availableDecisions: ['accept', 'cancel'] } })
+        out({ method: 'item/commandExecution/requestApproval', id: 100 + n, params: { kind: 'command', threadId, turnId: turn, itemId: 'exec-' + turn, startedAtMs: 1, command: 'echo hi > c.txt', cwd: m.params.cwd ?? '', reason: null, availableDecisions: ['accept', 'cancel'] } })
       } else if (text === 'save rule') {
         const prefix = ['git', 'status']
         asked.set('save-rule', 'save-rule')
@@ -742,8 +742,8 @@ try {
   await settled(page)
 
   const allow = page.locator('.composer .approval').filter({ hasText: 'wants to use' })
-  for (const [button, decision] of [['Yes', 'accept'], ['No', 'decline']]) {
-    await box.fill('run')
+  for (const [prompt, button, decision] of [['run', 'Yes', 'accept'], ['skip command', 'No', 'decline']]) {
+    await box.fill(prompt)
     await box.press('Enter')
     await allow.waitFor()
     check('an ordinary command offers only Yes and No', (await allow.getByRole('button').allInnerTexts()).join('|') === 'Yes|No')
