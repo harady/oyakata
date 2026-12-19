@@ -892,7 +892,10 @@ function ModelMenu(props: {
               pickModel(found[0].id)
             } else if (e.key === 'ArrowDown') {
               e.preventDefault()
-              e.currentTarget.closest('[role="menu"]')?.querySelector<HTMLElement>('[data-found] .menu-item')?.focus()
+              // The first row after the box: a match, or with the box empty the first model (not the update row above it).
+              const box = e.currentTarget
+              const rows = [...(box.closest('[role="menu"]')?.querySelectorAll<HTMLElement>('.menu-item') ?? [])]
+              rows.find((row) => box.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING)?.focus()
             }
           }}
         />

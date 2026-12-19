@@ -78,6 +78,15 @@ try {
   await page.keyboard.press('ArrowDown')
   // Not to a row above the matches (the update row, when there is one): the focus lands inside them.
   check('the down arrow moves to the first match', await page.evaluate(() => document.activeElement?.closest('[data-found]') !== null && document.activeElement?.textContent?.includes('Zeta Special') === true))
+  // With the box empty, Down goes to the first row after it, not to one above the box.
+  await box.fill('')
+  await box.focus()
+  await page.keyboard.press('ArrowDown')
+  check('the down arrow with an empty box goes to the first row after it', await page.evaluate(() => {
+    const field = document.querySelector('.menu-search')
+    const at = document.activeElement
+    return !!field && !!at && at !== field && at.classList.contains('menu-item') && !!(field.compareDocumentPosition(at) & Node.DOCUMENT_POSITION_FOLLOWING)
+  }))
   await page.keyboard.press('Escape')
   menu = await open()
   await menu.locator('.menu-search').fill('zeta')
