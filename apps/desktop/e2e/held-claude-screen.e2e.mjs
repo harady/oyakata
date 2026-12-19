@@ -99,7 +99,7 @@ const until = async (fn, timeout = 15_000) => {
   const end = Date.now() + timeout
   do {
     // A read that throws (its screen is not there yet, while the pane changes) is a not-yet, not the end.
-    if (await fn().catch(() => false)) return true
+    if (await Promise.resolve().then(fn).catch(() => false)) return true
     await new Promise((done) => setTimeout(done, 100))
   } while (Date.now() < end)
   return false
