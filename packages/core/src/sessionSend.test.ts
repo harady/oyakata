@@ -84,6 +84,17 @@ test('the session sent to is found by its name, its ID, or its name in any case;
   assert.equal(found('s_c'), 's_c')
   assert.match(found('Old'), /archived/)
   assert.match(found('Draft'), /no session is named/)
+  // One put away by the same name is not in the way, whatever the case, but its ID is still its own.
+  const bot = state([session('s_1', 'News', { archived: true }), session('s_2', 'News', { archived: true }), session('s_3', 'News')])
+  const inBot = (to: string) => {
+    const r = findSession(bot, to)
+    return 'session' in r ? r.session.id : r.error
+  }
+  assert.equal(inBot('News'), 's_3')
+  assert.equal(inBot('news'), 's_3')
+  assert.match(inBot('s_1'), /"News" is archived; bring it back first/)
+  const away = findSession(state([session('s_1', 'News', { archived: true }), session('s_2', 'News', { archived: true })]), 'News')
+  assert.match('error' in away ? away.error : '', /"News" is archived/)
   assert.match(found('Nobody'), /no session is named "Nobody" \(see/)
   // A part of a name, one cut short, or one with something else in its brackets: those close to it are named, never taken.
   assert.match(found('Do'), /no session is named "Do"; close to it: "Docs" \(s_a\) \(see/)

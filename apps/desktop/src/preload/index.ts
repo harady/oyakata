@@ -129,6 +129,7 @@ const api: OyakataApi = {
   newBotConversation: (id) => ipcRenderer.invoke('bots:new-conversation', id),
   removeBot: (id) => ipcRenderer.invoke('bots:remove', id),
   botWakes: () => ipcRenderer.invoke('bots:wakes'),
+  botWorkInUse: (sessionId) => ipcRenderer.invoke('bots:work-in-use', sessionId),
   allowMoreWakes: (id) => ipcRenderer.invoke('bots:allow-more', id),
   botFailureSeen: (id, at) => ipcRenderer.send('bots:failure-seen', id, at),
   botFailureResume: (id, at) => ipcRenderer.invoke('bots:failure-resume', id, at),

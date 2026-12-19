@@ -2,7 +2,9 @@
 // not typed into its conversation with the person, and given together, once they have waited, to a
 // work conversation of its own, made in its folder and listed nowhere. Past its wakes for the day
 // it waits for tomorrow, or for more the person allows; a work conversation that cannot start
-// three times pauses it, saying why, in its row and in Your turn.
+// three times pauses it, saying why, in its row and in Your turn. On a new day a new work
+// conversation takes the place of the last, which is stopped; not while the last is at work, also
+// when that began as the new one was made ready, nor while it is shown in a pane.
 //
 //   pnpm build && node e2e/bot-wakes.e2e.mjs
 //
@@ -47,7 +49,7 @@ mkdirSync(work, { recursive: true })
 const failFlag = join(data, 'fail-in-bot-folders')
 
 /** Claude Code in its stream mode: it keeps each message it is given, one JSON line each. */
-writeFileSync(join(data, 'stand-in.mjs'), `import { appendFileSync, existsSync, writeFileSync } from 'node:fs'
+writeFileSync(join(data, 'stand-in.mjs'), `import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
 if (args[0] === 'auth' || args.includes('--version')) {
@@ -57,7 +59,14 @@ if (args[0] === 'auth' || args.includes('--version')) {
 const data = ${JSON.stringify(data)}
 // Told to by the check, an agent started in a bot's folder fails at once.
 if (existsSync(join(data, 'fail-in-bot-folders')) && /[\\\\/]bots[\\\\/]/.test(process.cwd())) process.exit(1)
-if (process.env.OYAKATA_CLI_URL) writeFileSync(join(data, 'where-' + process.env.OYAKATA_SESSION_ID + '.json'), JSON.stringify({ url: process.env.OYAKATA_CLI_URL, session: process.env.OYAKATA_SESSION_ID }))
+if (process.env.OYAKATA_CLI_URL) writeFileSync(join(data, 'where-' + process.env.OYAKATA_SESSION_ID + '.json'), JSON.stringify({ url: process.env.OYAKATA_CLI_URL, session: process.env.OYAKATA_SESSION_ID, pid: process.pid }))
+const settingsAt = args.indexOf('--settings')
+const hooks = settingsAt >= 0 ? JSON.parse(readFileSync(args[settingsAt + 1], 'utf8')).hooks ?? {} : {}
+// A turn's start and end are told by the hooks the app gives it, as by Claude Code.
+const hook = (name, more = {}) => {
+  const url = hooks[name]?.[0]?.hooks?.[0]?.url
+  return url ? fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: 'stand-in', ...more }) }).catch(() => {}) : Promise.resolve()
+}
 const out = (o) => process.stdout.write(JSON.stringify({ session_id: 'stand-in', ...o }) + '\\n')
 out({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: [] })
 let rest = ''
@@ -70,7 +79,13 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     const text = m.message.content.filter((c) => c.type === 'text').map((c) => c.text).join('')
     appendFileSync(join(data, process.env.OYAKATA_SESSION_ID + '.heard'), JSON.stringify(text) + '\\n')
     out({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_' + Date.now(), model: 'stand-in', role: 'assistant', content: [{ type: 'text', text: 'Done.' }] } })
-    out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
+    const end = () => out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
+    // Told to, it stays at work until the check says.
+    if (!text.includes('Stay at work.')) end()
+    else {
+      void hook('UserPromptSubmit', { prompt: text })
+      const look = setInterval(() => existsSync(join(data, 'work-over')) && (clearInterval(look), hook('Stop').then(end)), 100)
+    }
   }
 })
 `)
@@ -212,6 +227,63 @@ try {
     return !!id && heard(id).some((t) => t.includes('Fourth.'))
   }, 120_000), JSON.stringify(await deskInfo()))
   check('and is not paused', !(await deskNow())?.paused && !(await deskInfo())?.failed)
+
+  // On a new day its work conversation is replaced: the last one is stopped, and the name the bot's
+  // messages are answered to is the new one's.
+  const running = (pid) => {
+    try {
+      process.kill(pid, 0)
+      return true
+    } catch {
+      return false
+    }
+  }
+  const last = JSON.parse(read(join(data, `where-${workId}.json`)))
+  check('(its work conversation runs)', running(last.pid))
+  const nextDay = () => app.evaluate(() => {
+    const now = Date.now
+    Date.now = () => now() + 24 * 3_600_000
+  })
+  // The minute of the messages above over first.
+  await sleep(Math.max(0, started + 61_000 - Date.now()))
+  // The last one is given work as the new one is made ready (held there by the check).
+  await app.evaluate(({ ipcMain }, folder) => {
+    ipcMain.removeHandler('folder:missing')
+    ipcMain.handle('folder:missing', async (_e, folders) => {
+      if (folders.includes(folder)) globalThis.makingReady = true
+      while (globalThis.makingReady && !globalThis.goOn) await new Promise((r) => setTimeout(r, 50))
+      return []
+    })
+  }, bot.folder)
+  await page.evaluate((id) => window.oyakata.updateBot(id, { limits: { wakesPerDay: 30 } }), bot.id)
+  await nextDay()
+  await asPlain('session', 'send', '--to', 'News · Work', 'A new day.')
+  check('(a new work conversation is being made ready)', await until(() => app.evaluate(() => globalThis.makingReady === true), 30_000))
+  const home = JSON.parse(read(join(data, `where-${(await botNow()).homeSessionId}.json`)))
+  const own = await (await fetch(home.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: home.session, args: ['session', 'send', '--to', workId, 'Stay at work.'] }) })).json()
+  check('(the last one is given work meanwhile)', own.ok === true && await until(() => heard(workId).some((t) => t.includes('Stay at work.'))), JSON.stringify(own))
+  await sleep(1_000)
+  await app.evaluate(() => void (globalThis.goOn = true))
+  const nextId = async () => (await botNow()).workSessionId
+  check('given work as the new one is made ready, the last one stays the bot’s', await until(async () => (await nextId()) === workId, 15_000), await nextId())
+  await sleep(3_000)
+  check('and goes on, what came in still kept', running(last.pid) && (await nextId()) === workId && (await info())?.kept === 1 && !heard(workId).some((t) => t.includes('A new day.')), JSON.stringify([await info(), heard(workId).slice(2)]))
+  writeFileSync(join(data, 'work-over'), '')
+  check('on a new day, it is given what came in a new work conversation', await until(async () => (await nextId()) !== workId && heard(await nextId()).some((t) => t.includes('A new day.')), 60_000), await nextId())
+  check('the last one is stopped', await until(() => !running(last.pid), 15_000), String(last.pid))
+  const again = await asPlain('session', 'send', '--to', 'News · Work', 'And again.')
+  check('and one put away by the same name is not in the way of it', again.ok === true && /^Kept for the bot "News"/.test(again.message), JSON.stringify(again))
+
+  // Shown in a pane on the next new day, it is not taken from there: it goes on as the bot's.
+  const shownId = await nextId()
+  check('(that is given to it)', await until(() => heard(shownId).some((t) => t.includes('And again.')), 30_000))
+  await app.evaluate(({ BrowserWindow }, id) => BrowserWindow.getAllWindows()[0].webContents.send('notify:clicked', id), shownId)
+  const inPane = async () => (JSON.parse(read(join(data, 'state.json')) || '{}').workbenches ?? []).some((w) => JSON.stringify(w.layout).includes(shownId))
+  check('(the work conversation is opened in a pane)', await until(inPane, 15_000))
+  await nextDay()
+  await asPlain('session', 'send', '--to', 'News', 'Another day.')
+  check('shown in a pane, it is given what comes in on a new day too', await until(() => heard(shownId).some((t) => t.includes('Another day.')), 30_000), JSON.stringify(heard(shownId)))
+  check('and stays there', (await nextId()) === shownId && (await inPane()))
 } finally {
   await app.close().catch(() => {})
 }

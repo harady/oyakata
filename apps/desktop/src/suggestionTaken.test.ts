@@ -34,6 +34,7 @@ async function start(dir: string, bot: Partial<Bot> = {}, send: () => Promise<{ 
       given.push(text)
       return send()
     },
+    inUse: () => false,
     setWorkSession: () => {},
     pause: () => {},
     look: async () => false,

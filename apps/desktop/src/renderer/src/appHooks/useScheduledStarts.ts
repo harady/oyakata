@@ -1,10 +1,16 @@
 import { useEffect, useRef, type RefObject } from 'react'
-import { newSessionView, newId, folderName, type SessionWorktree, newSessionDefaults, worktreeOptions, launchToStartAfterReading, addStartedSession, archiveSession, PHONE_START_TASK_ID, type ScheduledTask, type AppState } from '@oyakata/core'
+import { newSessionView, newId, folderName, type SessionWorktree, newSessionDefaults, worktreeOptions, launchToStartAfterReading, addStartedSession, archiveSession, PHONE_START_TASK_ID, sessionsInLayout, type ScheduledTask, type AppState } from '@oyakata/core'
 import type { BotWorkStart } from '../../../shared/api'
 import * as terminals from '../terminalPool'
 import { t } from '../i18n'
 import { noteOlderBase } from '../worktreeSetupBar'
 import { setUpWorktree } from './setUpWorktree'
+
+/** Whether a bot's work conversation is at something that would end with it, or is in a pane of any workbench. */
+function workInUse(state: AppState, sessionId: string): boolean {
+  const status = terminals.statusOf(sessionId)
+  return status === 'working' || status === 'background' || status === 'needs-approval' || state.workbenches.some((w) => sessionsInLayout(w.layout).includes(sessionId))
+}
 
 export function useScheduledStarts(stateRef: RefObject<AppState | null>, update: (fn: (s: AppState) => AppState) => void) {
   // A scheduled task's runs the main process asked this window to start (see scheduledTasks.ts).
@@ -37,9 +43,10 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
   /**
    * A bot's wake: what came in for it, given to its work conversation in its folder, started first
    * (it is not running). A new one is listed (in no pane, not marked unread: it is the bot's, not
-   * the person's), the last put away. Whether the words went.
+   * the person's), the last stopped and put away, unless it is in use by then: nothing is changed, for
+   * the wake to be tried again. Whether the words went.
    */
-  const startBotWork = async (b: BotWorkStart, stillWanted: () => boolean): Promise<{ ok: true; sessionId: string; sent: boolean } | { ok: false; error: string }> => {
+  const startBotWork = async (b: BotWorkStart, stillWanted: () => boolean): Promise<{ ok: true; sessionId: string; sent: boolean } | { ok: false; error: string; inUse?: true }> => {
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
     for (let i = 0; i < 100 && !stateRef.current; i++) await wait(100)
     const current = stateRef.current
@@ -56,7 +63,14 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
         () => ({ settings: (stateRef.current ?? current).settings, launch: { ...newSessionDefaults((stateRef.current ?? current).settings, bot.vendor), ...bot.launch } }),
       )
       const input = { id: b.sessionId, vendor: bot.vendor, cwd: bot.folder, title: t('{name} · Work', { name: bot.name }), launch, now: Date.now(), view: newSessionView(current.settings, bot.vendor, 'chat') }
+      // Looked at last, with nothing waited for between it and the last one's stop: while this was
+      // made ready, the last one may have been given work, asked the person, or been opened in a pane.
+      const onItsWay = !!b.previous && (await window.oyakata.botWorkInUse(b.previous))
+      if (!stillWanted()) return { ok: false, error: 'It was not started in time' }
+      if (b.previous && (onItsWay || workInUse(stateRef.current ?? current, b.previous))) return { ok: false, error: 'Its last work conversation is in use', inUse: true }
       session = addStartedSession(stateRef.current ?? current, '', input).session
+      // Put away, as by the person, it does not go on running where nobody sees it.
+      if (b.previous) terminals.dispose(b.previous)
       update((s) => {
         const made = addStartedSession(s, '', input).state
         return b.previous && made.sessions.some((x) => x.id === b.previous && !x.archived) ? archiveSession(made, b.previous) : made
