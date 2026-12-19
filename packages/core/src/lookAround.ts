@@ -23,6 +23,21 @@ export function lookAroundDue(look: BotLookAround | undefined, lastAt: number | 
 }
 
 /**
+ * When the next look is, as the start of its hour: the first later hour it looks at (on a weekday, when only those),
+ * within a week. Undefined when it does not look around, has no hour to look at, or its look is due in this hour already.
+ */
+export function nextLookAt(look: BotLookAround | undefined, lastAt: number | undefined, now: number): number | undefined {
+  if (!look || lookAroundDue(look, lastAt, now)) return undefined
+  const hour = new Date(now)
+  hour.setMinutes(0, 0, 0)
+  for (let ahead = 1; ahead <= 24 * 8; ahead++) {
+    const at = new Date(hour.getFullYear(), hour.getMonth(), hour.getDate(), hour.getHours() + ahead).getTime()
+    if (lookAroundDue(look, undefined, at)) return at
+  }
+  return undefined
+}
+
+/**
  * How Claude Code is run to look around, its words given on its input: only the tools that read,
  * only in `folders` (and the bot's own folder, where it runs), with no settings, hooks, MCP servers
  * or slash commands of the folders or the user, nothing kept of the conversation, and its answer as JSON.

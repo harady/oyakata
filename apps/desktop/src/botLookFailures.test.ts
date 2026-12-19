@@ -10,7 +10,7 @@ import type { Bot } from '@oyakata/core'
 const hour = 3_600_000
 let runs = 0
 
-async function start(look: (n: number) => boolean | string) {
+async function start(look: (n: number) => boolean | string | null) {
   const run = ++runs
   const items = (await import(`./main/items.ts?look=${run}`)) as typeof import('./main/items.ts')
   const wakes = (await import(`./main/botWakes.ts?look=${run}`)) as typeof import('./main/botWakes.ts')
@@ -65,6 +65,7 @@ test('ten looks that fail in a row stop it looking around, and Your turn says wh
   const info = app.wakes.botWakeInfo(app.bot())
   assert.equal(info.lookFailed, 'Its agent could not be started.')
   assert.equal(typeof info.lookFailedAt, 'number')
+  assert.deepEqual(info.lookWas, { hours: Array.from({ length: 24 }, (_, h) => h), weekdaysOnly: false, focus: '' }, 'what it looked at is kept, for its settings')
   assert.equal(info.stop, null, 'it is not stopped: its other wakes go on')
   // Kept paused in Your turn it leaves, once.
   app.wakes.lookFailureSeen(app.bot().id, info.lookFailedAt! + 1)
@@ -90,5 +91,15 @@ test('turned on again, it counts from none, and Your turn forgets the stop', asy
   assert.equal(app.wakes.botWakeInfo(app.bot()).lookFailed, undefined)
   for (let n = 10; n < 19; n++) await app.tickHour(n)
   assert.ok(app.bot().lookAround, 'nine more failures: not yet')
+  app.end()
+})
+
+test('a look cut short (the app going) is neither a failure nor a success', async () => {
+  // Nine failed, one cut short, then one more failed: ten failed in a row, none lost, none forgiven.
+  const app = await start((n) => (n === 5 ? null : 'Its agent could not be started.'))
+  for (let n = 0; n < 10; n++) await app.tickHour(n)
+  assert.ok(app.bot().lookAround, 'nine failed and one cut short: not yet')
+  await app.tickHour(10)
+  assert.equal(app.bot().lookAround, undefined, 'the tenth failed one stops it')
   app.end()
 })

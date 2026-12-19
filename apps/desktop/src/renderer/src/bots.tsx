@@ -189,9 +189,12 @@ export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (ven
   const [paused, setPaused] = useState(!!editing?.paused)
   // Looking around: off until the person gives it hours.
   const [looks, setLooks] = useState(!!editing?.lookAround)
-  const [lookHours, setLookHours] = useState(editing?.lookAround?.hours.join(', ') ?? '9')
-  const [lookWeekdays, setLookWeekdays] = useState(editing?.lookAround?.weekdaysOnly ?? true)
-  const [lookFocus, setLookFocus] = useState(editing?.lookAround?.focus ?? '')
+  // What it looked at before its looks failed and it stopped: still there to turn on again.
+  const wakeInfo = useBotWakes()
+  const was = editing?.lookAround ?? (editing ? wakeInfo[editing.id]?.lookWas : undefined)
+  const [lookHours, setLookHours] = useState(was?.hours.join(', ') ?? '9')
+  const [lookWeekdays, setLookWeekdays] = useState(was?.weekdaysOnly ?? true)
+  const [lookFocus, setLookFocus] = useState(was?.focus ?? '')
   const [error, setError] = useState('')
   const [making, setMaking] = useState(false)
   useEffect(() => { dialog.current?.showModal() }, [])

@@ -18,13 +18,16 @@ import {
   botWorkConversationStale,
   itemBot,
   localDayKey,
+  cleanBotLookAround,
   lookAroundDue,
+  nextLookAt,
   owedKey,
   owedToBot,
   quietItems,
   wakesAllowedToday,
   wakesToday,
   type Bot,
+  type BotLookAround,
   type BotInboxEntry,
   type ContextUsage,
   type Item,
@@ -57,6 +60,8 @@ interface BotKept {
   lookFailed?: string
   lookFailedAt?: number
   lookFailedSeen?: true
+  /** What it looked at when it stopped, for its settings to open with when it is turned on again. */
+  lookWas?: BotLookAround
 }
 
 export interface BotWakeParts {
@@ -80,8 +85,8 @@ export interface BotWakeParts {
   inUse(sessionId: string): boolean
   setWorkSession(botId: string, sessionId: string): void
   pause(botId: string): void
-  /** Has the bot look around once (main/lookAround.ts): false when it did not run, the error when the look failed, else true. */
-  look(bot: Bot): Promise<boolean | string>
+  /** Has the bot look around once (main/lookAround.ts): false when it did not run, the error when the look failed, null when it was cut short (the app going, the bot removed: neither a failure nor a success), else true. */
+  look(bot: Bot): Promise<boolean | string | null>
   /** The bot stops looking around (its other wakes go on). */
   stopLooking(botId: string): void
   changed(): void
@@ -144,6 +149,7 @@ function load(): void {
       ...(typeof b.lookFailures === 'number' && b.lookFailures > 0 ? { lookFailures: b.lookFailures } : {}),
       ...(typeof b.lookFailed === 'string' ? { lookFailed: b.lookFailed, lookFailedAt: typeof b.lookFailedAt === 'number' ? b.lookFailedAt : Date.now() } : {}),
       ...(typeof b.lookFailed === 'string' && b.lookFailedSeen === true ? { lookFailedSeen: true as const } : {}),
+      ...(typeof b.lookFailed === 'string' && cleanBotLookAround(b.lookWas) ? { lookWas: cleanBotLookAround(b.lookWas)! } : {}),
     })
   }
   if (Array.isArray(r.given)) for (const k of r.given) if (typeof k === 'string') given.add(k)
@@ -273,8 +279,9 @@ export function botWakeInfo(bot: Bot, now = Date.now()): BotWakeInfo {
   const allowed = wakesAllowedToday(bot.limits, k?.extra, now)
   const stop = botStop({ now, wakes, allowed, limits: bot.limits, paused: !!bot.paused, usage: parts?.usage(bot) })
   const failed = bot.paused && k?.failed ? { failed: k.failed, ...(k.failedAt !== undefined ? { failedAt: k.failedAt } : {}), ...(k.failedSeen ? { failedSeen: true } : {}) } : {}
-  const lookStopped = !bot.lookAround && k?.lookFailed ? { lookFailed: k.lookFailed, ...(k.lookFailedAt !== undefined ? { lookFailedAt: k.lookFailedAt } : {}), ...(k.lookFailedSeen ? { lookFailedSeen: true } : {}) } : {}
-  return { stop, ...failed, ...lookStopped, kept: (k?.inbox.length ?? 0) + owedTo(bot.id).length, wakes, allowed }
+  const lookStopped = !bot.lookAround && k?.lookFailed ? { lookFailed: k.lookFailed, ...(k.lookFailedAt !== undefined ? { lookFailedAt: k.lookFailedAt } : {}), ...(k.lookFailedSeen ? { lookFailedSeen: true } : {}), ...(k.lookWas ? { lookWas: k.lookWas } : {}) } : {}
+  const nextLook = bot.vendor === 'claude' ? nextLookAt(bot.lookAround, k?.lookedAt, now) : undefined
+  return { stop, ...failed, ...lookStopped, ...(nextLook !== undefined ? { nextLookAt: nextLook } : {}), kept: (k?.inbox.length ?? 0) + owedTo(bot.id).length, wakes, allowed }
 }
 
 /** The person kept the bot paused after its wakes failed (`at`: when, as Your turn showed it): it leaves Your turn. */
@@ -408,6 +415,7 @@ function lookAroundIfDue(bot: Bot, now: number): void {
   void p
     .look(bot)
     .then((ran) => {
+      if (ran === null) return
       if (typeof ran === 'string') return lookFailed(bot.id, ran)
       if (ran) return lookWorked(bot.id)
       // It did not run after all (its agent changed, say): the wake is given back.
@@ -440,6 +448,8 @@ function lookFailed(botId: string, why: string): void {
     k.lookFailed = why
     k.lookFailedAt = Date.now()
     delete k.lookFailedSeen
+    const was = parts?.bots().find((b) => b.id === botId)?.lookAround
+    if (was) k.lookWas = was
     parts?.stopLooking(botId)
   }
   save()
@@ -463,6 +473,7 @@ export function lookAroundTurnedOn(botId: string): void {
   delete k.lookFailed
   delete k.lookFailedAt
   delete k.lookFailedSeen
+  delete k.lookWas
   save()
   parts?.changed()
 }
