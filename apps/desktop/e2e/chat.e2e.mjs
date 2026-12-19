@@ -1056,6 +1056,13 @@ try {
     const column = e.composer
     return e.notes > 0 && e.rows.length > 2 && e.rows.every((r) => Math.abs(Number(r.split(':').pop()) - column) <= 1)
   }, 5_000), JSON.stringify(await edges()))
+  await shot('chat-wide-column.png')
+  // In a narrow pane too.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(720, 900))
+  check('and in a narrow window', await soon(async () => {
+    const e = await edges()
+    return e.rows.length > 2 && e.rows.every((r) => Math.abs(Number(r.split(':').pop()) - e.composer) <= 1)
+  }, 5_000), JSON.stringify(await edges()))
   await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(size[0], size[1]), sizeBefore)
 
   // A draft stays with its session when the view changes.
