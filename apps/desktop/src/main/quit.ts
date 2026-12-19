@@ -175,10 +175,11 @@ export const HOST_END_WAIT_MS = 5_000
 const COMMANDS_END_WAIT_MS = 2_000
 let commandsEnded = false
 
-/** Ends the commands run out of sight before the app does, once (see endPseudoconsoles); null when there is nothing to wait for. */
+/** Ends the commands run out of sight before the app does, once (see endPseudoconsoles), the scheduled tasks stopped first; null when there is nothing to wait for. */
 function endHiddenCommands(): Promise<void> | null {
   if (commandsEnded) return null
   commandsEnded = true
+  stopScheduledTasks()
   return endPseudoconsoles(COMMANDS_END_WAIT_MS)
 }
 
