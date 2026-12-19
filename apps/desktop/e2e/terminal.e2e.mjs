@@ -114,6 +114,12 @@ const script = join(userData, 'tool.py')
 writeFileSync(script, 'print("should never run")\n')
 const pathExtFile = join(userData, 'thing.oyktest')
 writeFileSync(pathExtFile, 'should never run\n')
+// A file in a folder named as web frameworks do, and one a `grep -n` context line names.
+const bracketed = join(userData, 'app', '[id]', 'page.tsx')
+mkdirSync(dirname(bracketed), { recursive: true })
+writeFileSync(bracketed, 'export default function Page() {}\n')
+const grepped = join(userData, 'found.txt')
+writeFileSync(grepped, Array.from({ length: 20 }, (_, i) => `line ${i + 1}\n`).join(''))
 const shellCommand = process.platform === 'win32' ? 'cmd.exe /k echo custom-shell-ready' : `sh -c "echo custom-shell-ready; exec sh"`
 writeFileSync(
   join(userData, 'state.json'),
@@ -330,6 +336,29 @@ try {
     const how = await ctrlClick(await pointAt(needle, file))
     check(`${name} is only shown in its folder too`, how?.how === 'shown in its folder' && how.path === file, JSON.stringify(how))
   }
+
+  // A name with brackets in it is a link to that file.
+  await page.locator('.pane .xterm').first().click()
+  await page.keyboard.type(`echo ${bracketed}\r`)
+  await until(page, async () => (await pointAt('page', bracketed)) !== null)
+  const bracketedOpened = await ctrlClick(await pointAt('page', bracketed))
+  check('a path with [brackets] in a folder name opens that file', bracketedOpened?.how === 'opened' && bracketedOpened.path === bracketed, JSON.stringify(bracketedOpened))
+  // A `grep -n` context line (file-12-text) opens the file at that line.
+  const contextLine = `${grepped}-12-line 12`
+  await page.locator('.pane .xterm').first().click()
+  await page.keyboard.type(`echo ${contextLine}\r`)
+  await until(page, async () => (await pointAt('found', contextLine)) !== null)
+  const contextPoint = await pointAt('found', contextLine)
+  await page.mouse.move(contextPoint.x, contextPoint.y - 40)
+  await page.mouse.move(contextPoint.x, contextPoint.y, { steps: 5 })
+  await until(page, async () => (await host.getAttribute('title')) === shownKeys('Ctrl+click to open'), 4000)
+  await page.mouse.click(contextPoint.x, contextPoint.y, { button: 'right' })
+  await linkMenu.waitFor({ timeout: 4000 }).catch(() => {})
+  await app.evaluate(() => { globalThis.oyakataTestOpened = undefined })
+  await linkMenu.getByText('Open in VS Code', { exact: true }).click()
+  const atLine = await until(page, async () => /^opened in VS Code at 12(:1)?$/.test((await app.evaluate(() => globalThis.oyakataTestOpened))?.how ?? ''), 4000)
+  check('a grep -n context line opens its file at that line', atLine, JSON.stringify(await app.evaluate(() => globalThis.oyakataTestOpened)))
+  await page.keyboard.press('Escape')
 
   await page.locator('.pane .xterm').first().click()
   const shellKeys = await page.locator('.xterm-helper-textarea:focus').evaluateHandle((input) => {
