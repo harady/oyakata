@@ -5,7 +5,7 @@
 
 import { answerPhoneItem, installPhoneBridge, markItemSeen, readItemDone, markTurnRead, phoneFetch, phoneHas, phoneLink, readFromComputer, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, sendTerminalLine, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
 import { pause, tryNow } from './linkWatch'
-import { forgetRelay, RelayLink, relayInviteFromPage, RelayUnreached } from './relayLink'
+import { forgetRelay, RelayLink, relayInviteFromPage, RelayUnreached, type LinkFailure } from './relayLink'
 import { closeNotes, onNoteTapped, refreshPush, showTurnBadge, tidyItemNotes, tidyNotes, turnPushOff } from './pagePush'
 import { PhoneSettings, PushOffer } from './phoneSettings'
 import { ownPhoneName, tellPhoneName } from './phoneName'
@@ -68,14 +68,14 @@ async function pairFromAddress(): Promise<string | null> {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ code, name: await ownPhoneName() }),
   })
-  if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `HTTP ${res.status}`)
+  if (!res.ok) throw new RelayUnreached('pairing')
   const { token } = (await res.json()) as { token: string }
   saveItem(UNHEARD_KEY, null)
   saveToken(token)
   return token
 }
 
-type Phase = { kind: 'pairing' } | { kind: 'unpaired'; error?: string } | { kind: 'live'; snapshot: MobileSnapshot | null; connected: boolean; /** The relay has no such computer connected: it sleeps, or the app is closed. */ noComputer?: boolean } | { kind: 'mismatch'; /** Which side is too old for the other. */ old: 'page' | 'app' }
+type Phase = { kind: 'pairing' } | { kind: 'unpaired'; failure?: LinkFailure } | { kind: 'live'; snapshot: MobileSnapshot | null; connected: boolean; failure?: LinkFailure } | { kind: 'mismatch'; /** Which side is too old for the other. */ old: 'page' | 'app' }
 
 /** Refresh on return too: a push may have changed the icon while the page was away. */
 function useTurnBadge(count: number | null) {
@@ -116,8 +116,8 @@ function App() {
     // longer knows (the phone was removed) unpairs.
     const follow = async (token: string) => {
       let wait = RETRY_FIRST_MS
-      let noComputer = false
       while (!stopped) {
+        let failure: LinkFailure | undefined
         abort = new AbortController()
         try {
           const res = await phoneFetch('/api/events', { headers: { authorization: `Bearer ${token}` }, signal: abort.signal })
@@ -150,12 +150,11 @@ function App() {
             saveJson(SEEN_KEY, { at: Date.now(), snapshot } satisfies Seen)
             setPhase({ kind: 'live', snapshot, connected: true })
           })
-          noComputer = false
         } catch (e) {
           if (stopped) return
-          noComputer = e instanceof RelayUnreached && e.noComputer
+          if (e instanceof RelayUnreached) failure = e.stage
         }
-        setPhase((p) => (p.kind === 'mismatch' ? p : { kind: 'live', snapshot: p.kind === 'live' ? p.snapshot : null, connected: false, noComputer }))
+        setPhase((p) => (p.kind === 'mismatch' ? p : { kind: 'live', snapshot: p.kind === 'live' ? p.snapshot : null, connected: false, failure }))
         await pause(wait)
         wait = Math.min(wait * 2, RETRY_MOST_MS)
       }
@@ -165,7 +164,7 @@ function App() {
       try {
         token = (await pairFromAddress()) ?? savedToken()
       } catch (e) {
-        setPhase({ kind: 'unpaired', error: e instanceof Error ? e.message : String(e) })
+        setPhase({ kind: 'unpaired', failure: e instanceof RelayUnreached ? e.stage : 'pairing' })
         return
       }
       if (!token) return setPhase({ kind: 'unpaired' })
@@ -330,7 +329,7 @@ function App() {
   // Nothing that would be sent can be pressed, and what is shown is marked as old.
   const off = useStillLost(phase.kind === 'live' && !phase.connected)
   const link = phase.kind === 'live' && <span className={`phone-link ${phase.connected ? 'on' : ''}`}>{phase.connected ? t('Connected') : t('Reconnecting…')}</span>
-  const lost = (linkShown: boolean) => off && phase.kind === 'live' && <LinkLost noComputer={phase.noComputer === true} shown={phase.snapshot !== null} linkShown={linkShown} />
+  const lost = (linkShown: boolean) => off && phase.kind === 'live' && <LinkLost failure={phase.failure} shown={phase.snapshot !== null} linkShown={linkShown} />
   if (starting && phase.kind === 'live' && phase.snapshot) {
     return <NewSession off={off} choices={phase.snapshot.start} link={<>{link}{lost(true)}</>} onBack={() => setStarting(false)} onStarted={(id) => { setStarting(false); show(id) }} />
   }
@@ -363,9 +362,9 @@ function App() {
       {phase.kind === 'pairing' && <p className="phone-note">{t('Pairing…')}</p>}
       {phase.kind === 'unpaired' && (
         <div className="phone-note">
-          {phase.error && <p className="warn">{phase.error}</p>}
+          {phase.failure && <LinkLost failure={phase.failure} shown={false} linkShown={false} />}
           {loadItem(UNHEARD_KEY) === '1' && <p className="warn">{t('The computer did not hear that this phone left. Remove it there too: Settings, Phone.')}</p>}
-          <p>{t('This phone is not paired. On the computer, open Oyakata, Settings, Phone, and scan the pairing code shown there.')}</p>
+          {phase.failure !== 'pairing' && <p>{t('This phone is not paired. On the computer, open Oyakata, Settings, Phone, and scan the pairing code shown there.')}</p>}
         </div>
       )}
       {phase.kind === 'live' && phase.snapshot && <PushOffer onShown={setOfferingPush} />}
@@ -415,19 +414,42 @@ function seenAt(at: number): string {
   return when.toLocaleString(document.documentElement.lang || undefined, { ...day, hour: '2-digit', minute: '2-digit' })
 }
 
+/** A short explanation and one action. Only use local text, even on the first pairing attempt. */
+function connectionAdvice(stage?: LinkFailure): [string, string?] {
+  if (!navigator.onLine) return [t('This phone is offline.'), t('Check your Wi-Fi or mobile data connection.')]
+  switch (stage) {
+    case 'relay':
+      return [t('The relay could not be reached.'), t('Check your internet connection and the relay address.')]
+    case 'computer':
+      return [t('The computer is not connected to the relay.'), t('Wake the computer and open Oyakata.')]
+    case 'handshake':
+      return [t('Connected to the relay, but the computer did not answer.'), t('Check the computer’s internet connection and open Oyakata.')]
+    case 'app':
+      return [t('Oyakata on the computer is not responding.'), t('Check Settings → Phone on the computer and try again.')]
+    case 'busy':
+      return [t('The relay is too busy for this computer now.')]
+    case 'pairing':
+      return [t('Could not pair this phone.'), t('Scan a new pairing code on the computer.')]
+    default:
+      return ['']
+  }
+}
+
 /**
  * That nothing new comes, since when what is shown was so, and why. Where the page's head already
  * says it reconnects (`linkShown`), that is not said twice.
  */
-function LinkLost(props: { noComputer: boolean; shown: boolean; linkShown: boolean }) {
+function LinkLost(props: { failure?: LinkFailure; shown: boolean; linkShown: boolean }) {
   const at = phoneLink.lastHeard() || (lastSeen()?.at ?? 0)
-  const why = !navigator.onLine ? t('This phone is offline.') : props.noComputer ? t('The computer is not connected. Check that it is awake and Oyakata is open.') : props.linkShown ? '' : t('Reconnecting…')
+  const [reason, action] = connectionAdvice(props.failure)
+  const why = reason || (props.linkShown ? '' : t('Reconnecting…'))
   const seen = props.shown && at > 0 ? t('Not connected. Last seen at {time}.', { time: seenAt(at) }) : ''
   if (!why && !seen) return null
   return (
     <p className="phone-lost" role="status">
-      {seen || why}
-      {seen && why && <span>{why}</span>}
+      {why || seen}
+      {action && <span>{action}</span>}
+      {why && seen && <span>{seen}</span>}
     </p>
   )
 }
