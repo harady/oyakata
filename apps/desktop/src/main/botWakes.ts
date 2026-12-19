@@ -76,52 +76,7 @@ export interface BotWakeParts {
   delegate(sessionId: string): void
   /** Starts the bot's work conversation (`work.sessionId`, made first when new) and gives it `text` once ready: whether it went. */
   start(bot: Bot, work: { sessionId: string; isNew: boolean; previous?: string }, text: string): Promise<{ ok: true; sent: boolean } | { ok: false; error: string; inUse?: true }>
-  /** A look went through: the failed ones in a row count from none again. */
-function lookWorked(botId: string): void {
-  const k = kept.get(botId)
-  if (!k?.lookFailures) return
-  delete k.lookFailures
-  save()
-}
-
-/** A look failed. After BOT_LOOK_FAILURES_TO_STOP in a row the bot stops looking around, and Your turn says why once. */
-function lookFailed(botId: string, why: string): void {
-  if (stopped) return
-  const k = keptOf(botId)
-  k.lookFailures = (k.lookFailures ?? 0) + 1
-  if (k.lookFailures >= BOT_LOOK_FAILURES_TO_STOP) {
-    delete k.lookFailures
-    k.lookFailed = why
-    k.lookFailedAt = Date.now()
-    delete k.lookFailedSeen
-    parts?.stopLooking(botId)
-  }
-  save()
-  parts?.changed()
-}
-
-/** The person kept looking around off after its looks failed (`at`: when, as Your turn showed it): it leaves Your turn. */
-export function lookFailureSeen(botId: string, at: number): void {
-  const k = kept.get(botId)
-  if (!k?.lookFailed || k.lookFailedAt !== at) return
-  k.lookFailedSeen = true
-  save()
-  parts?.changed()
-}
-
-/** The person turned looking around on again: its failed looks count from none, and Your turn forgets the stop. */
-export function lookAroundTurnedOn(botId: string): void {
-  const k = kept.get(botId)
-  if (!k || (!k.lookFailures && !k.lookFailed)) return
-  delete k.lookFailures
-  delete k.lookFailed
-  delete k.lookFailedAt
-  delete k.lookFailedSeen
-  save()
-  parts?.changed()
-}
-
-/** Whether a work conversation is not to be replaced now, whatever its status: it is shown in a pane, or a message is on its way into it. */
+  /** Whether a work conversation is not to be replaced now, whatever its status: it is shown in a pane, or a message is on its way into it. */
   inUse(sessionId: string): boolean
   setWorkSession(botId: string, sessionId: string): void
   pause(botId: string): void
@@ -465,6 +420,51 @@ function lookAroundIfDue(bot: Bot, now: number): void {
     })
     .catch((err) => console.warn('Oyakata: a bot could not look around:', err))
     .finally(() => looking.delete(bot.id))
+}
+
+/** A look went through: the failed ones in a row count from none again. */
+function lookWorked(botId: string): void {
+  const k = kept.get(botId)
+  if (!k?.lookFailures) return
+  delete k.lookFailures
+  save()
+}
+
+/** A look failed. After BOT_LOOK_FAILURES_TO_STOP in a row the bot stops looking around, and Your turn says why once. */
+function lookFailed(botId: string, why: string): void {
+  if (stopped) return
+  const k = keptOf(botId)
+  k.lookFailures = (k.lookFailures ?? 0) + 1
+  if (k.lookFailures >= BOT_LOOK_FAILURES_TO_STOP) {
+    delete k.lookFailures
+    k.lookFailed = why
+    k.lookFailedAt = Date.now()
+    delete k.lookFailedSeen
+    parts?.stopLooking(botId)
+  }
+  save()
+  parts?.changed()
+}
+
+/** The person kept looking around off after its looks failed (`at`: when, as Your turn showed it): it leaves Your turn. */
+export function lookFailureSeen(botId: string, at: number): void {
+  const k = kept.get(botId)
+  if (!k?.lookFailed || k.lookFailedAt !== at) return
+  k.lookFailedSeen = true
+  save()
+  parts?.changed()
+}
+
+/** The person turned looking around on again: its failed looks count from none, and Your turn forgets the stop. */
+export function lookAroundTurnedOn(botId: string): void {
+  const k = kept.get(botId)
+  if (!k || (!k.lookFailures && !k.lookFailed)) return
+  delete k.lookFailures
+  delete k.lookFailed
+  delete k.lookFailedAt
+  delete k.lookFailedSeen
+  save()
+  parts?.changed()
 }
 
 /** Whether a work conversation is not to be replaced now (see BotWakeParts.inUse). */
