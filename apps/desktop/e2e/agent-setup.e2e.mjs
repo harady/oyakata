@@ -57,8 +57,9 @@ if (arg === 'update') writeFileSync(${JSON.stringify(ranUpdate)}, 'ran')
 `)}"`
 // A Claude Code that is not there until `install` below writes it.
 const claudeLater = join(root, windows ? 'claude-later.cmd' : 'claude-later')
+const startedLater = join(root, 'started-later')
 const install = () => {
-  const script = standIn('claude-later-body', `if (process.argv.slice(2).join(' ') === 'auth status') { console.log(JSON.stringify({ loggedIn: false })); process.exit(1) }\n`)
+  const script = standIn('claude-later-body', `import { writeFileSync } from 'node:fs'\nif (process.argv.slice(2).join(' ') === 'auth status') { console.log(JSON.stringify({ loggedIn: false })); process.exit(1) }\nif (!process.argv.includes('--version')) writeFileSync(${JSON.stringify(startedLater)}, 'started')\n`)
   writeFileSync(claudeLater, windows ? `@node "${script}" %*\r\n` : `#!/bin/sh\nexec node "${script}" "$@"\n`)
   if (!windows) chmodSync(claudeLater, 0o755)
 }
@@ -71,7 +72,7 @@ writeFileSync(
     sessions: [{ id: 's_one', vendor: 'shell', cwd: work, title: 'One', createdAt: 1 }],
     workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_one' } }],
     activeWorkbenchId: 'wb',
-    settings: { commands: { claude: claudeLater, codex: codexSignedOut, antigravity: agy } },
+    settings: { trustedFolders: [work], commands: { claude: claudeLater, codex: codexSignedOut, antigravity: agy } },
   }),
 )
 
@@ -143,6 +144,10 @@ try {
   }
   await backToPage()
   check('returning after the version changed leaves no stale Update button', await update.count() === 0)
+  await agents.getByRole('radio', { name: /Claude/ }).click()
+  check('the setup check has not launched the session', !existsSync(startedLater))
+  await page.locator('.new-page').getByRole('button', { name: /Start in the terminal/ }).click()
+  check('the newly installed agent actually starts in this app instance', await until(() => existsSync(startedLater)))
 } catch (error) {
   failed++
   console.error(error)

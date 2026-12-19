@@ -33,7 +33,7 @@ const check = (name, ok, detail = '') => {
 const launch = (userData, language = 'en') =>
   electron.launch({ executablePath: electronPath, args: [appDir], env: {
     ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: language,
-    HOME: root, USERPROFILE: root, CLAUDE_CONFIG_DIR: join(root, 'claude'), CODEX_HOME: join(root, 'codex'), GROK_HOME: join(root, 'grok'),
+    OYAKATA_SCRATCH_ROOT: join(root, 'Oyakata', 'scratch'), CLAUDE_CONFIG_DIR: join(root, 'claude'), CODEX_HOME: join(root, 'codex'), GROK_HOME: join(root, 'grok'),
   } })
 
 const shots = join(resolve(appDir, '../..'), '.scratch', 'e2e')
