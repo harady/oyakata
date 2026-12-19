@@ -1166,6 +1166,7 @@ button.p-branch:hover { text-decoration: underline; }
 .palette-input.pane-actions-query { display: block; box-sizing: border-box; width: calc(100% - 12px); margin: 6px; padding: 5px 8px; font-size: 13px; }
 .menu-form { display: flex; flex-direction: column; gap: 8px; padding: 6px; }
 .menu-form label { display: flex; flex-direction: column; gap: 3px; font-weight: 600; }
+.menu-search { margin: 4px 6px; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); font: inherit; }
 .menu-form input { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); font-family: Consolas, monospace; }
 
 /* Sidebar sections: workbenches and sessions, each folding */
