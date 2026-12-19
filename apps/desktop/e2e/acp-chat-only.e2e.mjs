@@ -438,7 +438,8 @@ try {
   await page.waitForTimeout(1500)
   check('and the second stays queued while the first one runs', !keyPromptSent('keyed second') && (await queuedCards.filter({ hasText: 'keyed second' }).count()) === 1 &&
     // Still kept by the app (it can be cancelled), not handed to the agent to wait there.
-    (await queuedCards.filter({ hasText: 'keyed second' }).locator('button[aria-label="Cancel queued message"]').count()) === 1)
+    (await queuedCards.filter({ hasText: 'keyed second' }).locator('button[aria-label="Cancel queued message"]').count()) === 1,
+    JSON.stringify([keyPromptSent('keyed second'), await queuedCards.allInnerTexts(), await queuedCards.filter({ hasText: 'keyed second' }).locator('button').evaluateAll((b) => b.map((x) => x.getAttribute('aria-label') ?? x.textContent))]))
   await page.locator('.composer .stop').click()
   check('it goes when that turn ends', await until(() => keyPromptSent('keyed second')))
   await idle(page)
