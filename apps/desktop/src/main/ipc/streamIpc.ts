@@ -5,7 +5,7 @@ import { copyAcpConversation } from '../acpCopy'
 import { acpCancel, acpSend, acpSetOptions } from '../acpSessions'
 import { appState } from '../appState'
 import { notePrompt, goalChanged } from '../attention'
-import { streamInterrupt, streamMcp, streamSend, streamSetOptions, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
+import { streamContext, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
 import { changeCodexGoal, codexFollowUps, codexGoalOf, codexPlanMode, codexServerInterrupt, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStopTask, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
 import { askClaudeSideQuestion, cancelClaudeSideQuestion } from '../claudeSideQuestion'
 import { askAcpSideQuestion, cancelAcpSideQuestion } from '../acpSideQuestion'
@@ -89,6 +89,8 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
       event.sender.removeListener('destroyed', cancel)
     }
   })
+  ipcMain.handle('stream:context', (_e, sessionId: unknown) => typeof sessionId === 'string' ? streamContext(sessionId) : null)
+
   // A running Claude chat's MCP servers, and reconnecting or turning one on or off (see streamMcp).
   ipcMain.handle('stream:mcp', (_e, sessionId: unknown, op: unknown) => {
     const o = op && typeof op === 'object' ? (op as Record<string, unknown>) : null

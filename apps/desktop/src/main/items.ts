@@ -121,7 +121,7 @@ export function cancelBotItems(botId: string): void {
 
 /** Makes a change to item `n` (0 for a new one) as `actor`, and keeps it. */
 export function changeKeptItem(n: number, change: ItemChange, actor: ItemActor): ItemChangeResult {
-  const number = change.kind === 'add' ? nextItemNumber(saved.items, saved.lastN) : n
+  const number = change.kind === 'add' || change.kind === 'suggest' ? nextItemNumber(saved.items, saved.lastN) : n
   const result = changeItem(saved.items, number, change, actor, { now: Date.now(), working })
   if (result.ok) save(result.items)
   return result
