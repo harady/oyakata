@@ -88,11 +88,9 @@ function useSelectionOffer(area: { current: HTMLElement | null }, enabled: boole
       const whole = document.createRange()
       whole.selectNodeContents(el)
       if (range.compareBoundaryPoints(Range.END_TO_END, whole) > 0) {
-        // Past the document there may be only blank space; text of something else is not quoted.
-        const beyond = range.cloneRange()
-        beyond.setStart(whole.endContainer, whole.endOffset)
-        if (beyond.toString().trim()) return setFound(null)
         inside.setEnd(whole.endContainer, whole.endOffset)
+        // Past the document there may be only blank space; text of something else is not quoted.
+        if (selection.toString().replace(/\s+/g, '') !== inside.toString().replace(/\s+/g, '')) return setFound(null)
       }
       const text = inside.toString()
       if (!text.trim()) return setFound(null)
