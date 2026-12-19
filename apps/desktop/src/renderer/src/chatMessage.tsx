@@ -330,7 +330,7 @@ export function ChatMessage(props: { item: ChatItem }) {
       }
       // Where it was cleared (/clear): one grey line, as where it was compacted.
       if (item.cleared) return <ClearedLine />
-      return <p className="chat-notice">— {t(item.text, item.from ? { name: item.from } : undefined)} —</p>
+      return <p className="chat-notice">{t(item.text, item.from ? { name: item.from } : undefined)}</p>
     case 'command-output':
       // A report written in Markdown (what /context reports, with tables) is drawn as such.
       if (item.markdown) {

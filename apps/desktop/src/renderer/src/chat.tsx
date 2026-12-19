@@ -263,6 +263,18 @@ export function ChatView(props: {
     searchMatch,
     matchShown,
   })
+  // The width its scrollbar takes now (none while it has nothing to scroll),
+  // told to the cards under the conversation so that they stand in the same column as its rows.
+  useEffect(() => {
+    const list = listRef.current
+    const chat = chatRef.current
+    if (!list || !chat) return
+    const measure = () => chat.style.setProperty('--chat-scrollbar', `${Math.max(0, list.offsetWidth - list.clientWidth)}px`)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(list)
+    return () => observer.disconnect()
+  }, [listRef])
   const onSent = (text: string, files: number) => {
     const before = items.filter((i) => i.kind === 'user').map((i) => i.id)
     // A message of the person's own brings the view back to the latest, wherever they were reading.
@@ -302,7 +314,7 @@ export function ChatView(props: {
       ))}
       {streamingText.map((text, i) => <StreamingText key={`streaming:${i}`} text={text} />)}
       {/* Full access chosen as the turn ran: the app allowed what it asked from then on. */}
-      {allowed && <p className="chat-notice">— {t('Allowed, as full access was turned on')} —</p>}
+      {allowed && <p className="chat-notice">{t('Allowed, as full access was turned on')}</p>}
       {compactionError && (
         <p className="chat-empty" role="alert">{t('Could not compact the conversation: {error}', { error: t(compactionError) })}</p>
       )}
