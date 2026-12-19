@@ -27,6 +27,8 @@ export class RowHeights {
   private readonly measured = new Map<string, number>()
   /** Estimates kept with each row (the rows the conversation had keep the same object as it grows). */
   private estimates = new WeakMap<ChatShown, number>()
+  /** The rows `tops` was last worked out for, and how many of them, from the first, still take what they took then. */
+  private last: { blocks: readonly ChatShown[]; tops: Float64Array; sound: number } | null = null
 
   /** The width the heights are for (see widthStep); true when it changed, and so did they. */
   setWidth(listWidth: number): boolean {
@@ -37,12 +39,14 @@ export class RowHeights {
     // Rows wrap anew at another width: those on the page are measured again as they are laid out.
     this.measured.clear()
     this.estimates = new WeakMap()
+    this.last = null
     return true
   }
 
-  /** A row on the page took `px`, the gap after it included. */
-  note(key: string, px: number): void {
+  /** A row on the page took `px`, the gap after it included. Which of which rows it is (`blocks[at]`) spares working out those before it again. */
+  note(key: string, px: number, blocks?: readonly ChatShown[], at = 0): void {
     if (!(px > 0) || this.measured.get(key) === px) return
+    if (this.last) this.last.sound = blocks === this.last.blocks ? Math.min(this.last.sound, at) : 0
     this.measured.delete(key)
     this.measured.set(key, px)
     if (this.measured.size > KEEP) this.measured.delete(this.measured.keys().next().value!)
@@ -60,10 +64,24 @@ export class RowHeights {
     return estimate
   }
 
-  /** Where each row starts, the rows one after another: one more than the rows, the last the height of them all. */
+  /**
+   * Where each row starts, the rows one after another: one more than the rows, the last the height of
+   * them all. Worked out from the first row that is another one, or was measured, since the last time:
+   * a conversation grows at its end, and may have ten thousand rows before it.
+   */
   tops(blocks: readonly ChatShown[], keyOf: (block: ChatShown) => string): Float64Array {
+    const last = this.last
+    const most = last ? Math.min(last.sound, blocks.length) : 0
+    let same = 0
+    while (same < most && blocks[same] === last!.blocks[same]) same++
+    if (last && same === blocks.length && same === last.blocks.length) {
+      last.blocks = blocks
+      return last.tops
+    }
     const tops = new Float64Array(blocks.length + 1)
-    for (let i = 0; i < blocks.length; i++) tops[i + 1] = tops[i]! + this.of(blocks[i]!, keyOf(blocks[i]!))
+    if (last) tops.set(last.tops.subarray(0, same + 1))
+    for (let i = same; i < blocks.length; i++) tops[i + 1] = tops[i]! + this.of(blocks[i]!, keyOf(blocks[i]!))
+    this.last = { blocks, tops, sound: blocks.length }
     return tops
   }
 }
