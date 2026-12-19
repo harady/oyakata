@@ -189,7 +189,6 @@ const idle = (page) => until(async () => (await page.locator('.composer .stop').
 let app = await launch()
 try {
   let page = await app.firstWindow()
-  page.on('console', (m) => { if (m.text().startsWith('HELD')) console.log(m.text()) })
   await page.waitForSelector('.chat', { timeout: 40000 })
   // What else ran it first (a check of the agent's models) may come before, as the system times it.
   const runs = () => (existsSync(argsLog) ? readFileSync(argsLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
