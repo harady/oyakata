@@ -97,6 +97,8 @@ let told = new Set<string>()
 let given = new Set<string>()
 const waking = new Set<string>()
 const looking = new Set<string>()
+/** Each bot's last work conversation while a new one is made ready in its place: still the bot's, as it goes on if it is in use. */
+const replacing = new Map<string, string>()
 let lastQuietLook = 0
 let timer: ReturnType<typeof setInterval> | undefined
 /** For the soonest time what is kept for a bot has waited enough. */
@@ -197,13 +199,31 @@ export function botWakesRemoved(botId: string): void {
  */
 export function botTakes(to: string, entry: Omit<BotInboxEntry, 'at'>): Bot | null {
   const bot = botKeepingFor(to, entry.from)
-  if (!bot) return null
-  const k = keptOf(bot.id)
+  if (bot) tellBot(bot.id, entry)
+  return bot
+}
+
+/** Keeps something for a bot, to be given with the rest; nothing when there is no such bot (removed). */
+export function tellBot(botId: string, entry: Omit<BotInboxEntry, 'at'>): void {
+  if (!parts?.bots().some((b) => b.id === botId)) return
+  const k = keptOf(botId)
   k.inbox = [...k.inbox, { ...entry, at: Date.now() }].slice(-INBOX_MAX)
   save()
   parts?.changed()
   void tick()
-  return bot
+}
+
+/** The bot a session is a conversation of: the one with the person, its work conversation, or the last of these while a new one is made ready. */
+function botOf(sessionId: string): Bot | undefined {
+  return parts?.bots().find((b) => b.homeSessionId === sessionId || b.workSessionId === sessionId || replacing.get(b.id) === sessionId)
+}
+
+/**
+ * Who is told what a session asked to be told of another: the bot, when the session is one of its
+ * conversations (the one that asked may have been replaced by then), else the session itself.
+ */
+export function toldFor(sessionId: string): string {
+  return botOf(sessionId)?.id ?? sessionId
 }
 
 /**
@@ -218,9 +238,8 @@ export function suggestionTakenUp(): void {
 
 /** The bot that keeps what `from` sends to `to` (one of its conversations), whether it runs or not; null when it goes as before. */
 export function botKeepingFor(to: string, from: string | undefined): Bot | null {
-  const bot = parts?.bots().find((b) => b.homeSessionId === to || b.workSessionId === to)
-  if (!bot || (from && (from === bot.homeSessionId || from === bot.workSessionId))) return null
-  return bot
+  const bot = botOf(to)
+  return !bot || (from && botOf(from)?.id === bot.id) ? null : bot
 }
 
 /** What a session that sent a bot a message is told. */
@@ -416,6 +435,7 @@ async function wake(bot: Bot, k: BotKept, now: number): Promise<void> {
     if (stale) {
       // Its id is the bot's before the conversation starts, so it starts as the bot's (its role, its permissions).
       sessionId = p.newSessionId()
+      if (last) replacing.set(bot.id, last)
       p.setWorkSession(bot.id, sessionId)
     }
     const status = p.status(sessionId)
@@ -459,6 +479,7 @@ async function wake(bot: Bot, k: BotKept, now: number): Promise<void> {
     if (gave.length) p.itemsGiven(gave.map((e) => e.item))
     if (!stopped) p.changed()
   } finally {
+    replacing.delete(bot.id)
     waking.delete(bot.id)
   }
 }
