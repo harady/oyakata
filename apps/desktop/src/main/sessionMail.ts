@@ -172,9 +172,9 @@ const LOOK_AGAIN_MS = 60_000
 const LONG_HELD_MS = 30 * 60_000
 /** How long to wait before trying again to give one at work a message its input could not take just now (see MailParts.steer's 'later'). */
 const MID_TURN_AGAIN_MS = 10_000
-/** How long a Claude Code session rests before the app looks at compacting it (IDLE_COMPACT_AFTER_MS; shorter in the end-to-end check). */
 /** How soon a session resting long is looked at again when a subagent of it was working. */
 const SUBAGENT_RECHECK_MS = Number(process.env.OYAKATA_IDLE_COMPACT_MS) > 0 ? Math.min(Number(process.env.OYAKATA_IDLE_COMPACT_MS), 5 * 60_000) : 5 * 60_000
+/** How long a Claude Code session rests before the app looks at compacting it (IDLE_COMPACT_AFTER_MS; shorter in the end-to-end check). */
 const RESTED_LONG_MS = Number(process.env.OYAKATA_IDLE_COMPACT_MS) > 0 ? Number(process.env.OYAKATA_IDLE_COMPACT_MS) : IDLE_COMPACT_AFTER_MS
 
 let parts: MailParts | null = null

@@ -76,6 +76,15 @@ const turn = () => hook('UserPromptSubmit').then(() => new Promise((r) => setTim
 const compactsIdle = () => hook('PreCompact', { trigger: 'auto' }).then(() => hook('PostCompact', { trigger: 'auto' })).then(() => note('compacted'))
 // A subagent that works on while the turn is over (it tells its start and stop through the hooks).
 const subagent = (name) => hook(name, { agent_id: 'sub-1', agent_type: 'general-purpose', transcript_path: out('transcript').replace(/\\.txt$/, '.jsonl') })
+// A turn that ends while a command it started goes on in the background (as its record says): it
+// shows as working in the background, not done.
+const background = async () => {
+  const conv = out('conv').replace(/\\.txt$/, '.jsonl')
+  await hook('UserPromptSubmit', { transcript_path: conv })
+  appendFileSync(conv, JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_bg1', name: 'Bash', input: { command: 'sleep 600', run_in_background: true } }] } }) + '\\n')
+  appendFileSync(conv, JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_bg1', content: 'Command running in background with ID: b1.' }] }, toolUseResult: { backgroundTaskId: 'b1' } }) + '\\n')
+  await hook('Stop', { transcript_path: conv })
+}
 const box = () => {
   const width = process.stdout.columns || 80
   const rule = '\\u2500'.repeat(width)
@@ -119,7 +128,7 @@ setInterval(() => {
   const what = readFileSync(cue, 'utf8').trim()
   rmSync(cue)
   // One after the other: "size 300000, turn", say.
-  void what.split(', ').reduce((before, one) => before.then(() => (one.startsWith('size ') ? size(Number(one.slice(5))) : one === 'turn' ? turn() : one === 'subagent' ? subagent('SubagentStart') : one === 'subagent-stop' ? subagent('SubagentStop') : compactsIdle())), Promise.resolve())
+  void what.split(', ').reduce((before, one) => before.then(() => (one.startsWith('size ') ? size(Number(one.slice(5))) : one === 'turn' ? turn() : one === 'background' ? background() : one === 'subagent' ? subagent('SubagentStart') : one === 'subagent-stop' ? subagent('SubagentStop') : compactsIdle())), Promise.resolve())
 }, 100)
 `,
 )
@@ -131,12 +140,12 @@ writeFileSync(
   JSON.stringify({
     version: 2,
     chosenPermissions: true,
-    sessions: [claude('s_big', 'Big', 4), claude('s_small', 'Small', 3), claude('s_lead', 'Lead', 2), claude('s_other', 'Other', 1), claude('s_sub', 'Sub', 0)],
+    sessions: [claude('s_big', 'Big', 4), claude('s_small', 'Small', 3), claude('s_lead', 'Lead', 2), claude('s_other', 'Other', 1), claude('s_sub', 'Sub', 0), claude('s_bg', 'Bg', -1)],
     workbenches: [
       {
         id: 'wb_main',
         name: 'Main',
-        layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [1, 1, 1, 1, 1], children: [pane('p_1', 's_big'), pane('p_2', 's_small'), pane('p_3', 's_lead'), pane('p_4', 's_other'), pane('p_5', 's_sub')] },
+        layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [1, 1, 1, 1, 1, 1], children: [pane('p_1', 's_big'), pane('p_2', 's_small'), pane('p_3', 's_lead'), pane('p_4', 's_other'), pane('p_5', 's_sub'), pane('p_6', 's_bg')] },
       },
     ],
     activeWorkbenchId: 'wb_main',
@@ -171,7 +180,7 @@ const app = await electron.launch({
 const page = await app.firstWindow()
 const statusOf = (title) => page.locator('.sidebar .session', { hasText: title }).first().locator('.status').getAttribute('title').catch(() => null)
 try {
-  const ids = ['s_big', 's_small', 's_lead', 's_other', 's_sub']
+  const ids = ['s_big', 's_small', 's_lead', 's_other', 's_sub', 's_bg']
   check('the stand-ins start, with the status line', await until(() => ids.every((id) => read(id, 'statusline') === 'yes'), 40_000), ids.map((id) => read(id, 'statusline')).join(','))
   const rests = async (title) => !['Not started', 'Working', null].includes(await statusOf(title))
   check('they rest', await until(async () => (await rests('Big')) && (await rests('Small')) && (await rests('Lead')), 20_000), String(await statusOf('Big')))
@@ -197,6 +206,19 @@ try {
   check('a subagent at work: not compacted', !(await until(() => entered('s_sub').includes('/compact'), longEnough + RESTED_LONG_MS)), JSON.stringify(entered('s_sub')))
   cue('s_sub', 'subagent-stop')
   check('once it ends, it is compacted', await until(() => entered('s_sub').includes('/compact'), RESTED_LONG_MS + 15_000), JSON.stringify(entered('s_sub')))
+
+  // A turn that ended with a command still going on in the background is a break as well: the
+  // conversation is compacted (not into a subagent's work, above), and what is sent after goes in
+  // once, with no second /compact.
+  await until(async () => rests('Bg'), 20_000)
+  cue('s_bg', 'size 300000, background')
+  check('working in the background is shown so', await until(async () => /background/i.test((await statusOf('Bg')) ?? ''), 10_000), String(await statusOf('Bg')))
+  check('and resting long, it is compacted', await until(() => entered('s_bg').includes('/compact'), RESTED_LONG_MS + 15_000), JSON.stringify(entered('s_bg')))
+  check('the compaction ends', await until(() => pastes('s_bg').includes('#over'), 25_000))
+  const toBg = await as('s_other', 'session', 'send', '--to', 'Bg', '--message', 'after the background compaction')
+  check('a message after it goes in', toBg.ok && (await until(() => entered('s_bg').some((p) => p.includes('after the background compaction')), 10_000)), JSON.stringify([toBg, entered('s_bg').map((p) => p.slice(0, 40))]))
+  await sleep(2 * RESTED_LONG_MS)
+  check('and /compact is not typed twice', entered('s_bg').filter((p) => p.startsWith('/compact')).length === 1, JSON.stringify(entered('s_bg').map((p) => p.slice(0, 40))))
 
   // Turned off in Settings > Agents: a large one resting long is left as it is (looked at below, once
   // it has rested long).
