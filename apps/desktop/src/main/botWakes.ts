@@ -308,12 +308,14 @@ export async function tick(now = Date.now()): Promise<void> {
       save()
     }
     lookAroundIfDue(bot, now)
-    if (!k || k.inbox.length === 0 || waking.has(bot.id)) continue
+    // Read again: a look begun just now has taken one of its wakes.
+    const kNow = kept.get(bot.id)
+    if (!kNow || kNow.inbox.length === 0 || waking.has(bot.id)) continue
     const decision = botWakeDecision({
       now,
-      firstAt: Math.min(...k.inbox.map((e) => e.at)),
-      wakes: wakesToday(k.wakes, now),
-      allowed: wakesAllowedToday(bot.limits, k.extra, now),
+      firstAt: Math.min(...kNow.inbox.map((e) => e.at)),
+      wakes: wakesToday(kNow.wakes, now),
+      allowed: wakesAllowedToday(bot.limits, kNow.extra, now),
       limits: bot.limits,
       paused: !!bot.paused,
       usage: p.usage(bot),
@@ -321,7 +323,7 @@ export async function tick(now = Date.now()): Promise<void> {
       busy: !!bot.workSessionId && isBusy(p.status(bot.workSessionId)),
       ...(gatherTimes ? { gather: gatherTimes } : {}),
     })
-    if (decision.kind === 'now') void wake(bot, k, now)
+    if (decision.kind === 'now') void wake(bot, kNow, now)
     if (decision.kind === 'gather') next = Math.min(next, decision.until)
   }
   // Woken as soon as it has waited enough, not at the next look.
@@ -334,24 +336,30 @@ export async function tick(now = Date.now()): Promise<void> {
 
 /**
  * At an hour the bot looks around (Claude Code only, for now), and nothing stops its wakes: it looks
- * once in that hour. A look counts as a wake, as its agent's usage counts toward the limit.
+ * once in that hour. A look counts as a wake, as its agent's usage counts toward the limit: the wake
+ * is taken, and kept, before it starts (a wake starting already is waited for), so the two cannot
+ * pass the limit together, and a look cut short by the app going still counts.
  */
 function lookAroundIfDue(bot: Bot, now: number): void {
   const p = parts
-  if (!p || stopped || !bot.lookAround || bot.vendor !== 'claude' || looking.has(bot.id)) return
+  if (!p || stopped || !bot.lookAround || bot.vendor !== 'claude' || looking.has(bot.id) || waking.has(bot.id)) return
   const k = kept.get(bot.id)
   if (!lookAroundDue(bot.lookAround, k?.lookedAt, now)) return
   const wakes = wakesToday(k?.wakes ?? [], now)
   if (botStop({ now, wakes, allowed: wakesAllowedToday(bot.limits, k?.extra, now), limits: bot.limits, paused: !!bot.paused, usage: p.usage(bot) })) return
   const mine = keptOf(bot.id)
   mine.lookedAt = now
+  mine.wakes = [...mine.wakes, now]
   looking.add(bot.id)
   save()
+  p.changed()
   void p
     .look(bot)
     .then((ran) => {
-      if (ran && !stopped) {
-        mine.wakes = [...mine.wakes, now]
+      // It did not run after all (its agent changed, say): the wake is given back.
+      if (!ran && !stopped) {
+        const at = mine.wakes.lastIndexOf(now)
+        if (at >= 0) mine.wakes = [...mine.wakes.slice(0, at), ...mine.wakes.slice(at + 1)]
         save()
         p.changed()
       }

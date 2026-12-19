@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { changeItem, itemListText, itemsDoneUnseen, itemsToMoveAside, itemsWorkStarted, parseItem, type Item, type ItemActor, type ItemChange } from './items.ts'
+import { changeItem, ITEM_LIMITS, itemListText, itemsDoneUnseen, itemsToMoveAside, itemsWorkStarted, parseItem, type Item, type ItemActor, type ItemChange } from './items.ts'
 import { parseItemCommand, parseItemUntil } from './itemCommand.ts'
 import { parseCliArgs } from './cli.ts'
 
@@ -262,5 +262,10 @@ test('a bot looking around only suggests; a suggestion is left alone until the p
   assert.equal(run(taken, 1, { kind: 'set', to: 'active' }, bot)[0]!.state, 'active')
   assert.match(refusal(taken, 1, { kind: 'take' }, 'person'), /not a suggestion/)
   const dropped = run(items, 1, { kind: 'cancel', reason: 'Not now' }, 'person')
+  // A request as long as a goal may be is taken up whole, after a save and a load too; a longer one is refused.
+  const long = 'w'.repeat(ITEM_LIMITS.goal)
+  const kept = run([], 1, { kind: 'suggest', title: 'Long', why: 'Why.', ask: long }, look).map((i) => parseItem(JSON.parse(JSON.stringify(i)))!)
+  assert.equal(run(kept, 1, { kind: 'take' }, 'person')[0]!.goal, long)
+  assert.match(refusal([], 1, { kind: 'suggest', title: 'Long', why: 'Why.', ask: long + 'w' }, look), /longer than/)
   assert.equal(dropped[0]!.suggested, undefined)
 })

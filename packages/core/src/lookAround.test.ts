@@ -44,6 +44,8 @@ test('only an answer in the set form is taken, at most three', () => {
   assert.equal(parseLookAroundReply(printed(JSON.stringify({ suggestions: [one, one, one, one] }))), null)
   assert.equal(parseLookAroundReply(printed(JSON.stringify({ suggestions: [{ ...one, ask: '' }] }))), null)
   assert.equal(parseLookAroundReply(printed(JSON.stringify({ suggestions: [{ ...one, title: 'x'.repeat(121) }] }))), null)
+  assert.equal(parseLookAroundReply(printed(JSON.stringify({ suggestions: [{ ...one, ask: 'x'.repeat(501) }] }))), null)
+  assert.equal(parseLookAroundReply(printed(JSON.stringify({ suggestions: [{ ...one, ask: 'x'.repeat(500) }] })))?.[0]?.ask.length, 500)
   assert.equal(parseLookAroundReply(printed(JSON.stringify({ suggestions: [one] }), { is_error: true })), null)
   assert.equal(parseLookAroundReply('not json'), null)
 })
