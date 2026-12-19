@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { activeWorkbench, panesOf, type AppState, type PullRequest, type PullRequestCheck, type Session } from '@oyakata/core'
 import { CHECKS_RUNNING_LOOK_MS, openPullRequests, PULL_REQUEST_LOOK_MS } from '../appHelpers'
+import { firstScreen } from '../firstScreen'
 
 export function usePullRequests(state: AppState | null, stateRef: RefObject<AppState | null>) {
   // The pull requests of the sessions' branches (sessions in a worktree, which know their branch):
-  // looked up at the start, every two minutes and when the window comes back, never while hidden.
+  // looked up once the first screen is there (see firstScreen.ts), every two minutes and when the
+  // window comes back, never while hidden.
   const [pulls, setPulls] = useState<Record<string, Record<string, PullRequest>>>({})
   const readChecksRef = useRef<(items: { root: string; number: number }[]) => void>(() => {})
   const pullRoots = state ? [...new Set(state.sessions.flatMap((s) => (s.worktree?.branch && !s.draft ? [s.worktree.root] : [])))].sort().join('\n') : ''
@@ -23,16 +25,21 @@ export function usePullRequests(state: AppState | null, stateRef: RefObject<AppS
         readChecksRef.current(openPullRequests(stateRef.current?.sessions ?? [], found))
       })
     }
-    look(true)
-    const timer = setInterval(() => look(false), PULL_REQUEST_LOOK_MS)
-    const onBack = () => look(false)
-    window.addEventListener('focus', onBack)
-    document.addEventListener('visibilitychange', onBack)
+    const end = firstScreen.after(() => {
+      look(true)
+      const timer = setInterval(() => look(false), PULL_REQUEST_LOOK_MS)
+      const onBack = () => look(false)
+      window.addEventListener('focus', onBack)
+      document.addEventListener('visibilitychange', onBack)
+      return () => {
+        clearInterval(timer)
+        window.removeEventListener('focus', onBack)
+        document.removeEventListener('visibilitychange', onBack)
+      }
+    })
     return () => {
       live = false
-      clearInterval(timer)
-      window.removeEventListener('focus', onBack)
-      document.removeEventListener('visibilitychange', onBack)
+      end()
     }
   }, [pullRoots])
   const pullRequestOf = useCallback((s: Session) => (s.worktree?.branch ? pulls[s.worktree.root]?.[s.worktree.branch] : undefined), [pulls])
