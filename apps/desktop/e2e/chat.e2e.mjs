@@ -152,7 +152,8 @@ function endBusy(how) {
   say(how + ': ' + held.join(', '))
   held = []
   busy = false
-  void post('Stop', {})
+  // On Esc the terminal input itself ends the turn. There is no Stop hook.
+  if (how !== 'Steered in') void post('Stop', {})
 }
 // After the step it is on, Claude Code takes what was sent meanwhile into the turn, recorded the
 // same way, and goes on with the turn (not while it compacts: that is one step to its end).
@@ -384,6 +385,12 @@ process.stdin.on('data', (d) => {
       appendFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'folder-command'), text + '\\n')
       selector = 'menu'
       process.stdout.write('\\r\\n Add this directory to the session?\\r\\n\\r\\n ❯ 1. Yes\\r\\n   2. No\\r\\n\\r\\n Enter to confirm · Esc to cancel\\r\\n')
+      continue
+    }
+    if (text === 'fail before retry') {
+      appendFileSync(file, JSON.stringify({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } }) + '\\n')
+      void post('UserPromptSubmit', { prompt: text }).then(() => post('StopFailure', { error: 'api_error' }))
+        .then(() => say('The request failed.'))
       continue
     }
     // The sign-in no longer works: the turn fails, and the hook says why.
@@ -967,6 +974,11 @@ try {
   }
   check('and goes once the conversation shows it', await soon(async () => (await cards.count()) === 0), await compactShown())
 
+  // A previous failure must not hold a message queued during the retry, even if Esc is
+  // the only indication that the retry ended.
+  await box.fill('fail before retry')
+  await box.press('Enter')
+  await chat.getByText('The request failed.', { exact: true }).waitFor()
   // Esc in the chat stops the agent while it works (its turn goes on until stopped).
   await box.fill('busy')
   await box.press('Enter')
@@ -978,12 +990,20 @@ try {
     throw new Error(`The busy turn did not show: messages ${JSON.stringify(await chat.locator('.chat-user-text').allInnerTexts())}; waiting ${JSON.stringify(await chat.locator('.chat-sent-card').allInnerTexts())}; box ${JSON.stringify(await box.inputValue())}; ${status}`)
   }
   await page.locator('.pane .tab-status.ts-working').waitFor({ timeout: 10_000 })
+  await box.fill('after stopping the retry')
+  await box.press('Enter')
+  const afterRetry = sentCard.filter({ hasText: 'after stopping the retry' })
+  await afterRetry.getByRole('button', { name: 'Cancel queued message' }).waitFor()
+  check('a new turn does not show the previous failure above its queue',
+    !await chat.locator('.composer-note').getByRole('button', { name: 'Resume', exact: true }).isVisible())
   await box.press('Escape')
   const stopped = await page
     .waitForFunction(() => [...document.querySelectorAll('.chat .md')].some((el) => el.textContent.trim() === 'Steered in:'), null, { timeout: 2_500 })
     .then(() => true, () => false)
   check('Esc in the chat stops the agent while it works', stopped)
   check('the user’s own Esc still shows as an interruption', await chat.locator('.chat-notice', { hasText: 'Interrupted' }).waitFor({ timeout: 5_000 }).then(() => true, () => false))
+  check('Esc after a failed turn releases the queued message once without a Stop hook',
+    await soon(async () => (await chat.getByText('Echo: after stopping the retry', { exact: true }).count()) === 1 && !await afterRetry.count(), 10_000))
 
   // While it works: at the end of the conversation, how long and what it is doing; in the box,
   // ■ stops it (nothing typed), and nothing sits above the box.
