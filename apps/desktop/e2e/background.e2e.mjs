@@ -123,6 +123,10 @@ try {
   await page.waitForSelector('.pane .xterm')
   await page.locator('.pane .tab', { hasText: 'Agent' }).click()
   await until(async () => /stand-in agent ready/.test((await page.locator('.pane .xterm-rows').first().textContent()) ?? ''), 20_000)
+  // The person asks for the work: only the end of a turn they asked for is told to them.
+  const box = page.locator('.pane .xterm-helper-textarea').first()
+  await box.press('x')
+  await box.press('Enter')
   await page.locator('.pane .tab', { hasText: 'Main work' }).click()
   await page.waitForTimeout(800)
 
