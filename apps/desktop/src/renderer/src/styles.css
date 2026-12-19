@@ -874,6 +874,11 @@ button.p-branch:hover { text-decoration: underline; }
   background-size: 92% 96px, 100% 96px, 58% 96px;
   background-repeat: repeat-y;
 }
+/* The conversation at the thumb's place, over the list, while its scrollbar is held (chatPeek.tsx). */
+.chat-peek-dock { position: relative; height: 0; }
+.chat-peek { position: absolute; top: 0; left: 0; overflow: hidden; background: var(--panel); pointer-events: none; z-index: 1; }
+.chat-peek-rows { --chat-row-gap: 10px; position: absolute; top: 0; left: 0; right: 0; padding: 0 16px 12px; display: flex; flex-direction: column; gap: var(--chat-row-gap); }
+.chat-peek-dock ~ .chat-earlier-dock { display: none; }
 /* Back to the latest, shown while reading above: a round button over the bottom of the conversation. */
 .chat-latest-dock { position: relative; height: 0; }
 .chat-latest { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); width: 30px; height: 30px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--panel); color: var(--ink); box-shadow: 0 2px 6px var(--shadow); font-size: 15px; line-height: 1; cursor: pointer; z-index: 2; }
@@ -883,7 +888,9 @@ button.p-branch:hover { text-decoration: underline; }
 .chat-earlier { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); margin: 0; padding: 3px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--muted); box-shadow: 0 2px 6px var(--shadow); font-size: 12px; white-space: nowrap; z-index: 2; }
 /* Above the button to the latest while what comes after a part away from the end is read. */
 .chat-later { top: auto; bottom: 46px; }
-.chat-list > * { max-width: 760px; width: 100%; margin-left: auto; margin-right: auto; }
+/* Its scrollbar held: no shorter than it was then (see keepHeight in chatWindow.ts). */
+.chat-list[style*='--held-height']::after { content: ''; position: absolute; top: calc(var(--held-height) - 1px); left: 0; width: 1px; height: 1px; }
+.chat-list > *, .chat-peek-rows > * { max-width: 760px; width: 100%; margin-left: auto; margin-right: auto; }
 .chat-empty { color: var(--muted); text-align: center; margin-top: 24px; }
 .chat-user { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 /* A message Send now brought into the agent's turn. */
@@ -1569,6 +1576,8 @@ button.p-branch:hover { text-decoration: underline; }
 
 /* A finished turn's work before its answer, folded to one row. */
 .turn-steps { font-size: var(--chat-text, 13px); }
+/* Steps not read: a faint line in their place (see .chat-history-space). */
+.turn-steps.unread { height: 24px; background: linear-gradient(var(--line), var(--line)) 14px center / 180px 10px no-repeat; }
 .turn-steps > summary { display: flex; gap: 6px; align-items: baseline; cursor: pointer; color: var(--muted); padding: 2px 4px; border-radius: 6px; list-style: none; min-width: 0; }
 .turn-steps > summary::-webkit-details-marker { display: none; }
 .turn-steps > summary::before { content: '›'; display: inline-block; width: 10px; transition: transform .12s; }

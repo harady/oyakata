@@ -12,6 +12,7 @@ import type { ChatFound, ChatPart } from '../shared/api'
 import type { ChatOutline } from '../shared/chatOutline'
 import type { ChatVendor, FromEnd } from './chatRead'
 import type { ChatRange } from './chatSearch'
+import type { TurnLines } from './chatGlimpse'
 import type { ChatWorkerMessage, ChatWorkerRequest } from './chatWorker'
 import { StartsOverAndOver } from './startsOverAndOver'
 import { accountHomes, onAccountHomes } from './vendorHome'
@@ -247,6 +248,11 @@ export function findInChat(key: string, vendor: ChatVendor, vendorSessionId: str
 /** An outline of a conversation, turn by turn, for a reader that has read only part of it (see chatOutline.ts). */
 export function outlineChat(vendor: ChatVendor, vendorSessionId: string): Promise<ChatOutline | null> {
   return ask((id) => ({ kind: 'outline', id, vendor, vendorSessionId }), null)
+}
+
+/** The question and the last reply of some turns of a conversation (see chatGlimpse.ts). */
+export function glimpseChat(vendor: ChatVendor, vendorSessionId: string, turns: TurnLines[]): Promise<ChatEntry[][] | null> {
+  return ask((id) => ({ kind: 'glimpse', id, vendor, vendorSessionId, turns }), null)
 }
 
 /** A whole conversation, read once (for a handoff), and where its file is (see chatRead.ts). */

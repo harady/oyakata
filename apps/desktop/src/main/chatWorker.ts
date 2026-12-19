@@ -9,6 +9,7 @@ import { imagesWritten, setChatImageFolder } from './chatImages'
 import { newReading, readConversation, readingAt, readNew, readNewer, readOlder, readPart, readToolDetail, type ChatVendor, type FromEnd, type Reading } from './chatRead'
 import type { ChatRange } from './chatSearch'
 import { outlineConversation } from './chatOutline'
+import { readGlimpses, type TurnLines } from './chatGlimpse'
 import { homesOfConversation, setAccountHomes, type AccountHomes } from './vendorHome'
 
 export type ChatWorkerRequest =
@@ -28,6 +29,7 @@ export type ChatWorkerRequest =
   /** `key`: whose search it is; a newer one with the same key replaces it. */
   | { kind: 'find'; id: number; key: string; vendor: ChatVendor; vendorSessionId: string; query: string; ranges: ChatRange[] }
   | { kind: 'outline'; id: number; vendor: ChatVendor; vendorSessionId: string }
+  | { kind: 'glimpse'; id: number; vendor: ChatVendor; vendorSessionId: string; turns: TurnLines[] }
 
 export type ChatWorkerMessage =
   /** `before`: the reading started there, from the end of the file (see readNew). */
@@ -208,6 +210,9 @@ parentPort?.on('message', (m: ChatWorkerRequest) => {
     }
     case 'outline':
       void answer(m.id, () => outlineConversation(m.vendor, m.vendorSessionId))
+      return
+    case 'glimpse':
+      void answer(m.id, () => readGlimpses(m.vendor, m.vendorSessionId, m.turns))
       return
   }
 })
