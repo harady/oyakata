@@ -6,7 +6,7 @@
 // failed wakes paused is there too, to be resumed or kept paused.
 
 import { useState } from 'react'
-import { ITEM_DONE_SHOWN, vendorById, type Item, type ItemAsk, type Session, type TurnItem } from '@oyakata/core'
+import { ITEM_DONE_SHOWN, runsChatOnly, vendorById, type Item, type ItemAsk, type Session, type TurnItem } from '@oyakata/core'
 import { AgentMark } from './agentMark'
 import { BotFace, type BotPausedByFailures } from './bots'
 import { t } from './i18n'
@@ -186,7 +186,8 @@ export function YourTurn(props: {
                     autoFocus
                     send={async (text) => (await takeUp(session)) && (await terminals.sendMessage(session.id, text, session.vendor, [], 'answer'))}
                     ready={() => void takeUp(session)}
-                    onShowTerminal={() => props.onOpen(item)}
+                    // A chat with no terminal has none to show; its row's Open goes to it.
+                    onShowTerminal={runsChatOnly(session) ? undefined : () => props.onOpen(item)}
                     onSent={() => {
                       props.onSent(item)
                       setPicked(null)
