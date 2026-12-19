@@ -24,6 +24,7 @@ test('on a new day a new work conversation is started, once nothing of the last 
     context: () => undefined,
     usage: () => undefined,
     items: () => [],
+    itemsGiven: () => {},
     newSessionId: () => 's_next',
     send: async (id) => {
       went.push(`into ${id}`)
