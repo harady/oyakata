@@ -9,6 +9,8 @@ import { handleRelayRequest, RelayRoomCore, type RelayEnv, type RelayRuntime } f
 class FakeSocket implements CfWebSocket {
   sent: (string | Uint8Array)[] = []
   closed: number | null = null
+  /** Taken with accept(), which keeps a room awake until the other end answers the close. */
+  accepted = false
   private note: unknown = null
   send(message: string | ArrayBuffer | ArrayBufferView): void {
     if (this.closed !== null) throw new Error('closed')
@@ -18,7 +20,9 @@ class FakeSocket implements CfWebSocket {
     if (this.closed !== null) throw new Error('closed already')
     this.closed = code ?? 1000
   }
-  accept(): void {}
+  accept(): void {
+    this.accepted = true
+  }
   serializeAttachment(value: unknown): void {
     this.note = structuredClone(value)
   }
@@ -237,6 +241,32 @@ test('no more phones than the limit, no frame larger than the limit, and no more
   const fourth = phones[3]!
   core.webSocketMessage(pc, JSON.stringify({ t: 'data', c: 3, d: toBase64Url(new Uint8Array(RELAY_LIMITS.frameBytes + 1)) }))
   assert.equal(fourth.closed, RELAY_CLOSE.tooMuch)
+})
+
+test('a room turns a caller away without being kept awake by it, and does nothing with what it still sends', async () => {
+  const empty = fakeRuntime()
+  const st = fakeState()
+  const noComputer = new RelayRoomCore(st.state, empty)
+  await noComputer.fetch(req('phone'))
+  const { core, rt, pc, phone } = await room()
+  await core.fetch(req('pc', pcHeaders('invite-one', relayRandomId())))
+  const takenId = rt.servers.at(-1)!
+  for (let i = 0; i < RELAY_LIMITS.phonesPerComputer; i++) await phone()
+  const before = pc.sent.length
+  const tooMany = await phone()
+  const refused = [
+    [noComputer, empty.servers.at(-1)!, RELAY_CLOSE.noComputer],
+    [core, takenId, RELAY_CLOSE.takenId],
+    [core, tooMany, RELAY_CLOSE.tooMuch],
+  ] as const
+  for (const [room, ws, code] of refused) {
+    assert.equal(ws.closed, code)
+    assert.equal(ws.accepted, false)
+    room.webSocketMessage(ws, new ArrayBuffer(1))
+    room.webSocketClose(ws)
+  }
+  assert.equal(pc.sent.length, before)
+  assert.equal(pc.closed, null)
 })
 
 test('a phone left quiet makes room for a new one; those in use do not', async () => {
