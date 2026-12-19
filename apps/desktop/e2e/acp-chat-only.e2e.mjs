@@ -427,18 +427,18 @@ try {
   await box.fill('keyed second')
   await box.press('Enter')
   await queuedCards.filter({ hasText: 'keyed second' }).waitFor()
-  const cancelsBefore = sent().filter((m) => m.method === 'session/cancel').length
-  const promptSent = (text) => sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === text))
+  const heldCancelsBefore = sent().filter((m) => m.method === 'session/cancel').length
+  const keyPromptSent = (text) => sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === text))
   await box.evaluate((el, onMac) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: !onMac, metaKey: onMac, repeat: true, bubbles: true, cancelable: true })), mac)
   await page.waitForTimeout(500)
-  check('a repeated Ctrl+Enter interrupts nothing', sent().filter((m) => m.method === 'session/cancel').length === cancelsBefore && (await queuedCards.count()) === 2)
+  check('a repeated Ctrl+Enter interrupts nothing', sent().filter((m) => m.method === 'session/cancel').length === heldCancelsBefore && (await queuedCards.count()) === 2)
   await box.focus()
   await box.press(command('Control+Enter'))
-  check('Ctrl+Enter in an empty box interrupts and sends the first queued message', await until(() => sent().filter((m) => m.method === 'session/cancel').length > cancelsBefore && promptSent('slow keyed first')))
+  check('Ctrl+Enter in an empty box interrupts and sends the first queued message', await until(() => sent().filter((m) => m.method === 'session/cancel').length > heldCancelsBefore && keyPromptSent('slow keyed first')))
   await page.waitForTimeout(1500)
-  check('and the second stays queued while the first one runs', !promptSent('keyed second') && (await queuedCards.filter({ hasText: 'keyed second' }).count()) === 1)
+  check('and the second stays queued while the first one runs', !keyPromptSent('keyed second') && (await queuedCards.filter({ hasText: 'keyed second' }).count()) === 1)
   await page.locator('.composer .stop').click()
-  check('it goes when that turn ends', await until(() => promptSent('keyed second')))
+  check('it goes when that turn ends', await until(() => keyPromptSent('keyed second')))
   await idle(page)
 
   // A message with an image attached mid-turn queues behind the running turn instead of splitting it.
