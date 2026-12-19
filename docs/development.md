@@ -19,7 +19,7 @@ pnpm e2e chat     # only some checks, by name
 
 `pnpm e2e` runs the app off screen: no window appears, focus is never taken and the real mouse is not used, so it can run while you work. Screenshots go to `.scratch/e2e/`. It runs every `apps/desktop/e2e/*.e2e.mjs` in turn (a new check needs only its file), goes on past a check that fails, and lists those that failed at the end.
 
-All of them take over an hour one after another. GitHub's machines run them in groups at the same time, in about ten minutes: a maintainer starts them with `gh workflow run screen-checks.yml --ref <branch>` (`-f checks="chat files"` for only some, `-f pr=123` for a pull request merged into main, `-f host=0.1.11` with the session host of an earlier version: see `apps/desktop/e2e/hosts`), or puts the label `screen-checks` on a pull request from a fork. See the top of `.github/workflows/screen-checks.yml`.
+All of them take over an hour one after another. GitHub's machines run them in groups at the same time, in about ten minutes: a maintainer starts them with `gh workflow run screen-checks.yml --ref <branch>` (`-f checks="chat files"` for only some, `-f pr=123` for a pull request merged into main, `-f host=0.1.11` with the session host of an earlier version: see `apps/desktop/e2e/hosts`), or puts the label `screen-checks` on a pull request from a fork. A full run also runs the smallest set (`launch`, `chat-only`, `terminal`) on Linux under a virtual screen; `-f linux=true` adds it to a run of some checks. See the top of `.github/workflows/screen-checks.yml`.
 
 `pnpm dev` runs as **Oyakata Dev**: a separate data folder, its own window title and a **Dev** mark in the top bar. It can run beside an installed Oyakata, and it never checks for updates.
 

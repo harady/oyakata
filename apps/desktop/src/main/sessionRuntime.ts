@@ -10,9 +10,8 @@ import { pendingApprovals, releaseSession } from './approvals'
 import { releaseSecrets } from './secrets'
 import { releaseBrowser } from './agentBrowser'
 import { agentsWorkingChanged, appState, isWorkingStatus, noteWorking, savedSettings, sessionAccountFolder, sessionById } from './appState'
-import { delegated, noteStatus } from './attention'
+import { notePrompt, noteStatus } from './attention'
 import { botOfSession } from './bots'
-import { promptsTold } from './sessionKind'
 import { refreshChatFolders } from './chatWatch'
 import { streamEnded, streamStarted } from './claudeStreamSessions'
 import { claudeVersion } from './claudeVersion'
@@ -349,8 +348,7 @@ export function createSessionRuntime() {
                 if (codexReady) codexReady(message)
                 else p.kill()
               },
-              // The person's words, as what they send from the message box (see stream:send).
-              () => delegated.personPrompted(req.sessionId),
+              (source) => notePrompt(req.sessionId, source),
               retainedCodexThread(req),
             )
           : streamStarted(req.sessionId, p, send, (payload) => onStatusLine(payload, req.sessionId), req.stream.resume ?? req.stream.sessionId)
@@ -403,7 +401,7 @@ export function createSessionRuntime() {
         send('agent:status', req.sessionId, status.status, status.source)
         mobileChanged()
         noteWorking(req.sessionId, status.status)
-        noteStatus(req.sessionId, before, status.status, promptsTold(req.sessionId, status.source))
+        noteStatus(req.sessionId, before, status.status)
         mailStatusChanged(req.sessionId, status.status, status.turnFailed)
       })
       p.onExit(({ exitCode, error: printed, tail }) => {

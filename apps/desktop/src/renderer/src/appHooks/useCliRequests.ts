@@ -152,10 +152,10 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     update((s) => addStartedSession(s, callerId, input).state)
     if (olderBase) noteOlderBase(session.id, olderBase)
     // Bold in the sidebar, but starting a session for an agent is not a reply to the person.
-    window.oyakata.setUnread(session.id, true, caller.vendor !== 'shell' && !request.callerEnded)
+    window.oyakata.setUnread(session.id, true, true)
     if (request.worktree === 'new' && worktree) setUpWorktree(stateRef, update, session.id, worktree, request.cwd ?? caller.cwd)
     terminals.startHidden(session)
-    if (request.message) terminals.sendWhenReady(session.id, request.message, undefined, { vendor, attachments: [] })
+    if (request.message) terminals.sendWhenReady(session.id, request.message, undefined, { vendor, attachments: [], source: 'session-new' })
     // Seen at once in the window (an unread tab and row); from elsewhere, said by the computer too.
     if (!document.hasFocus()) {
       window.oyakata.notify({ sessionId: session.id, title: t('{caller} started {title}', { caller: caller.title, title: session.title }), body: t('In {folder}', { folder: folderName(cwd) }) })

@@ -17,6 +17,7 @@ const api: OyakataApi = {
   mcpLogin: (folder, name) => ipcRenderer.invoke('mcp:login', folder, name),
   mcpLogout: (folder, name) => ipcRenderer.invoke('mcp:logout', folder, name),
   mcpSwitch: (folder, name, enabled) => ipcRenderer.invoke('mcp:switch', folder, name, enabled),
+  streamContext: (sessionId) => ipcRenderer.invoke('stream:context', sessionId),
   streamMcp: (sessionId, op) => ipcRenderer.invoke('stream:mcp', sessionId, op),
   memorySnapshot: () => ipcRenderer.invoke('app:memory'),
   updateStatus: () => ipcRenderer.invoke('update:status'),
@@ -216,6 +217,7 @@ const api: OyakataApi = {
   startTurn: (sessionId: string, since: number) => ipcRenderer.invoke('start:turn', sessionId, since),
   setFileEdits: (dirty, saving) => ipcRenderer.send('editor:dirty', dirty, saving),
   setShownSessions: (ids) => ipcRenderer.send('attention:shown', ids),
+  notePrompt: (id, source) => ipcRenderer.send('attention:prompt', id, source),
   setUnread: (sessionId, on, agentStart) => ipcRenderer.send('attention:set-unread', sessionId, on, agentStart),
   clearUnread: () => ipcRenderer.send('attention:clear-unread'),
   onAttention: (listener) => {
@@ -467,7 +469,7 @@ const api: OyakataApi = {
     ipcRenderer.on('pty:exit', handler)
     return () => ipcRenderer.removeListener('pty:exit', handler)
   },
-  streamSend: (sessionId, text, attachments) => ipcRenderer.invoke('stream:send', sessionId, text, attachments),
+  streamSend: (sessionId, text, attachments, source) => ipcRenderer.invoke('stream:send', sessionId, text, attachments, source),
   codexSideQuestion: (req) => ipcRenderer.invoke('codex:side-question', req),
   cancelCodexSideQuestion: (sessionId, id) => ipcRenderer.send('codex:side-question:cancel', sessionId, id),
   claudeSideQuestion: (req) => ipcRenderer.invoke('claude:side-question', req),

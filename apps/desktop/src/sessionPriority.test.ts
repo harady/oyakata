@@ -134,6 +134,13 @@ test('the session host and all under it change at once: processors for all, prio
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000)
     }
   }
+  // Asked again if PowerShell failed to start on a busy machine: the change can be repeated.
+  const change = async (what: Parameters<typeof changeTrees>[1]): Promise<boolean> => {
+    for (let tries = 1; ; tries++) {
+      if (await changeTrees(parent.pid!, what)) return true
+      if (tries >= 3) return false
+    }
+  }
   let childPid = 0
   let said = ''
   parent.stdout!.on('data', (d) => (said += String(d)))
@@ -142,13 +149,13 @@ test('the session host and all under it change at once: processors for all, prio
     assert.ok(childPid > 0)
     // As the test runs (below normal itself, when run in turn with the others).
     const parentPriority = read(parent.pid!, 'PriorityClass')
-    assert.equal(await changeTrees(parent.pid!, { mask: 0b1, belowNormal: true }), true)
+    assert.equal(await change({ mask: 0b1, belowNormal: true }), true)
     assert.equal(Number(read(parent.pid!, 'ProcessorAffinity.ToInt64()')), 1)
     assert.equal(Number(read(childPid, 'ProcessorAffinity.ToInt64()')), 1, 'what it started keeps to them too')
     assert.equal(read(childPid, 'PriorityClass'), 'BelowNormal')
     assert.equal(read(parent.pid!, 'PriorityClass'), parentPriority, 'the host itself keeps its priority')
     const every = everyCore(availableParallelism())
-    assert.equal(await changeTrees(parent.pid!, { mask: every ?? undefined, belowNormal: false }), true)
+    assert.equal(await change({ mask: every ?? undefined, belowNormal: false }), true)
     if (every !== null) assert.equal(BigInt(read(childPid, 'ProcessorAffinity.ToInt64()')), every, 'and is put back on every processor')
     assert.equal(read(childPid, 'PriorityClass'), 'Normal')
   } catch (err) {

@@ -273,7 +273,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
   const cut = plan.resumed && !startedToSend.has(session.id) ? await wasInterrupted(session.id) : null
   if (cut) {
     goOnSince.set(session.id, Date.now())
-    sendWhenReady(session.id, goOnWords(cut), undefined, undefined, () => goOnNow(session.id))
+    sendWhenReady(session.id, goOnWords(cut), undefined, { vendor: session.vendor, attachments: [], source: 'restart' }, () => goOnNow(session.id))
   }
   const task = commandShells.get(session.id)
   commandShells.delete(session.id)
@@ -386,7 +386,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
         const now = entries.get(session.id)
         if (now === e && now.status !== 'exited') {
           if (!goOnNow(session.id)) return
-          sendMessage(session.id, goOnWords(cut), session.vendor)
+          sendMessage(session.id, goOnWords(cut), session.vendor, [], 'restart')
         }
         clearInterval(timer)
       }, GO_ON_LOOK_MS)
@@ -591,7 +591,7 @@ export function openHiddenDrawing(session: Session, e: Entry): Drawing {
 const startedToSend = new Set<string>()
 
 /** Sends a phone's message once the agent it was started for is ready; one that does not go in time is not sent later, and the phone is told. */
-export function sendForPhone(sessionId: string, text: string, files: { vendor: string; attachments: readonly ChatAttachment[] }, onDone?: (sent: boolean) => void, stillWanted?: () => boolean): void {
+export function sendForPhone(sessionId: string, text: string, files: { vendor: string; attachments: readonly ChatAttachment[]; source: 'phone' | 'bot' }, onDone?: (sent: boolean) => void, stillWanted?: () => boolean): void {
   const done = (sent: boolean) => {
     onDone?.(sent)
     if (!sent) window.oyakata.phoneMessageNotSent(sessionId)
@@ -600,12 +600,12 @@ export function sendForPhone(sessionId: string, text: string, files: { vendor: s
 }
 
 /** Starts a session that is not running, unseen, and sends it `text` once its agent is ready; `onSent` hears whether it went. */
-export function startToSend(session: Session, text: string, attachments: readonly ChatAttachment[], onSent?: (sent: boolean) => void, stillWanted?: () => boolean): void {
+export function startToSend(session: Session, text: string, attachments: readonly ChatAttachment[], source: 'phone' | 'bot', onSent?: (sent: boolean) => void, stillWanted?: () => boolean): void {
   startedToSend.add(session.id)
   const e = ensure(session)
   if (e.status === 'exited' && !e.starting) restart(session)
   else startHidden(session)
-  sendForPhone(session.id, text, { vendor: session.vendor, attachments }, (sent) => {
+  sendForPhone(session.id, text, { vendor: session.vendor, attachments, source }, (sent) => {
     startedToSend.delete(session.id)
     onSent?.(sent)
   }, stillWanted)

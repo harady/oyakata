@@ -79,7 +79,7 @@ export function createDraftStart(ctx: { stateRef: RefObject<AppState | null>; up
     // Before the pane draws the session, so one that waits for it does not start first.
     if (useWorktree && worktree) setUpWorktree(stateRef, update, session.id, worktree, session.cwd)
     // The first message, with its attached files, goes in once the agent has started and gone quiet.
-    if (message.trim() || attachments.length) terminals.sendWhenReady(session.id, message, undefined, { vendor: session.vendor, attachments })
+    if (message.trim() || attachments.length) terminals.sendWhenReady(session.id, message, undefined, { vendor: session.vendor, attachments, source: 'composer' })
     else setTimeout(() => terminals.focusSession(session.id), 0)
     if (view === 'chat') keyboardToChatWhenShown(session.id)
     return null

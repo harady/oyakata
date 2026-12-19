@@ -76,7 +76,7 @@ import { startHookServer } from '../host/hookServer'
 import { startTelemetry } from './telemetry'
 import { proxyFromEnv } from './proxyFromEnv'
 import { startKeepAwake } from './keepAwake'
-import { delegated, noteStatus, setUnread, startAttention, turnEndedAt } from './attention'
+import { delegated, noteStatus, sendPhoneLine, setUnread, startAttention, turnEndedAt } from './attention'
 import { handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
 import { shownLines, terminalReadCommand } from './terminalRead'
@@ -112,7 +112,7 @@ import {
 import { electronRuntime } from './hostFiles'
 import { takeLoginShellEnv } from './loginShellEnv'
 import { isStreamSession, streamSend, streamStillAsks } from './claudeStreamSessions'
-import { chatKind, promptsTold } from './sessionKind'
+import { chatKind } from './sessionKind'
 import {
   codexServerStartMail,
   codexServerSteer,
@@ -485,8 +485,6 @@ app.whenReady().then(async () => {
       // The session moved on, so a prompt still open in the chat was answered in the terminal.
       if (event.sessionId && SETTLING_EVENTS.has(event.name)) releaseSession(event.sessionId, { hooksOnly: true })
       if (event.name === 'Stop' && codexSessions.has(event.sessionId)) codexTurnEnded(sessionAccountFolder(event.sessionId))
-      // A prompt of the person's own: what the session does from here is theirs to hear of.
-      if (event.byPerson && event.sessionId) delegated.personPrompted(event.sessionId)
       send('agent:event', event)
       if (event.name === 'PreCompact' && event.sessionId && !event.agentId) mailCompacting(event.sessionId)
       if (event.sessionId) ptys.get(event.sessionId)?.statusHook(event)
@@ -550,7 +548,7 @@ app.whenReady().then(async () => {
       command: (id, text) => phoneAct(id, { kind: 'command', text }),
       context: contextOf,
       compactsIdle: () => compactsIdleClaude(savedSettings()),
-      delegated: (id, plain) => delegated.asked(id, plain),
+      delegated: (id) => delegated.asked(id),
       // A Codex chat takes a message into the turn under way, as its chat's send does: no window
       // needed. So does Claude Code, as it does one a person sends while it works: written to its
       // stream as a chat, typed into its input box (by the window) in a terminal.
@@ -582,7 +580,7 @@ app.whenReady().then(async () => {
     if (status.status === 'exited' && !runsHere(id)) exitedSessions.add(id)
     send('agent:status', id, status.status, status.source)
     noteWorking(id, status.status)
-    noteStatus(id, before, status.status, promptsTold(id, status.source))
+    noteStatus(id, before, status.status)
     mailStatusChanged(id, status.status, status.turnFailed)
   })
   hookSetup.grokHook = hookHandlers.event
@@ -600,14 +598,14 @@ app.whenReady().then(async () => {
       send('secret:request', request)
       const before = statuses.get(request.sessionId)?.status ?? 'working'
       send('agent:status', request.sessionId, 'needs-approval', 'hooks')
-      noteStatus(request.sessionId, before, 'needs-approval', promptsTold(request.sessionId, statuses.get(request.sessionId)?.source))
+      noteStatus(request.sessionId, before, 'needs-approval')
     },
     cleared: (id, sessionId) => {
       send('secret:cleared', id, sessionId)
       const now = statuses.get(sessionId)
       if (!now) return
       send('agent:status', sessionId, now.status, now.source)
-      noteStatus(sessionId, 'needs-approval', now.status, promptsTold(sessionId, now.source))
+      noteStatus(sessionId, 'needs-approval', now.status)
     },
   })
   setupAgentBrowser({
@@ -622,14 +620,14 @@ app.whenReady().then(async () => {
         send('browser-access:request', request)
         const before = statuses.get(request.sessionId)?.status ?? 'working'
         send('agent:status', request.sessionId, 'needs-approval', 'hooks')
-        noteStatus(request.sessionId, before, 'needs-approval', promptsTold(request.sessionId, statuses.get(request.sessionId)?.source))
+        noteStatus(request.sessionId, before, 'needs-approval')
       },
       cleared: (id, sessionId) => {
         send('browser-access:cleared', id, sessionId)
         const now = statuses.get(sessionId)
         if (!now) return
         send('agent:status', sessionId, now.status, now.source)
-        noteStatus(sessionId, 'needs-approval', now.status, promptsTold(sessionId, now.source))
+        noteStatus(sessionId, 'needs-approval', now.status)
       },
     },
   })
@@ -764,10 +762,7 @@ app.whenReady().then(async () => {
         // The agent may have exited into a shell since the last screen. Never send its reply there.
         if (!phoneTerminal(id) || agentEndedHere(id)) return false
         // One write to the current terminal, with no chat queuing, start or Enter retry.
-        const terminal = ptys.get(id)
-        if (!terminal) return writeFoundTerminal(id, text + '\r')
-        terminal.write(text + '\r')
-        return true
+        return sendPhoneLine(id, text, ptys.get(id), writeFoundTerminal)
       },
       composerList: async (sessionId, kind) => {
         const session = sessionById(sessionId)

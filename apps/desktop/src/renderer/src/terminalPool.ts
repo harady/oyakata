@@ -6,7 +6,7 @@
 
 import type { TerminalLink } from './chatTerminal'
 import {
-  type KeyStep,
+  type KeyStep, type ChatAttachment, type TurnSource,
   selectorOpen,
   codexModelSwitchMenu,
   type CodexModelSwitchMenu,
@@ -21,7 +21,7 @@ import { forgetUsageLimit } from './usageLimit'
 import { entries, inputFreeAt, lastInputAt, composing, firstMessages, held, looksAfter } from './terminalState'
 import { sendWhenReady } from './terminalFirstMessage'
 import { typeMail, mailNotTypedWhy, mailNotNow } from './terminalMail'
-import { pasteWithoutSending, sendMessage, SUBMIT_AFTER_MS } from './terminalSend'
+import { pasteWithoutSending, sendMessage as sendToAgent, SUBMIT_AFTER_MS } from './terminalSend'
 import { childrenOf, infoOf } from './terminalStores'
 import { applyAppearance, type Appearance } from './terminalAppearance'
 import { replaying, screenLines } from './terminalScreen'
@@ -32,7 +32,10 @@ export { childrenOf, childrenVersion, onChildren, infoOf, onInfo } from './termi
 export { LINK_MENU_EVENT, PREVIEW_HTML_LINK_EVENT, type TerminalLink, openWebLink, openTerminalLink } from './terminalLinks'
 export { clearSearch, onSearchResults, type FindOptions } from './terminalFind'
 export { screenLines } from './terminalScreen'
-export { typedPath, pasteWithoutSending, sendMessage } from './terminalSend'
+export { typedPath, pasteWithoutSending } from './terminalSend'
+export function sendMessage(id: string, text: string, vendor = '', attachments: readonly ChatAttachment[] = [], source: TurnSource = 'composer') {
+  return sendToAgent(id, text, vendor, attachments, source)
+}
 export { statusOf, onStatus } from './terminalStatus'
 export { noteShownSessions } from './terminalGoOn'
 export { onScreenChange, holdTerminalSizes, TERMINAL_MENU_EVENT } from './terminalDrawing'
@@ -85,7 +88,7 @@ export function copyRecentOutput(sessionId: string): void {
 export function typeAgentCommand(sessionId: string, command: string, vendor: string): boolean | Promise<boolean> {
   if (mailNotNow(sessionId, vendor)) return false
   // Enter is held back only if someone starts typing there meanwhile (the command is in the box by then).
-  return entries.get(sessionId)?.stream ? sendMessage(sessionId, command, vendor) : sendCommand(sessionId, command, () => true)
+  return entries.get(sessionId)?.stream ? sendMessage(sessionId, command, vendor, [], 'mail') : sendCommand(sessionId, command, () => true)
 }
 
 /** How long a sign-in is waited for, its screen looked at, before it is let be. */

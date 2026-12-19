@@ -25,7 +25,7 @@ export function createRewind(ctx: { stateRef: RefObject<AppState | null>; update
           addToChatDraft(id, req.text)
           firstMessageNotSent(id, req.text)
         }
-      }, { vendor: session.vendor, attachments: [] }, () => {
+      }, { vendor: session.vendor, attachments: [], source: 'composer' }, () => {
         const target = stateRef.current?.sessions.find((s) => s.id === id)
         return !!target?.chatOnly && !target.archived && !!target.vendorSessionId && target.vendorSessionId !== session.vendorSessionId
       })

@@ -18,6 +18,7 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const requests = join(userData, 'reviews.jsonl')
 const chatRequests = join(userData, 'turns.jsonl')
 const mayReplyReview = join(userData, 'may-reply-review')
+const phoneReady = join(userData, 'phone-ready')
 const mayReplyChat = join(userData, 'may-reply-chat')
 const mayStreamReview = join(userData, 'may-stream-review')
 const fake = join(userData, 'fake-codex.mjs')
@@ -60,6 +61,7 @@ createInterface({ input: process.stdin }).on('line', async (input) => {
       process.stderr.write('\\x1b[2mThe connection closed.\\x1b[0m\\n\\x1b[31m' + detail + '\\x1b[0m\\n' + 'Details\\n'.repeat(24), () => process.exit(1))
       return
     }
+    if (text === 'From phone') await waitFor(${JSON.stringify(phoneReady)})
     if (text === 'Hold a chat turn') await waitFor(${JSON.stringify(mayReplyChat)})
     const turn = { id: 'chat-' + m.id, status: 'inProgress' }
     send({ id: m.id, result: { turn } })
@@ -93,7 +95,8 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
   chosenPermissions: true,
   sessions: [{ id: 's_review', vendor: 'codex', cwd: work, title: 'Review session', createdAt: 1, chatOnly: true }],
-  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_review' } }],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_review' } },
+    { id: 'wb_away', name: 'Away', layout: { kind: 'pane', id: 'p_2', sessionId: null } }],
   activeWorkbenchId: 'wb_main',
   settings: { commands: { codex: `node '${fake}'` } },
 }))
@@ -147,19 +150,32 @@ try {
   await page.locator('.composer .stop').waitFor()
   await page.waitForFunction(() => document.querySelector('.changes-review button')?.disabled === true)
   await ask('Question during review')
+  const send = (text, source) => page.evaluate(([text, source]) => window.oyakata.streamSend('s_review', text, [], source), [text, source])
+  assert.equal(await send('From phone', 'phone'), true)
   await page.waitForTimeout(400)
   assert.deepEqual(sentChat(), [], 'a running review must not receive turn/steer')
   writeFileSync(mayStreamReview, '')
   await page.getByText('Uncommitted review findings', { exact: true }).waitFor()
   await page.getByText('Answered: Question before review starts', { exact: true }).waitFor()
   await page.getByText('Answered: Question during review', { exact: true }).waitFor()
+  await waitForRequest(() => sentChat().length === 3)
   assert.deepEqual(sentChat(), [
     { method: 'turn/start', text: 'Question before review starts' },
     { method: 'turn/start', text: 'Question during review' },
+    { method: 'turn/start', text: 'From phone' },
   ])
 
+  const show = (name) => page.locator('.workbench', { hasText: name }).first().click()
+  const turns = page.locator('.sidebar .side-turn')
+  await show('Away')
+  writeFileSync(phoneReady, '')
+  await turns.waitFor()
+  await show('Main')
+  await turns.waitFor({ state: 'hidden' })
+  console.log('PASS a phone message queued during review keeps its own turn after the review is read')
+
   await ask('Hold a chat turn')
-  await waitForRequest(() => sentChat().length === 3)
+  await waitForRequest(() => sentChat().length === 4)
   assert.equal(await page.evaluate(() => window.oyakata.codexReview('s_review', null)), 'busy')
   writeFileSync(mayReplyChat, '')
   await page.getByText('Answered: Hold a chat turn', { exact: true }).waitFor()
@@ -168,6 +184,12 @@ try {
   await scope.selectOption('rejected-base')
   await start.click()
   await sidebar.getByRole('alert').filter({ hasText: 'Codex could not start the review.' }).waitFor()
+  await show('Away')
+  assert.equal(await send('Automatic follow-up', 'mail'), true)
+  await page.locator('.sidebar .session.unread', { hasText: 'Review session' }).waitFor()
+  assert.equal(await turns.count(), 0, 'a rejected review cannot claim the next automatic message')
+  await show('Main')
+  if (!await scope.isVisible()) await review.click()
   await scope.selectOption('main')
   await start.click()
   await page.getByText('Base branch review findings', { exact: true }).waitFor()
