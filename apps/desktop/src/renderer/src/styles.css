@@ -863,7 +863,9 @@ button.p-branch:hover { text-decoration: underline; }
 .chat-task-detail { padding: 4px 6px 8px; }
 .chat-task-detail pre { margin: 0; max-height: 116px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 /* The pane gives the list its size. Changes in its scrolling rows stay inside it. */
-.chat-list { --chat-row-gap: 10px; position: relative; flex: 1; min-height: 0; contain: strict; overflow-y: auto; overflow-anchor: none; padding: 12px 16px 12px; display: flex; flex-direction: column; gap: var(--chat-row-gap); }
+/* Its background, the same as what is behind it, lets the browser move what is drawn as it scrolls.
+   Without one, all of what is in view is drawn again at every step, to keep its text sharp. */
+.chat-list { --chat-row-gap: 10px; position: relative; background: inherit; flex: 1; min-height: 0; contain: strict; overflow-y: auto; overflow-anchor: none; padding: 12px 16px 12px; display: flex; flex-direction: column; gap: var(--chat-row-gap); }
 /* The room of rows not drawn or not read yet: faint lines of text, so that scrolled there faster
    than the rows are drawn, the view is not blank. */
 .chat-history-space {
