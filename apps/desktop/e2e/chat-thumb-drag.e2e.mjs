@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { dragThumb, nextFrame } from './dragThumb.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -108,6 +109,7 @@ process.stdin.resume()
     for (let i = 0; i < 12; i++) {
       y -= box.height / 20
       await page.mouse.move(x, y)
+      await nextFrame(page)
       await page.waitForTimeout(60)
       const g = await geometry()
       const at = g.top / (g.height - g.view)
@@ -148,6 +150,7 @@ process.stdin.resume()
       await page.mouse.move(x, y)
       await page.mouse.down()
       await page.mouse.move(x, y + by / 2)
+      await nextFrame(page)
       await page.mouse.move(x, y + by)
       await page.mouse.up()
       y += by
@@ -163,7 +166,7 @@ process.stdin.resume()
     // The same with the last of the drag not told to the page yet as the button is let go.
     await page.mouse.move(x, y)
     await page.mouse.down()
-    await page.mouse.move(x, y - 20, { steps: 3 })
+    await dragThumb(page, x, y, y - 20, 3)
     await page.waitForTimeout(200)
     const wanted = await list.evaluate((el) => {
       el.scrollTop += Math.round(el.scrollHeight / 20)
@@ -182,7 +185,7 @@ process.stdin.resume()
     // Taken away from the pointer, with no button heard to be let go: the list is seen again, where it was.
     await page.mouse.move(x, y)
     await page.mouse.down()
-    await page.mouse.move(x, y - 30, { steps: 3 })
+    await dragThumb(page, x, y, y - 30, 3)
     await page.waitForTimeout(200)
     const taken = await shown()
     await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true })))
@@ -195,11 +198,11 @@ process.stdin.resume()
     // Both ends: the first question at the top, and back at the bottom the end is followed again.
     await page.mouse.move(x, y)
     await page.mouse.down()
-    await page.mouse.move(x, box.y - 40, { steps: 6 })
+    await dragThumb(page, x, y, box.y - 40, 6)
     await page.waitForTimeout(200)
     const first = (await shown()).rows[0]
     assert.ok(first.name.includes('Question 0') && first.top >= 0 && first.top < 60, `the top is reached: ${JSON.stringify(first)}`)
-    await page.mouse.move(x, box.y + box.height + 40, { steps: 6 })
+    await dragThumb(page, x, box.y - 40, box.y + box.height + 40, 6)
     await page.waitForTimeout(200)
     const last = (await shown()).rows.at(-1)
     assert.ok(last.turn === TURNS - 1 && last.bottom <= box.height + 1, `the end is reached: ${JSON.stringify(last)}`)

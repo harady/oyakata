@@ -16,6 +16,7 @@ import { randomUUID } from 'node:crypto'
 import { appendFileSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { dragThumb, nextFrame } from './dragThumb.mjs'
 import { tempFolder } from './testData.mjs'
 
 /** The most of the main thread's own CPU time between two looks 10 ms apart. */
@@ -200,7 +201,7 @@ try {
   // on the screen (read without the rest of their part, and drawn over the list), not empty room.
   await page.mouse.move(x, box.y + box.height - 24)
   await page.mouse.down()
-  await page.mouse.move(x, box.y + box.height * 0.6, { steps: 8 })
+  await dragThumb(page, x, box.y + box.height - 24, box.y + box.height * 0.6, 8)
   await page.waitForTimeout(1000)
   let withRows = 0
   let furthest = 0
@@ -225,7 +226,7 @@ try {
   await page.waitForTimeout(1000)
   await page.mouse.move(x, box.y + box.height - 24)
   await page.mouse.down()
-  await page.mouse.move(x, box.y + box.height * 0.5, { steps: 8 })
+  await dragThumb(page, x, box.y + box.height - 24, box.y + box.height * 0.5, 8)
   await page.waitForTimeout(2000)
   const under = await geometry()
   await page.mouse.up()
@@ -243,7 +244,7 @@ try {
   // and followed, so what is said next comes into view.
   await page.mouse.move(x, box.y + box.height * 0.5)
   await page.mouse.down()
-  await page.mouse.move(x, box.y + box.height + 30, { steps: 8 })
+  await dragThumb(page, x, box.y + box.height * 0.5, box.y + box.height + 30, 8)
   await page.waitForTimeout(300)
   await page.mouse.up()
   const inView = (text) => list.evaluate((el, text) => {
@@ -292,6 +293,7 @@ try {
     // A step at a time, so that a part is asked for on the way.
     for (let i = 1; i <= 8; i++) {
       await page.mouse.move(x, box.y + box.height - 24 - (box.height / 2 - 24) * (i / 8))
+      await nextFrame(page)
       await page.waitForTimeout(60)
     }
     await page.waitForTimeout(rest)
