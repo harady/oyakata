@@ -609,6 +609,8 @@ try {
   await page.getByRole('button', { name: 'Preview', exact: true }).click()
   await page.getByRole('article', { name: 'Preview' }).getByText('The second paragraph says something.').click({ clickCount: 3 })
   const previewOffer = page.locator('.quote-selection-fixed')
+  await until(page, async () => (await previewOffer.count()) === 1)
+  console.log('DEBUG', JSON.stringify(await page.evaluate(() => { const s = getSelection(); const a = document.querySelector('.file-preview'); const r = a?.getBoundingClientRect(); return { sel: s?.toString(), rangeCount: s?.rangeCount, article: r && [r.top, r.bottom, r.left, r.right], last: s?.rangeCount ? [...s.getRangeAt(0).getClientRects()].map((x) => [x.top, x.bottom, x.left, x.right]) : null } })))
   check('a selection in a rendered document offers to add it to the chat', await until(page, async () => (await previewOffer.count()) === 1))
   await previewOffer.click()
   check('the quote from a document names the file', await until(page, async () =>
