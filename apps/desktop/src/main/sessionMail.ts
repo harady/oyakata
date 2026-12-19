@@ -79,7 +79,7 @@ import { countUsage } from './telemetry'
 import { renameInTime, renameSyncInTime } from './fileInPlace'
 import { SendWaits } from './sendWait'
 import { botKeepingFor, botTakenReply, botTakes, botWakesStatusChanged, tellBot, toldFor } from './botWakes'
-import { readBotWatches, writeBotWatches } from './botWatches'
+import { SessionWatches } from './botWatches'
 import { lastAnswer, newAnswerReader, readSession } from './sessionRead'
 
 export interface MailParts {
@@ -185,36 +185,23 @@ const typedNow = (sessionId: string) => ({ at: Date.now(), left: !atRest(parts?.
 const timers = new Map<string, ReturnType<typeof setTimeout>>()
 /** The messages sent lately, for the limit on how many. */
 const recent: { at: number; by: string }[] = []
-/** Sessions started with `oyakata session new --report`, and the session, or bot, each reports to (while the app runs; a bot's are kept, see botWatches.ts). */
-const reports = new Map<string, string>()
+/**
+ * Sessions watched (`oyakata session watch`), each watcher told once, then let go; and those started
+ * with `oyakata session new --report`. While the app runs; a bot's are kept (see botWatches.ts).
+ */
+const watches = new SessionWatches()
 /** Each session's status before its latest change, for what it reports. */
 const lastStatus = new Map<string, SessionStatus>()
 
-/** Sessions watched (`oyakata session watch`), and the sessions, or bots, watching each: told once, then let go. A bot's are kept as well. */
-const watches = new Map<string, Set<string>>()
-/** Where the bots' are kept; null until they have been read back (see restoreBotWatches). */
-let botWatchesIn: string | null = null
-
 /** Takes up again what the bots watched and started to report when the app last went, once the bots are known. */
 export function restoreBotWatches(file: string): void {
-  const state = parts?.state()
-  // One removed since is dropped; not known yet which there are, all are kept.
-  const there = state ? new Set(state.sessions.map((s) => s.id)) : null
-  const was = readBotWatches(file, (id) => !there || there.has(id))
-  for (const [target, by] of was.watches) watches.set(target, new Set([...by, ...(watches.get(target) ?? [])]))
-  for (const [started, to] of was.reports) if (!reports.has(started)) reports.set(started, to)
-  botWatchesIn = file
-}
-
-function keepBotWatches(): void {
-  if (botWatchesIn) writeBotWatches(botWatchesIn, { watches, reports })
+  // One removed since is dropped. Nothing saved yet, or not as it should be: all are kept.
+  watches.restore(file, (parts?.state() as Partial<AppState> | null | undefined)?.sessions)
 }
 
 /** A bot removed: it is told of nothing more. */
 export function botWatchesRemoved(botId: string): void {
-  for (const [target, by] of watches) if (by.delete(botId) && !by.size) watches.delete(target)
-  for (const [started, to] of reports) if (to === botId) reports.delete(started)
-  keepBotWatches()
+  watches.botRemoved(botId)
 }
 
 /** The file what is held is kept in; null until the app says (see startSessionMail). */
@@ -318,21 +305,10 @@ export function mailCompacting(sessionId: string): void {
  * it, and one an agent gave a first message is at work for it.
  */
 export function sessionStarted(startedId: string, callerId: string, request: { agent: VendorId; report?: true; message?: string; callerEnded?: true }): void {
-  if (request.report) {
-    const to = toldFor(callerId, startedId)
-    reports.set(startedId, to)
-    if (isBotId(to)) keepBotWatches()
-  }
+  if (request.report) watches.report(startedId, toldFor(callerId))
   const caller = parts?.state()?.sessions.find((s) => s.id === callerId)
   if (!request.message || request.callerEnded || !caller || caller.vendor === 'shell') return
   parts?.delegated(startedId)
-}
-
-/** How many sessions each session watches now. */
-function watching(): Map<string, number> {
-  const counts = new Map<string, number>()
-  for (const watchers of watches.values()) for (const w of watchers) counts.set(w, (counts.get(w) ?? 0) + 1)
-  return counts
 }
 
 /** `file`: the file in the app's data folder what is held is kept in. */
@@ -456,14 +432,11 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
     if ('error' in found) return { ok: false, message: found.error }
     const target = found.session
     // Asked in a bot's conversation, it is the bot that watches.
-    const by = toldFor(callerId, target.id)
-    const refusal = sessionWatchRefusal(watcher, target, p.status(target.id), p.agentEnded(target.id), watching(), by)
+    const by = toldFor(callerId)
+    const refusal = sessionWatchRefusal(watcher, target, p.status(target.id), p.agentEnded(target.id), watches.counts(), by, isBotId(by) && toldFor(target.id) === by)
     if (refusal) return { ok: false, message: refusal }
-    watches.set(target.id, (watches.get(target.id) ?? new Set()).add(by))
-    if (isBotId(by)) {
-      keepBotWatches()
-      return { ok: true, message: `Watching "${target.title}": the next time it finishes its turn or waits for a person, you are given it with what else comes in for you` }
-    }
+    watches.watch(target.id, by)
+    if (isBotId(by)) return { ok: true, message: `Watching "${target.title}": the next time it finishes its turn or waits for a person, you are given it with what else comes in for you` }
     return { ok: true, message: `Watching "${target.title}": this session is told the next time it finishes its turn or waits for a person` }
   }
   if (request.kind === 'session-compact') return compactCommand(callerId, request, p, state)
@@ -847,16 +820,16 @@ export function mailStatusChanged(sessionId: string, status: SessionStatus, turn
   if (!atRest(status)) notNow.delete(sessionId)
   if (status === 'exited') started.delete(sessionId)
   if (held.has(sessionId) || compactions.has(sessionId)) void deliver(sessionId)
-  const to = reports.get(sessionId)
-  const watchers = watches.get(sessionId)
-  const what = to || watchers ? boundary : null
+  const to = watches.reports.get(sessionId)
+  const what = to || watches.watched(sessionId) ? boundary : null
   if (!what) return
   if (to) void report(sessionId, to, what, 'started')
   // Each watcher once, then let go; one told already as its starter is not told twice.
-  watches.delete(sessionId)
-  const told = [...(watchers ?? [])].filter((w) => w !== to).map((w) => report(sessionId, w, what, 'watched'))
-  // Let go of in the file once told: the app going in between, a bot is told after its next turn instead of never.
-  if ([...(watchers ?? [])].some(isBotId)) void Promise.allSettled(told).then(keepBotWatches)
+  // In the file a bot is let go of once told: the app going in between, it is told after the next turn instead of never.
+  for (const w of watches.take(sessionId)) {
+    if (w === to) watches.told(sessionId, w)
+    else void report(sessionId, w, what, 'watched').then(() => watches.told(sessionId, w))
+  }
 }
 
 /** Whether a compaction asked here may still be running: begun since, or typed in a moment ago. */
@@ -906,7 +879,7 @@ async function report(sessionId: string, to: string, what: 'finished' | 'needs-y
   const state = parts?.state()
   const session = state?.sessions.find((s) => s.id === sessionId)
   if (!session) return
-  const answer = what === 'finished' ? await lastAnswer(session) : undefined
+  const answer = what === 'finished' ? await lastAnswer(session).catch(() => undefined) : undefined
   const text = sessionReportText(session, what, answer, how)
   tellOrKeep(to, session, text)
 }
@@ -952,12 +925,13 @@ export function mailSessionStopped(sessionId: string): void {
   }
   waitsForStart.delete(sessionId)
   // It will not finish a turn now: its watchers are told so and let go, and what it watched is let go.
-  const watchers = watches.get(sessionId)
-  watches.delete(sessionId)
-  for (const [target, those] of watches) if (those.delete(sessionId) && !those.size) watches.delete(target)
+  const watchers = watches.take(sessionId)
+  watches.watcherGone(sessionId)
   const stopped = parts?.state()?.sessions.find((s) => s.id === sessionId)
-  if ([...(watchers ?? [])].some(isBotId)) keepBotWatches()
-  if (stopped) for (const w of watchers ?? []) tellOrKeep(w, stopped, sessionWatchStoppedText(stopped))
+  for (const w of watchers) {
+    if (stopped) tellOrKeep(w, stopped, sessionWatchStoppedText(stopped))
+    watches.told(sessionId, w)
+  }
   if (held.has(sessionId) && !typing.has(sessionId)) lost(sessionId)
   if (!typing.has(sessionId)) compactionLost(sessionId)
 }

@@ -312,6 +312,7 @@ test('session watch names a session to be told about once, with limits', () => {
   // Asked in a bot's conversation, it is the bot's watches that count, whichever of its conversations asked.
   assert.equal(sessionWatchRefusal(lead, lane, 'working', false, new Map([['s_lead', 5]]), 'bot_a'), null)
   assert.match(sessionWatchRefusal(lead, lane, 'working', false, new Map([['bot_a', 5]]), 'bot_a')!, /watches 5 sessions already/)
+  assert.match(sessionWatchRefusal(lead, lane, 'working', false, none, 'bot_a', true)!, /its own conversations/)
   assert.equal(sessionReportText({ title: 'Lane', vendor: 'codex' }, 'finished', 'ok', 'watched'), '[Oyakata: the session "Lane" (Codex) you watch finished its turn. Its answer:]\n\nok')
   assert.equal(sessionWatchStoppedText({ title: 'Lane', vendor: 'codex' }), '[Oyakata: the session "Lane" (Codex) you watch stopped before it finished a turn.]')
 })

@@ -145,6 +145,8 @@ try {
 
   // Watched again, and the app started again.
   await later(61_000)
+  const ownHome = await asSecond('session', 'watch', 'News')
+  check('it may not watch the bot’s own conversation with the person', ownHome.ok === false && /its own conversations/.test(ownHome.message), JSON.stringify(ownHome))
   check('(it watches again)', (await asSecond('session', 'watch', 'Plain chat')).ok === true)
   const whereSecond = read(join(data, `where-${second}.json`))
   const wherePlain = read(join(data, 'where-s_plain.json'))

@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Bot, SessionStatus } from '@oyakata/core'
-import { botTakes, botWakeInfo, startBotWakes, stopBotWakes, tick, type BotWakeParts } from './main/botWakes.ts'
+import { botTakes, botWakeInfo, startBotWakes, stopBotWakes, tick, toldFor, type BotWakeParts } from './main/botWakes.ts'
 
 const HOUR = 3_600_000
 
@@ -37,6 +37,8 @@ test('on a new day a new work conversation is started, once the last is not in u
     delegate: () => {},
     start: async (_bot, work) => {
       went.push(`started ${work.sessionId} for ${work.previous}`)
+      // What the last one asks to be told of meanwhile is the bot's, as before and after.
+      assert.deepEqual(['s_work', 's_next', 's_home', 's_x'].map(toldFor), ['bot_a', 'bot_a', 'bot_a', 's_x'])
       return started
     },
     inUse: () => inUse,
@@ -71,6 +73,8 @@ test('on a new day a new work conversation is started, once the last is not in u
   for (let i = 0; i < 4; i++) await look()
   assert.deepEqual(went, ['started s_next for s_work'])
   assert.equal(bot.workSessionId, 's_work')
+  assert.equal(toldFor('s_work'), 'bot_a')
+  assert.equal(toldFor('s_next'), 's_next')
   assert.equal(botWakeInfo(bot).kept, 1)
   assert.equal(paused, false)
   // Not started in time, nothing made: the last stays the bot's too, though that one failed.

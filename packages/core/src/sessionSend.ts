@@ -170,10 +170,11 @@ export function parseSessionWatch(rest: readonly string[]): SessionWatchRequest 
   return 'ok' in read ? read : { kind: 'session-watch', name: read.name }
 }
 
-/** Why `watcher` may not watch `target` now, or null when it may. `watching` is how many each session (or bot) watches now; `by`: the one counted, when it is the watcher's bot. */
-export function sessionWatchRefusal(watcher: Session, target: Session, status: SessionStatus | undefined, agentEnded: boolean, watching: ReadonlyMap<string, number>, by = watcher.id): string | null {
+/** Why `watcher` may not watch `target` now, or null when it may. `watching` is how many each session (or bot) watches now; `by`: the one counted, when it is the watcher's bot; `ownBot`: the target is a conversation of that bot too. */
+export function sessionWatchRefusal(watcher: Session, target: Session, status: SessionStatus | undefined, agentEnded: boolean, watching: ReadonlyMap<string, number>, by = watcher.id, ownBot = false): string | null {
   if (watcher.vendor === 'shell') return 'oyakata: a shell cannot watch: what it is told would run as a command'
   if (target.id === watcher.id) return 'oyakata: a session cannot watch itself'
+  if (ownBot) return 'oyakata: a bot cannot watch its own conversations'
   if (target.vendor === 'shell') return `oyakata: "${target.title}" is a shell, which has no turns to watch`
   if (status === undefined || status === 'not-started' || status === 'exited' || agentEnded) return `oyakata: "${target.title}" is not running; start it first`
   if ((watching.get(by) ?? 0) >= SESSION_WATCH_LIMITS.perSession) return `oyakata: this session watches ${SESSION_WATCH_LIMITS.perSession} sessions already; wait for one to report`
