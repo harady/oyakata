@@ -24,11 +24,9 @@ import { basename, dirname, join } from 'node:path'
 import {
   atRest,
   findSession,
-  isPersonsPrompt,
   KEPT_MAIL_MAX_AGE_MS,
   keptMailFile,
   MAIL_NOT_NOW,
-  promptsAreTold,
   appStatusText,
   sessionListJson,
   readKeptFiles,
@@ -104,7 +102,7 @@ export interface MailParts {
     later: (what: 'taken' | 'refused' | 'stopped') => void,
   ): Promise<'taken' | 'refused' | 'unknown' | 'left'>
   /** The session is at work for another agent from here (see core's DelegatedTurns). */
-  delegated(sessionId: string, plain?: number): void
+  delegated(sessionId: string): void
   /**
    * Whether the session's agent takes a message in the middle of its turn now, while it works: a
    * Codex chat (through its app-server) with a turn under way, Claude Code as a chat or in a terminal.
@@ -297,8 +295,7 @@ export function sessionStarted(startedId: string, callerId: string, request: { a
   if (request.report) reports.set(startedId, callerId)
   const caller = parts?.state()?.sessions.find((s) => s.id === callerId)
   if (!request.message || request.callerEnded || !caller || caller.vendor === 'shell') return
-  // Its first message is typed as it is given, so it reads as a person's: one prompt of the agent's.
-  if (promptsAreTold({ vendor: request.agent })) parts?.delegated(startedId, 1)
+  parts?.delegated(startedId)
 }
 
 /** How many sessions each session watches now. */
@@ -589,7 +586,7 @@ async function deliver(sessionId: string): Promise<boolean> {
   }
   if (midTurn) markInFlight()
   const noteDelegated = () => {
-    if (!going && receiver && promptsAreTold(receiver) && batch.every((m) => !isPersonsPrompt(m.text))) p.delegated(sessionId)
+    if (!going && receiver) p.delegated(sessionId)
   }
   // One that throws counts as refused, as one that fails: the session is never left marked as being typed into.
   const afterAnswer = (what: 'taken' | 'refused' | 'stopped') => {
@@ -622,8 +619,6 @@ async function deliver(sessionId: string): Promise<boolean> {
     if (!midTurn) {
       started.set(sessionId, typedNow(sessionId))
       // Another agent's words, or word of what an agent asked for: the turn they start is for it.
-      // A shell's message among them is a person's. Words that join a turn under way (mid-turn,
-      // below) leave that turn whose it was.
       noteDelegated()
     }
     settle(sessionId, batch, midTurn)

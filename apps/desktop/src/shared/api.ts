@@ -3,7 +3,7 @@
 
 import type { Bot, BotChange, BotDraft, BotStop, LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
 import type { BrowserAccessRequest, Item, MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, SecretRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeContextBreakdown, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PastTurn, PullRequestCheck } from '@oyakata/core'
-import type { AgentGoal, CodexGoalChange, GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestCommit, PullRequestFile, PullRequestToMerge, ProjectPullRequest, ShortcutKeyChoices, SystemRoom, UpdateChannel } from '@oyakata/core'
+import type { TurnSource, AgentGoal, CodexGoalChange, GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestCommit, PullRequestFile, PullRequestToMerge, ProjectPullRequest, ShortcutKeyChoices, SystemRoom, UpdateChannel } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
 
 /** What a bot's row says of its waking by itself (see main/botWakes.ts). */
@@ -987,6 +987,7 @@ export interface OyakataApi {
   /** Unsaved file edits and writes still in progress in this window. */
   setFileEdits(dirty: boolean, saving: boolean): void
   /** Marks a session unread or read; the main process keeps the mark. */
+  notePrompt(sessionId: string, source: TurnSource): void
   setUnread(sessionId: string, on: boolean, agentStart?: boolean): void
   clearUnread(): void
   /** The unread marks and each session's last activity, as the main process keeps them, on each change. */
@@ -1092,7 +1093,7 @@ export interface OyakataApi {
   /** `error`: why a stream-mode session's process failed, when it said. */
   onExit(listener: (sessionId: string, exitCode: number, error?: string, tail?: string) => void): () => void
   /** A message from the chat to a stream-mode session. False when it is not running. */
-  streamSend(sessionId: string, text: string, attachments: readonly ChatAttachment[]): Promise<boolean>
+  streamSend(sessionId: string, text: string, attachments: readonly ChatAttachment[], source: TurnSource): Promise<boolean>
   codexSideQuestion(req: CodexSideQuestion): Promise<CodexSideReply>
   cancelCodexSideQuestion(sessionId: string, id: string): void
   claudeSideQuestion(req: ClaudeSideQuestion): Promise<CodexSideReply>

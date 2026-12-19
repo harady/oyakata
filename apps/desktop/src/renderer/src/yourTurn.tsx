@@ -174,7 +174,7 @@ export function YourTurn(props: {
                     status={item.status}
                     since={item.since}
                     autoFocus
-                    send={async (text) => (await takeUp(session)) && (await terminals.sendMessage(session.id, text, session.vendor))}
+                    send={async (text) => (await takeUp(session)) && (await terminals.sendMessage(session.id, text, session.vendor, [], 'answer'))}
                     ready={() => void takeUp(session)}
                     onShowTerminal={() => props.onOpen(item)}
                     onSent={() => {
@@ -200,7 +200,7 @@ export function YourTurn(props: {
 export async function answerOnComputer(n: number, askedAt: number, asker: Session | undefined, given: ItemAnswerGiven): Promise<ItemAnswerDone> {
   const kept = await window.oyakata.answerItem(n, given, askedAt)
   if (!kept.ok) return kept
-  const sent = asker ? await (async () => (await takeUp(asker)) && (await terminals.sendMessage(asker.id, kept.message, asker.vendor)))().catch(() => false) : false
+  const sent = asker ? await (async () => (await takeUp(asker)) && (await terminals.sendMessage(asker.id, kept.message, asker.vendor, [], 'answer')))().catch(() => false) : false
   window.oyakata.itemAnswerSent(n, sent)
   return { ok: true, sent }
 }

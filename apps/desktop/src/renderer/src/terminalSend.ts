@@ -1,4 +1,4 @@
-import { chatPastes, terminalDropPastes, pathForTerminal, isCodexCompactCommand, selectorOpen, claudeInputTyped, claudeInputHolds, claudePasting, type ChatAttachment, type Session } from '@oyakata/core'
+import { chatPastes, terminalDropPastes, pathForTerminal, isCodexCompactCommand, selectorOpen, claudeInputTyped, claudeInputHolds, claudePasting, type ChatAttachment, type TurnSource, type Session } from '@oyakata/core'
 import { streamingReplyOf } from './streamingReplies'
 import { t } from './i18n'
 import { firstMessageDone } from './firstMessages'
@@ -59,14 +59,14 @@ export function pasteWithoutSending(sessionId: string, text: string): boolean {
  * if it were pasted into the terminal and Enter pressed. Returns false when
  * the session's terminal is not running.
  */
-export function sendMessage(sessionId: string, text: string, vendor = '', attachments: readonly ChatAttachment[] = [], after?: (outcome: 'sent' | 'held' | 'gone') => void, hold?: MailHold): boolean | Promise<boolean> {
+export function sendMessage(sessionId: string, text: string, vendor = '', attachments: readonly ChatAttachment[] = [], source: TurnSource = 'background', after?: (outcome: 'sent' | 'held' | 'gone') => void, hold?: MailHold): boolean | Promise<boolean> {
   const e = entries.get(sessionId)
   if (e?.stream) {
     if (e.status === 'not-started' || e.status === 'exited' || (!text.trim() && !attachments.length)) return false
     if (e.vendor === 'codex' && streamingReplyOf(sessionId).compactingSince !== undefined) {
       return isCodexCompactCommand(text, attachments.length)
     }
-    return window.oyakata.streamSend(sessionId, text, attachments).catch(() => false)
+    return window.oyakata.streamSend(sessionId, text, attachments, source).catch(() => false)
   }
   const pastes = chatPastes(vendor, text, attachments)
   const d = e?.drawing
@@ -137,6 +137,7 @@ export function sendMessage(sessionId: string, text: string, vendor = '', attach
     if (hold?.cancelled) return after?.('held')
     if (typedBetween || typedSince(sessionId, pastedAt)) return after?.('held')
     if (hold) hold.entered = true
+    window.oyakata.notePrompt(sessionId, source)
     d.term.input('\r', true)
     after?.('sent')
     entered.set(sessionId, { text: last, since: Date.now(), at: Date.now(), own: isGoOnWords(text) })
