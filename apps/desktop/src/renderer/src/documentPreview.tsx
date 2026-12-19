@@ -187,7 +187,7 @@ export default function DocumentPreview({ model, path, showOutline, findRequest,
           {t('Add to chat')}
         </button>
       )}
-      <article className={`file-preview ${outline ? 'with-outline' : ''}`} aria-label={t('Preview')} ref={article}>
+      <article className={`file-preview ${outline ? 'with-outline' : ''}`} aria-label={t('Preview')} ref={article} data-dbg={`${!!onQuote}|${quoteOffer ? "y" : "n"}`}>
         {outline}
         {content}
       </article>
