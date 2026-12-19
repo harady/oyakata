@@ -302,9 +302,8 @@ export function ChatView(props: {
   showReleasedRef.current = showReleased
   useEffect(() => setReleaser(session.id, (batch) => showReleasedRef.current(batch)), [session.id])
   // The turn ended (the app also watches this where no chat is on the page).
-  const running = RUNNING.includes(status)
   useEffect(() => {
-    if (!busy && running && held.length) void releaseHeld(session.id)
+    if (held.length) releaseHeld(session.id, status)
   })
   const spaceHeight = (px: number, unreadPx = 0) => `calc(${px + unreadPx}px - var(--chat-row-gap))`
   // What the list shows below the conversation's rows.

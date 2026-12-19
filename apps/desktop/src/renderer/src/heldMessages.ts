@@ -4,7 +4,7 @@
 // of the pane or the terminal is shown.
 
 import { useSyncExternalStore } from 'react'
-import type { ChatAttachment } from '@oyakata/core'
+import type { ChatAttachment, SessionStatus } from '@oyakata/core'
 import { chatTerminal } from './chatTerminal'
 import { createListeners } from './listeners'
 import type { QueuedMessageChange } from './queuedMessageRows'
@@ -126,13 +126,13 @@ export function noteWorking(sessionId: string, working: boolean): void {
   else if (wait.sawWorking) wait.ended = true
 }
 
-/** Hands the kept messages to the agent in queue order, all of them or the first `count`. Each goes once: they are taken first. */
-export async function releaseHeld(sessionId: string, count?: number): Promise<void> {
-  if (paused.has(sessionId)) return
-  return sendHeld(sessionId, count)
+/** Both the chat and the window watching a hidden tab may see the turn end. */
+export function releaseHeld(sessionId: string, status: SessionStatus): void {
+  if (paused.has(sessionId) || !heldOf(sessionId).length) return
+  if (status === 'waiting' || status === 'background' || status === 'quiet' || status === 'running') void sendHeld(sessionId)
 }
 
-/** An explicit send also works while automatic delivery is paused. */
+/** An explicit send also works while paused. Take the batch first, so each message goes once. */
 export async function sendHeld(sessionId: string, count?: number): Promise<void> {
   const kept = heldOf(sessionId)
   const waiting = afterFirst.get(sessionId)

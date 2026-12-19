@@ -302,6 +302,19 @@ try {
   check('the tool call shows, and the reply', await until(async () => (await list.innerText()).includes('Ran it: allow.')))
   await idle(page)
 
+  await box.fill('run')
+  await box.press('Enter')
+  await allow.waitFor()
+  await box.fill('after declining a tool')
+  await box.press('Enter')
+  await page.locator('.chat-sent-card', { hasText: 'after declining a tool' }).waitFor()
+  await allow.getByRole('button', { name: 'No', exact: true }).click()
+  check('declining a tool does not pause the queue after a successful turn', await until(async () => {
+    const log = await list.innerText()
+    return log.includes('Ran it: deny.') && log.includes('Got it: after declining a tool.')
+  }))
+  await idle(page)
+
   // The images a tool gave show in the chat: the one it read from the app's own copy, the one it made from the file it was saved to.
   await box.fill('draw')
   await box.press('Enter')

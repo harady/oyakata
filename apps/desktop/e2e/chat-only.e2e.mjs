@@ -344,6 +344,7 @@ if (args.includes('--no-session-persistence')) {
         continue
       }
       if (text === 'old sign-in') {
+        await waitForSignal(join(process.env.CLAUDE_CONFIG_DIR, 'finish-sign-in'))
         // As Claude Code says a request failed on the sign-in; no hook reports the turn's end.
         out({ type: 'assistant', error: 'authentication_failed', parent_tool_use_id: null, message: { id: 'msg_x' + ++n, model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text: 'Login reached its time limit · Please run /login' }] } })
         out({ type: 'result', subtype: 'success', is_error: true, terminal_reason: 'completed' })
@@ -428,7 +429,8 @@ writeFileSync(
       { id: 's_chat', vendor: 'claude', cwd: work, title: 'Chat only', createdAt: 1, view: 'chat', chatOnly: true },
       { id: 's_shell', vendor: 'shell', cwd: work, title: 'Shell', createdAt: 2 },
     ],
-    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_chat' } }],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_chat' } },
+      { id: 'wb_away', name: 'Away', layout: { kind: 'pane', id: 'p_away', sessionId: null } }],
     activeWorkbenchId: 'wb_main',
     settings: { commands: { claude: 'claude' } },
   }),
@@ -1034,6 +1036,22 @@ try {
   const signInBar = page.locator('.pane .sign-in-bar')
   await box.fill('old sign-in')
   await box.press('Enter')
+  await page.locator('.composer .stop').waitFor()
+  await box.fill('Keep until signed in')
+  await box.press(command('Control+Enter'))
+  const cancelAfterFailure = page.locator('.chat-sent-card').filter({ hasText: 'Keep until signed in' }).getByRole('button', { name: 'Cancel queued message' })
+  await cancelAfterFailure.waitFor()
+  await page.locator('.workbench', { hasText: 'Away' }).first().click()
+  await page.locator('.chat').waitFor({ state: 'hidden' })
+  writeFileSync(join(claudeConfig, 'finish-sign-in'), '')
+  check('the sign-in failure ends the turn out of sight', await until(() => page.evaluate(async () =>
+    new Map(await window.oyakata.agentStatuses()).get('s_chat') === 'waiting')))
+  await page.locator('.workbench', { hasText: 'Main' }).first().click()
+  await resumeQueue.waitFor()
+  await cancelAfterFailure.click()
+  check('a queue held off screen can be taken back after returning', await box.inputValue() === 'Keep until signed in' &&
+    !await resumeQueue.isVisible() && !(await page.locator('.chat-list').innerText()).includes('Keep until signed in'))
+  await box.fill('')
   check('a chat with no terminal says its sign-in failed', await until(async () => (await signInBar.getByRole('button', { name: 'Sign in' }).count()) === 1))
   await signInBar.getByRole('button', { name: 'Sign in' }).click()
   check('pressed, a shell opens beside it', await until(async () => (await page.locator('.pane').count()) === 2))

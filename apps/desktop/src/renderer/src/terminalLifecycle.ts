@@ -103,9 +103,7 @@ function wireIpc(): void {
       const failed = event.isError && !event.interrupted
       const changed = noteQueueState(id, failed ? 'failed' : undefined)
       // A stopped turn can already be idle. No further status change will release a hidden tab.
-      if (changed && !failed && heldOf(id).length && ['waiting', 'background', 'quiet', 'running'].includes(statusOf(id))) {
-        void releaseHeld(id)
-      }
+      if (changed && !failed) releaseHeld(id, statusOf(id))
     }
     noteUsageLimit(id, event)
     if (event.kind === 'compacting' || event.kind === 'turn-end') noteCompacting(id, event.kind === 'compacting' && event.on)
@@ -1006,7 +1004,7 @@ function forgetTerminal(sessionId: string): void {
   forgetGoOn(sessionId)
   forgetResumeAgain(sessionId)
   forgetUsageLimit(sessionId)
-    if (!heldOf(sessionId).length) noteQueueState(sessionId, undefined)
+  if (!heldOf(sessionId).length) noteQueueState(sessionId, undefined)
   entered.delete(sessionId)
   setChildren(sessionId, NO_CHILDREN)
   if (e) {
