@@ -48,6 +48,10 @@ let timer: ReturnType<typeof setTimeout> | null = null
 let looking = false
 /** Background runs at work (their tasks): there is no session to ask. */
 const backgroundRunning = new Set<string>()
+/** The app is quitting: no run is started, and one whose check or command is cut short by it is not recorded. */
+let stopping = false
+/** Tasks whose run was not started for that. */
+const cutShort = new Set<string>()
 /** The longest a background run may take before it is stopped. */
 const BACKGROUND_MS = 60 * 60_000
 
@@ -112,6 +116,7 @@ function save(): void {
 export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void): void {
   file = join(dataDir, 'scheduled-tasks.json')
   saved = existsSync(file) ? load() : { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
+  stopping = false
   startRun = start
   isWorking = working
   changed = onChange
@@ -120,17 +125,18 @@ export function startScheduledTasks(dataDir: string, start: typeof startRun, wor
   void lookNow()
 }
 
+/** Starts no more runs (the app quitting), before the commands it runs are stopped: a run waiting, or at its check, is kept for the next start. */
 export function stopScheduledTasks(): void {
+  stopping = true
   if (timer) clearTimeout(timer)
   timer = null
-  file = ''
 }
 
 /** Sets the one timer for the next time a task comes due; none when no task is to run. */
 function setTimer(now = Date.now()): void {
   if (timer) clearTimeout(timer)
   timer = null
-  if (!file) return
+  if (!file || stopping) return
   let next = Infinity
   const someWait = Object.keys(saved.waiting).length > 0
   if (someWait) next = now + WAITING_LOOK_MS
@@ -147,7 +153,7 @@ function setTimer(now = Date.now()): void {
 
 /** Looks at every task: records what was skipped, and starts what is due. */
 export async function lookNow(now = Date.now()): Promise<void> {
-  if (looking || !file) return
+  if (looking || !file || stopping) return
   looking = true
   try {
     for (const task of saved.tasks) {
@@ -162,7 +168,8 @@ export async function lookNow(now = Date.now()): Promise<void> {
     }
     await startWaiting()
     // With no task, nothing is written (nor is any timer set).
-    if (saved.tasks.length) save()
+    // Nor as the app quits: what the file says is caught up with at the next start, as after any time closed.
+    if (saved.tasks.length && !stopping) save()
   } finally {
     looking = false
   }
@@ -185,11 +192,13 @@ async function startWaiting(): Promise<void> {
   while (runningCount() < MAX_RUNNING) {
     // The one that was due first, not the first one listed.
     const next = Object.entries(saved.waiting).sort((a, b) => a[1] - b[1])[0]
-    if (!next) return
+    if (!next || stopping) return
     delete saved.waiting[next[0]]
     // Removed or paused while it waited.
     const task = saved.tasks.find((t) => t.id === next[0])
     if (task?.enabled) await run(task, next[1], true)
+    // The app began to quit during its check: it waits on, for the next start.
+    if (cutShort.delete(next[0])) saved.waiting[next[0]] = next[1]
   }
 }
 
@@ -217,6 +226,7 @@ function runInBackground(task: ScheduledTask, dueAt: number, manual: boolean): S
   child.onExit((code) => {
     deadline.cancel()
     backgroundRunning.delete(task.id)
+    if (stopping) return
     const last = lastLine(tail)
     const how = deadline.timedOut() ? `did not end in ${BACKGROUND_MS / 60_000} minutes` : code === null ? 'could not start' : code === 0 ? null : `exit code ${code}`
     const record: ScheduledRun = how === null
@@ -253,6 +263,10 @@ async function run(task: ScheduledTask, dueAt: number, check = false): Promise<S
   const failed = check ? await checkFailure(task) : null
   // Removed or paused while its check ran: nothing is started or recorded.
   if (check && !saved.tasks.some((x) => x.id === task.id && x.enabled)) return null
+  if (check && stopping) {
+    cutShort.add(task.id)
+    return null
+  }
   if (failed !== null) {
     const skipped: ScheduledRun = { taskId: task.id, dueAt, at: Date.now(), status: 'skipped-check', detail: failed }
     saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [skipped])

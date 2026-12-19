@@ -329,15 +329,15 @@ function listSessions(callerId: string, request: SessionListRequest): CliReply {
   return { ok: true, message: json ? sessionListJson(state, callerId, status) : sessionListText(state, callerId, status) }
 }
 
+/** What a command that would hold something is answered once the app is going: what is held was written already, for the next start. */
+const GOING: CliReply = { ok: false, message: 'oyakata: the app is quitting or restarting: nothing was sent; try again once it is open' }
+
 /** Answers `oyakata session list`, `send` (with its message read already) and `read`. */
 /**
  * `oyakata session compact`, run in `callerId`: the other session's agent is given its /compact
  * (see sessionCompact.ts in @oyakata/core), as a held message is typed in: once it is at rest, after
  * what is held for it. Waited for a while, so the answer says whether it began or is held.
  */
-/** What a command that would hold something is answered once the app is going: what is held was written already, for the next start. */
-const GOING: CliReply = { ok: false, message: 'oyakata: the app is quitting or restarting: nothing was sent; try again once it is open' }
-
 async function compactCommand(callerId: string, request: SessionCompactRequest, p: MailParts, state: AppState): Promise<CliReply> {
   const caller = state.sessions.find((s) => s.id === callerId)
   if (!caller) return { ok: false, message: 'oyakata: this session is no longer in the app' }
