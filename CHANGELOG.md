@@ -4,6 +4,21 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.19] - 2026-12-20
+
+### Added
+- The right-click menu of a picture opened large has **Save as…**, with the copy and reveal actions a file link has.
+
+### Changed
+- When the agent's program is not installed, a new session, a terminal, a scheduled task, a bot and the phone's page do not start it and say so. What was typed is kept. Where you start it, and in a session that ended for that reason, there is **Check again**, with the setup guide for the agents Oyakata has one for.
+- The first start after installing shows the window's contents sooner: the copy of the program the session host runs on no longer holds them up.
+- The conversation, its notes and cards, and the message box stand in one column on a wide window. A note between messages is one grey line at the left.
+
+### Fixed
+- **Your turn** shows an answer whose last line the agent dated a few milliseconds after the end of its turn, instead of the answer before it.
+- On the phone, an item or a session opened from a note just after **Mark as read** stays open.
+- An approval, a question or a plan in **Your turn** offers **Show terminal** only when the session runs in a terminal.
+
 ## [0.1.18] - 2026-12-19
 
 ### Added
