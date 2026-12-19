@@ -22,8 +22,11 @@ test('a quote goes at the end of the draft, after a blank line, and replaces not
 })
 
 test('a quote from a file says where it came from', () => {
-  assert.equal(formatFileQuote('src/a.ts', 3, 5, '  one\ntwo\n'), '> @src/a.ts#L3-5\n>   one\n> two\n\n')
+  assert.equal(formatFileQuote('src/a.ts', 3, 5, '  one\ntwo\n'), '> @src/a.ts#L3-4\n>   one\n> two\n\n')
   assert.equal(formatFileQuote('src/a.ts', 7, 7, 'x'), '> @src/a.ts#L7\n> x\n\n')
   assert.equal(formatFileQuote('docs/a.md', 0, 0, 'Some text'), '> @docs/a.md\n> Some text\n\n')
   assert.equal(formatFileQuote('src/a.ts', 1, 2, ' \n  '), '')
+  // Blank lines at the ends are not quoted, nor counted in the range.
+  assert.equal(formatFileQuote('src/a.ts', 10, 14, '\n\n  x\ny\n\n'), '> @src/a.ts#L12-13\n>   x\n> y\n\n')
+  assert.equal(formatFileQuote('src/a.ts', 4, 6, '\nz\n'), '> @src/a.ts#L5\n> z\n\n')
 })

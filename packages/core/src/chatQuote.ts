@@ -25,8 +25,16 @@ export function formatChatQuote(selected: string): string {
  */
 export function formatFileQuote(path: string, firstLine: number, lastLine: number, selected: string): string {
   if (!selected.trim()) return ''
-  const range = firstLine < 1 ? '' : firstLine === lastLine ? `#L${firstLine}` : `#L${firstLine}-${lastLine}`
-  return formatChatQuote(`@${path}${range}\n${selected.replace(/^(?:[ \t]*\r?\n)+/, '')}`)
+  // The quote drops blank lines at its ends, so the range follows what is quoted.
+  const lines = selected.replace(/\r\n?/g, '\n').split('\n')
+  let start = 0
+  while (!lines[start]!.trim()) start++
+  let end = lines.length - 1
+  while (!lines[end]!.trim()) end--
+  const first = firstLine + start
+  const last = Math.max(first, lastLine - (lines.length - 1 - end))
+  const range = firstLine < 1 ? '' : first === last ? `#L${first}` : `#L${first}-${last}`
+  return formatChatQuote(`@${path}${range}\n${lines.slice(start).join('\n')}`)
 }
 
 /**
