@@ -93,8 +93,8 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
 writeFileSync(join(data, 'state.json'), JSON.stringify({
   version: 2,
   chosenPermissions: true,
-  sessions: [{ id: 's_plain', vendor: 'claude', title: 'Plain chat', view: 'chat', chatOnly: true, cwd: work, createdAt: 1 }],
-  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_0', sessionId: 's_plain' } }],
+  sessions: [{ id: 's_plain', vendor: 'claude', title: 'Plain chat', view: 'chat', chatOnly: true, cwd: work, createdAt: 1 }, { id: 's_auto', vendor: 'claude', title: 'Auto chat', view: 'chat', chatOnly: true, cwd: work, createdAt: 2, launch: { permission: 'auto' }, chosenPermission: 'auto' }],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'split', id: 'sp_0', direction: 'row', sizes: [0.5, 0.5], children: [{ kind: 'pane', id: 'p_0', sessionId: 's_plain' }, { kind: 'pane', id: 'p_1', sessionId: 's_auto' }] } }],
   activeWorkbenchId: 'wb_main',
   settings: { commands: { claude: `node "${join(data, 'stand-in.mjs')}"` } },
 }))
@@ -284,6 +284,19 @@ try {
   await asPlain('session', 'send', '--to', 'News', 'Another day.')
   check('shown in a pane, it is given what comes in on a new day too', await until(() => heard(shownId).some((t) => t.includes('Another day.')), 30_000), JSON.stringify(heard(shownId)))
   check('and stays there', (await nextId()) === shownId && (await inPane()))
+
+  // A session that runs commands unasked sends to a bot only while none of its conversations may do more.
+  const autoFile = join(data, 'where-s_auto.json')
+  check('(the chat in Auto can use the app’s command)', await until(() => existsSync(autoFile), 30_000))
+  const auto = JSON.parse(read(autoFile))
+  const asAuto = async (...args) => (await fetch(auto.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: auto.session, args }) })).json()
+  const modes = async (permission) => page.evaluate(([id, p]) => window.oyakata.updateBot(id, { launch: { permission: p } }), [bot.id, permission])
+  await modes('manual')
+  const may = await asAuto('session', 'send', '--to', bot.homeSessionId, 'Within its mode.')
+  check('a chat in Auto sends to a bot that may do no more', may.ok === true, JSON.stringify(may))
+  await modes('bypassPermissions')
+  const mayNot = await asAuto('session', 'send', '--to', bot.homeSessionId, 'Past its mode.')
+  check('and not to one whose next conversation may do more', mayNot.ok === false && /may do more than this session/.test(mayNot.message), JSON.stringify(mayNot))
 } finally {
   await app.close().catch(() => {})
 }
