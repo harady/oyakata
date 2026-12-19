@@ -45,6 +45,7 @@ import {
 } from '@oyakata/core'
 import type { AgentCheck } from '../../shared/api'
 import { OPEN_CHIP_EVENT } from './chatTerminal'
+import { firstScreen } from './firstScreen'
 import { t } from './i18n'
 import * as terminals from './terminalPool'
 
@@ -121,9 +122,13 @@ export function useAgentCheck(
     }
     let live = true
     setCheck(null)
-    void window.oyakata.checkAgent(vendor, command, round > 0, cwd, light, account).then((c) => live && setCheck(c))
+    // As the app opens, its programs are asked once the first screen is there (see firstScreen.ts).
+    const end = firstScreen.after(() => {
+      void window.oyakata.checkAgent(vendor, command, round > 0, cwd, light, account).then((c) => live && setCheck(c))
+    })
     return () => {
       live = false
+      end()
     }
   }, [vendor, command, cwd, round, light, account])
   useEffect(() => {

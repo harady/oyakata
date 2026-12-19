@@ -23,6 +23,7 @@ import {
   type VendorUsage,
 } from '@oyakata/core'
 import { MenuItem, MenuList, menuKeys, useAgentCheck } from './agents'
+import { firstScreen } from './firstScreen'
 import { currentLanguage, t } from './i18n'
 import { KeepAwakeChip } from './keepAwake'
 import { setUsageVisible, USAGE_VENDORS, useHiddenUsageVendors } from './usageVisibility'
@@ -110,7 +111,8 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
     },
     [asked],
   )
-  useEffect(() => {
+  // As the app opens, the first reading waits for the first screen, as the checks do (see firstScreen.ts).
+  useEffect(() => firstScreen.after(() => {
     refresh(false)
     const timer = setInterval(() => refresh(false), REFRESH_MS)
     const onFocus = () => refresh(false)
@@ -124,7 +126,7 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
       window.removeEventListener('focus', onFocus)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [refresh])
+  }), [refresh])
   useEffect(() => window.oyakata.onUsage(setReadings), [])
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
