@@ -776,14 +776,16 @@ try {
     check('both cards name the exact prefix and say where it will be saved',
       await allow.getByRole('button', { name: label }).isVisible() &&
       await save.evaluate((b) => b.scrollWidth <= b.clientWidth && b.getBoundingClientRect().right <= innerWidth))
-    await capture('codex-command-prefix.png')
-    const png = await app.evaluate(async ({ BrowserWindow }) => {
-      const w = BrowserWindow.getAllWindows().find((win) => win.getSize()[0] < 500)
-      w.webContents.invalidate()
-      await new Promise((done) => setTimeout(done, 300))
-      return (await w.webContents.capturePage()).toPNG().toString('base64')
-    })
-    writeFileSync(join(shotsDir, 'codex-command-prefix-phone.png'), Buffer.from(png, 'base64'))
+    for (const [target, name] of [[page, 'codex-command-prefix.png'], [phone, 'codex-command-prefix-phone.png']]) {
+      const window = await app.browserWindow(target)
+      const png = await window.evaluate(async (w) => {
+        w.webContents.invalidate()
+        await new Promise((done) => setTimeout(done, 300))
+        return (await w.webContents.capturePage()).toPNG().toString('base64')
+      })
+      await window.dispose()
+      writeFileSync(join(shotsDir, name), Buffer.from(png, 'base64'))
+    }
     await save.click()
     check('the phone returns the offered rule to the waiting command', await until(() =>
       JSON.stringify(sent().find((m) => m.id === 'save-rule')?.result?.decision) ===

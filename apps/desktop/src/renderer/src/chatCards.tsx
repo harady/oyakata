@@ -481,9 +481,10 @@ function TerminalPlanCard(props: { sessionId: string; plan: string; label: strin
 
 // Keep command prefixes separate from the translated text of the button.
 function suggestionText(s: PermissionSuggestion): string {
-  if (typeof s.update.codexPrefix === 'string') return t("Yes, and don't ask again for commands that start with “{prefix}” (saved in Codex settings)", { prefix: s.update.codexPrefix })
   const words = suggestionWords(s.update)
-  return words ? t(words.text, words.values) : t(s.label)
+  if (words) return t(words.text, words.values)
+  if (typeof s.update.codexPrefix === 'string') return t("Yes, and don't ask again for commands that start with “{prefix}” (saved in Codex settings)", { prefix: s.update.codexPrefix })
+  return t(s.label)
 }
 
 function approvalDetail(request: ApprovalRequest): string {
