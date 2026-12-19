@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { ATTACH_EVENT, CHAT_IMAGE_TAKEN_EVENT, chatTakesFiles, dragChatImage } from './attachments'
 import { addToChatDraft } from './chatDraft'
-import { chatTerminal } from './chatTerminal'
+import { chatTerminal, LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
 import { SHOW_IMAGE_EVENT, type ShownImage } from './files'
 import { t } from './i18n'
 import { marksMessage, renderMarked, type ImageMark } from './imageMarks'
@@ -346,6 +346,16 @@ export function ImageViewer() {
                 alt={name}
                 draggable={false}
                 style={natural ? { width: '100%', height: '100%' } : undefined}
+                onContextMenu={(e) => {
+                  // The file's own menu (copy it, copy its path, show it in its folder), with saving a copy added.
+                  // A pasted image, or one of a remote computer, has no file here to offer.
+                  const file = image.inChat ? image.source : image.path
+                  if (!file || chatTerminal().remote) return
+                  e.preventDefault()
+                  const link: TerminalLink = { kind: 'file', target: file, sessionId: image.sessionId ?? '', ...(image.cwd ? { cwd: image.cwd } : {}) }
+                  const save = () => void window.oyakata.saveCopy(file, image.cwd)
+                  window.dispatchEvent(new CustomEvent(LINK_MENU_EVENT, { detail: { link, x: e.clientX, y: e.clientY, fileActions: [{ label: 'Save as…', run: save }] } }))
+                }}
                 onLoad={(e) => setNatural({ w: e.currentTarget.naturalWidth || 300, h: e.currentTarget.naturalHeight || 300 })}
               />
               {[...marks, ...(drawing ? [{ n: 0, ...drawing, body: '' }] : [])].map((m) => (

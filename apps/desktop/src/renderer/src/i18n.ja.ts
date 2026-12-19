@@ -611,6 +611,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Copying a file needs wl-copy or xclip.': 'ファイルのコピーには wl-copy か xclip が要ります。',
   'The file could not be put on the clipboard.': 'ファイルをクリップボードに入れられませんでした。',
   'Copy path': 'パスをコピー',
+  'Save as…': '名前を付けて保存…',
   'Copy relative path': '相対パスをコピー',
   'Copy relative path from the file tree': 'ファイルツリーの相対パスをコピー',
   'Copy file name': 'ファイル名をコピー',
