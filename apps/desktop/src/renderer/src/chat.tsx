@@ -46,6 +46,7 @@ import { conversationFor, readWhole, useConversation } from './chatConversation'
 import { NO_SENDER, SenderOpener } from './chatMessage'
 import { ShownBlock } from './chatBlocks'
 import { useTranscriptView } from './chatViewState'
+import { ChatPeek } from './chatPeek'
 import { blockKey, useChatWindow } from './chatWindow'
 
 // App imports the type from here.
@@ -253,7 +254,7 @@ export function ChatView(props: {
   const showWorking = busy || compacting || streaming.compactingSince !== undefined
   const compactionError = streaming.compactionError
   const allowed = !!streaming.allowed
-  const { listRef, beforeRef, afterRef, atEnd, followLatest, onScroll, onMouseDown, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow } = useChatWindow({
+  const { listRef, beforeRef, afterRef, peekRef, atEnd, followLatest, onScroll, onMouseDown, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow } = useChatWindow({
     session,
     blocks,
     conversation: { loaded, before, after, reading: readingFile, outline, landed },
@@ -293,6 +294,35 @@ export function ChatView(props: {
     if (!busy && running && held.length) void releaseHeld(session.id)
   })
   const spaceHeight = (px: number, unreadPx = 0) => `calc(${px + unreadPx}px - var(--chat-row-gap))`
+  // What the list shows below the conversation's rows.
+  const listEnd = (
+    <>
+      {begun.map((m) => (
+        <ShownBlock key={`sent:${m.id}`} block={{ kind: 'user', id: `sent:${m.id}`, text: m.text, images: [] }} language={currentLanguage()} />
+      ))}
+      {streamingText.map((text, i) => <StreamingText key={`streaming:${i}`} text={text} />)}
+      {/* Full access chosen as the turn ran: the app allowed what it asked from then on. */}
+      {allowed && <p className="chat-notice">— {t('Allowed, as full access was turned on')} —</p>}
+      {compactionError && (
+        <p className="chat-empty" role="alert">{t('Could not compact the conversation: {error}', { error: t(compactionError) })}</p>
+      )}
+      {/* The working line's room is kept when the turn ends, so the chat does not move as it goes. */}
+      {!showEmpty && (
+        <div className="chat-tail">
+          {showWorking && (
+            <WorkingRow
+              items={items}
+              asking={status === 'needs-approval'}
+              compacting={compacting}
+              compactingSince={streaming.compactingSince}
+              compactFromHistory={session.vendor !== 'codex' || !chatOnly}
+              resting={streaming.resting}
+            />
+          )}
+        </div>
+      )}
+    </>
+  )
 
   return (
     <ChatLocation.Provider value={location}>
@@ -318,6 +348,7 @@ export function ChatView(props: {
           chatRef.current?.querySelector<HTMLTextAreaElement>('.composer-box textarea')?.focus()
         }} />
       ) : null}
+      <ChatPeek ref={peekRef} end={listEnd} />
       {(readingFile === 'earlier' || readingFile === 'part') && (
         <div className="chat-earlier-dock">
           <p className="chat-earlier" role="status">
@@ -345,30 +376,7 @@ export function ChatView(props: {
             {(end < blocks.length || unreadBelow > 0) && <div ref={afterRef} className="chat-history-space" aria-hidden="true" style={{ height: spaceHeight(spaceBelow, unreadBelow) }} />}
           </>
         )}
-        {begun.map((m) => (
-          <ShownBlock key={`sent:${m.id}`} block={{ kind: 'user', id: `sent:${m.id}`, text: m.text, images: [] }} language={currentLanguage()} />
-        ))}
-        {streamingText.map((text, i) => <StreamingText key={`streaming:${i}`} text={text} />)}
-        {/* Full access chosen as the turn ran: the app allowed what it asked from then on. */}
-        {allowed && <p className="chat-notice">— {t('Allowed, as full access was turned on')} —</p>}
-        {compactionError && (
-          <p className="chat-empty" role="alert">{t('Could not compact the conversation: {error}', { error: t(compactionError) })}</p>
-        )}
-        {/* The working line's room is kept when the turn ends, so the chat does not move as it goes. */}
-        {!showEmpty && (
-          <div className="chat-tail">
-            {showWorking && (
-              <WorkingRow
-                items={items}
-                asking={status === 'needs-approval'}
-                compacting={compacting}
-                compactingSince={streaming.compactingSince}
-                compactFromHistory={session.vendor !== 'codex' || !chatOnly}
-                resting={streaming.resting}
-              />
-            )}
-          </div>
-        )}
+        {listEnd}
       </div>
       {!atEnd && (
         <div className="chat-latest-dock">

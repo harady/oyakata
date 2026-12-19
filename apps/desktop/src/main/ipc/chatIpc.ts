@@ -2,7 +2,7 @@ import type { IpcMain } from 'electron'
 import { acpAgentArgs, type ChatEntry, type VendorId } from '@oyakata/core'
 import { acpUnwatch, acpWatch, isAcpSession } from '../acpSessions'
 import { sessionById } from '../appState'
-import { findInChat, outlineChat, readChatPart, readConversation, readNewerChat, readOlderChat, readToolDetail, unwatchChat, watchChat } from '../chatWatch'
+import { findInChat, glimpseChat, outlineChat, readChatPart, readConversation, readNewerChat, readOlderChat, readToolDetail, unwatchChat, watchChat } from '../chatWatch'
 import { sessionFolders } from '../mainContext'
 
 /** Who follows a session's chat: a window's page, by its id. */
@@ -45,6 +45,18 @@ export function registerChatIpc(ipcMain: IpcMain): void {
     if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string') return null
     try {
       return await outlineChat(vendor, vendorSessionId)
+    } catch {
+      return null
+    }
+  })
+  // What some turns of a long conversation the chat has not read show first and last, for its
+  // scrollbar's thumb to be dragged through them.
+  ipcMain.handle('chat:glimpse', async (_e, vendor: unknown, vendorSessionId: unknown, turns: unknown) => {
+    const line = (at: unknown): at is number => Number.isSafeInteger(at) && (at as number) >= -1
+    const turn = (t: unknown): t is [number, number] => Array.isArray(t) && t.length === 2 && line(t[0]) && line(t[1])
+    if ((vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string' || !Array.isArray(turns) || turns.length > 100 || !turns.every(turn)) return null
+    try {
+      return await glimpseChat(vendor, vendorSessionId, turns)
     } catch {
       return null
     }

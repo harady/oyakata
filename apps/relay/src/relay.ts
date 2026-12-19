@@ -84,7 +84,7 @@ async function invited(invitations: string | undefined, given: string): Promise<
   return found
 }
 
-/** Takes the WebSocket and closes it at once with `code`, so the caller knows why. */
+/** The Worker's refusal: takes the WebSocket and closes it at once with `code`, so the caller knows why (a room has its own, see RelayRoomCore). */
 function refuse(rt: RelayRuntime, code: number, reason: string): Response {
   const [client, server] = rt.pair()
   server.accept()
@@ -120,6 +120,7 @@ interface PhoneNote {
 
 const PC = 'pc'
 const PHONE = 'phone'
+const REFUSED = 'refused'
 const phoneTag = (c: number) => `c:${c}`
 
 /** One computer's Durable Object: its WebSocket, and its phones'. */
@@ -142,6 +143,18 @@ export class RelayRoomCore {
     return this.state.getWebSockets(PHONE)
   }
 
+  /**
+   * Turns a caller away as `refuse` does, but through the state: a WebSocket taken with accept() keeps
+   * the whole room awake, and paid for, until the caller answers the close, and a phone that lost its
+   * network never does.
+   */
+  private refuse(code: number, reason: string): Response {
+    const [client, server] = this.rt.pair()
+    this.state.acceptWebSocket(server, [REFUSED])
+    server.close(code, reason)
+    return this.rt.upgrade(client)
+  }
+
   async fetch(request: Request): Promise<Response> {
     const match = PATH.exec(new URL(request.url).pathname)
     if (!match) return new Response('Not found', { status: 404 })
@@ -153,7 +166,7 @@ export class RelayRoomCore {
     const hash = toBase64Url(await sha256(secret))
     const known = await this.state.storage.get<string>('pcSecret')
     if (known === undefined) await this.state.storage.put('pcSecret', hash)
-    else if (!sameBytes(fromBase64Url(known) ?? new Uint8Array(), fromBase64Url(hash) ?? new Uint8Array(1))) return refuse(this.rt, RELAY_CLOSE.takenId, 'id taken')
+    else if (!sameBytes(fromBase64Url(known) ?? new Uint8Array(), fromBase64Url(hash) ?? new Uint8Array(1))) return this.refuse(RELAY_CLOSE.takenId, 'id taken')
     // The same computer again (it lost its connection, or started again): the older one goes, and its phones with it.
     for (const old of this.state.getWebSockets(PC)) closeQuietly(old, RELAY_CLOSE.replaced, 'replaced')
     for (const phone of this.phones()) closeQuietly(phone, RELAY_CLOSE.noComputer, 'computer replaced')
@@ -164,8 +177,8 @@ export class RelayRoomCore {
 
   private async phone(): Promise<Response> {
     const pc = this.pc()
-    if (!pc) return refuse(this.rt, RELAY_CLOSE.noComputer, 'computer not connected')
-    if (this.phones().length >= RELAY_LIMITS.phonesPerComputer && !this.letQuietestGo(pc)) return refuse(this.rt, RELAY_CLOSE.tooMuch, 'too many phones')
+    if (!pc) return this.refuse(RELAY_CLOSE.noComputer, 'computer not connected')
+    if (this.phones().length >= RELAY_LIMITS.phonesPerComputer && !this.letQuietestGo(pc)) return this.refuse(RELAY_CLOSE.tooMuch, 'too many phones')
     const c = (await this.state.storage.get<number>('nextPhone')) ?? 0
     await this.state.storage.put('nextPhone', c + 1)
     const [client, server] = this.rt.pair()
@@ -196,8 +209,10 @@ export class RelayRoomCore {
   }
 
   webSocketMessage(ws: CfWebSocket, message: string | ArrayBuffer): void {
-    if (this.state.getTags(ws).includes(PC)) this.fromComputer(message)
-    else this.fromPhone(ws, message)
+    const tags = this.state.getTags(ws)
+    if (tags.includes(PC)) this.fromComputer(message)
+    // One turned away may have sent its hello before it heard so: nothing is done with that.
+    else if (tags.includes(PHONE)) this.fromPhone(ws, message)
   }
 
   private fromComputer(message: string | ArrayBuffer): void {

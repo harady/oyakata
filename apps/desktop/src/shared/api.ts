@@ -1051,6 +1051,11 @@ export interface OyakataApi {
   findInChat(sessionId: string, vendor: VendorId, vendorSessionId: string, query: string, ranges: [number, number | null][]): Promise<ChatFound | null>
   /** An outline of a conversation, turn by turn, to tell how long the parts a chat has not read would be. */
   outlineChat(vendor: VendorId, vendorSessionId: string): Promise<ChatOutline | null>
+  /**
+   * What some turns show first and last, without the rest: the question and the last reply at the
+   * lines given (where each starts in the file, as in the outline; -1: none), without pictures.
+   */
+  glimpseChat(vendor: VendorId, vendorSessionId: string, turns: [question: number, reply: number][]): Promise<ChatEntry[][] | null>
   /** A whole conversation, read once, and where its file is (for a handoff). */
   readConversation(vendor: VendorId, vendorSessionId: string): Promise<{ entries: ChatEntry[]; path: string | null }>
   /** Some tool calls of a conversation read again in full, with their results (the page keeps old ones short). */

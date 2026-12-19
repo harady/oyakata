@@ -21,6 +21,8 @@ export interface ChatOutline {
   /** Its last reply's width in characters and its line breaks; -1: none. */
   reply: number[]
   replyBreaks: number[]
+  /** Where that reply's line starts in the file; -1: none. */
+  replyAt: number[]
 }
 
 /** How wide a text is, counting a character as wide as two (Japanese, Chinese, Korean) twice, and its line breaks. */

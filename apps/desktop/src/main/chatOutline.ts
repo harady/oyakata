@@ -53,7 +53,7 @@ const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve))
 
 function fresh(): Outlining {
   return {
-    outline: { size: 0, at: [], ask: [], askBreaks: [], pictures: [], steps: [], reply: [], replyBreaks: [] },
+    outline: { size: 0, at: [], ask: [], askBreaks: [], pictures: [], steps: [], reply: [], replyBreaks: [], replyAt: [] },
     replies: [],
     reading: null,
   }
@@ -68,6 +68,7 @@ function startTurn(o: Outlining, at: number, ask: number, askBreaks: number, pic
   t.steps.push(0)
   t.reply.push(-1)
   t.replyBreaks.push(0)
+  t.replyAt.push(-1)
   o.replies.push(0)
 }
 
@@ -82,13 +83,14 @@ function noteOther(o: Outlining): void {
   if (o.outline.at.length) o.outline.steps[o.outline.at.length - 1] = 1
 }
 
-function noteReply(o: Outlining, text: string): void {
+function noteReply(o: Outlining, text: string, at: number): void {
   const i = lastTurn(o)
   const { width, breaks } = textWidth(text)
   // An earlier reply of the turn is folded with its steps.
   if (++o.replies[i]! > 1) o.outline.steps[i] = 1
   o.outline.reply[i] = width
   o.outline.replyBreaks[i] = breaks
+  o.outline.replyAt[i] = at
 }
 
 /** A line too long to parse (see PARSED_MAX), by its start: a question with a picture, or the result of a call that gave one. */
@@ -115,7 +117,7 @@ function outlineLines(o: Outlining, vendor: ChatVendor, data: Buffer, base: numb
       if (e.kind === 'user') {
         const { width, breaks } = textWidth(e.text)
         startTurn(o, base + start, width, breaks, e.images.length)
-      } else if (e.kind === 'text') noteReply(o, e.text)
+      } else if (e.kind === 'text') noteReply(o, e.text, base + start)
       else if (e.kind === 'tool' || e.kind === 'tool-result') noteOther(o)
     }
   }

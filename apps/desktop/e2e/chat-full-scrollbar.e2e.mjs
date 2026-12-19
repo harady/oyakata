@@ -13,9 +13,10 @@ import assert from 'node:assert/strict'
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { dragThumb, nextFrame } from './dragThumb.mjs'
 import { tempFolder } from './testData.mjs'
 
 /** The most of the main thread's own CPU time between two looks 10 ms apart. */
@@ -196,30 +197,36 @@ try {
   // staying under the pointer, and on its turn there once let go.
   const box = await list.boundingBox()
   const x = box.x + box.width - 6
-  // Still being dragged, far at every move: at each frame painted, rows are on the screen (those
-  // shown stay until the ones for where the thumb has got to are read), not empty room.
+  // Still being dragged, far at every move: at each frame painted, the turns at the thumb's place are
+  // on the screen (read without the rest of their part, and drawn over the list), not empty room.
   await page.mouse.move(x, box.y + box.height - 24)
   await page.mouse.down()
-  await page.mouse.move(x, box.y + box.height * 0.6, { steps: 8 })
+  await dragThumb(page, x, box.y + box.height - 24, box.y + box.height * 0.6, 8)
   await page.waitForTimeout(1000)
   let withRows = 0
+  let furthest = 0
   for (let i = 0; i < 40; i++) {
     await page.mouse.move(x, box.y + box.height * (i % 2 ? 0.55 - i / 100 : 0.2 + i / 100))
-    withRows += await list.evaluate(async (el) => {
+    const { question, at } = await list.evaluate(async (el) => {
       await new Promise((r) => requestAnimationFrame(() => setTimeout(r)))
       const view = el.getBoundingClientRect()
-      return [...el.children].some((c) => !c.classList.contains('chat-history-space') && c.getBoundingClientRect().bottom > view.top && c.getBoundingClientRect().top < view.bottom)
+      const over = el.closest('.chat').querySelector('.chat-peek-rows')
+      const row = [...(over ?? el).children].find((c) => /(Question|Answer) \d+/.test(c.textContent) && c.getBoundingClientRect().bottom > view.top && c.getBoundingClientRect().top < view.bottom)
+      return { question: Number(row?.textContent.match(/(?:Question|Answer) (\d+)/)[1] ?? -1), at: el.scrollTop / (el.scrollHeight - el.clientHeight) }
     })
+    if (question >= 0) withRows++
+    furthest = Math.max(furthest, Math.abs(question / TURNS - at))
   }
   await page.mouse.up()
-  console.log(`dragged on without resting: rows in view ${withRows} times of 40`)
-  assert.equal(withRows, 40, 'rows stay on the screen while the thumb is still being dragged')
+  console.log(`dragged on without resting: rows in view ${withRows} times of 40, at most ${(furthest * 100).toFixed(1)}% of the conversation from the thumb's place`)
+  assert.equal(withRows, 40, 'rows are on the screen while the thumb is still being dragged')
+  assert.ok(furthest < 0.03, 'those at the thumb\'s place')
   await page.getByRole('button', { name: 'Jump to the latest' }).click()
   await list.getByText(`Answer ${TURNS - 1},`).waitFor({ timeout: 30_000 })
   await page.waitForTimeout(1000)
   await page.mouse.move(x, box.y + box.height - 24)
   await page.mouse.down()
-  await page.mouse.move(x, box.y + box.height * 0.5, { steps: 8 })
+  await dragThumb(page, x, box.y + box.height - 24, box.y + box.height * 0.5, 8)
   await page.waitForTimeout(2000)
   const under = await geometry()
   await page.mouse.up()
@@ -233,6 +240,37 @@ try {
   assert.ok(Math.abs(leftAt - heldAt) < 0.05, 'let go, the view stays there')
   assert.ok(Math.abs(question / TURNS - leftAt) < 0.1, `the turns there: question ${question}`)
 
+  // From there, in the middle of what is read, down to the end of the track: the end is read again
+  // and followed, so what is said next comes into view.
+  await page.mouse.move(x, box.y + box.height * 0.5)
+  await page.mouse.down()
+  await dragThumb(page, x, box.y + box.height * 0.5, box.y + box.height + 30, 8)
+  await page.waitForTimeout(300)
+  await page.mouse.up()
+  const inView = (text) => list.evaluate((el, text) => {
+    const view = el.getBoundingClientRect()
+    return !el.closest('.chat').querySelector('.chat-peek') && [...el.children].some((c) => c.textContent.includes(text) && c.getBoundingClientRect().bottom > view.top && c.getBoundingClientRect().top < view.bottom)
+  }, text)
+  const soon = async (text) => {
+    for (let i = 0; i < 100; i++) {
+      if (await inView(text)) return true
+      await page.waitForTimeout(100)
+    }
+    return false
+  }
+  assert.ok(await soon(`Answer ${TURNS - 1},`), 'dragged to the end from the middle: the last answer is in view')
+  assert.equal(await page.getByRole('button', { name: 'Jump to the latest' }).count(), 0, 'and the end is followed')
+  const said = [
+    { type: 'user', uuid: 'u-after', message: { role: 'user', content: 'One more question' } },
+    { type: 'assistant', uuid: 't-after', message: { content: [{ type: 'text', text: 'One more answer.\n\n' + 'A line of it.\n\n'.repeat(30) + 'The end of it.' }] } },
+  ]
+  appendFileSync(join(projects, `${big}.jsonl`), said.map((l) => JSON.stringify(l)).join('\n') + '\n')
+  assert.ok(await soon('The end of it.'), 'what is said next comes into view')
+  await page.waitForTimeout(300)
+  const followed = await geometry()
+  assert.ok(followed.height - followed.top - followed.view < 60, 'the view at its end')
+  console.log('dragged to the end from the middle: the end is read again, and followed')
+
   // Parts that come late, as on a slow computer: the thumb rests, or is let go, before the part for
   // its place is in. The one asked for on the way is not where the view is left.
   await app.evaluate(({ ipcMain }) => {
@@ -245,7 +283,9 @@ try {
   })
   for (const { delay, rest } of [{ delay: 600, rest: 3000 }, { delay: 1500, rest: 100 }]) {
     await app.evaluate((_, ms) => { globalThis.partDelay = ms }, delay)
-    await page.getByRole('button', { name: 'Jump to the latest' }).click()
+    // At the end already, the first time round.
+    const latest = page.getByRole('button', { name: 'Jump to the latest' })
+    if (await latest.count()) await latest.click()
     await list.getByText(`Answer ${TURNS - 1},`).waitFor({ timeout: 30_000 })
     await page.waitForTimeout(1000)
     await page.mouse.move(x, box.y + box.height - 24)
@@ -253,6 +293,7 @@ try {
     // A step at a time, so that a part is asked for on the way.
     for (let i = 1; i <= 8; i++) {
       await page.mouse.move(x, box.y + box.height - 24 - (box.height / 2 - 24) * (i / 8))
+      await nextFrame(page)
       await page.waitForTimeout(60)
     }
     await page.waitForTimeout(rest)

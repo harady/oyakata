@@ -3,11 +3,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject, type UIEvent } from 'react'
 import { flushSync } from 'react-dom'
 import type { ChatShown, Session } from '@oyakata/core'
-import { turnAtHeight, turnFrom, turnTops } from '../../shared/chatOutline'
+import { turnAtHeight, turnFrom, turnTops, type ChatOutline } from '../../shared/chatOutline'
 import { rangeOfChatMatch, type ChatFindMatch } from './chatFind'
 import { RowHeights, rowAtHeight, widthStep } from './chatHeights'
 import { conversationFor, dropPart, readEarlier, readLater, readLatest, readPart, type useConversation } from './chatConversation'
 import { EndGlide } from './chatEndGlide'
+import { drawPlace, type ChatPeekHandle, type PeekRow } from './chatPeek'
+import { HeldPlaces, lineAt } from './chatPlaces'
 import { chatViews } from './chatViewState'
 import { logPageProblem } from './pageProblems'
 
@@ -51,6 +53,27 @@ function glides(): boolean {
  */
 const SETTLING_PASSES = 15
 const MOST_PASSES = 30
+
+/** The scrollbar is let go by then, with no frame drawn since (see onMouseDown). */
+const LET_GO_WAIT_MS = 100
+/**
+ * What tells that the scrollbar is not held any more. Not every way a drag ends is told with the
+ * button let go (the system may take the pointer away): whatever the person does next tells it too.
+ * The page hears of nothing but the button while a thumb is dragged.
+ */
+const LET_GO_BY = ['mouseup', 'pointerup', 'pointercancel', 'mousedown', 'wheel', 'keydown', 'blur', 'visibilitychange'] as const
+
+/** The conversation as the scrollbar's thumb was taken hold of (see chatPlaces.ts), in pieces: turns not read, the rows, turns not read, the list's end. */
+interface HeldView {
+  places: HeldPlaces
+  outline: ChatOutline | undefined
+  /** How many turns are before the rows, and the first of those after them. */
+  turns: number
+  later: number
+  blocks: readonly ChatShown[]
+  /** Where in the file the rows start. */
+  before: number
+}
 
 /** A block's key on the page, which stays as other blocks come and go. */
 export function blockKey(block: { kind: string; id: string }): string {
@@ -112,17 +135,25 @@ export function useChatWindow(props: {
   useEffect(() => () => {
     if (goingTimer.current) clearTimeout(goingTimer.current)
   }, [])
-  // The scrollbar held with the mouse (see onMouseDown): the view is the pointer's then. The app
-  // puts it nowhere, and keeps the list as tall as it was (see keepHeight): the thumb would leave
-  // the pointer behind, put elsewhere, or as the browser drops a move after each change of height.
+  // The scrollbar held with the mouse (see onMouseDown): the list is the pointer's then. The app
+  // scrolls it nowhere, and keeps it as tall as it was (see keepHeight): the thumb would leave the
+  // pointer behind, put elsewhere, or as the browser drops a move after each change of height. The
+  // conversation at the thumb's place is drawn over it instead (see showPlace), and the list is
+  // taken there once the thumb is let go (see letGo).
   const heldHeight = useRef(0)
   const heldPadding = useRef(0)
-  const heldPaddingTop = useRef(0)
   const held = useRef<(() => void) | null>(null)
-  // Held, in a long conversation read in part: the row kept on the screen, and how far down
-  // the view it starts (see pin). Without it, only empty room shows until the button is let go: the
-  // thumb moves on before a part asked for comes.
-  const pinned = useRef<{ key: string; offset: number } | null>(null)
+  const heldView = useRef<HeldView | null>(null)
+  const peekRef = useRef<ChatPeekHandle>(null)
+  // The rows drawn over the list that are on screen; null while the list itself is seen.
+  const peeked = useRef<PeekRow[] | null>(null)
+  // What the thumb's place shows was not here yet: what was drawn before stays until it is.
+  const missed = useRef(false)
+  const closePeek = () => {
+    peeked.current = null
+    missed.current = false
+    peekRef.current?.clear()
+  }
   const [letGoes, setLetGoes] = useState(0)
   useEffect(() => () => held.current?.(), [])
   // Following the end as a reply comes in: a few lines more are glided to (see chatEndGlide.ts).
@@ -133,11 +164,14 @@ export function useChatWindow(props: {
   ))
   useEffect(() => () => endGlide.stop(), [endGlide])
   const followLatest = () => {
-    // From a part away from the end (see readPart): the end is read again.
+    // From a part away from the end (see readPart): the end is read again. What the thumb showed there
+    // stays over the list until it is here.
+    if (after === null) closePeek()
     readLatest(conversationFor(session))
     stick.current = true
     reading.current = []
     jump.current = null
+    landing.current = null
     chatViews.set(session.id, { atEnd: true, from: null, index: -1, top: 0 })
     setAtEnd(true)
     setRange(null)
@@ -224,10 +258,6 @@ export function useChatWindow(props: {
     const keep = selectedIn(el) || passes.current.count > SETTLING_PASSES
     let want = { start: Math.max(0, view.first - CHAT_OVERSCAN), end: Math.min(count, view.last + 1 + CHAT_OVERSCAN) }
     if (keep) want = { start: Math.min(want.start, start), end: Math.max(want.end, end) }
-    // The row kept in place while the scrollbar is held stays drawn: with no room to move it by, the
-    // view is not on it, and the rows there and those around it would take turns without end.
-    const kept = held.current && pinned.current ? blocks.findIndex((b) => blockKey(b) === pinned.current!.key) : -1
-    if (kept >= 0 && (kept < want.start || kept >= want.end)) return
     if (range === null && stick.current) {
       // Following the end: the last rows, from a few above the view.
       const short = start > Math.max(0, view.first - CHAT_SLACK)
@@ -286,7 +316,10 @@ export function useChatWindow(props: {
     }
     void readPart(c, want.at)
     // Read meanwhile (what came after the items reached it): nothing to go to.
-    if (c.partAt !== want.at) landing.current = null
+    if (c.partAt !== want.at) {
+      landing.current = null
+      closePeek()
+    }
   }
   /** In a part not read, and none of what is read in view: that part is gone to (see goToUnread). */
   const inUnread = (el: HTMLElement): boolean => {
@@ -330,32 +363,6 @@ export function useChatWindow(props: {
   const redraw = (change: () => void) => {
     if (passes.current.count < MOST_PASSES) change()
   }
-  // A part read while the scrollbar is held: its rows are shown in the view. It may come after the
-  // thumb has moved on: where the thumb is now is shown if that is read by then, else asked for.
-  useLayoutEffect(() => {
-    if (!held.current || !landed) return
-    roomsAsDrawn()
-    if (landing.current?.at === landed.at) landing.current = null
-    const y = lastTop.current
-    const unreadThere = unreadAt(y, heldHeight.current)
-    let index: number
-    if (unreadThere) {
-      goToUnread(unreadThere.where, unreadThere.into)
-      // Until it comes, this part's rows. A line that shows nothing of its own names no row: the
-      // part is read around it, so its middle.
-      const found = landed.key ? landedBlock(landed.key) : -1
-      index = found < 0 ? Math.floor(blocks.length / 2) : found
-    } else {
-      if (landing.current) {
-        dropPart(conversationFor(session), landing.current.at)
-        landing.current = null
-      }
-      index = Math.min(blocks.length - 1, rowAtHeight(tops, y - unreadAbove))
-    }
-    if (!blocks[index]) return
-    pinned.current = { key: blockKey(blocks[index]!), offset: 0 }
-    if (index < start || index >= end) redraw(() => setRange(windowAround(index)))
-  }, [landed])
   // Gone to a part (see goToUnread): the view where it was scrolled to in it, once the turn is drawn.
   useLayoutEffect(() => {
     const want = landing.current
@@ -367,7 +374,7 @@ export function useChatWindow(props: {
       if (want.at >= props.conversation.before && (props.conversation.after === null || want.at < props.conversation.after) && !unreadAt(el.scrollTop, el.scrollHeight)) {
         landing.current = null
         readAtScroll(el)
-      }
+      } else if (!goingTimer.current && readingFile !== 'part') landing.current = null // It could not be read.
       return
     }
     const index = landed.key ? landedBlock(landed.key) : -1
@@ -386,37 +393,28 @@ export function useChatWindow(props: {
     lastTop.current = el.scrollTop
     rememberView(noteReading(el))
     fitWindow(el)
-  }, [landed, blocks, start, end, loaded, letGoes])
+  }, [landed, blocks, start, end, loaded, letGoes, readingFile])
+  // The list is where the thumb was let go: it is seen again.
+  useLayoutEffect(() => {
+    if (peeked.current && loaded && !held.current && !landing.current && !jump.current) closePeek()
+  })
 
   /** The rooms as tall as they are drawn again, not as they were made while the scrollbar was held. */
   const roomsAsDrawn = () => {
     for (const room of [beforeRef.current, afterRef.current]) if (room) room.style.flexBasis = ''
-    if (listRef.current) {
-      listRef.current.style.paddingBottom = ''
-      listRef.current.style.paddingTop = ''
-    }
+    listRef.current?.style.removeProperty('--held-height')
   }
-  // Rows drawn as the view passes are not as tall as the room estimated for them: while the
-  // scrollbar is held, the room below the rows, then above, gives or takes the difference. Their
-  // flex basis, which stands in for the height set as they are drawn until it is cleared. (A
-  // negative margin would not do: the list goes no shorter than where its last box ends.) With the
-  // last row drawn there is no room below it: the list's own padding takes its place, as all of it
-  // above would push the rows out of the view.
+  // The list changes while the scrollbar is held too (a reply comes in, a part is read): the room
+  // below the rows, then above, gives or takes the difference. Their flex basis, which stands in
+  // for the height set as they are drawn until it is cleared. (A negative margin would not do: the
+  // list goes no shorter than where its last box ends.) Nor is it shorter for a moment, before this
+  // is heard of: the browser would move a view at its end up right then, and the end would not be
+  // followed. --held-height keeps it (see styles.css); what it holds is kept a pixel shorter, as
+  // heights are told in whole pixels.
   const keepHeight = (el: HTMLElement) => {
-    // What the padding was given goes to the room below once there is one, before anything is laid out
-    // without it: the list shorter for a moment would move the view.
-    const given = el.style.paddingBottom ? parseFloat(el.style.paddingBottom) - heldPadding.current : 0
-    const below = afterRef.current
-    if (below && given > 0) {
-      below.style.flexBasis = `${below.offsetHeight + given}px`
-      el.style.paddingBottom = ''
-    }
-    let off = heldHeight.current - el.scrollHeight
-    if (!below && off) {
-      const next = Math.max(0, given + off)
-      el.style.paddingBottom = `${heldPadding.current + next}px`
-      off -= next - given
-    }
+    const last = el.lastElementChild as HTMLElement | null
+    if (!last) return
+    let off = heldHeight.current - 1 - (last.offsetTop + last.offsetHeight + heldPadding.current)
     for (const room of [afterRef.current, beforeRef.current]) {
       if (!room || !off) continue
       const was = room.offsetHeight
@@ -425,65 +423,80 @@ export function useChatWindow(props: {
       off -= next - was
     }
   }
-  // Moves the rooms so that the pinned row is where it was on the screen, however far the view has
-  // been scrolled since, the list as tall as before. With the first row drawn there is no room above
-  // it: the list's own padding takes its place, as at the bottom (see keepHeight). Without it, rows
-  // drawn shorter than estimated left the pinned row above the view, and only empty room in it.
-  const pin = (el: HTMLElement) => {
-    if (!pinned.current) return
-    const room = beforeRef.current
-    const given = el.style.paddingTop ? parseFloat(el.style.paddingTop) - heldPaddingTop.current : 0
-    // What the padding was given goes to the room above once there is one; the rows stay where they are.
-    if (room && given > 0) {
-      room.style.flexBasis = `${room.offsetHeight + given}px`
-      el.style.paddingTop = ''
+  // The conversation as it is now, in pieces, as the thumb is taken hold of.
+  const takePlaces = (el: HTMLElement): HeldView => {
+    measureRows(el)
+    const rowTops = heights.tops(blocks, blockKey)
+    const turns = unread?.first ?? 0
+    const later = unread?.last ?? 0
+    const more = unread ? unread.tops.length - 1 - later : 0
+    const count = turns + blocks.length + more + 1
+    const pieces = new Float64Array(count + 1)
+    const start0 = parseFloat(getComputedStyle(el).paddingTop) || 0
+    for (let i = 0; i < turns; i++) pieces[i] = start0 + unread!.tops[i]! * unread!.scale
+    const rowsStart = start0 + unreadAbove
+    for (let i = 0; i < blocks.length; i++) pieces[turns + i] = rowsStart + rowTops[i]!
+    const rowsEnd = rowsStart + rowTops[blocks.length]!
+    for (let i = 0; i < more; i++) pieces[turns + blocks.length + i] = rowsEnd + (unread!.tops[later + i]! - unread!.tops[later]!) * unread!.scale
+    // What is below them all: the working row, a reply coming in.
+    const gap = parseFloat(getComputedStyle(el).rowGap) || 0
+    const last = afterRef.current ?? blockElement(onPage.length - 1)
+    const belowTop = last ? last.offsetTop + last.offsetHeight + gap : rowsEnd + unreadBelow
+    pieces[count - 1] = rowsEnd + unreadBelow
+    pieces[count] = pieces[count - 1]! + Math.max(0, el.scrollHeight - belowTop)
+    // What is at the thumb's line, so that the same is drawn there.
+    const y = el.scrollTop + lineAt(el.scrollTop, el.scrollHeight - el.clientHeight, el.clientHeight)
+    const first = blockElement(0)
+    let shown = y
+    if (y >= belowTop) shown = pieces[count - 1]! + (y - belowTop)
+    else if (afterRef.current && y >= afterRef.current.offsetTop) shown = Math.min(pieces[count - 1]!, pieces[turns + end]! + (y - afterRef.current.offsetTop))
+    else if (first && y < first.offsetTop) shown = Math.min(pieces[turns + start]!, y)
+    else if (first) {
+      let i = 0
+      while (i + 1 < onPage.length && blockElement(i + 1)!.offsetTop <= y) i++
+      shown = pieces[turns + start + i]! + (y - blockElement(i)!.offsetTop)
     }
-    // The pinned row gone with the items it was among (another part took their place): the first
-    // drawn takes over. One still among them is about to be drawn (see the effect on `landed`).
-    if (onPage[0] && !blocks.some((b) => blockKey(b) === pinned.current!.key)) pinned.current = { key: blockKey(onPage[0]), offset: 0 }
-    const at = pinned.current
-    const index = onPage.findIndex((b) => blockKey(b) === at.key)
-    const block = index < 0 ? undefined : blockElement(index)
-    if (!block) return
-    const off = block.offsetTop - el.scrollTop - at.offset
-    if (Math.abs(off) < 1) return
-    if (room) room.style.flexBasis = `${Math.max(0, room.offsetHeight - off)}px`
-    else el.style.paddingTop = `${heldPaddingTop.current + Math.max(0, given - off)}px`
-    keepHeight(el)
+    return { places: new HeldPlaces(pieces, el.scrollTop, shown), outline: unread ? outline : undefined, turns, later, blocks, before }
   }
-  // The first row on the screen as the view stood at `top`, to pin there.
-  const rowOnScreen = (el: HTMLElement, top: number) => {
-    for (let i = 0; i < onPage.length; i++) {
-      const row = blockElement(i)
-      if (!row || row.offsetTop >= top + el.clientHeight) return null
-      if (row.offsetTop + row.offsetHeight > top) return { key: blockKey(onPage[i]!), offset: row.offsetTop - top }
-    }
-    return null
+  /** The turn a piece of the held view is, when it is one not read. */
+  const turnOf = (h: HeldView, piece: number): number | null => {
+    if (piece < h.turns) return piece
+    const turn = h.later + piece - h.turns - h.blocks.length
+    return h.outline && piece >= h.turns + h.blocks.length && turn < h.outline.at.length ? turn : null
   }
-  // The scrollbar held, and moved to `el.scrollTop`: the rows for that place are shown in the view,
-  // pinned there. Those of a part not read come a moment later (see the effect on `landed`); the
-  // rows on the screen (as it stood at `from`) stay until then.
-  const scrub = (el: HTMLElement, from: number) => {
-    stick.current = false
-    setAtEnd(false)
-    const top = el.scrollTop
-    const unreadThere = unreadAt(top, el.scrollHeight)
-    if (unreadThere) {
-      // With none on the screen (the view left the rows before they could be pinned): the first drawn.
-      pinned.current ??= rowOnScreen(el, from) ?? (onPage[0] ? { key: blockKey(onPage[0]), offset: 0 } : null)
-      pin(el)
-      goToUnread(unreadThere.where, unreadThere.into)
-      return
-    }
-    if (landing.current) {
-      dropPart(conversationFor(session), landing.current.at)
-      landing.current = null
-    }
-    const index = Math.min(blocks.length - 1, rowAtHeight(tops, top - unreadAbove))
-    if (index < 0) return
-    pinned.current = { key: blockKey(blocks[index]!), offset: 0 }
-    flushSync(() => setRange(windowAround(index)))
-    keepViewNow.current()
+  const rowsOfPiece = (h: HeldView, piece: number): readonly ChatShown[] | undefined => {
+    const turn = turnOf(h, piece)
+    if (turn === null) return h.blocks.slice(piece - h.turns, piece - h.turns + 1)
+    const shown = conversationFor(session).glimpses.of(h.outline!, turn)
+    // The turn the rows start in: what they have of it is theirs.
+    return shown && piece === h.turns - 1 && h.outline!.replyAt[turn]! >= h.before ? shown.filter((b) => b.kind === 'user') : shown
+  }
+  // The thumb held, and the list scrolled by it: the conversation there, drawn over the list in the same frame.
+  const showPlace = (el: HTMLElement) => {
+    const h = heldView.current
+    const peek = peekRef.current
+    if (!h || !peek || !el.clientHeight) return
+    const view = { width: el.clientWidth, height: el.clientHeight }
+    const most = el.scrollHeight - el.clientHeight
+    const draw = (top: number) => drawPlace(peek, h.places, h.places.at(top, most), lineAt(top, most, view.height), view, (piece) => rowsOfPiece(h, piece), blockKey)
+    const drawn = draw(el.scrollTop)
+    missed.current = !drawn
+    // Not here yet: what is on screen stays, from the start (the list scrolls away under it).
+    if (drawn) peeked.current = drawn
+    else peeked.current ??= draw(h.places.takenAt)
+    readGlimpses(h, h.places.at(el.scrollTop, most).piece)
+  }
+  // The turns not read around a piece, then the others: for the thumb to find them here.
+  const readGlimpses = (h: HeldView, piece: number) => {
+    if (!h.outline || !held.current) return
+    const turn = turnOf(h, piece) ?? (piece < h.turns + h.blocks.length ? h.turns - 1 : h.outline.at.length - 1)
+    conversationFor(session).glimpses.read(h.outline, turn, () => {
+      if (held.current && missed.current) showPlaceNow.current()
+    })
+  }
+  const showPlaceNow = useRef(() => {})
+  showPlaceNow.current = () => {
+    if (listRef.current) showPlace(listRef.current)
   }
   // When the conversation changes: the newest in view while following the end; else the block
   // being read where it was.
@@ -495,29 +508,8 @@ export function useChatWindow(props: {
       // Hidden meanwhile: nothing is laid out to go by.
       if (!el.clientHeight) return
       keepHeight(el)
-      // The pinned row not drawn yet: its rows first, not those where the view is estimated to be.
-      const at = pinned.current ? blocks.findIndex((b) => blockKey(b) === pinned.current!.key) : -1
-      if (at >= 0 && (at < start || at >= end)) {
-        redraw(() => setRange(windowAround(at)))
-        return
-      }
-      pin(el)
-      // The row on the screen stays there as those around it are drawn, at heights other than
-      // estimated: going on from where that leaves the view, each drawing would ask for other rows.
-      // With none there (the view in room keepHeight added), the row for its place in the whole list.
-      if (!pinned.current && blocks.length && !unreadAt(el.scrollTop, el.scrollHeight)) {
-        pinned.current = rowOnScreen(el, el.scrollTop)
-        if (!pinned.current) {
-          const index = Math.min(blocks.length - 1, rowAtHeight(tops, el.scrollTop - unreadAbove))
-          pinned.current = { key: blockKey(blocks[index]!), offset: 0 }
-          if (index < start || index >= end) {
-            redraw(() => setRange(windowAround(index)))
-            return
-          }
-          pin(el)
-        }
-      }
-      fitWindow(el)
+      // Drawn again for what changed (the view's size, a reply coming in), once this is.
+      if (peeked.current) queueMicrotask(() => { if (held.current) showPlaceNow.current() })
       return
     }
     if (stick.current) {
@@ -566,7 +558,7 @@ export function useChatWindow(props: {
   useEffect(() => {
     const el = listRef.current
     // Going to a part not read (see goToUnread): not what is next to the items.
-    // Held, the thumb says where to read (see scrub): reading next to the items would only be in its way.
+    // Held, the list stays as it is.
     if (!el || !loaded || readingFile || landing.current || held.current) return
     const unfilled = el.scrollHeight - unreadAbove - unreadBelow <= el.clientHeight + EARLIER_AT_PX
     // By where the view is, not by which rows are drawn: only those near it are (see fitWindow).
@@ -687,7 +679,7 @@ export function useChatWindow(props: {
       const index = top === 0 ? 0 : Math.max(0, Math.min(blocks.length - 1, rowAtHeight(tops, y)))
       const inset = top === 0 ? null : Math.max(0, y - tops[index]!)
       reading.current = []
-      jump.current = held.current ? null : { index, inset }
+      jump.current = { index, inset }
       redraw(() => setRange(windowAround(index, inset ?? 0)))
       return
     }
@@ -713,8 +705,12 @@ export function useChatWindow(props: {
     matchShown.current = key
     stick.current = false
     setAtEnd(false)
-    // The scrollbar held meanwhile: the match is the row to keep, not the one the thumb was on.
-    if (held.current) pinned.current = { key: blockKey(blocks[blockIndex]!), offset: 44 }
+    // The scrollbar held meanwhile: the match is what to show, not the thumb's place.
+    if (held.current || peeked.current) {
+      held.current?.()
+      roomsAsDrawn()
+      closePeek()
+    }
     if (blockIndex < start || blockIndex >= end) {
       redraw(() => setRange(windowAround(blockIndex)))
       return
@@ -736,27 +732,17 @@ export function useChatWindow(props: {
     const el = e.currentTarget
     if (!loaded || el.scrollTop === lastTop.current) return
     const near = el.scrollHeight - el.scrollTop - el.clientHeight < 60
+    // Held: the thumb's place is shown over the list, which goes there once it is let go (see letGo).
+    if (held.current) {
+      heldTo(el)
+      return
+    }
+    // Scrolled on before the place the thumb was let go at was read: it is not gone to.
+    if (peeked.current) closePeek()
     // Up during a glide to the end, however little: the person's, as the glide only goes down. It
     // stops the glide before anything below takes the view back to the end.
     const movedUp = endGlide.heardUp(el.scrollTop, lastTop.current, el.scrollHeight - el.clientHeight) || el.scrollTop < lastTop.current - 1
-    const from = lastTop.current
     lastTop.current = el.scrollTop
-    // Held in a long conversation read in part: the thumb says where, and the rows stay on the screen.
-    if (held.current && (unreadAbove > 0 || unreadBelow > 0)) {
-      if (!near) {
-        scrub(el, from)
-        return
-      }
-      // Dragged to the end: the rows there, not those pinned on the way.
-      if (pinned.current) {
-        pinned.current = null
-        roomsAsDrawn()
-        keepHeight(el)
-      }
-    }
-    // Held, with the whole conversation read: the rows pass as the thumb moves, and the one now on
-    // the screen stays there as others are drawn (see keepView).
-    else if (held.current) pinned.current = rowOnScreen(el, el.scrollTop)
     // Far into a part not read (the scrollbar dragged there): that part, not the one next to what is read.
     if (inUnread(el)) return
     // Back to what is read before the part scrolled to came: it is not gone to.
@@ -768,7 +754,7 @@ export function useChatWindow(props: {
     if (later && el.scrollHeight - unreadBelow - el.scrollTop - el.clientHeight < EARLIER_AT_PX) void readLater(conversationFor(session))
     // Following the end and not moved up, yet not at it: what is there grew before this
     // scroll was heard of (a long conversation arriving, a picture laid out). On to the end.
-    if (stick.current && !near && !movedUp && !held.current) {
+    if (stick.current && !near && !movedUp) {
       el.scrollTop = el.scrollHeight
       lastTop.current = el.scrollTop
       return
@@ -791,49 +777,104 @@ export function useChatWindow(props: {
     // Drawn in this frame: a frame later, a view dragged past the rows drawn is painted without them.
     flushSync(() => readAtScroll(el))
   }
-  // Let go of the scrollbar: what is in view now is what is read, and kept in place again.
+  // The thumb held, and the list scrolled by it. At the end of the track is the end of the whole
+  // conversation, whichever part of it is read: let go there, it is followed (see letGo).
+  const heldTo = (el: HTMLElement) => {
+    lastTop.current = el.scrollTop
+    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
+    setAtEnd(stick.current)
+    showPlace(el)
+  }
+  // Let go of the scrollbar: the list is taken to what was drawn over it, and kept in place again.
   const letGo = useRef(() => {})
   letGo.current = () => {
     const el = listRef.current
-    const wasPinned = pinned.current
-    pinned.current = null
-    // Let go before the part for the thumb's place came: the view goes there as it comes, not back
-    // to the rows kept on the screen meanwhile.
-    const unreadThere = el && wasPinned ? unreadAt(el.scrollTop, el.scrollHeight) : null
-    if (unreadThere) {
-      reading.current = []
-      jump.current = null
-      goToUnread(unreadThere.where, unreadThere.into)
-    } else if (el && loaded && !stick.current) readAtScroll(el)
+    const h = heldView.current
+    // Scrolled since the last it was heard of: where the thumb was let go is what counts.
+    if (el && h && el.clientHeight && el.scrollTop !== lastTop.current) heldTo(el)
+    const rows = peeked.current
     roomsAsDrawn()
-    keepViewNow.current()
     setLetGoes((n) => n + 1)
+    if (!el || !h || !rows) {
+      keepViewNow.current()
+      return
+    }
+    // Where the list is as it is drawn again: not scrolled by the person from here.
+    lastTop.current = el.scrollTop
+    if (stick.current) {
+      followLatest()
+      return
+    }
+    reading.current = []
+    const row = missed.current ? undefined : rows[0]
+    const index = row ? landedBlock(row.key) : -1
+    if (row && index >= 0) {
+      jump.current = { index, inset: -row.top }
+      flushSync(() => setRange(windowAround(index, Math.max(0, -row.top))))
+      keepViewNow.current()
+      closePeek()
+      return
+    }
+    const turn = row ? turnOf(h, row.piece) : null
+    if (row && turn !== null) {
+      // In a part not read: it is read around that row's line, and what is drawn stays until it is here.
+      const asked = row.key.startsWith('user:')
+      landing.current = { at: (asked ? h.outline!.at : h.outline!.replyAt)[turn]!, inset: -row.top }
+      readWanted()
+      return
+    }
+    // Let go before what its place shows came: the list goes there as it does when scrolled there.
+    const unreadThere = unreadAt(el.scrollTop, el.scrollHeight)
+    if (unreadThere) goToUnread(unreadThere.where, unreadThere.into)
+    else {
+      closePeek()
+      if (loaded) readAtScroll(el)
+    }
   }
   const onMouseDown = (e: MouseEvent<HTMLDivElement>) => {
     const el = e.currentTarget
     // On its scrollbar: the list itself, right of what it shows.
     if (e.button !== 0 || e.target !== el || e.nativeEvent.offsetX < el.clientWidth) return
     held.current?.()
+    endGlide.stop()
+    // Taken again before the place it was let go at was read: on from there, which is still shown.
+    if (landing.current) {
+      dropPart(conversationFor(session), landing.current.at)
+      landing.current = null
+    }
+    if (!peeked.current || !heldView.current) heldView.current = takePlaces(el)
     heldHeight.current = el.scrollHeight
     heldPadding.current = parseFloat(getComputedStyle(el).paddingBottom) || 0
-    heldPaddingTop.current = parseFloat(getComputedStyle(el).paddingTop) || 0
-    const up = () => {
+    el.style.setProperty('--held-height', `${heldHeight.current}px`)
+    const { glimpses } = conversationFor(session)
+    let frame = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const done = () => {
       held.current?.()
       letGo.current()
+    }
+    // The browser scrolls the list apart from the page, which is told at its next frame: the last
+    // of the drag is there by then. (A window not seen draws no frames.)
+    const up = () => {
+      if (timer) return
+      frame = requestAnimationFrame(done)
+      timer = setTimeout(done, LET_GO_WAIT_MS)
     }
     // The button let go outside the window may not be heard of: seen at the next move without it.
     const move = (m: globalThis.MouseEvent) => {
       if (!(m.buttons & 1)) up()
     }
-    window.addEventListener('mouseup', up, true)
+    for (const what of LET_GO_BY) window.addEventListener(what, up, true)
     window.addEventListener('mousemove', move, true)
-    window.addEventListener('blur', up)
     held.current = () => {
       held.current = null
-      window.removeEventListener('mouseup', up, true)
+      glimpses.stop()
+      cancelAnimationFrame(frame)
+      clearTimeout(timer)
+      for (const what of LET_GO_BY) window.removeEventListener(what, up, true)
       window.removeEventListener('mousemove', move, true)
-      window.removeEventListener('blur', up)
     }
+    readGlimpses(heldView.current, heldView.current.turns)
   }
-  return { listRef, beforeRef, afterRef, atEnd, followLatest, onScroll, onMouseDown, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow }
+  return { listRef, beforeRef, afterRef, peekRef, atEnd, followLatest, onScroll, onMouseDown, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow }
 }

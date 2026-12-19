@@ -884,36 +884,44 @@ function startHostOn(how: HostLaunch): Promise<HostConnection | null> {
       detached: true,
     })
     if (!child) {
+      console.warn('The session host did not start: the system could not start its program')
       resolve(null)
       return
     }
+    const asked = Date.now()
+    let listened = 0
     hostExe = how.exe
     // Held at once, so an app that quits while the host starts stops it too.
     const started = startedProcess(child)
     hostProcess = started
     lastHost = started
     let settled = false
-    const done = (c: HostConnection | null) => {
+    const done = (c: HostConnection | null, why = '') => {
       if (settled) return
       settled = true
       clearTimeout(timer)
       if (!c) {
+        // How far it came: the host ends by itself when no app comes to it in time, so its end alone does not tell.
+        // Nothing to tell when the app, quitting, ended it as it started.
+        const after = (at: number) => `${((at - asked) / 1000).toFixed(1)} s`
+        if (!hostUnavailable) console.warn(`The session host did not start: ${why} after ${after(Date.now())}; ${listened ? `it said it listens after ${after(listened)}` : 'it never said it listens'}`)
         child.kill()
         if (hostProcess === started) hostProcess = null
       }
       resolve(c)
     }
-    const timer = setTimeout(() => done(null), HOST_START_MS)
-    child.on('error', () => done(null))
-    child.on('exit', () => done(null))
+    const timer = setTimeout(() => done(null, 'no answer'), HOST_START_MS)
+    child.on('error', (err: NodeJS.ErrnoException) => done(null, `could not be started (${err.code ?? 'error'})`))
+    child.on('exit', (code, signal) => done(null, `it ended (${signal ?? code})`))
     child.stdout?.setEncoding('utf8')
     child.stdout?.on('data', (text: string) => {
       if (!text.includes('ready')) return
+      listened = Date.now()
       const socket = connect(pipe)
       void greet(socket, token, HOST_START_MS).then((answer) => {
         if (!answer || answer.protocol !== HOST_PROTOCOL) {
           socket.destroy()
-          done(null)
+          done(null, answer ? 'it speaks another protocol' : 'it did not answer')
           return
         }
         child.stdout?.destroy()
