@@ -1,6 +1,6 @@
 import type { IpcMain } from 'electron'
 import { createBot, listBots, newBotConversation, removeBot, updateBot } from '../bots'
-import { allowMoreWakesToday, botFailurePauseIs, botFailureSeen, botUnpaused, botWakeInfo } from '../botWakes'
+import { allowMoreWakesToday, botFailurePauseIs, botFailureSeen, botUnpaused, botWakeInfo, botWorkInUse } from '../botWakes'
 
 /** The bots' records and folders (see bots.ts). Their workbenches and conversations are the page's, in the app's state. */
 export function registerBotsIpc(ipcMain: IpcMain): void {
@@ -14,6 +14,7 @@ export function registerBotsIpc(ipcMain: IpcMain): void {
   ipcMain.handle('bots:new-conversation', (_e, id: unknown) => newBotConversation(id))
   ipcMain.handle('bots:remove', (_e, id: unknown) => removeBot(id))
   ipcMain.handle('bots:wakes', () => Object.fromEntries(listBots().map((b) => [b.id, botWakeInfo(b)])))
+  ipcMain.handle('bots:work-in-use', (_e, sessionId: unknown) => typeof sessionId === 'string' && botWorkInUse(sessionId))
   ipcMain.handle('bots:allow-more', (_e, id: unknown) => {
     if (listBots().some((b) => b.id === id)) allowMoreWakesToday(id as string)
   })

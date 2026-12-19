@@ -68,7 +68,9 @@ export interface BotWakeParts {
   /** What is typed into a session is not the person's: its turn is not theirs to be told of. */
   delegate(sessionId: string): void
   /** Starts the bot's work conversation (`work.sessionId`, made first when new) and gives it `text` once ready: whether it went. */
-  start(bot: Bot, work: { sessionId: string; isNew: boolean; previous?: string }, text: string): Promise<{ ok: true; sent: boolean } | { ok: false; error: string }>
+  start(bot: Bot, work: { sessionId: string; isNew: boolean; previous?: string }, text: string): Promise<{ ok: true; sent: boolean } | { ok: false; error: string; inUse?: true }>
+  /** Whether a work conversation is not to be replaced now, whatever its status: it is shown in a pane, or a message is on its way into it. */
+  inUse(sessionId: string): boolean
   setWorkSession(botId: string, sessionId: string): void
   pause(botId: string): void
   /** Has the bot look around once (main/lookAround.ts): whether it ran. */
@@ -399,6 +401,11 @@ function lookAroundIfDue(bot: Bot, now: number): void {
     .finally(() => looking.delete(bot.id))
 }
 
+/** Whether a work conversation is not to be replaced now (see BotWakeParts.inUse). */
+export function botWorkInUse(sessionId: string): boolean {
+  return parts?.inUse(sessionId) ?? false
+}
+
 /** A work conversation that runs and is not at rest: it is not given more until it is. */
 function isBusy(status: SessionStatus | undefined): boolean {
   return status !== undefined && status !== 'not-started' && status !== 'exited' && !atRest(status)
@@ -412,9 +419,10 @@ async function wake(bot: Bot, k: BotKept, now: number): Promise<void> {
   const message = botWakeMessage([...k.inbox, ...owed])
   try {
     const was = bot.workSessionId ? p.session(bot.workSessionId) : undefined
-    // Replaced, the last one is stopped: not while something it started goes on in the background, which would end with it.
+    // Replaced, the last one is stopped: not while something it started goes on in the background, or a
+    // message is on its way into it, which would end with it; nor taken from a pane it is shown in.
     const last = bot.workSessionId
-    const stale = !last || !was || was.archived === true || (p.status(last) !== 'background' && botWorkConversationStale(k.workStartedAt ?? 0, now, p.context(last)?.used))
+    const stale = !last || !was || was.archived === true || (p.status(last) !== 'background' && !p.inUse(last) && botWorkConversationStale(k.workStartedAt ?? 0, now, p.context(last)?.used))
     let sessionId = bot.workSessionId ?? ''
     if (stale) {
       // Its id is the bot's before the conversation starts, so it starts as the bot's (its role, its permissions).
@@ -425,9 +433,14 @@ async function wake(bot: Bot, k: BotKept, now: number): Promise<void> {
     const start = stale || status === undefined || status === 'not-started' || status === 'exited'
     p.delegate(sessionId)
     let gave: typeof owed = []
-    let result: { ok: true; sent: boolean } | { ok: false; error: string }
-    if (start) result = await p.start(bot, { sessionId, isNew: stale, ...(stale && bot.workSessionId && was ? { previous: bot.workSessionId } : {}) }, message.text)
-    else {
+    let result: Awaited<ReturnType<BotWakeParts['start']>>
+    if (start) {
+      result = await p.start(bot, { sessionId, isNew: stale, ...(stale && last && was && !was.archived ? { previous: last } : {}) }, message.text)
+      // The new one was not made: the last one, as it was, stays the bot's (or it would go on running, no bot's).
+      if (!result.ok && stale && last && was && !was.archived && (result.inUse || !p.session(sessionId))) p.setWorkSession(bot.id, last)
+      // The last one came to be in use meanwhile: given later, not a failure.
+      if (!result.ok && result.inUse) return
+    } else {
       // It runs: typed in only if it is at rest now. Not now (it started a turn, or asks the person): later, not a failure.
       if (!(await p.send(sessionId, message.text))) return
       result = { ok: true, sent: true }

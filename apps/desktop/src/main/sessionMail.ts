@@ -550,6 +550,12 @@ function waitsForTurn(sessionId: string): boolean {
   return !!last && !last.left
 }
 
+/** Whether a message is on its way into a session: held for it, being typed in, or typed in and its turn not begun. Stopped now, it would be lost. */
+export function mailOnItsWay(sessionId: string): boolean {
+  const last = started.get(sessionId)
+  return held.has(sessionId) || typing.has(sessionId) || (!!last && !last.left && Date.now() - last.at < TURN_START_MS)
+}
+
 /**
  * `notNow`: why the window could not type it just now, as it said. `intoTurn`: one at work may yet
  * take it into its turn, its input box not free just now.
