@@ -1,7 +1,7 @@
 {
   "renewal": 1,
-  "why": "The host's script changed only in shared code it is built with: Claude Code's context answer, items, bots and the phone's lists. Of a Claude Code line the host reads only the end of a turn, a question and a plan, read as before; its own files, pipe protocol and hooks are unchanged. Nothing running must move.",
-  "script": "d9d88c531092550c",
+  "why": "Codex's choices for a command approval are read by the app alone; the host takes only the status from that line, as before. The rest of the changes in the shared packages are used by the app, not by the host.",
+  "script": "e8d20cd86af251cd",
   "terminalLibrary": "1.1.0, patch 18151dfd08c5191c, Windows part npm:node-pty@1.2.0-beta.13",
   "electron": "45.6.1"
 }
