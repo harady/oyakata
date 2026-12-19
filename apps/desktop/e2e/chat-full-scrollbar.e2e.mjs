@@ -100,6 +100,17 @@ try {
   await list.getByText(`Answer ${TURNS - 1},`).waitFor({ timeout: 60_000 })
   await chat.getByText('Loading the conversation').waitFor({ state: 'detached', timeout: 30_000 })
   const geometry = () => list.evaluate((el) => ({ top: el.scrollTop, height: el.scrollHeight, view: el.clientHeight }))
+  /** Until the list has stopped moving for `quiet` ms and the chat says nothing is being read (instead of a wait for a time). */
+  const settled = (quiet = 300) => list.evaluate(async (el, quiet) => {
+    const chat = el.closest('.chat')
+    let [top, height, since] = [el.scrollTop, el.scrollHeight, performance.now()]
+    for (;;) {
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)))
+      const busy = /Loading (the conversation|earlier|later)/.test(chat.innerText)
+      if (el.scrollTop !== top || el.scrollHeight !== height || busy) [top, height, since] = [el.scrollTop, el.scrollHeight, performance.now()]
+      else if (performance.now() - since >= quiet) return
+    }
+  }, quiet)
   // The question at the top of the view.
   const topQuestion = () => list.evaluate((el) => {
     const rows = [...el.querySelectorAll(':scope > .chat-user')]
@@ -202,7 +213,7 @@ try {
   await page.mouse.move(x, box.y + box.height - 24)
   await page.mouse.down()
   await dragThumb(page, x, box.y + box.height - 24, box.y + box.height * 0.6, 8)
-  await page.waitForTimeout(1000)
+  await settled()
   let withRows = 0
   let furthest = 0
   for (let i = 0; i < 40; i++) {
@@ -223,14 +234,14 @@ try {
   assert.ok(furthest < 0.03, 'those at the thumb\'s place')
   await page.getByRole('button', { name: 'Jump to the latest' }).click()
   await list.getByText(`Answer ${TURNS - 1},`).waitFor({ timeout: 30_000 })
-  await page.waitForTimeout(1000)
+  await settled()
   await page.mouse.move(x, box.y + box.height - 24)
   await page.mouse.down()
   await dragThumb(page, x, box.y + box.height - 24, box.y + box.height * 0.5, 8)
-  await page.waitForTimeout(2000)
+  await settled(600)
   const under = await geometry()
   await page.mouse.up()
-  await page.waitForTimeout(1500)
+  await settled(600)
   const left = await geometry()
   const question = await topQuestion()
   const heldAt = under.top / (under.height - under.view)
@@ -281,13 +292,13 @@ try {
       return real(...args)
     })
   })
-  for (const { delay, rest } of [{ delay: 600, rest: 3000 }, { delay: 1500, rest: 100 }]) {
+  for (const { delay, rest } of [{ delay: 600, rest: 1500 }, { delay: 1500, rest: 100 }]) {
     await app.evaluate((_, ms) => { globalThis.partDelay = ms }, delay)
     // At the end already, the first time round.
     const latest = page.getByRole('button', { name: 'Jump to the latest' })
     if (await latest.count()) await latest.click()
     await list.getByText(`Answer ${TURNS - 1},`).waitFor({ timeout: 30_000 })
-    await page.waitForTimeout(1000)
+    await settled()
     await page.mouse.move(x, box.y + box.height - 24)
     await page.mouse.down()
     // A step at a time, so that a part is asked for on the way.
@@ -298,7 +309,9 @@ try {
     }
     await page.waitForTimeout(rest)
     await page.mouse.up()
-    await page.waitForTimeout(delay * 2 + 1500)
+    // The late part is in (it was asked for at most `delay` ms ago), and the view has stopped.
+    await page.waitForTimeout(delay + 400)
+    await settled(600)
     const after = await geometry()
     const there = await topQuestion()
     const lateAt = after.top / (after.height - after.view)
@@ -309,7 +322,7 @@ try {
   await app.evaluate(() => { globalThis.partDelay = 0 })
   await page.getByRole('button', { name: 'Jump to the latest' }).click()
   await list.getByText(`Answer ${TURNS - 1},`).waitFor({ timeout: 30_000 })
-  await page.waitForTimeout(1000)
+  await settled()
 
   const at30 = await dragTo(0.3)
   await shot('chat-full-scrollbar-2-dragged.png')
