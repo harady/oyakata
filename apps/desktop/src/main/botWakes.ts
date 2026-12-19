@@ -194,13 +194,26 @@ export function botWakesRemoved(botId: string): void {
  */
 export function botTakes(to: string, entry: Omit<BotInboxEntry, 'at'>): Bot | null {
   const bot = botKeepingFor(to, entry.from)
-  if (!bot) return null
-  const k = keptOf(bot.id)
+  if (bot) tellBot(bot.id, entry)
+  return bot
+}
+
+/** Keeps something for a bot, to be given with the rest; nothing when there is no such bot (removed). */
+export function tellBot(botId: string, entry: Omit<BotInboxEntry, 'at'>): void {
+  if (!parts?.bots().some((b) => b.id === botId)) return
+  const k = keptOf(botId)
   k.inbox = [...k.inbox, { ...entry, at: Date.now() }].slice(-INBOX_MAX)
   save()
   parts?.changed()
   void tick()
-  return bot
+}
+
+/**
+ * Who is told what a session asked to be told of `about`: the bot, when the session is one of its
+ * conversations (the one that asked may have been replaced by then), else the session itself.
+ */
+export function toldFor(sessionId: string, about: string): string {
+  return botKeepingFor(sessionId, about)?.id ?? sessionId
 }
 
 /**

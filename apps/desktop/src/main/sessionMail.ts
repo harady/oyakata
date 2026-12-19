@@ -58,6 +58,7 @@ import {
   compactsBeforeMail,
   IDLE_COMPACT_AFTER_MS,
   IDLE_COMPACT_COMMAND,
+  isBotId,
   type AppState,
   type CliReply,
   type ContextUsage,
@@ -77,7 +78,8 @@ import { defaultPermission } from './agentCheck'
 import { countUsage } from './telemetry'
 import { renameInTime, renameSyncInTime } from './fileInPlace'
 import { SendWaits } from './sendWait'
-import { botKeepingFor, botTakenReply, botTakes, botWakesStatusChanged } from './botWakes'
+import { botKeepingFor, botTakenReply, botTakes, botWakesStatusChanged, tellBot, toldFor } from './botWakes'
+import { readBotWatches, writeBotWatches } from './botWatches'
 import { lastAnswer, newAnswerReader, readSession } from './sessionRead'
 
 export interface MailParts {
@@ -183,13 +185,37 @@ const typedNow = (sessionId: string) => ({ at: Date.now(), left: !atRest(parts?.
 const timers = new Map<string, ReturnType<typeof setTimeout>>()
 /** The messages sent lately, for the limit on how many. */
 const recent: { at: number; by: string }[] = []
-/** Sessions started with `oyakata session new --report`, and the session each reports to (while the app runs). */
+/** Sessions started with `oyakata session new --report`, and the session, or bot, each reports to (while the app runs; a bot's are kept, see botWatches.ts). */
 const reports = new Map<string, string>()
 /** Each session's status before its latest change, for what it reports. */
 const lastStatus = new Map<string, SessionStatus>()
 
-/** Sessions watched (`oyakata session watch`), and those watching each: told once, then let go. */
+/** Sessions watched (`oyakata session watch`), and the sessions, or bots, watching each: told once, then let go. A bot's are kept as well. */
 const watches = new Map<string, Set<string>>()
+/** Where the bots' are kept; null until they have been read back (see restoreBotWatches). */
+let botWatchesIn: string | null = null
+
+/** Takes up again what the bots watched and started to report when the app last went, once the bots are known. */
+export function restoreBotWatches(file: string): void {
+  const state = parts?.state()
+  // One removed since is dropped; not known yet which there are, all are kept.
+  const there = state ? new Set(state.sessions.map((s) => s.id)) : null
+  const was = readBotWatches(file, (id) => !there || there.has(id))
+  for (const [target, by] of was.watches) watches.set(target, new Set([...by, ...(watches.get(target) ?? [])]))
+  for (const [started, to] of was.reports) if (!reports.has(started)) reports.set(started, to)
+  botWatchesIn = file
+}
+
+function keepBotWatches(): void {
+  if (botWatchesIn) writeBotWatches(botWatchesIn, { watches, reports })
+}
+
+/** A bot removed: it is told of nothing more. */
+export function botWatchesRemoved(botId: string): void {
+  for (const [target, by] of watches) if (by.delete(botId) && !by.size) watches.delete(target)
+  for (const [started, to] of reports) if (to === botId) reports.delete(started)
+  keepBotWatches()
+}
 
 /** The file what is held is kept in; null until the app says (see startSessionMail). */
 let keptIn: string | null = null
@@ -292,7 +318,11 @@ export function mailCompacting(sessionId: string): void {
  * it, and one an agent gave a first message is at work for it.
  */
 export function sessionStarted(startedId: string, callerId: string, request: { agent: VendorId; report?: true; message?: string; callerEnded?: true }): void {
-  if (request.report) reports.set(startedId, callerId)
+  if (request.report) {
+    const to = toldFor(callerId, startedId)
+    reports.set(startedId, to)
+    if (isBotId(to)) keepBotWatches()
+  }
   const caller = parts?.state()?.sessions.find((s) => s.id === callerId)
   if (!request.message || request.callerEnded || !caller || caller.vendor === 'shell') return
   parts?.delegated(startedId)
@@ -425,9 +455,15 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
     const found = findSession(state, request.name)
     if ('error' in found) return { ok: false, message: found.error }
     const target = found.session
-    const refusal = sessionWatchRefusal(watcher, target, p.status(target.id), p.agentEnded(target.id), watching())
+    // Asked in a bot's conversation, it is the bot that watches.
+    const by = toldFor(callerId, target.id)
+    const refusal = sessionWatchRefusal(watcher, target, p.status(target.id), p.agentEnded(target.id), watching(), by)
     if (refusal) return { ok: false, message: refusal }
-    watches.set(target.id, (watches.get(target.id) ?? new Set()).add(callerId))
+    watches.set(target.id, (watches.get(target.id) ?? new Set()).add(by))
+    if (isBotId(by)) {
+      keepBotWatches()
+      return { ok: true, message: `Watching "${target.title}": the next time it finishes its turn or waits for a person, you are given it with what else comes in for you` }
+    }
     return { ok: true, message: `Watching "${target.title}": this session is told the next time it finishes its turn or waits for a person` }
   }
   if (request.kind === 'session-compact') return compactCommand(callerId, request, p, state)
@@ -812,7 +848,9 @@ export function mailStatusChanged(sessionId: string, status: SessionStatus, turn
   if (to) void report(sessionId, to, what, 'started')
   // Each watcher once, then let go; one told already as its starter is not told twice.
   watches.delete(sessionId)
-  for (const w of watchers ?? []) if (w !== to) void report(sessionId, w, what, 'watched')
+  const told = [...(watchers ?? [])].filter((w) => w !== to).map((w) => report(sessionId, w, what, 'watched'))
+  // Let go of in the file once told: the app going in between, a bot is told after its next turn instead of never.
+  if ([...(watchers ?? [])].some(isBotId)) void Promise.allSettled(told).then(keepBotWatches)
 }
 
 /** Whether a compaction asked here may still be running: begun since, or typed in a moment ago. */
@@ -864,9 +902,14 @@ async function report(sessionId: string, to: string, what: 'finished' | 'needs-y
   if (!session) return
   const answer = what === 'finished' ? await lastAnswer(session) : undefined
   const text = sessionReportText(session, what, answer, how)
-  // To a bot's conversation: kept, and given to its work conversation with what else comes in.
-  if (botTakes(to, { kind: 'report', from: session.id, fromTitle: session.title, text })) return
-  tell(to, text)
+  tellOrKeep(to, session, text)
+}
+
+/** Tells a session, or a bot (by its own id, or a conversation of its), a word about `about`: a bot's is kept, and given to its work conversation with what else comes in. */
+function tellOrKeep(to: string, about: Session, text: string): void {
+  const entry = { kind: 'report' as const, from: about.id, fromTitle: about.title, text }
+  if (isBotId(to)) tellBot(to, entry)
+  else if (!botTakes(to, entry)) tell(to, text)
 }
 
 /** Types the app's own word into a session, held as a message is: only to an agent still running (in a shell, it would run as a command). */
@@ -907,7 +950,8 @@ export function mailSessionStopped(sessionId: string): void {
   watches.delete(sessionId)
   for (const [target, those] of watches) if (those.delete(sessionId) && !those.size) watches.delete(target)
   const stopped = parts?.state()?.sessions.find((s) => s.id === sessionId)
-  if (stopped) for (const w of watchers ?? []) tell(w, sessionWatchStoppedText(stopped))
+  if ([...(watchers ?? [])].some(isBotId)) keepBotWatches()
+  if (stopped) for (const w of watchers ?? []) tellOrKeep(w, stopped, sessionWatchStoppedText(stopped))
   if (held.has(sessionId) && !typing.has(sessionId)) lost(sessionId)
   if (!typing.has(sessionId)) compactionLost(sessionId)
 }

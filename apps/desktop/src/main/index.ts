@@ -80,7 +80,7 @@ import { delegated, noteStatus, sendPhoneLine, setUnread, startAttention, turnEn
 import { handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
 import { shownLines, terminalReadCommand } from './terminalRead'
-import { mailCompacting, mailNotTaken, mailStatusChanged, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
+import { mailCompacting, mailNotTaken, mailStatusChanged, botWatchesRemoved, restoreBotWatches, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { watchClaudeNames } from './claudeNames'
 import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage, usageOf } from './usage'
@@ -862,6 +862,8 @@ app.whenReady().then(async () => {
     changed: () => send('bots:changed'),
   })
   onBotRemoved(botWakesRemoved)
+  restoreBotWatches(join(app.getPath('userData'), 'bot-watches.json'))
+  onBotRemoved(botWatchesRemoved)
   onBotRemoved(stopLookAround)
   onWorkStarted(itemsSessionStartedWork)
   // Each page is told when the tasks or their runs change.
