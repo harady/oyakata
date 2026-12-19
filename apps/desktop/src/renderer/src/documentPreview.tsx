@@ -82,7 +82,7 @@ function useSelectionOffer(area: { current: HTMLElement | null }, enabled: boole
       if (pressed || !el || !selection || selection.isCollapsed || !selection.rangeCount) return setFound(null)
       const range = selection.getRangeAt(0)
       const text = selection.toString()
-      if (!text.trim() || !el.contains(range.commonAncestorContainer)) return setFound(null)
+      if (!text.trim() || !el.contains(range.startContainer)) return setFound(null)
       const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0 || r.height > 0)
       const last = rects[rects.length - 1] ?? range.getBoundingClientRect()
       const view = el.getBoundingClientRect()
@@ -187,7 +187,7 @@ export default function DocumentPreview({ model, path, showOutline, findRequest,
           {t('Add to chat')}
         </button>
       )}
-      <article className={`file-preview ${outline ? 'with-outline' : ''}`} aria-label={t('Preview')} ref={article} data-dbg={`${!!onQuote}|${quoteOffer ? "y" : "n"}`}>
+      <article className={`file-preview ${outline ? 'with-outline' : ''}`} aria-label={t('Preview')} ref={article}>
         {outline}
         {content}
       </article>
