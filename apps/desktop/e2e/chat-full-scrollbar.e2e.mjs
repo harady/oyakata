@@ -13,7 +13,7 @@ import assert from 'node:assert/strict'
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -239,6 +239,37 @@ try {
   assert.ok(Math.abs(leftAt - heldAt) < 0.05, 'let go, the view stays there')
   assert.ok(Math.abs(question / TURNS - leftAt) < 0.1, `the turns there: question ${question}`)
 
+  // From there, in the middle of what is read, down to the end of the track: the end is read again
+  // and followed, so what is said next comes into view.
+  await page.mouse.move(x, box.y + box.height * 0.5)
+  await page.mouse.down()
+  await page.mouse.move(x, box.y + box.height + 30, { steps: 8 })
+  await page.waitForTimeout(300)
+  await page.mouse.up()
+  const inView = (text) => list.evaluate((el, text) => {
+    const view = el.getBoundingClientRect()
+    return !el.closest('.chat').querySelector('.chat-peek') && [...el.children].some((c) => c.textContent.includes(text) && c.getBoundingClientRect().bottom > view.top && c.getBoundingClientRect().top < view.bottom)
+  }, text)
+  const soon = async (text) => {
+    for (let i = 0; i < 100; i++) {
+      if (await inView(text)) return true
+      await page.waitForTimeout(100)
+    }
+    return false
+  }
+  assert.ok(await soon(`Answer ${TURNS - 1},`), 'dragged to the end from the middle: the last answer is in view')
+  assert.equal(await page.getByRole('button', { name: 'Jump to the latest' }).count(), 0, 'and the end is followed')
+  const said = [
+    { type: 'user', uuid: 'u-after', message: { role: 'user', content: 'One more question' } },
+    { type: 'assistant', uuid: 't-after', message: { content: [{ type: 'text', text: 'One more answer.\n\n' + 'A line of it.\n\n'.repeat(30) + 'The end of it.' }] } },
+  ]
+  appendFileSync(join(projects, `${big}.jsonl`), said.map((l) => JSON.stringify(l)).join('\n') + '\n')
+  assert.ok(await soon('The end of it.'), 'what is said next comes into view')
+  await page.waitForTimeout(300)
+  const followed = await geometry()
+  assert.ok(followed.height - followed.top - followed.view < 60, 'the view at its end')
+  console.log('dragged to the end from the middle: the end is read again, and followed')
+
   // Parts that come late, as on a slow computer: the thumb rests, or is let go, before the part for
   // its place is in. The one asked for on the way is not where the view is left.
   await app.evaluate(({ ipcMain }) => {
@@ -251,7 +282,9 @@ try {
   })
   for (const { delay, rest } of [{ delay: 600, rest: 3000 }, { delay: 1500, rest: 100 }]) {
     await app.evaluate((_, ms) => { globalThis.partDelay = ms }, delay)
-    await page.getByRole('button', { name: 'Jump to the latest' }).click()
+    // At the end already, the first time round.
+    const latest = page.getByRole('button', { name: 'Jump to the latest' })
+    if (await latest.count()) await latest.click()
     await list.getByText(`Answer ${TURNS - 1},`).waitFor({ timeout: 30_000 })
     await page.waitForTimeout(1000)
     await page.mouse.move(x, box.y + box.height - 24)

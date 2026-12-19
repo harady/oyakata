@@ -14,6 +14,8 @@ export type TurnLines = [question: number, reply: number]
 const FIRST_READ = 16 * 1024
 /** A line longer than this is left out: the part it is in is read when the chat goes there. */
 const LINE_MAX = 16 * 1024 * 1024
+/** A question or a reply with more text than this is left out too: it would take the room of hundreds of others. */
+const TEXT_MAX = 200_000
 /** In a line longer than this, the pictures' data is left out before it is parsed. */
 const PICTURES_OVER = 64 * 1024
 /** What a picture's data comes after, as the vendors write it. */
@@ -66,7 +68,7 @@ export function readGlimpses(vendor: ChatVendor, vendorSessionId: string, turns:
       const entries = entriesOfLine(vendor, (line.length > PICTURES_OVER ? withoutPictures(line) : line).toString('utf8'), at).filter((e) => e.kind === kind)
       // The outline's turn starts at its line's last question, and shows its last reply.
       const entry = entries.at(-1)
-      if (!entry) return []
+      if (!entry || ((entry.kind === 'user' || entry.kind === 'text') && entry.text.length > TEXT_MAX)) return []
       return [entry.kind === 'user' ? { ...entry, images: [] } : entry]
     }
     return turns.map(([question, reply]) => [...said(question, 'user'), ...said(reply, 'text')])

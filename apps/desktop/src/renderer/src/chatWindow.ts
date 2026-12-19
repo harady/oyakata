@@ -54,6 +54,15 @@ function glides(): boolean {
 const SETTLING_PASSES = 15
 const MOST_PASSES = 30
 
+/** The scrollbar is let go by then, with no frame drawn since (see onMouseDown). */
+const LET_GO_WAIT_MS = 100
+/**
+ * What tells that the scrollbar is not held any more. Not every way a drag ends is told with the
+ * button let go (the system may take the pointer away): whatever the person does next tells it too.
+ * The page hears of nothing but the button while a thumb is dragged.
+ */
+const LET_GO_BY = ['mouseup', 'pointerup', 'pointercancel', 'mousedown', 'wheel', 'keydown', 'blur', 'visibilitychange'] as const
+
 /** The conversation as the scrollbar's thumb was taken hold of (see chatPlaces.ts), in pieces: turns not read, the rows, turns not read, the list's end. */
 interface HeldView {
   places: HeldPlaces
@@ -155,12 +164,14 @@ export function useChatWindow(props: {
   ))
   useEffect(() => () => endGlide.stop(), [endGlide])
   const followLatest = () => {
-    // From a part away from the end (see readPart): the end is read again.
+    // From a part away from the end (see readPart): the end is read again. What the thumb showed there
+    // stays over the list until it is here.
+    if (after === null) closePeek()
     readLatest(conversationFor(session))
     stick.current = true
     reading.current = []
     jump.current = null
-    closePeek()
+    landing.current = null
     chatViews.set(session.id, { atEnd: true, from: null, index: -1, top: 0 })
     setAtEnd(true)
     setRange(null)
@@ -385,7 +396,7 @@ export function useChatWindow(props: {
   }, [landed, blocks, start, end, loaded, letGoes, readingFile])
   // The list is where the thumb was let go: it is seen again.
   useLayoutEffect(() => {
-    if (peeked.current && !held.current && !landing.current && !jump.current) closePeek()
+    if (peeked.current && loaded && !held.current && !landing.current && !jump.current) closePeek()
   })
 
   /** The rooms as tall as they are drawn again, not as they were made while the scrollbar was held. */
@@ -486,7 +497,7 @@ export function useChatWindow(props: {
   }
   // The turns not read around a piece, then the others: for the thumb to find them here.
   const readGlimpses = (h: HeldView, piece: number) => {
-    if (!h.outline) return
+    if (!h.outline || !held.current) return
     const turn = turnOf(h, piece) ?? (piece < h.turns + h.blocks.length ? h.turns - 1 : h.outline.at.length - 1)
     conversationFor(session).glimpses.read(h.outline, turn, () => {
       if (held.current && missed.current) showPlaceNow.current()
@@ -732,10 +743,7 @@ export function useChatWindow(props: {
     const near = el.scrollHeight - el.scrollTop - el.clientHeight < 60
     // Held: the thumb's place is shown over the list, which goes there once it is let go (see letGo).
     if (held.current) {
-      lastTop.current = el.scrollTop
-      stick.current = near && !later
-      setAtEnd(stick.current)
-      showPlace(el)
+      heldTo(el)
       return
     }
     // Scrolled on before the place the thumb was let go at was read: it is not gone to.
@@ -778,11 +786,21 @@ export function useChatWindow(props: {
     // Drawn in this frame: a frame later, a view dragged past the rows drawn is painted without them.
     flushSync(() => readAtScroll(el))
   }
+  // The thumb held, and the list scrolled by it. At the end of the track is the end of the whole
+  // conversation, whichever part of it is read: let go there, it is followed (see letGo).
+  const heldTo = (el: HTMLElement) => {
+    lastTop.current = el.scrollTop
+    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
+    setAtEnd(stick.current)
+    showPlace(el)
+  }
   // Let go of the scrollbar: the list is taken to what was drawn over it, and kept in place again.
   const letGo = useRef(() => {})
   letGo.current = () => {
     const el = listRef.current
     const h = heldView.current
+    // Scrolled since the last it was heard of: where the thumb was let go is what counts.
+    if (el && h && el.clientHeight && el.scrollTop !== lastTop.current) heldTo(el)
     const rows = peeked.current
     roomsAsDrawn()
     setLetGoes((n) => n + 1)
@@ -836,24 +854,35 @@ export function useChatWindow(props: {
     if (!peeked.current || !heldView.current) heldView.current = takePlaces(el)
     heldHeight.current = el.scrollHeight
     heldPadding.current = parseFloat(getComputedStyle(el).paddingBottom) || 0
-    readGlimpses(heldView.current, heldView.current.turns)
-    const up = () => {
+    const { glimpses } = conversationFor(session)
+    let frame = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const done = () => {
       held.current?.()
       letGo.current()
+    }
+    // The browser scrolls the list apart from the page, which is told at its next frame: the last
+    // of the drag is there by then. (A window not seen draws no frames.)
+    const up = () => {
+      if (timer) return
+      frame = requestAnimationFrame(done)
+      timer = setTimeout(done, LET_GO_WAIT_MS)
     }
     // The button let go outside the window may not be heard of: seen at the next move without it.
     const move = (m: globalThis.MouseEvent) => {
       if (!(m.buttons & 1)) up()
     }
-    window.addEventListener('mouseup', up, true)
+    for (const what of LET_GO_BY) window.addEventListener(what, up, true)
     window.addEventListener('mousemove', move, true)
-    window.addEventListener('blur', up)
     held.current = () => {
       held.current = null
-      window.removeEventListener('mouseup', up, true)
+      glimpses.stop()
+      cancelAnimationFrame(frame)
+      clearTimeout(timer)
+      for (const what of LET_GO_BY) window.removeEventListener(what, up, true)
       window.removeEventListener('mousemove', move, true)
-      window.removeEventListener('blur', up)
     }
+    readGlimpses(heldView.current, heldView.current.turns)
   }
   return { listRef, beforeRef, afterRef, peekRef, atEnd, followLatest, onScroll, onMouseDown, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow }
 }

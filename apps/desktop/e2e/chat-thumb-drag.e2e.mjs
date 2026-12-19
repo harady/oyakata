@@ -141,6 +141,38 @@ process.stdin.resume()
       assert.ok(now && Math.abs(now.top - row.top) <= 1, `let go, the rows stay: "${row.name}" at ${row.top}, then ${now?.top}`)
     }
     assert.ok(thumbMoved < 12, `let go, the thumb stays: ${thumbMoved} px`)
+    // Let go with the thumb still moving: the last it moved by counts too.
+    const track = (moved * box.height) / went
+    for (const by of [-70, 90]) {
+      const was = await geometry()
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x, y + by / 2)
+      await page.mouse.move(x, y + by)
+      await page.mouse.up()
+      y += by
+      await page.waitForTimeout(600)
+      const now = await geometry()
+      const at = now.top / (now.height - now.view)
+      const thumb = (at - was.top / (was.height - was.view)) * track
+      const { over, rows } = await shown()
+      console.log(`${name}: let go while moving ${by} px, the thumb went ${thumb.toFixed(1)} px`)
+      assert.ok(!over && Math.abs(thumb - by) < 12, `let go while moving ${by} px, the thumb went ${thumb} px`)
+      assert.ok(Math.abs(rows[0].turn / TURNS - at) < 0.08, `with the turns there: turn ${rows[0].turn} at ${Math.round(at * 100)}%`)
+    }
+    // Taken away from the pointer, with no button heard to be let go: the list is seen again, where it was.
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x, y - 30, { steps: 3 })
+    await page.waitForTimeout(200)
+    const taken = await shown()
+    await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true })))
+    await page.waitForTimeout(300)
+    const back = await shown()
+    assert.ok(taken.over && !back.over, 'a cancelled drag leaves nothing over the list')
+    assert.ok(Math.abs(back.rows.find((r) => r.name === taken.rows[0].name)?.top - taken.rows[0].top) <= 1, 'and the rows where they were')
+    await page.mouse.up()
+    y -= 30
     // Both ends: the first question at the top, and back at the bottom the end is followed again.
     await page.mouse.move(x, y)
     await page.mouse.down()
