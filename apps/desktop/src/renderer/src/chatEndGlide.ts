@@ -4,11 +4,12 @@
 
 /**
  * Each frame goes the share of the way left that this time constant gives (nine tenths in about
- * 100 ms). Growth beyond GLIDE_MOST_PX (a long message laid out at once) is jumped to, as is any
- * while the list changes size or shows another session.
+ * 100 ms). Growth beyond GLIDE_MOST_PX is jumped to, as is any while the list changes size or shows
+ * another session: a reply being written grows by a few lines at once at most, and a whole message
+ * come at once has no line the eye follows, while gliding it draws some fifteen frames.
  */
 export const GLIDE_MS = 45
-export const GLIDE_MOST_PX = 400
+export const GLIDE_MOST_PX = 150
 
 /** What the glide reads and moves of the list. */
 export interface GlideList {
