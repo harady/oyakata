@@ -2,7 +2,9 @@
 # (`pnpm e2e`) take over an hour one after another, and have a workflow of their own, run when asked
 # for (screen-checks.yml).
 #
-# Run by hand (Actions > CI > Run workflow) to try it on a branch.
+# Run by hand (Actions > CI > Run workflow) to try it on a branch, or with a pull request's number
+# to run it as that pull request merged into main as main stands now. Only for a pull request from
+# this repository: one from a fork is run by its own push, which gets no secrets and no write rights.
 name: CI
 
 on:
@@ -10,17 +12,58 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      pr:
+        description: 'The number of a pull request from this repository, to check it merged into main. Empty: the branch'
+        default: ''
 
-# A newer push to the same branch or pull request makes the older run pointless.
+# A newer push to the same branch or pull request makes the older run pointless. A run given a
+# pull request's number has a group of its own, so that it neither stops nor is stopped by a run on main.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ inputs.pr && format('pr{0}', inputs.pr) || github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
+  # For a run given a pull request's number: the commits to check, settled once for every machine
+  # (main may move on while they start).
+  target:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      main: ${{ steps.pr.outputs.main }}
+      head: ${{ steps.pr.outputs.head }}
+    steps:
+      - name: Find the pull request
+        id: pr
+        if: inputs.pr
+        # Passed through the environment, never written into the script, so the text typed in can
+        # never run as a command.
+        env:
+          PR: ${{ inputs.pr }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          [[ "$PR" =~ ^[0-9]+$ ]] || { echo "The pull request is given by its number"; exit 1; }
+          read -r from head <<< "$(gh api "repos/$GH_REPO/pulls/$PR" --jq '"\(.head.repo.full_name) \(.head.sha)"')"
+          [ "$from" = "$GH_REPO" ] || { echo "#$PR comes from $from: its own push runs these checks"; exit 1; }
+          # Each in a line of its own, so that a failed call stops the job (inside an echo it would
+          # leave main empty and the checks would run on the wrong commit).
+          main=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
+          [[ "$head" =~ ^[0-9a-f]{40}$ && "$main" =~ ^[0-9a-f]{40}$ ]] || { echo "Could not read the commits of #$PR and main"; exit 1; }
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+          echo "main=$main" >> "$GITHUB_OUTPUT"
+          echo "Checking $head (#$PR) merged into main $main" | tee -a "$GITHUB_STEP_SUMMARY"
+
   check:
+    needs: target
+    # A run given a pull request's number goes by another name, so that its result is not taken for
+    # the required check of the same name on the branch's own commit.
+    name: "${{ inputs.pr && format('check for PR {0} ({1})', inputs.pr, matrix.runner) || format('check ({0})', matrix.runner) }}"
     strategy:
       fail-fast: false
       matrix:
@@ -36,7 +79,17 @@ jobs:
       # The token is not kept in .git/config, where the code under test could read it.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          ref: ${{ needs.target.outputs.main }}
+          fetch-depth: ${{ needs.target.outputs.head && '0' || '1' }}
           persist-credentials: false
+      - name: Merge the pull request into main
+        if: needs.target.outputs.head
+        shell: bash
+        env:
+          HEAD: ${{ needs.target.outputs.head }}
+        run: |
+          git fetch origin "$HEAD"
+          git -c user.name=checks -c user.email=checks@localhost merge --no-edit "$HEAD"
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
