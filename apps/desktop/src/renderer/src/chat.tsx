@@ -109,7 +109,7 @@ export function ChatView(props: {
   const showTerminal = chatOnly || chatTerminal().remote ? undefined : props.onShowTerminal
   const streaming = useStreamingReply(session.id)
   // Kept past the turn's end only for this conversation: one cleared has none of it.
-  const streamingText = useMemo(() => (streaming.ended && !items.length ? [] : streamingReplyText(streaming, items)), [streaming, items])
+  const streamingText = useMemo(() => (streaming.ended && (!items.length || session.clearedAt) ? [] : streamingReplyText(streaming, items)), [streaming, items, session.clearedAt])
   // Interruptions the app caused with Send now are not shown; the messages they brought in
   // are marked as sent now. The user's own Esc still shows as an interruption.
   const steerTimes = useSteerTimes(session.id)
