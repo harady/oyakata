@@ -76,13 +76,21 @@ try {
   check('no match says so', (await menu.locator('.menu-item', { hasText: /Alpha|Zeta/ }).count()) === 0 && (await menu.getByText('No models match.').count()) === 1)
   await box.fill('zeta')
   await page.keyboard.press('ArrowDown')
-  check('the down arrow moves to the first match', await menu.locator('.menu-item', { hasText: 'Zeta Special' }).evaluate((el) => el === document.activeElement))
+  // Not to a row above the matches (the update row, when there is one): the focus lands inside them.
+  check('the down arrow moves to the first match', await page.evaluate(() => document.activeElement?.closest('[data-found]') !== null && document.activeElement?.textContent?.includes('Zeta Special') === true))
   await page.keyboard.press('Escape')
   menu = await open()
   await menu.locator('.menu-search').fill('zeta')
   await page.keyboard.press('Enter')
   await page.waitForTimeout(300)
   check('Enter picks the first match', (await draft.locator('.model-chip').innerText()).includes('Zeta Special'), await draft.locator('.model-chip').innerText())
+
+  // Opened for the effort list (what Ctrl+Shift+E asks for): the keyboard goes there, not to the box.
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('oyakata:open-chip', { detail: { sessionId: document.querySelector('.new-page')?.getAttribute('data-session-id'), which: 'effort' } })))
+  await page.locator('.options-menu.submenu[aria-label="Effort"]').waitFor({ timeout: 5_000 }).catch(() => {})
+  await page.waitForTimeout(300)
+  check('asking for the effort list opens with the keyboard in the effort list', await page.evaluate(() => !!document.activeElement?.closest('.options-menu[aria-label="Effort"]')))
+  await page.keyboard.press('Escape')
 
   // A short list has no box.
   writeModels(model('alpha-1', 'Alpha 1', 1), model('alpha-2', 'Alpha 2', 2))

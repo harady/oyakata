@@ -833,10 +833,10 @@ function ModelMenu(props: {
   const searchBox = useRef<HTMLInputElement>(null)
   // The menu puts the keyboard on its checked item as it opens; a long list is for typing instead.
   useEffect(() => {
-    if (!searchable) return
+    if (!searchable || props.startWithEffort) return
     const timer = setTimeout(() => searchBox.current?.focus(), 0)
     return () => clearTimeout(timer)
-  }, [searchable])
+  }, [searchable, props.startWithEffort])
   const needle = searchable ? query.trim().toLowerCase() : ''
   const found = needle ? all.filter((m) => t(m.label).toLowerCase().includes(needle) || m.id.toLowerCase().includes(needle)) : []
   const models = all.filter((m) => !m.more)
@@ -892,16 +892,18 @@ function ModelMenu(props: {
               pickModel(found[0].id)
             } else if (e.key === 'ArrowDown') {
               e.preventDefault()
-              e.currentTarget.closest('[role="menu"]')?.querySelector<HTMLElement>('.menu-item')?.focus()
+              e.currentTarget.closest('[role="menu"]')?.querySelector<HTMLElement>('[data-found] .menu-item')?.focus()
             }
           }}
         />
       )}
       {needle ? (
         found.length ? (
-          found.map((m) => (
-            <MenuItem key={m.id} label={t(m.label)} detail={m.id !== m.label ? m.id : undefined} checked={launch.model === m.id} onPick={() => pickModel(m.id)} />
-          ))
+          <div data-found>
+            {found.map((m) => (
+              <MenuItem key={m.id} label={t(m.label)} detail={m.id !== m.label ? m.id : undefined} checked={launch.model === m.id} onPick={() => pickModel(m.id)} />
+            ))}
+          </div>
         ) : (
           <p className="menu-note">{t('No models match.')}</p>
         )
