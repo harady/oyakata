@@ -153,6 +153,13 @@ function FilePath(props: { path: string; children: ReactNode; code?: boolean; po
     setPeek(null)
   }
   useEffect(() => () => clearTimeout(peekTimer.current), [])
+  // A reply that goes on streaming can change the path under the card; a scroll moves the path away from it.
+  useEffect(stopPeek, [props.path, folder])
+  useEffect(() => {
+    if (!peek) return
+    window.addEventListener('scroll', stopPeek, true)
+    return () => window.removeEventListener('scroll', stopPeek, true)
+  }, [peek])
   useEffect(() => {
     // Another computer's files are never looked at (the main process refuses them too).
     if (isNetworkPath(props.path)) return

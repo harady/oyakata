@@ -1,6 +1,6 @@
 // A chat link opens the requested editor location only in the tab that received it.
 import assert from 'node:assert/strict'
-import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -152,6 +152,15 @@ try {
   const outside = join(userData, 'outside.png')
   copyFileSync(join(cwd, 'white.png'), outside)
   assert.equal(await page.evaluate(([path, folder]) => window.oyakata.imagePeek(path, folder), [outside, cwd]), null, 'a picture outside the folder gives nothing')
+  // A tiny file that declares a huge picture is not decoded; asking again for one that is shown reads nothing new.
+  const huge = Buffer.from(readFileSync(join(cwd, 'white.png')))
+  huge.writeUInt32BE(60_000, 16)
+  huge.writeUInt32BE(50_000, 20)
+  writeFileSync(join(cwd, 'huge.png'), huge)
+  assert.equal(await page.evaluate(([path, folder]) => window.oyakata.imagePeek(path, folder), ['huge.png', cwd]), null, 'a picture declaring billions of pixels gives nothing')
+  const first = await page.evaluate(([path, folder]) => window.oyakata.imagePeek(path, folder), ['white.png', cwd])
+  const again = await page.evaluate(([path, folder]) => window.oyakata.imagePeek(path, folder), ['white.png', cwd])
+  assert.deepEqual(again, first, 'asking again gives the same picture')
   console.log('PASS the path of a picture shows it small with its size while the mouse rests on it, and nothing outside the folder')
 
   const picture = page.getByRole('dialog', { name: 'white.png' })
