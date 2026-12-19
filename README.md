@@ -20,15 +20,15 @@ A single job can span agents, projects and worktrees. In Oyakata, put the sessio
 
 ## What you get
 
-- **Your agents, your subscriptions.** Oyakata runs the official CLIs you’ve installed and signed in to. It never asks for an API key.
+- **Your agents, your subscriptions.** Oyakata runs the official CLIs you've installed and signed in to. It never asks for an API key.
 - **Workbenches.** Save the tabs and pane layout for each job. Switch jobs while your agents keep working.
 - **Chat or terminal.** Start a conversation with Claude Code or Codex in either view and continue in the other.
 - **Your turn.** Review approval requests, answer questions and catch up on replies in one place.
 - **Bots.** Give a Claude Code or Codex bot a role and choose the folders it works in. It carries what it learns into the next conversation.
-- **Items.** Follow a task across sessions. Open an item to see its goal, progress, questions and links to the sessions involved.
-- **On your phone.** Pair your phone to read chats, reply to agents and approve or decline requests in your browser.
+- **Hand off.** Continue a Claude Code or Codex conversation with another vendor's agent, in the same folder.
+- **On your phone.** Read chats, reply and answer approval requests in your phone's browser, over your own Tailscale network.
 - **Git and GitHub.** Start a session in a Git worktree, review its changes and check the status of its pull request.
-- **Usage.** See how much of each subscription’s limit you’ve used and when it resets.
+- **Usage.** See how much of each subscription's limit you've used and when it resets.
 
 The full list is in [docs/features.md](docs/features.md).
 
