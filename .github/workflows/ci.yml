@@ -51,8 +51,12 @@ jobs:
           [[ "$PR" =~ ^[0-9]+$ ]] || { echo "The pull request is given by its number"; exit 1; }
           read -r from head <<< "$(gh api "repos/$GH_REPO/pulls/$PR" --jq '"\(.head.repo.full_name) \(.head.sha)"')"
           [ "$from" = "$GH_REPO" ] || { echo "#$PR comes from $from: its own push runs these checks"; exit 1; }
+          # Each in a line of its own, so that a failed call stops the job (inside an echo it would
+          # leave main empty and the checks would run on the wrong commit).
+          main=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
+          [[ "$head" =~ ^[0-9a-f]{40}$ && "$main" =~ ^[0-9a-f]{40}$ ]] || { echo "Could not read the commits of #$PR and main"; exit 1; }
           echo "head=$head" >> "$GITHUB_OUTPUT"
-          echo "main=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" >> "$GITHUB_OUTPUT"
+          echo "main=$main" >> "$GITHUB_OUTPUT"
 
   check:
     needs: target
