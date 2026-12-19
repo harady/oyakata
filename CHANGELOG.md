@@ -13,7 +13,6 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - Ctrl+click and Shift+click select several sessions in the sidebar, with or without worktrees, to archive, unarchive or remove together.
 
 ### Changed
-- The chat glides down to each new line of a reply instead of jumping to it, except when the system asks for less motion.
 - In a session shown as a terminal, the context ring's menu no longer offers to show what fills the context; type `/context` there.
 
 ### Fixed
