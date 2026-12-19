@@ -90,23 +90,25 @@ export function NewSessionPage(props: {
   // (whichever agent is chosen by then), and the agents asked again and not yet answered.
   const [checkedAgain, setCheckedAgain] = useState<Partial<Record<VendorId, number>>>({})
   const [checkingAgain, setCheckingAgain] = useState<ReadonlySet<VendorId>>(new Set())
-  const checkAgain = (vendor: VendorId) => {
-    const options = hasLaunchOptions(vendor)
+  const checkAgain = async () => {
+    const vendor = session.vendor
     setCheckingAgain((s) => new Set(s).add(vendor))
-    void (options ? window.oyakata.checkAgent(vendor, command, true, undefined, true, account) : program.check(true))
-      .catch(() => undefined)
-      .then(() => {
-        if (options) {
-          selected.reread()
-          void program.check()
-        }
-        setCheckingAgain((s) => {
-          const next = new Set(s)
-          next.delete(vendor)
-          return next
-        })
-        setCheckedAgain((c) => ({ ...c, [vendor]: (c[vendor] ?? 0) + 1 }))
+    try {
+      if (hasLaunchOptions(vendor)) {
+        await window.oyakata.checkAgent(vendor, command, true, undefined, true, account).catch(() => undefined)
+        selected.reread()
+        program.reread()
+      } else {
+        await program.check(true)
+      }
+    } finally {
+      setCheckingAgain((s) => {
+        const next = new Set(s)
+        next.delete(vendor)
+        return next
       })
+      setCheckedAgain((c) => ({ ...c, [vendor]: (c[vendor] ?? 0) + 1 }))
+    }
   }
   const [text, setText] = useState(attempt?.message ?? '')
   const ref = useRef<HTMLTextAreaElement>(null)
@@ -301,7 +303,7 @@ export function NewSessionPage(props: {
               check={check}
               missing={missing}
               checking={checkingAgain.has(session.vendor)}
-              onCheckAgain={() => checkAgain(session.vendor)}
+              onCheckAgain={checkAgain}
               onSetup={props.onSetup}
             />
             {/* Other well-known agents not found here, out of the way: a long list would only be in the way. */}
@@ -819,7 +821,8 @@ function AgentNextStep(props: { vendor: VendorId; command: string; check: AgentC
   // Back in the window after signing in in a terminal: asked again, at most every 10 seconds.
   const lastAsked = useRef(0)
   const { checking, onCheckAgain } = props
-  const askable = !check?.notRun && (readiness === 'needs-sign-in' || readiness === 'unknown' || readiness === 'not-installed')
+  const settingUp = setupAsked.has(props.vendor)
+  const askable = !check?.notRun && (readiness === 'needs-sign-in' || readiness === 'unknown' || (readiness === 'not-installed' && settingUp))
   // Back on this page from the setup's terminal, a tab of the same window: asked again, as above.
   useEffect(() => {
     const asked = setupAsked.get(props.vendor)
