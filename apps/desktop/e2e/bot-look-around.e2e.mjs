@@ -144,7 +144,7 @@ try {
   const lookBox = dialog.getByLabel('Look for work nobody asked for, and suggest it')
   check('looking around is off at first', !(await lookBox.isChecked()) && (await dialog.getByLabel('At these hours').count()) === 0)
   await lookBox.check()
-  await dialog.getByLabel('At these hours').fill('25')
+  await dialog.getByLabel('At these hours').fill('9, 25')
   await dialog.locator('footer button.primary').click()
   check('hours it cannot use are refused', await until(async () => (await dialog.locator('[role="alert"]').innerText().catch(() => '')) === 'Give the hours it looks around, from 0 to 23.'))
   await dialog.getByLabel('At these hours').fill(everyHour.join(', '))

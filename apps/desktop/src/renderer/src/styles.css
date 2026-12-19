@@ -678,7 +678,7 @@ button.p-branch:hover { text-decoration: underline; }
 .create-bot-limits label { margin-top: 4px; }
 .create-bot-limits input[type=number] { width: 7em; }
 .create-bot-limits .create-bot-paused { flex-direction: row; align-items: center; gap: 6px; color: var(--ink); }
-.create-bot-look .create-bot-look-focus { flex: 1 1 100%; }
+.create-bot-look .create-bot-look-on, .create-bot-look .create-bot-look-focus { flex: 1 1 100%; }
 .create-bot-look .create-bot-look-focus textarea { width: 100%; }
 .create-bot-look .hint { flex: 1 1 100%; margin: 0; }
 /* The agent, model and permission picks: the chips under a chat, drawn as fields. */

@@ -161,12 +161,12 @@ function changedLimit(key: 'wakesPerDay' | 'usagePercent', typed: string, opened
 
 /**
  * Looking around as set in the settings, when it differs from what they opened with: null to stop
- * it, 'no hours' when no hour from 0 to 23 was given, nothing when unchanged.
+ * it, 'no hours' when none was given or one is not an hour from 0 to 23, nothing when unchanged.
  */
 function changedLookAround(on: boolean, hours: string, weekdaysOnly: boolean, focus: string, opened: BotLookAround | undefined): BotLookAround | null | 'no hours' | undefined {
   if (!on) return opened ? null : undefined
-  const list = [...new Set(hours.split(/[\s,、]+/).filter(Boolean).map(Number).filter((h) => Number.isInteger(h) && h >= 0 && h <= 23))].sort((a, b) => a - b)
-  if (list.length === 0) return 'no hours'
+  const list = [...new Set(hours.split(/[\s,、]+/).filter(Boolean).map(Number))].sort((a, b) => a - b)
+  if (list.length === 0 || list.some((h) => !Number.isInteger(h) || h < 0 || h > 23)) return 'no hours'
   const look = { hours: list, weekdaysOnly, focus: focus.trim() }
   return opened && JSON.stringify(look) === JSON.stringify({ hours: opened.hours, weekdaysOnly: opened.weekdaysOnly, focus: opened.focus }) ? undefined : look
 }
@@ -259,7 +259,7 @@ export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (ven
       {editing && editing.vendor === 'claude' && (
         <fieldset className="create-bot-limits create-bot-look">
           <legend>{t('Looking around')}</legend>
-          <label className="create-bot-paused">
+          <label className="create-bot-paused create-bot-look-on">
             <input type="checkbox" checked={looks} onChange={(e) => { setLooks(e.target.checked); setError('') }} />
             {t('Look for work nobody asked for, and suggest it')}
           </label>
