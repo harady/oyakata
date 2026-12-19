@@ -160,7 +160,8 @@ try {
   app = await launch()
   page = await app.firstWindow()
   await page.waitForSelector('.sidebar-list', { timeout: 40_000 })
-  for (const title of ['Kid', 'Plain chat']) await page.locator('.sidebar-list').getByText(title, { exact: true }).first().click()
+  // Sent to the row itself: a click waits for the row to hold still for two frames, which a window out of sight may not draw.
+  for (const title of ['Kid', 'Plain chat']) await page.locator('.sidebar-list').getByText(title, { exact: true }).first().dispatchEvent('click')
   asPlain = await commandOf('s_plain', wherePlain)
   await asPlain('session', 'send', '--to', 'Kid', 'Two.')
   check('started again, what it started still reports', await until(() => told(second, REPORTED) === 2, 60_000), JSON.stringify(heard(second)))
