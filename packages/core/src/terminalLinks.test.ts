@@ -76,14 +76,20 @@ test('a grep -n context line names its file and the line it shows', () => {
   assert.deepEqual(readings('/w/folder-1-test/app.ts-12-text'), [
     [
       ['/w/folder-1-test/app.ts-12-text', '/w/folder-1-test/app.ts-12-text', undefined],
-      ['/w/folder-1', '/w/folder', 1],
       ['/w/folder-1-test/app.ts-12', '/w/folder-1-test/app.ts', 12],
+      ['/w/folder-1', '/w/folder', 1],
     ],
   ])
-  assert.deepEqual(readings('/w/app-3-b.ts-12-x')[0]!.map((r) => r[2]), [undefined, 3, 12])
+  assert.deepEqual(readings('/w/app-3-b.ts-12-x')[0]!.map((r) => r[2]), [undefined, 12, 3])
   // What is printed after the line marker, a colon and a number among it, does not take the link away.
   assert.deepEqual(readings('/w/app.ts-12-time:42'), [
     [['/w/app.ts-12-time:42', '/w/app.ts-12-time', 42], ['/w/app.ts-12', '/w/app.ts', 12]],
+  ])
+  // A longer name that is cut first: the file whose name is the start of another is tried last.
+  assert.deepEqual(readings('/d/report-2024-final.md-12-time:42')[0]!.map((r) => [r[1], r[2]]), [
+    ['/d/report-2024-final.md-12-time', 42],
+    ['/d/report-2024-final.md', 12],
+    ['/d/report', 2024],
   ])
   // An explicit position in a name is kept as it is.
   assert.deepEqual(readings('/w/app.ts:7:3 and more'), [[['/w/app.ts:7:3', '/w/app.ts', 7]]])

@@ -375,6 +375,22 @@ try {
   await until(page, async () => (await pointAt('report', wholeName)) !== null)
   const wholeOpened = await ctrlClick(await pointAt('report', wholeName))
   check('a file named report-2024-final.md is opened as that, not as line 2024 of report', wholeOpened?.how === 'opened' && wholeOpened.path === wholeName, JSON.stringify(wholeOpened))
+  // The same two files, as `grep -nH -B1` prints the first one's context line.
+  const wholeContext = `${wholeName}-12-time:42`
+  await page.locator('.pane .xterm').first().click()
+  await page.keyboard.type(`echo ${wholeContext}\r`)
+  await until(page, async () => (await pointAt('report', wholeContext)) !== null)
+  const wholeContextPoint = await pointAt('report', wholeContext)
+  await page.mouse.move(wholeContextPoint.x, wholeContextPoint.y - 40)
+  await page.mouse.move(wholeContextPoint.x, wholeContextPoint.y, { steps: 5 })
+  await until(page, async () => (await host.getAttribute('title')) === shownKeys('Ctrl+click to open'), 4000)
+  await page.mouse.click(wholeContextPoint.x, wholeContextPoint.y, { button: 'right' })
+  await linkMenu.waitFor({ timeout: 4000 }).catch(() => {})
+  await app.evaluate(() => { globalThis.oyakataTestOpened = undefined })
+  await linkMenu.getByText('Open in VS Code', { exact: true }).click()
+  const wholeAt = await until(page, async () => /^opened in VS Code at 12(:1)?$/.test((await app.evaluate(() => globalThis.oyakataTestOpened))?.how ?? ''), 4000)
+  check('a context line of report-2024-final.md opens that file at its line, not report at line 2024', wholeAt && (await app.evaluate(() => globalThis.oyakataTestOpened))?.path === wholeName, JSON.stringify(await app.evaluate(() => globalThis.oyakataTestOpened)))
+  await page.keyboard.press('Escape')
   // A number between dashes in a folder name, and a colon and a number in the text after the line marker.
   const numberedLine = `${numberedFile}-12-time:42`
   await page.locator('.pane .xterm').first().click()

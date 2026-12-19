@@ -133,8 +133,8 @@ export function findPathsInLine(text: string): PathInLine[] {
 /**
  * The readings of a `grep -n` context line (`src/app.ts-12-text`), when the line starts with one:
  * at each dash, a number and a dash after which what came before is a path. A name with a number
- * between dashes in it (`folder-1-test/a.ts-12-text`) has more than one. A reading ends where its
- * number does, as the text after it is the line's own.
+ * between dashes in it (`folder-1-test/a.ts-12-text`) has more than one, the longest path first.
+ * A reading ends where its number does, as the text after it is the line's own.
  */
 function contextLinesAt(masked: string): Reading[] {
   const token = masked.match(/^\S+/)?.[0] ?? ''
@@ -148,7 +148,9 @@ function contextLinesAt(masked: string): Reading[] {
     if (!Number.isSafeInteger(line) || line < 1) continue
     readings.push({ start: 0, end: at + 1 + m[1]!.length, path, line })
   }
-  return readings
+  // The longest path first: when the file a shorter one names is there too, it is the one read
+  // from the whole name (`/d/report-2024-final.md-12-x` is the long file at line 12, not `/d/report` at 2024).
+  return readings.sort((a, b) => b.path.length - a.path.length)
 }
 /**
  * Whether a path names a place on another computer (`//host/share`, `\\host\share`,
