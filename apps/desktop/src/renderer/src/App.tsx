@@ -171,7 +171,7 @@ import {
   vendorAccounts,
   type VendorAccount,
 } from '@oyakata/core'
-import { insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
+import { formatFileQuote, insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
@@ -866,9 +866,17 @@ export function App() {
     if (!linkedChat) return undefined
     const relative = pathsOf(path, sessionFolder(linkedChat)).relative
     if (!relative) return undefined
-    return (first: number, last: number) => {
-      const range = first === last ? `L${first}` : `L${first}-${last}`
-      insertChatReference(linkedChat.id, `@${relative.replaceAll('\\', '/')}#${range}`)
+    return (first: number, last: number, quote?: string) => {
+      const shown = relative.replaceAll('\\', '/')
+      if (quote !== undefined) {
+        // The selected text itself, to be read over and sent from the box (as a quote in a reply is).
+        const text = formatFileQuote(shown, first, last, quote)
+        if (!text) return
+        addToChatDraft(linkedChat.id, text)
+      } else {
+        const range = first === last ? `L${first}` : `L${first}-${last}`
+        insertChatReference(linkedChat.id, `@${shown}#${range}`)
+      }
       goTo(linkedChat.id, wb.id)
     }
   }

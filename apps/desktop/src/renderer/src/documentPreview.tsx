@@ -70,12 +70,57 @@ function DocumentMarkdown({ text, path }: { text: string; path: string }) {
   }}>{text}</Markdown></div>
 }
 
-export default function DocumentPreview({ model, path, showOutline, findRequest, onCloseFind }: {
+/** Text selected within a rendered document, and where the offer to quote it goes (in the window). */
+function useSelectionOffer(area: { current: HTMLElement | null }, enabled: boolean): { text: string; top: number; left: number } | null {
+  const [found, setFound] = useState<{ text: string; top: number; left: number } | null>(null)
+  useEffect(() => {
+    if (!enabled) return setFound(null)
+    let pressed = false
+    const read = () => {
+      const selection = window.getSelection()
+      const el = area.current
+      if (pressed || !el || !selection || selection.isCollapsed || !selection.rangeCount) return setFound(null)
+      const range = selection.getRangeAt(0)
+      const text = selection.toString()
+      if (!text.trim() || !el.contains(range.commonAncestorContainer)) return setFound(null)
+      const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0 || r.height > 0)
+      const last = rects[rects.length - 1] ?? range.getBoundingClientRect()
+      const view = el.getBoundingClientRect()
+      // Not while the end of the selection is out of the document's view.
+      if (last.bottom < view.top || last.bottom + 30 > view.bottom) return setFound(null)
+      setFound({ text, top: last.bottom + 4, left: Math.max(view.left + 8, Math.min(last.right, view.right - 110)) })
+    }
+    const down = (e: MouseEvent) => {
+      if (e.target instanceof Element && e.target.closest('.quote-selection')) return
+      pressed = true
+      setFound(null)
+    }
+    const up = () => { pressed = false; setTimeout(read, 0) }
+    const changed = () => { if (!pressed) read() }
+    const scrolled = () => read()
+    document.addEventListener('mousedown', down)
+    document.addEventListener('mouseup', up)
+    document.addEventListener('selectionchange', changed)
+    const el = area.current
+    el?.addEventListener('scroll', scrolled)
+    return () => {
+      document.removeEventListener('mousedown', down)
+      document.removeEventListener('mouseup', up)
+      document.removeEventListener('selectionchange', changed)
+      el?.removeEventListener('scroll', scrolled)
+    }
+  }, [area, enabled])
+  return found
+}
+
+export default function DocumentPreview({ model, path, showOutline, findRequest, onCloseFind, onQuote }: {
   model: editor.ITextModel
   path: string
   showOutline: boolean
   findRequest: number | null
   onCloseFind: () => void
+  /** Quotes selected text in the chat; none where there is no chat to quote in. */
+  onQuote?: (text: string) => void
 }) {
   const subscribe = useCallback((changed: () => void) => {
     const listener = model.onDidChangeContent(changed)
@@ -86,6 +131,7 @@ export default function DocumentPreview({ model, path, showOutline, findRequest,
   const notebook = /\.ipynb$/i.test(path)
   const body = useRef<HTMLDivElement>(null)
   const article = useRef<HTMLElement>(null)
+  const quoteOffer = useSelectionOffer(article, !!onQuote)
   const [headings, setHeadings] = useState<{ level: number; text: string }[]>([])
   // Read from what is drawn, so that every kind of heading is found (and in the order it is shown).
   useEffect(() => {
@@ -131,6 +177,16 @@ export default function DocumentPreview({ model, path, showOutline, findRequest,
   return (
     <>
       {findRequest !== null && <DocumentFind body={body} viewport={article} request={findRequest} revision={text} onClose={onCloseFind} />}
+      {quoteOffer && onQuote && (
+        <button type="button" className="quote-selection quote-selection-fixed" style={{ top: quoteOffer.top, left: quoteOffer.left }}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            onQuote(quoteOffer.text)
+            window.getSelection()?.removeAllRanges()
+          }}>
+          {t('Add to chat')}
+        </button>
+      )}
       <article className={`file-preview ${outline ? 'with-outline' : ''}`} aria-label={t('Preview')} ref={article}>
         {outline}
         {content}

@@ -19,6 +19,17 @@ export function formatChatQuote(selected: string): string {
 }
 
 /**
+ * Text selected in a file as a quote, headed by where it came from in the form an agent
+ * reads as a file reference: "@src/a.ts#L3-5", or just "@src/a.ts" when no line range is
+ * known (a rendered document has none). Empty when nothing but spaces was selected.
+ */
+export function formatFileQuote(path: string, firstLine: number, lastLine: number, selected: string): string {
+  if (!selected.trim()) return ''
+  const range = firstLine < 1 ? '' : firstLine === lastLine ? `#L${firstLine}` : `#L${firstLine}-${lastLine}`
+  return formatChatQuote(`@${path}${range}\n${selected.replace(/^(?:[ \t]*\r?\n)+/, '')}`)
+}
+
+/**
  * The draft with a quote added at its end, after a blank line when something is written
  * already. Nothing in the draft is replaced, and quoting the same text twice adds it twice.
  */

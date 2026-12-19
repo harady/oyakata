@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { appendChatQuote, formatChatQuote } from './index.ts'
+import { appendChatQuote, formatChatQuote, formatFileQuote } from './index.ts'
 
 test('a selection becomes a block quote followed by a blank line', () => {
   assert.equal(formatChatQuote('Run the tests first.'), '> Run the tests first.\n\n')
@@ -19,4 +19,11 @@ test('a quote goes at the end of the draft, after a blank line, and replaces not
   assert.equal(appendChatQuote('Why this?', '> a\n\n'), 'Why this?\n\n> a\n\n')
   assert.equal(appendChatQuote('> a\n\n', '> a\n\n'), '> a\n\n> a\n\n')
   assert.equal(appendChatQuote('keep', ''), 'keep')
+})
+
+test('a quote from a file says where it came from', () => {
+  assert.equal(formatFileQuote('src/a.ts', 3, 5, '  one\ntwo\n'), '> @src/a.ts#L3-5\n>   one\n> two\n\n')
+  assert.equal(formatFileQuote('src/a.ts', 7, 7, 'x'), '> @src/a.ts#L7\n> x\n\n')
+  assert.equal(formatFileQuote('docs/a.md', 0, 0, 'Some text'), '> @docs/a.md\n> Some text\n\n')
+  assert.equal(formatFileQuote('src/a.ts', 1, 2, ' \n  '), '')
 })

@@ -576,6 +576,27 @@ try {
   await page.keyboard.press('Alt+KeyK')
   check('Alt+K inserts a single-line reference and keeps the draft', await until(page, async () =>
     (await recentBox.inputValue({ timeout: 500 })).includes('@src/reference.ts#L1 ')))
+  // Selected text is offered to the chat as a quote with its place, beside the selection.
+  const quoteOffer = page.locator('.file-editor .quote-selection')
+  check('a selection made in the editor offers to add it to the chat', await until(page, async () => (await quoteOffer.count()) === 1))
+  await shot('editor-quote-offer.png')
+  await quoteOffer.click()
+  check('the offer quotes the lines with the file and line, after the draft', await until(page, async () =>
+    (await recentBox.inputValue({ timeout: 500 })).endsWith('\n\n> @src/reference.ts#L1\n> const first = 10\n\n')))
+  check('quoting hides the offer', await until(page, async () => (await quoteOffer.count()) === 0))
+  await sourceTab.click()
+  await line.click()
+  await page.keyboard.press(startOfEditor)
+  await page.keyboard.press('Shift+ArrowDown')
+  await page.keyboard.press('Shift+ArrowDown')
+  await line.click({ button: 'right', position: { x: 12, y: 8 } })
+  const quoteAction = page.getByRole('menuitem', { name: /Quote selection in chat/ })
+  await quoteAction.waitFor({ timeout: 5000 })
+  await Promise.all([quoteAction.evaluate(() => new Promise((done) => setTimeout(done, 100))), shot('editor-quote-menu.png')])
+  await quoteAction.click({ timeout: 5000 })
+  check('the right-click item quotes the selected lines', await until(page, async () =>
+    (await recentBox.inputValue({ timeout: 500 })).endsWith('> @src/reference.ts#L1-2\n> const first = 10\n> const second = 20\n\n')))
+  await sourceTab.click()
   await page.locator('.pane .tab', { hasText: 'First chat' }).click()
   check('another chat retains its own draft', (await firstBox.inputValue()) === 'Keep this first draft')
   await sourceTab.click()
