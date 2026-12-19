@@ -578,6 +578,10 @@ try {
     (await recentBox.inputValue({ timeout: 500 })).includes('@src/reference.ts#L1 ')))
   // Selected text is offered to the chat as a quote with its place, beside the selection.
   const quoteOffer = page.locator('.file-editor .quote-selection')
+  await sourceTab.click()
+  await line.click()
+  await page.keyboard.press(startOfEditor)
+  await page.keyboard.press('Shift+End')
   check('a selection made in the editor offers to add it to the chat', await until(page, async () => (await quoteOffer.count()) === 1))
   await shot('editor-quote-offer.png')
   await quoteOffer.click()
