@@ -6,7 +6,7 @@
 // (see the desktop app's main/botWakes.ts), and wakes the bot when this says so.
 
 import type { Bot, BotLimits } from './bots.ts'
-import type { Item } from './items.ts'
+import { isClosed, type Item } from './items.ts'
 import { currentWindows, type VendorUsage } from './usage.ts'
 import type { SessionStatus } from './status.ts'
 
@@ -231,6 +231,21 @@ export function quietItems(items: readonly Item[], now: number, sessionNow: (id:
     }
   }
   return out
+}
+
+/** A suggestion taken up, as it is known once its bot was given it: by its item and when it was taken up. */
+export const owedKey = (item: Pick<Item, 'n' | 'owed'>): string => `${item.n}:${item.owed}`
+
+/**
+ * The suggestions of a bot's own that the person took up and it has not been given (`given`: the
+ * keys of those it has, should the item not say so yet), as what came in for it.
+ */
+export function owedToBot(items: readonly Item[], botId: string, given: ReadonlySet<string>): (BotInboxEntry & { item: number })[] {
+  return items.flatMap((item) =>
+    item.owed === undefined || isClosed(item) || item.owner === 'person' || !('bot' in item.owner) || item.owner.bot !== botId || given.has(owedKey(item))
+      ? []
+      : [{ at: item.owed, kind: 'item' as const, item: item.n, text: `The person took up your suggestion, item ${item.n} "${item.title}". Do it now:\n${item.goal ?? item.title}` }],
+  )
 }
 
 /** The bot an item belongs to, if a bot owns it. */

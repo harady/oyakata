@@ -4,8 +4,8 @@
 
 import { appendFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { changeItem, isClosed, itemAnswerMessage, itemsToMoveAside, itemsWorkStarted, parseItemAnswer, nextItemNumber, parseItem, type Item, type ItemActor, type ItemChange, type ItemChangeResult } from '@oyakata/core'
-import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
+import { changeItem, isClosed, itemAnswerMessage, itemsGiven, itemsToMoveAside, itemsWorkStarted, parseItemAnswer, nextItemNumber, parseItem, type Item, type ItemActor, type ItemChange, type ItemChangeResult } from '@oyakata/core'
+import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace.ts'
 
 /** How many closed items stay in items.json, the latest closed first. */
 const CLOSED_KEPT = 200
@@ -117,6 +117,32 @@ export function cancelBotItems(botId: string): void {
     if (isClosed(item) || item.owner === 'person' || !('bot' in item.owner) || item.owner.bot !== botId) continue
     changeKeptItem(item.n, { kind: 'cancel', reason: 'the bot was removed' }, 'person')
   }
+}
+
+/**
+ * The same, only if it can be saved: else nothing changes, and the person is told. For a change
+ * something else follows from (a suggestion taken up), which must not be forgotten after a restart.
+ */
+export function changeSavedItem(n: number, change: ItemChange, actor: ItemActor): ItemChangeResult {
+  const result = changeItem(saved.items, n, change, actor, { now: Date.now(), working })
+  if (!result.ok) return result
+  // Old closed items are moved aside with the next change.
+  const next: Saved = { lastN: saved.lastN, items: result.items }
+  try {
+    writeFileInPlaceSync(file, JSON.stringify(next))
+  } catch (err) {
+    console.warn('Oyakata could not save the items:', err)
+    return { ok: false, error: 'It could not be saved.' }
+  }
+  saved = next
+  for (const listener of listeners) listener(saved.items)
+  return result
+}
+
+/** The bots were given the suggestions taken up in these items. */
+export function keptItemsGiven(numbers: readonly number[]): void {
+  const next = itemsGiven(saved.items, numbers)
+  if (next !== saved.items) save([...next])
 }
 
 /** Makes a change to item `n` (0 for a new one) as `actor`, and keeps it. */

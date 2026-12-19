@@ -46,6 +46,9 @@ const MERGED: Record<string, string> = {
   [STARTED]: ' (the session that asked was started to take it)',
 }
 
+/** What became of a suggestion, as the log keeps it and as it is shown. */
+const SUGGESTION_WORDS: Record<string, string> = { Suggested: 'Suggested', 'Taken up by the person': 'Taken up', 'Canceled: Dismissed': 'Passed on' }
+
 /** The log as shown, newest first: an answer and whether it was sent are one line. */
 function logLines(log: Item['log']): { at: number; by: string; what: string }[] {
   const lines: { at: number; by: string; what: string }[] = []
@@ -71,7 +74,7 @@ export function ItemsPage(props: {
   const sessionTitle = (id: string) => props.sessions.find((s) => s.id === id)?.title
   const ownerName = (owner: ItemOwner) =>
     owner === 'person' ? t('You') : 'bot' in owner ? (bots.find((b) => b.id === owner.bot)?.name ?? t('A removed bot')) : (sessionTitle(owner.session) ?? t('A closed session'))
-  const byName = (by: string) => (by === 'person' ? t('You') : (sessionTitle(by) ?? by))
+  const byName = (by: string) => (by === 'person' ? t('You') : by === 'look-around' ? t('Looking around') : (sessionTitle(by) ?? by))
   // Only the bots that own items are offered as filters.
   const owning = bots.filter((b) => items.some((i) => i.owner !== 'person' && 'bot' in i.owner && i.owner.bot === b.id))
   // A bot chosen that owns no item now (removed, or its items gone) is no filter: all are shown.
@@ -136,8 +139,9 @@ function ItemRow(props: {
     setBusy(false)
     if (!done.ok) setError(t(done.error))
   }
+  const passedOn = item.state === 'canceled' && item.log.at(-1)?.what === 'Canceled: Dismissed'
   // What the row says after its title: the question, or what it waits for, or how it ended.
-  const said = item.ask?.question ?? item.suggested?.why ?? (item.waitingFor ? t('Waits for {what}', { what: item.waitingFor.text }) : item.result)
+  const said = item.ask?.question ?? item.suggested?.why ?? (item.waitingFor ? t('Waits for {what}', { what: item.waitingFor.text }) : passedOn ? t('Passed on') : item.result)
   return (
     <li className={`items-row ${props.open ? 'open' : ''}`}>
       <button type="button" className="items-pick" aria-expanded={props.open} onClick={props.onToggle}>
@@ -168,7 +172,7 @@ function ItemRow(props: {
           {item.answer && (
             <p><span className="items-label">{t('Your answer')}</span> {item.answer.text} <span className="items-at">{timeText(item.answer.at)}</span></p>
           )}
-          {item.result && <p><span className="items-label">{t(item.state === 'canceled' ? 'Why' : 'Result')}</span> {item.result}</p>}
+          {item.result && <p><span className="items-label">{t(item.state === 'canceled' ? 'Why' : 'Result')}</span> {passedOn ? t('Passed on') : item.result}</p>}
           {(item.links.sessions.length > 0 || item.links.urls.length > 0) && (
             <div className="items-links">
               {item.links.sessions.map((id) => {
@@ -180,7 +184,7 @@ function ItemRow(props: {
           )}
           <ol className="items-log" aria-label={t('Log')}>
             {logLines(item.log).map((entry, i) => (
-              <li key={i}><span className="items-at">{timeText(entry.at)}</span> {props.byName(entry.by)}: {entry.what}</li>
+              <li key={i}><span className="items-at">{timeText(entry.at)}</span> {props.byName(entry.by)}: {Object.hasOwn(SUGGESTION_WORDS, entry.what) ? t(SUGGESTION_WORDS[entry.what]!) : entry.what}</li>
             ))}
           </ol>
         </div>

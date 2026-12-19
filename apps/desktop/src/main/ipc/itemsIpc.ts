@@ -1,7 +1,7 @@
 import type { IpcMain } from 'electron'
-import { keepForBot } from '../botWakes'
+import { suggestionTakenUp } from '../botWakes'
 import { listBots } from '../bots'
-import { allItems, answerKeptItem, changeKeptItem, itemAnswerSent, seeKeptItem } from '../items'
+import { allItems, answerKeptItem, changeSavedItem, itemAnswerSent, seeKeptItem } from '../items'
 
 /**
  * Items (see items.ts) for the window: the list, and the person's answers. An answer is kept on
@@ -21,7 +21,7 @@ export function registerItemsIpc(ipcMain: IpcMain): void {
   ipcMain.handle('items:dismiss', (_e, n: unknown) => {
     const item = allItems().find((i) => i.n === n)
     if (!item?.suggested) return { ok: false, error: 'It is no longer a suggestion.' }
-    const result = changeKeptItem(item.n, { kind: 'cancel', reason: 'Dismissed' }, 'person')
+    const result = changeSavedItem(item.n, { kind: 'cancel', reason: 'Dismissed' }, 'person')
     return result.ok ? { ok: true } : { ok: false, error: result.error }
   })
 }
@@ -32,8 +32,8 @@ function takeSuggestion(n: unknown): { ok: true } | { ok: false; error: string }
   if (!item?.suggested) return { ok: false, error: 'It is no longer a suggestion.' }
   const bot = item.owner !== 'person' && 'bot' in item.owner ? listBots().find((b) => b.id === (item.owner as { bot: string }).bot) : undefined
   if (!bot) return { ok: false, error: 'Its bot is gone.' }
-  const result = changeKeptItem(item.n, { kind: 'take' }, 'person')
+  const result = changeSavedItem(item.n, { kind: 'take' }, 'person')
   if (!result.ok) return { ok: false, error: result.error }
-  keepForBot(bot.id, { kind: 'item', item: item.n, text: `The person took up your suggestion, item ${item.n} "${item.title}". Do it now:\n${item.suggested.ask}` })
+  suggestionTakenUp()
   return { ok: true }
 }

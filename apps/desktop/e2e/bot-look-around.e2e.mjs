@@ -191,6 +191,7 @@ try {
   check('a row says why, and whose it is', (await notes.locator('.items-said').innerText()) === 'Two releases have none.' && (await notes.locator('.items-owner').innerText()) === 'Scout')
   await notes.locator('.items-pick').click()
   check('opened, it says what it would do', await until(async () => (await notes.locator('.items-ask').innerText().catch(() => '')).includes('Write release notes for the last two releases.')))
+  check('and its log says where it came from', (await notes.locator('.items-log li').allInnerTexts()).some((x) => x.endsWith('Looking around: Suggested')), (await notes.locator('.items-log li').allInnerTexts()).join(' | '))
   await notes.getByRole('button', { name: 'Do it' }).click()
   check('taken up, it is planned work of its bot', await until(async () => {
     const it = (await items()).find((i) => i.title === 'Tidy the release notes')
@@ -204,6 +205,9 @@ try {
   await link.locator('.items-pick').click()
   await link.getByRole('button', { name: 'Not this one' }).click()
   check('passed on, it is closed', await until(async () => (await items()).find((i) => i.title === 'Check the broken link')?.state === 'canceled'))
+  const closedGroup = itemsPage.locator('.items-group', { hasText: 'Closed items' })
+  if ((await closedGroup.getAttribute('open')) === null) await closedGroup.locator('summary').click()
+  check('shown as passed on', await until(async () => (await link.locator('.items-said').innerText().catch(() => '')) === 'Passed on' && (await link.locator('.items-log li').allInnerTexts()).some((x) => x.endsWith('You: Passed on'))), (await link.innerText().catch(() => '')).replace(/\s+/g, ' '))
   check('and nothing is left suggested', await until(async () => !(await groups()).includes('Suggested')), await groups())
 
   // A bot removed while it looks: its look is stopped, and what it would say dropped.

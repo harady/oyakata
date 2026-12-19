@@ -18,6 +18,8 @@ import {
   itemBot,
   localDayKey,
   lookAroundDue,
+  owedKey,
+  owedToBot,
   quietItems,
   wakesAllowedToday,
   wakesToday,
@@ -29,7 +31,7 @@ import {
   type VendorUsage,
 } from '@oyakata/core'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace.ts'
-import { isTestRun } from './hiddenRun'
+import { isTestRun } from './hiddenRun.ts'
 import type { BotWakeInfo } from '../shared/api'
 
 interface BotKept {
@@ -57,6 +59,8 @@ export interface BotWakeParts {
   context(sessionId: string): ContextUsage | undefined
   usage(bot: Bot): VendorUsage | undefined
   items(): readonly Item[]
+  /** The bots were given the suggestions taken up in these items. */
+  itemsGiven(numbers: readonly number[]): void
   /** A new id for a session. */
   newSessionId(): string
   /** Types `text` into a work conversation that runs, only if it is at rest now (as a message from another session): whether it went. */
@@ -86,6 +90,8 @@ let file = ''
 let parts: BotWakeParts | null = null
 let kept = new Map<string, BotKept>()
 let told = new Set<string>()
+/** The suggestions taken up that bots were given (owedKey), in case their items could not be saved as given. */
+let given = new Set<string>()
 const waking = new Set<string>()
 const looking = new Set<string>()
 let lastQuietLook = 0
@@ -98,13 +104,14 @@ let stopped = false
 function load(): void {
   kept = new Map()
   told = new Set()
+  given = new Set()
   let raw: unknown
   try {
     raw = readJsonKeepingUnreadable(file)
   } catch {
     return
   }
-  const r = (raw && typeof raw === 'object' ? raw : {}) as { bots?: Record<string, unknown>; told?: unknown }
+  const r = (raw && typeof raw === 'object' ? raw : {}) as { bots?: Record<string, unknown>; told?: unknown; given?: unknown }
   for (const [id, v] of Object.entries(r.bots ?? {})) {
     const b = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
     const inbox = Array.isArray(b.inbox) ? b.inbox.filter(isEntry) : []
@@ -123,6 +130,7 @@ function load(): void {
       ...(typeof b.lookedAt === 'number' ? { lookedAt: b.lookedAt } : {}),
     })
   }
+  if (Array.isArray(r.given)) for (const k of r.given) if (typeof k === 'string') given.add(k)
   if (Array.isArray(r.told)) for (const k of r.told) if (typeof k === 'string') told.add(k)
 }
 
@@ -137,11 +145,13 @@ function save(): void {
   const bots: Record<string, BotKept> = {}
   for (const [id, k] of kept) bots[id] = { ...k, wakes: k.wakes.filter((w) => w >= day) }
   try {
-    writeFileInPlaceSync(file, JSON.stringify({ version: 1, bots, told: [...told].slice(-500) }))
+    writeFileInPlaceSync(file, JSON.stringify({ version: 1, bots, told: [...told].slice(-500), given: [...given].slice(-500) }))
   } catch (err) {
     console.warn('Oyakata could not keep what came in for the bots:', err)
   }
 }
+
+const owedTo = (botId: string) => owedToBot(parts?.items() ?? [], botId, given)
 
 function keptOf(botId: string): BotKept {
   let k = kept.get(botId)
@@ -157,6 +167,8 @@ export function startBotWakes(dataDir: string, p: BotWakeParts): void {
   file = join(dataDir, 'bot-wakes.json')
   parts = p
   load()
+  // Given before the app went, their items not saved as such then.
+  p.itemsGiven(p.items().filter((i) => i.owed !== undefined && given.has(owedKey(i))).map((i) => i.n))
   clearInterval(timer)
   timer = setInterval(() => void tick(), testGather ? Math.min(TICK_MS, testGather) : TICK_MS)
   timer.unref?.()
@@ -183,15 +195,20 @@ export function botWakesRemoved(botId: string): void {
 export function botTakes(to: string, entry: Omit<BotInboxEntry, 'at'>): Bot | null {
   const bot = botKeepingFor(to, entry.from)
   if (!bot) return null
-  keepForBot(bot.id, entry)
+  const k = keptOf(bot.id)
+  k.inbox = [...k.inbox, { ...entry, at: Date.now() }].slice(-INBOX_MAX)
+  save()
+  parts?.changed()
+  void tick()
   return bot
 }
 
-/** Something for the bot `botId` (a suggestion of its own the person took up, say): kept, and given with the rest. */
-export function keepForBot(botId: string, entry: Omit<BotInboxEntry, 'at'>): void {
-  const k = keptOf(botId)
-  k.inbox = [...k.inbox, { ...entry, at: Date.now() }].slice(-INBOX_MAX)
-  save()
+/**
+ * The person took up a suggestion: its bot is given it with what else is kept for it. It is the
+ * item that says the bot is owed it (Item.owed), not an entry kept here: so it is saved with the
+ * taking up, and however much comes in meanwhile does not push it out.
+ */
+export function suggestionTakenUp(): void {
   parts?.changed()
   void tick()
 }
@@ -223,7 +240,7 @@ export function botWakeInfo(bot: Bot, now = Date.now()): BotWakeInfo {
   const allowed = wakesAllowedToday(bot.limits, k?.extra, now)
   const stop = botStop({ now, wakes, allowed, limits: bot.limits, paused: !!bot.paused, usage: parts?.usage(bot) })
   const failed = bot.paused && k?.failed ? { failed: k.failed, ...(k.failedAt !== undefined ? { failedAt: k.failedAt } : {}), ...(k.failedSeen ? { failedSeen: true } : {}) } : {}
-  return { stop, ...failed, kept: k?.inbox.length ?? 0, wakes, allowed }
+  return { stop, ...failed, kept: (k?.inbox.length ?? 0) + owedTo(bot.id).length, wakes, allowed }
 }
 
 /** The person kept the bot paused after its wakes failed (`at`: when, as Your turn showed it): it leaves Your turn. */
@@ -309,11 +326,12 @@ export async function tick(now = Date.now()): Promise<void> {
     }
     lookAroundIfDue(bot, now)
     // Read again: a look begun just now has taken one of its wakes.
-    const kNow = kept.get(bot.id)
-    if (!kNow || kNow.inbox.length === 0 || waking.has(bot.id)) continue
+    const owed = owedTo(bot.id)
+    const kNow = owed.length ? keptOf(bot.id) : kept.get(bot.id)
+    if (!kNow || kNow.inbox.length + owed.length === 0 || waking.has(bot.id)) continue
     const decision = botWakeDecision({
       now,
-      firstAt: Math.min(...kNow.inbox.map((e) => e.at)),
+      firstAt: Math.min(...[...kNow.inbox, ...owed].map((e) => e.at)),
       wakes: wakesToday(kNow.wakes, now),
       allowed: wakesAllowedToday(bot.limits, kNow.extra, now),
       limits: bot.limits,
@@ -377,8 +395,8 @@ async function wake(bot: Bot, k: BotKept, now: number): Promise<void> {
   const p = parts
   if (!p || stopped) return
   waking.add(bot.id)
-  const message = botWakeMessage(k.inbox)
-  const given = message.given
+  const owed = owedTo(bot.id)
+  const message = botWakeMessage([...k.inbox, ...owed])
   try {
     const was = bot.workSessionId ? p.session(bot.workSessionId) : undefined
     const stale = !bot.workSessionId || !was || was.archived === true || botWorkConversationStale(k.workStartedAt ?? 0, now, p.context(bot.workSessionId)?.used)
@@ -391,6 +409,7 @@ async function wake(bot: Bot, k: BotKept, now: number): Promise<void> {
     const status = p.status(sessionId)
     const start = stale || status === undefined || status === 'not-started' || status === 'exited'
     p.delegate(sessionId)
+    let gave: typeof owed = []
     let result: { ok: true; sent: boolean } | { ok: false; error: string }
     if (start) result = await p.start(bot, { sessionId, isNew: stale, ...(stale && bot.workSessionId && was ? { previous: bot.workSessionId } : {}) }, message.text)
     else {
@@ -398,16 +417,19 @@ async function wake(bot: Bot, k: BotKept, now: number): Promise<void> {
       if (!(await p.send(sessionId, message.text))) return
       result = { ok: true, sent: true }
     }
-    if (stopped) return
+    // It went, even if the app is going since: kept as given, or the next start would give it again.
     if (result.ok && result.sent) {
       if (stale) k.workStartedAt = now
-      k.inbox = k.inbox.filter((e) => !given.includes(e))
+      k.inbox = k.inbox.filter((e) => !message.given.includes(e))
+      gave = owed.filter((e) => message.given.includes(e))
+      for (const e of gave) given.add(owedKey({ n: e.item, owed: e.at }))
       k.wakes = [...k.wakes, now]
       k.failures = 0
       delete k.failed
       delete k.failedAt
       delete k.failedSeen
     } else {
+      if (stopped) return
       k.failures += 1
       if (k.failures >= BOT_FAILURES_TO_PAUSE) {
         k.failed = result.ok ? 'What came in could not be given to its work conversation.' : result.error
@@ -417,7 +439,8 @@ async function wake(bot: Bot, k: BotKept, now: number): Promise<void> {
       }
     }
     save()
-    p.changed()
+    if (gave.length) p.itemsGiven(gave.map((e) => e.item))
+    if (!stopped) p.changed()
   } finally {
     waking.delete(bot.id)
   }
