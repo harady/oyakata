@@ -59,6 +59,12 @@ export function setEditorLook(next: EditorLook, onToggleWrap: () => void): void 
   for (const e of open) e.updateOptions(optionsOf(look))
 }
 
+/**
+ * Puts a place in a file into the chat: its lines as a reference, or with the text a quote of
+ * them (a rendered document has no lines: 0).
+ */
+export type FileReference = (firstLine: number, lastLine: number, quote?: string) => void
+
 export type EditorJump = {
   path: string
   workbenchId: string
@@ -113,7 +119,7 @@ export function FileEditor(props: {
   paneId: string
   tools: HTMLElement | null
   onEdited: () => void
-  onReference?: (firstLine: number, lastLine: number) => void
+  onReference?: FileReference
 }) {
   const { path, folder } = props
   // Settings that change how an agent runs are shown to read, not to change.
@@ -252,6 +258,87 @@ export function FileEditor(props: {
         },
       })
       cleanups.push(() => referenceAction.dispose())
+      // The selected text quoted in the chat: from the menu, and from a small offer beside the
+      // selection once it is made (never one that stays in view).
+      const quoteSelection = (source: Monaco.editor.ICodeEditor) => {
+        const range = source.getSelection()
+        if (!range || range.isEmpty() || !onReference.current) return
+        // The lines the selection reaches; the quote drops its blank ends and the range with them.
+        // Lines of unsaved text are not the file's lines: it is then quoted by name only.
+        onReference.current(file.dirty ? 0 : range.startLineNumber, file.dirty ? 0 : range.endLineNumber, file.model.getValueInRange(range))
+      }
+      const quoteAction = editor.addAction({
+        id: 'quote-selection-in-chat',
+        label: t('Quote selection in chat'),
+        precondition: 'editorHasSelection && canQuoteSelection',
+        contextMenuGroupId: 'navigation',
+        run: quoteSelection,
+      })
+      cleanups.push(() => quoteAction.dispose())
+      const quoteKey = editor.createContextKey<boolean>('canQuoteSelection', !!onReference.current)
+      const prevSync = syncReference.current
+      syncReference.current = () => { prevSync?.(); quoteKey.set(!!onReference.current) }
+      const offer = document.createElement('div')
+      const offerButton = document.createElement('button')
+      offerButton.type = 'button'
+      offerButton.className = 'quote-selection'
+      offerButton.textContent = t('Add to chat')
+      // Pressing must not clear the selection before the click reads it.
+      offerButton.addEventListener('mousedown', (e) => e.preventDefault())
+      offerButton.addEventListener('click', () => {
+        quoteSelection(editor)
+        hideOffer()
+      })
+      offer.appendChild(offerButton)
+      let offerShown = false
+      let pressed = false
+      const offerWidget: Monaco.editor.IContentWidget = {
+        getId: () => 'oyakata.quote-offer',
+        getDomNode: () => offer,
+        getPosition: () => {
+          const end = editor.getSelection()?.getEndPosition()
+          return end ? { position: end, preference: [api.editor.ContentWidgetPositionPreference.BELOW, api.editor.ContentWidgetPositionPreference.ABOVE] } : null
+        },
+      }
+      function hideOffer() {
+        if (!offerShown) return
+        offerShown = false
+        editor.removeContentWidget(offerWidget)
+      }
+      const showOffer = () => {
+        const range = editor.getSelection()
+        if (pressed || !onReference.current || !range || range.isEmpty() || !file.model.getValueInRange(range).trim()) return hideOffer()
+        if (offerShown) editor.layoutContentWidget(offerWidget)
+        else {
+          offerShown = true
+          editor.addContentWidget(offerWidget)
+        }
+      }
+      // Offered for a selection made with the mouse or the keyboard, not one a search makes.
+      const selectionWatch = editor.onDidChangeCursorSelection((e) => { if (!pressed && e.source === 'keyboard') showOffer(); else hideOffer() })
+      // The mouse is read on the whole page: its release may fall outside the editor (or on a menu).
+      const down = (e: MouseEvent) => {
+        if (e.button !== 0 || !(e.target instanceof Node) || offer.contains(e.target) || !editor.getDomNode()?.contains(e.target)) return
+        pressed = true
+        hideOffer()
+      }
+      let settle: ReturnType<typeof setTimeout> | undefined
+      const up = () => {
+        if (!pressed) return
+        pressed = false
+        // The selection settles after the release.
+        clearTimeout(settle)
+        settle = setTimeout(showOffer, 0)
+      }
+      document.addEventListener('mousedown', down, true)
+      document.addEventListener('mouseup', up, true)
+      cleanups.push(() => {
+        clearTimeout(settle)
+        document.removeEventListener('mousedown', down, true)
+        document.removeEventListener('mouseup', up, true)
+        selectionWatch.dispose()
+        hideOffer()
+      })
       let wasDirty = false
       const sync = () => {
         setDirty(file.dirty)
@@ -384,7 +471,7 @@ export function FileEditor(props: {
       )}
       {preview && doc && (
         <Suspense fallback={<p className="changes-none">{t('Loading…')}</p>}>
-          <DocumentPreview model={doc.model} path={path} showOutline={outline} findRequest={findRequest} onCloseFind={() => setFindRequest(null)} />
+          <DocumentPreview model={doc.model} path={path} showOutline={outline} findRequest={findRequest} onCloseFind={() => setFindRequest(null)} onQuote={props.onReference ? (text) => props.onReference?.(0, 0, text) : undefined} />
         </Suspense>
       )}
       {showChanges && <EditorChanges path={path} folder={folder} />}
