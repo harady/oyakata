@@ -54,7 +54,7 @@ import { t } from './i18n'
 import { ChatView, type RewindRequest } from './chat'
 import { handOffTargets } from './handoff'
 import { HtmlPreview } from './htmlPreview'
-import { FileEditor } from './fileEditor'
+import { FileEditor, type FileReference } from './fileEditor'
 import { ScheduledPage } from './scheduled'
 import { ItemsPage } from './itemsPage'
 import { matchAppShortcut } from './shortcutChoices'
@@ -174,7 +174,7 @@ type PaneProps = {
   jumpArrival: { id: string; count: number } | null
   /** The session's folder a file is in. */
   folderOfFile: (path: string) => string | null
-  referenceFile: (path: string) => ((firstLine: number, lastLine: number) => void) | undefined
+  referenceFile: (path: string) => FileReference | undefined
   /** The pages of the app's browser, by ID (see browser.tsx). */
   pagesById: ReadonlyMap<string, BrowserPage>
   recentLocalPages?: readonly string[]
@@ -519,7 +519,7 @@ export function Pane(props: {
   onKeepFile: (id: string) => void
   jumpArrival: { id: string; count: number } | null
   folderOfFile: (path: string) => string | null
-  referenceFile: (path: string) => ((firstLine: number, lastLine: number) => void) | undefined
+  referenceFile: (path: string) => FileReference | undefined
 }) {
   // A pane just made (split off, or opened) comes in with a short fade; not the ones there at the start.
   const [fresh] = useState(() => panesShown && !seenPanes.has(props.paneId))

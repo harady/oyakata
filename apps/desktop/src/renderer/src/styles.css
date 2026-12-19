@@ -1479,6 +1479,7 @@ button.p-branch:hover { text-decoration: underline; }
 .quote-offer { position: absolute; z-index: 20; display: inline-flex; gap: 4px; }
 .quote-selection { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--ink); font-size: 12px; white-space: nowrap; cursor: pointer; box-shadow: 0 4px 14px var(--shadow); }
 .quote-selection:hover { background: var(--field); }
+.quote-selection-fixed { position: fixed; z-index: 20; }
 /* A code block's language and copy button are not part of a quoted reply. */
 .code-head, .code-float { user-select: none; }
 
