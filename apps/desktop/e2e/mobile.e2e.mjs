@@ -108,7 +108,7 @@ writeFileSync(
     ],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }],
     activeWorkbenchId: 'wb_main',
-    settings: { commands: { claude: `node '${agent}'` } },
+    settings: { commands: { codex: 'oyakata-test-missing-codex', claude: `node '${agent}'` } },
   }),
 )
 const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
@@ -492,6 +492,13 @@ try {
   check('with the phone’s token, the sessions are given', (await ask('/api/sessions', withToken())).status === 200)
   check('through Tailscale, from the computer’s owner, too', (await ask('/api/sessions', withToken({ 'tailscale-user-login': 'Owner@Example.com' }))).status === 200)
   check('but not from anyone else in the tailnet, token or not', (await ask('/api/sessions', withToken({ 'tailscale-user-login': 'guest@example.com' }))).status === 403)
+  check('a phone cannot query an arbitrary program', (await ask('/api/agent?vendor=unlisted', withToken())).status === 400)
+  const absent = await ask('/api/agent?vendor=codex', withToken())
+  check('only the presence result is shared', absent.status === 200 && absent.body === JSON.stringify({ missing: true }))
+  const previousCount = saved().sessions.length
+  const unavailable = await ask('/api/new', { method: 'POST', ...withToken({ 'content-type': 'application/json' }), body: JSON.stringify({ vendor: 'codex', folder: work, prompt: 'hello' }) })
+  check('a phone without the presence check still cannot start a missing agent', unavailable.status === 200
+    && JSON.parse(unavailable.body).error === 'Codex is not installed here.' && saved().sessions.length === previousCount)
   const refused = await ask('/api/new', { method: 'POST', ...withToken({ 'content-type': 'application/json' }), body: JSON.stringify({ vendor: 'claude', folder: '/somewhere/else', prompt: 'x' }) })
   check('a new session in a folder the app does not list is refused', refused.status === 200 && refused.body.includes('not available'), refused.body)
 

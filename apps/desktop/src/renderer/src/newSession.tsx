@@ -40,6 +40,7 @@ import { AttachmentList, useAttachments, useFileDrop, type PendingAttachment } f
 import { useHalfPane } from './halfPane'
 import { t } from './i18n'
 import { useSendWithModifierEnter } from './sendKeyChoice'
+import { MissingAgentNote, useMissingAgent, missingMessage } from './missingAgent'
 import type { WorktreeList } from '../../shared/api'
 
 export interface DraftWorktreeAttempt {
@@ -79,23 +80,32 @@ export function NewSessionPage(props: {
   const { session, attempt } = props
   const [defaultMenu, setDefaultMenu] = useState<{ vendor: VendorId; anchor: HTMLButtonElement } | null>(null)
   const account = session.account?.folder
+  const command = props.commandFor(session.vendor)
+  const program = useMissingAgent(session.vendor, command)
+  // Only a fresh program lookup can block a start. The sign-in answer may predate installation.
+  const missing = program.missing
   // Each agent's checks asked again and answered, so its row and its next step read the new answer
   // (whichever agent is chosen by then), and the agents asked again and not yet answered.
   const [checkedAgain, setCheckedAgain] = useState<Partial<Record<VendorId, number>>>({})
   const [checkingAgain, setCheckingAgain] = useState<ReadonlySet<VendorId>>(new Set())
-  const checkAgain = (vendor: VendorId) => {
+  const checkAgain = async () => {
+    const vendor = session.vendor
     setCheckingAgain((s) => new Set(s).add(vendor))
-    void window.oyakata
-      .checkAgent(vendor, props.commandFor(vendor), true, undefined, true, vendor === session.vendor ? account : undefined)
-      .catch(() => undefined)
-      .then(() => {
-        setCheckingAgain((s) => {
-          const next = new Set(s)
-          next.delete(vendor)
-          return next
-        })
-        setCheckedAgain((c) => ({ ...c, [vendor]: (c[vendor] ?? 0) + 1 }))
+    try {
+      if (hasLaunchOptions(vendor)) {
+        await window.oyakata.checkAgent(vendor, command, true, undefined, true, account).catch(() => undefined)
+        program.reread()
+      } else {
+        await program.check(true)
+      }
+    } finally {
+      setCheckingAgain((s) => {
+        const next = new Set(s)
+        next.delete(vendor)
+        return next
       })
+      setCheckedAgain((c) => ({ ...c, [vendor]: (c[vendor] ?? 0) + 1 }))
+    }
   }
   const [text, setText] = useState(attempt?.message ?? '')
   const ref = useRef<HTMLTextAreaElement>(null)
@@ -107,7 +117,8 @@ export function NewSessionPage(props: {
   const shell = session.vendor === 'shell'
   const [madeScratch, setMadeScratch] = useState<string>()
   // A folder carried over from a project-less session is not startable (no second session in it).
-  const ready = Boolean(session.cwd) && !(session.cwd && isScratchFolder(session.cwd) && session.cwd !== madeScratch)
+  const folderReady = Boolean(session.cwd) && !(session.cwd && isScratchFolder(session.cwd) && session.cwd !== madeScratch)
+  const ready = folderReady && !missing
   const [folderQuery, setFolderQuery] = useState('')
   const asSearchText = (path: string) => path.replace(/\\/g, '/').toLowerCase()
   const folderNeedle = asSearchText(folderQuery.trim())
@@ -216,7 +227,7 @@ export function NewSessionPage(props: {
     if (checking || (loading && !shell)) return setQueued(view)
     setFailed(null)
     setStarting(true)
-    void props.onStart(text, view, files, worktree, worktree ? choice : undefined).then((error) => {
+    void program.check().then((absent) => absent ? null : props.onStart(text, view, files, worktree, worktree ? choice : undefined)).then((error) => {
       setStarting(false)
       if (error) setFailed(error)
     })
@@ -285,10 +296,11 @@ export function NewSessionPage(props: {
             <AgentNextStep
               key={`${session.vendor} ${props.commandFor(session.vendor)} ${account ?? ''} ${checkedAgain[session.vendor] ?? 0}`}
               vendor={session.vendor}
+              command={command}
               account={account}
-              command={props.commandFor(session.vendor)}
+              missing={missing}
               checking={checkingAgain.has(session.vendor)}
-              onCheckAgain={() => checkAgain(session.vendor)}
+              onCheckAgain={checkAgain}
               onSetup={props.onSetup}
             />
             {/* Other well-known agents not found here, out of the way: a long list would only be in the way. */}
@@ -400,7 +412,7 @@ export function NewSessionPage(props: {
           <button
             className="primary start"
             disabled={!ready || starting}
-            title={ready ? undefined : t('Choose a folder first')}
+            title={missing ? missingMessage(session.vendor) : ready ? undefined : t('Choose a folder first')}
             onClick={() => start(primaryView)}
           >
             {starting && worktree ? t('Creating a worktree…') : chat ? viewLabel(primaryView) : t('Start')} {!starting && <kbd>{modifierSends ? keysForPlatform('Ctrl+↵') : '↵'}</kbd>}
@@ -419,7 +431,7 @@ export function NewSessionPage(props: {
           <button className="link-button new-bot" title={t('A session that keeps its role and what it learns from one conversation to the next.')} onClick={props.onNewBot}>
             {t('Create a bot')}
           </button>
-          {!ready && <span className="new-note">{t('Choose a folder to start in.')}</span>}
+          {!folderReady && <span className="new-note">{t('Choose a folder to start in.')}</span>}
           <span className="new-chips">
             {/* With which of the agent's accounts: shown only once one was added in the settings. */}
             {(props.accounts.length > 0 || session.account) && (
@@ -798,12 +810,11 @@ const READINESS_NOTE: Record<AgentReadiness, () => string> = {
  * with the vendor's own page. The app runs none of it: the person signs in or installs in their
  * own terminal. An agent whose check gave no answer can be checked again, and has the guide too.
  */
-function AgentNextStep(props: { vendor: VendorId; command: string; account?: string; checking: boolean; onCheckAgain: () => void; onSetup: (step: SetupStep) => void }) {
-  // Asked again, it is made anew once answered (see checkAgain), reading the new answer.
+function AgentNextStep(props: { vendor: VendorId; command: string; account?: string; missing: boolean; checking: boolean; onCheckAgain: () => void; onSetup: (step: SetupStep) => void }) {
   const { check, reread } = useAgentCheck(props.vendor, props.command, undefined, true, props.account)
   useAskedOnceChosen(props.vendor, props.command, check?.notRun === true, true, reread)
   const v = vendorById(props.vendor)
-  const readiness = check?.readiness
+  const readiness = props.missing ? 'not-installed' : check?.readiness === 'not-installed' ? 'unknown' : check?.readiness
   const updateVersion = useAgentUpdate(props.vendor, props.command, check?.installed)
   // Back in the window after signing in in a terminal: asked again, at most every 10 seconds.
   const lastAsked = useRef(0)
@@ -836,6 +847,9 @@ function AgentNextStep(props: { vendor: VendorId; command: string; account?: str
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
   }, [askable, checking, onCheckAgain])
+  if (props.missing) {
+    return <MissingAgentNote vendor={props.vendor} onInstall={() => setUp('install')} checking={checking} onCheck={onCheckAgain} />
+  }
   // Only its program was looked at so far: nothing is said until it is asked (see the effect that does).
   if (!hasLaunchOptions(props.vendor) || !readiness || check?.notRun) return null
   const update = updateVersion && check?.installed && (
@@ -861,19 +875,6 @@ function AgentNextStep(props: { vendor: VendorId; command: string; account?: str
           </button>
         )}{' '}
         {update}{' '}
-        {page}
-      </p>
-    )
-  }
-  if (readiness === 'not-installed') {
-    return (
-      <p className="agent-next" role="note">
-        {t('{program} is not installed here.', { program: vendorProgram(props.vendor) })}{' '}
-        {v.install && (
-          <button type="button" className="mini" title={t('Opens a terminal with the command typed. You press Enter.')} onClick={() => setUp('install')}>
-            {t('Install')}
-          </button>
-        )}{' '}
         {page}
       </p>
     )

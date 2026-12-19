@@ -45,6 +45,7 @@ const standIn = (name, body) => {
   return file
 }
 const codexSignedOut = `node "${standIn('codex-signed-out', `if (process.argv.slice(2).join(' ') === 'login status') { console.log('Not logged in'); process.exit(1) }\n`)}"`
+const brokenHelper = `node "${standIn('helper-missing', "console.log('helper: command not found')")}"`
 const installedVersion = join(root, 'installed-version')
 const ranUpdate = join(root, 'ran-update')
 writeFileSync(installedVersion, '1.2.9')
@@ -57,8 +58,9 @@ if (arg === 'update') writeFileSync(${JSON.stringify(ranUpdate)}, 'ran')
 `)}"`
 // A Claude Code that is not there until `install` below writes it.
 const claudeLater = join(root, windows ? 'claude-later.cmd' : 'claude-later')
+const startedLater = join(root, 'started-later')
 const install = () => {
-  const script = standIn('claude-later-body', `if (process.argv.slice(2).join(' ') === 'auth status') { console.log(JSON.stringify({ loggedIn: false })); process.exit(1) }\n`)
+  const script = standIn('claude-later-body', `import { writeFileSync } from 'node:fs'\nif (process.argv.slice(2).join(' ') === 'auth status') { console.log(JSON.stringify({ loggedIn: false })); process.exit(1) }\nif (!process.argv.includes('--version')) writeFileSync(${JSON.stringify(startedLater)}, 'started')\n`)
   writeFileSync(claudeLater, windows ? `@node "${script}" %*\r\n` : `#!/bin/sh\nexec node "${script}" "$@"\n`)
   if (!windows) chmodSync(claudeLater, 0o755)
 }
@@ -71,7 +73,7 @@ writeFileSync(
     sessions: [{ id: 's_one', vendor: 'shell', cwd: work, title: 'One', createdAt: 1 }],
     workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_one' } }],
     activeWorkbenchId: 'wb',
-    settings: { commands: { claude: claudeLater, codex: codexSignedOut, antigravity: agy } },
+    settings: { trustedFolders: [work], commands: { claude: claudeLater, codex: codexSignedOut, grok: brokenHelper, antigravity: agy } },
   }),
 )
 
@@ -89,6 +91,8 @@ try {
   await agents.getByRole('radio', { name: /Claude/ }).click()
   const installButton = next.getByRole('button', { name: 'Install', exact: true })
   check('an agent not installed here has an Install button', await until(async () => (await installButton.count()) === 1))
+  const start = page.locator('.new-page button.start')
+  check('a missing command blocks starting', await start.isDisabled())
   await installButton.click()
   const installLine = windows ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash'
   check('a terminal tab opens with the installer typed', await until(async () => (await screen()).endsWith(installLine)), (await screen()).slice(-300))
@@ -103,6 +107,11 @@ try {
   const signInButton = next.getByRole('button', { name: 'Sign in', exact: true })
   check('back on the page, it is asked again: installed, it now needs signing in', await until(async () => (await signInButton.count()) === 1), await next.innerText().catch(() => ''))
 
+  check('installing makes the same draft startable without relaunching', await until(() => start.isEnabled()))
+  await agents.getByRole('radio', { name: /Grok/ }).click()
+  await next.getByRole('button', { name: 'Check again' }).waitFor()
+  check('a missing helper in the sign-in output cannot block an installed CLI',
+    await start.isEnabled() && (await next.innerText()).includes('Could not check'))
   await agents.getByRole('radio', { name: /Codex/ }).click()
   check('an agent signed out has a Sign in button', await until(async () => (await signInButton.count()) === 1))
   await signInButton.click()
@@ -140,6 +149,10 @@ try {
   }
   await backToPage()
   check('returning after the version changed leaves no stale Update button', await update.count() === 0)
+  await agents.getByRole('radio', { name: /Claude/ }).click()
+  check('the setup check has not launched the session', !existsSync(startedLater))
+  await page.locator('.new-page').getByRole('button', { name: /Start in the terminal/ }).click()
+  check('the newly installed agent actually starts in this app instance', await until(() => existsSync(startedLater)))
 } catch (error) {
   failed++
   console.error(error)

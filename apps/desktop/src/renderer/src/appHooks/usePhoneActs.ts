@@ -2,6 +2,7 @@ import { useEffect, type RefObject } from 'react'
 import type { AppState, MobileAct, SessionMailAct, SessionCommandAct } from '@oyakata/core'
 import * as terminals from '../terminalPool'
 import { waitingFirstMessage } from '../firstMessages'
+import { startProblem } from '../missingAgent'
 import { takeUp } from '../takeUp'
 
 export function usePhoneActs(stateRef: RefObject<AppState | null>) {
@@ -45,6 +46,7 @@ export function usePhoneActs(stateRef: RefObject<AppState | null>) {
     if (!session) return false
     if (act.kind === 'message') {
       if (act.start && !waitingFirstMessage(sessionId)) {
+        if (await startProblem(stateRef.current?.settings, session.vendor)) return false
         if ((await window.oyakata.missingFolders([session.cwd])).length) return false
         // Taken now and kept until the agent is ready, which may be longer than the phone waits; an
         // item's answer is told whether it went.

@@ -950,6 +950,8 @@ export interface OyakataApi {
   /** A folder's files, relative to it. */
   composerFiles(cwd: string, sessionId?: string): Promise<string[]>
   findFileContents(folder: string, query: string): Promise<FileContentSearch>
+  /** Fresh file lookup. Only a confirmed absence blocks a start. */
+  agentMissing(vendor: VendorId, command: string, refresh?: boolean): Promise<boolean>
   /**
    * Installed and signed in? Cached until `force`; the model lists and default
    * settings are read again each time. `cwd` adds that folder's own settings. `light`: for a list

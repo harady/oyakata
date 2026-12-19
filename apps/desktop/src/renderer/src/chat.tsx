@@ -67,6 +67,7 @@ function StreamingText({ text }: { text: string }) {
 
 export function ChatView(props: {
   session: Session
+  agentMissing?: boolean
   workbenchId?: string
   paneId?: string
   status: SessionStatus
@@ -412,6 +413,7 @@ export function ChatView(props: {
       {(session.vendor === 'claude' || usesCodexAppServer(session)) && chatOnly && !chatTerminal().remote && <ChatTasks key={session.id} sessionId={session.id} />}
       {props.commandPreviews}
       <Composer
+        agentMissing={props.agentMissing}
         session={session}
         status={status}
         sent={waiting.filter((m) => !m.begun)}

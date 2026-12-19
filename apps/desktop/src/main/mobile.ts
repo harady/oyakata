@@ -87,6 +87,7 @@ export interface MobileHooks {
   itemSeen(n: number, at: number): boolean
   /** Item n, done for the person and not yet seen (and, given `at`, still that ending), how it ended in full; null when it is not. */
   itemDone(n: number, at?: number): MobileItemDone | null
+  agentMissing(vendor: MobileStart['vendor']): Promise<boolean>
   /** Starts a new session as a phone asked (see MobileStart); the id of the session, or why not. */
   startSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string }>
   pendingApprovals(): ApprovalRequest[]
@@ -481,6 +482,14 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     saveDevices()
   }
   if (req.method === 'GET' && url === '/api/sessions') return send(res, 200, snapshotOf())
+  // A phone may ask about a listed agent, never an arbitrary executable or path.
+  if (req.method === 'GET' && url === '/api/agent' && hooks) {
+    const id = new URL(req.url ?? '/', 'http://phone').searchParams.get('vendor')
+    const shown = snapshotOf()
+    const vendor = shown.start.agents.find((a) => a.id === id)?.id ?? shown.sessions.find((s) => s.vendor === id)?.vendor
+    if (!vendor) return send(res, 400, { error: 'That agent or folder is not available.' })
+    return send(res, 200, { missing: await hooks.agentMissing(vendor) })
+  }
   if (req.method === 'GET' && url === '/api/last' && hooks) {
     const sessionId = new URL(req.url ?? '/', 'http://phone').searchParams.get('session') ?? ''
     // Only its end is shown (see turnAnswer.tsx), so only its end is sent.

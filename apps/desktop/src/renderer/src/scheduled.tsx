@@ -20,6 +20,7 @@ import {
   type VendorId,
 } from '@oyakata/core'
 import type { WorktreeList } from '../../shared/api'
+import { MissingAgentNote, useMissingAgent } from './missingAgent'
 import { LaunchOptionFields, useAgentCheck } from './agents'
 import { t } from './i18n'
 import { runDetail } from './ownWords'
@@ -148,6 +149,7 @@ export function ScheduledPage(props: {
   const [history, setHistory] = useState<{ taskId: string; limit: number }>()
   // The task chosen (from the sidebar or the list) is the one edited; "new" starts a blank one.
   const saved = list.tasks.find((x) => x.id === props.chosen) ?? null
+  const agent = useMissingAgent(saved?.vendor, saved ? props.commandFor(saved.vendor) : '')
   useEffect(() => {
     if (props.chosen === 'new') setDraft((d) => (d && !list.tasks.some((x) => x.id === d.id) ? d : blankTask(props.folders[0] ?? '')))
     else setDraft(saved)
@@ -449,7 +451,8 @@ export function ScheduledPage(props: {
             <button className="primary" onClick={() => void save()}>
               {t('Save')}
             </button>
-            {!isNew && <button onClick={() => void window.oyakata.runScheduledTaskNow(draft.id)}>{t('Run now')}</button>}
+            {saved && agent.missing && <MissingAgentNote vendor={saved.vendor} onCheck={() => void agent.check(true)} />}
+            {!isNew && <button disabled={agent.missing} onClick={() => void window.oyakata.runScheduledTaskNow(draft.id)}>{t('Run now')}</button>}
             {!isNew && saved && <button onClick={() => void togglePaused()}>{saved.enabled ? t('Pause task') : t('Resume task')}</button>}
             {!isNew && (
               <button className="danger" onClick={() => void remove()}>

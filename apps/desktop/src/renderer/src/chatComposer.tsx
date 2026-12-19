@@ -111,6 +111,7 @@ function onFirstLine(box: HTMLTextAreaElement): boolean {
 
 /** The message box. Enter sends, Shift+Enter starts a new line. */
 export function Composer(props: {
+  agentMissing?: boolean
   session: Session
   status: SessionStatus
   sent: readonly SentMessage[]
@@ -157,7 +158,7 @@ export function Composer(props: {
   useHalfPane(ref)
   const keepPasteInline = useRef(false)
   // From a phone there is no Restart to press: a message starts a session that is not running.
-  const startsIt = chatTerminal().remote === true && phoneCan('start-stopped') && (status === 'not-started' || status === 'exited')
+  const startsIt = !props.agentMissing && chatTerminal().remote === true && phoneCan('start-stopped') && (status === 'not-started' || status === 'exited')
   const running = RUNNING.includes(status) || startsIt
   const firstUnsent = useSyncExternalStore(onFirstMessage, () => unsentFirstMessage(session.id) !== null)
   const label = vendorById(session.vendor).label
@@ -945,7 +946,7 @@ export function Composer(props: {
           <button type="button" className="primary" onClick={() => chatTerminal().trustFolderAndStart?.(session)}>{t('Trust this folder')}</button>
         </div>
       )}
-      {!running && status !== 'not-started' && !chatTerminal().needsFolderTrust?.(session.id) && (
+      {!props.agentMissing && !running && status !== 'not-started' && !chatTerminal().needsFolderTrust?.(session.id) && (
         <div className="composer-note composer-stopped" role="status">
           <span>
             <span aria-hidden="true">■ </span>
