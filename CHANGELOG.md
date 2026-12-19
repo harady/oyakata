@@ -7,13 +7,14 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ## [0.1.17] - 2026-12-19
 
 ### Added
-- Bots wake by themselves. Reports and messages other sessions send a bot are kept, and given together to a separate work conversation about ten minutes after the first. A bot wakes at most 30 times a day and not while its agent's plan is used past 80%; its settings change both limits and pause it. Items that go quiet are given to it once. Three failed wakes in a row pause the bot, which shows in Your turn with **Resume** and **Keep paused**.
+- Bots wake by themselves. Reports and messages other sessions send a bot are kept, and given together to a separate work conversation about ten minutes after the first (thirty once half of the day's wakes are used). A bot wakes at most 30 times a day and not while its agent's plan is used past 80%; its settings change both limits and pause it. Items that go quiet are given to it once. Three failed wakes in a row pause the bot, which shows in Your turn with **Resume** and **Keep paused**.
 - An item a bot adds in its conversation with the person shows in Your turn once it is done, with how it ended, until it is marked read. The phone's page lists it too, and a phone with notes on is told.
 - In a Claude Code chat without a terminal, the context ring's menu shows what fills the context, the largest shares first, with the tools loaded on demand counted apart.
 - Ctrl+click and Shift+click select several sessions in the sidebar, with or without worktrees, to archive, unarchive or remove together.
 
 ### Changed
 - The chat glides down to each new line of a reply instead of jumping to it, except when the system asks for less motion.
+- In a session shown as a terminal, the context ring's menu no longer offers to show what fills the context; type `/context` there.
 
 ### Fixed
 - A finished turn is listed in Your turn only when it answers the person's own message. Messages from other sessions, schedules, bots and restarts no longer add one; the session stays bold as unread. Unread replies from before this update leave Your turn once and stay bold.
