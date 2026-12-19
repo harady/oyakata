@@ -12,8 +12,8 @@ import { withDeadline } from '../shared/childEnd'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 import { runHidden } from './hiddenRun'
 
-/** What starting a run gave: the session it started, or why it did not. */
-export type ScheduledStart = { ok: true; sessionId: string; sent?: boolean } | { ok: false; error: string }
+/** What starting a run gave: the session it started, or why it did not (`inUse`: the bot's work conversation to be replaced is in use, so it was left as it is). */
+export type ScheduledStart = { ok: true; sessionId: string; sent?: boolean } | { ok: false; error: string; inUse?: true }
 
 interface Saved {
   tasks: ScheduledTask[]

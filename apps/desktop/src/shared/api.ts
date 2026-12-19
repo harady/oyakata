@@ -645,8 +645,13 @@ export interface OyakataApi {
    * bots' wakes (what came in, for their work conversations: see startBotWork), taken once.
    */
   scheduledStarts(): Promise<({ n: number; task: ScheduledTask } | { n: number; bot: BotWorkStart })[]>
-  /** One of them started (or why not); for a bot's wake, whether what it was given went. */
-  scheduledStarted(n: number, result: { ok: true; sessionId: string; sent?: boolean } | { ok: false; error: string }): void
+  /**
+   * One of them started (or why not); for a bot's wake, whether what it was given went, or that the
+   * work conversation to be replaced is in use, so nothing was changed (`inUse`).
+   */
+  scheduledStarted(n: number, result: { ok: true; sessionId: string; sent?: boolean } | { ok: false; error: string; inUse?: true }): void
+  /** Whether a bot's work conversation is not to be replaced now: it is shown, or a message is on its way into it. */
+  botWorkInUse(sessionId: string): Promise<boolean>
   onScheduledWaiting(listener: () => void): () => void
   /** One of them the main process stopped waiting for: it is not to be done now. */
   onScheduledExpired(listener: (n: number) => void): () => void

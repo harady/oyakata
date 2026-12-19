@@ -52,6 +52,7 @@ import {
   subagentDescription,
   subagentMetaPath,
   isWorkbenchColor,
+  sessionsInLayout,
 } from '@oyakata/core'
 import { noteSubagentRecord } from './subagentRecords'
 import { logsFolder, startLog } from './appLog'
@@ -80,7 +81,7 @@ import { delegated, noteStatus, sendPhoneLine, setUnread, startAttention, turnEn
 import { handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
 import { shownLines, terminalReadCommand } from './terminalRead'
-import { mailCompacting, mailNotTaken, mailStatusChanged, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
+import { mailCompacting, mailNotTaken, mailOnItsWay, mailStatusChanged, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { watchClaudeNames } from './claudeNames'
 import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage, usageOf } from './usage'
@@ -856,6 +857,7 @@ app.whenReady().then(async () => {
       const r = await startBotWork({ botId: bot.id, ...work, text })
       return r.ok ? { ok: true, sent: r.sent === true } : r
     },
+    inUse: (id) => mailOnItsWay(id) || !!(appState() as AppState | null)?.workbenches.some((w) => sessionsInLayout(w.layout).includes(id)),
     setWorkSession: setBotWorkSession,
     pause: pauseBot,
     look: lookAroundOnce,
