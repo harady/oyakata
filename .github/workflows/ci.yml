@@ -63,7 +63,7 @@ jobs:
     needs: target
     # A run given a pull request's number goes by another name, so that its result is not taken for
     # the required check of the same name on the branch's own commit.
-    name: ${{ inputs.pr && format('check for #{0} ({1})', inputs.pr, matrix.runner) || format('check ({0})', matrix.runner) }}
+    name: "${{ inputs.pr && format('check for PR {0} ({1})', inputs.pr, matrix.runner) || format('check ({0})', matrix.runner) }}"
     strategy:
       fail-fast: false
       matrix:
