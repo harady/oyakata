@@ -4,8 +4,31 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.18] - 2026-12-19
+
+### Added
+- A Claude Code bot can look around for work nobody asked for, at the hours set in its settings; it is off at first. What it finds is listed under **Suggested** in Items, with why and what it would do: **Do it** gives it to the bot, **Not this one** closes it. Ten failed looks in a row stop its looking around, and Your turn says so once.
+- A bot's row in the sidebar says when it looks around next, or how many wakes are left today once five or fewer are.
+- The model menu has a search box when an agent lists more than 12 models.
+- Resting the mouse on the path of a PNG or JPEG in a chat reply shows a small picture of it, for images of up to 8 MB in the session's folder.
+- Text selected in a file can be quoted into the chat's message box, with the file and its lines: **Add to chat** beside the selection, or **Quote selection in chat** in the editor's menu.
+- Ctrl+Enter (Cmd+Enter) in an empty message box sends the first queued message now; the others stay queued.
+- The phone's page says how far its connection last got, and one thing to check.
+
 ### Changed
-- The chat glides down to each new line of a reply instead of jumping to it, except when the system asks for less motion.
+- The chat glides down to each new line of a reply instead of jumping to it, except when the system asks for less motion. A long chat takes less of the processor while a reply is written.
+- While the scrollbar of a chat is dragged, the conversation at the thumb's place is shown and the thumb stays under the pointer. In parts not read yet, each turn's question and last reply are shown.
+- What a bot watches, and the sessions it started that report to it, are kept past a new conversation and a restart. A bot may watch 20 sessions at once, counting only those that run.
+- As the app opens, the agents' programs are asked for sign-in and usage, and pull requests are looked up, once the first screen is there.
+- A large Claude Code conversation that only waits for a command in the background is compacted after a long rest too, unless one of its subagents is at work.
+- Codex command approvals offer only the choices Codex gives, with the reason for a second request first. A prefix rule is shown before it is saved.
+
+### Fixed
+- On Windows, quitting no longer ends in a crash now and then while a command runs out of sight, such as a usage reading or a question to another agent. Quitting waits for such commands, 2 seconds at most. A scheduled task whose check is cut short by it comes due again at the next start.
+- In a session shown as a terminal, the context ring's menu offers **See what fills it** for Claude Code again.
+- A bot's last work conversation is stopped when a new one takes its place, and messages to its name reach the new one.
+- The last reply no longer shows under "Context cleared" after `/clear`.
+- In a terminal, paths with `$`, `!` or brackets in a name open, and so do the context lines of `grep -n`.
 
 ## [0.1.17] - 2026-12-19
 
