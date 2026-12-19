@@ -4,6 +4,14 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.20] - 2026-12-20
+
+### Changed
+- `oyakata schedule pause` and `remove` follow the same permission limits as `add`, `run` and `resume`. You can pause or remove any task on the Scheduled page.
+- A session's message to a bot is held to the permission modes of the bot's conversations and of its settings, as one to any other session is held to that session's.
+- A paired phone's removal that could not be saved is tried again until it is, and **Settings → Phone** says so meanwhile. A request a removed phone was still sending is refused.
+- Choosing **No project** for a new session keeps that row, checked, instead of adding a second one. A session started there with no message is named after its agent (Codex, Codex 2).
+
 ## [0.1.19] - 2026-12-20
 
 ### Added
