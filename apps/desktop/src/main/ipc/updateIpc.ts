@@ -13,11 +13,12 @@ const UPDATE_HOST_WAIT_MS = 15 * 60_000
 /** What restarting to update needs of index.ts: waiting for files being saved, and telling it the session host stays. */
 export interface UpdateIpcDeps {
   quitAfterFileSaves: (quit: () => void) => void
+  endHiddenCommands: () => Promise<void> | null
   hostStays: () => void
   HOST_END_WAIT_MS: number
 }
 
-export function registerUpdateIpc(ipcMain: IpcMain, { quitAfterFileSaves, hostStays, HOST_END_WAIT_MS }: UpdateIpcDeps): void {
+export function registerUpdateIpc(ipcMain: IpcMain, { quitAfterFileSaves, endHiddenCommands, hostStays, HOST_END_WAIT_MS }: UpdateIpcDeps): void {
   ipcMain.handle('update:status', () => updateStatus())
   // Whether restarting to update cuts no session off: the session host runs apart from the app's files.
   ipcMain.handle('update:keepsSessions', () => sessionHostOutlivesUpdate())
@@ -26,15 +27,17 @@ export function registerUpdateIpc(ipcMain: IpcMain, { quitAfterFileSaves, hostSt
     quitAfterFileSaves(() => {
       // Before the sessions are let go: what is held for them waits for the new version.
       keepMailForNextStart()
+      // Before the installer starts, as it waits for the app to be gone.
+      const commandsEnded = endHiddenCommands()
       // The session host runs apart from the app's files: it stays, with its sessions, and the
       // new version takes them up. Otherwise it runs from the app's files, and ends before the
       // installer starts.
       if (sessionHostOutlivesUpdate()) {
         hostStays()
-        void leaveSessionHost(UPDATE_HOST_WAIT_MS).then(() => restartToUpdate())
+        void Promise.all([leaveSessionHost(UPDATE_HOST_WAIT_MS), commandsEnded]).then(() => restartToUpdate())
         return
       }
-      void stopSessionHostAndWait(HOST_END_WAIT_MS).then(() => restartToUpdate())
+      void Promise.all([stopSessionHostAndWait(HOST_END_WAIT_MS), commandsEnded]).then(() => restartToUpdate())
     })
   })
   ipcMain.on('update:check', () => void checkForUpdates())

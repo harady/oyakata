@@ -49,7 +49,7 @@ import { pipeCommand } from '../pipeCommand'
 import { projectPreviews } from '../projectPreviews'
 import { mcpAdd, mcpList, mcpLogin, mcpLogout, mcpRemove, mcpSwitch } from '../mcpManage'
 import { projectTools } from '../projectTools'
-import { finishFileSaves, HOST_END_WAIT_MS, hostState, quitAfterFileSaves } from '../quit'
+import { endHiddenCommands, finishFileSaves, HOST_END_WAIT_MS, hostState, quitAfterFileSaves } from '../quit'
 import { lookNow as lookAtScheduledTasks } from '../scheduledTasks'
 import { claudeMessageName, grokRecordSaid, userEnv } from '../sessionHooks'
 import { adoptable, foundTerminalPids, keepOnlySessions } from '../sessionHost'
@@ -160,7 +160,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     return { freeBytes: freemem(), totalBytes: totalmem(),
       appWorkingSetBytes: workingSets.length ? workingSets.reduce((total, size) => total + size, 0) * 1024 : null }
   })
-  registerUpdateIpc(ipcMain, { quitAfterFileSaves, hostStays: () => { hostState.left = true }, HOST_END_WAIT_MS })
+  registerUpdateIpc(ipcMain, { quitAfterFileSaves, endHiddenCommands, hostStays: () => { hostState.left = true }, HOST_END_WAIT_MS })
   // The page asked first whether to stop working agents (see askToQuit).
   // Linux: the page draws the window's buttons (see createWindow); they press the ☰ menu's actions.
   ipcMain.handle('window:maximized', (e) => BrowserWindow.fromWebContents(e.sender)?.isMaximized() ?? false)

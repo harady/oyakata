@@ -10,7 +10,7 @@ import { stopWatchingClaudeNames } from './claudeNames'
 import { stopWatchingCodexNames } from './codexNames'
 import { stopAllCodexWatches } from './codexSessions'
 import type { DraftAttachments } from './draftAttachments'
-import { stopHiddenRuns } from './hiddenRun'
+import { endPseudoconsoles, stopHiddenRuns } from './hiddenRun'
 import { stopKeepAwake } from './keepAwake'
 import { type AppWindow, closesToTray, hiddenWindow, openWindows, ptys, say, statuses } from './mainContext'
 import { stopMobile } from './mobile'
@@ -30,7 +30,7 @@ import { showWindow } from './windowManager'
  * whether to stop it; it says it is asking, or a page that does not answer (stuck, gone)
  * would keep the app from quitting, so without that word in a few seconds the app quits.
  */
-export const quitState = { agreed: false, asked: false }
+export const quitState = { agreed: false, asked: false, sessionEnds: false }
 const QUIT_ASK_WAIT_MS = 3_000
 let quitAskTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -156,6 +156,17 @@ ipcMain.on('app:quit-answer', (_e, answer: unknown) => {
 
 /** How long quitting waits for the session host to end (an update may be installed next). */
 export const HOST_END_WAIT_MS = 5_000
+/** How long quitting waits for the commands it stopped to end: it goes on then, whatever they do. */
+const COMMANDS_END_WAIT_MS = 2_000
+let commandsEnding: Promise<void> | null | undefined
+
+/** Ends the commands run out of sight before the app does, once (see endPseudoconsoles); null when there is nothing to wait for. */
+export function endHiddenCommands(): Promise<void> | null {
+  // Asked to quit again meanwhile, it is the same wait.
+  if (commandsEnding === undefined) commandsEnding = endPseudoconsoles(COMMANDS_END_WAIT_MS)?.then(() => void (commandsEnding = null)) ?? null
+  return commandsEnding
+}
+
 /**
  * The session host on quitting: tests leave it running with its terminals, to be found again
  * (`keepSessionsOnQuit`); `left` once it has been told it stays (see keepSessionsOnQuit and update:restart).
@@ -232,6 +243,13 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
       e.preventDefault()
       hostState.left = true
       void leaveSessionHost(null).then(() => app.quit())
+      return
+    }
+    // Windows shutting down is not held up for it.
+    const ending = quitState.sessionEnds ? null : endHiddenCommands()
+    if (ending) {
+      e.preventDefault()
+      void ending.then(() => app.quit())
       return
     }
     if (hostState.left) {

@@ -335,6 +335,7 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
   // (Set when it is certain: a shutdown can still be called off after it is asked about.)
   w.on('session-end', () => {
     quitState.agreed = true
+    quitState.sessionEnds = true
   })
   page.on('render-process-gone', forgetQuitQuestion)
   pageLoadsAgain(forgetQuitQuestion)
