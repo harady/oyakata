@@ -1041,6 +1041,23 @@ try {
   check('■ stops it', await chat.locator('.chat-notice', { hasText: 'Interrupted' }).nth(1).waitFor({ timeout: 5_000 }).then(() => true, () => false))
   check('and the working row goes', await soon(async () => (await workingRow.count()) === 0, 10_000))
 
+  // On a wide window every row of the conversation (the notes between its messages included) and the
+  // input box stand in one column: their left edges are the same, scrollbar or none.
+  const sizeBefore = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize())
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(2100, 900))
+  const edges = () =>
+    chat.evaluate((root) => {
+      const left = (el) => Math.round(el.getBoundingClientRect().left)
+      const rows = [...root.querySelectorAll('.chat-list > *')].filter((el) => el.getBoundingClientRect().height > 0 && !el.matches('.chat-history-space, .chat-latest-dock, .chat-earlier-dock'))
+      return { rows: rows.map((el) => `${el.className}:${left(el)}`), composer: left(root.querySelector('.composer-box')), notes: root.querySelectorAll('.chat-list > .chat-notice').length }
+    })
+  check('on a wide window, the notes, the rows and the input box start at one edge', await soon(async () => {
+    const e = await edges()
+    const column = e.composer
+    return e.notes > 0 && e.rows.length > 2 && e.rows.every((r) => Math.abs(Number(r.split(':').pop()) - column) <= 1)
+  }, 5_000), JSON.stringify(await edges()))
+  await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(size[0], size[1]), sizeBefore)
+
   // A draft stays with its session when the view changes.
   await box.fill('a half-written thought')
   await showAs('Terminal')

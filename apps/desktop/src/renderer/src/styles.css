@@ -844,7 +844,7 @@ button.p-branch:hover { text-decoration: underline; }
 /* The chat reads its sizes from --chat-text and --chat-code (the Chat text size setting): prose, tool rows and tables at the text size; code and tool output at the code size; labels stay small. */
 .chat { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--panel); font-size: var(--chat-text, 13px); }
 /* Shown only while work runs: a small chip over the left of the composer, in the composer's column (see .composer > *), with no line across the pane. */
-.chat-tasks { flex: 0 0 auto; align-self: center; width: calc(100% - 24px); max-width: 760px; padding-top: 4px; }
+.chat-tasks { flex: 0 0 auto; align-self: stretch; margin-left: max(16px, calc((100% - var(--chat-scrollbar, 0px) - 760px) / 2)); margin-right: max(calc(16px + var(--chat-scrollbar, 0px)), calc((100% + var(--chat-scrollbar, 0px) - 760px) / 2)); padding-top: 4px; }
 .chat-command-previews { flex: 0 1 auto; max-height: min(160px, 24vh); overflow: auto; display: grid; gap: 4px; padding: 6px 12px 0; }
 .chat-command-preview { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
 .chat-command-preview .mini { flex: none; }
@@ -865,7 +865,7 @@ button.p-branch:hover { text-decoration: underline; }
 /* The pane gives the list its size. Changes in its scrolling rows stay inside it. */
 /* Its background, the same as what is behind it, lets the browser move what is drawn as it scrolls.
    Without one, all of what is in view is drawn again at every step, to keep its text sharp. */
-.chat-list { --chat-row-gap: 10px; position: relative; background: inherit; flex: 1; min-height: 0; contain: strict; overflow-y: auto; overflow-anchor: none; padding: 12px 16px 12px; display: flex; flex-direction: column; gap: var(--chat-row-gap); }
+.chat-list { --chat-row-gap: 10px; position: relative; background: inherit; flex: 1; min-height: 0; contain: strict; overflow-y: auto; scrollbar-gutter: stable; overflow-anchor: none; padding: 12px 16px 12px; display: flex; flex-direction: column; gap: var(--chat-row-gap); }
 /* The room of rows not drawn or not read yet: faint lines of text, so that scrolled there faster
    than the rows are drawn, the view is not blank. */
 .chat-history-space {
@@ -955,7 +955,8 @@ button.p-branch:hover { text-decoration: underline; }
 .row-image { display: inline-flex; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: var(--field); cursor: zoom-in; line-height: 0; overflow: hidden; }
 .row-image canvas { display: block; object-fit: contain; }
 .row-images-more { font-size: 11px; color: var(--muted); padding: 0 2px; }
-.chat-notice { color: var(--muted); font-size: 12px; text-align: center; margin: 0; }
+/* A one-line note in the conversation (interrupted, allowed, a task reported back): one grey line at the left, as where it was compacted. Only the top and bottom margins are its own: the sides are the column's. */
+.chat-notice { color: var(--muted); margin-top: 0; margin-bottom: 0; }
 /* Where the conversation was compacted: one grey line where the agent's words go. */
 .chat-compaction { color: var(--muted); margin-top: 0; margin-bottom: 0; }
 .chat-undo-clear { margin-left: 8px; font-size: inherit; text-decoration: underline; }
@@ -1044,14 +1045,14 @@ button.p-branch:hover { text-decoration: underline; }
 .chat-plan.running .tool-icon { color: var(--work); }
 .chat-plan-more { align-self: flex-start; }
 /* Not shrunk: the list is a column that scrolls, and a box that clips could be squeezed to its border in a long chat. */
-.chat-visual { margin: 4px 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; flex-shrink: 0; }
+.chat-visual { margin-top: 4px; margin-bottom: 4px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; flex-shrink: 0; }
 .chat-visual figcaption { padding: 4px 10px 0; color: var(--muted); font-size: var(--chat-text, 13px); display: flex; align-items: center; gap: 8px; }
 .chat-visual-open { margin-left: auto; }
 .chat-visual iframe { display: block; width: 100%; border: 0; background: transparent; }
 .chat-plan .tool-result { margin-left: 0; }
 .chat-plan-feedback { color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-result { margin: 4px 0 4px 18px; max-height: 260px; overflow: auto; background: var(--off-soft); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--chat-code, 12px); white-space: pre-wrap; overflow-wrap: anywhere; }
-.composer { min-height: 0; padding: 0 12px 2px; display: flex; flex-direction: column; gap: 4px; }
+.composer { min-height: 0; padding: 0 calc(16px + var(--chat-scrollbar, 0px)) 2px 16px; display: flex; flex-direction: column; gap: 4px; }
 .composer > * { max-width: 760px; width: 100%; margin: 0 auto; }
 /* In a short pane the cards above the box give way and scroll, so the box and what is under it stay
    inside the pane. Waiting messages and the task list give way before what is asking for an answer.
