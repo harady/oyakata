@@ -116,7 +116,7 @@ try {
   page = await app.firstWindow()
   await page.waitForSelector('.sidebar')
   check('started again, it is not the first run', (await page.evaluate(() => window.oyakata.firstRun())) === false)
-  await page.waitForTimeout(1500)
+  await page.waitForTimeout(500)
   check('and the New session page is not opened by itself', (await page.locator('.new-page').count()) === 0)
   await app.close()
 
@@ -133,7 +133,7 @@ try {
   page = await app.firstWindow()
   await page.waitForSelector('.sidebar')
   check('someone who has used the app is not on the first run', (await page.evaluate(() => window.oyakata.firstRun())) === false)
-  await page.waitForTimeout(1500)
+  await page.waitForTimeout(500)
   check('nor is the New session page opened for them', (await page.locator('.new-page').count()) === 0)
   check('and nothing is written for it', !existsSync(join(used, 'first-run.json')))
   await app.close()

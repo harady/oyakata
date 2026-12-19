@@ -52,7 +52,7 @@ import { dropPromptSuggestion, usePromptSuggestion } from './promptSuggestions'
 import { useAgentInfo } from './agents'
 import { McpPanel } from './mcpPanel'
 import { SIDE_HISTORY_MAX, SIDE_QUESTION_EVENT, type SideQuestionRequest } from './sideQuestion'
-import { changeHeld, heldOf, type HeldMessage } from './heldMessages'
+import { changeHeld, heldOf, releaseFirstOnly, type HeldMessage } from './heldMessages'
 import { QueuedMessageRows } from './queuedMessageRows'
 import { recordSteer } from './steers'
 import { useFollowUps } from './followUpsChoice'
@@ -122,8 +122,8 @@ export function Composer(props: {
   held: readonly HeldMessage[]
   onHold: (text: string, attachments: readonly ChatAttachment[]) => void
   onDropHeld: (id: number) => void
-  /** Hands the held messages to the agent now. */
-  onReleaseHeld: () => Promise<void>
+  /** Hands the held messages to the agent now: all of them, or the first `count`. */
+  onReleaseHeld: (count?: number) => Promise<void>
   attachments: readonly PendingAttachment[]
   onAddFiles: (files: readonly File[]) => void
   onAddPaths: (paths: readonly string[]) => void
@@ -760,6 +760,34 @@ export function Composer(props: {
     }
     if (!intoTurn) steer()
   }
+  // Ctrl+Enter in an empty box: only the first queued message goes now (Ctrl+Shift+Enter sends them all).
+  // Whether there was one to send.
+  const sendFirstQueued = (): boolean => {
+    if (!working || compacting) return false
+    // Codex's follow-ups are kept by its app server: the first goes as its row's button sends it.
+    if (codex && followUps.length) {
+      if (!running) return false
+      void editFollowUp({ kind: 'send', id: followUps[0]!.id })
+      return true
+    }
+    if (heldOf(session.id).length) {
+      if (intoTurn) {
+        void props.onReleaseHeld(1)
+        lastSentAt.current = Date.now()
+      } else {
+        // The interruption ends the turn, and the messages are handed over then: only the first.
+        releaseFirstOnly(session.id)
+        steer()
+      }
+      return true
+    }
+    // Already handed over: only an agent that takes one turn at a time can still be asked to read it now.
+    if (!intoTurn && props.sent.some((m) => !m.lost)) {
+      steer()
+      return true
+    }
+    return false
+  }
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if ((e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229) && !BARE_MODIFIERS.has(e.key)) typedInBox(session.id)
     if (picker.onKeyDown(e)) return
@@ -799,6 +827,17 @@ export function Composer(props: {
       e.preventDefault()
       if (working && (heldOf(session.id).length || props.sent.some((m) => !m.lost))) steerNow()
       return
+    }
+    if (chord && !e.altKey && !e.shiftKey && !hasMessage) {
+      // A key held down repeats: one press sends one message, whatever is left in the queue.
+      if (e.repeat) {
+        e.preventDefault()
+        return
+      }
+      if (sendFirstQueued()) {
+        e.preventDefault()
+        return
+      }
     }
     if (e.shiftKey) return
     if (modifierSends) {

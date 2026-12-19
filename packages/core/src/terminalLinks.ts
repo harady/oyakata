@@ -2,7 +2,8 @@
 //
 // A path counts when it is absolute (`C:\work\app.ts`, `/home/me/app.ts`) or names a folder
 // and a file with an extension (`src/app.ts`, `./app.ts`, `..\docs\a.md`), optionally followed
-// by a line and column (`src/app.ts:12`, `src/app.ts:12:5`). The app shows a link only for
+// by a line and column (`src/app.ts:12`, `src/app.ts:12:5`), or the line number of a `grep -n`
+// context line (`src/app.ts-12-text`). The app shows a link only for
 // those that are there on disk, so words that merely look like paths stay plain text.
 // Web addresses are left to the URL links.
 
@@ -49,11 +50,23 @@ export interface PathInLine {
   path: string
   line?: number
   column?: number
+  /**
+   * Other readings of the same text, when it has more than one, in the order to try them: the one
+   * that is there on disk is the link (`/data/a-2024-b.md` is a file by that name, or line 2024 of
+   * `/data/a` as `grep -n` prints a context line).
+   */
+  others?: Reading[]
 }
 
+/** One reading of a piece of text: the file it names and where in it. */
+export type Reading = Omit<PathInLine, 'others'>
+
 const URL_PATTERN = /\b[a-z][a-z0-9+.-]*:\/\/\S+/gi
-// One name in a path: letters, digits and the punctuation file names commonly use.
-const NAME = String.raw`[\w.@~+-]+`
+// One name in a path: letters, digits and the punctuation file names commonly use. A `$` may be
+// in it, a `!` before a letter (Go's module cache writes a capital so), and a word in brackets
+// (`app/[id]/page.tsx`); a lone bracket or a `!` ending a sentence is not.
+const NAME_CHAR = String.raw`[\w.@~+$-]`
+const NAME = String.raw`(?:${NAME_CHAR}|!(?=${NAME_CHAR})|\[${NAME_CHAR}+\])+`
 const SEP = String.raw`[\\/]`
 const PATH = [
   // Windows: a drive letter, then names.
@@ -66,13 +79,22 @@ const PATH = [
 ].join('|')
 const PATH_PATTERN = new RegExp(String.raw`(?<path>${PATH})(?::(?<line>\d+)(?::(?<column>\d+))?)?`, 'g')
 
+// A context line names its file as `grep` was given it: also a file in the folder it runs in, and
+// one from `./` without an extension.
+const WHOLE_PATH = new RegExp(String.raw`^(?:${PATH}|${NAME}\.\w+|\.{1,2}${SEP}${NAME})$`)
+
 /** The file paths a line of terminal text names, left to right. */
 export function findPathsInLine(text: string): PathInLine[] {
   // Web addresses are blanked out (same length), so their paths are not taken for files.
   const masked = text.replace(URL_PATTERN, (url) => ' '.repeat(url.length))
   const found: PathInLine[] = []
+  // The line starts with it: a context line (what is said after a name in a sentence is not one).
+  const contexts = contextLinesAt(masked)
+  const contextsEnd = Math.max(0, ...contexts.map((c) => c.end))
+  const join = (readings: Reading[]): PathInLine => ({ ...readings[0]!, ...(readings.length > 1 ? { others: readings.slice(1) } : {}) })
   for (const m of masked.matchAll(PATH_PATTERN)) {
     const start = m.index ?? 0
+    if (start > 0 && start < contextsEnd) continue
     // Inside a longer word (`x=abc/def`) is not where a path begins.
     if (start > 0 && /[\w.@~+=-]/.test(masked[start - 1]!)) continue
     const groups = m.groups ?? {}
@@ -87,17 +109,49 @@ export function findPathsInLine(text: string): PathInLine[] {
     if (path.length < 3) continue
     // A lone /word is more often a command (`/compact`) than a file: it needs an extension.
     if (/^~?\/[^/]+$/.test(path) && !/\.\w+$/.test(path)) continue
-    found.push({
+    const own: Reading = {
       start,
       end,
       path,
       ...(groups.line !== undefined ? { line: Number(groups.line) } : {}),
       ...(groups.column !== undefined ? { column: Number(groups.column) } : {}),
-    })
+    }
+    if (start === 0 && contexts.length) {
+      // The whole text as a name first (a file that is called so), then each place a line number
+      // can be cut from it. The name only up to a line number is the same file as that reading.
+      const same = (c: Reading) => c.path === own.path && own.line === undefined
+      found.push(join([...(contexts.some(same) ? [] : [own]), ...contexts]))
+      continue
+    }
+    found.push(own)
   }
+  // Named in a way the patterns above do not take (a file without an extension): by itself.
+  if (contexts.length && !found.some((p) => p.start === 0)) found.unshift(join(contexts))
   return found
 }
 
+/**
+ * The readings of a `grep -n` context line (`src/app.ts-12-text`), when the line starts with one:
+ * at each dash, a number and a dash after which what came before is a path. A name with a number
+ * between dashes in it (`folder-1-test/a.ts-12-text`) has more than one, the longest path first.
+ * A reading ends where its number does, as the text after it is the line's own.
+ */
+function contextLinesAt(masked: string): Reading[] {
+  const token = masked.match(/^\S+/)?.[0] ?? ''
+  const readings: Reading[] = []
+  // A dash is also the start of the next marker: the matches may overlap.
+  for (const m of token.matchAll(/(?=-(\d+)-)/g)) {
+    const at = m.index ?? 0
+    const path = token.slice(0, at)
+    if (path.length < 3 || !WHOLE_PATH.test(path) || (/^~?\/[^/]+$/.test(path) && !/\.\w+$/.test(path))) continue
+    const line = Number(m[1])
+    if (!Number.isSafeInteger(line) || line < 1) continue
+    readings.push({ start: 0, end: at + 1 + m[1]!.length, path, line })
+  }
+  // The longest path first: when the file a shorter one names is there too, it is the one read
+  // from the whole name (`/d/report-2024-final.md-12-x` is the long file at line 12, not `/d/report` at 2024).
+  return readings.sort((a, b) => b.path.length - a.path.length)
+}
 /**
  * Whether a path names a place on another computer (`//host/share`, `\\host\share`,
  * `\\?\UNC\…`). Looking at one makes Windows connect to that computer, and may hand it the

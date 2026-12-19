@@ -57,7 +57,8 @@ function follow(): void {
     replies.set(sessionId, next)
     if (next.ended && !was.ended)
       setTimeout(() => {
-        if (replies.get(sessionId) !== next) return
+        // Let go of what is there, though a later event (a rest, an allowance) made it another object.
+        if (!replies.get(sessionId)?.ended || replies.get(sessionId)?.messageId !== next.messageId) return
         replies.delete(sessionId)
         tell()
       }, ENDED_KEPT_MS)

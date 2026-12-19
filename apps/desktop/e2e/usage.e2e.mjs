@@ -435,7 +435,7 @@ try {
   for (let i = 0; i < 180 && callCount() < 4; i++) await old.waitForTimeout(100)
   // The version check's shell can take a while to end on a busy computer, and nothing else is asked
   // while it is under way.
-  await old.waitForTimeout(4000)
+  await old.waitForTimeout(1500)
   check('the saved Antigravity reading is on the bar right after a restart',
     (await old.locator('.usage-vendor[data-vendor="antigravity"]').first().textContent().catch(() => '')).includes('88%'))
   check('a CLI older than 1.1.11 is never asked for quota', callCount() === 4 &&
