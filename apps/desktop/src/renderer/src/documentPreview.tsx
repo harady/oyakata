@@ -98,14 +98,14 @@ function useSelectionOffer(area: { current: HTMLElement | null }, enabled: boole
     const up = () => { pressed = false; setTimeout(read, 0) }
     const changed = () => { if (!pressed) read() }
     const scrolled = () => read()
-    document.addEventListener('mousedown', down)
-    document.addEventListener('mouseup', up)
+    document.addEventListener('mousedown', down, true)
+    document.addEventListener('mouseup', up, true)
     document.addEventListener('selectionchange', changed)
     const el = area.current
     el?.addEventListener('scroll', scrolled)
     return () => {
-      document.removeEventListener('mousedown', down)
-      document.removeEventListener('mouseup', up)
+      document.removeEventListener('mousedown', down, true)
+      document.removeEventListener('mouseup', up, true)
       document.removeEventListener('selectionchange', changed)
       el?.removeEventListener('scroll', scrolled)
     }
