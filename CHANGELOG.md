@@ -4,6 +4,9 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Changed
+- The chat glides down to each new line of a reply instead of jumping to it, except when the system asks for less motion.
+
 ## [0.1.17] - 2026-12-19
 
 ### Added
