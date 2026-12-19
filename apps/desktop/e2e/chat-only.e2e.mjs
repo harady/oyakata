@@ -336,6 +336,7 @@ if (args.includes('--no-session-persistence')) {
         continue
       }
       if (text === 'hit limit') {
+        await waitForSignal(join(process.env.CLAUDE_CONFIG_DIR, 'finish-limit'))
         // As Claude Code says the plan's limit was reached: it resets a few seconds from now.
         const resetsAt = Math.floor(Date.now() / 1000) + 3
         out({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt, unifiedWindows: { five_hour: { utilization: 1, resetsAt } } } })
@@ -956,10 +957,21 @@ try {
   // The page's clock is moved on from here, for the app's own waits of several seconds.
   await page.clock.install()
   const pageTime = () => page.evaluate(() => Date.now())
-  const limitedAt = await pageTime()
   await box.fill('hit limit')
   await box.press('Enter')
+  await page.locator('.composer .stop').waitFor()
+  await box.fill('After the limit')
+  await box.press(command('Control+Enter'))
+  const behindLimit = page.locator('.chat-sent-card').filter({ hasText: 'After the limit' })
+  const cancelBehindLimit = behindLimit.getByRole('button', { name: 'Cancel queued message' })
+  await cancelBehindLimit.waitFor()
+  const limitedAt = await pageTime()
+  writeFileSync(join(claudeConfig, 'finish-limit'), '')
   const limitBar = page.locator('.usage-limit')
+  await turnEnded()
+  await captureWindow(app, join(shotsDir, 'chat-queue-limit.png'))
+  check('a failed turn leaves the next message queued and cancellable', await cancelBehindLimit.isVisible(),
+    (await page.locator('.chat-list').innerText()).slice(-200))
   check('a limit reached shows which one and when it resets', await until(async () => /Claude hit its 5-hour limit\. It resets at /.test(await limitBar.innerText().catch(() => ''))))
   check('it does not go on by itself unless chosen', !(await limitBar.innerText()).includes('The app will continue then.') && (await page.locator('.chat-list').innerText()).split('Continue where you left off.').length === 1)
   await limitBar.getByRole('button', { name: 'Continue when it resets' }).click()
