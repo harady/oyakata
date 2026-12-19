@@ -477,7 +477,7 @@ function cutAfter(vendor: HistoryVendor, lines: string[], until: number): void {
   let keep = lines.length
   while (keep > 0 && !(lineTime(lines[keep - 1]!) <= until + TURN_END_SLACK_MS)) keep--
   // Within the slack: stop at a question that came after `until`.
-  for (let i = keep - 1; i >= 0 && lineTime(lines[i]!) > until; i--) {
+  for (let i = keep - 1; i >= 0 && !(lineTime(lines[i]!) <= until); i--) {
     const entries = vendor === 'grok' || vendor === 'antigravity' ? [turnOfLine(vendor, lines[i]!)] : vendor === 'claude' ? parseClaudeTranscriptLine(lines[i]!) : parseCodexRolloutLine(lines[i]!)
     if (entries.some((e) => e && ('who' in e ? e.who === 'user' : e.kind === 'user'))) keep = i
   }
