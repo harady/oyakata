@@ -107,6 +107,17 @@ function App() {
   const [noted, setNoted] = useState<string | null>(null)
   // A tapped note's item the list does not have yet (it was older than the note): put in front once it does.
   const [wantedItem, setWantedItem] = useState<number | null>(null)
+  // The turns and done items told to the computer as read: the list may still have them, so a note
+  // tapped since is of something newer. One that could not be marked is let go of.
+  const [readSent, setReadSent] = useState<ReadonlySet<string>>(new Set())
+  /** Marks a row (`key`) as read; once it is, it is no longer the one picked (as `id`), and whatever was picked meanwhile stays. */
+  const readRow = async (key: string, id: string, mark: () => Promise<boolean>): Promise<boolean> => {
+    setReadSent((all) => new Set(all).add(key))
+    const ok = await mark()
+    if (ok) setPicked((now) => (now === id ? null : now))
+    else setReadSent((all) => new Set([...all].filter((k) => k !== key)))
+    return ok
+  }
 
   useEffect(() => {
     let stopped = false
@@ -268,14 +279,14 @@ function App() {
   const readPast = doneAlone && doneRest.some((r) => r.n === doneAlone.n && r.at === doneAlone.at) && !listedDone.some((d) => d.n === doneAlone.n) ? doneAlone : null
   const done = readPast ? [...listedDone, readPast] : listedDone
   const doneMore = doneRest.length - (readPast ? 1 : 0)
-  /** Puts item n in front: true when done now; false when it is not listed, or is being read on its own (wanted until it is read). */
+  /** Puts item n in front: true when done now; false when it is not listed, listed with an ending already marked as read, or being read on its own (wanted until then). */
   const takeItem = (n: number): boolean => {
     const ask = asks.find((a) => a.n === n)
     const ended = done.find((d) => d.n === n)
     const rest = doneRest.find((r) => r.n === n)
     if (ask) setPicked(askKey(ask))
-    else if (ended) setPicked(doneKey(ended))
-    else if (rest) {
+    else if (ended && !readSent.has(doneKey(ended))) setPicked(doneKey(ended))
+    else if (rest && !readSent.has(doneKey(rest))) {
       // Read for the ending the list has now: one read before, of an older ending, is not used. It is
       // wanted until then; refused (the list is older than its note), it is read again when the list
       // has a newer ending.
@@ -304,7 +315,7 @@ function App() {
       setOpen(null)
       return
     }
-    if (!turns.some((s) => s.id === noted)) return show(noted)
+    if (!turns.some((s) => s.id === noted && !readSent.has(turnKey(s)))) return show(noted)
     setPicked(noted)
     setStarting(false)
     setOpen(null)
@@ -313,13 +324,14 @@ function App() {
   useEffect(() => {
     if (wantedItem !== null && takeItem(wantedItem)) setWantedItem(null)
     // A done item picked and done again since (a note of the newer ending, say): its newer row is picked.
-    if (picked?.startsWith('done:') && !done.some((d) => doneKey(d) === picked)) {
+    // One marked as read is left until the computer has answered.
+    if (picked?.startsWith('done:') && !readSent.has(picked) && !done.some((d) => doneKey(d) === picked)) {
       const n = Number(picked.split(':')[1])
       const newer = done.find((d) => d.n === n)
       if (newer) setPicked(doneKey(newer))
       else if (!takeItem(n)) setWantedItem(n)
     }
-  }, [wantedItem, itemsNow])
+  }, [wantedItem, itemsNow, readSent])
   const opened = open ? sessions.find((s) => s.id === open) : undefined
   // On the list, PhoneTurns includes rows held while an answer is being sent. Elsewhere use
   // the live list directly. A saved offline list must not replace a newer badge from a push.
@@ -380,6 +392,7 @@ function App() {
           doneMore={doneMore}
           picked={picked}
           onPick={setPicked}
+          onRead={readRow}
           onOpen={show}
           onSent={(s) => {
             setAnswered((all) => new Map(all).set(s.id, s.since))
@@ -490,7 +503,7 @@ function waitingItems(snapshot: MobileSnapshot): number[] | null {
 const ROWS_SETTLE_MS = 500
 const turnKey = (s: MobileSession) => `${s.id} ${s.since}`
 const askKey = (a: MobileItemAsk) => `item:${a.n}:${a.at}`
-const doneKey = (d: MobileItemDone) => `done:${d.n}:${d.at}`
+const doneKey = (d: Pick<MobileItemDone, 'n' | 'at'>) => `done:${d.n}:${d.at}`
 /** A tapped note of an item's question, kept where a tapped note's session is (session ids have no colon). */
 const notedItem = (n: number) => `item:${n}`
 const notedItemOf = (noted: string): number | null => (noted.startsWith('item:') ? Number(noted.slice(5)) : null)
@@ -506,6 +519,8 @@ function PhoneTurns(props: {
   doneMore: number
   picked: string | null
   onPick: (id: string | null) => void
+  /** Marks a row as read with `mark`, and lets go of it if it is still the one picked; whether it was marked. */
+  onRead: (key: string, id: string, mark: () => Promise<boolean>) => Promise<boolean>
   onOpen: (id: string) => void
   onSent: (session: MobileSession) => void
 }) {
@@ -563,16 +578,14 @@ function PhoneTurns(props: {
     if (Date.now() - movedAt.current < ROWS_SETTLE_MS) return
     const key = turnKey(s)
     setMarks((all) => new Map(all).set(key, 'sent'))
-    const ok = await markTurnRead(s)
-    if (ok && s.id === props.picked) props.onPick(null)
+    const ok = await props.onRead(key, s.id, () => markTurnRead(s))
     if (!ok) setMarks((all) => (all.has(key) ? new Map(all).set(key, 'failed') : all))
   }
   const doneRead = async (d: MobileItemDone) => {
     if (Date.now() - (doneSince.current.get(doneKey(d))?.at ?? 0) < ROWS_SETTLE_MS) return
     const key = doneKey(d)
     setMarks((all) => new Map(all).set(key, 'sent'))
-    const ok = await markItemSeen(d.n, d.at)
-    if (ok && key === props.picked) props.onPick(null)
+    const ok = await props.onRead(key, key, () => markItemSeen(d.n, d.at))
     if (!ok) setMarks((all) => (all.has(key) ? new Map(all).set(key, 'failed') : all))
   }
   const count = props.turns.length + asks.length + props.done.length + props.doneMore

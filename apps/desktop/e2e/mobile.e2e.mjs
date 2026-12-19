@@ -793,6 +793,51 @@ try {
   await new Promise((r) => setTimeout(r, 600))
   await lastRow.getByRole('button', { name: 'Mark as read' }).click()
   check('and is marked read', await until(async () => !itemsFile().find((i) => i.n === lastN)?.doneUnseen), JSON.stringify(itemsFile().find((i) => i.n === lastN)?.log.slice(-2)))
+  // The same with the computer's answer to "Mark as read" late: what was opened meanwhile stays open.
+  const lastIs = async (result) => (await lastRow.getAttribute('class').catch(() => '')) === 'open' && (await lastRow.locator('.turn-done').innerText().catch(() => '')) === result
+  const lastDone = async (result) => {
+    await asHelper('item', 'set', String(lastN), '--active')
+    await asHelper('item', 'done', String(lastN), '--result', result)
+  }
+  await phone.evaluate(() => {
+    const real = window.fetch
+    const gate = () => { let open; const p = new Promise((r) => (open = r)); return { p, open } }
+    window.seenGates = { send: null, answer: null, gate }
+    window.fetch = async (url, init) => {
+      if (!String(url).includes('/api/item-seen')) return real(url, init)
+      const { send, answer } = window.seenGates
+      await send?.p
+      const res = await real(url, init)
+      await answer?.p
+      window.seenAnswered = (window.seenAnswered ?? 0) + 1
+      return res
+    }
+    window.seenGates.answer = gate()
+  })
+  await lastDone('Batch 100, third time')
+  await phone.evaluate((n) => (location.hash = `item=${n}`), lastN)
+  await until(() => lastIs('Batch 100, third time'), 20_000)
+  await new Promise((r) => setTimeout(r, 600))
+  await lastRow.getByRole('button', { name: 'Mark as read' }).click()
+  await until(async () => !itemsFile().find((i) => i.n === lastN)?.doneUnseen)
+  await lastDone('Batch 100, fourth time')
+  await phone.evaluate((n) => (location.hash = `item=${n}`), lastN)
+  check('with the answer to "Mark as read" late, the note of a newer ending opens it', await until(() => lastIs('Batch 100, fourth time'), 20_000), await lastRow.innerText().catch(() => 'no row'))
+  await phone.evaluate(() => window.seenGates.answer.open())
+  await until(() => phone.evaluate(() => window.seenAnswered === 1))
+  await new Promise((r) => setTimeout(r, 700))
+  check('and the answer does not close it', await lastIs('Batch 100, fourth time'), await lastRow.innerText().catch(() => 'no row'))
+  // The note tapped while the list still has the ending just read: the newer one opens once the list has it.
+  await phone.evaluate(() => Object.assign(window.seenGates, { send: window.seenGates.gate(), answer: null }))
+  await lastRow.getByRole('button', { name: 'Mark as read' }).click()
+  await phone.evaluate((n) => (location.hash = `item=${n}`), lastN)
+  await until(() => phone.evaluate(() => location.hash === ''))
+  await new Promise((r) => setTimeout(r, 300))
+  await phone.evaluate(() => window.seenGates.send.open())
+  await until(() => phone.evaluate(() => window.seenAnswered === 2))
+  check('marked read, its row goes though its note was tapped', await until(async () => (await lastRow.count()) === 0), await lastRow.innerText().catch(() => 'no row'))
+  await lastDone('Batch 100, fifth time')
+  check('a note tapped before the list has its newer ending opens that once it comes', await until(() => lastIs('Batch 100, fifth time'), 20_000), await lastRow.innerText().catch(() => 'no row'))
   check('marked read on the computer, its note on the phone goes', await until(async () => !(await phone.evaluate((n) => window.notesShown.some((x) => x.data.item === n), notesN)), 20_000))
 
   // Removed on the computer, the phone is let in no more.
