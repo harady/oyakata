@@ -74,6 +74,8 @@ const note = (what) => appendFileSync(out('told'), what + '\\n')
 const turn = () => hook('UserPromptSubmit').then(() => new Promise((r) => setTimeout(r, 300))).then(() => hook('Stop'))
 // Compacting while it waits, as Claude Code does by itself: no turn, and no Stop after it.
 const compactsIdle = () => hook('PreCompact', { trigger: 'auto' }).then(() => hook('PostCompact', { trigger: 'auto' })).then(() => note('compacted'))
+// A subagent that works on while the turn is over (it tells its start and stop through the hooks).
+const subagent = (name) => hook(name, { agent_id: 'sub-1', agent_type: 'general-purpose', transcript_path: out('transcript').replace(/\\.txt$/, '.jsonl') })
 const box = () => {
   const width = process.stdout.columns || 80
   const rule = '\\u2500'.repeat(width)
@@ -117,7 +119,7 @@ setInterval(() => {
   const what = readFileSync(cue, 'utf8').trim()
   rmSync(cue)
   // One after the other: "size 300000, turn", say.
-  void what.split(', ').reduce((before, one) => before.then(() => (one.startsWith('size ') ? size(Number(one.slice(5))) : one === 'turn' ? turn() : compactsIdle())), Promise.resolve())
+  void what.split(', ').reduce((before, one) => before.then(() => (one.startsWith('size ') ? size(Number(one.slice(5))) : one === 'turn' ? turn() : one === 'subagent' ? subagent('SubagentStart') : one === 'subagent-stop' ? subagent('SubagentStop') : compactsIdle())), Promise.resolve())
 }, 100)
 `,
 )
@@ -129,12 +131,12 @@ writeFileSync(
   JSON.stringify({
     version: 2,
     chosenPermissions: true,
-    sessions: [claude('s_big', 'Big', 4), claude('s_small', 'Small', 3), claude('s_lead', 'Lead', 2), claude('s_other', 'Other', 1)],
+    sessions: [claude('s_big', 'Big', 4), claude('s_small', 'Small', 3), claude('s_lead', 'Lead', 2), claude('s_other', 'Other', 1), claude('s_sub', 'Sub', 0)],
     workbenches: [
       {
         id: 'wb_main',
         name: 'Main',
-        layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [1, 1, 1, 1], children: [pane('p_1', 's_big'), pane('p_2', 's_small'), pane('p_3', 's_lead'), pane('p_4', 's_other')] },
+        layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [1, 1, 1, 1, 1], children: [pane('p_1', 's_big'), pane('p_2', 's_small'), pane('p_3', 's_lead'), pane('p_4', 's_other'), pane('p_5', 's_sub')] },
       },
     ],
     activeWorkbenchId: 'wb_main',
@@ -169,7 +171,7 @@ const app = await electron.launch({
 const page = await app.firstWindow()
 const statusOf = (title) => page.locator('.sidebar .session', { hasText: title }).first().locator('.status').getAttribute('title').catch(() => null)
 try {
-  const ids = ['s_big', 's_small', 's_lead', 's_other']
+  const ids = ['s_big', 's_small', 's_lead', 's_other', 's_sub']
   check('the stand-ins start, with the status line', await until(() => ids.every((id) => read(id, 'statusline') === 'yes'), 40_000), ids.map((id) => read(id, 'statusline')).join(','))
   const rests = async (title) => !['Not started', 'Working', null].includes(await statusOf(title))
   check('they rest', await until(async () => (await rests('Big')) && (await rests('Small')) && (await rests('Lead')), 20_000), String(await statusOf('Big')))
@@ -187,6 +189,14 @@ try {
   check('a small one is not', !entered('s_small').length, JSON.stringify(entered('s_small')))
   check('not again: it is small now', entered('s_big').length === 1, JSON.stringify(entered('s_big')))
   check('after compacting by itself, the app does not compact it again', read('s_other', 'told').includes('compacted') && !entered('s_other').length, JSON.stringify([read('s_other', 'told'), entered('s_other')]))
+
+  // Not in the middle of a subagent's work: a large conversation at rest whose subagent still works
+  // is left; once that ends, it is compacted.
+  await until(async () => rests('Sub'), 20_000)
+  cue('s_sub', 'size 300000, subagent, turn')
+  check('a subagent at work: not compacted', !(await until(() => entered('s_sub').includes('/compact'), longEnough + RESTED_LONG_MS)), JSON.stringify(entered('s_sub')))
+  cue('s_sub', 'subagent-stop')
+  check('once it ends, it is compacted', await until(() => entered('s_sub').includes('/compact'), RESTED_LONG_MS + 15_000), JSON.stringify(entered('s_sub')))
 
   // Turned off in Settings > Agents: a large one resting long is left as it is (looked at below, once
   // it has rested long).
