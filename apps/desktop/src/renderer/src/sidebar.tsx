@@ -65,6 +65,7 @@ import { ProjectPullRequestsDialog } from './projectPullRequests'
 import { useDetachedWorktreePaths } from './gitHead'
 import { ScheduledTaskLinks } from './scheduled'
 import { BotFace, botStopText, useBotWakes } from './bots'
+import { resetTimeText } from './usageLimit'
 import { SubagentDialog } from './subagentDialog'
 import { AttentionBadge, AttentionDot, ClockIcon, ListIcon, PinIcon, PullRequestBadge, StatusBadge, WindowIcon } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
@@ -697,7 +698,7 @@ function SidebarLists(props: {
                 const wakes = botWakes[b.id]
                 const left = wakes && wakes.wakes > 0 ? t('{n} wakes left today', { n: Math.max(0, wakes.allowed - wakes.wakes) }) : ''
                 // The look it makes next, small, when nothing more pressing is said (a stale time, from before the app was asleep, is left out).
-                const nextLook = wakes?.nextLookAt !== undefined && wakes.nextLookAt > Date.now() ? t('Next look {time}', { time: new Date(wakes.nextLookAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }) : ''
+                const nextLook = wakes?.nextLookAt !== undefined && wakes.nextLookAt > Date.now() ? t('Next look {time}', { time: resetTimeText(wakes.nextLookAt) }) : ''
                 const line = own.ask?.ask?.question || (stop ? botStopText(stop) : home?.note || (atWork ? t('{n} at work', { n: atWork }) : nextLook || left))
                 return (
                   <Fragment key={b.id}>
