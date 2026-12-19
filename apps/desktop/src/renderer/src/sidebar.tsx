@@ -699,7 +699,9 @@ function SidebarLists(props: {
                 const left = wakes && wakes.wakes > 0 ? t('{n} wakes left today', { n: Math.max(0, wakes.allowed - wakes.wakes) }) : ''
                 // The look it makes next, small, when nothing more pressing is said (a stale time, from before the app was asleep, is left out).
                 const nextLook = wakes?.nextLookAt !== undefined && wakes.nextLookAt > Date.now() ? t('Next look {time}', { time: resetTimeText(wakes.nextLookAt) }) : ''
-                const line = own.ask?.ask?.question || (stop ? botStopText(stop) : home?.note || (atWork ? t('{n} at work', { n: atWork }) : nextLook || left))
+                // The row has room for one of them (about 155px at the sidebar's first width): when few wakes are left that is what matters, else when it looks next.
+                const fewLeft = wakes && wakes.wakes > 0 && wakes.allowed - wakes.wakes <= 5
+                const line = own.ask?.ask?.question || (stop ? botStopText(stop) : home?.note || (atWork ? t('{n} at work', { n: atWork }) : fewLeft ? left : nextLook || left))
                 return (
                   <Fragment key={b.id}>
                     <li className={w && w.id === props.state.activeWorkbenchId ? 'on' : ''}>
