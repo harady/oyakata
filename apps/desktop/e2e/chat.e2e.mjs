@@ -1140,14 +1140,16 @@ try {
   check('what /rename printed is not', (await chat.locator('.chat-command-output', { hasText: 'Session renamed' }).count()) === 0)
   await shot('chat-21-command-output.png')
 
-  // What fills the context, asked from its chip: answered in the chat, which stays.
+  // A terminal-backed chat has no structured breakdown. A typed /context still works.
   const contextChip = page.locator('.pane .context-chip')
   check('the context chip shows under the chat', await contextChip.waitFor({ timeout: 10_000 }).then(() => true, () => false))
   await contextChip.click()
-  const fills = page.locator('.options-menu .menu-item', { hasText: 'See what fills it' })
-  const fillsText = (await fills.innerText()).replace(/\s+/g, ' ')
-  check('its menu offers to see what fills it, saying nothing of a terminal', fillsText.includes('/context') && !/terminal/i.test(fillsText), fillsText)
-  await fills.click()
+  const contextMenu = page.locator('.options-menu')
+  check('the menu keeps the count and only offers compaction', (await contextMenu.locator('.menu-note').count()) === 1 &&
+    (await contextMenu.locator('.menu-item').count()) === 1 && (await contextMenu.innerText()).includes('/compact'))
+  await page.keyboard.press('Escape')
+  await box.fill('/context ')
+  await box.press('Enter')
   const report = chat.locator('.chat-command-output.report')
   check('what /context reports is shown in the chat, with its table', await report.locator('table').waitFor({ timeout: 10_000 }).then(() => true, () => false))
   check('in place of what it printed for a terminal', (await chat.locator('.chat-command-output:not(.report)', { hasText: '12k/200k tokens' }).count()) === 0)
