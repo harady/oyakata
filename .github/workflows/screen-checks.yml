@@ -5,6 +5,11 @@
 #   gh workflow run screen-checks.yml --ref <branch> -f checks="chat files"     only these
 #   gh workflow run screen-checks.yml -f pr=123 -f checks="chat files"          a pull request, merged into main
 #
+# The smallest set (the app starting, one round of a chat with a stand-in agent, one terminal) also runs
+# on GitHub's Linux machines, under a virtual screen, whenever every check is run and when the label is
+# put on a pull request; `-f linux=true` adds it to a run of only some checks. It is the only look at
+# Linux that the screen checks give.
+#
 # A pull request from a fork is run by putting the label `screen-checks` on it, which takes a
 # maintainer, after reading it; the label runs it once, as it stands then. GitHub gives such a run a
 # token that can only read and none of the repository's secrets, and keeps what it caches apart.
@@ -26,6 +31,9 @@ on:
         default: ''
       host:
         description: 'The version of an earlier session host to run the checks with (0.1.11; see apps/desktop/e2e/hosts). Empty: its own'
+        default: ''
+      linux:
+        description: 'Also run the smallest set on Linux, when only some checks are asked for (true)'
         default: ''
   pull_request:
     types: [labeled]
@@ -153,6 +161,64 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: pictures-${{ matrix.group }}
+          path: |
+            .scratch/e2e/
+            .scratch/e2e-first/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The smallest set, on Linux: that the app starts, answers a chat and runs a terminal there. It
+  # holds what `checks` holds (the same commit, the same read-only token, no secrets); the virtual
+  # screen is the only difference. A failure here is a Linux matter and does not stop the Windows groups.
+  linux:
+    needs: groups
+    if: needs.groups.result == 'success' && (github.event_name == 'pull_request' || inputs.checks == '' || inputs.linux == 'true')
+    name: linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.groups.outputs.commit }}
+          fetch-depth: ${{ needs.groups.outputs.merge && '0' || '1' }}
+          persist-credentials: false
+      - name: Merge the pull request into main
+        if: needs.groups.outputs.merge
+        env:
+          HEAD: ${{ needs.groups.outputs.merge }}
+        run: *merge
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Fetch Electron
+        working-directory: apps/desktop
+        run: node -e "require('electron')"
+      - name: Install the virtual screen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+          # Ubuntu 24.04 stops a program that is not packaged from making the user namespace that
+          # Chromium's sandbox needs; this machine is made for the run and thrown away after it.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - run: pnpm build
+        env:
+          OYAKATA_E2E_TURN: '0'
+      - name: Run the checks
+        working-directory: apps/desktop
+        env:
+          OYAKATA_E2E_TURN: '0'
+          OYAKATA_E2E_CHECK_MINUTES: '6'
+          OYAKATA_E2E_AGAIN: '3'
+        run: xvfb-run -a -s "-screen 0 1440x900x24" node e2e/run-all.mjs launch chat-only terminal
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pictures-linux
           path: |
             .scratch/e2e/
             .scratch/e2e-first/
