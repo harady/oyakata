@@ -44,7 +44,8 @@ function set(sessionId: string, next: Limit | undefined): void {
 function goOn(sessionId: string): void {
   timers.delete(sessionId)
   if (!all.get(sessionId)?.auto) return
-  if (looksAfter(sessionId)) void sendMessage(sessionId, USAGE_LIMIT_CONTINUE)
+  // The person explicitly chose this continuation after reading the interrupted turn.
+  if (looksAfter(sessionId)) void sendMessage(sessionId, USAGE_LIMIT_CONTINUE, '', [], 'composer')
   set(sessionId, undefined)
 }
 
