@@ -1,6 +1,6 @@
 // What can wait until the app's first screen is there: asking the agents' programs whether they are
-// signed in and what is left of their usage starts several programs at once, which would compete
-// with drawing the screen and starting the sessions on it.
+// signed in and what is left of their usage, and `gh` for each repository's pull requests, starts
+// several programs at once, which would compete with drawing the screen and starting the sessions on it.
 
 /** How long what waits is held for the sessions on the screen at most: an agent can take long to draw, or ask something first. */
 const AT_MOST_MS = 1500
