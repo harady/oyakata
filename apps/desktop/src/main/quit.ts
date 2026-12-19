@@ -69,10 +69,13 @@ const FILE_SAVES_WAIT_MS = 10_000
 
 /** The files the windows are saving now, waited for; null with none. */
 function savingFiles(): Promise<unknown> | null {
-  const saving = openWindows().filter((entry) => entry.fileSaves)
+  const saving = openWindows().flatMap((entry) => (entry.fileSaves ? [{ entry, saves: entry.fileSaves }] : []))
   if (!saving.length) return null
-  const late = setTimeout(() => saving.forEach(finishFileSaves), FILE_SAVES_WAIT_MS)
-  return Promise.all(saving.map((entry) => entry.fileSaves!.done)).then(() => clearTimeout(late))
+  // Only those waited for here: a window may be done with them, and saving others, by then.
+  const late = setTimeout(() => {
+    for (const { entry, saves } of saving) if (entry.fileSaves === saves) finishFileSaves(entry)
+  }, FILE_SAVES_WAIT_MS)
+  return Promise.all(saving.map(({ saves }) => saves.done)).then(() => clearTimeout(late))
 }
 
 let quitWaitingForFileSaves = false
