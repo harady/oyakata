@@ -25,7 +25,7 @@ function updateSession(state: AppState, id: string, fn: (s: Session) => Session)
 }
 
 /** Sets or clears a flag that is stored only when on. */
-function withFlag<K extends 'pinned' | 'unread' | 'unreadForAgent' | 'askedByAgent' | 'archived'>(s: Session, key: K, on: boolean): Session {
+function withFlag<K extends 'pinned' | 'unread' | 'unreadForAgent' | 'askedByAgent' | 'personPending' | 'personReply' | 'archived'>(s: Session, key: K, on: boolean): Session {
   if (Boolean(s[key]) === on) return s
   const next: Session = { ...s }
   if (on) next[key] = true
@@ -46,7 +46,7 @@ export function setSessionUnread(state: AppState, id: string, unread: boolean, f
   return updateSession(state, id, (s) => {
     if (s.archived && unread) return s
     const marked = withFlag(withFlag(s, 'unread', unread), 'unreadForAgent', unread && forAgent)
-    return withTurnAt(marked, unread && !forAgent ? restoredTurnAt ?? s.yourTurnAt : undefined)
+    return withTurnAt(withFlag(marked, 'personReply', unread && !forAgent), unread && !forAgent ? restoredTurnAt ?? s.yourTurnAt : undefined)
   })
 }
 
@@ -57,7 +57,9 @@ export function setSessionUnread(state: AppState, id: string, unread: boolean, f
 export function archiveSession(state: AppState, id: string, now = Date.now()): AppState {
   const next = updateSession(state, id, (s) => {
     const put = withTurnAt(withFlag(withFlag(withFlag(withFlag(s, 'archived', true), 'pinned', false), 'unread', false), 'unreadForAgent', false), undefined)
-    return put === s ? s : { ...put, archivedAt: now }
+    if (put === s) return s
+    const { personReply: _reply, personPending: _pending, ...rest } = put
+    return { ...rest, archivedAt: now }
   })
   if (next === state) return state
   return { ...next, workbenches: next.workbenches.map((w) => ({ ...w, layout: clearSession(w.layout, id) })) }
@@ -123,6 +125,8 @@ export interface AttentionMarks {
   unread: readonly string[]
   /** Of the unread, those that finished a turn another agent asked for. */
   forAgent?: readonly string[]
+  personPending?: readonly string[]
+  personReplies?: readonly string[]
   /** Those another agent was the last to speak to (see delegatedTurns.ts). */
   askedByAgent?: readonly string[]
   lastActive: Readonly<Record<string, number>>
@@ -138,11 +142,15 @@ export interface AttentionMarks {
 export function withAttentionMarks(state: AppState, marks: AttentionMarks): AppState {
   const unread = new Set(marks.unread)
   const forAgent = new Set(marks.forAgent)
+  const pending = new Set(marks.personPending)
+  const replies = new Set(marks.personReplies)
   const askedByAgent = new Set(marks.askedByAgent)
   let changed = false
   const sessions = state.sessions.map((s) => {
     let next = withFlag(s, 'unread', unread.has(s.id) && !s.archived)
     next = withFlag(next, 'unreadForAgent', next.unread === true && forAgent.has(s.id))
+    next = withFlag(next, 'personPending', !s.archived && pending.has(s.id))
+    next = withFlag(next, 'personReply', !!next.unread && !next.unreadForAgent && replies.has(s.id))
     next = withFlag(next, 'askedByAgent', askedByAgent.has(s.id))
     next = withTurnAt(next, next.unread && !next.unreadForAgent ? marks.yourTurnAt?.[s.id] : undefined)
     const at = marks.lastActive[s.id]

@@ -65,7 +65,7 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
     const started = session
     // Started (it is not running, or new), and given the words once its agent is ready; one that
     // runs is given them by the main process, as a message from another session.
-    const sent = await new Promise<boolean>((resolve) => terminals.startToSend(started, b.text, [], resolve, stillWanted))
+    const sent = await new Promise<boolean>((resolve) => terminals.startToSend(started, b.text, [], 'bot', resolve, stillWanted))
     return { ok: true, sessionId: started.id, sent }
   }
   const startScheduledRef = useRef<(task: ScheduledTask) => Promise<{ ok: true; sessionId: string } | { ok: false; error: string }>>(async () => ({ ok: false, error: 'The app is still loading' }))
@@ -83,9 +83,9 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
     // A task that goes on in its previous session: its prompt is sent there (the session is started again if it ended).
     const again = task.continueSessionId ? current.sessions.find((s) => s.id === task.continueSessionId && !s.archived && s.vendor === task.vendor && s.cwd === task.cwd) : undefined
     if (again) {
-      window.oyakata.setUnread(again.id, true)
+      window.oyakata.setUnread(again.id, true, true)
       terminals.startHidden(again)
-      terminals.sendWhenReady(again.id, task.prompt, undefined, { vendor: task.vendor, attachments: [] })
+      terminals.sendWhenReady(again.id, task.prompt, undefined, { vendor: task.vendor, attachments: [], source: 'schedule' })
       return { ok: true, sessionId: again.id }
     }
     let cwd = task.cwd
@@ -114,11 +114,11 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
     const { session } = addStartedSession(stateRef.current ?? current, '', input)
     update((s) => addStartedSession(s, '', input).state)
     if (olderBase) noteOlderBase(session.id, olderBase)
-    window.oyakata.setUnread(session.id, true)
+    window.oyakata.setUnread(session.id, true, true)
     if (task.worktree && worktree) setUpWorktree(stateRef, update, session.id, worktree, task.cwd)
     terminals.startHidden(session)
-    if (task.id === PHONE_START_TASK_ID) terminals.sendForPhone(session.id, task.prompt, { vendor: task.vendor, attachments: [] })
-    else terminals.sendWhenReady(session.id, task.prompt, undefined, { vendor: task.vendor, attachments: [] })
+    if (task.id === PHONE_START_TASK_ID) terminals.sendForPhone(session.id, task.prompt, { vendor: task.vendor, attachments: [], source: 'phone' })
+    else terminals.sendWhenReady(session.id, task.prompt, undefined, { vendor: task.vendor, attachments: [], source: 'schedule' })
     if (!document.hasFocus() && task.id !== PHONE_START_TASK_ID) {
       window.oyakata.notify({ sessionId: session.id, title: t('Scheduled: {name}', { name: task.name }), body: t('Started in {folder}', { folder: folderName(cwd) }) })
     }

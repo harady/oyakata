@@ -1162,6 +1162,7 @@ try {
   const contextMenu = page.locator('.options-menu')
   check('the menu keeps the count and only offers compaction', (await contextMenu.locator('.menu-note').count()) === 1 &&
     (await contextMenu.locator('.menu-item').count()) === 1 && (await contextMenu.innerText()).includes('/compact'))
+  check('the terminal context action stays out of chat view', !(await contextMenu.innerText()).includes('/context'))
   await page.keyboard.press('Escape')
   await box.fill('/context ')
   await box.press('Enter')

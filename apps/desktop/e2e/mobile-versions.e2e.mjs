@@ -405,6 +405,8 @@ try {
     await phone.goBack()
   }
   become('this one')
+  // Leave the agent out of view so its reply remains unread even if it finishes immediately.
+  await page.locator('.sidebar .session', { hasText: 'Docs' }).first().click()
   for (const { title, vendor } of terminals) {
     await phone.locator('.phone-session', { hasText: title }).click()
     const send = chat.locator('.phone-terminal').getByRole('button', { name: 'Send', exact: true })
@@ -429,6 +431,12 @@ try {
     const attempts = terminalPosts
     await send.click()
     check(vendor + ' shows the reply and clears the draft', await until(async () => (await chat.innerText()).includes('Message received') && await box.inputValue() === ''))
+    if (vendor !== 'shell') {
+      check('a phone terminal line claims its turn', await until(async () => {
+        const s = JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.title === title)
+        return s?.personPending || s?.personReply
+      }))
+    }
     check(vendor + ' gets the line and one Enter exactly once', typed() === line + '\r' && terminalPosts === attempts + 1 && !asked.includes('/api/act'))
     await phone.goBack()
   }

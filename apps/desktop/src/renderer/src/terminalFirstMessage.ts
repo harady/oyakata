@@ -1,4 +1,4 @@
-import { claudeInputEmpty, selectorOpen, type ChatAttachment } from '@oyakata/core'
+import { claudeInputEmpty, selectorOpen, type ChatAttachment, type TurnSource } from '@oyakata/core'
 import { t } from './i18n'
 import { firstMessageDone, firstMessageWaiting } from './firstMessages'
 import { entries, firstMessages, lastInputAt, mailHolds, isHeld, inputWithin, untrusted } from './terminalState'
@@ -41,7 +41,7 @@ export function sendWhenReady(
   sessionId: string,
   text: string,
   onDone?: (sent: boolean) => void,
-  files: { vendor: string; attachments: readonly ChatAttachment[] } = { vendor: '', attachments: [] },
+  files: { vendor: string; attachments: readonly ChatAttachment[]; source?: TurnSource } = { vendor: '', attachments: [] },
   turnCome?: () => boolean,
   mostMs = Infinity,
 ): void {
@@ -67,7 +67,7 @@ export function sendWhenReady(
       if (!running && now - since < FIRST_MESSAGE_TIMEOUT_MS && now < giveUpAt && !endedForGood(sessionId, e)) return
       clearInterval(timer)
       firstMessageDone(sessionId)
-      void Promise.resolve(running && sendMessage(sessionId, text, files.vendor, files.attachments)).then((sent) => onDone?.(sent))
+      void Promise.resolve(running && sendMessage(sessionId, text, files.vendor, files.attachments, files.source)).then((sent) => onDone?.(sent))
     }, 100)
     return
   }
@@ -106,7 +106,7 @@ export function sendWhenReady(
       // A session started a moment ago is known to run in the stream mode only once its pane has
       // made its entry: then it takes the message as soon as it runs, with no screen to wait for.
       if (e?.stream) {
-        if (e.status !== 'not-started' && e.status !== 'exited' && (!turnCome || turnCome())) finish(sendMessage(sessionId, m.text, m.vendor, m.attachments))
+        if (e.status !== 'not-started' && e.status !== 'exited' && (!turnCome || turnCome())) finish(sendMessage(sessionId, m.text, m.vendor, m.attachments, files.source))
         return
       }
       if (!e || !d?.opened || replaying(d) || e.status === 'not-started' || !m.lastOutputAt) return
@@ -154,7 +154,7 @@ export function sendWhenReady(
         m.since = now
         return
       }
-      finish(sendMessage(sessionId, m.text, m.vendor, m.attachments))
+      finish(sendMessage(sessionId, m.text, m.vendor, m.attachments, files.source))
     }, 300),
   }
   firstMessages.set(sessionId, m)

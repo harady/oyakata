@@ -193,6 +193,7 @@ try {
 
   // A session the user is not looking at finishes: notified, unread, counted.
   const finishing = Date.now()
+  await page.evaluate(() => window.oyakata.notePrompt('s_other', 'composer'))
   cue('s_other', 'turn')
   check('an agent that finishes out of sight notifies', await until(page, async () => (await notifications()).length === 1))
   const noticeTook = Date.now() - finishing
@@ -265,6 +266,7 @@ try {
 
   // The session in view finishing is neither notified nor unread.
   // Looked at once it has finished, and as long again as the notice out of sight took from the start of its turn.
+  await page.evaluate(() => window.oyakata.notePrompt('s_other', 'composer'))
   cue('s_other', 'turn')
   check('the session in view has finished', await until(page, async () => (await row('Other work').innerText()).includes('Done')), await row('Other work').innerText())
   await page.waitForTimeout(noticeTook)
@@ -281,6 +283,7 @@ try {
   await page.keyboard.press('Escape')
   // Past the cooldown, so the choice of Unread mark only is what prevents a notification.
   await advanceMainTime(app, 5_200)
+  await page.evaluate(() => window.oyakata.notePrompt('s_other', 'composer'))
   cue('s_other', 'turn')
   check('with its notification off, it is only made unread', (await until(page, async () => sessionOf('s_other')?.unread === true)) && (await notifications()).length === 2)
   check('Unread mark only plays no sound', (await sounds()) === 0)
@@ -295,6 +298,7 @@ try {
   await shot('attention-4-delivery.png')
   await page.keyboard.press('Escape')
   check('the Sound only choice is saved', await until(page, async () => saved().settings.notifyFinished === 'sound'))
+  await page.evaluate(() => window.oyakata.notePrompt('s_other', 'composer'))
   cue('s_other', 'turn')
   check('Sound only plays without showing a system notification', (await until(page, async () => (await sounds()) === 1)) && (await notifications()).length === 2)
   check('Sound only also marks the session unread', await until(page, async () => sessionOf('s_other')?.unread === true && (await badge()) === 1))
@@ -574,6 +578,7 @@ try {
   const shownBefore = (await notifications()).length
   const completeTurn = async () => {
     const status = row('Main work').locator('.status')
+    await page.evaluate(() => window.oyakata.notePrompt('s_main', 'terminal'))
     cue('s_main', 'busy')
     await status.and(page.locator('[title="Working"]')).waitFor({ timeout: 10_000 })
     cue('s_main', 'done')

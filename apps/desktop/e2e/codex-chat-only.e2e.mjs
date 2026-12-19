@@ -358,7 +358,8 @@ const initialState = {
   version: 2,
   chosenPermissions: true,
   sessions: [{ id: 's_codex', vendor: 'codex', cwd: work, title: 'Codex chat only', createdAt: 1, view: 'chat', chatOnly: true }],
-  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_codex' } }],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_codex' } },
+    { id: 'wb_away', name: 'Away', layout: { kind: 'pane', id: 'p_away', sessionId: null } }],
   activeWorkbenchId: 'wb_main',
   settings: { commands: { codex: codexCommand } },
 }
@@ -770,7 +771,16 @@ try {
   // It resets three seconds after it was reached, and the app sends five seconds after that.
   await page.clock.fastForward(Math.max(0, limitedAt + 6_000 - (await pageTime())))
   check('nothing is sent before the reset', (await limitBar.count()) === 1 && goneOn().length === 0)
+  const limitNotes = () => app.evaluate(() => (globalThis.oyakataTestNotifications ?? []).filter((n) => n.sessionId === 's_codex').length)
+  const beforeContinue = await limitNotes()
+  const waitingTurn = page.locator('.sidebar .side-turn')
+  check('the interrupted turn has been seen', (await waitingTurn.count()) === 0)
+  await page.locator('.workbench', { hasText: 'Away' }).first().click()
+  await page.locator('.chat').waitFor({ state: 'hidden' })
   await page.clock.fastForward(6_000)
+  check('the chosen continuation calls for the person out of sight', await until(async () => (await waitingTurn.count()) === 1 && (await limitNotes()) > beforeContinue, 20_000))
+  await page.locator('.workbench', { hasText: 'Main' }).first().click()
+  await page.locator('.composer textarea').waitFor()
   check('at the reset the app sends the one message, and the bar goes', await until(async () => goneOn().length === 1 && (await limitBar.count()) === 0, 20_000))
   await settled(page)
   check('and sends it only once', goneOn().length === 1)

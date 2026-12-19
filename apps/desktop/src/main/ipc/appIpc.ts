@@ -15,7 +15,7 @@ import { answerBrowserAccess, pendingBrowserAccess } from '../agentBrowser'
 import { appState, keepState, savedSettings, sessionById, statePath } from '../appState'
 import { lastAnswer } from '../sessionRead'
 import { saveAttachment } from '../attachments'
-import { clearUnread, setUnread, turnEndedAt } from '../attention'
+import { clearUnread, notePrompt, setUnread, turnEndedAt } from '../attention'
 import { chatImageFile, chatImagePath, grokImageNamed } from '../chatImages'
 import { readCodexInfo } from '../chatWatch'
 import { codexServerPermissions } from '../codexAppServerSessions'
@@ -44,6 +44,7 @@ import { mobileChanged } from '../mobile'
 import { openLocalPath, openUrl, revealPath } from '../outsideApp'
 import { scheduledDone, scheduledQueue } from '../pageActs'
 import { isFullPath, isLocalPath, previewProjectRoot, sessionPath } from '../pathChecks'
+import { imagePeek } from '../imagePeek'
 import { pipeCommand } from '../pipeCommand'
 import { projectPreviews } from '../projectPreviews'
 import { mcpAdd, mcpList, mcpLogin, mcpLogout, mcpRemove, mcpSwitch } from '../mcpManage'
@@ -353,6 +354,9 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     foldState.clicked = null
     return id
   })
+  ipcMain.on('attention:prompt', (_e, id: unknown, source: unknown) => {
+    if (typeof id === 'string') notePrompt(id, source)
+  })
   ipcMain.on('attention:set-unread', (_e, sessionId: unknown, on: unknown, agentStart: unknown) => {
     if (typeof sessionId === 'string') setUnread(sessionId, on === true, agentStart === true)
   })
@@ -410,6 +414,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     const full = sessionPath(path, cwd)
     return full ? imagePreview(full) : null
   })
+  // A small picture of an image the chat names, for a hover; only inside the session's folder (see imagePeek).
+  ipcMain.handle('file:image-peek', (_e, path: unknown, cwd: unknown) => imagePeek(sessionPath(path, cwd), cwd))
   registerChangesIpc(ipcMain)
   registerPullRequestsIpc(ipcMain)
   registerWorktreeIpc(ipcMain)

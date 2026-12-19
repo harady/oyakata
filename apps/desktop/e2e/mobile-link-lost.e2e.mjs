@@ -60,7 +60,7 @@ const relay = await standInRelay((req, res) => {
   const file = join(appDir, 'out/renderer', path === '/' ? 'mobile.html' : path)
   if (!existsSync(file)) return res.writeHead(404).end()
   res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file))
-})
+}, () => !unreachable)
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -200,13 +200,18 @@ try {
   const awake = await shows('Docs 3', 20_000)
   check('shown again, it connects anew at once', awake < 6_000, took(awake))
 
+  const advice = (reason, action) => until(async () => {
+    const text = await lost.innerText()
+    return text.includes(reason) && text.includes(action)
+  }, 20_000)
+
   // The app closed: why, and the list as it was, also when the page is opened like that.
   await app.close()
   // The relay keeps the old socket open. Let the quiet link miss its reply.
   await phone.clock.fastForward(15_000)
   await phone.clock.fastForward(4_000)
-  const why = 'The computer is not connected'
-  check('with the computer gone, it says so', (await until(async () => (await lost.innerText()).includes(why), 20_000)) < Infinity)
+  const why = 'The computer is not connected to the relay.'
+  check('with the computer gone, it says how to reconnect', (await advice(why, 'Wake the computer and open Oyakata.')) < Infinity)
   check('and keeps the list', (await rows.count()) === 2)
   await phone.reload()
   check('opened then, it shows the list as last seen', (await until(async () => (await rows.allInnerTexts()).includes('Docs 3'))) < Infinity)
@@ -219,6 +224,7 @@ try {
   await phone.reload()
   check('with nothing to serve the page, it opens all the same, with the list', (await until(async () => (await rows.allInnerTexts()).includes('Docs 3'), 20_000)) < Infinity)
   check('and says since when', (await until(async () => (await lost.innerText()).includes('Last seen at'), 20_000)) < Infinity)
+  check('the phone cannot reach the relay', (await advice('The relay could not be reached.', 'Check your internet connection and the relay address.')) < Infinity)
   await shot('mobile-link-lost-3-no-page.png')
   unreachable = false
   const wide = await phone.evaluate(() => document.documentElement.scrollWidth - innerWidth)
@@ -228,6 +234,39 @@ try {
   await page.waitForSelector('.sidebar')
   const again = await until(async () => (await phone.locator('.phone-link.on').count()) === 1 && (await lost.count()) === 0, 30_000)
   check('the app started again, the phone comes back by itself', again < 15_000, took(again))
+
+  // Keep the computer on the relay, but have its local HTTP server return a gateway error.
+  // Only this process is affected and it is closed below.
+  await app.evaluate(() => {
+    const { Server } = process.getBuiltinModule('node:http')
+    const emit = Server.prototype.emit
+    Server.prototype.emit = function (event, ...args) {
+      if (event === 'request' && args[0].url === '/api/pair') {
+        args[1].writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'private pairing details' }))
+        return true
+      }
+      if (event === 'request' && args[0].url === '/api/events') {
+        args[1].writeHead(503).end('private response details')
+        return true
+      }
+      return emit.call(this, event, ...args)
+    }
+  })
+  await phone.reload()
+  check('the computer answers but the app is unavailable', (await advice('Oyakata on the computer is not responding.', 'Check Settings → Phone on the computer and try again.')) < Infinity)
+  check('no server details or relay address appear', !(await lost.innerText()).includes('private response details') && !(await lost.innerText()).includes(relay.url))
+  await shot('mobile-link-lost-4-app.png')
+
+  // A relay that accepts the connection but gives no close code or answer.
+  relay.silence(true)
+  await phone.reload()
+  check('a silent handshake does not claim the computer is disconnected', (await advice('Connected to the relay, but the computer did not answer.', 'Check the computer’s internet connection and open Oyakata.')) < Infinity)
+  relay.silence()
+  await phone.goto('about:blank')
+  await phone.goto(address)
+  check('a rejected code gets a safe pairing hint', (await advice('Could not pair this phone.', 'Scan a new pairing code on the computer.')) < Infinity)
+  check('pairing details stay off the page and out of the address', !(await phone.locator('body').innerText()).includes('private pairing details') && !new URL(phone.url()).hash)
+
   check('nothing on the page failed', errors.length === 0, errors.join(' / '))
 } finally {
   await phoneApp.close().catch(() => {})

@@ -554,6 +554,16 @@ function ContextChip(props: { session: Session; context?: ContextUsage; openRequ
               }}
             />
           )}
+          {session.vendor === 'claude' && !stream && session.view !== 'chat' && (
+            <MenuItem
+              label={t('See what fills it')}
+              hint="/context"
+              onPick={() => {
+                close()
+                terminals.sendMessage(session.id, '/context', session.vendor)
+              }}
+            />
+          )}
         </MenuList>
       )}
     </ChipMenu>
@@ -834,6 +844,9 @@ function RestartNote(props: { session: Session; running: boolean }) {
   )
 }
 
+/** A model list longer than this gets a search box. */
+const SEARCH_MODELS_OVER = 12
+
 /**
  * Models as a list (number keys pick them), then Effort and Other model as
  * submenus that open to the left. "Default" and each alias say which model
@@ -858,7 +871,19 @@ function ModelMenu(props: {
   const agent = vendorProgram(session.vendor)
   const [sub, setSub] = useState<'effort' | 'other' | null>(props.startWithEffort ? 'effort' : null)
   const [custom, setCustom] = useState('')
+  const [query, setQuery] = useState('')
   const all = check?.models ?? []
+  // A long list gets a search box on top; a short one stays as it is.
+  const searchable = all.length > SEARCH_MODELS_OVER
+  const searchBox = useRef<HTMLInputElement>(null)
+  // The menu puts the keyboard on its checked item as it opens; a long list is for typing instead.
+  useEffect(() => {
+    if (!searchable || props.startWithEffort) return
+    const timer = setTimeout(() => searchBox.current?.focus(), 0)
+    return () => clearTimeout(timer)
+  }, [searchable, props.startWithEffort])
+  const needle = searchable ? query.trim().toLowerCase() : ''
+  const found = needle ? all.filter((m) => t(m.label).toLowerCase().includes(needle) || m.id.toLowerCase().includes(needle)) : []
   const models = all.filter((m) => !m.more)
   const others = all.filter((m) => m.more)
   const recent = (props.recentModels ?? []).flatMap((id) => all.find((m) => m.id === id) ?? [])
@@ -895,6 +920,43 @@ function ModelMenu(props: {
           <hr />
         </>
       )}
+      {searchable && (
+        <input
+          type="search"
+          className="menu-search"
+          ref={searchBox}
+          value={query}
+          spellCheck={false}
+          placeholder={t('Search models')}
+          aria-label={t('Search models')}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return
+            if (e.key === 'Enter' && found[0]) {
+              e.preventDefault()
+              pickModel(found[0].id)
+            } else if (e.key === 'ArrowDown') {
+              e.preventDefault()
+              // The first row after the box: a match, or with the box empty the first model (not the update row above it).
+              const box = e.currentTarget
+              const rows = [...(box.closest('[role="menu"]')?.querySelectorAll<HTMLElement>('.menu-item') ?? [])]
+              rows.find((row) => box.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING)?.focus()
+            }
+          }}
+        />
+      )}
+      {needle ? (
+        found.length ? (
+          <div data-found>
+            {found.map((m) => (
+              <MenuItem key={m.id} label={t(m.label)} detail={m.id !== m.label ? m.id : undefined} checked={launch.model === m.id} onPick={() => pickModel(m.id)} />
+            ))}
+          </div>
+        ) : (
+          <p className="menu-note">{t('No models match.')}</p>
+        )
+      ) : (
+      <>
       {recent.length > 0 && (
         <div role="group" aria-label={t('Recent models')}>
           <p className="menu-note" aria-hidden="true">{t('Recent models')}</p>
@@ -925,6 +987,8 @@ function ModelMenu(props: {
         />
       ))}
       {chosenElsewhere && <MenuItem label={t(chosenElsewhere)} checked onPick={close} onHover={() => setSub(null)} />}
+      </>
+      )}
       <hr />
       <div className="submenu-anchor">
         <MenuItem

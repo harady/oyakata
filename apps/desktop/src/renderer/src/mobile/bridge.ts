@@ -24,13 +24,16 @@ export function setPhoneRelay(next: RelayLink | null): void {
 /** Straight to the computer, every request ends when the connection is found gone; then a new one of these. */
 let direct = new AbortController()
 
-async function send(path: string, init: RequestInit = {}): Promise<Response> {
-  if (relay) return relay.fetch(path, init)
+function sendDirect(path: string, init: RequestInit): Promise<Response> {
   // A browser too old to join two signals keeps the caller's own.
   const signal = !init.signal ? direct.signal : typeof AbortSignal.any === 'function' ? AbortSignal.any([init.signal, direct.signal]) : init.signal
-  const res = await fetch(path, { ...init, signal })
-  // Tailscale's own answer when nothing answers behind it: the app is closed, not heard from.
-  if (res.status >= 502 && res.status <= 504) throw new RelayUnreached('The app does not answer on the computer', true)
+  return fetch(path, { ...init, signal })
+}
+
+async function send(path: string, init: RequestInit = {}): Promise<Response> {
+  const res = await (relay ? relay.fetch(path, init) : sendDirect(path, init))
+  // Both the local proxy and the computer's relay client can answer for an unavailable app.
+  if (res.status >= 502 && res.status <= 504) throw new RelayUnreached('app')
   return res
 }
 
