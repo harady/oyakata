@@ -401,7 +401,7 @@ export function ChatView(props: {
         held={held}
         onHold={(text, files) => holdMessage(session.id, text, session.vendor, files)}
         onDropHeld={(id) => dropHeld(session.id, id)}
-        onReleaseHeld={() => releaseHeld(session.id)}
+        onReleaseHeld={(count) => releaseHeld(session.id, count)}
         attachments={attachments}
         onAddFiles={addFiles}
         onAddPaths={addPaths}

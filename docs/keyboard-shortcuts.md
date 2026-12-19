@@ -74,8 +74,8 @@ With the keyboard on a tab, the Menu key or Shift+F10 opens the tab's menu (the 
 | Ctrl+Shift+M | Choose the permission mode (on a Markdown file: toggle its preview) |
 | Enter | Send |
 | Shift+Enter | New line |
-| Ctrl+Enter or Cmd+Enter | Use the other send action while working (queue, steer, or interrupt and send). With **Send messages with** on, Ctrl+Enter sends and Enter starts a new line, and Ctrl+Alt+Enter is the other send action |
-| Ctrl+Shift+Enter or Cmd+Shift+Enter | Send the queued messages now while the agent works, or interrupt and send if it takes one turn at a time |
+| Ctrl+Enter or Cmd+Enter | Use the other send action while working (queue, steer, or interrupt and send). With **Send messages with** on, Ctrl+Enter sends and Enter starts a new line, and Ctrl+Alt+Enter is the other send action. In an empty box, it sends the first queued message now while the agent works (or interrupts and sends if it takes one turn at a time) |
+| Ctrl+Shift+Enter or Cmd+Shift+Enter | Send all the queued messages now while the agent works, or interrupt and send if it takes one turn at a time |
 | Up | On the first line, take the last queued message back; in an empty box with none queued, bring back the previous prompt |
 | Esc | Stop the agent |
 | / | Open the list of commands and skills |
