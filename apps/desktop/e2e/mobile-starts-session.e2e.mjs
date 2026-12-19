@@ -95,7 +95,7 @@ writeFileSync(
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }],
     activeWorkbenchId: 'wb_main',
     // New sessions in a terminal, as the stand-in runs.
-    settings: { mobile: true, defaultSessionView: 'terminal', commands: { claude: `node '${agent}'` }, trustedFolders: [work] },
+    settings: { mobile: true, defaultSessionView: 'terminal', commands: { codex: 'oyakata-test-missing-codex', claude: `node '${agent}'` }, trustedFolders: [work] },
   }),
 )
 
@@ -179,7 +179,13 @@ try {
 
   // A session started on the phone: its first message is there while the agent starts.
   await phone.locator('.phone-new').click()
-  await phone.locator('.phone-new-form select').first().selectOption('claude')
+  const pick = phone.locator('.phone-new-form select').first()
+  await pick.selectOption('codex')
+  await phone.locator('.phone-new-form textarea').fill('keep this draft')
+  await phone.locator('.phone-new-form .agent-next').waitFor()
+  check('a missing CLI on the computer blocks starting on the phone', await phone.locator('.phone-start').isDisabled()
+    && await phone.getByRole('link', { name: 'Setup guide' }).isVisible())
+  await pick.selectOption('claude')
   await phone.locator('.phone-new-form textarea').fill('hello there')
   await phone.locator('.phone-start').click()
   check('a session started on the phone opens its chat', await until(async () => (await phone.locator('.phone-chat .chat').count()) === 1, 20_000), (await phone.locator('.phone').innerText()).replace(/\s+/g, ' '))

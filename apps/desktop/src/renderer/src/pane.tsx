@@ -51,6 +51,7 @@ import { AnnotateButton, PageNotesTray, togglePagePick, type PageNotesActions } 
 import { PageDrawing, startPageDrawing } from './pageDrawing'
 import { TerminalSearch } from './terminalSearch'
 import { t } from './i18n'
+import { MissingAgentNote, useMissingAgent } from './missingAgent'
 import { ChatView, type RewindRequest } from './chat'
 import { handOffTargets } from './handoff'
 import { HtmlPreview } from './htmlPreview'
@@ -557,6 +558,8 @@ export function Pane(props: {
   // Its worktree was taken away outside the app: it is not started (anywhere else either) and says
   // so. One still running goes on as it is.
   const gone = Boolean(session && !isDraft && props.folderGone && (props.status === 'not-started' || props.status === 'exited'))
+  const stopped = !gone && !isDraft && props.status === 'exited' ? session : null
+  const agent = useMissingAgent(stopped?.vendor, stopped ? props.commandFor(stopped.vendor) : '')
   const branchFolder = session && !isDraft && !gone ? session.cwd : null
 
   // Move the session's terminal into this pane while it is shown. Only another session moves it:
@@ -1047,11 +1050,11 @@ export function Pane(props: {
               </button>
             )}
             {/* Not while its worktree is gone: it would not start (its pane says why). */}
-            {props.status === 'exited' && !gone && (
+            {stopped && !agent.missing && (
               <button
                 className="mini"
                 title={session.vendorSessionId && !session.clearedAt ? t('Start again and resume the conversation') : t('Start again')}
-                onClick={() => terminals.restart(session)}
+                onClick={async () => { if (!(await agent.check())) terminals.restart(session) }}
               >
                 {t('Restart')}
               </button>
@@ -1083,6 +1086,11 @@ export function Pane(props: {
           )}
           {gone && session.worktree && <WorktreeGone session={session} onRemove={() => props.onRemove(session)} onMakeAgain={() => props.onMakeWorktreeAgain(session)} />}
           {gone && !session.worktree && <FolderGone session={session} onChoose={() => props.onMoveFolder(session)} onRemove={() => props.onRemove(session)} />}
+          {stopped && agent.missing && (
+            <div className="sign-in-bar setup-ask">
+              <MissingAgentNote vendor={session.vendor} onInstall={() => props.draft.onDraftSetup(session, 'install')} onCheck={() => void agent.check(true)} />
+            </div>
+          )}
           {/* Placed before the terminal, so it sits over its top right corner. */}
           {!isDraft && !gone && !chat && props.searchRequest > 0 && (
             <TerminalSearch key={`search:${session.id}`} sessionId={session.id} focusRequest={props.searchRequest} onClose={props.onCloseSearch} />
@@ -1158,6 +1166,7 @@ export function Pane(props: {
                 paneId={props.paneId}
                 workbenchId={props.workbenchId}
                 status={props.status}
+                agentMissing={agent.missing}
                 commandPreviews={props.commandPreviews}
                 searchRequest={props.searchRequest}
                 onCloseSearch={props.onCloseSearch}

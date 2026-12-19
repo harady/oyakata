@@ -2,6 +2,7 @@ import { useEffect, useRef, type RefObject } from 'react'
 import { newSessionView, newId, folderName, type SessionWorktree, newSessionDefaults, worktreeOptions, launchToStartAfterReading, addStartedSession, archiveSession, PHONE_START_TASK_ID, sessionsInLayout, type ScheduledTask, type AppState } from '@oyakata/core'
 import type { BotWorkStart } from '../../../shared/api'
 import * as terminals from '../terminalPool'
+import { startProblem } from '../missingAgent'
 import { t } from '../i18n'
 import { noteOlderBase } from '../worktreeSetupBar'
 import { setUpWorktree } from './setUpWorktree'
@@ -53,6 +54,8 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
     if (!current) return { ok: false, error: 'The app is still loading' }
     const bot = (await window.oyakata.bots()).find((x) => x.id === b.botId)
     if (!bot) return { ok: false, error: 'The bot is gone' }
+    const problem = await startProblem(current.settings, bot.vendor)
+    if (problem) return { ok: false, error: problem }
     if ((await window.oyakata.missingFolders([bot.folder])).length) return { ok: false, error: `The bot's folder is not there: ${bot.folder}` }
     let session = b.isNew ? undefined : current.sessions.find((s) => s.id === b.sessionId && !s.archived)
     if (!stillWanted()) return { ok: false, error: 'It was not started in time' }
@@ -96,6 +99,10 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
     if ((await window.oyakata.missingFolders([task.cwd])).length) return { ok: false, error: `The folder is not there: ${task.cwd}` }
     // A task that goes on in its previous session: its prompt is sent there (the session is started again if it ended).
     const again = task.continueSessionId ? current.sessions.find((s) => s.id === task.continueSessionId && !s.archived && s.vendor === task.vendor && s.cwd === task.cwd) : undefined
+    if (!again || ['not-started', 'exited'].includes(terminals.statusOf(again.id))) {
+      const problem = await startProblem(current.settings, task.vendor)
+      if (problem) return { ok: false, error: problem }
+    }
     if (again) {
       window.oyakata.setUnread(again.id, true, true)
       terminals.startHidden(again)

@@ -35,6 +35,7 @@ import {
 } from '@oyakata/core'
 import type { AgentCheck } from '../shared/api'
 import { canStart, isTestRun, runHidden } from './hiddenRun'
+import { agentInstalled } from './agentPresence'
 import { keptAnswers } from './keptAnswers'
 import { lookupLine, readLookup } from './programLookup'
 import { claudeHome, codexHome, grokHome } from './vendorHome.ts'
@@ -95,12 +96,6 @@ function probeAndKeep(vendor: VendorId, command: string, key: string, account?: 
  */
 const RUN_WHEN_CHOSEN: ReadonlySet<VendorId> = new Set<VendorId>(['antigravity'])
 
-/** Whether the program can be started, telling no more (and in a test run, only for a stand-in). */
-function presence(vendor: VendorId, command: string): Probe {
-  if (!command || (isTestRun() && command === vendorById(vendor).command)) return { installed: null, signIn: 'unknown', output: '' }
-  return { installed: canStart(command), signIn: 'unknown', output: '' }
-}
-
 /**
  * `cwd` is the session's folder, whose own settings can set a default (Claude Code's project
  * settings). `light`: for a list of the agents, which runs the CLIs of RUN_WHEN_CHOSEN only when
@@ -119,7 +114,7 @@ export async function checkAgent(vendor: VendorId, command: string, force = fals
   let result = cache.get(key)
   let notRun = false
   if (!result && light && !force && RUN_WHEN_CHOSEN.has(vendor)) {
-    result = Promise.resolve(presence(vendor, command))
+    result = Promise.resolve<Probe>({ installed: agentInstalled(vendor, command), signIn: 'unknown', output: '' })
     notRun = true
   } else if (!result) {
     result = probeAndKeep(vendor, command, key, account)
@@ -182,11 +177,8 @@ export function claudePlanText(command: string, account?: string): Promise<strin
 }
 
 async function runProbe(vendor: VendorId, command: string, background = false, account?: string): Promise<Probe> {
-  if (!command) return { installed: null, signIn: 'unknown', output: '' }
-  // A test run checks only stand-ins, never the agent's own CLI (see isTestRun).
-  if (isTestRun() && command === vendorById(vendor).command) return { installed: null, signIn: 'unknown', output: '' }
-  // A program that is not here is not started: the shell's own message for it is in the system's language.
-  if (!canStart(command)) return { installed: false, signIn: 'unknown', output: '' }
+  const installed = agentInstalled(vendor, command)
+  if (installed !== true) return { installed, signIn: 'unknown', output: '' }
   const args = signInCheckArgs(vendor) ?? ['--version']
   const { output, code, timedOut } = await runAgentCommand([command, ...args].join(' '), background, undefined, accountEnv(vendor, account))
   if (timedOut) return { installed: null, signIn: 'unknown', detail: 'The check timed out.', timedOut: true, output: '' }

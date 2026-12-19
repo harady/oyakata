@@ -4,6 +4,7 @@ import { cleanCommand, hasAccounts, hasLaunchOptions, offersUpdate, vendorComman
 import { agentUpdate } from '../cliUpdate'
 import { savedSettings } from '../appState'
 import { checkAgent, defaultPermission, findCommands } from '../agentCheck'
+import { agentInstalled } from '../agentPresence'
 import { isTestRun } from '../hiddenRun'
 import { isFullPath } from '../pathChecks'
 import { noteUsage } from '../telemetry'
@@ -22,6 +23,13 @@ export function registerAgentCheckIpc(ipcMain: IpcMain): void {
   ipcMain.handle('agent:update', (_e, vendor: VendorId) => (typeof vendor === 'string' && offersUpdate(vendor) ? agentUpdate(vendor, vendorCommand(savedSettings(), vendor)) : null))
   // Which of the other agents' programs are here, all looked for at once.
   ipcMain.handle('agent:find', (_e, commands: unknown, force: unknown) => findCommands(Array.isArray(commands) ? commands.slice(0, 64) : [], force === true))
+  // A launch must not depend on a cached sign-in check or start a CLI just to test it.
+  ipcMain.handle('agent:missing', async (_e, vendor: VendorId, raw: unknown, refresh: boolean) => {
+    const command = cleanCommand(raw)
+    if (!command || vendor === 'shell' || typeof vendor !== 'string') return false
+    if (refresh && process.platform === 'win32' && !isTestRun()) await refreshWindowsPath()
+    return agentInstalled(vendor, command) === false
+  })
   ipcMain.handle('agent:check', async (_e, vendor: VendorId, command: unknown, force: boolean, cwd: unknown, light: unknown, account: unknown) => {
     // Asked again: it may have been installed since the app started.
     if (force === true && process.platform === 'win32' && !isTestRun()) await refreshWindowsPath()

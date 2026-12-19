@@ -13,6 +13,7 @@ import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { isMobileTerminalLine, ITEM_DONE_SHOWN, PHONE_FEATURES, phoneMismatch, phoneTurns, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileItemDone, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
 import { AgentMark, STATUS_ICON } from '../agentMark'
+import { MissingAgentNote, useMissingAgent } from '../missingAgent'
 import { ChatView } from '../chat'
 import { unsentFirstMessage, waitingFirstMessage } from '../firstMessages'
 import { setLanguage, systemLanguage, t } from '../i18n'
@@ -690,6 +691,13 @@ function SessionList(props: { sessions: readonly MobileSession[]; onOpen: (id: s
   )
 }
 
+/** Only a paired computer that advertises this check knows whether its CLI is there. */
+async function missingOnComputer(vendor: MobileSession['vendor']): Promise<boolean> {
+  if (!phoneHas('agent-presence')) return false
+  const reply = await readFromComputer('/api/agent?vendor=' + encodeURIComponent(vendor))
+  return (reply as { missing?: boolean } | undefined)?.missing === true
+}
+
 /**
  * Starts a session from the phone, in the smallest way: an agent, one of the folders last worked in,
  * and the first message. The rest (model, permission, branch) is what a new session has on the
@@ -702,7 +710,9 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; link: Re
   const [prompt, setPrompt] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const ready = !props.off && !!vendor && !!folder && !!prompt.trim() && !busy
+  const chosen = agents.find((a) => a.id === vendor)?.id
+  const agent = useMissingAgent(chosen, '', missingOnComputer)
+  const ready = !agent.missing && !props.off && !!vendor && !!folder && !!prompt.trim() && !busy
   const start = async () => {
     setBusy(true)
     setError('')
@@ -721,7 +731,7 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; link: Re
       {folders.length === 0 ? <p className="phone-note">{t('Start a session on the computer first; its folder shows here.')}</p> : (
         <form className="phone-new-form" onSubmit={(e) => { e.preventDefault(); if (ready) void start() }}>
           <label>{t('Agent')}
-            <select value={vendor} onChange={(e) => setVendor(e.currentTarget.value as typeof vendor)}>
+            <select value={vendor} onChange={(e) => { setVendor(e.currentTarget.value as typeof vendor); setError('') }}>
               {agents.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
             </select>
           </label>
@@ -733,7 +743,7 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; link: Re
           <label>{t('First message')}
             <textarea rows={5} value={prompt} onChange={(e) => setPrompt(e.currentTarget.value)} />
           </label>
-          {error && <p className="warn" role="status">{error}</p>}
+          {agent.missing && chosen ? <MissingAgentNote vendor={chosen} onCheck={() => void agent.check()} /> : error && <p className="warn" role="status">{error}</p>}
           <button type="submit" className="phone-start" disabled={!ready}>{busy ? t('Starting…') : t('Start')}</button>
         </form>
       )}
@@ -842,6 +852,7 @@ function PhoneTerminal({ id, off }: { id: string; off: boolean }) {
 /** A session's chat, or its last terminal screen when it has no chat. */
 function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.ReactNode; onBack: () => void }) {
   const s = props.session
+  const agent = useMissingAgent(s.status === 'exited' || s.status === 'not-started' ? s.vendor : undefined, '', missingOnComputer)
   // What the chat view reads of a session: the conversation it follows is looked up by the app.
   const session = { id: s.id, vendor: s.vendor, title: s.title, cwd: '', createdAt: 0, ...(s.vendorSessionId ? { vendorSessionId: s.vendorSessionId } : {}) } as Session
   return (
@@ -854,13 +865,14 @@ function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.R
         <StatusBadge status={s.status} />
         {props.lost}
       </header>
+      {agent.missing && <MissingAgentNote vendor={s.vendor} onCheck={() => void agent.check()} />}
       {phoneHas('changes') && <PhoneChanges key={s.id} session={s} />}
       {s.hasChat && (s.vendorSessionId || waitingFirstMessage(s.id) || unsentFirstMessage(s.id) !== null) ? (
         <div className="phone-chat-body">
-          <ChatView key={session.id} session={session} status={s.status} onShowTerminal={() => {}} />
+          <ChatView key={session.id} session={session} status={s.status} agentMissing={agent.missing} onShowTerminal={() => {}} />
         </div>
       ) : !s.hasChat && phoneHas('terminal-screen') ? (
-        <PhoneTerminal key={s.id} id={s.id} off={props.off} />
+        <PhoneTerminal key={s.id} id={s.id} off={props.off || agent.missing} />
       ) : (
         <p className="phone-note">{s.hasChat ? t('Its chat shows once it has a conversation.') : t('This session has no chat. Open it on the computer.')}</p>
       )}

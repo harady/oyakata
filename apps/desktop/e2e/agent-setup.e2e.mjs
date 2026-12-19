@@ -89,6 +89,8 @@ try {
   await agents.getByRole('radio', { name: /Claude/ }).click()
   const installButton = next.getByRole('button', { name: 'Install', exact: true })
   check('an agent not installed here has an Install button', await until(async () => (await installButton.count()) === 1))
+  const start = page.locator('.new-page button.start')
+  check('a missing command blocks starting', await start.isDisabled())
   await installButton.click()
   const installLine = windows ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash'
   check('a terminal tab opens with the installer typed', await until(async () => (await screen()).endsWith(installLine)), (await screen()).slice(-300))
@@ -103,6 +105,7 @@ try {
   const signInButton = next.getByRole('button', { name: 'Sign in', exact: true })
   check('back on the page, it is asked again: installed, it now needs signing in', await until(async () => (await signInButton.count()) === 1), await next.innerText().catch(() => ''))
 
+  check('installing makes the same draft startable without relaunching', await until(() => start.isEnabled()))
   await agents.getByRole('radio', { name: /Codex/ }).click()
   check('an agent signed out has a Sign in button', await until(async () => (await signInButton.count()) === 1))
   await signInButton.click()

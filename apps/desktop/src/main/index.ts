@@ -35,6 +35,7 @@ import {
   phoneMayMarkRead,
   projectFolder,
   quickCommandsFor,
+  vendorCommand,
   mobileStartFolder,
   PHONE_SAYS,
   PHONE_START_TASK_ID,
@@ -90,6 +91,7 @@ import { allItems, answerKeptItem, cancelBotItems, itemAnswerSent, itemAnswerSta
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
 import { botWakesRemoved, startBotWakes } from './botWakes'
 import { lookAroundOnce, stopLookAround } from './lookAround'
+import { agentInstalled } from './agentPresence'
 import { initMobile, mobileApproval, mobileChanged, mobilePush, mobilePushItem, mobileStatus, startMobile } from './mobile'
 import { initRelay, relayAfterSleep, relayStatus, setRelay } from './relay'
 import { keepWindowsAway, windowsToOpen } from './windowPlace'
@@ -740,6 +742,7 @@ app.whenReady().then(async () => {
         setUnread(sessionId, false)
         return true
       },
+      agentMissing: (vendor) => agentInstalled(vendor, vendorCommand(parseState(appState())?.settings, vendor)) === false,
       // As a scheduled run starts: a window's page makes the session with the new-session defaults (see useScheduledStarts).
       startSession: async (start) => {
         const state = parseState(appState())
