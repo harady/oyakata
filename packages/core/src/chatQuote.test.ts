@@ -27,6 +27,8 @@ test('a quote from a file says where it came from', () => {
   assert.equal(formatFileQuote('docs/a.md', 0, 0, 'Some text'), '> @docs/a.md\n> Some text\n\n')
   assert.equal(formatFileQuote('src/a.ts', 1, 2, ' \n  '), '')
   // Blank lines at the ends are not quoted, nor counted in the range.
-  assert.equal(formatFileQuote('src/a.ts', 10, 14, '\n\n  x\ny\n\n'), '> @src/a.ts#L12-13\n>   x\n> y\n\n')
-  assert.equal(formatFileQuote('src/a.ts', 4, 6, '\nz\n'), '> @src/a.ts#L5\n> z\n\n')
+  assert.equal(formatFileQuote('src/a.ts', 10, 15, '\n\n  x\ny\n\n'), '> @src/a.ts#L12-13\n>   x\n> y\n\n')
+  // A selection ending at the start of the next line does not count that line.
+  assert.equal(formatFileQuote('src/a.ts', 1, 3, 'a\nb\n'), '> @src/a.ts#L1-2\n> a\n> b\n\n')
+  assert.equal(formatFileQuote('src/a.ts', 4, 6, '\nz\n\n'), '> @src/a.ts#L5\n> z\n\n')
 })

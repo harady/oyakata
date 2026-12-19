@@ -263,9 +263,8 @@ export function FileEditor(props: {
       const quoteSelection = (source: Monaco.editor.ICodeEditor) => {
         const range = source.getSelection()
         if (!range || range.isEmpty() || !onReference.current) return
-        const first = range.startLineNumber
-        const last = range.endLineNumber > first && range.endColumn === 1 ? range.endLineNumber - 1 : range.endLineNumber
-        onReference.current(first, last, file.model.getValueInRange(range))
+        // The lines the selection reaches; the quote drops its blank ends and the range with them.
+        onReference.current(range.startLineNumber, range.endLineNumber, file.model.getValueInRange(range))
       }
       const quoteAction = editor.addAction({
         id: 'quote-selection-in-chat',
