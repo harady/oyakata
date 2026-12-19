@@ -17,6 +17,7 @@ import {
   parseCodexServerLine,
   CODEX_OVERLONG_LINE,
   JsonLineSplitter,
+  type ApprovalAnswer,
   type CodexServerEvent,
 } from './index.ts'
 
@@ -177,6 +178,34 @@ test('a command or a file change to allow becomes the chat’s approval, and its
   const edit = one(APPROVE_EDIT)
   assert.equal(edit.kind === 'approval' && edit.toolName, 'Edit')
   assert.equal(edit.kind === 'approval' && edit.detail, 'Write the notes')
+})
+
+test('a sandbox retry keeps the command item but has its own request and decisions', () => {
+  const command = JSON.parse(APPROVE_COMMAND) as { method: string; params: { command: string } }
+  const reason = 'command failed; retry without sandbox?'
+  const retry = (availableDecisions: unknown[], text = command.params.command) => {
+    const params = { ...command.params, command: text, approvalId: 'second-review', reason, availableDecisions }
+    const ask = one(JSON.stringify({ method: command.method, id: 7, params }))
+    if (ask.kind !== 'approval') throw new Error('not an approval')
+    return ask
+  }
+  const unsupported = one(JSON.stringify({ method: command.method, id: 8, params: { ...command.params, availableDecisions: ['cancel'] } }))
+  assert.equal(unsupported.kind, 'unsupported-request')
+  const ask = retry(['accept', 'cancel'])
+  const card = codexServerApproval('retry', 's_1', ask)
+  assert.equal(ask.itemId, 'exec-1')
+  assert.ok(card.detail.includes(reason))
+  assert.deepEqual(card.suggestions, [])
+  const answer = (behavior: ApprovalAnswer | null) => JSON.parse(codexServerAnswerLine(ask, behavior))
+  assert.deepEqual(answer({ behavior: 'allow' }), { id: 7, result: { decision: 'accept' } })
+  for (const refused of [{ behavior: 'deny' }, { behavior: 'allow', suggestion: 0 }, null] as const) {
+    assert.deepEqual(answer(refused), { id: 7, result: { decision: 'cancel' } })
+  }
+  assert.ok(retry(['accept', 'cancel'], 'echo ' + 'x'.repeat(5000)).detail.startsWith(reason))
+  const network = retry(['accept', 'acceptForSession', 'decline', 'cancel'])
+  assert.equal(codexServerApproval('network', 's_1', network).suggestions.length, 1)
+  assert.equal(JSON.parse(codexServerAnswerLine(network, { behavior: 'allow', suggestion: 0 })).result.decision, 'acceptForSession')
+  assert.equal(JSON.parse(codexServerAnswerLine(network, { behavior: 'deny' })).result.decision, 'decline')
 })
 
 test('questions become the chat’s question card, and the answers go back by question', () => {

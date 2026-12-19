@@ -56,7 +56,7 @@ export type CodexServerEvent =
   /** A whole message an agent wrote, in any conversation. */
   | { kind: 'agent-message'; threadId: string; text: string }
   /** A command or a file change to allow. */
-  | { kind: 'approval'; rpcId: RpcId; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string }
+  | { kind: 'approval'; rpcId: RpcId; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string; decisions?: string[] }
   | { kind: 'permissions'; rpcId: RpcId; threadId: string; turnId: string; reason: string; permissions: CodexPermissionGrant; preview: TurnPermissions }
   /** Questions to answer (request_user_input). */
   | { kind: 'question'; rpcId: RpcId; itemId: string; questions: CodexQuestion[] }
@@ -314,7 +314,13 @@ function approval(id: RpcId, method: string, p: Record<string, unknown>): CodexS
   const command = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw.filter((c): c is string => typeof c === 'string').join(' ') : ''
   const shown = command ? codexToolSummary('shell', JSON.stringify({ command })).summary || command : 'A command'
   const reason = str(p.reason)
-  return [{ kind: 'approval', rpcId: id, method, itemId, toolName: 'Shell', summary: shown, detail: clip([command, reason].filter(Boolean).join('\n\n') || shown) }]
+  // A sandbox retry can share the command item. Keep its reason visible even for a long command.
+  const parts = str(p.approvalId) ? [reason, command] : [command, reason]
+  const detail = clip(parts.filter(Boolean).join('\n\n') || shown)
+  // Older servers omit the list. A policy amendment is not a session grant.
+  const decisions = Array.isArray(p.availableDecisions) ? p.availableDecisions.filter((d): d is string => typeof d === 'string') : undefined
+  if (decisions && !decisions.includes('accept')) return [{ kind: 'unsupported-request', rpcId: id, method }]
+  return [{ kind: 'approval', rpcId: id, method, itemId, toolName: 'Shell', summary: shown, detail, decisions }]
 }
 
 const clip = (text: string) => (text.length > DETAIL_LIMIT ? `${text.slice(0, DETAIL_LIMIT)}\n… (${text.length - DETAIL_LIMIT} more characters)` : text)
@@ -419,7 +425,8 @@ export function codexServerApproval(id: string, sessionId: string, ask: CodexSer
     }))
     return { id, sessionId, toolName: 'request_user_input', summary: questions[0]?.question ?? '', detail: '', suggestions: [], answerInTerminal: false, viaStream: true, questions }
   }
-  return { id, sessionId, toolName: ask.toolName, summary: ask.summary, detail: ask.detail, suggestions: [ALLOW_FOR_SESSION], answerInTerminal: false, viaStream: true }
+  const suggestions = !ask.decisions || ask.decisions.includes('acceptForSession') ? [ALLOW_FOR_SESSION] : []
+  return { id, sessionId, toolName: ask.toolName, summary: ask.summary, detail: ask.detail, suggestions, answerInTerminal: false, viaStream: true }
 }
 
 /** The line that answers what Codex asked. No answer declines it, so Codex never waits on the app. */
@@ -442,10 +449,14 @@ export function codexServerAnswerLine(ask: CodexServerAsk, answer: ApprovalAnswe
     return JSON.stringify({ id: ask.rpcId, result: { answers } })
   }
   const legacy = ask.method === 'execCommandApproval' || ask.method === 'applyPatchApproval'
-  const decision = answer?.behavior === 'allow' ? (answer.suggestion === 0 ? 'acceptForSession' : 'accept') : 'decline'
-  // The older requests take the older words.
-  const legacyDecision = { accept: 'approved', acceptForSession: 'approved_for_session', decline: 'denied' }[decision]
-  return JSON.stringify({ id: ask.rpcId, result: { decision: legacy ? legacyDecision : decision } })
+  const deny = ask.decisions?.includes('cancel') && !ask.decisions.includes('decline') ? 'cancel' : 'decline'
+  let decision: string = deny
+  if (answer?.behavior === 'allow') {
+    if (answer.suggestion === undefined) decision = 'accept'
+    else if (answer.suggestion === 0 && (!ask.decisions || ask.decisions.includes('acceptForSession'))) decision = 'acceptForSession'
+  }
+  if (legacy) decision = decision === 'accept' ? 'approved' : decision === 'acceptForSession' ? 'approved_for_session' : 'denied'
+  return JSON.stringify({ id: ask.rpcId, result: { decision } })
 }
 
 /** Declines a request the app does not answer. */

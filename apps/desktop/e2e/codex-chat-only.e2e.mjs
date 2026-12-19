@@ -310,6 +310,12 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       } else if (text === 'run') {
         asked.set(100 + n, 'run')
         out({ method: 'item/commandExecution/requestApproval', id: 100 + n, params: { kind: 'command', threadId, turnId: turn, itemId: 'exec-1', startedAtMs: 1, command: 'echo hi > c.txt', cwd: m.params.cwd ?? '', reason: null } })
+      } else if (text === 'retry once' || text === 'stop retry') {
+        const params = { kind: 'command', threadId, turnId: turn, itemId: 'cmd-' + turn, startedAtMs: 1,
+          command: 'echo sample', cwd: process.cwd(), environmentId: null, availableDecisions: ['accept', 'cancel'] }
+        const id = 'initial-' + turn
+        asked.set(id, { params })
+        out({ method: 'item/commandExecution/requestApproval', id, params })
       } else if (text === 'ask') {
         asked.set('q' + n, 'ask')
         out({ method: 'item/tool/requestUserInput', id: 'q' + n, params: { threadId, turnId: turn, itemId: 'ask-1', isBlocking: true, questions: [{ id: 'color', header: 'Color', question: 'Which color?', isOther: true, isSecret: false, options: [{ label: 'Red', description: 'r' }, { label: 'Blue', description: 'b' }] }] } })
@@ -344,6 +350,17 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
     } else if (m.id !== undefined && asked.has(m.id)) {
       const was = asked.get(m.id)
       asked.delete(m.id)
+      if (was.params) {
+        // Codex 0.179 retries outside the sandbox with another request for the same command item.
+        if (m.result?.decision !== 'accept') throw new Error('Expected approval for the sandboxed command')
+        const id = 'retry-' + turn
+        asked.set(id, 'retry')
+        out({ method: 'item/commandExecution/requestApproval', id, params: { ...was.params,
+          startedAtMs: 2, approvalId: randomUUID(), reason: 'command failed; retry without sandbox?' } })
+        out({ method: 'serverRequest/resolved', params: { threadId, requestId: m.id } })
+        continue
+      }
+      if (was === 'retry') await reply('Retry decision: ' + m.result?.decision + '.')
       if (was === 'run') await reply('Ran it: ' + m.result?.decision + '.')
       if (was === 'last') await reply('Reviewed the requests.')
       if (was === 'ask') await reply('You chose ' + (m.result?.answers?.color?.answers ?? []).join(', ') + '.')
@@ -724,6 +741,25 @@ try {
   await allow.getByRole('button', { name: 'Yes', exact: true }).click()
   check('allowing it goes back by its ID', await until(async () => (await page.locator('.chat-list').innerText()).includes('Ran it: accept.')))
   await settled(page)
+
+  for (const [prompt, button, decision] of [['retry once', 'Yes', 'accept'], ['stop retry', 'No', 'cancel']]) {
+    await box.fill(prompt)
+    await box.press('Enter')
+    const command = allow.filter({ hasText: 'echo sample' })
+    await command.waitFor()
+    const original = await page.evaluate(async () => (await window.oyakata.pendingApprovals()).find((r) => r.detail.includes('echo sample')).id)
+    if (button === 'Yes') await capture('codex-command-initial.png')
+    await command.getByRole('button', { name: 'Yes', exact: true }).click()
+    const retry = command.filter({ hasText: 'retry without sandbox?' })
+    await retry.waitFor()
+    check('the retry waits for its own decision and offers no session grant', (await retry.getByRole('button').count()) === 2 &&
+      !(await page.evaluate((id) => window.oyakata.answerApproval(id, { behavior: 'allow' }), original)) && await retry.isVisible())
+    if (button === 'Yes') await capture('codex-command-retry.png')
+    await retry.getByRole('button', { name: button, exact: true }).click()
+    check('the retry receives ' + decision + ' by its own request ID', await until(async () =>
+      (await page.locator('.chat-list').innerText()).includes('Retry decision: ' + decision + '.')))
+    await settled(page)
+  }
 
   await box.fill('background')
   await box.press('Enter')
