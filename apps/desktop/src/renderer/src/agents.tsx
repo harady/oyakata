@@ -25,6 +25,7 @@ import {
   vendorProgram,
   type AgentDefaults,
   type AgentInfo,
+  type ClaudeContextBreakdown,
   type ContextUsage,
   type LaunchOptions,
   type ModelChoice,
@@ -32,6 +33,7 @@ import {
   type SessionStatus,
   type VendorId,
   type VendorUsage,
+  claudeContextPercent,
   claudeStreamLiveChange,
   usesAcp,
   acpCarriesPermission,
@@ -465,57 +467,90 @@ function ContextRing(props: { percent: number }) {
   )
 }
 
-/** Slash commands that act on the context, for each agent that has them. */
-const CONTEXT_COMMANDS: Partial<Record<VendorId, { compact: string; details?: string }>> = {
-  claude: { compact: '/compact', details: '/context' },
-  codex: { compact: '/compact' },
+function shortTokens(n: number): string {
+  if (n < 1000) return String(n)
+  return n < 999_950 ? `${Math.round(n / 100) / 10}k` : `${Math.round(n / 100_000) / 10}M`
 }
 
-/**
- * How full the session's context window is, as the agent last reported it, with ways to make
- * room (its own /compact) and to see what fills it (Claude Code's /context, shown in the chat or the
- * terminal, wherever the session is shown).
- */
+/** Mounted only while the menu is open. Keep the last count until the chat has a breakdown. */
+function ClaudeContextDetails({ sessionId, onPercent, children }: { sessionId: string; onPercent: (percent: number | undefined) => void; children: ReactNode }) {
+  const [usage, setUsage] = useState<ClaudeContextBreakdown | null>(null)
+  useEffect(() => {
+    let live = true
+    void window.oyakata.streamContext(sessionId).then((reply) => {
+      if (!live) return
+      setUsage(reply)
+      onPercent(reply?.percent)
+    }, () => {}) // A stopped chat can still show the last count.
+    return () => { live = false; onPercent(undefined) }
+  }, [sessionId, onPercent])
+  if (!usage) return children
+  const { used, size, percent, categories } = usage
+  const rows = (deferred: boolean) => categories.filter((row) => row.deferred === deferred).map(({ name, tokens }, i) => (
+    <div className="context-row" key={i}>
+      <span>{name}</span>
+      <span>{deferred ? shortTokens(tokens) : `${Math.round((tokens / size) * 1000) / 10}%`}</span>
+    </div>
+  ))
+  const deferred = rows(true)
+  return (
+    <div className="context-breakdown">
+      <div className="context-heading">
+        <strong>{t('Context')}</strong>
+        <span>{shortTokens(used)}/{shortTokens(size)} ({percent}%)</span>
+      </div>
+      <div className="context-track" aria-hidden="true">
+        <div style={{ width: `${Math.max(0, Math.min(percent, 100))}%` }} />
+      </div>
+      {rows(false)}
+      {deferred.length > 0 && (
+        <div className="context-deferred">
+          <p>{t('Loaded on demand. Not included in usage.')}</p>
+          {deferred}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** How full the session's context window is, with the agent's own command to make room. */
 function ContextChip(props: { session: Session; context?: ContextUsage; openRequest: number }) {
   const { session, context } = props
-  const commands = CONTEXT_COMMANDS[session.vendor]
-  const percent = context?.percent ?? 0
+  const stream = usesClaudeStream(session)
+  const canCompact = session.vendor === 'claude' || session.vendor === 'codex'
+  // While open, the menu's fresh count can differ from the last reply's input token count.
+  const [menuPercent, setMenuPercent] = useState<number>()
+  const percent = menuPercent ?? (stream && context ? claudeContextPercent(context) : context?.percent) ?? 0
   const level = percent >= 90 ? 'full' : percent >= 70 ? 'filling' : ''
   const codex = usesCodexAppServer(session)
+  const count = (
+    <p className="menu-note">
+      {context ? t(context.compacted ? 'About {used} of {size} tokens after compacting. The next reply gives the full count.' : '{used} of {size} tokens of context used', { used: tokenCount(context.used), size: tokenCount(context.size) }) : t('Context usage has not been reported yet')}
+    </p>
+  )
   return (
     <ChipMenu
       className={`context-chip ${level}`}
+      scrolls={stream}
       label={
-        context ? <><ContextRing percent={percent} />{percent}%</> : t('Context')
+        context || menuPercent !== undefined ? <><ContextRing percent={percent} />{percent}%</> : t('Context')
       }
       title={t('Context')}
       openRequest={props.openRequest}
     >
       {(close) => (
         <MenuList>
-          <p className="menu-note">
-            {context ? t(context.compacted ? 'About {used} of {size} tokens after compacting. The next reply gives the full count.' : '{used} of {size} tokens of context used', { used: tokenCount(context.used), size: tokenCount(context.size) }) : t('Context usage has not been reported yet')}
-          </p>
+          {stream ? <ClaudeContextDetails key={session.id} sessionId={session.id} onPercent={setMenuPercent}>{count}</ClaudeContextDetails> : count}
           {codex && <CodexContextDetails conversationId={session.vendorSessionId} account={session.account?.folder} />}
-          {commands && (
+          {session.vendor === 'claude' && <hr />}
+          {canCompact && (
             <MenuItem
-              label={t('Compact the conversation')}
-              detail={commands.compact}
+              label={stream ? t('Compact conversation') : t('Compact the conversation')}
+              hint={session.vendor === 'claude' ? '/compact' : undefined}
+              detail={session.vendor === 'codex' ? '/compact' : undefined}
               onPick={() => {
                 close()
-                terminals.sendMessage(session.id, commands.compact, session.vendor)
-              }}
-            />
-          )}
-          {commands?.details && (
-            // Its report shows where the session is shown: in the chat, or in the terminal. The view
-            // is never switched for it.
-            <MenuItem
-              label={t('See what fills it')}
-              detail={commands.details}
-              onPick={() => {
-                close()
-                terminals.sendMessage(session.id, commands.details!, session.vendor)
+                terminals.sendMessage(session.id, '/compact', session.vendor)
               }}
             />
           )}
