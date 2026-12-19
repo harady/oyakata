@@ -79,6 +79,7 @@ process.stdin.on('data', (d) => {
   if (!line.includes('\\r')) return
   const said = line.trim()
   line = ''
+  if (said === '/context') process.stdout.write('context-report\\r\\n')
   // 'compacted' stands for /compact: the record says what is left, and the status line counts nothing.
   if (said === 'compacted') {
     const dir = process.env.CLAUDE_CONFIG_DIR + '/projects/stand-in'
@@ -353,9 +354,14 @@ try {
   const contextChip = page.locator('.context-chip')
   check('the context in use shows next to the chips', await until(page, async () => (await contextChip.count()) > 0 && (await contextChip.innerText()).trim() === '4%', 20_000))
   await contextChip.click()
+  await shot('terminal-context.png')
   const contextNote = await page.locator('.options-menu .menu-note').innerText()
   check('its menu says how many tokens, and offers to compact', contextNote === '8,000 of 200k tokens of context used' && (await page.locator('.options-menu .menu-item', { hasText: 'Compact the conversation' }).count()) === 1, contextNote)
-  await page.keyboard.press('Escape')
+  const details = page.locator('.options-menu .menu-item', { hasText: 'See what fills it' })
+  check('the terminal offers the context report', (await details.innerText()).includes('/context'))
+  await details.click()
+  check('the menu closes and the terminal receives /context', await until(page, async () =>
+    (await details.count()) === 0 && (await rows()).includes('context-report')))
   await page.locator('.pane .xterm').first().click()
   await page.keyboard.type('compacted\r')
   check('after compacting, the chip shows what is left before any reply', await until(page, async () => (await contextChip.innerText()).trim() === '1%'), await contextChip.innerText().catch(() => 'none'))
