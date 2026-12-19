@@ -23,6 +23,7 @@ import { readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import {
   atRest,
+  botSendPermission,
   findSession,
   KEPT_MAIL_MAX_AGE_MS,
   keptMailFile,
@@ -471,10 +472,14 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   // Each one's agent runs in the default its settings set, when none is passed to it.
   const [callerDefault, targetDefault] = await Promise.all([defaultPermission(caller.vendor, caller.cwd, caller.account?.folder), defaultPermission(target.vendor, target.cwd, target.account?.folder)])
   // A bot keeps what is sent to it whether its conversation runs or not: it is woken for it.
-  const toBot = !!botKeepingFor(target.id, caller.id)
+  const bot = botKeepingFor(target.id, caller.id)
+  const toBot = !!bot
+  const callerEnded = p.agentEnded(callerId) || p.status(callerId) === 'exited'
   const refusal =
     sessionSendRefusal(caller, target, toBot ? 'running' : p.status(target.id), toBot ? false : p.agentEnded(target.id)) ??
-    sessionSendPermission(caller, target, p.agentEnded(callerId) || p.status(callerId) === 'exited', { caller: callerDefault, target: targetDefault }) ??
+    (bot
+      ? botSendPermission(p.state() ?? state, caller, target, bot, callerEnded, { caller: callerDefault, bot: targetDefault })
+      : sessionSendPermission(caller, target, callerEnded, { caller: callerDefault, target: targetDefault })) ??
     sessionSendRateRefusal(recent, callerId, Date.now())
   if (refusal) return { ok: false, message: refusal }
   // A bot is given what comes in later, together: there is no answer of its to wait for now.

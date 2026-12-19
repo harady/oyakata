@@ -117,7 +117,8 @@ It reads files but changes none, and its answer is printed.
 The same tasks as the app's Scheduled page: an agent started at set times (--hourly, --daily,
 --weekdays, --weekly, --cron or --manual) while the app runs. A task never gets a looser permission
 mode than this session's; a --precheck command, and a task for a shell, are only from
-a session that never asks. Add one only when the person asked for work to be repeated or done later.
+a session that never asks. The same holds for pausing, resuming, removing or running one that is
+there. Add one only when the person asked for work to be repeated or done later.
 
 ## Keep work the person cares about as an item
 

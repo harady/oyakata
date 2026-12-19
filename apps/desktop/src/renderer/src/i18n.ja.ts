@@ -432,6 +432,7 @@ export const ja: Readonly<Record<string, string>> = {
     'スマートフォンのカメラで読む QR です。使えるのは 1 回、10 分以内です。中継を通してページを開きます。',
   'Connect to the relay or serve it over Tailscale first.': '先に中継に接続するか、Tailscale で公開してください。',
   'Paired phones': 'ペアリング済みのスマートフォン',
+  'A phone was removed, but that could not be saved yet. Oyakata keeps trying; until it is saved, leave the app open.': 'スマートフォンを削除しましたが、まだ保存できていません。保存できるまで繰り返します。それまでアプリを終了しないでください。',
   'None yet.': 'まだありません。',
   'Paired {date}': '{date} にペアリング',
   'last seen {date}': '最後は {date}',

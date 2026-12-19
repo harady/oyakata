@@ -5,10 +5,11 @@
 import { renameSession, renameWorkbench, updateLayout, type AppState, type Session, type Workbench } from './index.ts'
 import { setWorkbenchColor } from './workbenchColors.ts'
 import type { Bot } from './bots.ts'
+import { sessionSendPermission, type DefaultPermission } from './cli.ts'
 import { activateTab, gridLayout, paneHolding, panesOf, placeSession, sessionsInLayout, setPaneSession, splitPane, tabsOf } from './layout.ts'
 import { cleanLaunchOptions } from './launch.ts'
 import { projectKey } from './projects.ts'
-import { newSessionViewFields, withoutForbiddenPermission } from './settings.ts'
+import { launchToStart, newSessionDefaults, newSessionViewFields, withoutForbiddenPermission } from './settings.ts'
 import { unarchiveSession } from './sessionFlags.ts'
 
 /** The ids of the bots' conversations (with the person, and their work). */
@@ -25,6 +26,30 @@ export function botSessionTest(bots: readonly Bot[], platform: string): (session
   const ids = botConversationIds(bots)
   const folders = new Set(bots.map((b) => projectKey(b.folder, platform)))
   return (s) => ids.has(s.id) || folders.has(projectKey(s.cwd, platform))
+}
+
+/**
+ * Why a session may not send a message to a bot, or null when it may (see sessionSendPermission).
+ * What a bot is sent goes to its work conversation, whichever of its conversations was named, and
+ * that one may be replaced before it goes: so the sender is held to each of those there, and to one
+ * started now with the bot's settings. `target`: the conversation named. `defaults`: those of the
+ * sender's agent in its folder, and of the bot's in the bot's.
+ */
+export function botSendPermission(
+  state: Pick<AppState, 'sessions' | 'settings'>,
+  caller: Pick<Session, 'vendor' | 'launch' | 'chosenPermission'>,
+  target: Pick<Session, 'vendor' | 'launch' | 'title'>,
+  bot: Pick<Bot, 'vendor' | 'launch' | 'homeSessionId' | 'workSessionId'>,
+  callerEnded: boolean,
+  defaults: { caller?: DefaultPermission; bot?: DefaultPermission },
+): string | null {
+  const ids = [bot.homeSessionId, bot.workSessionId]
+  const next = launchToStart(state.settings, bot.vendor, { ...newSessionDefaults(state.settings, bot.vendor), ...bot.launch }, defaults.bot)
+  for (const to of [target, ...state.sessions.filter((s) => ids.includes(s.id)), { vendor: bot.vendor, launch: next }]) {
+    const refusal = sessionSendPermission(caller, { vendor: to.vendor, launch: to.launch, title: target.title }, callerEnded, { caller: defaults.caller, target: defaults.bot })
+    if (refusal) return refusal
+  }
+  return null
 }
 
 /** The bots' workbenches, which are listed with the bots and not among the workbenches. */
