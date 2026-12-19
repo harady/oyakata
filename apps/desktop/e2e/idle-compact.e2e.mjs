@@ -215,7 +215,7 @@ try {
   check('working in the background is shown so', await until(async () => /background/i.test((await statusOf('Bg')) ?? ''), 10_000), String(await statusOf('Bg')))
   check('and resting long, it is compacted', await until(() => entered('s_bg').includes('/compact'), RESTED_LONG_MS + 15_000), JSON.stringify(entered('s_bg')))
   check('the compaction ends', await until(() => pastes('s_bg').includes('#over'), 25_000))
-  const toBg = await as('s_other', 'session', 'send', '--to', 'Bg', '--message', 'after the background compaction')
+  const toBg = await as('s_small', 'session', 'send', '--to', 'Bg', '--message', 'after the background compaction')
   check('a message after it goes in', toBg.ok && (await until(() => entered('s_bg').some((p) => p.includes('after the background compaction')), 10_000)), JSON.stringify([toBg, entered('s_bg').map((p) => p.slice(0, 40))]))
   await sleep(2 * RESTED_LONG_MS)
   check('and /compact is not typed twice', entered('s_bg').filter((p) => p.startsWith('/compact')).length === 1, JSON.stringify(entered('s_bg').map((p) => p.slice(0, 40))))
