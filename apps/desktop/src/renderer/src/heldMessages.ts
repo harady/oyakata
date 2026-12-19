@@ -81,11 +81,12 @@ export function setReleaser(sessionId: string, releaser: Releaser): () => void {
   }
 }
 
-/** Hands every kept message to the agent in queue order. Each goes once: they are taken first. */
-export async function releaseHeld(sessionId: string): Promise<void> {
-  const batch = heldOf(sessionId)
+/** Hands the kept messages to the agent in queue order, all of them or the first `count`. Each goes once: they are taken first. */
+export async function releaseHeld(sessionId: string, count?: number): Promise<void> {
+  const kept = heldOf(sessionId)
+  const batch = count === undefined ? kept : kept.slice(0, count)
   if (!batch.length) return
-  setHeld(sessionId, NONE)
+  setHeld(sessionId, kept.slice(batch.length))
   const releaser = releasers.get(sessionId)
   if (releaser) return releaser(batch)
   // No chat on the page to show them: the conversation shows them once they are in.

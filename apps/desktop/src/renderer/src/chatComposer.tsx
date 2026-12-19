@@ -122,8 +122,8 @@ export function Composer(props: {
   held: readonly HeldMessage[]
   onHold: (text: string, attachments: readonly ChatAttachment[]) => void
   onDropHeld: (id: number) => void
-  /** Hands the held messages to the agent now. */
-  onReleaseHeld: () => Promise<void>
+  /** Hands the held messages to the agent now: all of them, or the first `count`. */
+  onReleaseHeld: (count?: number) => Promise<void>
   attachments: readonly PendingAttachment[]
   onAddFiles: (files: readonly File[]) => void
   onAddPaths: (paths: readonly string[]) => void
@@ -760,6 +760,24 @@ export function Composer(props: {
     }
     if (!intoTurn) steer()
   }
+  // Ctrl+Enter in an empty box: only the first queued message goes now (Ctrl+Shift+Enter sends them all).
+  // Whether there was one to send.
+  const sendFirstQueued = (): boolean => {
+    if (!working || compacting) return false
+    if (heldOf(session.id).length) {
+      if (intoTurn) {
+        void props.onReleaseHeld(1)
+        lastSentAt.current = Date.now()
+      } else steer()
+      return true
+    }
+    // Already handed over: only an agent that takes one turn at a time can still be asked to read it now.
+    if (!intoTurn && props.sent.some((m) => !m.lost)) {
+      steer()
+      return true
+    }
+    return false
+  }
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if ((e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229) && !BARE_MODIFIERS.has(e.key)) typedInBox(session.id)
     if (picker.onKeyDown(e)) return
@@ -798,6 +816,10 @@ export function Composer(props: {
       // Ctrl+Shift+Enter: the queued messages go now, whatever the box holds.
       e.preventDefault()
       if (working && (heldOf(session.id).length || props.sent.some((m) => !m.lost))) steerNow()
+      return
+    }
+    if (chord && !e.altKey && !e.shiftKey && !hasMessage && sendFirstQueued()) {
+      e.preventDefault()
       return
     }
     if (e.shiftKey) return
