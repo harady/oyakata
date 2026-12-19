@@ -1023,6 +1023,22 @@ try {
   await pending.getByRole('button', { name: 'Save', exact: true }).click()
   await records.filter({ hasText: 'removed follow-up' }).getByRole('button', { name: 'Delete', exact: true }).click()
   check('follow-ups can be reordered, edited and removed', await until(async () => (await records.count()) === 2 && (await records.first().innerText()).includes('edited follow-up')))
+  // Ctrl+Enter in an empty box sends the first follow-up as its Steer button does, and only that one.
+  await box.fill('key follow-up')
+  await box.press(command('Control+Enter'))
+  await records.filter({ hasText: 'key follow-up' }).waitFor()
+  await records.filter({ hasText: 'key follow-up' }).getByRole('button', { name: 'Move queued message up' }).click()
+  await records.filter({ hasText: 'key follow-up' }).getByRole('button', { name: 'Move queued message up' }).click()
+  check('the follow-up to send by key is first', await until(async () => (await records.first().innerText()).includes('key follow-up')))
+  // A key held down repeats: it sends nothing more.
+  await box.evaluate((el, onMac) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: !onMac, metaKey: onMac, repeat: true, bubbles: true, cancelable: true })), mac)
+  await page.waitForTimeout(500)
+  check('a repeated Ctrl+Enter sends nothing', (await records.count()) === 3 && !sent().some((m) => m.method === 'turn/steer' && m.params.input.some((x) => x.text === 'key follow-up')))
+  await box.focus()
+  await box.press(command('Control+Enter'))
+  check('Ctrl+Enter in an empty box steers the first follow-up into the running turn', await until(() => sent().some((m) =>
+    m.method === 'turn/steer' && m.params.input.some((x) => x.text === 'key follow-up'))))
+  check('and the others stay queued', await until(async () => (await records.count()) === 2 && (await records.first().innerText()).includes('edited follow-up')))
   writeFileSync(releaseFollowUps, '')
   check('the next two turns start in queue order after completion', await until(() => {
     const turns = sent().filter((m) => m.method === 'turn/start')

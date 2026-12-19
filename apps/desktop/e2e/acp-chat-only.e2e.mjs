@@ -18,6 +18,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 import { captureWindow } from './captureWindow.mjs'
+import { command, mac } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -416,6 +417,28 @@ try {
   const r2At = orderText.indexOf('Got it: queued two.')
   check('multiple queued messages run in turn order without overlapping',
     q1At >= 0 && q1At < r1At && r1At < q2At && q2At < r2At, orderText.slice(-300))
+  await idle(page)
+
+  // Ctrl+Enter in an empty box interrupts and sends the first queued message only: the next one
+  // waits for the turn that message starts, as it would have.
+  await startLongTurn('keyed')
+  await box.fill('slow keyed first')
+  await box.press('Enter')
+  await box.fill('keyed second')
+  await box.press('Enter')
+  await queuedCards.filter({ hasText: 'keyed second' }).waitFor()
+  const cancelsBefore = sent().filter((m) => m.method === 'session/cancel').length
+  const promptSent = (text) => sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === text))
+  await box.evaluate((el, onMac) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: !onMac, metaKey: onMac, repeat: true, bubbles: true, cancelable: true })), mac)
+  await page.waitForTimeout(500)
+  check('a repeated Ctrl+Enter interrupts nothing', sent().filter((m) => m.method === 'session/cancel').length === cancelsBefore && (await queuedCards.count()) === 2)
+  await box.focus()
+  await box.press(command('Control+Enter'))
+  check('Ctrl+Enter in an empty box interrupts and sends the first queued message', await until(() => sent().filter((m) => m.method === 'session/cancel').length > cancelsBefore && promptSent('slow keyed first')))
+  await page.waitForTimeout(1500)
+  check('and the second stays queued while the first one runs', !promptSent('keyed second') && (await queuedCards.filter({ hasText: 'keyed second' }).count()) === 1)
+  await page.locator('.composer .stop').click()
+  check('it goes when that turn ends', await until(() => promptSent('keyed second')))
   await idle(page)
 
   // A message with an image attached mid-turn queues behind the running turn instead of splitting it.

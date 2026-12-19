@@ -81,10 +81,22 @@ export function setReleaser(sessionId: string, releaser: Releaser): () => void {
   }
 }
 
+/** Sessions whose next handing over (the turn's end) is of the first kept message only, and until when. */
+const firstOnlyUntil = new Map<string, number>()
+const FIRST_ONLY_MS = 15_000
+
+/** The next time the kept messages are handed over (by the turn ending), only the first goes. */
+export function releaseFirstOnly(sessionId: string): void {
+  firstOnlyUntil.set(sessionId, Date.now() + FIRST_ONLY_MS)
+}
+
 /** Hands the kept messages to the agent in queue order, all of them or the first `count`. Each goes once: they are taken first. */
 export async function releaseHeld(sessionId: string, count?: number): Promise<void> {
   const kept = heldOf(sessionId)
-  const batch = count === undefined ? kept : kept.slice(0, count)
+  const only = firstOnlyUntil.get(sessionId)
+  firstOnlyUntil.delete(sessionId)
+  const limit = count ?? (only !== undefined && only > Date.now() ? 1 : undefined)
+  const batch = limit === undefined ? kept : kept.slice(0, limit)
   if (!batch.length) return
   setHeld(sessionId, kept.slice(batch.length))
   const releaser = releasers.get(sessionId)
