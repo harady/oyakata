@@ -4,7 +4,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
-## [0.1.19] - 2026-12-19
+## [0.1.19] - 2026-12-20
 
 ### Added
 - The right-click menu of a picture opened large has **Save as…**, with the copy and reveal actions a file link has.
@@ -15,7 +15,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - The conversation, its notes and cards, and the message box stand in one column on a wide window. A note between messages is one grey line at the left.
 
 ### Fixed
-- **Your turn** no longer shows the previous answer now and then in place of the one that just finished.
+- **Your turn** shows an answer whose last line the agent dated a few milliseconds after the end of its turn, instead of the answer before it.
 - On the phone, an item or a session opened from a note just after **Mark as read** stays open.
 - An approval, a question or a plan in **Your turn** offers **Show terminal** only when the session runs in a terminal.
 
