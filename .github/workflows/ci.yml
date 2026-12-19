@@ -57,6 +57,7 @@ jobs:
           [[ "$head" =~ ^[0-9a-f]{40}$ && "$main" =~ ^[0-9a-f]{40}$ ]] || { echo "Could not read the commits of #$PR and main"; exit 1; }
           echo "head=$head" >> "$GITHUB_OUTPUT"
           echo "main=$main" >> "$GITHUB_OUTPUT"
+          echo "Checking $head (#$PR) merged into main $main" | tee -a "$GITHUB_STEP_SUMMARY"
 
   check:
     needs: target
