@@ -39,6 +39,41 @@ test('commands, web addresses and words with a slash are not paths', () => {
   assert.deepEqual(paths('x=abc/def.ts'), [])
 })
 
+test('names with $, ! and brackets are paths, as used by shells, Go and web frameworks', () => {
+  assert.deepEqual(paths('see app/[id]/page.tsx now'), [['app/[id]/page.tsx', 'app/[id]/page.tsx', undefined, undefined]])
+  assert.deepEqual(paths('at src/routes/[...slug]/+page.svelte:4'), [['src/routes/[...slug]/+page.svelte:4', 'src/routes/[...slug]/+page.svelte', 4, undefined]])
+  assert.deepEqual(paths('cat /tmp/$cache/a.txt'), [['/tmp/$cache/a.txt', '/tmp/$cache/a.txt', undefined, undefined]])
+  assert.deepEqual(paths('C:\\work\\$Recycle\\a.txt:3'), [['C:\\work\\$Recycle\\a.txt:3', 'C:\\work\\$Recycle\\a.txt', 3, undefined]])
+  assert.deepEqual(paths('/go/pkg/mod/github.com/!burnt!sushi/toml@v1.2.0/decode.go:9'), [
+    ['/go/pkg/mod/github.com/!burnt!sushi/toml@v1.2.0/decode.go:9', '/go/pkg/mod/github.com/!burnt!sushi/toml@v1.2.0/decode.go', 9, undefined],
+  ])
+})
+
+test('a ! or a bracket in a sentence is not taken for part of a path', () => {
+  // The path is as before: a mark around it, or after it, is not in it.
+  assert.deepEqual(paths('Done! Edited src/app.ts!'), [['src/app.ts', 'src/app.ts', undefined, undefined]])
+  assert.deepEqual(paths('(see [src/app.ts:12]) and [docs/a.md].'), [
+    ['src/app.ts:12', 'src/app.ts', 12, undefined],
+    ['docs/a.md', 'docs/a.md', undefined, undefined],
+  ])
+  assert.deepEqual(paths('a[0] and b[i]/c are not files'), [])
+  assert.deepEqual(paths('Run /compact! then /help]'), [])
+})
+
+test('a grep -n context line names its file and the line it shows', () => {
+  const only = (text: string) => findPathsInLine(text).map((p) => [text.slice(p.start, p.end), p.path, p.line, p.other?.path])
+  assert.deepEqual(only('src/app.ts-12-const x = 1'), [['src/app.ts-12', 'src/app.ts', 12, undefined]])
+  assert.deepEqual(only('/home/me/app.ts-12-text here'), [['/home/me/app.ts-12', '/home/me/app.ts', 12, '/home/me/app.ts-12-text']])
+  assert.deepEqual(only('./Makefile-7-all: build'), [['./Makefile-7', './Makefile', 7, undefined]])
+  // The match line of the same grep keeps its colon form.
+  assert.deepEqual(only('src/app.ts:12:const x = 1'), [['src/app.ts:12', 'src/app.ts', 12, undefined]])
+  // A name that has a number between dashes may be a file as written: both readings are given.
+  assert.deepEqual(only('/data/report-2024-final.md'), [['/data/report-2024', '/data/report', 2024, '/data/report-2024-final.md']])
+  // Only at the start of a line, where grep prints it.
+  assert.deepEqual(only('see src/app.ts-12-const x'), [['src/app.ts', 'src/app.ts', undefined, undefined]])
+  assert.deepEqual(only('-12-text'), [])
+})
+
 test('a link in a message points to a file only when it names one on this computer', () => {
   assert.equal(fileLinkTarget('src/app.ts'), 'src/app.ts')
   assert.equal(fileLinkTarget('src/app.ts#L12C5'), 'src/app.ts')

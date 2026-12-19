@@ -2,7 +2,8 @@
 //
 // A path counts when it is absolute (`C:\work\app.ts`, `/home/me/app.ts`) or names a folder
 // and a file with an extension (`src/app.ts`, `./app.ts`, `..\docs\a.md`), optionally followed
-// by a line and column (`src/app.ts:12`, `src/app.ts:12:5`). The app shows a link only for
+// by a line and column (`src/app.ts:12`, `src/app.ts:12:5`), or the line number of a `grep -n`
+// context line (`src/app.ts-12-text`). The app shows a link only for
 // those that are there on disk, so words that merely look like paths stay plain text.
 // Web addresses are left to the URL links.
 
@@ -49,11 +50,19 @@ export interface PathInLine {
   path: string
   line?: number
   column?: number
+  /**
+   * Another reading of the same text, when it has two (`/data/a-2024-b.md` may also be line 2024 of
+   * `/data/a`, as `grep -n` prints a context line): it is for the one that is there on disk.
+   */
+  other?: Omit<PathInLine, 'other'>
 }
 
 const URL_PATTERN = /\b[a-z][a-z0-9+.-]*:\/\/\S+/gi
-// One name in a path: letters, digits and the punctuation file names commonly use.
-const NAME = String.raw`[\w.@~+-]+`
+// One name in a path: letters, digits and the punctuation file names commonly use. A `$` may be
+// in it, a `!` before a letter (Go's module cache writes a capital so), and a word in brackets
+// (`app/[id]/page.tsx`); a lone bracket or a `!` ending a sentence is not.
+const NAME_CHAR = String.raw`[\w.@~+$-]`
+const NAME = String.raw`(?:${NAME_CHAR}|!(?=${NAME_CHAR})|\[${NAME_CHAR}+\])+`
 const SEP = String.raw`[\\/]`
 const PATH = [
   // Windows: a drive letter, then names.
@@ -66,13 +75,22 @@ const PATH = [
 ].join('|')
 const PATH_PATTERN = new RegExp(String.raw`(?<path>${PATH})(?::(?<line>\d+)(?::(?<column>\d+))?)?`, 'g')
 
+// A context line names its file as `grep` was given it: also a file in the folder it runs in, and
+// one from `./` without an extension.
+const WHOLE_PATH = new RegExp(String.raw`^(?:${PATH}|${NAME}\.\w+|\.{1,2}${SEP}${NAME})$`)
+/** A `grep -n` context line starts with the file's name, a dash, the line number and a dash. */
+const CONTEXT_LINE = /-(\d+)-/g
+
 /** The file paths a line of terminal text names, left to right. */
 export function findPathsInLine(text: string): PathInLine[] {
   // Web addresses are blanked out (same length), so their paths are not taken for files.
   const masked = text.replace(URL_PATTERN, (url) => ' '.repeat(url.length))
   const found: PathInLine[] = []
+  // The line starts with it: a context line (what is said after a name in a sentence is not one).
+  const context = contextLineAt(masked)
   for (const m of masked.matchAll(PATH_PATTERN)) {
     const start = m.index ?? 0
+    if (context && start > 0 && start < context.end) continue
     // Inside a longer word (`x=abc/def`) is not where a path begins.
     if (start > 0 && /[\w.@~+=-]/.test(masked[start - 1]!)) continue
     const groups = m.groups ?? {}
@@ -87,15 +105,39 @@ export function findPathsInLine(text: string): PathInLine[] {
     if (path.length < 3) continue
     // A lone /word is more often a command (`/compact`) than a file: it needs an extension.
     if (/^~?\/[^/]+$/.test(path) && !/\.\w+$/.test(path)) continue
-    found.push({
+    const own: Omit<PathInLine, 'other'> = {
       start,
       end,
       path,
       ...(groups.line !== undefined ? { line: Number(groups.line) } : {}),
       ...(groups.column !== undefined ? { column: Number(groups.column) } : {}),
-    })
+    }
+    if (context && start === 0 && groups.line === undefined) {
+      found.push(context.path !== own.path ? { ...context, other: own } : context)
+      continue
+    }
+    found.push(own)
   }
+  // Named in a way the patterns above do not take (a file without an extension): by itself.
+  if (context && !found.some((p) => p.start === 0)) found.unshift(context)
   return found
+}
+
+/**
+ * A `grep -n` context line (`src/app.ts-12-text`), when the line starts with one: the file name
+ * runs to the first dash and number and dash after which what came before is a path. It ends
+ * where the number does, as the text after it is the line's own.
+ */
+function contextLineAt(masked: string): Omit<PathInLine, 'other'> | undefined {
+  const token = masked.match(/^\S+/)?.[0] ?? ''
+  for (const m of token.matchAll(CONTEXT_LINE)) {
+    const path = token.slice(0, m.index)
+    if (path.length < 3 || !WHOLE_PATH.test(path) || /^~?\/[^/]+$/.test(path) && !/\.\w+$/.test(path)) continue
+    const line = Number(m[1])
+    if (!Number.isSafeInteger(line) || line < 1) continue
+    return { start: 0, end: (m.index ?? 0) + m[0].length - 1, path, line }
+  }
+  return undefined
 }
 
 /**
