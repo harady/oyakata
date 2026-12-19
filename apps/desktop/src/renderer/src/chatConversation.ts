@@ -3,6 +3,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { clearedNotice, reduceChat, shedToolDetail, shownConversation, type ChatItem, type CodexChatTurn, type Session } from '@oyakata/core'
 import type { ChatOutline } from '../../shared/chatOutline'
+import { Glimpses } from './chatGlimpses'
 import { createListeners, type Listeners } from './listeners'
 
 /**
@@ -37,6 +38,8 @@ interface Conversation {
   partAt: number | null
   /** An outline of the file is being asked for (see askOutline). */
   outlining: boolean
+  /** What the turns not read show first and last, for its scrollbar to be dragged through them. */
+  glimpses: Glimpses
   listeners: Listeners
   /** Chats showing it now. */
   shown: number
@@ -154,6 +157,7 @@ export function conversationFor(session: Session): Conversation {
     after: null,
     partAt: null,
     outlining: false,
+    glimpses: new Glimpses((turns) => (vendorSessionId ? window.oyakata.glimpseChat(session.vendor, vendorSessionId, turns) : Promise.resolve(null))),
     listeners: createListeners(),
     shown: 0,
     hiddenSince: 0,
@@ -204,6 +208,7 @@ function follow(c: Conversation): void {
       c.shortUpTo = 0
       c.codexTurn.firstUserIn = null
       c.before = before ?? 0
+      c.glimpses.clear()
     }
     const items = reduceChat(reset ? [] : c.view.items, entries, c.codexTurn)
     keepShort(c, items)
@@ -359,6 +364,7 @@ export function useConversation(session: Session): ConversationView {
       if (c.shown > 0) return
       // Hidden: its file is no longer read, until it is shown again.
       c.stop?.()
+      c.glimpses.clear()
       c.hiddenSince = Date.now()
       trimConversations()
     }

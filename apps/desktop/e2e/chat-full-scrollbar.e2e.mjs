@@ -196,24 +196,30 @@ try {
   // staying under the pointer, and on its turn there once let go.
   const box = await list.boundingBox()
   const x = box.x + box.width - 6
-  // Still being dragged, far at every move: at each frame painted, rows are on the screen (those
-  // shown stay until the ones for where the thumb has got to are read), not empty room.
+  // Still being dragged, far at every move: at each frame painted, the turns at the thumb's place are
+  // on the screen (read without the rest of their part, and drawn over the list), not empty room.
   await page.mouse.move(x, box.y + box.height - 24)
   await page.mouse.down()
   await page.mouse.move(x, box.y + box.height * 0.6, { steps: 8 })
   await page.waitForTimeout(1000)
   let withRows = 0
+  let furthest = 0
   for (let i = 0; i < 40; i++) {
     await page.mouse.move(x, box.y + box.height * (i % 2 ? 0.55 - i / 100 : 0.2 + i / 100))
-    withRows += await list.evaluate(async (el) => {
+    const { question, at } = await list.evaluate(async (el) => {
       await new Promise((r) => requestAnimationFrame(() => setTimeout(r)))
       const view = el.getBoundingClientRect()
-      return [...el.children].some((c) => !c.classList.contains('chat-history-space') && c.getBoundingClientRect().bottom > view.top && c.getBoundingClientRect().top < view.bottom)
+      const over = el.closest('.chat').querySelector('.chat-peek-rows')
+      const row = [...(over ?? el).children].find((c) => /(Question|Answer) \d+/.test(c.textContent) && c.getBoundingClientRect().bottom > view.top && c.getBoundingClientRect().top < view.bottom)
+      return { question: Number(row?.textContent.match(/(?:Question|Answer) (\d+)/)[1] ?? -1), at: el.scrollTop / (el.scrollHeight - el.clientHeight) }
     })
+    if (question >= 0) withRows++
+    furthest = Math.max(furthest, Math.abs(question / TURNS - at))
   }
   await page.mouse.up()
-  console.log(`dragged on without resting: rows in view ${withRows} times of 40`)
-  assert.equal(withRows, 40, 'rows stay on the screen while the thumb is still being dragged')
+  console.log(`dragged on without resting: rows in view ${withRows} times of 40, at most ${(furthest * 100).toFixed(1)}% of the conversation from the thumb's place`)
+  assert.equal(withRows, 40, 'rows are on the screen while the thumb is still being dragged')
+  assert.ok(furthest < 0.03, 'those at the thumb\'s place')
   await page.getByRole('button', { name: 'Jump to the latest' }).click()
   await list.getByText(`Answer ${TURNS - 1},`).waitFor({ timeout: 30_000 })
   await page.waitForTimeout(1000)

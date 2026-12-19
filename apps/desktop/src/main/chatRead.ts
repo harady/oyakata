@@ -155,7 +155,7 @@ function parseLine(vendor: ChatVendor, line: string, at: number): ChatEntry[] {
 const DETAIL_MAX_TOOLS = 500
 
 /** Reads `length` bytes of the file at `at` (fewer at its end). */
-function readAt(fd: number, at: number, length: number): Buffer {
+export function readAt(fd: number, at: number, length: number): Buffer {
   const buf = Buffer.alloc(length)
   return buf.subarray(0, readSync(fd, buf, 0, length, at))
 }
@@ -325,7 +325,7 @@ export function readOlder(vendor: ChatVendor, vendorSessionId: string, before: n
 }
 
 /** A conversation's file opened for `read` (with its size), and closed after; null when it is not there. */
-function withFile<T>(vendor: ChatVendor, vendorSessionId: string, read: (fd: number, size: number) => T): T | null {
+export function withFile<T>(vendor: ChatVendor, vendorSessionId: string, read: (fd: number, size: number) => T): T | null {
   if (!isValidVendorSessionId(vendorSessionId)) return null
   const path = findConversation(vendor, vendorSessionId)
   if (!path) return null

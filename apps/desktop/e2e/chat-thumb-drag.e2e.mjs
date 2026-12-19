@@ -1,7 +1,9 @@
 // The chat's scrollbar thumb dragged up fast with the mouse stays under the pointer: while it is
 // held, the view is not put anywhere by the app (rows drawn as it passes turn out taller or shorter
 // than estimated, and keeping the block read in place would move the thumb away from the pointer).
-// Let go, the view keeps to what is read there again.
+// At every step the turns at the thumb's place are shown, the further up the earlier, and both ends
+// are reached. Let go, the rows shown stay where they are, and the view keeps to what is read there
+// again. A press on the track beside the thumb goes a page, as anywhere.
 //
 //   pnpm build && node e2e/chat-thumb-drag.e2e.mjs
 import assert from 'node:assert/strict'
@@ -60,6 +62,23 @@ process.stdin.resume()
     const box = await list.boundingBox()
     const x = box.x + box.width - 6
     const geometry = () => list.evaluate((el) => ({ top: el.scrollTop, height: el.scrollHeight, view: el.clientHeight }))
+    // The rows on screen, by the turn each is of, and how far down the view each starts: those drawn
+    // over the list while its thumb is held, else the list's own. `covered`: none of the view is bare.
+    const shown = () => list.evaluate((el) => {
+      const over = el.closest('.chat').querySelector('.chat-peek-rows')
+      const view = el.getBoundingClientRect()
+      const rows = []
+      let turn = -1
+      for (const row of (over ?? el).children) {
+        if (row.classList.contains('chat-history-space')) continue
+        const text = row.textContent.slice(0, 40)
+        turn = Number(text.match(/(?:Question|Answer) (\d+)/)?.[1] ?? turn)
+        const { top, bottom } = row.getBoundingClientRect()
+        if (bottom > view.top + 1 && top < view.bottom - 1) rows.push({ turn, name: text, top: top - view.top, bottom: bottom - view.top })
+      }
+      const bare = rows.slice(1).some((row, i) => row.top - rows[i].bottom > 60) || !rows.length || rows[0].top > 60 || rows.at(-1).bottom < el.clientHeight - 120
+      return { over: !!over, rows, covered: !bare }
+    })
     // The times the app itself puts the view somewhere.
     await list.evaluate((el) => {
       const own = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')
@@ -85,13 +104,20 @@ process.stdin.resume()
     const start = await geometry()
     let y = from
     const seen = []
+    const turns = []
     for (let i = 0; i < 12; i++) {
       y -= box.height / 20
       await page.mouse.move(x, y)
       await page.waitForTimeout(60)
       const g = await geometry()
-      seen.push(Math.round((g.top / (g.height - g.view)) * 100))
+      const at = g.top / (g.height - g.view)
+      seen.push(Math.round(at * 100))
+      const { rows, covered } = await shown()
+      assert.ok(covered, `rows fill the view with the thumb at ${Math.round(at * 100)}%: ${JSON.stringify(rows)}`)
+      turns.push(rows[0].turn)
+      assert.ok(Math.abs(rows[0].turn / TURNS - at) < 0.08, `the turns at the thumb's place: turn ${rows[0].turn} of ${TURNS} at ${Math.round(at * 100)}%`)
     }
+    assert.deepEqual(turns, [...turns].sort((a, b) => b - a), 'the further up, the earlier the turns')
     await page.waitForTimeout(600)
     const held = await geometry()
     const puts = await page.evaluate(() => window.puts)
@@ -101,17 +127,58 @@ process.stdin.resume()
     console.log(`${name}: pointer up ${Math.round(moved * 100)}% of the list, view up ${Math.round(went * 100)}%; on the way ${seen.join(' ')}; put by the app ${puts} times while held`)
     assert.equal(puts, 0, 'the app does not move the view while the thumb is held')
     assert.ok(Math.abs(went - moved) < 0.1, 'the view is where the pointer is')
-    assert.ok(Math.abs(held.height - start.height) < held.view, `the list stays as tall as it was: ${start.height} -> ${held.height}`)
+    assert.equal(held.height, start.height, 'the list stays as tall as it was')
+    const before = await shown()
     await page.mouse.up()
     await page.waitForTimeout(600)
     const let_ = await geometry()
-    assert.ok(Math.abs(let_.top - held.top) < held.view, `let go, the view stays: ${held.top} -> ${let_.top}`)
+    const after_ = await shown()
+    const thumbMoved = Math.abs(let_.top / (let_.height - let_.view) - held.top / (held.height - held.view)) * box.height
+    console.log(`${name}: let go, the first row ${JSON.stringify(before.rows[0].name)} at ${before.rows[0].top} is at ${after_.rows.find((r) => r.name === before.rows[0].name)?.top}, the thumb ${thumbMoved.toFixed(1)} px from where it was`)
+    assert.ok(before.over && !after_.over, 'the list itself is seen again')
+    for (const row of before.rows) {
+      const now = after_.rows.find((r) => r.name === row.name)
+      assert.ok(now && Math.abs(now.top - row.top) <= 1, `let go, the rows stay: "${row.name}" at ${row.top}, then ${now?.top}`)
+    }
+    assert.ok(thumbMoved < 12, `let go, the thumb stays: ${thumbMoved} px`)
+    // Both ends: the first question at the top, and back at the bottom the end is followed again.
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x, box.y - 40, { steps: 6 })
+    await page.waitForTimeout(200)
+    const first = (await shown()).rows[0]
+    assert.ok(first.name.includes('Question 0') && first.top >= 0 && first.top < 60, `the top is reached: ${JSON.stringify(first)}`)
+    await page.mouse.move(x, box.y + box.height + 40, { steps: 6 })
+    await page.waitForTimeout(200)
+    const last = (await shown()).rows.at(-1)
+    assert.ok(last.turn === TURNS - 1 && last.bottom <= box.height + 1, `the end is reached: ${JSON.stringify(last)}`)
+    await page.mouse.up()
+    await page.waitForTimeout(400)
+    assert.equal(await page.getByRole('button', { name: 'Jump to the latest' }).count(), 0, 'let go at the end, the end is followed')
+    // A press on the track goes a page up, let go at once, as a click is: the rows go down by that.
+    await page.mouse.move(x, box.y + box.height * 0.3)
+    let paged
+    const pages = []
+    for (let press = 0; press < 5; press++) {
+      const was = await shown()
+      await page.mouse.down()
+      await page.waitForTimeout(60)
+      await page.mouse.up()
+      await page.waitForTimeout(600)
+      const now = await shown()
+      const row = now.rows.find((r) => r.name === was.rows[0].name)
+      pages.push(row ? Math.round(row.top - was.rows[0].top) : null)
+      assert.ok(now.covered, `rows fill the view after a press on the track: ${JSON.stringify(now.rows)}`)
+      paged = await geometry()
+    }
+    console.log(`${name}: presses on the track go ${pages.join(', ')} px up, of a view of ${paged.view}`)
+    assert.ok(pages.every((px) => px !== null && Math.abs(px / paged.view - 0.875) < 0.05), 'a press on the track goes a page')
     // Let go: the block read is kept in place again as before (scrolled by a wheel, it goes on).
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
     await page.mouse.wheel(0, -300)
     await page.waitForTimeout(400)
     const after = await geometry()
-    assert.ok(after.top < let_.top, 'the wheel scrolls on from there')
+    assert.ok(after.top < paged.top, 'the wheel scrolls on from there')
   } finally {
     await app.close().catch(() => {})
   }
