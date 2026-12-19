@@ -23,6 +23,26 @@ export interface HeldMessage {
 const NONE: readonly HeldMessage[] = []
 const all = new Map<string, readonly HeldMessage[]>()
 const listeners = createListeners()
+// A status change and the result that explains it can arrive separately. Remember the
+// outcome outside the chat as well: an inactive tab releases from a status listener.
+const paused = new Map<string, 'pending' | 'failed'>()
+
+export function noteQueueState(sessionId: string, state: 'pending' | 'failed' | undefined): boolean {
+  if (paused.get(sessionId) === state) return false
+  if (state) paused.set(sessionId, state)
+  else paused.delete(sessionId)
+  if (state === 'failed') {
+    firstOnlyUntil.delete(sessionId)
+    afterFirst.delete(sessionId)
+  }
+  listeners.tell()
+  return true
+}
+
+export function useQueuePaused(sessionId: string): boolean {
+  return useSyncExternalStore(listeners.subscribe, () => paused.get(sessionId) === 'failed')
+}
+
 let nextId = 1
 
 export function heldOf(sessionId: string): readonly HeldMessage[] {
@@ -108,6 +128,12 @@ export function noteWorking(sessionId: string, working: boolean): void {
 
 /** Hands the kept messages to the agent in queue order, all of them or the first `count`. Each goes once: they are taken first. */
 export async function releaseHeld(sessionId: string, count?: number): Promise<void> {
+  if (paused.has(sessionId)) return
+  return sendHeld(sessionId, count)
+}
+
+/** An explicit send also works while automatic delivery is paused. */
+export async function sendHeld(sessionId: string, count?: number): Promise<void> {
   const kept = heldOf(sessionId)
   const waiting = afterFirst.get(sessionId)
   if (count === undefined && waiting) {

@@ -30,6 +30,7 @@ mkdirSync(work, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
 const sentLog = join(userData, 'sent.log')
+const finishRefusal = join(userData, 'finish-refusal')
 const historyFile = join(userData, 'history.json')
 const OPEN_COPY = 'ses_sampleCopy123'
 const OPEN_SESSION = 'ses_sampleOpenCode123'
@@ -128,6 +129,7 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
         // Both are done without a word, as Grok and Antigravity do.
         out({ id: m.id, result: { stopReason: 'end_turn' } })
       } else if (text === 'refuse') {
+        while (!existsSync(${JSON.stringify(finishRefusal)})) await new Promise((r) => setTimeout(r, 50))
         out({ id: m.id, error: { code: -32603, message: 'Internal error', data: 'API error (status 403 Forbidden): permission-denied' } })
       } else if (m.params.prompt[0]?.text?.startsWith('Answer only the following side question')) {
         update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Aside: ' + text } })
@@ -319,10 +321,19 @@ try {
   await idle(page)
   await box.fill('refuse')
   await box.press('Enter')
-  check('a refused turn shows the reason, not only "Internal error"', await until(async () => (await list.innerText()).includes('permission-denied')), await list.innerText())
-  await idle(page)
+  await page.locator('.composer .stop').waitFor()
   await box.fill('after refusal')
   await box.press('Enter')
+  const afterRefusal = page.locator('.chat-sent-card').filter({ hasText: 'after refusal' })
+  await afterRefusal.waitFor()
+  writeFileSync(finishRefusal, '')
+  check('a refused turn shows the reason, not only "Internal error"', await until(async () => (await list.innerText()).includes('permission-denied')), await list.innerText())
+  await idle(page)
+  const resume = page.locator('.composer-note').getByRole('button', { name: 'Resume', exact: true })
+  await resume.waitFor()
+  check('a failed prompt leaves its follow-up editable until resumed', await afterRefusal.getByRole('button', { name: 'Edit' }).isVisible() &&
+    !sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'after refusal')))
+  await resume.click()
   check('a message sent after it is answered', await until(async () => (await list.innerText()).includes('Got it: after refusal.')))
   await idle(page)
   await page.waitForTimeout(9000)

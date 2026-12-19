@@ -38,6 +38,7 @@ import { TERMINAL_WINDOW_PREFIX } from '../../shared/api'
 import { t } from './i18n'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
+import { heldOf, noteQueueState, releaseHeld } from './heldMessages'
 import { noteCompacting } from './compacting'
 import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 
@@ -88,7 +89,8 @@ function wireIpc(): void {
   })
   // Each session's status, as where its process runs keeps it: from its agent's hooks, its
   // output and the keys sent to it (see shared/statusTracker.ts). Nothing here decides it.
-  window.oyakata.onAgentStatus((id, status, source) => {
+  window.oyakata.onAgentStatus((id, status, source, awaitResult) => {
+    if (awaitResult) noteQueueState(id, 'pending')
     const e = entries.get(id)
     if (!e) return setStatusElsewhere(id, status)
     if (status !== 'exited') e.exit = undefined
@@ -97,6 +99,14 @@ function wireIpc(): void {
   })
   // A chat with no terminal says it as it prints.
   window.oyakata.onStreamEvent((id, event) => {
+    if (event.kind === 'turn-end') {
+      const failed = event.isError && !event.interrupted
+      const changed = noteQueueState(id, failed ? 'failed' : undefined)
+      // A stopped turn can already be idle. No further status change will release a hidden tab.
+      if (changed && !failed && heldOf(id).length && ['waiting', 'background', 'quiet', 'running'].includes(statusOf(id))) {
+        void releaseHeld(id)
+      }
+    }
     noteUsageLimit(id, event)
     if (event.kind === 'compacting' || event.kind === 'turn-end') noteCompacting(id, event.kind === 'compacting' && event.on)
     const news = event.kind === 'sign-in-failed' ? 'failed' : event.kind === 'turn-end' && !event.isError && !event.interrupted ? 'worked' : null
@@ -122,6 +132,10 @@ function wireIpc(): void {
     // (Grok Build's, which every Grok session runs) would say it twice.
     const session = sessionsSource().find((s) => s.id === id)
     if (!event.sessionId && session && usesAcp(session)) return
+    if (!event.agentId && !e.stream) {
+      if (event.name === 'StopFailure') noteQueueState(id, 'failed')
+      if (event.name === 'Stop' || event.name === 'StopCancelled' || event.name === 'Interrupt') noteQueueState(id, undefined)
+    }
     // One that names no session reached no status yet: whose it is, is known here (and told by
     // the one window that looks after the terminal).
     if (!event.sessionId && looksAfter(id)) window.oyakata.statusHook(id, event)
@@ -992,6 +1006,7 @@ function forgetTerminal(sessionId: string): void {
   forgetGoOn(sessionId)
   forgetResumeAgain(sessionId)
   forgetUsageLimit(sessionId)
+    if (!heldOf(sessionId).length) noteQueueState(sessionId, undefined)
   entered.delete(sessionId)
   setChildren(sessionId, NO_CHILDREN)
   if (e) {

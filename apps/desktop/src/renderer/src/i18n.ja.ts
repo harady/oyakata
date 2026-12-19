@@ -78,6 +78,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Reading usage…': '利用枠を読み込み中…',
   '{label} · {percent}% used': '{label} · {percent}% 使用',
   'Queued follow-ups': 'キュー内のフォローアップ',
+  'Queue paused because the last turn failed.': '前回のターンが失敗したため、キューを一時停止しました。',
   'Edit queued message': 'キュー内のメッセージを編集',
   'Move queued message up': 'キュー内のメッセージを上へ',
   'Move queued message down': 'キュー内のメッセージを下へ',

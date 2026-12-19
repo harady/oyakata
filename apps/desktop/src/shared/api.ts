@@ -1157,7 +1157,7 @@ export interface OyakataApi {
   /** What a stream-mode session's output says beyond its conversation file (see claudeStreamSessions.ts). */
   onStreamEvent(listener: (sessionId: string, event: ClaudeStreamEvent) => void): () => void
   /** A session's status, as where its process runs keeps it, on each change. */
-  onAgentStatus(listener: (sessionId: string, status: SessionStatus, source: StatusSource) => void): () => void
+  onAgentStatus(listener: (sessionId: string, status: SessionStatus, source: StatusSource, awaitResult?: boolean) => void): () => void
   onAgentEvent(listener: (event: AgentEvent) => void): () => void
   /** What a subagent that started is doing, read from its record (see core's subagents). */
   onAgentChildDescribed(listener: (sessionId: string, agentId: string, description: string) => void): () => void

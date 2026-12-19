@@ -969,6 +969,8 @@ try {
   writeFileSync(join(claudeConfig, 'finish-limit'), '')
   const limitBar = page.locator('.usage-limit')
   await turnEnded()
+  const resumeQueue = page.locator('.composer-note').getByRole('button', { name: 'Resume', exact: true })
+  await resumeQueue.waitFor()
   await captureWindow(app, join(shotsDir, 'chat-queue-limit.png'))
   check('a failed turn leaves the next message queued and cancellable', await cancelBehindLimit.isVisible(),
     (await page.locator('.chat-list').innerText()).slice(-200))
@@ -979,11 +981,17 @@ try {
   // It resets two or three seconds after it was reached, and the app sends five seconds after that.
   await page.clock.fastForward(Math.max(0, limitedAt + 6_000 - (await pageTime())))
   check('nothing is sent before the reset', (await limitBar.count()) === 1 && !(await page.locator('.chat-list').innerText()).includes('Continue where you left off.'))
+  check('the queue waits too', await cancelBehindLimit.isVisible() && !(await page.locator('.chat-list').innerText()).includes('After the limit'))
   // What the stop dropped says so once the agent has been quiet for eight seconds, to be sent again.
   const droppedUpdate = page.locator('.chat-sent-card.lost').filter({ hasText: 'update the running reply' })
   check('a message the stop dropped is not said to be lost while it may still be on its way', (await queuedUpdate.count()) === 1 && (await droppedUpdate.count()) === 0)
   await page.clock.fastForward(5_000)
   check('at the reset the app sends the one message, and the bar goes', await until(async () => (await page.locator('.chat-list').innerText()).includes('Continue where you left off.') && (await limitBar.count()) === 0, 20_000))
+  check('only a successful continuation releases the queue, once', await until(async () => {
+    const log = await page.locator('.chat-list').innerText()
+    return log.includes('Got it: After the limit.') && log.indexOf('After the limit') > log.indexOf('Got it: Continue where you left off.') &&
+      log.split('Got it: After the limit.').length === 2 && !await resumeQueue.isVisible()
+  }))
   await page.screenshot({ path: join(shotsDir, 'chat-only.png') })
   // The turn just sent may have begun the eight seconds anew.
   await turnEnded()
