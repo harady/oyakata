@@ -65,7 +65,7 @@ import { cleanAttachments } from './attachments'
 import { DraftAttachments } from './draftAttachments'
 import { actInWindow, ANSWER_START_MS, INTO_TURN_ACT_MS, phoneAct, startBotWork, startScheduledRun } from './pageActs'
 import { readOlderChat, readToolDetail, unwatchChat, watchChat } from './chatWatch'
-import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseSession, SETTLING_EVENTS } from './approvals'
+import { answerApproval, describeApprovalAgent, forgetApprovalAgent, holdApproval, noteApprovalAgent, onApprovals, pendingApprovals, releaseSession, SETTLING_EVENTS } from './approvals'
 import { holdSecret, secretFolderName, setupSecrets, sweepSecrets } from './secrets'
 import { browserCommand, requestTab, setupAgentBrowser, browserFolderName, sweepBrowserPictures } from './agentBrowser'
 import { startMadeWorktrees, worktreeOf } from './worktrees'
@@ -315,6 +315,7 @@ function stopEndedSubagents(sessionId: string): void {
   if (!w?.running.size) return
   for (const agentId of w.ends.take()) {
     if (!w.running.delete(agentId)) continue
+    forgetApprovalAgent(sessionId, agentId)
     send('agent:event', { name: 'SubagentStop', sessionId, agentId } as AgentEvent)
   }
 }
@@ -332,7 +333,10 @@ async function describeSubagent(sessionId: string, agentId: string, transcriptPa
     try {
       if ((await stat(path)).size > 64 * 1024) return
       const description = subagentDescription(await readFile(path, 'utf8'))
-      if (description) return send('agent:child-described', sessionId, agentId, description)
+      if (description) {
+        describeApprovalAgent(sessionId, agentId, description)
+        return send('agent:child-described', sessionId, agentId, description)
+      }
     } catch {
       // Not written yet.
     }
@@ -500,8 +504,17 @@ app.whenReady().then(async () => {
       if (event.sessionId) ptys.get(event.sessionId)?.statusHook(event)
       if (event.sessionId && (event.name === 'Stop' || event.name === 'StopFailure')) streamStillAsks(event.sessionId)
       if (event.sessionId && !event.agentId) stopEndedSubagents(event.sessionId)
-      if (event.name === 'SubagentStop' && event.sessionId && event.agentId) watchedSubagents.get(event.sessionId)?.running.delete(event.agentId)
-      if (event.sessionId && event.name === 'SessionEnd') watchedSubagents.delete(event.sessionId)
+      if (event.sessionId && event.agentId && (event.name === 'SubagentStart' || (event.name === 'PermissionRequest' && event.agentType))) {
+        noteApprovalAgent(event.sessionId, event.agentId, event.agentType ?? '')
+      }
+      if (event.name === 'SubagentStop' && event.sessionId && event.agentId) {
+        watchedSubagents.get(event.sessionId)?.running.delete(event.agentId)
+        forgetApprovalAgent(event.sessionId, event.agentId)
+      }
+      if (event.sessionId && event.name === 'SessionEnd') {
+        watchedSubagents.delete(event.sessionId)
+        forgetApprovalAgent(event.sessionId)
+      }
       if (event.name === 'SubagentStart' && event.sessionId && event.agentId && event.transcriptPath) {
         noteSubagentStarted(event.sessionId, event.agentId, event.transcriptPath)
         noteSubagentRecord(event.sessionId, event.agentId, event.transcriptPath)

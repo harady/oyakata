@@ -1074,6 +1074,7 @@ button.p-branch:hover { text-decoration: underline; }
 .composer-error { margin: 0; max-height: 120px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* A permission prompt answered from the chat. */
 .approval { border: 1px solid var(--ask); border-left-width: 4px; border-radius: 8px; background: var(--panel); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.prompt-source { flex: none; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font-size: var(--chat-text, 13px); font-weight: 600; }
 .approval-head { display: flex; align-items: baseline; gap: 6px; font-size: var(--chat-text, 13px); }
 .approval-mark { flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--ask); color: var(--on-accent); font-weight: 800; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
 .approval-summary { color: var(--muted); }
