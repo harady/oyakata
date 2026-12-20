@@ -525,7 +525,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     typeof vendorSessionId === 'string' ? claudeMessageName(vendorSessionId) : null,
   )
 
-  ipcMain.handle('usage:read', (e, commands: unknown, force: unknown, refreshAgy: unknown, accounts: unknown) => {
+  ipcMain.handle('usage:read', (e, commands: unknown, force: unknown, refreshAgy: unknown, accounts: unknown, hidden: unknown) => {
     const clean: Partial<Record<VendorId, string>> = {}
     if (commands && typeof commands === 'object') {
       for (const [vendor, command] of Object.entries(commands)) {
@@ -540,7 +540,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
       }
     }
     const window = appWindows.get(e.sender.id)
-    return readUsage(clean, force === true, () => !!window && inFront(window.win), refreshAgy === true, accounts === undefined ? undefined : folders)
+    return readUsage(clean, force === true, () => !!window && inFront(window.win), refreshAgy === true,
+      accounts === undefined ? undefined : folders, Array.isArray(hidden) ? hidden : [])
   })
 
   registerAgentCheckIpc(ipcMain)

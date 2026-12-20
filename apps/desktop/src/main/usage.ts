@@ -27,7 +27,7 @@ import { agySaidSignedOut, askAgy, askAgyChat } from './agyUsage'
 import { askClaude } from './claudeUsage'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 import { isTestRun, runHidden } from './hiddenRun'
-import { USAGE_SOURCES, usageAsker, type AskedVendor } from './usageSources'
+import { USAGE_SOURCES, usageAsker, usageRestores, type AskedVendor } from './usageSources'
 import { accountEnv, accountKey, claudePlanName, claudeReadingIsNew, keepClaudeWindows, parseClaudeStatusLineUsage, parseCodexRateLimits, parseGrokBilling, parseVendorUsage, sessionEnv, usageKey, vendorById, type UsageWindow, type VendorId, type VendorUsage } from '@oyakata/core'
 import { accountHomes, grokHome, onAccountHomes } from './vendorHome.ts'
 
@@ -203,10 +203,10 @@ export async function readUsage(
   foreground: () => boolean,
   refreshAgy: boolean,
   accounts?: Partial<Record<VendorId, string[]>>,
+  hidden: readonly VendorId[] = [],
 ): Promise<VendorUsage[]> {
   // Only the bar sends the complete account selection, even when empty. A snapshot
   // request from the context menu must leave the bar's selection alone.
-  const previous = barSelection
   if (accounts) barSelection = { commands, accounts }
   const selected = (vendor: VendorId, account?: string) => !accounts ||
     (barSelection?.commands[vendor] === commands[vendor] && (!account || barSelection?.accounts[vendor]?.includes(account)))
@@ -217,9 +217,9 @@ export async function readUsage(
   const waits: Promise<void>[] = []
   for (const source of Object.values(USAGE_SOURCES)) {
     const command = commands[source.vendor]?.trim()
+    const restored = accounts && restoredOnBar(source.vendor, hidden.includes(source.vendor), command)
     // Where none is asked in a test run, it is because its home folder is the user's: stand-ins have no sign-in of their own.
     if (!command || (source.inTests === 'never' ? isTestRun() : own(source.vendor, command))) continue
-    const restored = accounts && previous && !previous.commands[source.vendor]
     const pressed = force || restored || (source.vendor === 'antigravity' && refreshAgy)
     for (const account of [undefined, ...(accounts?.[source.vendor] ?? [])]) {
       const run = ask(source.vendor, command, pressed ? 'onPress' : 'onItsOwn', () => !!selected(source.vendor, account) && foreground(), account)
@@ -304,6 +304,8 @@ async function readGrok(): Promise<VendorUsage | null> {
     token = ''
   }
 }
+
+const restoredOnBar = usageRestores()
 
 /** The latest bar selection, shared by the agent reads that can outlive a refresh. */
 let barSelection: {

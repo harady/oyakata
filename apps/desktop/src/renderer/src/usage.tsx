@@ -88,7 +88,7 @@ export function UsageBar(props: { state: AppState; bots: readonly Bot[]; update:
     const folders = vendorAccounts(props.state.settings, vendor).map((a) => a.folder)
     if (folders.length) accounts[vendor] = folders
   }
-  const asked = JSON.stringify([commands, accounts])
+  const asked = JSON.stringify([commands, accounts, hidden])
   const [readings, setReadings] = useState<VendorUsage[]>([])
   const [now, setNow] = useState(() => Date.now())
   const [busy, setBusy] = useState(false)
@@ -102,10 +102,10 @@ export function UsageBar(props: { state: AppState; bots: readonly Bot[]; update:
 
   const refresh = useCallback(
     (force: boolean, refreshAgy = false) => {
-      const [commands, accounts] = JSON.parse(asked) as [Partial<Record<VendorId, string>>, Partial<Record<VendorId, string[]>>]
+      const [commands, accounts, hidden] = JSON.parse(asked) as [Partial<Record<VendorId, string>>, Partial<Record<VendorId, string[]>>, VendorId[]]
       setBusy(true)
       void window.oyakata
-        .readUsage(commands, force, refreshAgy, accounts)
+        .readUsage(commands, force, refreshAgy, accounts, hidden)
         .then(setReadings)
         .finally(() => {
           setBusy(false)

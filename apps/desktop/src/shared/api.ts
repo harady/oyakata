@@ -978,7 +978,7 @@ export interface OyakataApi {
    * commands; `force` asks again now instead of using a recent reading.
    * `accounts`: the folders of the agents' accounts beside the usual ones, asked too.
    */
-  readUsage(commands: Partial<Record<VendorId, string>>, force?: boolean, refreshAgy?: boolean, accounts?: Partial<Record<VendorId, string[]>>): Promise<VendorUsage[]>
+  readUsage(commands: Partial<Record<VendorId, string>>, force?: boolean, refreshAgy?: boolean, accounts?: Partial<Record<VendorId, string[]>>, hidden?: readonly VendorId[]): Promise<VendorUsage[]>
   /** New usage readings (a Claude Code session replied, or Codex was read). */
   onUsage(listener: (list: VendorUsage[]) => void): () => void
   /** Lets the window frame and native controls follow the Theme setting. */
