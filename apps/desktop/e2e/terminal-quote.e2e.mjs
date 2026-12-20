@@ -60,7 +60,7 @@ const app = await electron.launch({ executablePath: electronPath, args: [appDir]
 try {
   const page = await app.firstWindow({ timeout: 20_000 })
   const offer = page.locator('.quote-selection-fixed')
-  const box = page.locator('.pane textarea').first()
+  const box = page.locator('.chat[data-session-id="s_chat"] .composer-box textarea')
   await box.waitFor({ timeout: 20_000 })
   // The chat was shown first, so it is the one last used in this workbench.
   await page.locator('.pane .tab', { hasText: 'The shell' }).click()
