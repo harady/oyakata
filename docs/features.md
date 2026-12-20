@@ -212,7 +212,9 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 ## Bots
 
 - A bot keeps a role and memory across conversations. Choose **Create a bot** on the New session page and give it a name, a role and folders to work in.
-- Choose Claude Code or Codex and set its model, effort and permissions. The bot works from its own folder and has access to the folders you assign.
+- Choose Claude Code or Codex and set its model, effort and permissions. The bot has access to the folders you assign.
+- Each bot works in `bots/<name>` under Oyakata's data folder. A Claude Code chat asks once whether you trust that folder.
+- At each conversation start, Oyakata restores the role you set in `AGENTS.md` so the bot cannot change it permanently. It rewrites `CLAUDE.md` to load that file and the bot's notes in `MEMORY.md`.
 - A Claude Code bot can run `oyakata item`, `oyakata session list` and `oyakata session read` without a prompt when it runs each command separately.
 - Open a bot from **Bots** in the sidebar to see its workbench. Sessions it starts appear beside your conversation.
 - A bot handles messages and reports from other sessions in a separate work conversation. If repeated failures pause it, **Your turn** tells you why and lets you resume it.
@@ -227,6 +229,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 - In **Scheduled**, choose an agent, a folder, a prompt and times on the computer's clock. Oyakata needs to be running.
 - Add a check command to skip a run when there is nothing to do.
+- If quitting interrupts that check, the run is due again the next time Oyakata starts, provided the task is still within its catch-up window.
 - Start a new session each time or reuse the previous one if available. Reuse is unavailable for shells and tasks that create a new worktree each run.
 
 ### Pair a phone
@@ -243,10 +246,10 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 ## Running in the background
 
-- On Windows, closing the window leaves sessions running in the notification area. Choose **Quit completely** to stop the app and its sessions.
+- On Windows and macOS, closing the window leaves Oyakata and its sessions running in the background. Choose **Quit completely** to stop them.
 - On Linux, closing the window quits the app. See [Install and update](install-and-update.md) for platform differences.
 - On Windows and macOS, **Open at login** starts Oyakata in the background so scheduled tasks and phone access can work after a restart.
-- On Windows, sessions keep running through updates unless the update needs to replace the session host.
+- Sessions keep running through updates unless the session host needs replacing. The release notes tell you when that will happen.
 - After a restart, Claude Code and Codex can resume their conversations. An agent interrupted mid-turn is asked to carry on.
 - Use **Run agents at low priority** to give your other work priority. On Windows, **Keep processors free for using the computer** limits which processors agents can use.
 - If sessions stop responding, **Restart session host** in the Resource manager restarts all sessions it runs. The rest of the app stays open.
@@ -264,7 +267,8 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Search [Settings](settings.md) to change the theme, accent color, fonts, notifications or defaults for new sessions. Choose English or Japanese under **General → Language**.
 - In **Terminal**, customize the cursor, colors, scrollback and clipboard access.
 - Under **Agents → Project tools**, check, add, remove or sign in to Claude Code's MCP servers for a folder. Checking starts the servers.
-- Oyakata follows the system proxy settings and also supports proxy environment variables on Windows.
+- Oyakata uses the system proxy for update checks, usage counts, the usage bar and the in-app browser.
+- On Windows, you can override the system proxy with `HTTPS_PROXY`, `HTTP_PROXY` or `ALL_PROXY`, in that order. Use `NO_PROXY` to list hosts to bypass.
 - Turn off [usage counts](telemetry.md) under **General → Privacy**. To opt out before the first launch, set `DO_NOT_TRACK=1` before starting Oyakata.
 - If a pane or sidebar fails to load, use **Retry** there.
 - For a [problem report](troubleshooting.md), choose **Help → Save diagnostic bundle…**.
