@@ -30,3 +30,13 @@ test('the app’s menu opens the settings with the keys a Mac has for them', () 
   ;(settings?.click as (() => void) | undefined)?.()
   assert.equal(opened, 1)
 })
+
+test('the settings give up their keys in the menu while others are chosen for them', () => {
+  const settings = (choices?: Parameters<typeof macMenuBar>[3]) =>
+    items(macMenuBar('en', 'Oyakata', () => {}, choices)).find((i) => i.label === 'Settings…')
+  assert.equal(settings({ settings: 'Ctrl+Shift+Y', jump: 'Ctrl+,' })?.accelerator, undefined)
+  assert.ok(settings({ settings: 'Ctrl+Shift+Y' })?.click)
+  // Another shortcut's keys leave them, and a reset gives them back.
+  assert.equal(settings({ jump: 'Ctrl+Shift+Y' })?.accelerator, 'Command+,')
+  assert.equal(settings({})?.accelerator, 'Command+,')
+})

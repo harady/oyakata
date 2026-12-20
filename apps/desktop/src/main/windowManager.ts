@@ -118,10 +118,10 @@ export const badge: { overlay: { image: Electron.NativeImage | null; description
 
 /**
  * No menu bar (the top bar's app menu has what the app does), but on macOS, where the menu is at
- * the top of the screen, the usual minimum in the app's language. Made again when that changes.
+ * the top of the screen, the usual minimum in the app's language and with the keys chosen for shortcuts. Made again when either changes.
  */
-export function setMenuBar(): void {
-  Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate(macMenuBar(ui.language, productName, openSettings)) : null)
+export function setMenuBar(choices = savedSettings().shortcutKeys): void {
+  Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate(macMenuBar(ui.language, productName, openSettings, choices)) : null)
 }
 
 /**

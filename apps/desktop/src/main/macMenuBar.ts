@@ -1,12 +1,14 @@
+import type { ShortcutKeyChoices } from '@oyakata/core'
 import type { MenuItemConstructorOptions } from 'electron'
 
 /**
  * The menu at the top of the screen on macOS: the app's (About, Settings, Hide, Quit), Edit's (so copy, paste
  * and undo work in text boxes), View's (full screen) and Window's. Electron's own would also reload
  * the page and open its developer tools, and names its items in English whatever the app's language,
- * so each has its label here, in Apple's words.
+ * so each has its label here, in Apple's words. Settings gives up its usual keys once the person
+ * chose others for it: they may belong to another shortcut then, and the page answers to the new ones.
  */
-export function macMenuBar(language: 'en' | 'ja', name: string, openSettings: () => void): MenuItemConstructorOptions[] {
+export function macMenuBar(language: 'en' | 'ja', name: string, openSettings: () => void, choices?: ShortcutKeyChoices): MenuItemConstructorOptions[] {
   const say = (en: string, ja: string): string => (language === 'ja' ? ja : en)
   return [
     {
@@ -14,7 +16,7 @@ export function macMenuBar(language: 'en' | 'ja', name: string, openSettings: ()
       submenu: [
         { role: 'about', label: say(`About ${name}`, `${name}について`) },
         { type: 'separator' },
-        { label: say('Settings…', '設定…'), accelerator: 'Command+,', click: openSettings },
+        { label: say('Settings…', '設定…'), ...(choices?.settings ? {} : { accelerator: 'Command+,' }), click: openSettings },
         { type: 'separator' },
         { role: 'services', label: say('Services', 'サービス') },
         { type: 'separator' },
