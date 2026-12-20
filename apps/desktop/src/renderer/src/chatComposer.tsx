@@ -113,6 +113,8 @@ function onFirstLine(box: HTMLTextAreaElement): boolean {
 /** The message box. Enter sends, Shift+Enter starts a new line. */
 export function Composer(props: {
   agentMissing?: boolean
+  /** The pane says that the conversation has no record and starts a new one: Restart would not help. */
+  conversationGone?: boolean
   session: Session
   status: SessionStatus
   sent: readonly SentMessage[]
@@ -951,7 +953,7 @@ export function Composer(props: {
           <button type="button" className="primary" onClick={() => chatTerminal().trustFolderAndStart?.(session)}>{t('Trust this folder')}</button>
         </div>
       )}
-      {!props.agentMissing && !running && status !== 'not-started' && !chatTerminal().needsFolderTrust?.(session.id) && (
+      {!props.agentMissing && !props.conversationGone && !running && status !== 'not-started' && !chatTerminal().needsFolderTrust?.(session.id) && (
         <div className="composer-note composer-stopped" role="status">
           <span>
             <span aria-hidden="true">■ </span>

@@ -999,6 +999,8 @@ export interface OyakataApi {
   findFileContents(folder: string, query: string): Promise<FileContentSearch>
   /** Fresh file lookup. Only a confirmed absence blocks a start. */
   agentMissing(vendor: VendorId, command: string, refresh?: boolean): Promise<boolean>
+  /** Whether a conversation's record is in none of the folders its agent may keep it in. False also when that cannot be told. */
+  conversationGone(vendor: VendorId, conversationId: string, command: string): Promise<boolean>
   /**
    * Installed and signed in? Cached until `force`; the model lists and default
    * settings are read again each time. `cwd` adds that folder's own settings. `light`: for a list

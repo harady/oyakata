@@ -326,6 +326,7 @@ const api: OyakataApi = {
   pastConversationDetails: (file, vendor) => ipcRenderer.invoke('history:details', file, vendor),
   deletePastConversation: (file, vendor) => ipcRenderer.invoke('history:delete', file, vendor),
   launchParent: (vendorSessionId) => ipcRenderer.invoke('history:launchParent', vendorSessionId),
+  conversationGone: (vendor, conversationId, command) => ipcRenderer.invoke('history:gone', vendor, conversationId, command),
   pastTranscript: (file, vendor) => ipcRenderer.invoke('history:transcript', file, vendor),
   agentChildTurns: (sessionId, agentId) => ipcRenderer.invoke('agent:child-turns', sessionId, agentId),
   worktreeState: (root, path, branch) => ipcRenderer.invoke('worktree:state', root, path, branch),

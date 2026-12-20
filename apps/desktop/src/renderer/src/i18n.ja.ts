@@ -363,6 +363,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Open its memory': '覚えたことを開く',
   'Saving…': '保存中…',
   'New conversation': '新しい会話',
+  '{agent} found no record of this conversation.': '{agent} に、この会話の記録が見つかりません。',
+  'It deletes old conversations after 30 days by default.': '古い会話は、既定では 30 日で自動的に削除されます。',
   'Bot settings…': 'ボットの設定…',
   'Remove bot…': 'ボットを削除…',
   '{name} is in the middle of a turn. Start a new conversation anyway? This one stops and is put away.': '{name} はターンの途中です。それでも新しい会話を始めますか？ 今の会話は止めて、アーカイブします。',

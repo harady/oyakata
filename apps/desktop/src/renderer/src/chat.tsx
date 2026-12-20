@@ -68,6 +68,7 @@ function StreamingText({ text }: { text: string }) {
 export function ChatView(props: {
   session: Session
   agentMissing?: boolean
+  conversationGone?: boolean
   workbenchId?: string
   paneId?: string
   status: SessionStatus
@@ -379,7 +380,7 @@ export function ChatView(props: {
         {showEmpty ? (
           // The first message on its way: the agent is starting, not waiting to be written to.
           <p className={`chat-empty${loaded || firstWaiting ? '' : ' loading'}`}>
-            {firstWaiting ? t('Starting {agent}…', { agent: label }) : sent.length ? '' : loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : t('Loading the conversation…')}
+            {firstWaiting ? t('Starting {agent}…', { agent: label }) : sent.length || props.conversationGone ? '' : loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : t('Loading the conversation…')}
           </p>
         ) : (
           <>
@@ -413,6 +414,7 @@ export function ChatView(props: {
       {props.commandPreviews}
       <Composer
         agentMissing={props.agentMissing}
+        conversationGone={props.conversationGone}
         session={session}
         status={status}
         sent={waiting.filter((m) => !m.begun)}

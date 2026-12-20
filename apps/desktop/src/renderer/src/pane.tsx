@@ -52,6 +52,7 @@ import { PageDrawing, startPageDrawing } from './pageDrawing'
 import { TerminalSearch } from './terminalSearch'
 import { TerminalQuoteOffer } from './terminalQuote'
 import { t } from './i18n'
+import { ConversationGoneBar, useConversationGone } from './conversationGone'
 import { MissingAgentNote, useMissingAgent } from './missingAgent'
 import { ChatView, type RewindRequest } from './chat'
 import { handOffTargets } from './handoff'
@@ -569,6 +570,7 @@ export function Pane(props: {
   const gone = Boolean(session && !isDraft && props.folderGone && (props.status === 'not-started' || props.status === 'exited'))
   const stopped = !gone && !isDraft && props.status === 'exited' ? session : null
   const agent = useMissingAgent(stopped?.vendor, stopped ? props.commandFor(stopped.vendor) : '')
+  const conversationGone = useConversationGone(stopped, stopped ? props.commandFor(stopped.vendor) : '')
   const branchFolder = session && !isDraft && !gone ? session.cwd : null
 
   // Move the session's terminal into this pane while it is shown. Only another session moves it:
@@ -1102,6 +1104,7 @@ export function Pane(props: {
               <MissingAgentNote vendor={session.vendor} onInstall={() => props.draft.onDraftSetup(session, 'install')} onCheck={() => void agent.check(true)} />
             </div>
           )}
+          {stopped && conversationGone && !agent.missing && <ConversationGoneBar session={session} onStartFresh={() => props.onStartFresh(session)} />}
           {/* Placed before the terminal, so it sits over its top right corner. */}
           {!isDraft && !gone && !chat && props.searchRequest > 0 && (
             <TerminalSearch key={`search:${session.id}`} sessionId={session.id} focusRequest={props.searchRequest} onClose={props.onCloseSearch} />
@@ -1184,6 +1187,7 @@ export function Pane(props: {
                 workbenchId={props.workbenchId}
                 status={props.status}
                 agentMissing={agent.missing}
+                conversationGone={conversationGone}
                 commandPreviews={props.commandPreviews}
                 searchRequest={props.searchRequest}
                 onCloseSearch={props.onCloseSearch}
