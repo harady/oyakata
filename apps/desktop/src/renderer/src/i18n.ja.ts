@@ -1221,6 +1221,11 @@ export const ja: Readonly<Record<string, string>> = {
   'Open web links in': 'ウェブリンクの開き先',
   'To open a link in the other browser, Shift+click it in a chat, or Ctrl+Shift+click it in a terminal.': 'リンクをもう一方のブラウザーで開くには、チャットでは Shift+クリック、ターミナルでは Ctrl+Shift+クリックします。',
   'Browser user agent': 'ブラウザーのユーザーエージェント',
+  'Memory Saver': 'メモリセーバー',
+  'Free memory from inactive tabs after this much time. Pages reload when you return. Tabs with edits or playing media stay loaded.':
+    '表示していないタブのメモリを指定した時間が経つと解放し、タブに戻るとページを読み込み直します。入力中や再生中のタブはそのまま残します。',
+  '1 hour': '1 時間',
+  '{hours} hours': '{hours} 時間',
   'Native': 'ネイティブ',
   'Cookies': 'Cookie',
   'Clear browser cookies…': 'ブラウザーのクッキーを消去…',

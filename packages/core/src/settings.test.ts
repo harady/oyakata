@@ -97,6 +97,18 @@ test('the session format defaults to chat where available and accepts explicit c
   assert.equal(parseSettings({ defaultSessionView: 'unknown' }).defaultSessionView, undefined)
 })
 
+test('Memory Saver preserves Off and the chosen delay, with four hours as the default', () => {
+  const initial = createInitialState()
+  for (const browserIdleHours of [0, 1, 2, 8, 12, 24]) {
+    const state = updateSettings(initial, { browserIdleHours })
+    assert.equal(parseSettings(state.settings).browserIdleHours, browserIdleHours)
+    assert.equal(updateSettings(state, { browserIdleHours: 4 }).settings?.browserIdleHours, undefined)
+  }
+  for (const browserIdleHours of [-1, 25, null, '0', 1.5, 4]) {
+    assert.equal(parseSettings({ browserIdleHours }).browserIdleHours, undefined)
+  }
+})
+
 test('browser preferences remain opt-in and survive loading saved settings', () => {
   const original = parseSettings({ theme: 'dark' })
   assert.equal(original.browserLinksInApp, undefined)

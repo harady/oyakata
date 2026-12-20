@@ -150,6 +150,13 @@ export function removeTerminalPalette(state: AppState, key: string): AppState {
   return { ...state, settings }
 }
 
+export const BROWSER_IDLE_HOURS = [0, 1, 2, 4, 8, 12, 24] as const
+export const DEFAULT_BROWSER_IDLE_HOURS = 4
+
+function browserIdleHours(value: unknown): number | undefined {
+  return BROWSER_IDLE_HOURS.find(hours => hours === value && hours !== DEFAULT_BROWSER_IDLE_HOURS)
+}
+
 /** A browser profile besides the built-in one: its own cookies, site storage and cache. */
 export interface BrowserProfile {
   id: string
@@ -231,6 +238,8 @@ export interface AppSettings {
   terminalUrlClick?: 'open' | 'modifier'
   /** Use the Chromium user agent without the application and Electron version tokens. */
   cleanBrowserUserAgent?: true
+  /** Hours before releasing an idle browser page. Zero disables it, missing means four. */
+  browserIdleHours?: number
   /** Extra browser profiles (cookies and site storage kept apart). The first, built-in one is not listed. Missing means only that one. */
   browserProfiles?: BrowserProfile[]
   /** The profile new browser tabs, and the tabs agents open, use. Missing means the built-in one. */
@@ -893,6 +902,7 @@ export function updateSettings(
     browserLinksInApp?: boolean
     terminalUrlClick?: 'menu' | NonNullable<AppSettings['terminalUrlClick']>
     cleanBrowserUserAgent?: boolean
+    browserIdleHours?: number
     /** Replaces the whole list; empty or missing removes it (and the chosen profile with it). */
     browserProfiles?: BrowserProfile[]
     /** A profile of the list for new tabs; empty or missing means the built-in one. */
@@ -1080,6 +1090,11 @@ export function updateSettings(
     if (!(key in patch)) continue
     if (patch[key] === true) next[key] = true
     else delete next[key]
+  }
+  if ('browserIdleHours' in patch) {
+    const hours = browserIdleHours(patch.browserIdleHours)
+    if (hours === undefined) delete next.browserIdleHours
+    else next.browserIdleHours = hours
   }
   if ('browserProfiles' in patch || 'browserProfile' in patch) {
     const profiles = 'browserProfiles' in patch ? validBrowserProfiles(patch.browserProfiles) : next.browserProfiles
@@ -1375,6 +1390,8 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.browserLinksInApp === true) settings.browserLinksInApp = true
   if (r.terminalUrlClick === 'open' || r.terminalUrlClick === 'modifier') settings.terminalUrlClick = r.terminalUrlClick
   if (r.cleanBrowserUserAgent === true) settings.cleanBrowserUserAgent = true
+  const hours = browserIdleHours(r.browserIdleHours)
+  if (hours !== undefined) settings.browserIdleHours = hours
   const browserProfiles = validBrowserProfiles(r.browserProfiles)
   if (browserProfiles) {
     settings.browserProfiles = browserProfiles
