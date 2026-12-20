@@ -262,6 +262,37 @@ export function QuestionCard(props: {
     }, PICK_SHOWN_MS)
     goingOn.current = { timer, qi, oi }
   }
+  // 1 to 9 pick the option with that number, as the menus do, but only when no one is typing: not in a
+  // box (the message box, the answer's own box, a terminal), not while an input method composes, and
+  // not while the message box holds a draft that the keyboard could be meant for.
+  const card = useRef<HTMLDivElement>(null)
+  const numberKeys = useRef<(e: KeyboardEvent) => void>(() => {})
+  numberKeys.current = (e) => {
+    if (sent || e.defaultPrevented || e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.isComposing || e.keyCode === 229) return
+    if (!/^[1-9]$/.test(e.key) || !card.current) return
+    // A card out of sight (its pane is behind a maximized one) takes no key and does not count as one.
+    const shown = (el: Element) => el.getClientRects().length > 0
+    if (!shown(card.current)) return
+    const target = e.target instanceof HTMLElement ? e.target : null
+    if (target?.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return
+    const root = card.current.closest<HTMLElement>('.chat, .turn-answer') ?? card.current.parentElement
+    // Whose keys these are: the card's own chat has the keyboard, or no chat does and this is the only card.
+    const focus = document.activeElement
+    const inside = !!root && focus instanceof Node && root.contains(focus)
+    const nowhere = !focus || focus === document.body
+    if (!inside && !(nowhere && [...document.querySelectorAll('.question-card')].filter(shown).length === 1)) return
+    for (const box of root?.querySelectorAll('textarea') ?? []) if (box.value.trim()) return
+    const oi = Number(e.key) - 1
+    const options = questions[index]?.options ?? []
+    if (oi >= options.length) return
+    e.preventDefault()
+    pick(index, oi)
+  }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => numberKeys.current(e)
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
   // The question set aside, as Esc does in the terminal.
   const dismiss = () => {
     stopGoingOn()
@@ -276,7 +307,7 @@ export function QuestionCard(props: {
   // Marks to make, or words typed: a button goes on (on the last question, sends).
   const needsButton = q.multiSelect || Boolean(selections[qi]?.other?.trim())
   return (
-    <div className="question-card" role="group" aria-label={t('{agent} asks you', { agent: props.label })}>
+    <div ref={card} className="question-card" role="group" aria-label={t('{agent} asks you', { agent: props.label })}>
       <div className="question-head">
         <span className="question-text" dir="auto">{q.question}</span>
         {questions.length > 1 && (
@@ -299,7 +330,7 @@ export function QuestionCard(props: {
         {q.options.map((o, oi) => {
           const on = selections[qi]?.indices.includes(oi) ?? false
           return (
-            <button key={oi} type="button" className={`question-option${on ? ' on' : ''}`} aria-pressed={on} disabled={sent} onClick={() => pick(qi, oi)}>
+            <button key={oi} type="button" className={`question-option${on ? ' on' : ''}`} aria-pressed={on} aria-keyshortcuts={oi < 9 ? String(oi + 1) : undefined} disabled={sent} onClick={() => pick(qi, oi)}>
               <span className="question-badge" aria-hidden>
                 {on ? '✓' : oi + 1}
               </span>

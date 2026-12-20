@@ -82,6 +82,7 @@ With the keyboard on a tab, the Menu key or Shift+F10 opens the tab's menu (the 
 | Esc | Stop the agent |
 | / | Open the list of commands and skills |
 | @ | Mention a file in the folder |
+| 1 to 9 | Pick the option with that number in a question card (not while typing in a box) |
 
 ## Window
 
