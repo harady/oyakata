@@ -110,12 +110,17 @@ jobs:
             return $dir
           }
 
-          function Invoke-Winget($wingetArgs, $limit = 240) {
+          function Invoke-Winget($wingetArgs, $limit = 120) {
             $out = Join-Path $env:RUNNER_TEMP ("winget-" + [guid]::NewGuid().ToString('N') + ".log")
             $p = Start-Process winget -ArgumentList $wingetArgs -PassThru -NoNewWindow -RedirectStandardOutput $out
             if (-not $p.WaitForExit($limit * 1000)) {
-              Say "winget did not end in $limit s; running now:"
-              Say ('```' + "`n" + ((Get-Process | Where-Object { $_.ProcessName -match 'oyakata|winget|setup|nsis|uninst' } | Select-Object Id, ProcessName, StartTime | Format-Table | Out-String).Trim()) + "`n" + '```')
+              Say "winget did not end in $limit s; every process started after it, with its parent:"
+              $all = Get-CimInstance Win32_Process
+              $rows = $all | Where-Object { $_.CreationDate -ge $p.StartTime.AddSeconds(-2) -and $_.Name -notmatch 'pwsh|conhost|Runner|node|git|gh\.exe|WmiPrvSE|powershell' } | ForEach-Object {
+                $parent = ($all | Where-Object ProcessId -eq $_.ParentProcessId | Select-Object -First 1).Name
+                "{0} {1} (parent {2}) {3}" -f $_.ProcessId, $_.Name, $parent, ([string]$_.CommandLine).Substring(0, [Math]::Min(160, ([string]$_.CommandLine).Length))
+              }
+              Say ('```' + "`n" + ($rows -join "`n") + "`n" + '```')
               Get-Process | Where-Object { $_.ProcessName -match 'oyakata' } | Stop-Process -Force
               $p.WaitForExit(30000) | Out-Null
               $script:wingetHung = $true
@@ -154,6 +159,15 @@ jobs:
           $watch = [Diagnostics.Stopwatch]::StartNew()
           $code = Invoke-Winget @('install','--manifest',$first,'--silent','--accept-package-agreements','--accept-source-agreements','--disable-interactivity')
           Say "exit code: $code, $([int]$watch.Elapsed.TotalSeconds) s, hung: $($script:wingetHung)"
+
+          Say "### The installer run by itself with /S (what winget runs for a silent install)"
+          $exe = Join-Path $env:RUNNER_TEMP "direct-$env:FIRST.exe"
+          Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$env:FIRST/Oyakata-Setup-$env:FIRST.exe" -OutFile $exe
+          $d = Start-Process $exe -ArgumentList '/S' -PassThru
+          $ended = $d.WaitForExit(120000)
+          Say "ended in time: $ended, exit code: $(if ($ended) { $d.ExitCode })"
+          Say ('```' + "`n" + ((Get-Registered | Format-List | Out-String).Trim()) + "`n" + '```')
+          Say ('```' + "`n" + (((Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'yakata' } | ForEach-Object { "$($_.ProcessId) $($_.Name) $($_.CommandLine)" })) -join "`n") + "`n" + '```')
 
           Say "### After the install: what the installer registered"
           Say ('```' + "`n" + ((Get-Registered | Format-List | Out-String).Trim()) + "`n" + '```')
