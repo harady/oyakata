@@ -1,6 +1,6 @@
 # Code signing policy
 
-The Windows installer of Oyakata is not code-signed yet. When we start signing it, we will follow this policy. The macOS app is signed and notarized by Apple.
+The Windows installer of Oyakata is not code-signed yet. When we start signing it, we will follow this policy. The macOS app is signed with a Developer ID certificate and notarized by Apple.
 
 ## What is signed
 
