@@ -1073,3 +1073,4 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A page whose tab is in no layout (closed by a version that knew no pages) is let go.
   return forgetClosedPages(state)
 }
+export * from './cloneAddress.ts'

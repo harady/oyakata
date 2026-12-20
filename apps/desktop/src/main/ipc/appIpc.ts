@@ -81,6 +81,7 @@ import { botSessionStarting } from '../bots'
 import { registerStreamIpc } from './streamIpc'
 import { registerUpdateIpc } from './updateIpc'
 import { registerWorktreeIpc } from './worktreeIpc'
+import { registerCloneIpc } from './cloneIpc'
 
 /** Oyakata's own: a question answered in a copy of the chat, over the box. */
 const BTW_COMMAND = { name: 'btw', description: 'Ask a side question without interrupting the chat', kind: 'command' as const }
@@ -458,6 +459,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   registerChangesIpc(ipcMain)
   registerPullRequestsIpc(ipcMain)
   registerWorktreeIpc(ipcMain)
+  registerCloneIpc(ipcMain)
   ipcMain.handle('preview:configurations', async (_event, folder: unknown) => {
     if (typeof folder !== 'string') return { entries: [] }
     try {

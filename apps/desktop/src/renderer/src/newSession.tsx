@@ -11,6 +11,7 @@ import {
   keysForPlatform,
   commandKey,
   folderKey,
+  parentFolder,
   type SetupStep,
   folderName,
   isScratchFolder,
@@ -37,6 +38,7 @@ import {
 import { ChipMenu, MenuItem, MenuList, SessionOptionsChips, useAgentCheck, useAgentUpdate } from './agents'
 import { AgentMark, BranchIcon } from './agentMark'
 import { AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
+import { CloneFromUrl } from './cloneFromUrl'
 import { useHalfPane } from './halfPane'
 import { useMissingGitHint } from './gitHead'
 import { t } from './i18n'
@@ -124,6 +126,7 @@ export function NewSessionPage(props: {
   const folderReady = !!session.cwd && !carriedScratch
   const ready = folderReady && !missing
   const [folderQuery, setFolderQuery] = useState('')
+  const [cloning, setCloning] = useState(false)
   const asSearchText = (path: string) => path.replace(/\\/g, '/').toLowerCase()
   const folderNeedle = asSearchText(folderQuery.trim())
   // Files for the agent to start with. A plain shell takes none (a pasted path would run as a
@@ -381,6 +384,22 @@ export function NewSessionPage(props: {
                   <span className="pi-label">{t('Choose a folder…')}</span>
                 </span>
               </button>
+              <button className="pick-item more" aria-expanded={cloning} onClick={() => setCloning((open) => !open)}>
+                <span className="pi-text">
+                  <span className="pi-label">{t('Clone from URL…')}</span>
+                </span>
+              </button>
+              {cloning && (
+                <CloneFromUrl
+                  startIn={parentFolder(folders[0])}
+                  onClose={() => setCloning(false)}
+                  onDone={(folder) => {
+                    setCloning(false)
+                    props.onPickFolder(folder)
+                    setFolderQuery('')
+                  }}
+                />
+              )}
             </div>
           </section>
         </div>
