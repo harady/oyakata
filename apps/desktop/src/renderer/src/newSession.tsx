@@ -683,7 +683,7 @@ function PullRequestChoice(props: { folder: string | undefined; text: string; on
   const result = seen?.text === text ? seen.result : null
   return (
     <>
-      <p className="wc-hint">{t('Works on the pull request’s own branch. The branch stays when the session is removed.')}</p>
+      <p className="wc-hint">{t('Works on the pull request’s own branch, or for one from a fork, on a local branch named pr-<number>. The branch stays when the session is removed.')}</p>
       <label className="wc-field">
         <span className="wc-label">{t('Pull request')}</span>
         <input value={text} placeholder={t('#42 or its URL')} spellCheck={false} aria-label={t('Pull request number or URL')} onChange={(e) => props.onText(e.target.value)} onKeyDown={props.keep} />

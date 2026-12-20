@@ -414,7 +414,7 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
         checked={props.settings?.editorFinalNewline === true}
         onChange={(on) => props.update((s) => updateSettings(s, { editorFinalNewline: on }))} />
       <SettingRow {...settingTarget('usage-visibility')} name={t('Subscription usage')} nameId="usage-visibility-label"
-        note={t('The bar skips hidden agents unless an active bot needs the usual account’s usage to check its limit.')}>
+        note={t('Hiding an agent removes it from the bar. Oyakata may still check its usual account’s usage, to keep an active bot within its limit.')}>
         <div className="stepper" role="group" aria-labelledby="usage-visibility-label">
           {USAGE_VENDORS.map((vendor) => (
             <label className="check" key={vendor}>
@@ -569,7 +569,7 @@ function BrowserSettings({ settings, update }: { settings?: AppSettings; update:
     <section aria-label={t('Built-in browser')}>
       <h3 className="setting-group">{t('Built-in browser')}</h3>
       <SettingRow {...settingTarget('browser-links')} name={t('Open web links in')} htmlFor="browser-links"
-        note={t('Hold Shift to use the other browser when opening a link from chat or a terminal.')}>
+        note={keysForPlatform(t('To open a link in the other browser, Shift+click it in a chat, or Ctrl+Shift+click it in a terminal.'))}>
         <select id="browser-links" value={settings?.browserLinksInApp ? 'built-in' : 'system'}
           onChange={(e) => update((s) => updateSettings(s, { browserLinksInApp: e.target.value === 'built-in' }))}>
           <option value="system">{t('System browser')}</option>
