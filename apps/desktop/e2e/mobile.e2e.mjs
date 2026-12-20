@@ -467,7 +467,7 @@ try {
   await card.getByRole('textbox', { name: 'What should change?' }).fill('Read the file first.')
   await explainDenial.click()
   check('a denial on the phone includes its reason', await until(async () =>
-    (await chat.innerText()).includes('Decision for review.txt: deny — Read the file first.'), 20_000))
+    (await chat.innerText()).includes('Decision for review.txt: deny — The user declined this in Oyakata and said: Read the file first.'), 20_000))
   await phone.goBack().catch(() => {})
   check('back goes to the list', await until(async () => (await phone.locator('.phone-sessions').count()) === 1))
 

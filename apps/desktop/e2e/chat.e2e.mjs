@@ -1799,7 +1799,7 @@ try {
   await card.getByRole('button', { name: 'Decline with reason' }).click()
   await card.getByRole('textbox', { name: 'What should change?' }).fill('Use an existing file.')
   await card.getByRole('button', { name: 'Decline with reason' }).click()
-  await chat.getByText('Decision for review.md: deny — Use an existing file.').waitFor({ timeout: 10_000 })
+  await chat.getByText('Decision for review.md: deny — The user declined this in Oyakata and said: Use an existing file.').waitFor({ timeout: 10_000 })
   check('the permission hook receives the reason in the denial', (await card.count()) === 0)
 
   // Answered in the terminal instead: the chat lets go of the question.
