@@ -40,6 +40,15 @@ easier one for a long name, and the only one when two share a name). \`oyakata s
 prints the same as JSON for a script; \`oyakata workbench list\` shows which sessions each workbench
 holds, and \`oyakata status\` checks that the app answers.
 
+## Set sessions out on a workbench
+
+    oyakata workbench new --name "<name>" [--session "<name or ID>"]...
+    oyakata workbench add "<workbench>" --session "<name or ID>" [--session ...]
+
+Makes a workbench with those sessions, or shows more sessions on one (up to 12 at once); one that
+is there already stays. The person's screen does not change, and a session that may do more than
+you is not moved. Nothing is taken off a workbench.
+
 ## Send another session a message
 
     oyakata session send --to "<name>" --message "<text>"

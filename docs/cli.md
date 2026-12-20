@@ -84,6 +84,14 @@ Lists the workbenches and the sessions each one shows.
 
 Renames the workbench that shows this session (the one on screen, if it shows the session).
 
+### `oyakata workbench new --name <name> [--session <name or ID>]...`
+
+Makes a workbench with the sessions given, and prints its ID. The workbench on screen does not change, so the person is not moved away from what they are looking at. The name must not be one a workbench has already. Up to 12 sessions at once; a session may stay on its other workbenches too.
+
+### `oyakata workbench add <workbench> --session <name or ID> [--session ...]`
+
+Shows more sessions on a workbench, given by its name or ID, in an empty pane or one split off the largest. A session already there stays where it is. Neither command moves a session that may do more than this session (the same rule as `session rename --session`), and neither takes a session off a workbench or changes how panes are laid out.
+
 ## Scheduled tasks
 
 The same tasks as the app's Scheduled page: an agent started at set times, with a prompt, in a folder, while the app runs. A task added by a command appears on the page, and can be edited there.
