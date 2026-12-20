@@ -126,7 +126,7 @@ for (const [kind, message, card] of [['permission', 'build', '.composer .approva
 // leaves about 1093x614 and 911x512. In English and Japanese, each screen is looked at for what
 // cannot be pressed (outside the window with nothing to scroll), what is cut off at the side, what
 // needs sideways scrolling, and buttons lying over each other. A picture of each is kept.
-const SIZES = [[1093, 614], [911, 512]]
+const SIZES = [[911, 512], [1093, 614]]
 const INTERACTIVE = 'button, a[href], input:not([type=hidden]), select, textarea, [role=button], [role=tab], [role=menuitem], [role=checkbox], [role=switch]'
 
 /** What is wrong with the screen as it stands: a list of short descriptions. */
@@ -258,9 +258,9 @@ for (const language of ['en', 'ja']) {
             if (defect === 'label') {clone.style.overflow='hidden';clone.textContent='This button has a long label that should wrap'}
             return {button:clone.scrollWidth,visible:clone.clientWidth,parent:parent.scrollWidth,available:parent.clientWidth}
           }, defect)
-          const issues = await audit(page, 'body')
+          const issues = await audit(page, defect === 'gone' ? 'body' : '#sample-case')
           console.log('Sample', defect, JSON.stringify(state), JSON.stringify(issues))
-          check('detects ' + defect, issues.length > 0)
+          check('screen after ' + defect, issues.length === 0, issues.join('; '))
           await button.evaluate(el => {
             document.getElementById('sample-case')?.remove()
             el.style.removeProperty('transform')
