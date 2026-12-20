@@ -355,6 +355,7 @@ if (args.includes('--no-session-persistence')) {
         const rid = 'r' + ++n
         asked.set(rid, 'background')
         const input = { file_path: 'later.txt', content: 'hi' }
+        await hook('SubagentStart', { agent_id: 'agent-bg', agent_type: 'general-purpose' })
         await hook('PermissionRequest', { tool_name: 'Write', tool_input: input, agent_id: 'agent-bg', agent_type: 'general-purpose' })
         out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'Write', input, tool_use_id: 'toolu_' + rid, agent_id: 'agent-bg' } })
         await reply('It works in the background.')
@@ -366,7 +367,13 @@ if (args.includes('--no-session-persistence')) {
         const color = { question: 'Which color?', header: 'Color', options: [{ label: 'Red', description: 'r' }, { label: 'Blue', description: 'b' }], multiSelect: false }
         const sizes = { question: 'Which sizes?', header: 'Sizes', options: [{ label: 'Small' }, { label: 'Large' }, { label: 'Huge' }], multiSelect: true }
         const input = { questions: text === 'ask' ? [color] : [color, sizes] }
-        out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input, tool_use_id: 'toolu_' + rid, requires_user_interaction: true } })
+        const child = text === 'ask two' ? { agent_id: 'agent-colors' } : {}
+        if (child.agent_id) {
+          mkdirSync(join(dir, id, 'subagents'), { recursive: true })
+          appendFileSync(join(dir, id, 'subagents', 'agent-agent-colors.meta.json'), JSON.stringify({ description: 'Check theme settings' }))
+          await hook('SubagentStart', { ...child, agent_type: 'Explore' })
+        }
+        out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input, tool_use_id: 'toolu_' + rid, requires_user_interaction: true, ...child } })
       } else if (text === 'plan') {
         const rid = 'r' + ++n
         const input = { plan: '# The plan\\n1. Write hello.txt' }
@@ -375,7 +382,8 @@ if (args.includes('--no-session-persistence')) {
           { type: 'tool_use', id: 'older_' + rid, name: 'ExitPlanMode', input: { plan: 'Older plan' } },
           { type: 'tool_use', id: 'toolu_' + rid, name: 'ExitPlanMode', input },
         ] } })
-        out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'ExitPlanMode', input, tool_use_id: 'toolu_' + rid } })
+        await hook('SubagentStart', { agent_id: 'agent-plan', agent_type: 'Planner' })
+        out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'ExitPlanMode', input, tool_use_id: 'toolu_' + rid, agent_id: 'agent-plan' } })
       } else if (text === 'write' || text === 'review another edit') {
         // As Claude Code does in its stream mode, both its hook and the stream are asked. The hook
         // is asked first here, so what it was told is known (it must not hold the prompt).
@@ -683,6 +691,7 @@ try {
   await box.press('Enter')
   const card = page.locator('.question-card')
   check('a question asked in the stream shows as a card', await until(async () => (await card.count()) === 1))
+  check('a parent question has no subagent line', await card.locator('.prompt-source').count() === 0)
   check('with no terminal to show', (await card.getByText('Show terminal').count()) === 0)
   check('its choices are numbered, with nothing to press after picking one', (await card.locator('.question-badge').allInnerTexts()).join(',') === '1,2' && (await card.getByRole('button', { name: 'Submit' }).count()) === 0)
   // Picked again at once (before the card goes on), a pick is taken back.
@@ -874,6 +883,7 @@ try {
   await box.fill('ask two')
   await box.press('Enter')
   check('of several questions, the first shows, saying where it is', await until(async () => (await card.count()) === 1 && (await card.locator('.question-steps').innerText()).includes('1 of 2')))
+  check('the question names its subagent and task', await until(async () => (await card.locator('.prompt-source').allTextContents()).join() === 'Explore · Check theme settings'))
   await card.getByRole('button', { name: /Red/ }).click()
   check('picking an answer goes on to the next', await until(async () => (await card.locator('.question-text').innerText()) === 'Which sizes?'))
   await card.getByRole('button', { name: /Small/ }).click()
@@ -932,6 +942,7 @@ try {
   const plan = page.locator('.plan-card')
   check('a plan asked in the stream shows with its choices', await until(async () => (await plan.getByRole('button', { name: 'Yes, and auto-accept edits' }).count()) === 1))
   check('the plan is shown', (await plan.innerText()).includes('Write hello.txt'))
+  check('the plan names its own subagent', await until(async () => (await plan.locator('.prompt-source').allTextContents()).join() === 'Planner'))
   await plan.getByRole('button', { name: 'Yes, and auto-accept edits' }).click()
   check('approving it goes back to the stream, in the mode chosen', await until(async () => (await page.locator('.chat-list').innerText()).includes('Plan approved (acceptEdits).')), (await page.locator('.chat-list').innerText()).slice(-400))
   check('the permission chip follows the mode the approval put it in', await until(async () => (await permissionChip.innerText()) === 'Accept edits'), await permissionChip.innerText())
@@ -990,6 +1001,7 @@ try {
   const later = page.locator('.composer .approval').filter({ hasText: 'later.txt' })
   await page.waitForTimeout(1500)
   check('what a background agent asks stays when the turn ends', (await later.count()) === 1 && !(await backgroundText()).includes('was told'), (await backgroundText()).slice(-300))
+  check('the permission still names the background agent', (await later.locator('.prompt-source').allTextContents()).join() === 'general-purpose')
   check('and the session still needs the person', (await statusWord()) === 'Needs you', await statusWord())
   await later.getByRole('button', { name: 'Yes', exact: true }).click()
   check('allowing it then reaches the background agent', await until(async () => (await backgroundText()).includes('The background agent wrote it.')), (await backgroundText()).slice(-300))

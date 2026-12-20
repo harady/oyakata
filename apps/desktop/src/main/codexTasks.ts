@@ -81,6 +81,13 @@ export class CodexTasks {
     return [...this.rows.values()].reverse().map((row) => row.view)
   }
 
+  /** Only a child thread already identified by this conversation can name a prompt. */
+  subagentName(threadId: string): string | undefined {
+    if (threadId === this.threadId) return
+    const task = this.rows.get(threadId)?.view
+    if (task?.kind === 'agent' && task.status === 'running') return task.description.replace(/\s+/g, ' ').trim() || undefined
+  }
+
   /** Takes what the server said; true when the list changed. */
   accept(event: CodexServerEvent): boolean {
     switch (event.kind) {

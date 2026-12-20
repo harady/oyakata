@@ -883,6 +883,7 @@ export function Composer(props: {
           key={approval.id}
           sessionId={session.id}
           questions={approval.questions}
+          subagent={approval.subagent}
           label={label}
           streamApproval={approval.viaStream ? approval : undefined}
           onShowTerminal={props.onShowTerminal}
@@ -892,6 +893,7 @@ export function Composer(props: {
           key={approval.id}
           sessionId={session.id}
           plan={approval.plan}
+          subagent={approval.subagent}
           label={label}
           streamApproval={approval.viaStream ? approval : undefined}
           onShowTerminal={props.onShowTerminal}

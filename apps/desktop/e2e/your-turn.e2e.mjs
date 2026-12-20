@@ -68,7 +68,7 @@ setInterval(() => {
   if (what === 'ask') {
     void post('UserPromptSubmit')
     setTimeout(async () => {
-      writeFileSync(cue + '.decision', await post('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'pnpm build' } }))
+      writeFileSync(cue + '.decision', await post('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'pnpm build' }, agent_id: 'build-helper', agent_type: 'Builder' }))
     }, 300)
   }
 }, 150)
@@ -229,6 +229,7 @@ try {
   check('the reply is typed to that session', await until(page, async () => read('s_first.typed').includes('Use the first name')), JSON.stringify(read('s_first.typed')))
   check('and the next one opens', await until(page, async () => (await titles()).join() === 'Second to wait'), (await titles()).join())
   const allow = box.locator('.approval').getByRole('button', { name: 'Yes', exact: true })
+  check('Your turn names the agent asking to build', await until(page, async () => (await box.locator('.approval .prompt-source').allTextContents()).join() === 'Builder'))
   check('with its request and the buttons to answer it', await until(page, async () => (await allow.count()) === 1))
   check('and, as it runs in a terminal, the way to it', (await box.getByText('Show terminal').count()) === 1)
   await shot('your-turn-2-approval.png')

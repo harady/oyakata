@@ -299,10 +299,11 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         item('started', { ...agent, id: 'done-1', kind: 'completed' })
         await reply('Started them.')
       } else if (text === 'review two changes') {
+        out({ method: 'item/started', params: { threadId, turnId: turn, item: { type: 'subAgentActivity', id: 'edit-child', kind: 'started', agentThreadId: 'edit-thread', agentPath: '/root/editor' } } })
         asked.set('first-command', 'first')
         asked.set('second-change', 'second')
         out({ method: 'item/commandExecution/requestApproval', id: 'first-command', params: { threadId, turnId: turn, itemId: 'cmd', command: 'echo first', reason: 'Check the first command' } })
-        out({ method: 'item/fileChange/requestApproval', id: 'second-change', params: { threadId, turnId: turn, itemId: 'patch', reason: 'Check the second change' } })
+        out({ method: 'item/fileChange/requestApproval', id: 'second-change', params: { threadId: 'edit-thread', turnId: turn, itemId: 'patch', reason: 'Check the second change' } })
         await waitForSignal(${JSON.stringify(sendThirdApproval)})
         asked.set('later-command', 'last')
         out({ method: 'item/commandExecution/requestApproval', id: 'later-command', params: { threadId, turnId: turn, itemId: 'later', command: 'echo later', reason: 'Check the later command' } })
@@ -456,6 +457,8 @@ async function checkBackgroundApprovals(app, page) {
   check('both decisions wait for a person in the background chat', !hasDecision('first-command') && !hasDecision('second-change') && await chip.innerText() === 'Workspace')
   await approvalCard.getByRole('button', { name: 'Review pending requests' }).click()
   const reviewed = approvalCard.getByRole('listitem')
+  check('only the child edit names its author in the batch', await reviewed.first().locator('.prompt-source').count() === 0 &&
+    (await reviewed.last().locator('.prompt-source').allTextContents()).join() === 'editor')
   check('the batch shows each command or change before asking for consent', await reviewed.count() === 2 &&
     (await reviewed.first().innerText()).includes('echo first') && (await reviewed.last().innerText()).includes('Check the second change'))
   await captureWindow(app, join(shotsDir, 'codex-pending-approval.png'))
