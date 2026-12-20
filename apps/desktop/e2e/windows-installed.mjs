@@ -51,7 +51,7 @@ async function visit(check) {
     page = context.pages()[0] ?? await context.waitForEvent('page')
     page.setDefaultTimeout(20000)
     await page.locator('.sidebar').waitFor()
-    await check(page)
+    await check(page, () => log)
   } finally {
     try {
       await page?.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
@@ -88,7 +88,7 @@ try {
     return form
   }
   configure('codex.exe')
-  await visit(async page => {
+  await visit(async (page, readLog) => {
     const form = await openDraft(page)
     const note = form.locator('.agent-next')
     await note.getByText('Codex is not installed here.', { exact: false }).first().waitFor()
@@ -111,12 +111,14 @@ try {
     const term = page.locator('.pane .xterm-rows:visible').first()
     await term.waitFor()
     const command = 'https://chatgpt.com/codex/install.ps1'
-    const screen = await term.innerText()
-    console.log('Installer terminal opened:', !!screen)
     await page.waitForFunction(url => [...document.querySelectorAll('.xterm-rows')].some(rows =>
       rows.innerText.replace(/\s/g, '').includes(url)), command, { polling: 200 }).catch(async error => {
-      const rendered = await term.innerText()
-      console.log('Terminal status:', ['PowerShell', 'ExecutionPolicy', 'https:', 'iex', 'error', 'failed', 'ended'].filter(word => rendered.includes(word)))
+      const rendered = (await term.innerText()).trim()
+      const pane = await page.locator('.pane').first().innerText()
+      const words = ['PowerShell', 'PS ', 'ExecutionPolicy', 'https:', 'iex', 'error', 'failed', 'ended', 'trust', 'exit', 'start', 'allow', 'install', 'shell', 'not found', 'unavailable', 'denied', 'restart', 'running', 'session', 'terminal', 'ENOENT', 'host', 'folder', 'connected', 'missing', 'sign in']
+      const matches = text => words.filter(word => text.toLowerCase().includes(word.toLowerCase()))
+      console.log('Terminal status:', rendered.length, matches(rendered), 'Pane:', matches(pane))
+      console.log('Diagnostics:', ['pty', 'spawn', 'powershell', 'error', 'failure', 'enoent', 'conpty'].filter(word => readLog().toLowerCase().includes(word)))
       throw error
     })
     console.log('The terminal offers the official installation command')
