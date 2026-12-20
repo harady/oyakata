@@ -78,7 +78,7 @@ export interface BrowserDownload {
 
 export type BrowserDownloadAction = 'cancel' | 'open' | 'reveal' | 'dismiss'
 export type BrowserSiteDataResult = 'cleared' | 'site-changed' | 'failed'
-export type BrowserShortcut = 'find' | 'address' | 'new-tab' | 'annotate'
+export type BrowserShortcut = 'find' | 'address' | 'new-tab' | 'annotate' | 'area-next' | 'area-previous'
 
 /** The phone's page: open or not, and on which port of this computer (see main/mobile.ts). */
 export interface MobileStatus {

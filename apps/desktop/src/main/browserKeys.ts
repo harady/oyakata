@@ -4,7 +4,7 @@
 
 import { matchShortcutWith, type ShortcutId, type ShortcutKeyChoices } from '@oyakata/core'
 
-export type BrowserKey = 'copy-url' | 'reopen' | 'annotate' | 'find' | 'address' | 'new-tab'
+export type BrowserKey = 'copy-url' | 'reopen' | 'annotate' | 'find' | 'address' | 'new-tab' | 'area-next' | 'area-previous'
 
 /** The parts of an Electron key press that matter here. */
 export interface BrowserInput {
@@ -25,6 +25,8 @@ const CHOSEN: Partial<Record<ShortcutId, BrowserKey>> = {
   findInTerminal: 'find',
   newTerminalTab: 'new-tab',
   copyPageUrl: 'copy-url',
+  nextArea: 'area-next',
+  previousArea: 'area-previous',
 }
 
 /**
@@ -40,6 +42,11 @@ export function browserKeyFor(input: BrowserInput, choices: ShortcutKeyChoices |
     }, choices, platform === 'darwin')
     const asked = id && choices[id] ? CHOSEN[id] : undefined
     if (asked) return asked
+  }
+  // F6 and Shift+F6 take the keyboard out of the page, on to the next area of the window.
+  if (input.key === 'F6' && !input.control && !input.alt && !input.meta) {
+    const id = input.shift ? 'previousArea' : 'nextArea'
+    return choices?.[id] ? null : CHOSEN[id] ?? null
   }
   const primary = platform === 'darwin' ? input.meta && !input.control : input.control && !input.meta
   if (!primary || input.alt) return null
