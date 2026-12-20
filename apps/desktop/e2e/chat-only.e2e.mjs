@@ -1093,7 +1093,7 @@ try {
   await sidePanel.getByRole('button', { name: 'Put in the message box' }).click()
   check('Put in the message box closes the panel and quotes the question and answer in the box', (await until(async () => (await sidePanel.count()) === 0)) && (await messageBox.inputValue()).startsWith('> which file was it?') && (await messageBox.inputValue()).includes('Side answer: which file was it?'), await messageBox.inputValue())
   await messageBox.fill('')
-  await page.keyboard.press('Control+;')
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+;' : 'Control+;')
   check('Ctrl+; opens the panel again, with the earlier answers kept', (await until(async () => (await sidePanel.count()) === 1)) && (await sidePanel.locator('.side-pager').count()) === 1)
   await sidePanel.getByRole('button', { name: 'Close side chat' }).click()
   check('closing it takes the panel away', await until(async () => (await sidePanel.count()) === 0))
