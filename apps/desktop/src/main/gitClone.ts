@@ -1,0 +1,87 @@
+// Cloning a repository from a Git address, for a session's first folder (the page asks for the
+// address and a folder to put it in). The address comes from outside, so git is started with it as
+// one argument, never through a shell, after cloneAddress has taken it (https or ssh, nothing that
+// begins with a dash). Git never asks for a password: what it says is shown as it is, with any
+// password of an address hidden, and a password is not left in the clone's remote. Cancelling takes
+// away only the folder this made.
+
+import { existsSync, lstatSync, statSync } from 'node:fs'
+import { isAbsolute, join, resolve, sep } from 'node:path'
+import { addressHasPassword, addressWithoutPassword, cloneAddress, cloneArgs, cloneProgress, hidePassword, isNetworkPath } from '@oyakata/core'
+import { removeFolderSync } from './removeFolder.ts'
+
+export type CloneResult = { ok: true; folder: string } | { ok: false; error: string; cancelled?: boolean }
+export interface CloneProgress { step: string; percent: number | null }
+
+/** A program started: its output as it comes, how it ends, and a way to stop it. */
+export interface CloneProcess {
+  onOutput(listener: (text: string) => void): void
+  onEnd(listener: (code: number | null, error?: string) => void): void
+  kill(): void
+}
+export type CloneStart = (args: string[], cwd: string) => CloneProcess
+
+const REASON: Record<string, string> = {
+  empty: 'Enter a Git address.',
+  option: 'That is not a Git address.',
+  scheme: 'Only https and ssh addresses can be cloned.',
+  invalid: 'That is not a Git address.',
+}
+const TAIL = 4000
+
+/** What git said last, as lines (its progress lines left out), with any password hidden. */
+function said(output: string): string {
+  const lines = output.split(/[\r\n]+/).map((l) => l.trim()).filter((l) => l && !/^(Receiving|Resolving|Counting|Compressing|Updating|remote: (Counting|Compressing|Total|Enumerating))/.test(l))
+  return hidePassword(lines.slice(-6).join('\n'))
+}
+
+export interface RunningClone {
+  /** The end: the folder cloned, or what went wrong. */
+  done: Promise<CloneResult>
+  /** Stops it and takes away the folder it made. */
+  cancel(): void
+}
+
+/** Clones `address` into a new folder in `parent`, named after the repository. Refuses a folder that is there already. */
+export function cloneRepository(address: unknown, parent: unknown, onProgress: (p: CloneProgress) => void, start: CloneStart): RunningClone {
+  const refuse = (error: string): RunningClone => ({ done: Promise.resolve({ ok: false, error }), cancel: () => {} })
+  const taken = cloneAddress(address)
+  if (!taken.ok) return refuse(REASON[taken.reason] ?? REASON.invalid!)
+  if (typeof parent !== 'string' || !isAbsolute(parent) || isNetworkPath(parent)) return refuse('Choose the folder to put it in.')
+  const into = resolve(parent)
+  try {
+    if (!statSync(into).isDirectory()) return refuse('Choose the folder to put it in.')
+  } catch {
+    return refuse('That folder is not there.')
+  }
+  const folder = join(into, taken.name)
+  // Whatever is at that name, a file, a folder or a broken link, is not ours to write into or to take away.
+  if (existsSync(folder) || lstatSync(folder, { throwIfNoEntry: false })) return refuse('A folder or file of that name is there already.')
+
+  let cancelled = false
+  let output = ''
+  let child: CloneProcess | null = null
+  const done = new Promise<CloneResult>((finish) => {
+    const clean = () => {
+      // Only the folder this started, and only inside the folder asked for.
+      if (!resolve(folder).startsWith(into.endsWith(sep) ? into : into + sep)) return
+      try { removeFolderSync(folder, 5) } catch { /* left for the person: the message says where */ }
+    }
+    const fail = (error: string) => { clean(); finish({ ok: false, error, ...(cancelled ? { cancelled: true } : {}) }) }
+    child = start(cloneArgs(taken.url, folder), into)
+    child.onOutput((text) => {
+      output = (output + text).slice(-TAIL)
+      const p = cloneProgress(text)
+      if (p) onProgress(p)
+    })
+    child.onEnd((code, error) => {
+      if (cancelled) return fail('Cancelled.')
+      if (code !== 0) return fail(error ? hidePassword(error) : said(output) || 'Git could not clone it.')
+      if (!addressHasPassword(taken.url)) return finish({ ok: true, folder })
+      // Not left in the clone's settings.
+      const set = start(['-C', folder, 'remote', 'set-url', 'origin', addressWithoutPassword(taken.url)], into)
+      set.onEnd((setCode) => (setCode === 0 ? finish({ ok: true, folder }) : fail('The clone was made, but its address could not be cleaned of the password.')))
+    })
+  })
+  return { done, cancel: () => { cancelled = true; child?.kill() } }
+}

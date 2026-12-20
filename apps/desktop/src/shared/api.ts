@@ -758,6 +758,12 @@ export interface OyakataApi {
    */
   onOwnedTerminals(listener: (sessionIds: string[]) => void): () => void
   pickFolder(): Promise<string | null>
+  /** Clones a Git address (https or ssh) into a new folder in `parent`: the folder, or git's own words when it cannot. */
+  cloneRepository(address: string, parent: string): Promise<{ ok: true; folder: string } | { ok: false; error: string; cancelled?: boolean }>
+  /** Stops the clone this window is making, and takes away the folder it made. */
+  cancelClone(): Promise<void>
+  /** Where the clone is, as git says it. */
+  onCloneProgress(listener: (progress: { step: string; percent: number | null }) => void): () => void
   /** Makes a folder of its own for a session started without a project. */
   createScratchFolder(): Promise<string>
   /** Asks for files to attach; empty when none were chosen. */

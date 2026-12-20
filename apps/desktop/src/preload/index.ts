@@ -204,6 +204,13 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('pty:owns', handler)
   },
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
+  cloneRepository: (address, parent) => ipcRenderer.invoke('git:clone', address, parent),
+  cancelClone: () => ipcRenderer.invoke('git:clone-cancel'),
+  onCloneProgress: (listener) => {
+    const handler = (_e: IpcRendererEvent, progress: { step: string; percent: number | null }) => listener(progress)
+    ipcRenderer.on('git:clone-progress', handler)
+    return () => ipcRenderer.removeListener('git:clone-progress', handler)
+  },
   createScratchFolder: () => ipcRenderer.invoke('scratch:create'),
   agentMissing: (vendor, command, refresh) => ipcRenderer.invoke('agent:missing', vendor, command, refresh === true),
   checkAgent: (vendor, command, force, cwd, light, account) => ipcRenderer.invoke('agent:check', vendor, command, force === true, cwd, light === true, account),

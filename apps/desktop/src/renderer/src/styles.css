@@ -1395,6 +1395,14 @@ button.p-branch:hover { text-decoration: underline; }
 .pick-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .pick-item[aria-checked='true'] { background: var(--accent-soft); }
 .pick-item.more { color: var(--muted); border-top: 1px solid var(--line); border-radius: 0 0 6px 6px; margin-top: 2px; }
+.clone-form { display: flex; flex-direction: column; gap: 5px; padding: 6px 4px 2px; border-top: 1px solid var(--line); }
+.clone-form .pick-filter { margin-bottom: 0; }
+.clone-place { display: flex; gap: 6px; }
+.clone-place .pick-filter { flex: 1 1 auto; min-width: 0; }
+.clone-place button, .clone-actions button:not(.primary) { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 6px 12px; color: inherit; font: inherit; }
+.clone-actions { display: flex; gap: 6px; }
+.clone-form .hint { overflow-wrap: anywhere; white-space: pre-wrap; }
+.clone-problem, .clone-error { color: var(--warn); }
 .pick-item.agent.missing .pi-label { color: var(--muted); }
 /* What to do next for the agent chosen, under the list. */
 .agent-next { margin: 8px 4px 0; font-size: 12px; color: var(--muted); line-height: 1.5; }

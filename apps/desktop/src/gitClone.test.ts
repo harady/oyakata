@@ -1,0 +1,137 @@
+// Cloning from a Git address hands git only what it should, hides a password, and takes away only what it made (see main/gitClone.ts).
+
+import { strict as assert } from 'node:assert'
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import { cloneRepository, type CloneProcess, type CloneStart } from './main/gitClone.ts'
+import { removeFolderSync } from './main/removeFolder.ts'
+
+const base = mkdtempSync(join(tmpdir(), 'oyakata-clone-'))
+after(() => removeFolderSync(base, 5))
+
+/** A git that is not run: it makes the folder as clone does, says what it is told to, and ends as it is told to. */
+function fake(says: string[], code: number | null, keep = false) {
+  const runs: { args: string[]; cwd: string }[] = []
+  let end: ((code: number | null, error?: string) => void) | null = null
+  let killed = 0
+  const start: CloneStart = (args, cwd) => {
+    runs.push({ args, cwd })
+    const process_: CloneProcess = {
+      onOutput: (listener) => { setImmediate(() => says.forEach(listener)) },
+      onEnd: (listener) => {
+        end = listener
+        const dest = args[args.indexOf('--') + 2]
+        if (args.includes('clone') && dest) { mkdirSync(join(dest, '.git'), { recursive: true }); writeFileSync(join(dest, 'file.txt'), 'x') }
+        if (!keep) setImmediate(() => listener(code))
+      },
+      kill: () => { killed++; setImmediate(() => end?.(null)) },
+    }
+    return process_
+  }
+  return { start, runs, killed: () => killed }
+}
+const parent = (name: string) => { const p = join(base, name); mkdirSync(p, { recursive: true }); return p }
+const quiet = () => {}
+
+test('git gets the address and the new folder as separate arguments after --, run in the folder asked for', async () => {
+  const into = parent('plain')
+  const f = fake(["Cloning into 'app'...\n"], 0)
+  const result = await cloneRepository('https://github.com/owner/app.git', into, quiet, f.start).done
+  assert.deepEqual(result, { ok: true, folder: join(into, 'app') })
+  assert.equal(f.runs.length, 1)
+  const args = f.runs[0]!.args
+  assert.deepEqual(args.slice(-3), ['--', 'https://github.com/owner/app.git', join(into, 'app')])
+  assert.equal(f.runs[0]!.cwd, into)
+  assert.ok(args.includes('protocol.allow=never'))
+})
+
+test('an address that is not https or ssh, or begins with a dash, never starts git', async () => {
+  const into = parent('refused')
+  for (const a of ['--upload-pack=calc', '-oProxyCommand=calc', 'ext::sh -c calc', 'file:///etc', 'http://github.com/o/r.git', 'https://github.com/o/r.git; calc', '', undefined, 7]) {
+    const f = fake([], 0)
+    const result = await cloneRepository(a, into, quiet, f.start).done
+    assert.equal(result.ok, false, String(a))
+    assert.equal(f.runs.length, 0, String(a))
+  }
+})
+
+test('a folder that is not there, or not a full path, never starts git', async () => {
+  for (const p of [join(base, 'nowhere'), 'relative/folder', '', null, join(base, 'plain', 'app', 'file.txt')]) {
+    const f = fake([], 0)
+    const result = await cloneRepository('https://github.com/o/r.git', p, quiet, f.start).done
+    assert.equal(result.ok, false, String(p))
+    assert.equal(f.runs.length, 0, String(p))
+  }
+})
+
+test('a name that is there already stops it, and what is there is not touched', async () => {
+  const into = parent('taken')
+  mkdirSync(join(into, 'r'))
+  writeFileSync(join(into, 'r', 'mine.txt'), 'mine')
+  writeFileSync(join(into, 'plainfile'), 'mine')
+  for (const url of ['https://github.com/o/r.git', 'https://github.com/o/plainfile.git']) {
+    const f = fake([], 0)
+    const result = await cloneRepository(url, into, quiet, f.start).done
+    assert.equal(result.ok, false)
+    assert.equal(f.runs.length, 0)
+  }
+  assert.ok(existsSync(join(into, 'r', 'mine.txt')))
+  assert.ok(existsSync(join(into, 'plainfile')))
+})
+
+test('a clone that fails says what git said, a password hidden, and the folder it made goes', async () => {
+  const into = parent('failed')
+  const f = fake(["Cloning into 'r'...\n", 'fatal: unable to access https://user:secret@example.com/o/r.git/: The requested URL returned error: 401\n'], 128)
+  const result = await cloneRepository('https://user:secret@example.com/o/r.git', into, quiet, f.start).done
+  assert.equal(result.ok, false)
+  if (result.ok) return
+  assert.match(result.error, /returned error: 401/)
+  assert.doesNotMatch(result.error, /secret/)
+  assert.doesNotMatch(result.error, /user:/)
+  assert.equal(existsSync(join(into, 'r')), false)
+})
+
+test('git that cannot be started says so, and nothing is left', async () => {
+  const into = parent('nogit')
+  const start: CloneStart = () => ({ onOutput: () => {}, onEnd: (l) => { setImmediate(() => l(null, 'spawn git ENOENT')) }, kill: () => {} })
+  const result = await cloneRepository('https://github.com/o/r.git', into, quiet, start).done
+  assert.equal(result.ok, false)
+  assert.equal(existsSync(join(into, 'r')), false)
+})
+
+test('a password in the address is taken out of the clone\'s remote, and shown nowhere', async () => {
+  const into = parent('password')
+  const f = fake(["Cloning into 'r'...\n"], 0)
+  const result = await cloneRepository('https://ghp_token123@github.com/o/r.git', into, quiet, f.start).done
+  assert.deepEqual(result, { ok: true, folder: join(into, 'r') })
+  assert.equal(f.runs.length, 2)
+  assert.deepEqual(f.runs[1]!.args, ['-C', join(into, 'r'), 'remote', 'set-url', 'origin', 'https://github.com/o/r.git'])
+  assert.doesNotMatch(JSON.stringify(result), /token123/)
+})
+
+test('an address without a password runs git once', async () => {
+  const into = parent('nopassword')
+  const f = fake([], 0)
+  await cloneRepository('git@github.com:o/r.git', into, quiet, f.start).done
+  assert.equal(f.runs.length, 1)
+})
+
+test('cancelling stops git and takes away the folder it made, and only that', async () => {
+  const into = parent('cancel')
+  mkdirSync(join(into, 'other'))
+  writeFileSync(join(into, 'other', 'mine.txt'), 'mine')
+  const f = fake(['Receiving objects:  10% (1/10)\r'], 0, true)
+  const seen: number[] = []
+  const running = cloneRepository('https://github.com/o/big.git', into, (p) => p.percent !== null && seen.push(p.percent), f.start)
+  await new Promise((r) => setTimeout(r, 20))
+  assert.ok(existsSync(join(into, 'big')))
+  running.cancel()
+  const result = await running.done
+  assert.deepEqual(result, { ok: false, error: 'Cancelled.', cancelled: true })
+  assert.equal(f.killed(), 1)
+  assert.equal(existsSync(join(into, 'big')), false)
+  assert.ok(existsSync(join(into, 'other', 'mine.txt')))
+  assert.deepEqual(seen, [10])
+})
