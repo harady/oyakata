@@ -1,0 +1,106 @@
+# Opens the released macOS app on one of GitHub's own Macs (Apple silicon), as a person who has just
+# downloaded it would, and runs the smallest screen checks on this repository's build there. It runs only
+# when asked for:
+#
+#   gh workflow run mac-check.yml                          the newest release
+#   gh workflow run mac-check.yml -f tag=v0.1.20           that release
+#
+# What it sees: the signature and notarization of the disk image and the app, with the mark a browser puts
+# on a download (com.apple.quarantine); that the installed app starts on a temporary data folder and
+# shows its first screen; that the checks launch, chat-only and terminal pass on macOS. What it cannot
+# see: the question macOS asks when an app is opened for the first time by a person (the program is
+# started from a script here, not by double-clicking), and an Intel Mac.
+name: Mac check
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'The release to open (v0.1.20). Empty: the newest'
+        default: ''
+  push:
+    branches: [ci/mac-check]
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Download the disk image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ -z "$TAG" || "$TAG" =~ ^v[0-9][0-9.]*$ ]] || { echo "The release is given as v0.1.20"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/download"
+          gh release download ${TAG:+"$TAG"} --repo "$GITHUB_REPOSITORY" --pattern '*-arm64.dmg' --dir "$RUNNER_TEMP/download"
+          ls -l "$RUNNER_TEMP/download" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Mark it as a browser does
+        run: |
+          dmg="$(ls "$RUNNER_TEMP"/download/*.dmg)"
+          xattr -w com.apple.quarantine "0083;$(printf '%x' "$(date +%s)");Safari;" "$dmg"
+          xattr -l "$dmg"
+      - name: Signature and notarization of the disk image
+        run: |
+          dmg="$(ls "$RUNNER_TEMP"/download/*.dmg)"
+          codesign --verify --verbose=2 "$dmg" 2>&1 || true
+          spctl --assess --type open --context context:primary-signature --verbose=4 "$dmg" 2>&1 || true
+          xcrun stapler validate "$dmg" 2>&1 || true
+      - name: Install, and see the signature and notarization of the app
+        run: |
+          dmg="$(ls "$RUNNER_TEMP"/download/*.dmg)"
+          hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$RUNNER_TEMP/volume"
+          app="$(ls -d "$RUNNER_TEMP"/volume/*.app | head -1)"
+          ditto "$app" "/Applications/$(basename "$app")"
+          hdiutil detach "$RUNNER_TEMP/volume" -force
+          installed="/Applications/$(basename "$app")"
+          # A copy made by a person's drag keeps the mark of the download.
+          xattr -r -w com.apple.quarantine "0083;$(printf '%x' "$(date +%s));Safari;" "$installed"
+          echo "APP=$installed" >> "$GITHUB_ENV"
+          codesign --verify --deep --strict --verbose=2 "$installed" 2>&1
+          codesign -dv --verbose=2 "$installed" 2>&1 | grep -E "Authority|TeamIdentifier|Identifier|flags|Timestamp" || true
+          spctl --assess --type exec --verbose=4 "$installed" 2>&1
+          xcrun stapler validate "$installed" 2>&1
+          lipo -archs "$installed/Contents/MacOS/"* 2>&1 | head -3
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Start the installed app
+        working-directory: apps/desktop
+        run: |
+          program="$(ls "$APP"/Contents/MacOS/* | head -1)"
+          node e2e/installed-app.mjs "$program" "$GITHUB_WORKSPACE/.scratch/mac"
+      - name: Fetch Electron
+        working-directory: apps/desktop
+        run: node -e "require('electron')"
+      - run: pnpm build
+        env:
+          OYAKATA_E2E_TURN: '0'
+      - name: Run the checks on macOS
+        working-directory: apps/desktop
+        env:
+          OYAKATA_E2E_TURN: '0'
+          OYAKATA_E2E_CHECK_MINUTES: '6'
+          OYAKATA_E2E_AGAIN: '3'
+        run: node e2e/run-all.mjs launch chat-only terminal
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pictures-mac
+          path: |
+            .scratch/mac/
+            .scratch/e2e/
+            .scratch/e2e-first/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
