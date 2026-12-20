@@ -20,9 +20,11 @@ export function useConversationGone(stopped: Session | null, command: string): b
   const sessionId = stopped?.id
   const vendor = stopped?.vendor
   const id = stopped?.vendorSessionId ?? stopped?.forkOf
-  const [gone, setGone] = useState(false)
+  // Of which session and conversation it was found: another tab shown since has its own answer.
+  const key = sessionId + '\n' + id
+  const [gone, setGone] = useState<string>()
   useEffect(() => {
-    setGone(false)
+    setGone(undefined)
     if (!sessionId || !id || (vendor !== 'claude' && vendor !== 'codex')) return
     let over = false
     const look = async () => {
@@ -31,7 +33,7 @@ export function useConversationGone(stopped: Session | null, command: string): b
         if (over) return
         if (!saysNoConversation(vendor, terminals.exitError(sessionId) ?? terminals.screenLines(sessionId).join('\n'), id)) continue
         const none = await window.oyakata.conversationGone(vendor, id, command).catch(() => false)
-        if (!over) setGone(none)
+        if (!over && none) setGone(key)
         return
       }
     }
@@ -39,8 +41,8 @@ export function useConversationGone(stopped: Session | null, command: string): b
     return () => {
       over = true
     }
-  }, [sessionId, vendor, id, command])
-  return gone
+  }, [sessionId, vendor, id, command, key])
+  return gone === key
 }
 
 export function ConversationGoneBar(props: { session: Session; onStartFresh: () => void }) {

@@ -380,7 +380,7 @@ export function ChatView(props: {
         {showEmpty ? (
           // The first message on its way: the agent is starting, not waiting to be written to.
           <p className={`chat-empty${loaded || firstWaiting ? '' : ' loading'}`}>
-            {firstWaiting ? t('Starting {agent}…', { agent: label }) : sent.length ? '' : loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : t('Loading the conversation…')}
+            {firstWaiting ? t('Starting {agent}…', { agent: label }) : sent.length || props.conversationGone ? '' : loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : t('Loading the conversation…')}
           </p>
         ) : (
           <>

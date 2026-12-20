@@ -206,14 +206,14 @@ try {
     }
     const told = await until(async () => (await bar.count()) === 1, 10000)
     await shot(c.id)
-    const agent = c.vendor === 'claude' ? 'Claude Code' : 'Codex'
+    const agent = c.vendor === 'claude' ? 'Claude' : 'Codex'
     check(`${c.title}: it says that there is no record`, told && (await bar.innerText()).includes(`${agent} found no record of this conversation.`), told ? await bar.innerText() : 'nothing is shown')
     if (!told) continue
     check(`${c.title}: only Claude Code is said to delete old ones`, (await bar.innerText()).includes('30 days') === (c.vendor === 'claude'), await bar.innerText())
-    if (c.chat) check(`${c.title}: the chat does not point to Restart`, (await page.locator('.composer-stopped').count()) === 0)
+    if (c.chat) check(`${c.title}: the chat points neither to Restart nor to its message box`, (await page.locator('.composer-stopped').count()) === 0 && !(await page.locator('.chat-empty').innerText()).trim(), await page.locator('.chat').innerText())
     await bar.getByRole('button', { name: 'New conversation' }).click()
     check(`${c.title}: a new conversation starts in the same tab`, await until(() => starts(c.id).length === 2 && starts(c.id)[1].resumed === null), JSON.stringify(starts(c.id)))
-    check(`${c.title}: and nothing more is said`, await until(async () => (await bar.count()) === 0 && (await stopped.count()) === 0) && saved(c.id).vendorSessionId !== c.conversation, JSON.stringify(saved(c.id)))
+    check(`${c.title}: and nothing more is said`, await until(async () => (await bar.count()) === 0 && (await stopped.count()) === 0 && saved(c.id).vendorSessionId !== c.conversation), JSON.stringify(saved(c.id)))
     if (c.chat) {
       const box = page.locator('.composer textarea')
       check(`${c.title}: a message can be typed`, await until(() => box.isEnabled()))
