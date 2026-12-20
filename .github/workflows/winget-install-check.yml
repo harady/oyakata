@@ -54,53 +54,53 @@ jobs:
             $armHash = ($arm.digest -replace '^sha256:', '').ToUpper()
             $date = ([datetime]$assets.publishedAt).ToString('yyyy-MM-dd')
             $base = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$version"
-            Set-Content "$dir/harady.Oyakata.yaml" @"
-          PackageIdentifier: harady.Oyakata
-          PackageVersion: $version
-          DefaultLocale: en-US
-          ManifestType: version
-          ManifestVersion: 1.10.0
-          "@
-            Set-Content "$dir/harady.Oyakata.locale.en-US.yaml" @"
-          PackageIdentifier: harady.Oyakata
-          PackageVersion: $version
-          PackageLocale: en-US
-          Publisher: harady
-          PublisherUrl: https://github.com/harady
-          PackageName: Oyakata
-          PackageUrl: https://github.com/$env:GITHUB_REPOSITORY
-          License: MIT
-          LicenseUrl: https://github.com/$env:GITHUB_REPOSITORY/blob/main/LICENSE
-          ShortDescription: Arrange your coding agents by job.
-          Moniker: oyakata
-          Tags:
-          - ai
-          - coding-agent
-          - terminal
-          ReleaseNotesUrl: https://github.com/$env:GITHUB_REPOSITORY/releases/tag/v$version
-          ManifestType: defaultLocale
-          ManifestVersion: 1.10.0
-          "@
-            Set-Content "$dir/harady.Oyakata.installer.yaml" @"
-          PackageIdentifier: harady.Oyakata
-          PackageVersion: $version
-          InstallerType: nullsoft
-          Scope: user
-          InstallModes:
-          - interactive
-          - silent
-          UpgradeBehavior: install
-          ReleaseDate: $date
-          Installers:
-          - Architecture: x64
-            InstallerUrl: $base/Oyakata-Setup-$version.exe
-            InstallerSha256: $x64Hash
-          - Architecture: arm64
-            InstallerUrl: $base/Oyakata-Setup-$version-arm64.exe
-            InstallerSha256: $armHash
-          ManifestType: installer
-          ManifestVersion: 1.10.0
-          "@
+            Set-Content "$dir/harady.Oyakata.yaml" -Value @(
+              "PackageIdentifier: harady.Oyakata",
+              "PackageVersion: $version",
+              "DefaultLocale: en-US",
+              "ManifestType: version",
+              "ManifestVersion: 1.10.0"
+            )
+            Set-Content "$dir/harady.Oyakata.locale.en-US.yaml" -Value @(
+              "PackageIdentifier: harady.Oyakata",
+              "PackageVersion: $version",
+              "PackageLocale: en-US",
+              "Publisher: harady",
+              "PublisherUrl: https://github.com/harady",
+              "PackageName: Oyakata",
+              "PackageUrl: https://github.com/$env:GITHUB_REPOSITORY",
+              "License: MIT",
+              "LicenseUrl: https://github.com/$env:GITHUB_REPOSITORY/blob/main/LICENSE",
+              "ShortDescription: Arrange your coding agents by job.",
+              "Moniker: oyakata",
+              "Tags:",
+              "- ai",
+              "- coding-agent",
+              "- terminal",
+              "ReleaseNotesUrl: https://github.com/$env:GITHUB_REPOSITORY/releases/tag/v$version",
+              "ManifestType: defaultLocale",
+              "ManifestVersion: 1.10.0"
+            )
+            Set-Content "$dir/harady.Oyakata.installer.yaml" -Value @(
+              "PackageIdentifier: harady.Oyakata",
+              "PackageVersion: $version",
+              "InstallerType: nullsoft",
+              "Scope: user",
+              "InstallModes:",
+              "- interactive",
+              "- silent",
+              "UpgradeBehavior: install",
+              "ReleaseDate: $date",
+              "Installers:",
+              "- Architecture: x64",
+              "  InstallerUrl: $base/Oyakata-Setup-$version.exe",
+              "  InstallerSha256: $x64Hash",
+              "- Architecture: arm64",
+              "  InstallerUrl: $base/Oyakata-Setup-$version-arm64.exe",
+              "  InstallerSha256: $armHash",
+              "ManifestType: installer",
+              "ManifestVersion: 1.10.0"
+            )
             return $dir
           }
 
