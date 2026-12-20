@@ -230,22 +230,34 @@ function orderedCombo(combo: string): string {
   return [...MODIFIER_ORDER.filter((m) => parts.includes(m)), key].join('+')
 }
 
+/** The modifiers' signs on a Mac, in the order its menus write them. */
+const MAC_SIGNS = [['Ctrl', '⌃'], ['Alt', '⌥'], ['Shift', '⇧'], ['Cmd', '⌘']] as const
+
+/** Each combination in a text, its modifiers as a Mac's menus write them: `Cmd+Shift+L` is `⇧⌘L`. */
+function withMacSigns(text: string): string {
+  return text.replace(/\b(?:(?:Ctrl|Cmd|Alt|Shift)\+)+(click|クリック)?/g, (combo, click?: string) => {
+    const held = combo.split('+')
+    const signs = MAC_SIGNS.filter(([name]) => held.includes(name)).map(([, sign]) => sign).join('')
+    return click ? `${signs}+${click}` : signs
+  })
+}
+
 /**
  * Keys as written in the list (or a text that names them), as this computer's keyboard names
- * them: on a Mac, Cmd for Ctrl, except Control+Tab, which stays. A list of choices
- * (`Ctrl+L / Cmd+L`) loses the ones that then read the same.
+ * them: on a Mac, the signs its menus use, with Command for Ctrl, except Control+Tab, which
+ * stays. A list of choices (`Ctrl+L / Cmd+L`) loses the ones that then read the same.
  */
 export function keysForPlatform(text: string, mac: boolean = isMac()): string {
   if (!mac) return text
   const named = text.replace(/\bCtrl\+(?!(Shift\+)?Tab\b)/g, 'Cmd+')
-  if (!named.includes(' / ')) return named
+  if (!named.includes(' / ')) return withMacSigns(named)
   const seen = new Set<string>()
   return named.split(' / ').filter((one) => {
     const key = orderedCombo(one)
     if (seen.has(key)) return false
     seen.add(key)
     return true
-  }).join(' / ')
+  }).map(withMacSigns).join(' / ')
 }
 
 /**

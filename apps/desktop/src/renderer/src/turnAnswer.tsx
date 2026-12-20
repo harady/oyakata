@@ -3,7 +3,7 @@
 // phone's page (mobile/main.tsx) both show it; each says how a reply gets to the agent.
 
 import { useEffect, useState, type KeyboardEvent } from 'react'
-import { vendorById, type SessionStatus, type VendorId } from '@oyakata/core'
+import { keysForPlatform, vendorById, type SessionStatus, type VendorId } from '@oyakata/core'
 import * as approvals from './approvals'
 import { ApprovalCard, PlanCard, QuestionCard } from './chatCards'
 import { chatTerminal } from './chatTerminal'
@@ -106,7 +106,7 @@ export function TurnAnswer(props: {
       ) : (
         <div className="turn-write">
           <textarea rows={3} autoFocus={props.autoFocus} value={draft} aria-label={t('Reply to {title}', { title: session.title })}
-            placeholder={t('Write a reply ({key} sends)', { key: !modifierSends ? 'Enter' : window.oyakata.platform === 'darwin' ? '⌘+Enter' : 'Ctrl+Enter' })}
+            placeholder={t('Write a reply ({key} sends)', { key: !modifierSends ? 'Enter' : keysForPlatform('Ctrl+Enter') })}
             onChange={(e) => write(e.currentTarget.value)} onKeyDown={onKeyDown} />
           <button type="button" className="primary" disabled={busy || !draft.trim()} onClick={() => void send()}>{t('Send')}</button>
         </div>

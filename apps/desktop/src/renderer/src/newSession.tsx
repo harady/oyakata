@@ -939,8 +939,8 @@ function AgentOption(props: { vendor: VendorId; command: string; account?: strin
       <AgentMark vendor={props.vendor} size={16} />
       <span className="pi-text">
         <span className="pi-label">{props.vendor === 'shell' ? t('Shell') : v.label}</span>
+        {note && <span className="pi-hint">{note}</span>}
       </span>
-      {note && <span className="pi-hint">{note}</span>}
       {props.isDefault && <span className="pi-hint">{t('Default')}</span>}
       {props.checked && (
         <span className="pi-check" aria-hidden="true">

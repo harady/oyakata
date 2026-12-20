@@ -18,7 +18,10 @@ export function command(keys) {
   return MAC_MOVES[keys] ?? keys.replace(/^Control\+/, 'Meta+')
 }
 
-/** Keys as the app shows them (`Ctrl+Shift+K`), as it shows them on this computer: Cmd on a Mac, but Ctrl+Tab stays. */
+/** Keys as the app shows them (`Ctrl+Shift+K`), as it shows them on this computer: a Mac's signs (`⇧⌘K`), where Ctrl+Tab stays on Control. */
 export function shownKeys(text) {
-  return mac ? text.replace(/\bCtrl\+(?!(Shift\+)?Tab\b)/g, 'Cmd+') : text
+  if (!mac) return text
+  return text.replace(/\b((?:(?:Ctrl|Alt|Shift)\+)+)(Tab\b|click\b)?/g, (_, held, key = '') =>
+    (key === 'Tab' && held.includes('Ctrl') ? '⌃' : '') + (held.includes('Alt') ? '⌥' : '') + (held.includes('Shift') ? '⇧' : '') +
+    (key !== 'Tab' && held.includes('Ctrl') ? '⌘' : '') + (key === 'click' ? '+' : '') + key)
 }

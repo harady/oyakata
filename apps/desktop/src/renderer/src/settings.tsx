@@ -438,7 +438,7 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
           ))}
         </div>
       </SettingRow>
-      <SwitchRow {...settingTarget('send-key')} name={t('Send messages with')} says={window.oyakata.platform === 'darwin' ? t('⌘+Enter (Enter adds a new line)') : t('Ctrl+Enter (Enter adds a new line)')}
+      <SwitchRow {...settingTarget('send-key')} name={t('Send messages with')} says={keysForPlatform(t('Ctrl+Enter (Enter adds a new line)'))}
         checked={sendsWithModifierEnter(props.settings)}
         onChange={(on) => props.update((s) => updateSettings(s, { sendWithModifierEnter: on }))} />
       <SettingRow {...settingTarget('notifications')} name={t('Notifications')}

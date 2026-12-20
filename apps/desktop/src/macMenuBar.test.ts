@@ -1,0 +1,24 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import type { MenuItemConstructorOptions } from 'electron'
+import { macMenuBar } from './main/macMenuBar.ts'
+
+/** Every item with its submenus' items, but the lines between them. */
+function items(menu: MenuItemConstructorOptions[]): MenuItemConstructorOptions[] {
+  return menu.flatMap((item) => (item.type === 'separator' ? [] : [item, ...(Array.isArray(item.submenu) ? items(item.submenu) : [])]))
+}
+
+test('the macOS menu bar is in the app’s language, with the same items in each', () => {
+  const en = items(macMenuBar('en', 'Oyakata'))
+  const ja = items(macMenuBar('ja', 'Oyakata'))
+  assert.deepEqual(ja.map((i) => i.role), en.map((i) => i.role))
+  // An item without a label would be named by Electron, in English.
+  for (const item of en) assert.ok(item.label, item.role)
+  for (const item of ja.slice(1)) assert.match(item.label ?? '', /[\u3040-\u30ff\u4e00-\u9fff]/)
+})
+
+test('the macOS menu bar neither reloads the page nor opens its developer tools', () => {
+  const roles = items(macMenuBar('en', 'Oyakata')).map((i) => i.role)
+  for (const role of ['reload', 'forceReload', 'toggleDevTools'] as const) assert.ok(!roles.includes(role))
+  for (const role of ['copy', 'paste', 'quit', 'togglefullscreen'] as const) assert.ok(roles.includes(role))
+})

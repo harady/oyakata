@@ -371,7 +371,7 @@ export function ShortcutSheet(props: { choices?: ShortcutKeyChoices; onChoose: (
                           const pressed = capturedShortcut(e.nativeEvent)
                           if (!pressed || !s.id) return
                           const keys = normalizeKeyCombo(pressed.keys)
-                          if (!keys) setProblem(isMac() ? t('Use Cmd or Alt with another key.') : t('Use Ctrl or Alt with another key.'))
+                          if (!keys) setProblem(isMac() ? t('Use Command or Option with another key.') : t('Use Ctrl or Alt with another key.'))
                           else {
                             const taken = shortcutKeysTakenBy(s.id, keys, props.choices)
                             if (taken) setProblem(t('{keys} is already used for "{what}".', { keys: keysForPlatform(keys), what: t(taken) }))
@@ -786,7 +786,7 @@ export function JumpPalette(props: {
       {/* Under the rows: above them it would move them under a resting pointer, which picks one. */}
       {!!props.turns && !typed && !activity && (
         <button type="button" className="mini palette-turn" onClick={() => props.onYourTurn?.()}>
-          {t('Your turn')} <span className="turn-count">{props.turns}</span> <kbd>{platform === 'darwin' ? '⌘+Enter' : 'Ctrl+Enter'}</kbd>
+          {t('Your turn')} <span className="turn-count">{props.turns}</span> <kbd>{keysForPlatform('Ctrl+Enter')}</kbd>
         </button>
       )}
     </Overlay>
