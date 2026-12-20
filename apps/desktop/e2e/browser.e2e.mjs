@@ -392,10 +392,12 @@ try {
   const appRatio = await win.evaluate(() => window.devicePixelRatio)
   const zoomChip = (percent) => cachedPane.getByRole('button', { name: `Reset zoom (${percent}%)` })
   check('a page starts at 100% with no zoom shown', !await zoomChip(110).isVisible() && !await cachedPane.getByRole('button', { name: /^Reset zoom/ }).isVisible())
+  await app.evaluate(({ webContents }, url) => { const p = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === url); globalThis.__seen = []; p?.on('before-input-event', (_e, i) => globalThis.__seen.push(JSON.stringify([i.type, i.key, i.code, i.control]))) }, cached)
   await keyInPage(cached, '=')
   check('Ctrl+= makes the page one step bigger and shows the zoom', await until(win, async () =>
     await zoomChip(110).isVisible() && Math.abs((await inPage(cached, 'window.innerWidth')) - paneWidth / 1.1) < 3), String(await inPage(cached, 'window.innerWidth')))
   check('the other tab of the same site and the app keep their size', (await inPage(home, 'window.innerWidth')) === otherWidth && (await win.evaluate(() => window.devicePixelRatio)) === appRatio)
+  console.log('SEEN', await app.evaluate(() => globalThis.__seen.join(' ')))
   await keyInPage(cached, '=')
   check('a second step shows 125%', await until(win, async () => await zoomChip(125).isVisible() && Math.abs((await inPage(cached, 'window.innerWidth')) - paneWidth / 1.25) < 3))
   await keyInPage(cached, '-')
