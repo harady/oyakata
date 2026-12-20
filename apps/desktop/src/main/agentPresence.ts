@@ -1,5 +1,5 @@
 import { isAbsolute } from 'node:path'
-import { vendorById, type VendorId } from '@oyakata/core'
+import { agentShown, hasLaunchOptions, VENDORS, vendorById, vendorCommand, type AppSettings, type VendorId } from '@oyakata/core'
 import { isTestRun, programOnPath } from './hiddenRun.ts'
 import { takeLoginShellEnv } from './loginShellEnv.ts'
 
@@ -29,4 +29,18 @@ export async function agentInstalled(
   // shell, without treating it as a program that can be run directly for a sign-in check.
   if (process.platform === 'win32' && programOnPath(command, 'win32', process.env.PATH, '.PS1') !== false) return null
   return false
+}
+
+/** On first use only, prefer the one installed agent from the standard list. A file lookup
+ * is enough. Never start a CLI or guess between agents when a lookup is inconclusive. */
+export async function firstSessionAgent(
+  settings: AppSettings,
+  installed: (vendor: VendorId, command: string) => Promise<boolean | null> = agentInstalled,
+): Promise<VendorId | undefined> {
+  if (settings.defaultVendor) return
+  const candidates = VENDORS.filter(({ id }) => hasLaunchOptions(id) && agentShown(settings, id))
+  const results = await Promise.all(candidates.map(({ id }) => installed(id, vendorCommand(settings, id))))
+  if (results.includes(null)) return
+  const found = candidates.filter((_, i) => results[i])
+  return found.length === 1 ? found[0]?.id : undefined
 }

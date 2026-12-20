@@ -600,8 +600,8 @@ export interface OyakataApi {
   setOpenAtLogin(on: boolean): Promise<boolean | null>
   loadState(): Promise<unknown>
   rememberModel(vendor: VendorId, model: string): void
-  /** Whether the guide to a first session is shown: the first run with this data folder, until seen. */
-  firstRun(): Promise<boolean>
+  /** The first session guide and its suggested agent, or false once seen or on a later run. */
+  firstRun(): Promise<false | { agent?: VendorId }>
   /** The guide seen or put off: not shown again. */
   firstRunSeen(): Promise<void>
   /**
