@@ -5,6 +5,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import {
   askAnswerKeys,
   codexModelSwitchMenu,
+  DENIAL_REASON_MAX,
   isFeedbackChoice,
   screenChoices,
   selectorOpen,
@@ -540,6 +541,13 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
   const { request, label } = props
   const [busy, setBusy] = useState(false)
   const [reviewIds, setReviewIds] = useState<Set<string> | null>(null)
+  // This draft belongs to this request alone, never to the session's message queue.
+  const [reason, setReason] = useState<string | null>(null)
+  const explainButton = useRef<HTMLButtonElement>(null)
+  const back = () => {
+    setReason(null)
+    requestAnimationFrame(() => explainButton.current?.focus())
+  }
   const followLatest = useContext(FollowLatest)
   const reply = (a: Parameters<typeof approvals.answer>[1]) => {
     followLatest()
@@ -595,7 +603,23 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
         </span>}
       </div>
       {detail && <pre className="approval-detail">{detail}</pre>}
-      <div className="approval-actions">
+      {reason !== null ? (
+        <div className="approval-reason" onKeyDown={(event) => {
+          if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229) return
+          event.stopPropagation()
+          back()
+        }}>
+          <textarea autoFocus rows={2} maxLength={DENIAL_REASON_MAX} disabled={busy}
+            aria-label={t('What should change?')} placeholder={t('What should change?')}
+            value={reason} onChange={(e) => setReason(e.target.value)} />
+          <div className="approval-actions">
+            <button className="primary" disabled={busy || !reason.trim()} onClick={() => reply({ behavior: 'deny', reason: reason.trim() })}>
+              {t('Decline with reason')}
+            </button>
+            <button className="mini" disabled={busy} onClick={back}>{t('Back')}</button>
+          </div>
+        </div>
+      ) : <div className="approval-actions">
         <button className="primary" disabled={busy} onClick={() => reply({ behavior: 'allow' })}>
           {permissions ? t('Allow for this turn') : t('Yes')}
         </button>
@@ -608,9 +632,15 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
             </button>
           )
         })}
-        <button className="mini" disabled={busy} onClick={() => reply({ behavior: 'deny' })}>
-          {t('No')}
-        </button>
+        <span className="approval-no">
+          <button className="mini" disabled={busy} onClick={() => reply({ behavior: 'deny' })}>
+            {t('No')}
+          </button>
+          {request.canExplainDenial && (
+            <button ref={explainButton} className="mini" disabled={busy}
+              aria-label={t('Decline with reason')} title={t('Decline with reason')} onClick={() => setReason('')}>▾</button>
+          )}
+        </span>
         {group.length > 1 && <button className="mini" disabled={busy} onClick={() => setReviewIds(new Set(group.map((item) => item.id)))}>
           {t('Review pending requests')}
         </button>}
@@ -619,7 +649,7 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
             {t('Show terminal')}
           </button>
         )}
-      </div>
+      </div>}
     </div>
   )
 }

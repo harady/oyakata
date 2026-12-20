@@ -18,7 +18,7 @@
 // defensive: a line that cannot be understood is skipped, never fatal.
 
 import { parseAskQuestions, type AskQuestion, type AskSelection } from './agentPrompts.ts'
-import { parsePermissionRequest, type ApprovalAnswer, type ApprovalRequest } from './approval.ts'
+import { denialMessage, parsePermissionRequest, type ApprovalAnswer, type ApprovalRequest } from './approval.ts'
 import type { AgentHookEvent } from './status.ts'
 import { isValidOptionValue, launchOptionArgv, startLaunchOptions, type LaunchOptions } from './launch.ts'
 import type { ChatItem } from './chat.ts'
@@ -789,7 +789,7 @@ export const CLAUDE_NOT_ANSWERED = 'Nobody answered this in Oyakata before the t
 /** The line that gives the user's answer back to the stream. No answer allows nothing, and says that nobody answered. */
 export function claudeStreamAnswerLine(ask: ClaudeStreamAsk, request: ApprovalRequest, answer: ApprovalAnswer | null): string {
   if (!answer) return claudeDenyLine(ask.requestId, CLAUDE_NOT_ANSWERED)
-  if (answer.behavior === 'deny') return claudeDenyLine(ask.requestId, 'The user declined this in Oyakata.')
+  if (answer.behavior === 'deny') return claudeDenyLine(ask.requestId, denialMessage(ask.kind === 'permission' ? answer.reason : undefined))
   if (ask.kind === 'question') {
     return answer.behavior === 'answer' ? claudeQuestionAnswerLine(ask, answer.selections) : claudeDenyLine(ask.requestId, 'The user did not answer.')
   }
@@ -797,7 +797,7 @@ export function claudeStreamAnswerLine(ask: ClaudeStreamAsk, request: ApprovalRe
     if (answer.behavior !== 'plan') return claudeDenyLine(ask.requestId, 'Keep planning.')
     return claudePlanAnswerLine(ask, answer.approve ? { approve: true, ...(answer.mode ? { mode: answer.mode } : {}) } : { approve: false, feedback: answer.feedback })
   }
-  if (answer.behavior !== 'allow') return claudeDenyLine(ask.requestId, 'The user declined this in Oyakata.')
+  if (answer.behavior !== 'allow') return claudeDenyLine(ask.requestId, denialMessage())
   const picked = answer.suggestion === undefined ? undefined : request.suggestions[answer.suggestion]
   return controlAnswer(ask.requestId, { behavior: 'allow', updatedInput: ask.input, ...(picked ? { updatedPermissions: [picked.update] } : {}) })
 }

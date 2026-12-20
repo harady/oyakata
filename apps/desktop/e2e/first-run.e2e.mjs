@@ -127,7 +127,10 @@ try {
   // Someone who has used the app (a state is there, written before the mark existed): never the first run.
   writeFileSync(
     join(used, 'state.json'),
-    JSON.stringify({ version: 2, chosenPermissions: true, sessions: [], workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: null } }], activeWorkbenchId: 'wb' }),
+    JSON.stringify({
+      version: 2, chosenPermissions: true, sessions: [], workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: null } }], activeWorkbenchId: 'wb',
+      settings: { defaultVendor: 'codex', commands: { claude: signedIn, codex: missing, grok: missing, antigravity: missing } },
+    }),
   )
   app = await launch(used)
   page = await app.firstWindow()
@@ -136,6 +139,10 @@ try {
   await page.waitForTimeout(500)
   check('nor is the New session page opened for them', (await page.locator('.new-page').count()) === 0)
   check('and nothing is written for it', !existsSync(join(used, 'first-run.json')))
+  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.locator('.new-page .agent.missing[data-vendor="codex"]').waitFor()
+  check('an existing default is kept even if only another agent is installed',
+    await page.locator('.new-page .agent[data-vendor="codex"]').getAttribute('aria-checked') === 'true')
   await app.close()
 
   // The New session page says it beside each agent.

@@ -454,6 +454,7 @@ try {
     return seen
   }
   check('a Codex approval shows as a card in the chat', await askFor())
+  check('the permission hook can take a reason', await card.getByRole('button', { name: 'Decline with reason' }).isVisible())
   check('the card shows the command', (await card.locator('.approval-detail').innerText()).includes('pnpm build'))
   await shot('codex-chat-3-approval.png')
   await card.getByRole('button', { name: 'Yes', exact: true }).click()

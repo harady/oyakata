@@ -86,7 +86,7 @@ process.stdin.on('data', (d) => {
         const res = await post('PermissionRequest', { tool_name: 'Write', tool_input: { file_path: write[1], content: 'hello' } })
         const reply = res ? await res.text() : ''
         const d = reply ? JSON.parse(reply).hookSpecificOutput?.decision : undefined
-        say('Decision for ' + write[1] + ': ' + (d ? d.behavior : 'none'))
+        say('Decision for ' + write[1] + ': ' + (d ? d.behavior : 'none') + (d?.message ? ' — ' + d.message : ''))
       } else {
         // A real agent answers after the person's line, not in the same instant.
         await new Promise((done) => setTimeout(done, 300))
@@ -458,6 +458,14 @@ try {
   await card.getByRole('button', { name: 'Yes', exact: true }).click()
   check('answered on the phone, it reaches the agent', await until(async () => (await chat.innerText()).includes('Decision for notes.txt: allow'), 20_000), (await chat.innerText()).slice(-200))
   check('and the prompt goes', await until(async () => (await card.count()) === 0))
+  await phoneBox.fill('write review.txt')
+  await phoneBox.press('Enter')
+  const explainDenial = card.getByRole('button', { name: 'Decline with reason' })
+  await explainDenial.click()
+  await card.getByRole('textbox', { name: 'What should change?' }).fill('Read the file first.')
+  await explainDenial.click()
+  check('a denial on the phone includes its reason', await until(async () =>
+    (await chat.innerText()).includes('Decision for review.txt: deny — Read the file first.'), 20_000))
   await phone.goBack().catch(() => {})
   check('back goes to the list', await until(async () => (await phone.locator('.phone-sessions').count()) === 1))
 
