@@ -45,7 +45,7 @@ jobs:
           Say "## winget version: $(winget --version)"
           winget source update | Out-Null
 
-          $candidates = @('7zip.7zip', 'Notepad++.Notepad++', 'Git.Git', 'qBittorrent.qBittorrent', 'AutoHotkey.AutoHotkey', 'voidtools.Everything', 'WinMerge.WinMerge', 'Mp3tag.Mp3tag', 'Rufus.Rufus', 'JernejSimoncic.Wget')
+          $candidates = @('Notepad++.Notepad++', 'qBittorrent.qBittorrent', '7zip.7zip', 'AutoHotkey.AutoHotkey')
           $found = @()
           Say "### Which installers are signed (downloaded with winget download, not run)"
           foreach ($id in $candidates) {
@@ -55,12 +55,13 @@ jobs:
             if (-not $exe) { Say "- $id : nothing downloaded (exit $($r.Code))"; continue }
             $sig = Get-AuthenticodeSignature $exe.FullName
             $yaml = Get-ChildItem $dir -Filter '*.installer.yaml' -ErrorAction SilentlyContinue | Select-Object -First 1
-            $type = if ($yaml) { ((Get-Content $yaml.FullName | Where-Object { $_ -match '^InstallerType:' } | Select-Object -First 1) -replace 'InstallerType:\s*', '') } else { '' }
+            $type = if ($exe.Name -match '_(nullsoft|inno|burn|exe)_') { $Matches[1] } else { '' }
+            Say ('  files: ' + ((Get-ChildItem $dir -File | ForEach-Object Name) -join ', '))
             Say "- $id : $($exe.Name), signature $($sig.Status), type $type"
             $found += [pscustomobject]@{ Id = $id; Dir = $dir; Status = [string]$sig.Status; Type = $type; Kind = $exe.Extension }
           }
 
-          $okTypes = 'nullsoft', 'inno', 'burn', 'exe'
+          $okTypes = 'nullsoft', 'exe'
           $signed = $found | Where-Object { $_.Status -eq 'Valid' -and $_.Kind -eq '.exe' -and $_.Type -in $okTypes } | Select-Object -First 1
           $unsigned = @($found | Where-Object { $_.Status -eq 'NotSigned' -and $_.Kind -eq '.exe' -and $_.Type -in $okTypes } | Select-Object -First 2)
 
