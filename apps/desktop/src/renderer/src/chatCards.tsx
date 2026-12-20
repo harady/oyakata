@@ -194,9 +194,14 @@ export function TaskPanel(props: { plan?: string; todos: readonly ChatTodo[]; la
 /** How long a picked answer shows as chosen before the card goes on: long enough to see, short enough to read as one motion. */
 const PICK_SHOWN_MS = 200
 
+function PromptSource({ name }: { name?: string }) {
+  return name ? <div className="prompt-source" dir="auto" title={name}>{name}</div> : null
+}
+
 export function QuestionCard(props: {
   sessionId: string
   questions: readonly AskQuestion[]
+  subagent?: string
   label: string
   /** The approval, when the stream asked it: answered through it, not by keys in a terminal. */
   streamApproval?: ApprovalRequest
@@ -308,6 +313,7 @@ export function QuestionCard(props: {
   const needsButton = q.multiSelect || Boolean(selections[qi]?.other?.trim())
   return (
     <div ref={card} className="question-card" role="group" aria-label={t('{agent} asks you', { agent: props.label })}>
+      <PromptSource name={props.subagent} />
       <div className="question-head">
         <span className="question-text" dir="auto">{q.question}</span>
         {questions.length > 1 && (
@@ -382,6 +388,7 @@ export function QuestionCard(props: {
 export function PlanCard(props: {
   sessionId: string
   plan: string
+  subagent?: string
   label: string
   /** The approval, when the stream asked it: its choices are the app's, answered through it. */
   streamApproval?: ApprovalRequest
@@ -392,7 +399,7 @@ export function PlanCard(props: {
 }
 
 /** A plan asked in the stream mode: the choices Claude Code's own prompt offers, answered from here. */
-function StreamPlanCard(props: { plan: string; label: string; streamApproval: ApprovalRequest }) {
+function StreamPlanCard(props: { plan: string; label: string; streamApproval: ApprovalRequest; subagent?: string }) {
   const [feedback, setFeedback] = useState(false)
   const [words, setWords] = useState('')
   const [sent, setSent] = useState(false)
@@ -404,6 +411,7 @@ function StreamPlanCard(props: { plan: string; label: string; streamApproval: Ap
   }
   return (
     <div className="approval plan-card" role="group" aria-label={t('{agent} asks to go ahead with its plan', { agent: props.label })}>
+      <PromptSource name={props.subagent} />
       <div className="approval-head">
         <span className="approval-mark" aria-hidden>
           ?
@@ -442,7 +450,7 @@ function StreamPlanCard(props: { plan: string; label: string; streamApproval: Ap
   )
 }
 
-function TerminalPlanCard(props: { sessionId: string; plan: string; label: string; onShowTerminal?: () => void }) {
+function TerminalPlanCard(props: { sessionId: string; plan: string; label: string; subagent?: string; onShowTerminal?: () => void }) {
   const [choices, setChoices] = useState<{ number: number; label: string }[]>([])
   const [feedback, setFeedback] = useState<number | null>(null)
   const [words, setWords] = useState('')
@@ -466,6 +474,7 @@ function TerminalPlanCard(props: { sessionId: string; plan: string; label: strin
   }
   return (
     <div className="approval plan-card" role="group" aria-label={t('{agent} asks to go ahead with its plan', { agent: props.label })}>
+      <PromptSource name={props.subagent} />
       <div className="approval-head">
         <span className="approval-mark" aria-hidden>
           ?
@@ -576,6 +585,7 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
         <b>{t('Review pending requests')}</b>
         <ol className="approval-review">
           {reviewed.map((item) => <li key={item.id}>
+            <PromptSource name={item.subagent} />
             <b>{standIn(item.toolName, t)}</b>
             <pre className="approval-detail">{approvalDetail(item) || standIn(item.summary, t)}</pre>
           </li>)}
@@ -591,6 +601,7 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
   const [wantsBefore, wantsAfter] = t('{agent} wants to use {tool}', { agent: label, tool: '{tool}' }).split('{tool}')
   return (
     <div className="approval" role="alertdialog" aria-label={permissions ? permissionTitle : t('{agent} asks to use {tool}', { agent: label, tool: standIn(request.toolName, t) })}>
+      <PromptSource name={request.subagent} />
       <div className="approval-head">
         <span className="approval-mark" aria-hidden>
           !

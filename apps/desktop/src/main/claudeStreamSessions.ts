@@ -172,7 +172,7 @@ export function streamStarted(
             // "Yes, and auto-accept edits", or a plan approved in a mode: it runs in that one now.
             const mode = claudeStreamAnswerMode(event, request, answer)
             if (mode) tellPermission(mode)
-          })
+          }, event.agentId)
         }
       }
     }

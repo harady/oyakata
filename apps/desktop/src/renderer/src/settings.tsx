@@ -4,6 +4,8 @@
 
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from 'react'
 import {
+  BROWSER_IDLE_HOURS,
+  DEFAULT_BROWSER_IDLE_HOURS,
   defaultVendor,
   defaultSessionView,
   hasLaunchOptions,
@@ -148,6 +150,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'browser-links': ['Open web links in', 'Built-in browser'],
     'terminal-url-click': 'Terminal URL clicks',
     'browser-user-agent': ['Browser user agent', 'Built-in browser'],
+    'browser-memory': ['Memory Saver', 'Built-in browser'],
     'browser-profiles': ['Browser profiles', 'Built-in browser'],
     'browser-cookies': ['Clear browser cookies', 'Built-in browser'],
     'usage-visibility': ['Subscription usage', 'Status bar', ...USAGE_VENDORS.map((vendor) => vendorById(vendor).label)],
@@ -591,6 +594,15 @@ function BrowserSettings({ settings, update }: { settings?: AppSettings; update:
           onChange={(e) => update((s) => updateSettings(s, { cleanBrowserUserAgent: e.target.value === 'chromium' }))}>
           <option value="native">{t('Native')}</option>
           <option value="chromium">Chromium</option>
+        </select>
+      </SettingRow>
+      <SettingRow {...settingTarget('browser-memory')} name={t('Memory Saver')} htmlFor="browser-memory"
+        note={t('Free memory from inactive tabs after this much time. Pages reload when you return. Tabs with edits or playing media stay loaded.')}>
+        <select id="browser-memory" value={settings?.browserIdleHours ?? DEFAULT_BROWSER_IDLE_HOURS}
+          onChange={(e) => update((s) => updateSettings(s, { browserIdleHours: Number(e.target.value) }))}>
+          {BROWSER_IDLE_HOURS.map(hours => <option key={hours} value={hours}>
+            {hours === 0 ? t('Off') : hours === 1 ? t('1 hour') : t('{hours} hours', { hours })}
+          </option>)}
         </select>
       </SettingRow>
       <BrowserProfiles settings={settings} update={update} />

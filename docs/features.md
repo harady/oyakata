@@ -71,6 +71,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 ### Answer a prompt
 
 - Answer permission requests in the chat. Claude Code also shows questions and plans for you to approve.
+- When a subagent asks for permission, an answer or a plan review, its name appears at the top of the card if known. You can see it in chat, in **Your turn** and on your phone.
 - **No** declines immediately. For Claude Code or a Codex terminal shown as a chat, use the arrow beside **No** to choose **Decline with reason**.
 - With the chat focused and no draft, press 1 through 9 outside a text field to pick a question card option. If several answers are allowed, each key toggles a choice.
 - Codex asks separately before retrying a command outside its sandbox. If you save a command prefix as a rule, it applies across Codex chats and folders.
@@ -120,6 +121,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Drag tabs to reorder them or choose **Pin tab** to keep one on the left. Pinned tabs stay open when you close the other tabs.
 - Press Ctrl+Shift+T to reopen the last closed tab. Repeat to go back through earlier tabs.
 - Press Ctrl+J to jump to a session, with those waiting for you first. Ctrl+/ lists [keyboard shortcuts](keyboard-shortcuts.md) and lets you change many of them.
+- Press F6 (Shift+F6 to go back) to move the keyboard between the sidebar, the conversation, its message box and the side panel, as in a browser. A dialog keeps the keyboard, and so does a full-screen program in a shell.
 - The lower left of the pane shows the folder, worktree and branch. Click the folder to copy its path, show it in the file manager or open a terminal there.
 
 ## Status and notifications
@@ -158,6 +160,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Pick elements on a page and send notes to an agent. **Include page details** adds each element's size, styles and HTML.
 - Use **Draw on the page** to annotate a screenshot with a pen, arrows or rectangles.
 - Click the speaker on a tab to mute just that tab.
+- [Memory Saver](settings.md#built-in-browser) frees memory from idle tabs after four hours out of view. Select a tab to reload its page at the same zoom and, where possible, scroll position.
 - Choose **Shrink wide pages to fit** for a page wider than its pane. Oyakata remembers the choice for that site.
 - Zoom a page on its own with Ctrl and `=`, `-` or `0`, or Ctrl and the mouse wheel; the address field shows the zoom while it is not 100% (click it to go back). Pages of one site shown side by side zoom together.
 - Add browser profiles in Settings to keep cookies and site data separate for different accounts. Choose a tab's profile from its **⋯** menu.

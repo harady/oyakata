@@ -91,9 +91,11 @@ export function TurnAnswer(props: {
       {last && <pre className="turn-last">{endOf(last)}</pre>}
       {approval?.questions?.length ? (
         <QuestionCard key={approval.id} sessionId={session.id} questions={approval.questions} label={label}
+          subagent={approval.subagent}
           streamApproval={approval.viaStream ? approval : undefined} onShowTerminal={props.onShowTerminal} />
       ) : approval?.plan !== undefined ? (
         <PlanCard key={approval.id} sessionId={session.id} plan={approval.plan} label={label}
+          subagent={approval.subagent}
           streamApproval={approval.viaStream ? approval : undefined} onShowTerminal={props.onShowTerminal} />
       ) : approval && !approval.answerInTerminal ? (
         <ApprovalCard key={approval.id} request={approval} label={label} onShowTerminal={props.onShowTerminal} />

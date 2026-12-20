@@ -175,6 +175,7 @@ import {
 import { formatChatQuote, formatFileQuote, insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
+import { moveFocusArea } from './focusAreas'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
 import { WorkLocationDialog } from './workLocation'
 import { startProblem } from './missingAgent'
@@ -1784,6 +1785,8 @@ export function App() {
     removeHoveredWorkbench: (id?: string) => {
       if (id) removeWorkbenchWithConfirmation(id)
     },
+    nextArea: () => void moveFocusArea(1),
+    previousArea: () => void moveFocusArea(-1),
     shortcuts: () => setOverlay('shortcuts'),
     settings: () => setShowSettings(true),
     clearUnread: window.oyakata.clearUnread,
@@ -1982,7 +1985,7 @@ export function App() {
             draftSessionId={sideFolder && (shownSession?.vendor === 'claude' || shownSession?.vendor === 'codex') ? shownSession.id : undefined}
           />
         </ErrorBoundary>}
-        <BrowserLayer pages={shownPages} openPages={state.browserPages} profiles={state.settings?.browserProfiles} cleanUserAgent={state.settings?.cleanBrowserUserAgent === true} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
+        <BrowserLayer pages={shownPages} openPages={state.browserPages} idleHours={state.settings?.browserIdleHours} profiles={state.settings?.browserProfiles} cleanUserAgent={state.settings?.cleanBrowserUserAgent === true} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
       </div>
       <UsageBar state={state} update={update} bots={bots} />
       <ImageViewer />

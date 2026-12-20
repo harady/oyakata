@@ -866,6 +866,7 @@ button.p-branch:hover { text-decoration: underline; }
 /* The pane gives the list its size. Changes in its scrolling rows stay inside it. */
 /* Its background, the same as what is behind it, lets the browser move what is drawn as it scrolls.
    Without one, all of what is in view is drawn again at every step, to keep its text sharp. */
+.chat-list:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .chat-list { --chat-row-gap: 10px; position: relative; background: inherit; flex: 1; min-height: 0; contain: strict; overflow-y: auto; overflow-anchor: none; padding: 12px 16px 12px; display: flex; flex-direction: column; gap: var(--chat-row-gap); }
 /* The room of rows not drawn or not read yet: faint lines of text, so that scrolled there faster
    than the rows are drawn, the view is not blank. */
@@ -1074,6 +1075,7 @@ button.p-branch:hover { text-decoration: underline; }
 .composer-error { margin: 0; max-height: 120px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* A permission prompt answered from the chat. */
 .approval { border: 1px solid var(--ask); border-left-width: 4px; border-radius: 8px; background: var(--panel); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.prompt-source { flex: none; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font-size: var(--chat-text, 13px); font-weight: 600; }
 .approval-head { display: flex; align-items: baseline; gap: 6px; font-size: var(--chat-text, 13px); }
 .approval-mark { flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--ask); color: var(--on-accent); font-weight: 800; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
 .approval-summary { color: var(--muted); }

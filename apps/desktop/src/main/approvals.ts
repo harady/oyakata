@@ -16,13 +16,15 @@
 // terminal. A minimized window still counts as showing it.
 
 import { randomBytes } from 'node:crypto'
-import { parsePermissionRequest, permissionReply, type ApprovalAnswer, type ApprovalRequest } from '@oyakata/core'
+import { parseClaudeHookPayload, parsePermissionRequest, permissionReply, type ApprovalAnswer, type ApprovalRequest } from '@oyakata/core'
 
 /** For a hook's request only. Stays inside the hook's own timeout (see `claudeHookSettings`). */
 export const HOLD_MS = 9 * 60_000
 
 interface Pending {
   request: ApprovalRequest
+  /** Used only here to match a Claude hook to an open card, never sent to the phone. */
+  agentId?: string
   /** Gives the answer to the agent: the hook's reply, or a line to its stream. No answer: none given. */
   answer: (answer: ApprovalAnswer | null) => void
   timer?: ReturnType<typeof setTimeout>
@@ -30,6 +32,48 @@ interface Pending {
 
 const pending = new Map<string, Pending>()
 let notify: { request: (r: ApprovalRequest) => void; cleared: (id: string, sessionId: string) => void } | null = null
+interface ApprovalAgent { name: string; description?: string }
+const agents = new Map<string, Map<string, ApprovalAgent>>()
+
+/** Hooks and stream requests can arrive in either order. Refresh the same card, including in a group. */
+export function noteApprovalAgent(sessionId: string, agentId: string, type: string): void {
+  const name = type.replace(/\s+/g, ' ').trim()
+  const children = agents.get(sessionId) ?? new Map<string, ApprovalAgent>()
+  if (children.get(agentId)?.name === name || (!name && children.has(agentId))) return
+  children.set(agentId, { ...children.get(agentId), name })
+  agents.set(sessionId, children)
+  if (name) refreshAgent(sessionId, agentId)
+}
+
+export function describeApprovalAgent(sessionId: string, agentId: string, description: string): void {
+  const child = agents.get(sessionId)?.get(agentId)
+  if (!child || child.description === description) return
+  child.description = description
+  refreshAgent(sessionId, agentId)
+}
+
+export function forgetApprovalAgent(sessionId: string, agentId?: string): void {
+  const children = agents.get(sessionId)
+  if (agentId) children?.delete(agentId)
+  if (!agentId || !children?.size) agents.delete(sessionId)
+}
+
+function attributed(request: ApprovalRequest, agentId?: string): ApprovalRequest {
+  const child = agentId && agents.get(request.sessionId)?.get(agentId)
+  if (!child || !child.name) return request
+  return { ...request, subagent: child.description ? `${child.name} · ${child.description}` : child.name }
+}
+
+function refreshAgent(sessionId: string, agentId: string): void {
+  let changed = false
+  for (const p of pending.values()) {
+    if (p.request.sessionId !== sessionId || p.agentId !== agentId) continue
+    p.request = attributed(p.request, agentId)
+    changed = true
+  }
+  const shown = changed && visibleRequest(sessionId)
+  if (shown) notify?.request(shown)
+}
 
 export function onApprovals(handlers: NonNullable<typeof notify>): void {
   notify = handlers
@@ -110,9 +154,13 @@ export function holdApproval(
   // A session asks one thing at a time; an older question is settled by now.
   releaseSession(sessionId)
   const timer = setTimeout(() => finish(request.id, null), HOLD_MS)
-  pending.set(request.id, { request, answer: (a) => reply(permissionReply(request, a)), timer })
+  const hook = options.waitsForChat ? undefined : parseClaudeHookPayload('PermissionRequest', body)
+  const agentId = hook?.agentId
+  if (agentId && hook?.agentType) noteApprovalAgent(sessionId, agentId, hook.agentType)
+  const card = attributed(request, agentId)
+  pending.set(request.id, { request: card, agentId, answer: (a) => reply(permissionReply(request, a)), timer })
   gone(() => dropApproval(request.id))
-  notify.request(request)
+  notify.request(card)
   return true
 }
 
@@ -122,8 +170,8 @@ export function holdApproval(
  * for the person however long that takes. Concurrent calls each wait for a decision of their own,
  * even when their chat is in the background.
  */
-export function holdStreamApproval(request: ApprovalRequest, answer: (answer: ApprovalAnswer | null) => void): void {
-  pending.set(request.id, { request, answer })
+export function holdStreamApproval(request: ApprovalRequest, answer: (answer: ApprovalAnswer | null) => void, agentId?: string): void {
+  pending.set(request.id, { request: attributed(request, agentId), agentId, answer })
   const shown = visibleRequest(request.sessionId)
   if (shown) notify?.request(shown)
 }

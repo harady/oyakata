@@ -29,6 +29,8 @@ export interface TurnPermissions {
 export interface ApprovalRequest {
   id: string
   sessionId: string
+  /** Display only. Absent for the parent and when the asking agent cannot be named. */
+  subagent?: string
   toolName: string
   /** One line, as in the chat's tool rows. */
   summary: string

@@ -56,10 +56,10 @@ export type CodexServerEvent =
   /** A whole message an agent wrote, in any conversation. */
   | { kind: 'agent-message'; threadId: string; text: string }
   /** A command or a file change to allow. */
-  | { kind: 'approval'; rpcId: RpcId; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string; choices?: CommandChoice[] }
+  | { kind: 'approval'; rpcId: RpcId; threadId?: string; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string; choices?: CommandChoice[] }
   | { kind: 'permissions'; rpcId: RpcId; threadId: string; turnId: string; reason: string; permissions: CodexPermissionGrant; preview: TurnPermissions }
   /** Questions to answer (request_user_input). */
-  | { kind: 'question'; rpcId: RpcId; itemId: string; questions: CodexQuestion[] }
+  | { kind: 'question'; rpcId: RpcId; threadId?: string; itemId: string; questions: CodexQuestion[] }
   /** Anything else Codex asks that the app does not answer: declined, so Codex never waits. */
   | { kind: 'unsupported-request'; rpcId: RpcId; method: string }
   /** It began or finished compacting the conversation. */
@@ -123,7 +123,7 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
     }
     if (method === 'item/tool/requestUserInput') {
       const questions = codexQuestions(p.questions)
-      if (questions.length) return [{ kind: 'question', rpcId: id, itemId: str(p.itemId) ?? '', questions }]
+      if (questions.length) return [{ kind: 'question', rpcId: id, threadId: str(p.threadId), itemId: str(p.itemId) ?? '', questions }]
     }
     return [{ kind: 'unsupported-request', rpcId: id, method }]
   }
@@ -302,13 +302,14 @@ function itemEvents(ended: boolean, p: Record<string, unknown>): CodexServerEven
 }
 
 function approval(id: RpcId, method: string, p: Record<string, unknown>): CodexServerEvent[] {
+  const threadId = str(p.threadId)
   const itemId = str(p.itemId) ?? str(p.callId) ?? ''
   const edit = method === 'item/fileChange/requestApproval' || method === 'applyPatchApproval'
   if (edit) {
     const reason = str(p.reason)
     const root = str(p.grantRoot)
     const detail = [reason, root ? `Write access to ${root}` : undefined].filter(Boolean).join('\n') || 'Apply the changes it made'
-    return [{ kind: 'approval', rpcId: id, method, itemId, toolName: 'Edit', summary: root ?? 'File changes', detail: clip(detail) }]
+    return [{ kind: 'approval', rpcId: id, threadId, method, itemId, toolName: 'Edit', summary: root ?? 'File changes', detail: clip(detail) }]
   }
   const raw = p.command
   const command = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw.filter((c): c is string => typeof c === 'string').join(' ') : ''
@@ -322,7 +323,7 @@ function approval(id: RpcId, method: string, p: Record<string, unknown>): CodexS
     return [{ kind: 'unsupported-request', rpcId: id, method }]
   }
   const choices = Array.isArray(p.availableDecisions) ? commandChoices(p.availableDecisions, p.proposedExecpolicyAmendment) : undefined
-  return [{ kind: 'approval', rpcId: id, method, itemId, toolName: 'Shell', summary: shown, detail, choices }]
+  return [{ kind: 'approval', rpcId: id, threadId, method, itemId, toolName: 'Shell', summary: shown, detail, choices }]
 }
 
 type CommandChoice = 'acceptForSession' | { acceptWithExecpolicyAmendment: { execpolicy_amendment: string[] } }

@@ -62,6 +62,16 @@ export function focusSession(sessionId: string): void {
   entries.get(sessionId)?.drawing?.term.focus()
 }
 
+/** Whether `target` is in a shell's terminal that shows a full-screen program (vim, less), which takes the function keys itself. */
+export function shellRunsFullScreen(target: EventTarget | null): boolean {
+  if (!(target instanceof Element) || !target.closest('.xterm')) return false
+  for (const e of entries.values()) {
+    const term = e.drawing?.term
+    if (term?.element?.contains(target)) return e.vendor === 'shell' && term.buffer.active.type === 'alternate'
+  }
+  return false
+}
+
 export function selectTerminalOutput(sessionId: string): void {
   const term = entries.get(sessionId)?.drawing?.term
   term?.selectAll()

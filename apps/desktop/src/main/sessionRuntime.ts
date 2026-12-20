@@ -6,7 +6,7 @@ import { stripVTControlCharacters } from 'node:util'
 import { acpAgentArgs, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, FOLDER_NOT_TRUSTED, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, type ClaudeStreamEvent } from '@oyakata/core'
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
-import { pendingApprovals, releaseSession } from './approvals'
+import { forgetApprovalAgent, pendingApprovals, releaseSession } from './approvals'
 import { releaseSecrets } from './secrets'
 import { releaseBrowser } from './agentBrowser'
 import { agentsWorkingChanged, appState, isWorkingStatus, noteWorking, savedSettings, sessionAccountFolder, sessionById } from './appState'
@@ -506,6 +506,7 @@ function forgetSession(sessionId: string, again = false): void {
   lastContext.delete(sessionId)
   lastStatusLine.delete(sessionId)
   codexSessions.delete(sessionId)
+  forgetApprovalAgent(sessionId)
   releaseSession(sessionId)
   removeHookSettings(sessionId)
   stopWatchingCodexSession(sessionId)

@@ -78,7 +78,7 @@ export interface BrowserDownload {
 
 export type BrowserDownloadAction = 'cancel' | 'open' | 'reveal' | 'dismiss'
 export type BrowserSiteDataResult = 'cleared' | 'site-changed' | 'failed'
-export type BrowserShortcut = 'find' | 'address' | 'new-tab' | 'annotate' | 'zoom-in' | 'zoom-out' | 'zoom-reset'
+export type BrowserShortcut = 'find' | 'address' | 'new-tab' | 'annotate' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'area-next' | 'area-previous'
 
 /** The phone's page: open or not, and on which port of this computer (see main/mobile.ts). */
 export interface MobileStatus {
@@ -922,6 +922,7 @@ export interface OyakataApi {
   setBrowserShortcutKeys(choices: ShortcutKeyChoices | undefined): void
   /** Ctrl+Shift+T pressed inside a page: the app reopens the last closed page. */
   onBrowserReopen(cb: () => void): () => void
+  idleBrowserPosition(guestId: number, url: string): Promise<import('./browserMemory').BrowserPosition | null>
   browserDownloads(guestId: number): Promise<BrowserDownload[]>
   onBrowserDownloads(cb: (guestId: number, rows: BrowserDownload[]) => void): () => void
   actOnBrowserDownload(guestId: number, id: string, action: BrowserDownloadAction): Promise<boolean>
