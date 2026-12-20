@@ -1,8 +1,6 @@
 name: Windows install without developer tools
 
 on:
-  push:
-    branches: [test/windows-first-run-without-tools]
   workflow_dispatch:
     inputs:
       version:
