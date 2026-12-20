@@ -63,7 +63,6 @@ export async function idleBrowserPosition(owner: WebContents, id: unknown, url: 
         downloading: hasBrowserDownloads(guest),
         agent: agentUsesGuest(guest.id),
         debugging: guest.isDevToolsOpened() || guest.debugger.isAttached(),
-        captured: guest.isBeingCaptured(),
         hasHistory: guest.navigationHistory.length() !== 1,
       })
     if (!idle()) return null

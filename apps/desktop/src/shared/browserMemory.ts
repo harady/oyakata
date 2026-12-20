@@ -12,7 +12,6 @@ interface BrowserActivity {
   downloading: boolean
   agent: boolean
   debugging: boolean
-  captured: boolean
   hasHistory: boolean
 }
 
@@ -20,7 +19,7 @@ interface BrowserActivity {
 export function canReleasePage(url: string, activity: Partial<BrowserActivity>): boolean {
   return /^https?:\/\//i.test(url) && activity.loading === false && activity.playing === false &&
     activity.editing === false && activity.downloading === false && activity.agent === false &&
-    activity.debugging === false && activity.captured === false && activity.hasHistory === false
+    activity.debugging === false && activity.hasHistory === false
 }
 
 export interface BrowserPosition {

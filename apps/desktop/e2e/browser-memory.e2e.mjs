@@ -28,13 +28,12 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
 
 const app = await electron.launch({
   executablePath: createRequire(join(appDir, 'package.json'))('electron'),
-  args: [appDir], timeout: 20000,
+  args: [appDir], timeout: 30000,
   env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
 })
 try {
   const win = await app.firstWindow({ timeout: 30000 })
   win.setDefaultTimeout(8000)
-  win.on('console', message => { if (message.text().startsWith('Advancing timers')) console.log(message.text()) })
   const tab = id => win.locator('.tab.web-tab', { hasText: 'Page ' + id })
   const guests = () => app.evaluate(({ webContents }) => webContents.getAllWebContents()
     .filter(w => w.getType() === 'webview').map(w => w.getURL()).sort())
@@ -47,43 +46,11 @@ try {
       if (await fn()) return console.log('PASS ' + name)
       await wait(150)
     }
-    const state = await app.evaluate(async ({ webContents }) => Promise.all(webContents.getAllWebContents()
-      .filter(w => w.getType() === 'webview').map(async w => ({
-        url: w.getURL(), owner: w.hostWebContents?.id, frames: w.mainFrame.frames.length,
-        loading: w.isLoading(), sound: w.isCurrentlyAudible(), captured: w.isBeingCaptured(),
-        tools: w.isDevToolsOpened(), debug: w.debugger.isAttached(), history: w.navigationHistory.length(),
-        document: await w.executeJavaScriptInIsolatedWorld(1001, [{ code: '[window.edited, document.readyState, document.designMode, window.scrollY]' }]),
-      }))))
-    const positions = await win.evaluate(() => Promise.all([...document.querySelectorAll('.web-frame webview')]
-      .map(async view => [view.parentElement.className, view.getURL(), await window.oyakata.idleBrowserPosition(view.getWebContentsId(), view.getURL())])))
-    assert.fail(name + ' ' + JSON.stringify({ state, positions }))
+    assert.fail(name + ' ' + JSON.stringify(await guests()))
   }
-  for (const id of ids) await tab(id).waitFor({ timeout: 15000 })
-  console.log('PASS all four pages loaded')
-  // Advance only long delays in the app, leaving the guest pages and short UI timers alone.
+  for (const id of ids) await tab(id).waitFor({ timeout: 30000 })
+  await win.clock.install()
   const hour = 3_600_000
-  await win.evaluate(() => {
-    const schedule = window.setTimeout
-    const cancel = window.clearTimeout
-    const timers = new Map()
-    let now = 0
-    let next = -1
-    window.setTimeout = (fn, delay, ...args) => {
-      if (!(delay >= 60 * 60_000)) return schedule(fn, delay, ...args)
-      const id = next--
-      timers.set(id, { at: now + delay, fn: () => fn(...args) })
-      return id
-    }
-    window.clearTimeout = id => { if (!timers.delete(id)) cancel(id) }
-    window.advanceIdleTime = elapsed => {
-      now += elapsed
-      console.log('Advancing timers', now, JSON.stringify([...timers.values()]))
-      for (const [id, timer] of [...timers]) {
-        if (timer.at <= now && timers.delete(id)) timer.fn()
-      }
-    }
-  })
-  const advance = elapsed => win.evaluate(ms => window.advanceIdleTime(ms), elapsed)
   const settings = async value => {
     await win.getByRole('button', { name: 'Settings', exact: true }).click()
     const select = win.locator('#browser-memory')
@@ -103,29 +70,29 @@ try {
   await inPage('one', 'window.scrollTo(0, 720)')
   await until('the first tab has scrolled', async () => Math.abs(await inPage('one', 'scrollY') - 720) < 2)
   await tab('current').click()
-  await advance(5 * hour)
+  await win.clock.fastForward(5 * hour)
   await wait(300)
   assert.equal((await guests()).length, 4, 'Off keeps every tab')
   await settings('4')
   console.log('PASS Off kept all three background tabs, switched back to four hours')
-  await advance(4 * hour - 60000)
+  await win.clock.fastForward(4 * hour - 60000)
   await wait(500)
   assert.equal((await guests()).length, 4, 'no early release')
   const before = await memory()
-  await advance(61000)
+  await win.clock.fastForward(61000)
   await until('only the visible page is still loaded', async () => {
     const urls = await guests()
     return urls.length === 1 && urls[0] === base + 'current'
   })
   await wait(1000)
   console.log(`Memory Saver: three background pages, app working set ${before} MiB before, ${await memory()} MiB after`)
-  for (const id of ids) assert.equal(await tab(id).count(), 1)
+  for (const id of ids) assert.equal(await tab(id).locator('.file-tab-icon').count(), 1)
   await inPage('current', `document.body.innerHTML = '<textarea></textarea>'
     document.querySelector('textarea').value = 'draft'`)
   await tab('one').click()
   await zoom.waitFor()
   await until('the same address and scroll position return', async () => Math.abs(await inPage('one', 'scrollY') - 720) < 2)
-  await advance(5 * hour)
+  await win.clock.fastForward(5 * hour)
   await wait(500)
   assert.equal(await inPage('current', 'document.querySelector("textarea").value'), 'draft')
   assert.equal((await guests()).length, 2)

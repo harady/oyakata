@@ -15,7 +15,7 @@ test('only continuous time out of sight counts, and Off never schedules a check'
 
 const idle = {
   loading: false, playing: false, editing: false, downloading: false,
-  agent: false, debugging: false, captured: false, hasHistory: false,
+  agent: false, debugging: false, hasHistory: false,
 }
 
 test('each activity and each missing answer keeps the page alive', () => {
