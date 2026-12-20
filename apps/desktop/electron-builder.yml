@@ -145,6 +145,37 @@ linux:
   # still adds the flag (it tries `unshare -Ur true` first). The packages need none: installing
   # one adds an AppArmor profile that lets the sandbox run where the system restricts it.
   executableArgs: []
+# What the packages need installed beside them: electron-builder's own lists, which these replace, and at the
+# end what the program is linked to and those lists leave out (sound and graphics buffers). A desktop has
+# them, but on a bare system the installed app did not start. The .rpm names them by library, as Fedora
+# and openSUSE call the packages differently. The version has apt choose the sound library itself, not
+# another package that stands in for it.
+deb:
+  depends:
+    - libgtk-3-0
+    - libnotify4
+    - libnss3
+    - libxss1
+    - libxtst6
+    - xdg-utils
+    - libatspi2.0-0
+    - libuuid1
+    - libsecret-1-0
+    - libasound2 (>= 1.0.17)
+    - libgbm1
+rpm:
+  depends:
+    - gtk3
+    - libnotify
+    - nss
+    - libXScrnSaver
+    - (libXtst or libXtst6)
+    - xdg-utils
+    - at-spi2-core
+    - (libuuid or libuuid1)
+    - libasound.so.2()(64bit)
+    - libgbm.so.1()(64bit)
+    - libexpat.so.1()(64bit)
 # Each system's files are added to a draft release of the version, and installed copies see it
 # only once the draft is published by hand, after every system's files are in (the macOS ones
 # come from a Mac, signed there: see release.yml). It is published as a pre-release, which only
