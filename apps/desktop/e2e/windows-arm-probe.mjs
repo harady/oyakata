@@ -125,29 +125,25 @@ try {
   log('shell pid', pid1, 'hosts', hosts1.join(','))
   for (const f of existsSync(join(data, 'host')) ? walk(join(data, 'host')) : []) log('host file', machine(f), f.slice(data.length + 1))
 
-  // 3. Close the app. Does the shell go on, and is it the same one after opening again?
-  await quit(a)
-  await wait(2000)
-  const hosts2 = hostsRunning()
-  log('after closing the app: hosts', hosts2.join(',') || 'none')
-  a = await open()
-  try {
-    await a.page.locator('.pane .xterm').first().waitFor({ timeout: 20000 })
-    await until(async () => (await screen(a.page)).length > 0, 'No terminal text')
-    log('shell after reopening: terminal text', Date.now() - a.t0, 'ms after start')
-    const kept = await until(async () => /pid=\d+/.test(await screen(a.page)), 'Earlier output not shown again', 20).then(() => true, () => false)
-    await a.page.locator('.pane .xterm').first().click()
-    await a.page.keyboard.type('"again=$env:KEPT pid=$PID"')
-    await a.page.keyboard.press('Enter')
-    await until(async () => /again=\S* pid=\d+/.test(await screen(a.page)), 'The shell did not answer after reopening', 60)
-    const after = (await screen(a.page)).match(/again=(\S*) pid=(\d+)/)
-    log('earlier output shown again:', kept)
-    log('same shell after reopening:', after[2] === pid1, 'pid', after[2], 'variable kept:', after[1] === 'same-shell', 'hosts', hostsRunning().join(','))
-  } catch (e) {
-    log('shell after reopening: not shown;', String(e.message).split('\n')[0])
-    log('pane text:', JSON.stringify((await a.page.locator('.pane').first().innerText()).slice(0, 600)))
-    log('hosts', hostsRunning().join(','))
-  }
+  // 3. Close the window (the app stays by its icon), open it again from a second start, and ask the same shell.
+  const closedAt = Date.now()
+  await a.page.close()
+  await wait(3000)
+  log('after closing the window: app running', a.app.exitCode === null, 'hosts', hostsRunning().join(',') || 'none')
+  spawnHidden(exe, [], { ...options }).unref()
+  const reopened = Date.now()
+  let page2 = null
+  await until(async () => (page2 = a.browser.contexts()[0]?.pages()[0] ?? null) !== null, 'The window did not come back', 60)
+  page2.setDefaultTimeout(60000)
+  await page2.locator('.pane .xterm').first().waitFor()
+  log('window back', Date.now() - reopened, 'ms after the second start')
+  await page2.locator('.pane .xterm').first().click()
+  await page2.keyboard.type('"again=$env:KEPT pid=$PID"')
+  await page2.keyboard.press('Enter')
+  await until(async () => /again=\S* pid=\d+/.test(await screen(page2)), 'The shell did not answer after reopening', 60)
+  const after = (await screen(page2)).match(/again=(\S*) pid=(\d+)/)
+  log('same shell after closing the window:', after[2] === pid1, 'pid', after[2], 'variable kept:', after[1] === 'same-shell', 'hosts', hostsRunning().join(','))
+  a.page = page2
   // 2. The first answer of a chat, with the time of each step.
   await a.page.getByRole('button', { name: '＋ New session', exact: true }).click()
   const form = a.page.locator('.new-page')
