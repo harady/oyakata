@@ -1,0 +1,161 @@
+# Tries a winget manifest for Oyakata on a GitHub Windows machine, so that nobody's computer has the app
+# put on it. It runs only when asked for:
+#
+#   gh workflow run winget-install-check.yml -f version=0.1.16 -f then=0.1.17
+#
+# It writes the three manifest files for the release, checks them with `winget validate`, installs the
+# first version silently from them, reads what the installer registered (name, publisher, version,
+# uninstall command), installs the second version over it as an update would, and removes the app. Each
+# step's result is in the run's summary. Nothing is sent anywhere: no pull request, no submission.
+name: Winget install check
+
+on:
+  push:
+    branches: [ci/winget-install-check]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'The version to install first (0.1.16)'
+        required: true
+      then:
+        description: 'A later version to install over it, as an update. Empty: none'
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FIRST: ${{ inputs.version || '0.1.16' }}
+      SECOND: ${{ inputs.then || (github.event_name == 'push' && '0.1.17') || '' }}
+    steps:
+      - name: Try the manifests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($v in @($env:FIRST, $env:SECOND)) {
+            if ($v -and $v -notmatch '^\d+\.\d+\.\d+$') { throw "Not a version: $v" }
+          }
+          $summary = $env:GITHUB_STEP_SUMMARY
+          function Say($text) { Add-Content -Path $summary -Value $text; Write-Host $text }
+
+          function New-Manifest($version) {
+            $dir = Join-Path $env:RUNNER_TEMP "manifest-$version"
+            New-Item -ItemType Directory -Force $dir | Out-Null
+            $assets = gh release view "v$version" --repo $env:GITHUB_REPOSITORY --json assets,isPrerelease,publishedAt | ConvertFrom-Json
+            $x64 = $assets.assets | Where-Object name -eq "Oyakata-Setup-$version.exe"
+            $arm = $assets.assets | Where-Object name -eq "Oyakata-Setup-$version-arm64.exe"
+            if (-not $x64 -or -not $arm) { throw "The installers of $version are not on its release" }
+            $x64Hash = ($x64.digest -replace '^sha256:', '').ToUpper()
+            $armHash = ($arm.digest -replace '^sha256:', '').ToUpper()
+            $date = ([datetime]$assets.publishedAt).ToString('yyyy-MM-dd')
+            $base = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$version"
+            Set-Content "$dir/harady.Oyakata.yaml" @"
+          PackageIdentifier: harady.Oyakata
+          PackageVersion: $version
+          DefaultLocale: en-US
+          ManifestType: version
+          ManifestVersion: 1.10.0
+          "@
+            Set-Content "$dir/harady.Oyakata.locale.en-US.yaml" @"
+          PackageIdentifier: harady.Oyakata
+          PackageVersion: $version
+          PackageLocale: en-US
+          Publisher: harady
+          PublisherUrl: https://github.com/harady
+          PackageName: Oyakata
+          PackageUrl: https://github.com/$env:GITHUB_REPOSITORY
+          License: MIT
+          LicenseUrl: https://github.com/$env:GITHUB_REPOSITORY/blob/main/LICENSE
+          ShortDescription: Arrange your coding agents by job.
+          Moniker: oyakata
+          Tags:
+          - ai
+          - coding-agent
+          - terminal
+          ReleaseNotesUrl: https://github.com/$env:GITHUB_REPOSITORY/releases/tag/v$version
+          ManifestType: defaultLocale
+          ManifestVersion: 1.10.0
+          "@
+            Set-Content "$dir/harady.Oyakata.installer.yaml" @"
+          PackageIdentifier: harady.Oyakata
+          PackageVersion: $version
+          InstallerType: nullsoft
+          Scope: user
+          InstallModes:
+          - interactive
+          - silent
+          UpgradeBehavior: install
+          ReleaseDate: $date
+          Installers:
+          - Architecture: x64
+            InstallerUrl: $base/Oyakata-Setup-$version.exe
+            InstallerSha256: $x64Hash
+          - Architecture: arm64
+            InstallerUrl: $base/Oyakata-Setup-$version-arm64.exe
+            InstallerSha256: $armHash
+          ManifestType: installer
+          ManifestVersion: 1.10.0
+          "@
+            return $dir
+          }
+
+          function Get-Registered {
+            $keys = @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                      'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                      'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*')
+            Get-ItemProperty $keys -ErrorAction SilentlyContinue |
+              Where-Object { $_.DisplayName -like '*Oyakata*' } |
+              Select-Object DisplayName, DisplayVersion, Publisher, InstallLocation, UninstallString, QuietUninstallString
+          }
+
+          Say "## winget version: $(winget --version)"
+          winget settings --enable LocalManifestFiles | Out-Null
+
+          $first = New-Manifest $env:FIRST
+          Say "### Manifest ($env:FIRST)"
+          Say '```'
+          Say ((Get-Content "$first/harady.Oyakata.installer.yaml") -join "`n")
+          Say '```'
+
+          Say "### winget validate"
+          winget validate --manifest $first
+          Say "exit code: $LASTEXITCODE"
+          if ($LASTEXITCODE -ne 0) { throw 'validate failed' }
+
+          Say "### Before: registered entries"
+          Say ('```' + "`n" + ((Get-Registered | Out-String).Trim()) + "`n" + '```')
+
+          Say "### Silent install of $env:FIRST"
+          $watch = [Diagnostics.Stopwatch]::StartNew()
+          winget install --manifest $first --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+          Say "exit code: $LASTEXITCODE, $([int]$watch.Elapsed.TotalSeconds) s"
+          if ($LASTEXITCODE -ne 0) { throw 'install failed' }
+
+          Say "### After the install: what the installer registered"
+          Say ('```' + "`n" + ((Get-Registered | Format-List | Out-String).Trim()) + "`n" + '```')
+          Say "### winget list --id harady.Oyakata"
+          Say ('```' + "`n" + ((winget list --id harady.Oyakata --exact --accept-source-agreements | Out-String).Trim()) + "`n" + '```')
+
+          if ($env:SECOND) {
+            $second = New-Manifest $env:SECOND
+            Say "### Install $env:SECOND over it, as an update"
+            winget validate --manifest $second
+            winget install --manifest $second --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+            Say "exit code: $LASTEXITCODE"
+            Say ('```' + "`n" + ((Get-Registered | Format-List | Out-String).Trim()) + "`n" + '```')
+            Say ('```' + "`n" + ((winget list --id harady.Oyakata --exact --accept-source-agreements | Out-String).Trim()) + "`n" + '```')
+          }
+
+          Say "### Remove it"
+          winget uninstall --id harady.Oyakata --exact --silent --disable-interactivity
+          Say "exit code: $LASTEXITCODE"
+          Start-Sleep -Seconds 5
+          $left = Get-Registered
+          Say ("registered entries left: " + @($left).Count)
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs'
+          if (Test-Path $dir) { Say ('files left under Programs: ' + ((Get-ChildItem $dir -Filter '*yakata*' -ErrorAction SilentlyContinue | ForEach-Object Name) -join ', ')) }
