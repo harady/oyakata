@@ -64,10 +64,9 @@ export function focusSession(sessionId: string): void {
 
 /** Whether `target` is in a shell's terminal that shows a full-screen program (vim, less), which takes the function keys itself. */
 export function shellRunsFullScreen(target: EventTarget | null): boolean {
-  if (!(target instanceof Node)) return false
+  if (!(target instanceof Element) || !target.closest('.xterm')) return false
   for (const e of entries.values()) {
     const term = e.drawing?.term
-    console.log('F6DBG', JSON.stringify({ vendor: e.vendor, type: term?.buffer.active.type, contains: !!term?.element?.contains(target), n: entries.size, normal: Array.from({ length: 6 }, (_, i) => term?.buffer.normal.getLine(i)?.translateToString(true)), alt: Array.from({ length: 3 }, (_, i) => term?.buffer.alternate.getLine(i)?.translateToString(true)) }))
     if (term?.element?.contains(target)) return e.vendor === 'shell' && term.buffer.active.type === 'alternate'
   }
   return false

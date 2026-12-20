@@ -42,19 +42,15 @@ const project = join(userData, 'projects', 'frontend')
 mkdirSync(project, { recursive: true })
 const fake = join(userData, 'fake-claude.mjs')
 writeFileSync(fake, standIn)
-// A shell that shows a full-screen screen, as vim does, until it is sent q. It writes the bytes as they are:
-// Node's own console output turns them into console calls on Windows, which drop the other screen.
-const received = join(userData, 'full-screen-keys.log')
-const shell = join(userData, 'full-screen-shell.mjs')
+// A shell that writes down the keys it is sent, as a program that takes F6 itself would read them.
+const received = join(userData, 'keys-received.log')
+const shell = join(userData, 'key-shell.mjs')
 writeFileSync(shell, `
-import { appendFileSync, writeSync } from 'node:fs'
+import { appendFileSync } from 'node:fs'
 process.stdin.setRawMode?.(true)
 process.stdin.setEncoding('utf8')
-writeSync(1, '\\x1b[?1049hA FULL SCREEN PROGRAM')
-process.stdin.on('data', (d) => {
-  appendFileSync(${JSON.stringify(received)}, JSON.stringify(d) + '\\n')
-  if (d === 'q') writeSync(1, '\\x1b[?1049lBack at the prompt\\r\\n')
-})
+process.stdout.write('A SHELL WAITING\\r\\n')
+process.stdin.on('data', (d) => appendFileSync(${JSON.stringify(received)}, JSON.stringify(d) + '\\n'))
 `)
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
@@ -77,7 +73,6 @@ const app = await electron.launch({
 })
 try {
   const page = await app.firstWindow()
-  page.on('console', (m) => { if (m.text().startsWith('F6DBG')) console.log(m.text()) })
   await page.waitForSelector('.sidebar')
   const box = page.locator('.pane .chat .composer-box textarea')
   await box.waitFor()
@@ -159,19 +154,27 @@ try {
   await page.locator('.tab-row .tab', { hasText: 'Full screen shell' }).click()
   const typing = page.locator('.pane .xterm-helper-textarea')
   await typing.first().waitFor({ state: 'attached' })
-  const shown = await page.locator('.pane .xterm-rows').getByText(/A FULL SCREEN PROGRAM/).waitFor({ timeout: 30_000 }).then(() => true, () => false)
-  check('the shell shows its full-screen program', shown)
-  await wait(500)
-  await page.evaluate(() => document.querySelector('.pane .xterm-helper-textarea')?.focus())
+  await page.locator('.pane .xterm-rows').getByText(/A SHELL WAITING/).waitFor({ timeout: 30_000 })
+  // The window of the app shows what the terminal is sent, so the full-screen screen is sent the way a
+  // program turns it on (a pseudo-terminal of an older Windows keeps that from reaching the app).
+  const screen = (data) => app.evaluate(({ BrowserWindow }, text) => BrowserWindow.getAllWindows()[0].webContents.send('pty:data', 's_shell', text, false), data)
   const inTerminal = () => page.evaluate(() => !!document.activeElement?.closest('.xterm'))
+  const focusTerminal = () => page.evaluate(() => document.querySelector('.pane .xterm-helper-textarea')?.focus())
+  await focusTerminal()
   check('the keyboard is in the terminal', await inTerminal())
+  // At its prompt a shell does not keep F6.
+  await page.keyboard.press('F6')
+  check('F6 leaves a shell that is at its prompt', await until(async () => !(await inTerminal())), await area())
+  await focusTerminal()
+  await screen('\x1b[?1049h\x1b[HA FULL SCREEN PROGRAM')
+  await page.locator('.pane .xterm-rows').getByText(/A FULL SCREEN PROGRAM/).waitFor({ timeout: 10_000 })
+  await wait(300)
   await page.keyboard.press('F6')
   await wait(500)
   check('F6 stays in a terminal that shows a full-screen program', await inTerminal(), await area())
   check('and reaches the program', await until(async () => existsSync(received) && readFileSync(received, 'utf8').includes('[17~')), existsSync(received) ? readFileSync(received, 'utf8').slice(0, 200) : 'no keys received')
-  await page.keyboard.press('q')
-  await wait(800)
-  await page.evaluate(() => document.querySelector('.pane .xterm-helper-textarea')?.focus())
+  await screen('\x1b[?1049l')
+  await wait(500)
   await page.keyboard.press('F6')
   check('once the program is gone F6 leaves the terminal', await until(async () => !(await inTerminal())), await area())
 } finally {
