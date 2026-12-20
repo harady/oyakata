@@ -1,14 +1,17 @@
 // The window's frame around the panes: the top bar (also the title bar), the sidebar's resizer and
 // the borders between split panes.
-import { useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { lazy, Suspense, useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import type { AppState } from '@oyakata/core'
 import type { AppInfo, UpdateStatus } from '../../shared/api'
 import { AppMenu } from './appMenu'
 import { t } from './i18n'
 import { SideToggle } from './rightSidebar'
-import { SettingsDialog } from './settings'
 import * as terminals from './terminalPool'
 import { loadItem, saveItem } from './storage'
+
+// The settings dialog (with MCP, phone pairing and the QR code) loads when first opened, not at start-up.
+const loadSettings = () => import('./settings').then((m) => ({ default: m.SettingsDialog }))
+const SettingsDialog = lazy(loadSettings)
 
 // The sidebar's width, a view preference of this window, like the folded projects.
 const SIDEBAR_WIDTH_KEY = 'oyakata.sidebarWidth'
@@ -171,6 +174,12 @@ export function TopBar(props: {
 }) {
   const { state, update, showSettings, setShowSettings } = props
 
+  // Once start-up has settled, read the dialog in the background so the first opening does not wait.
+  useEffect(() => {
+    const id = window.setTimeout(() => void loadSettings(), 5000)
+    return () => window.clearTimeout(id)
+  }, [])
+
   return (
     <header className="topbar">
       <AppMenu
@@ -195,7 +204,11 @@ export function TopBar(props: {
       </span>
       <span className="topbar-spacer" />
       <SideToggle />
-      {showSettings && <SettingsDialog state={state} update={update} onClose={() => setShowSettings(false)} />}
+      {showSettings && (
+        <Suspense fallback={null}>
+          <SettingsDialog state={state} update={update} onClose={() => setShowSettings(false)} />
+        </Suspense>
+      )}
       {window.oyakata.platform === 'linux' && <WindowButtons />}
     </header>
   )
