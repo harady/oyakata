@@ -351,6 +351,14 @@ try {
   git(repo, ['remote', 'set-url', 'origin', origin])
   git(repo, ['config', '--unset', 'remote.origin.pushurl'])
 
+  // Two fetch addresses cannot be checked, so Pull does not fetch from either.
+  git(repo, ['remote', 'set-url', '--add', 'origin', changedOrigin])
+  const several = await page.evaluate((folder) => window.oyakata.changesPublishState(folder), repo)
+  const beforeSeveral = commits(repo)
+  const refused = await page.evaluate(([folder, revision]) => window.oyakata.pullChangesBranch(folder, revision), [repo, several?.revision ?? ''])
+  check('with several fetch addresses Pull is refused before fetching', refused.ok === false && commits(repo) === beforeSeveral)
+  git(repo, ['remote', 'set-url', '--delete', 'origin', changedOrigin])
+
   await page.locator('.pane .tab-title', { hasText: /^First checkout$/ }).click()
   await scope.selectOption('unstaged')
   await stage('initial.txt').click()

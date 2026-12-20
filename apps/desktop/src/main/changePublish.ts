@@ -198,6 +198,8 @@ export function pullChangesBranch(folder: unknown, revision: unknown): Promise<P
     const state = await snapshot(repo)
     if (!state?.origin || !state.head.oid || state.occupied || state.revision !== revision) return stale()
     const branch = state.head.branch
+    // An address that cannot be checked (several, or an unsafe one) cannot be bound to the revision.
+    if (!state.origin.fetchRaw) return failed('Origin has no single fetch address that can be checked, so Pull is not available here.')
     const fetched = await fetchOrigin(repo, branch)
     if (!fetched.ok) return fetched
     // The fetch can take a while: refuse if the branch, its commit or either address changed meanwhile.
