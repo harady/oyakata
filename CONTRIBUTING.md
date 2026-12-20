@@ -8,7 +8,7 @@ Found a security problem? Do not open a public issue or pull request. Report it 
 
 ## Report a bug
 
-Open an [issue](https://github.com/harady/oyakata/issues). Say which version you run, what you did, what you expected and what happened instead. **Help → Copy problem report template** copies the version and build details for you, and [Troubleshooting on Windows](docs/troubleshooting.md) says where the logs are and what to remove before you share them.
+Open an [issue](https://github.com/harady/oyakata/issues). Say which version you run, what you did, what you expected and what happened instead. **Help → Copy problem report template** copies the version and build details for you, and [Troubleshooting](docs/troubleshooting.md) says where the logs are and what to remove before you share them.
 
 Search the open issues first. If yours is there, add what you saw to it instead of opening another.
 
