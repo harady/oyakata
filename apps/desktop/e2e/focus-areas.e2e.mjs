@@ -43,15 +43,13 @@ mkdirSync(project, { recursive: true })
 const fake = join(userData, 'fake-claude.mjs')
 writeFileSync(fake, standIn)
 // A shell that shows a full-screen screen, as vim does, until it is sent q.
-const ready = join(userData, 'full-screen-ready')
 const received = join(userData, 'full-screen-keys.log')
 const shell = join(userData, 'full-screen-shell.mjs')
 writeFileSync(shell, `
-import { appendFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync } from 'node:fs'
 process.stdin.setRawMode?.(true)
 process.stdin.setEncoding('utf8')
 process.stdout.write('\\x1b[?1049hA FULL SCREEN PROGRAM')
-writeFileSync(${JSON.stringify(ready)}, 'x')
 process.stdin.on('data', (d) => {
   appendFileSync(${JSON.stringify(received)}, JSON.stringify(d) + '\\n')
   if (d === 'q') process.stdout.write('\\x1b[?1049lBack at the prompt\\r\\n')
@@ -159,8 +157,9 @@ try {
   await page.locator('.tab-row .tab', { hasText: 'Full screen shell' }).click()
   const typing = page.locator('.pane .xterm-helper-textarea')
   await typing.first().waitFor({ state: 'attached' })
-  check('the shell shows its full-screen program', await until(async () => existsSync(ready), 30_000))
-  await wait(800)
+  const shown = await page.locator('.pane .xterm-rows').getByText(/A FULL SCREEN PROGRAM/).waitFor({ timeout: 30_000 }).then(() => true, () => false)
+  check('the shell shows its full-screen program', shown)
+  await wait(500)
   await page.evaluate(() => document.querySelector('.pane .xterm-helper-textarea')?.focus())
   const inTerminal = () => page.evaluate(() => !!document.activeElement?.closest('.xterm'))
   check('the keyboard is in the terminal', await inTerminal())
