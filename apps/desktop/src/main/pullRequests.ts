@@ -43,7 +43,7 @@ import {
 } from '@oyakata/core'
 import { isFullPath, isLocalPath } from './pathChecks'
 import { repositoryRoot, SAFE_GIT_ENV } from './worktrees'
-import { GITHUB_REACTIONS, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestMergeView, type PullRequestPartsReply, type PullRequestReviewers, type ProjectPullRequestsReply, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type ReviewCommentWrite } from '../shared/api'
+import { GITHUB_REACTIONS, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestMergeView, type PullRequestPartsReply, type PullRequestReviewers, type ProjectPullRequestsReply, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type RepositoryDraft, type ReviewCommentWrite } from '../shared/api'
 
 /** After a failed lookup (no gh, signed out, offline, rate limited), the repository is left alone this long. */
 const RETRY_AFTER_MS = 10 * 60_000
@@ -410,6 +410,64 @@ async function githubCredential(root: string): Promise<string | null> {
 
 type PullRequestTargetResult = { ok: true; login: string; base: string } | { ok: false; error: string }
 const publishProblem = (error: string) => ({ ok: false as const, error })
+
+// Only the signed-in user's namespace. Never send a credential to the renderer or put it in a URL.
+const repositoryFixturePath = () => process.env.OYAKATA_HIDDEN === '1' ? process.env.OYAKATA_E2E_CREATE_REPOSITORY : undefined
+type RepositoryFixture = { login: string; remote: string; error?: GitHubReadError }
+
+export async function repositoryOwner(root: string, token?: string): Promise<{ ok: true; login: string } | { ok: false; error: string }> {
+  try {
+    const path = repositoryFixturePath()
+    let login: string
+    if (path) {
+      const fixture: RepositoryFixture = JSON.parse(readFileSync(path, 'utf8'))
+      if (fixture.error) return publishProblem(GITHUB_READ_MESSAGES[fixture.error])
+      login = fixture.login
+    } else {
+      const account = await gh(root, ['api', '--hostname', 'github.com', 'user', '--jq', '.login'], 64 * 1024, false, { token })
+      if (account.failed) return publishProblem(GITHUB_READ_MESSAGES[account.kind])
+      login = account.out.trim()
+    }
+    return isGitHubLogin(login) ? { ok: true, login } : publishProblem(GITHUB_READ_MESSAGES.failed)
+  } catch {
+    return publishProblem(GITHUB_READ_MESSAGES.failed)
+  }
+}
+
+export async function createGitHubRepository(root: string, draft: RepositoryDraft, stillCurrent: () => Promise<boolean>): Promise<
+  { ok: true; url: string; remote: string } | { ok: false; error: string }
+> {
+  try {
+    const path = repositoryFixturePath()
+    const token = path ? undefined : await githubCredential(root) ?? undefined
+    if (!path && !token) return publishProblem(GITHUB_READ_MESSAGES.authentication)
+    const owner = await repositoryOwner(root, token)
+    if (!owner.ok) return owner
+    if (owner.login !== draft.login) return publishProblem('The GitHub account changed. Reopen this action and try again.')
+    if (!await stillCurrent()) return publishProblem('The branch or its changes changed. Review the current state and try again.')
+    const input = { name: draft.name, private: draft.private }
+    const fullName = `${owner.login}/${draft.name}`
+    const url = `https://github.com/${fullName}`
+    if (path) {
+      const fixture: RepositoryFixture = JSON.parse(readFileSync(path, 'utf8'))
+      appendFileSync(path + '.writes', JSON.stringify({ login: owner.login, ...input }) + '\n')
+      return { ok: true, url, remote: fixture.remote }
+    }
+    // Create an empty repository. Only Git, after checking the returned owner and visibility,
+    // gets to attach origin and push the single branch the person reviewed.
+    const sent = await gh(root, ['api', '--hostname', 'github.com', '--method', 'POST', 'user/repos', '--input', '-'],
+      1024 * 1024, false, { token, input: JSON.stringify(input) })
+    if (sent.failed) return publishProblem(/HTTP 422/.test(sent.err)
+      ? 'GitHub could not create the repository. Check the name and whether it is already taken.' : GITHUB_READ_MESSAGES[sent.kind])
+    const created = JSON.parse(sent.out) as { full_name?: unknown; private?: unknown }
+    if (created.full_name !== fullName || created.private !== draft.private) {
+      return publishProblem('The repository returned by GitHub did not match your choices. Nothing was pushed.')
+    }
+    return { ok: true, url, remote: url + '.git' }
+  } catch {
+    return publishProblem(GITHUB_READ_MESSAGES.failed)
+  }
+}
 
 async function pullRequestTarget(root: string, repo: string, branch: string, head: string, fixture: CreateFixture | undefined, token?: string): Promise<PullRequestTargetResult> {
   let login: string

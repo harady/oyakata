@@ -19,6 +19,7 @@ const other = join(userData, 'other checkout')
 const emptyRepo = join(userData, 'first commit')
 const single = join(userData, 'single branch')
 const fixture = join(userData, 'github.json')
+const createRepo = join(userData, 'create-repository.json')
 const writesPath = fixture + '.writes'
 const pulls = join(userData, 'pulls.json')
 const branch = 'feature/publish-example'
@@ -81,6 +82,7 @@ const app = await electron.launch({ executablePath: electronPath, args: [appDir]
   ...process.env, GIT_TRACE2_EVENT: trace.replaceAll('\\', '/'),
   OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_USER_DATA: userData,
   GIT_ALLOW_PROTOCOL: 'file', OYAKATA_E2E_PULL_REQUESTS: pulls, OYAKATA_E2E_CREATE_PR: fixture,
+  OYAKATA_E2E_CREATE_REPOSITORY: createRepo,
 } })
 let failures = 0
 const check = (name, ok) => {
@@ -118,6 +120,8 @@ try {
     await sidebar.getByRole('button', { name: 'Push…', exact: true }).isVisible() &&
     await sidebar.getByRole('button', { name: 'Create pull request…', exact: true }).isVisible())
   const commit = sidebar.getByRole('button', { name: 'Commit…', exact: true })
+  const publish = sidebar.getByRole('button', { name: 'Publish to GitHub…', exact: true })
+  check('an origin keeps Push in its usual place', await publish.count() === 0)
   const commitDialog = page.getByRole('dialog', { name: 'Commit staged changes' })
   const message = commitDialog.getByRole('textbox', { name: 'Commit message' })
   await commit.click()
@@ -240,14 +244,14 @@ try {
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await sidebar.locator('[data-publish-next="pr"]').waitFor()
   check('a pushed branch with no pull request makes Create pull request the one main button', await next.count() === 1)
-  const create = sidebar.getByRole('button', { name: 'Create pull request…', exact: true })
+  const createPull = sidebar.getByRole('button', { name: 'Create pull request…', exact: true })
   const pr = page.getByRole('dialog', { name: 'Create pull request' })
-  await create.click()
+  await createPull.click()
   await pr.getByRole('alert').getByText(/Push this branch/).waitFor()
   check('pull request creation requires the checked commit to be published', reads().length === 0)
   await pr.getByRole('button', { name: 'Cancel' }).click()
   published(committed)
-  await create.click()
+  await createPull.click()
   await pr.getByText(/@fixture-author using gh/).waitFor()
   check('the account, origin, head and base are visible before submitting', reads().length === 0 &&
     await pr.getByText('From feature/publish-example into main in example/test-app').isVisible())
@@ -530,6 +534,103 @@ try {
   check('staging and committing also work in a repository with no previous commits',
     git(emptyRepo, ['show', '-s', '--format=%s']) === 'First commit')
   check('main does not offer amend even without an origin', !await history('commit', emptyRepo))
+
+  // gh is a stand-in. The repositories it returns are temporary bare directories.
+  const privateRemote = join(userData, 'private.git')
+  const publicRemote = join(userData, 'public.git')
+  for (const dir of [privateRemote, publicRemote]) git(userData, ['init', '-q', '--bare', dir])
+  const account = (overrides = {}) => writeFileSync(createRepo,
+    JSON.stringify({ login: 'example-owner', remote: privateRemote, ...overrides }))
+  const creations = () => existsSync(createRepo + '.writes')
+    ? readFileSync(createRepo + '.writes', 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []
+  const create = page.getByRole('dialog', { name: 'Publish to GitHub' })
+  const name = create.getByRole('textbox', { name: 'Repository name' })
+  const visibility = create.getByRole('combobox', { name: 'Visibility' })
+  const submit = create.getByRole('button', { name: 'Create and push' })
+  const pushButton = sidebar.getByRole('button', { name: 'Push…', exact: true })
+  await publish.waitFor()
+  check('Publish replaces Push when there are no remotes', !await pushButton.count())
+  for (const [error, guide] of [['missing-cli', /cli.github.com/], ['authentication', /gh auth login/]]) {
+    account({ error })
+    await publish.click()
+    await create.getByRole('alert').getByText(guide).waitFor()
+    check(error + ' shows guidance without a create action', !await submit.count())
+    await page.keyboard.press('Escape')
+  }
+  account()
+  await publish.click()
+  await name.waitFor()
+  check('the dialog shows the owner, folder name, branch and private default',
+    (await create.textContent()).includes('@example-owner') && (await create.textContent()).includes('main') &&
+    await name.inputValue() === 'first commit' && await visibility.inputValue() === 'private')
+  await name.fill('example-project')
+  await capture('repository')
+  await visibility.selectOption('public')
+  await create.getByRole('alert').getByText(/Anyone/).waitFor()
+  await create.getByRole('button', { name: 'Cancel' }).click()
+  check('cancel does not create or connect a repository', !creations().length && !git(emptyRepo, ['remote']))
+  await publish.click()
+  check('reopening always starts private', await visibility.inputValue() === 'private')
+  await name.fill('../other')
+  await submit.click()
+  await create.getByRole('alert').getByText(/Choose a repository name/).waitFor()
+  await name.fill('example-project')
+  account({ login: 'another-owner' })
+  await submit.click()
+  await create.getByRole('alert').getByText(/account changed/).waitFor()
+  account()
+  git(emptyRepo, ['remote', 'add', 'upstream', origin])
+  await submit.click()
+  await create.getByRole('alert').getByText(/branch or its changes changed/).waitFor()
+  await page.keyboard.press('Escape')
+  await pushButton.waitFor()
+  check('an invalid name, a switched account and even a non-origin remote stop creation',
+    !creations().length && !await publish.count() && git(emptyRepo, ['remote']) === 'upstream')
+  git(emptyRepo, ['remote', 'remove', 'upstream'])
+  await settle()
+  await publish.click()
+  await name.fill('example-project')
+  git(emptyRepo, ['commit', '-qm', 'New tip', '--allow-empty'])
+  await submit.click()
+  await create.getByRole('alert').getByText(/branch or its changes changed/).waitFor()
+  check('a new commit requires a fresh review', !creations().length)
+  await page.keyboard.press('Escape')
+
+  const block = join(privateRemote, 'hooks', 'pre-receive')
+  mkdirSync(dirname(block), { recursive: true })
+  git(privateRemote, ['config', 'core.hooksPath', dirname(block)])
+  writeFileSync(block, '#!/bin/sh\necho "First push refused" >&2\nexit 1\n')
+  chmodSync(block, 0o755)
+  await publish.click()
+  await name.fill('example-project')
+  await submit.click()
+  await create.getByRole('alert').getByText(/First push refused/).waitFor()
+  const [first] = creations()
+  check('a failed first push keeps origin, the private choice and no duplicate create button',
+    first?.private === true && first.login === 'example-owner' && first.name === 'example-project' &&
+    !await submit.count() && git(emptyRepo, ['remote', 'get-url', 'origin']) === privateRemote)
+  await page.keyboard.press('Escape')
+  writeFileSync(block, '#!/bin/sh\nexit 0\n')
+  await pushButton.click()
+  await push.getByRole('button', { name: 'Push to origin' }).click()
+  await sidebar.getByText('Branch pushed to origin.', { exact: true }).waitFor()
+  check('ordinary Push retries without creating again', creations().length === 1 &&
+    git(privateRemote, ['rev-parse', 'refs/heads/main']) === commits(emptyRepo))
+  git(emptyRepo, ['remote', 'remove', 'origin'])
+  git(emptyRepo, ['branch', 'keep-local'])
+  account({ remote: publicRemote })
+  await settle()
+  await publish.click()
+  await name.fill('example-public')
+  await visibility.selectOption('public')
+  await capture('repository-public')
+  await submit.click()
+  await sidebar.getByText('Repository published to GitHub.', { exact: true }).waitFor()
+  await pushButton.waitFor()
+  check('explicit public choice pushes just the reviewed branch and restores Push',
+    creations().length === 2 && creations()[1].private === false && !await publish.count() &&
+    git(publicRemote, ['for-each-ref', '--format=%(refname)']) === 'refs/heads/main' &&
+    git(publicRemote, ['rev-parse', 'refs/heads/main']) === commits(emptyRepo))
 } finally {
   await app.close()
 }

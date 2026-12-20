@@ -518,6 +518,7 @@ export interface ChangesPublishState {
   staged: string[]
   commitRevision?: string
   history?: HistoryChange
+  noRemotes: boolean
   origin?: string
   github?: string
   /** Anything uncommitted, staged or not, untracked files included. */
@@ -529,11 +530,13 @@ export interface ChangesPublishState {
   isDefault: boolean
 }
 export interface PullRequestDraft { login: string; base: string; title: string; body: string }
+export interface RepositoryDraft { login: string; name: string; private: boolean }
+export type RepositoryDraftResult = { ok: true; draft: RepositoryDraft } | { ok: false; error: string }
 /** A drafted commit message (`message`) or pull request text (`title`, `body`), for the person to edit. */
 export type ChangesTextDraftResult = { ok: true; message?: string; title?: string; body?: string } | { ok: false; error: string }
 export type PullRequestDraftResult = { ok: true; draft: PullRequestDraft } | { ok: false; error: string }
 /** `detail` is Git's own lines about a failure, shown under the app's sentence. */
-export type PublishResult = { ok: true; url?: string } | { ok: false; error: string; detail?: string }
+export type PublishResult = { ok: true; url?: string } | { ok: false; error: string; detail?: string; repositoryCreated?: boolean }
 
 export type OperationResult = 'ok' | 'failed' | 'filtered' | 'stale'
 export interface GitOperation { kind: 'merge' | 'rebase'; token: string; conflicts: string[] }
@@ -833,6 +836,8 @@ export interface OyakataApi {
   /** The branch, staged files and origin of a checkout, with the revisions its actions must match. */
   changesPublishState(folder: string, dialog?: 'commit' | 'push'): Promise<ChangesPublishState | null>
   confirmHistoryChange(folder: string, change: HistoryChange, message: string): Promise<PublishResult>
+  previewChangesRepository(folder: string, revision: string): Promise<RepositoryDraftResult>
+  publishChangesRepository(folder: string, revision: string, draft: RepositoryDraft): Promise<PublishResult>
   /** `owner/name` of the folder's origin when it is on GitHub, whatever is checked out. */
   githubRepositoryOf(folder: string): Promise<string | null>
   /** Commit only what is staged, if the checkout still matches the reviewed revision. */
