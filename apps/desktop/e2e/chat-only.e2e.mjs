@@ -15,7 +15,7 @@ import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -1159,6 +1159,12 @@ try {
   // change is shown first, with what is not put back.
   await until(async () => (await page.locator('.composer .stop').count()) === 0)
   const writeMessage = page.locator('.chat-user').filter({ has: page.locator('.chat-user-text', { hasText: /^write$/ }) })
+  // The list draws only the messages near the view: on a window that is not tall (a Mac's here) the
+  // message is not drawn until the list has been scrolled to it. Down from the top, half a view at a time.
+  for (let step = 0; step < 40 && (await writeMessage.count()) !== 1; step++) {
+    await page.locator('.chat-list').evaluate((el, n) => { el.scrollTop = (n * el.clientHeight) / 2 }, step)
+    await page.waitForTimeout(250)
+  }
   await writeMessage.hover()
   await writeMessage.getByRole('button', { name: 'Rewind to here' }).click()
   check('a message whose turn wrote a file offers to restore the code too', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|') === 'Restore code and conversation|Restore conversation|Restore code|Fork from here|Never mind', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|'))
@@ -1211,6 +1217,8 @@ try {
   await page.locator('.modal.settings').getByRole('radio', { name: '日本語' }).click()
   await page.keyboard.press('Escape')
   const editButton = oldTyped.getByRole('button', { name: 'メッセージを編集' })
+  // The pointer stays where the last hover left it: on a window that is not tall it can be over this message.
+  await page.mouse.move(0, 0)
   check('edit stays hidden until the message is hovered or focused', await editButton.evaluate((el) => getComputedStyle(el).opacity === '0'))
   await oldTyped.hover()
   check('the message offers edit and fork together', await editButton.evaluate((el) => getComputedStyle(el).opacity === '1') &&
@@ -1318,7 +1326,7 @@ try {
   check('saving a local preview does not start the command', !existsSync(startedFile) && previewRequests === 0)
   await commands.getByRole('button', { name: 'Run Local preview command', exact: true }).click()
   check('running the command starts it in the chat folder', await until(() =>
-    existsSync(startedFile) && readFileSync(startedFile, 'utf8') === work))
+    existsSync(startedFile) && realpathSync(readFileSync(startedFile, 'utf8')) === realpathSync(work)))
   await chatTab.click()
   const localPreviews = page.getByRole('region', { name: 'Local previews' })
   await localPreviews.getByText(previewUrl, { exact: true }).waitFor()
