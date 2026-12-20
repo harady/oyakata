@@ -5,8 +5,8 @@ The app's shortcuts, as the app lists them. The same list drives the key handlin
 ## How the keys work
 
 - **Windows and Linux** use the keys as written.
-- **macOS** uses **Command** where this page says Ctrl, and **Option** where it says Alt. Control itself is left to the terminal and the text box. The exceptions are Ctrl+Tab and Ctrl+Shift+Tab, which stay on Control, and picking a part of the page, which takes either key. The app shows these keys there with the signs the Mac's menus use: ⌘ Command, ⇧ Shift, ⌥ Option and ⌃ Control.
-- macOS also has its standard app keys from the system menus (Cmd+Q to quit, Cmd+H to hide, Cmd+M to minimize, and the editing keys Cmd+C, Cmd+V, Cmd+X, Cmd+Z, Cmd+A, and Control+Cmd+F for full screen).
+- **macOS** uses **Command** where this page says Ctrl, and **Option** where it says Alt. Control itself is left to the terminal and the text box. The exceptions are Ctrl+Tab, Ctrl+Shift+Tab and Ctrl+\`, which stay on Control (Cmd+\` moves between an app's windows on a Mac), and picking a part of the page, which takes either key. The app shows these keys there with the signs the Mac's menus use: ⌘ Command, ⇧ Shift, ⌥ Option and ⌃ Control.
+- macOS also has its standard app keys from the system menus (Cmd+, for the settings, Cmd+Q to quit, Cmd+H to hide, Cmd+M to minimize, and the editing keys Cmd+C, Cmd+V, Cmd+X, Cmd+Z, Cmd+A, and Control+Cmd+F for full screen).
 - Keys are matched by the character typed and, when none is typed, by the key's place. They work on a Japanese keyboard as well as a US one, where `\`, `[` and `]` sit on different keys and Shift turns them into other characters.
 - While an input method is composing text, no shortcut fires.
 - A shortcut is the app's even while a terminal has the keyboard, except where noted.

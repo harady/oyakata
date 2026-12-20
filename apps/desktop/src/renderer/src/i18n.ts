@@ -9,6 +9,7 @@
 
 import type { Language } from '@oyakata/core'
 import { ja } from './i18n.ja'
+import { macWords } from '../../shared/macWords'
 
 const DICTIONARIES: Record<Language, Readonly<Record<string, string>>> = { en: {}, ja }
 
@@ -34,7 +35,9 @@ export function systemLanguage(): string {
 
 /** An English text in the current language. `{name}` placeholders are filled from `values`. */
 export function t(text: string, values?: Record<string, string | number>): string {
-  const out = DICTIONARIES[language][text] ?? text
+  const said = DICTIONARIES[language][text] ?? text
+  // The phone's page speaks of the computer it is paired with, whose system it does not know.
+  const out = typeof window !== 'undefined' && window.oyakata?.platform === 'darwin' ? macWords(said) : said
   return values ? out.replace(/\{(\w+)\}/g, (all, key: string) => (key in values ? String(values[key]) : all)) : out
 }
 

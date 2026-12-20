@@ -629,6 +629,8 @@ export interface OyakataApi {
   /** The tab of a window made for one is dragged (null: no more), so the other windows can take it. */
   tabDragged(tab: { sessionId: string; workbenchId: string } | null): void
   onTabDragged(listener: (tab: { sessionId: string; workbenchId: string } | null) => void): () => void
+  /** Settings… is picked in the menu at the top of the screen (macOS). */
+  onOpenSettings(listener: () => void): () => void
   /** This window closes: the tab it was made for goes back first (see core's tabWindow.ts). */
   onPutBack(listener: () => void): () => void
   /** The workbenches other windows show (each window shows one, and no two the same). */

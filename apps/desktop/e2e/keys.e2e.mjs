@@ -301,6 +301,18 @@ try {
   check('Ctrl+W does nothing behind the open settings', JSON.stringify(mainPane()) === behind)
   await page.keyboard.press('Escape')
   check('Esc closes the settings', (await settings.count()) === 0)
+  if (mac) {
+    const pickSettings = () => app.evaluate(({ Menu }) => Menu.getApplicationMenu().items[0].submenu.items.find((i) => i.label === 'Settings…').click())
+    await pickSettings()
+    check('Settings… in the menu at the top of the screen opens them', await settings.waitFor({ timeout: 5_000 }).then(() => true, () => false))
+    await page.keyboard.press('Escape')
+    await page.keyboard.press(command('Control+Slash'))
+    await sheet.waitFor({ timeout: 5_000 })
+    await pickSettings()
+    await settle(page)
+    check('but not over another dialog', (await settings.count()) === 0)
+    await page.keyboard.press('Escape')
+  }
 
   // The jump palette: find a session in another workbench and go there.
   await page.keyboard.press(command('Control+Shift+KeyJ'))

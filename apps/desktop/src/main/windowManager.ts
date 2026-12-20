@@ -121,7 +121,7 @@ export const badge: { overlay: { image: Electron.NativeImage | null; description
  * the top of the screen, the usual minimum in the app's language. Made again when that changes.
  */
 export function setMenuBar(): void {
-  Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate(macMenuBar(ui.language, productName)) : null)
+  Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate(macMenuBar(ui.language, productName, openSettings)) : null)
 }
 
 /**
@@ -682,6 +682,19 @@ export const pagesUp = new WeakSet<AppWindow>()
 
 /** For a window whose page is still loading: the session to show once it is up. */
 export const showOnLoad = new WeakMap<AppWindow, string>()
+
+/** Windows whose page is still loading, to open the settings once it is up. */
+export const settingsOnLoad = new WeakSet<AppWindow>()
+
+/** Opens the settings from the menu at the top of the screen on macOS, where no window may be open. */
+function openSettings(): void {
+  const focused = BrowserWindow.getFocusedWindow()
+  showWindow(openWindows().find((w) => w.win === focused)?.win)
+  const w = openWindows().find((o) => o.win === focused) ?? openWindows()[0]
+  if (!w) return
+  if (pagesUp.has(w)) w.win.webContents.send('settings:open')
+  else settingsOnLoad.add(w)
+}
 
 /** Has a window's page show a session: at once when it is up, else as soon as it is. */
 export function showSessionWhenUp(w: AppWindow, sessionId: string): void {
