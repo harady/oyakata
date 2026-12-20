@@ -10,10 +10,11 @@
 // closed. It is found by its session ID, so the folder-naming rules do not
 // matter. It may not exist yet when a session has just started.
 
-import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync } from 'node:fs'
+import { closeSync, createReadStream, existsSync, fstatSync, openSync, readdirSync, readSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { join } from 'node:path'
-import { claudeTokensSinceCompaction, codexRolloutInfo, isValidVendorSessionId, KEPT_RESULT_CHARS, parseClaudeTranscriptLine, parseCodexRolloutLine, shedEntryDetail, type AgentInfo, type ChatEntry } from '@oyakata/core'
+import { createInterface } from 'node:readline'
+import { claudeTokensSinceCompaction, claudeWorktreeLine, codexRolloutInfo, isValidVendorSessionId, KEPT_RESULT_CHARS, parseClaudeTranscriptLine, parseCodexRolloutLine, shedEntryDetail, type AgentInfo, type ChatEntry } from '@oyakata/core'
 import type { ChatPart } from '../shared/api'
 import { withImageAddresses } from './chatImages.ts'
 import { homesOfConversation } from './vendorHome.ts'
@@ -99,6 +100,15 @@ function findClaudeTranscript(vendorSessionId: string): string | null {
     }
   }
   return null
+}
+
+/** Whether Claude is in a worktree it entered by itself, as its conversation file says (see claudeWorktreeLine). */
+export async function claudeInOwnWorktree(vendorSessionId: string): Promise<boolean> {
+  const path = findClaudeTranscript(vendorSessionId)
+  if (!path) return false
+  let inside = false
+  for await (const line of createInterface({ input: createReadStream(path, 'utf8'), crlfDelay: Infinity })) inside = claudeWorktreeLine(line) ?? inside
+  return inside
 }
 
 function list(dir: string): string[] {

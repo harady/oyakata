@@ -1,15 +1,16 @@
 import type { IpcMain } from 'electron'
 import { chatKind } from '../sessionKind'
-import { appWindows, ending, ptys, terminalSizes, terminalWindows, viewers, windowOf } from '../mainContext'
+import { appWindows, ptys, terminalSizes, terminalWindows, viewers, windowOf } from '../mainContext'
 
 /** What the terminals' ipc needs of index.ts: stopping a session, and letting a hidden worktree's terminals sleep. */
 export interface PtyIpcDeps {
   hiddenWindow: boolean
   killSession: (sessionId: string) => void
+  stopSession: (sessionId: string) => Promise<boolean>
   sleepHiddenWorktree: (sessionId: string, path: string) => string[]
 }
 
-export function registerPtyIpc(ipcMain: IpcMain, { hiddenWindow, killSession, sleepHiddenWorktree }: PtyIpcDeps): void {
+export function registerPtyIpc(ipcMain: IpcMain, { hiddenWindow, killSession, stopSession, sleepHiddenWorktree }: PtyIpcDeps): void {
   ipcMain.on('pty:release-view', (e, sessionId: unknown) => {
     if (typeof sessionId !== 'string') return
     const pages = viewers.get(sessionId)
@@ -60,25 +61,5 @@ export function registerPtyIpc(ipcMain: IpcMain, { hiddenWindow, killSession, sl
     windowOf(e.sender) && typeof sessionId === 'string' && typeof path === 'string' ? sleepHiddenWorktree(sessionId, path) : [])
   ipcMain.on('pty:kill', (_e, sessionId: string) => killSession(sessionId))
   // Stopped, and the process waited for: its folder is let go of (Windows will not delete a folder in use).
-  ipcMain.handle('pty:stop', (_e, sessionId: string) => {
-    const p = ptys.get(sessionId)
-    // Kept until it has really ended, though it leaves the list now: asked again meanwhile, it is
-    // still waited for, not taken as gone.
-    if (p && !ending.has(sessionId)) {
-      ending.set(
-        sessionId,
-        new Promise<void>((done) =>
-          p.onExit(() => {
-            ending.delete(sessionId)
-            done()
-          }),
-        ),
-      )
-    }
-    const exit = ending.get(sessionId)
-    killSession(sessionId)
-    // True once it has ended (or there was none); false if it had not after 5 s.
-    if (!exit) return true
-    return Promise.race([exit.then(() => true), new Promise<boolean>((done) => setTimeout(() => done(false), 5000))])
-  })
+  ipcMain.handle('pty:stop', (_e, sessionId: string) => stopSession(sessionId))
 }

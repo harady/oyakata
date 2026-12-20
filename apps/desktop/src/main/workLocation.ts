@@ -1,19 +1,21 @@
 import type { IpcMain } from 'electron'
-import { applyStatePatch, isValidVendorSessionId, sameLaunchOptions, type Session, startLaunchOptions, type StatePatch, usesCodexAppServer, vendorCommand, vendorEnv } from '@oyakata/core'
-import type { WorkLocationResult, SpawnReply } from '../shared/api'
+import { applyStatePatch, isValidVendorSessionId, sameLaunchOptions, type Session, startLaunchOptions, type StatePatch, usesClaudeStream, usesCodexAppServer, vendorCommand, vendorEnv } from '@oyakata/core'
+import type { SpawnReply, WorkLocationPlan, WorkLocationResult } from '../shared/api'
 import { pendingApprovals } from './approvals'
 import { appState, keepState, savedSettings, sessionById } from './appState'
+import { claudeInOwnWorktree } from './chatRead'
+import { streamTasks } from './claudeStreamSessions'
 import { codexServerIdle } from './codexAppServerSessions'
-import { movingSessions, ptys, sendStatePatch, sessionFolders, statuses, stops, unconfirmedCodex } from './mainContext'
+import { movingSessions, ptys, sendStatePatch, sessionFolders, starting, statuses, stops, unconfirmedCodex } from './mainContext'
 import { isLocalPath } from './pathChecks'
-import { type SessionRuntime, stopCodexProcess } from './sessionRuntime'
+import { runsHere, type SessionRuntime, stopCodexProcess, stopSession } from './sessionRuntime'
 import { workLocationPlan, sameFolder } from './worktrees'
 
-/** Moves a Codex conversation to another work area: stopped where it was, reopened in the other. */
+/** Moves a Claude Code or Codex conversation to another work area: stopped where it was, reopened in the other. */
 export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: { startCodexServer: SessionRuntime['startCodexServer'] }): void {
   ipcMain.handle('work-location:plan', (_e, id: unknown, target: unknown) => {
     if (typeof id !== 'string' || !isLocalPath(target)) return null
-    const session = handoffSession(id)
+    const session = movableSession(id)
     return session ? workLocationPlan(session.cwd, target) : null
   })
 
@@ -22,23 +24,68 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
       return { ok: false, error: 'The worktree could not be verified.' }
     }
     if (movingSessions.has(id)) return { ok: false, error: 'This conversation is already moving.' }
-    const moving = changeWorkLocation(id, target, revision).finally(() => movingSessions.delete(id))
+    const move = sessionById(id)?.vendor === 'claude' ? moveClaude : moveCodex
+    const moving = move(id, target, revision).finally(() => movingSessions.delete(id))
     movingSessions.set(id, moving)
     return moving
   })
 
-  function handoffSession(id: string): (Session & { vendorSessionId: string }) | null {
+  function movableSession(id: string): (Session & { vendorSessionId: string }) | null {
     const session = sessionById(id)
-    if (!session || !usesCodexAppServer(session) || session.draft || session.archived || !isValidVendorSessionId(session.vendorSessionId)) return null
+    if (!session || !(usesCodexAppServer(session) || usesClaudeStream(session)) || session.draft || session.archived || !isValidVendorSessionId(session.vendorSessionId)) return null
     return { ...session, vendorSessionId: session.vendorSessionId! }
   }
 
-  async function changeWorkLocation(id: string, target: string, revision: string): Promise<WorkLocationResult> {
-    const original = handoffSession(id)
+  /** The session as it is kept once moved. A worktree made for it is not its own to remove any more. */
+  function keepMoved(id: string, plan: WorkLocationPlan): void {
+    const toLocal = sameFolder(plan.root, plan.to.path)
+    const patch: StatePatch = { sessions: { change: [{
+      id,
+      set: { cwd: plan.to.cwd, ...(!toLocal ? { existingWorktree: { root: plan.root, path: plan.to.path, branch: plan.to.branch ?? '' } } : {}) },
+      unset: ['worktree', 'worktreeOnBranch', ...(toLocal ? ['existingWorktree'] : [])],
+    }] } }
+    keepState(applyStatePatch(appState(), patch))
+    sendStatePatch(patch)
+  }
+
+  /**
+   * Claude Code resumes a conversation from any folder and tells its model of the new one. So the
+   * session is kept as moved between the two runs, and the page starts it again as it starts any
+   * chat: with the question whether the folder is trusted, and what went wrong shown in its pane.
+   */
+  async function moveClaude(id: string, target: string, revision: string): Promise<WorkLocationResult> {
+    const original = movableSession(id)
+    if (!original) return { ok: false, error: 'This conversation is no longer available.' }
+    const changed = async () => {
+      const plan = await workLocationPlan(original.cwd, target)
+      const now = movableSession(id)
+      return !plan || plan.blocked || plan.revision !== revision || now?.vendorSessionId !== original.vendorSessionId || now.cwd !== original.cwd ? null : plan
+    }
+    const busy = () => {
+      const status = statuses.get(id)?.status
+      return status === 'working' || status === 'needs-approval' || status === 'background' || starting.has(id) ||
+        // Left running in the session host, and not taken up yet: what it does is not known here.
+        (runsHere(id) && !ptys.has(id)) ||
+        streamTasks(id).some((task) => task.status === 'running') || pendingApprovals().some((p) => p.sessionId === id)
+    }
+    if (!(await changed())) return { ok: false, error: 'The worktrees changed. Review them again before moving.' }
+    if (await claudeInOwnWorktree(original.vendorSessionId)) return { ok: false, error: 'Claude is in a worktree it entered by itself. Ask it to leave that worktree, then try again.' }
+    if (busy()) return { ok: false, error: 'Wait for Claude to finish and try again.' }
+    const running = ptys.has(id)
+    if (!(await stopSession(id))) return { ok: false, error: 'Claude did not stop in time, so the conversation was not moved. Once it has, restart it from the pane header.' }
+    // Looked at again with nothing running there: a last change stays with the folder it was made in.
+    const plan = await changed()
+    if (plan) keepMoved(id, plan)
+    const restart = running ? { restart: true as const } : {}
+    return plan ? { ok: true, ...restart } : { ok: false, error: 'The worktrees changed. Review them again before moving.', ...restart }
+  }
+
+  async function moveCodex(id: string, target: string, revision: string): Promise<WorkLocationResult> {
+    const original = movableSession(id)
     if (!original) return { ok: false, error: 'This conversation is no longer available.' }
     const stopCount = stops.get(id)
     const stillThere = () => {
-      const current = handoffSession(id)
+      const current = movableSession(id)
       return current?.vendorSessionId === original.vendorSessionId && current.cwd === original.cwd && stops.get(id) === stopCount ? current : null
     }
     const plan = await workLocationPlan(original.cwd, target)
@@ -63,14 +110,7 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     const current = stillThere()
     if (resumed.ok && checked?.revision === revision && current && ptys.has(id) &&
         sameLaunchOptions(startLaunchOptions(current), startLaunchOptions(session))) {
-      const toLocal = sameFolder(plan.root, plan.to.path)
-      const patch: StatePatch = { sessions: { change: [{
-        id,
-        set: { cwd: plan.to.cwd, ...(!toLocal ? { existingWorktree: { root: plan.root, path: plan.to.path, branch: plan.to.branch ?? '' } } : {}) },
-        unset: ['worktree', 'worktreeOnBranch', ...(toLocal ? ['existingWorktree'] : [])],
-      }] } }
-      keepState(applyStatePatch(appState(), patch))
-      sendStatePatch(patch)
+      keepMoved(id, plan)
       unconfirmedCodex.delete(id)
       return { ok: true }
     }

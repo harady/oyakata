@@ -178,7 +178,8 @@ export interface WorkLocationPlan {
   revision: string
 }
 
-export type WorkLocationResult = { ok: true } | { ok: false; error: string }
+/** `restart`: its agent was stopped for the move, and the page starts it again where the session is now. */
+export type WorkLocationResult = { ok: true; restart?: true } | { ok: false; error: string; restart?: true }
 
 /** A worktree made for a new session: where it is, its branch, and the folder the session runs in. */
 export type CreateWorktreeResult =

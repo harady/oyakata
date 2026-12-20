@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { folderName, type Session } from '@oyakata/core'
-import type { WorkLocationPlan, WorktreeList } from '../../shared/api'
+import type { WorkLocationPlan, WorkLocationResult, WorktreeList } from '../../shared/api'
 import { t } from './i18n'
 
-export function WorkLocationDialog({ session, onClose }: { session: Session; onClose: () => void }) {
+/** `onRestart`: the session's agent was stopped for the move, and starts again in this folder. */
+export function WorkLocationDialog({ session, onRestart, onClose }: { session: Session; onRestart: (cwd: string) => void; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [destinations, setDestinations] = useState<WorktreeList['worktrees'] | null>(null)
   const [target, setTarget] = useState('')
@@ -42,7 +43,8 @@ export function WorkLocationDialog({ session, onClose }: { session: Session; onC
   const move = async () => {
     if (!plan || plan.blocked || moving) return
     setMoving(true)
-    const result = await window.oyakata.changeWorkLocation(session.id, target, plan.revision).catch(() => ({ ok: false as const, error: 'The move could not be completed.' }))
+    const result = await window.oyakata.changeWorkLocation(session.id, target, plan.revision).catch((): WorkLocationResult => ({ ok: false, error: 'The move could not be completed.' }))
+    if (result.restart) onRestart(result.ok ? plan.to.cwd : session.cwd)
     if (result.ok) {
       onClose()
       return
