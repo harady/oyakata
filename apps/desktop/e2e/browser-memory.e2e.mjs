@@ -4,12 +4,12 @@ import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as wait } from 'node:timers/promises'
-import { tempFolder } from './testData.mjs'
+import { closeApp, tempFolder } from './testData.mjs'
 
-const appDir = fileURLToPath(new URL('../', import.meta.url))
+const appDir = resolve(fileURLToPath(new URL('../', import.meta.url)))
 const userData = tempFolder()
 const server = createServer((req, res) => {
   res.setHeader('Content-Type', 'text/html')
@@ -28,7 +28,7 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
 
 const app = await electron.launch({
   executablePath: createRequire(join(appDir, 'package.json'))('electron'),
-  args: [appDir],
+  args: [appDir], timeout: 20000,
   env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
 })
 try {
@@ -48,9 +48,31 @@ try {
     }
     assert.fail(name + ' ' + JSON.stringify(await guests()))
   }
-  for (const id of ids) await tab(id).waitFor({ timeout: 30000 })
-  await win.clock.install()
+  for (const id of ids) await tab(id).waitFor({ timeout: 15000 })
+  console.log('PASS all four pages loaded')
+  // Advance only long delays in the app, leaving the guest pages and short UI timers alone.
   const hour = 3_600_000
+  await win.evaluate(() => {
+    const schedule = window.setTimeout
+    const cancel = window.clearTimeout
+    const timers = new Map()
+    let now = 0
+    let next = -1
+    window.setTimeout = (fn, delay, ...args) => {
+      if (!(delay >= 60 * 60_000)) return schedule(fn, delay, ...args)
+      const id = next--
+      timers.set(id, { at: now + delay, fn: () => fn(...args) })
+      return id
+    }
+    window.clearTimeout = id => { if (!timers.delete(id)) cancel(id) }
+    window.advanceIdleTime = elapsed => {
+      now += elapsed
+      for (const [id, timer] of [...timers]) {
+        if (timer.at <= now && timers.delete(id)) timer.fn()
+      }
+    }
+  })
+  const advance = elapsed => win.evaluate(ms => window.advanceIdleTime(ms), elapsed)
   const settings = async value => {
     await win.getByRole('button', { name: 'Settings', exact: true }).click()
     const select = win.locator('#browser-memory')
@@ -70,16 +92,16 @@ try {
   await inPage('one', 'window.scrollTo(0, 720)')
   await until('the first tab has scrolled', async () => Math.abs(await inPage('one', 'scrollY') - 720) < 2)
   await tab('current').click()
-  await win.clock.fastForward(5 * hour)
+  await advance(5 * hour)
   await wait(300)
   assert.equal((await guests()).length, 4, 'Off keeps every tab')
   await settings('4')
   console.log('PASS Off kept all three background tabs, switched back to four hours')
-  await win.clock.fastForward(4 * hour - 60000)
+  await advance(4 * hour - 60000)
   await wait(500)
   assert.equal((await guests()).length, 4, 'no early release')
   const before = await memory()
-  await win.clock.fastForward(61000)
+  await advance(61000)
   await until('only the visible page is still loaded', async () => {
     const urls = await guests()
     return urls.length === 1 && urls[0] === base + 'current'
@@ -92,12 +114,12 @@ try {
   await tab('one').click()
   await zoom.waitFor()
   await until('the same address and scroll position return', async () => Math.abs(await inPage('one', 'scrollY') - 720) < 2)
-  await win.clock.fastForward(5 * hour)
+  await advance(5 * hour)
   await wait(500)
   assert.equal(await inPage('current', 'document.querySelector("textarea").value'), 'draft')
   assert.equal((await guests()).length, 2)
   console.log('PASS the visible page and draft stay loaded, other tabs stay asleep')
 } finally {
-  await app.close().catch(() => {})
+  await closeApp(app)
   server.close()
 }
