@@ -143,7 +143,7 @@ export function cloneRepository(address: unknown, parent: unknown, onProgress: (
       cancelled = true
       child?.kill()
       // A program left running by the one stopped can hold its output open, and the end then never comes: not waited for for ever.
-      setTimeout(() => giveUp(), CANCEL_WAIT_MS).unref?.()
+      setTimeout(() => giveUp(), CANCEL_WAIT_MS)
     },
   }
 }
