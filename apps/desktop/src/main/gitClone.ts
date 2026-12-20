@@ -23,17 +23,20 @@ export interface CloneProcess {
 export const CANCEL_WAIT_MS = 3000
 
 /**
- * The ssh command to clone with: the one the person set (GIT_SSH_COMMAND, else core.sshCommand, else plain ssh) with
- * BatchMode added, so that ssh says "Host key verification failed." where it would ask a question nobody can answer
- * (an unknown host, a key's passphrase) on a console that is not shown. A GIT_SSH program is kept as it is: what it
- * takes as options is not known.
+ * The ssh command to clone with: the one the person set, with BatchMode added, so that ssh says "Host key verification
+ * failed." where it would ask a question nobody can answer (an unknown host, a key's passphrase) on a console that is not
+ * shown. It is looked for in the order git uses: GIT_SSH_COMMAND, core.sshCommand, then GIT_SSH. A GIT_SSH that is ssh
+ * (ssh or ssh.exe, as Windows' own OpenSSH is chosen) gets the option too; another program is kept as it is, since what
+ * it takes as options is not known.
  */
 export function sshWithoutQuestions(env: Record<string, string | undefined>, configured: string | undefined): string | undefined {
-  const set = env.GIT_SSH_COMMAND?.trim()
+  const set = env.GIT_SSH_COMMAND?.trim() || configured?.trim()
   if (set) return `${set} -o BatchMode=yes`
-  if (env.GIT_SSH) return undefined
-  const config = configured?.trim()
-  return `${config || 'ssh'} -o BatchMode=yes`
+  const program = env.GIT_SSH?.trim()
+  if (!program) return 'ssh -o BatchMode=yes'
+  if (!/^ssh(\.exe)?$/i.test(program.split(/[\\/]/).pop() ?? '')) return undefined
+  // Run through sh by git: forward slashes, and quotes for a path with spaces.
+  return `"${program.replace(/\\/g, '/').replace(/(["$\`])/g, '\\$1')}" -o BatchMode=yes`
 }
 export type CloneStart = (args: string[], cwd: string) => CloneProcess
 

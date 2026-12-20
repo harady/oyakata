@@ -278,7 +278,11 @@ test('ssh is told never to ask a question, keeping the command the person set', 
   assert.equal(sshWithoutQuestions({}, undefined), 'ssh -o BatchMode=yes')
   assert.equal(sshWithoutQuestions({}, '  C:/Windows/System32/OpenSSH/ssh.exe -i key\n'), 'C:/Windows/System32/OpenSSH/ssh.exe -i key -o BatchMode=yes')
   assert.equal(sshWithoutQuestions({ GIT_SSH_COMMAND: 'ssh -p 2222' }, 'other'), 'ssh -p 2222 -o BatchMode=yes')
-  // A program set with GIT_SSH is kept as it is.
-  assert.equal(sshWithoutQuestions({ GIT_SSH: 'plink.exe' }, undefined), undefined)
-  assert.equal(sshWithoutQuestions({ GIT_SSH: 'plink.exe', GIT_SSH_COMMAND: 'ssh' }, undefined), 'ssh -o BatchMode=yes')
+  // The order git uses: GIT_SSH_COMMAND, core.sshCommand, then GIT_SSH.
+  assert.equal(sshWithoutQuestions({ GIT_SSH: 'C:\\Windows\\System32\\OpenSSH\\ssh.exe' }, 'mine'), 'mine -o BatchMode=yes')
+  // A GIT_SSH that is ssh gets the option; another program is kept as it is.
+  assert.equal(sshWithoutQuestions({ GIT_SSH: 'C:\\Windows\\System32\\OpenSSH\\ssh.exe' }, undefined), '"C:/Windows/System32/OpenSSH/ssh.exe" -o BatchMode=yes')
+  assert.equal(sshWithoutQuestions({ GIT_SSH: '/usr/bin/SSH' }, undefined), '"/usr/bin/SSH" -o BatchMode=yes')
+  assert.equal(sshWithoutQuestions({ GIT_SSH: 'C:\\tools\\plink.exe' }, undefined), undefined)
+  assert.equal(sshWithoutQuestions({ GIT_SSH: '/opt/myssh' }, undefined), undefined)
 })
