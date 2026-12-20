@@ -1,6 +1,6 @@
 import { app, type BrowserWindow } from 'electron'
 import { type MailNotNow, MOBILE_PORT, type MobileAct, type SessionCommandAct, type SessionMailAct, type StatePatch } from '@oyakata/core'
-import type { CodexWorktreeResult, SpawnReply, StatusSource, TerminalSize } from '../shared/api'
+import type { WorkLocationResult, SpawnReply, StatusSource, TerminalSize } from '../shared/api'
 import type { TrackedStatus } from '../shared/statusTracker'
 import type { Terminal } from './sessionHost'
 import { WindowActs } from './windowActs'
@@ -13,7 +13,7 @@ export const ending = new Map<string, Promise<void>>()
 /** Sessions whose terminal is being started, and how many times each was stopped (see startTerminal). */
 export const starting = new Map<string, Promise<SpawnReply>>()
 export const stops = new Map<string, number>()
-export const movingCodex = new Map<string, Promise<CodexWorktreeResult>>()
+export const movingSessions = new Map<string, Promise<WorkLocationResult>>()
 /** A destination process cannot receive messages until the move is committed or reverted. */
 export const unconfirmedCodex = new Set<string>()
 /** Where each running session's status comes from, for a renderer that reconnects. */

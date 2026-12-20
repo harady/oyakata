@@ -162,7 +162,7 @@ export interface WorktreeList {
   worktrees: { path: string; branch: string }[]
 }
 
-export interface CodexWorktreeLocation {
+export interface WorkLocation {
   path: string
   cwd: string
   branch: string | null
@@ -170,15 +170,15 @@ export interface CodexWorktreeLocation {
   dirty: boolean
 }
 
-export interface CodexWorktreePlan {
+export interface WorkLocationPlan {
   root: string
-  from: CodexWorktreeLocation
-  to: CodexWorktreeLocation
+  from: WorkLocation
+  to: WorkLocation
   blocked: 'changes' | 'different-commit' | null
   revision: string
 }
 
-export type CodexWorktreeResult = { ok: true } | { ok: false; error: string }
+export type WorkLocationResult = { ok: true } | { ok: false; error: string }
 
 /** A worktree made for a new session: where it is, its branch, and the folder the session runs in. */
 export type CreateWorktreeResult =
@@ -798,8 +798,8 @@ export interface OyakataApi {
   listWorktrees(folder: string): Promise<WorktreeList | null>
   /** The worktree a folder is in, when it is one of a repository's other worktrees; else null. */
   worktreeOf(folder: string): Promise<SessionWorktree | null>
-  codexWorktreePlan(sessionId: string, target: string): Promise<CodexWorktreePlan | null>
-  moveCodexWorktree(sessionId: string, target: string, revision: string): Promise<CodexWorktreeResult>
+  workLocationPlan(sessionId: string, target: string): Promise<WorkLocationPlan | null>
+  changeWorkLocation(sessionId: string, target: string, revision: string): Promise<WorkLocationResult>
   gitMissing(): Promise<boolean>
   /** What a folder has checked out now (see GitHead), or null outside git. */
   gitHead(folder: string): Promise<GitHead | null>

@@ -1,29 +1,29 @@
 import type { IpcMain } from 'electron'
 import { applyStatePatch, isValidVendorSessionId, sameLaunchOptions, type Session, startLaunchOptions, type StatePatch, usesCodexAppServer, vendorCommand, vendorEnv } from '@oyakata/core'
-import type { CodexWorktreeResult, SpawnReply } from '../shared/api'
+import type { WorkLocationResult, SpawnReply } from '../shared/api'
 import { pendingApprovals } from './approvals'
 import { appState, keepState, savedSettings, sessionById } from './appState'
 import { codexServerIdle } from './codexAppServerSessions'
-import { movingCodex, ptys, sendStatePatch, sessionFolders, statuses, stops, unconfirmedCodex } from './mainContext'
+import { movingSessions, ptys, sendStatePatch, sessionFolders, statuses, stops, unconfirmedCodex } from './mainContext'
 import { isLocalPath } from './pathChecks'
 import { type SessionRuntime, stopCodexProcess } from './sessionRuntime'
-import { codexWorktreePlan, sameFolder } from './worktrees'
+import { workLocationPlan, sameFolder } from './worktrees'
 
 /** Moves a Codex conversation to another work area: stopped where it was, reopened in the other. */
-export function registerCodexHandoffIpc(ipcMain: IpcMain, { startCodexServer }: { startCodexServer: SessionRuntime['startCodexServer'] }): void {
-  ipcMain.handle('codex:worktree-plan', (_e, id: unknown, target: unknown) => {
+export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: { startCodexServer: SessionRuntime['startCodexServer'] }): void {
+  ipcMain.handle('work-location:plan', (_e, id: unknown, target: unknown) => {
     if (typeof id !== 'string' || !isLocalPath(target)) return null
     const session = handoffSession(id)
-    return session ? codexWorktreePlan(session.cwd, target) : null
+    return session ? workLocationPlan(session.cwd, target) : null
   })
 
-  ipcMain.handle('codex:move-worktree', (_e, id: unknown, target: unknown, revision: unknown): CodexWorktreeResult | Promise<CodexWorktreeResult> => {
+  ipcMain.handle('work-location:change', (_e, id: unknown, target: unknown, revision: unknown): WorkLocationResult | Promise<WorkLocationResult> => {
     if (typeof id !== 'string' || !isLocalPath(target) || typeof revision !== 'string') {
       return { ok: false, error: 'The worktree could not be verified.' }
     }
-    if (movingCodex.has(id)) return { ok: false, error: 'This conversation is already moving.' }
-    const moving = moveCodexWorktree(id, target, revision).finally(() => movingCodex.delete(id))
-    movingCodex.set(id, moving)
+    if (movingSessions.has(id)) return { ok: false, error: 'This conversation is already moving.' }
+    const moving = changeWorkLocation(id, target, revision).finally(() => movingSessions.delete(id))
+    movingSessions.set(id, moving)
     return moving
   })
 
@@ -33,7 +33,7 @@ export function registerCodexHandoffIpc(ipcMain: IpcMain, { startCodexServer }: 
     return { ...session, vendorSessionId: session.vendorSessionId! }
   }
 
-  async function moveCodexWorktree(id: string, target: string, revision: string): Promise<CodexWorktreeResult> {
+  async function changeWorkLocation(id: string, target: string, revision: string): Promise<WorkLocationResult> {
     const original = handoffSession(id)
     if (!original) return { ok: false, error: 'This conversation is no longer available.' }
     const stopCount = stops.get(id)
@@ -41,7 +41,7 @@ export function registerCodexHandoffIpc(ipcMain: IpcMain, { startCodexServer }: 
       const current = handoffSession(id)
       return current?.vendorSessionId === original.vendorSessionId && current.cwd === original.cwd && stops.get(id) === stopCount ? current : null
     }
-    const plan = await codexWorktreePlan(original.cwd, target)
+    const plan = await workLocationPlan(original.cwd, target)
     if (!plan || plan.blocked || plan.revision !== revision || !stillThere()) return { ok: false, error: 'The worktrees changed. Review them again before moving.' }
     const oldProcess = ptys.get(id)
     const runningIn = sessionFolders.get(id)
@@ -59,7 +59,7 @@ export function registerCodexHandoffIpc(ipcMain: IpcMain, { startCodexServer }: 
 
     unconfirmedCodex.add(id)
     const resumed = await resumeForHandoff(session, plan.to.cwd)
-    const checked = resumed.ok ? await codexWorktreePlan(original.cwd, target) : null
+    const checked = resumed.ok ? await workLocationPlan(original.cwd, target) : null
     const current = stillThere()
     if (resumed.ok && checked?.revision === revision && current && ptys.has(id) &&
         sameLaunchOptions(startLaunchOptions(current), startLaunchOptions(session))) {

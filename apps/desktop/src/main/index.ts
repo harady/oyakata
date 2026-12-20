@@ -127,7 +127,7 @@ import {
   claudeSessions,
   codexSessions,
   leadWindow,
-  movingCodex,
+  movingSessions,
   exitedSessions,
   openWindows,
   ptys,
@@ -553,7 +553,7 @@ app.whenReady().then(async () => {
       type: (id, text) => actInWindow(id, { kind: 'mail', text }, PHONE_ACT_MS, (why) => mailNotTaken(id, why)),
       startCodex: async (id, text, beforeSend, later) => {
         const ready = await actInWindow(id, { kind: 'mail', text: '', checkOnly: true }, PHONE_ACT_MS, (why) => mailNotTaken(id, why))
-        if (ready !== true || movingCodex.has(id) || unconfirmedCodex.has(id)) return 'refused'
+        if (ready !== true || movingSessions.has(id) || unconfirmedCodex.has(id)) return 'refused'
         mailNotTaken(id, 'codex-not-ready')
         return codexServerStartMail(id, text, beforeSend, later)
       },

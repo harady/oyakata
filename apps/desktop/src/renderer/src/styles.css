@@ -656,14 +656,14 @@ button.p-branch:hover { text-decoration: underline; }
 .session-resources th:first-child { width: 60%; }
 .session-resources td:last-child { font-variant-numeric: tabular-nums; }
 .session-resources td button, .session-resource-folder { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.codex-worktree { color: var(--ink); }
-.codex-worktree::backdrop { background: var(--backdrop); }
-.codex-worktree label { display: grid; gap: 6px; }
-.codex-worktree select { width: 100%; }
-.codex-worktree dl { display: grid; gap: 12px; }
-.codex-worktree dt { font-weight: 600; }
-.codex-worktree dd { margin: 3px 0 0; overflow-wrap: anywhere; }
-.codex-worktree footer { display: flex; justify-content: flex-end; gap: 8px; }
+.work-location { color: var(--ink); }
+.work-location::backdrop { background: var(--backdrop); }
+.work-location label { display: grid; gap: 6px; }
+.work-location select { width: 100%; }
+.work-location dl { display: grid; gap: 12px; }
+.work-location dt { font-weight: 600; }
+.work-location dd { margin: 3px 0 0; overflow-wrap: anywhere; }
+.work-location footer { display: flex; justify-content: flex-end; gap: 8px; }
 .create-bot { color: var(--ink); }
 .create-bot::backdrop { background: var(--backdrop); }
 .create-bot label, .create-bot-folders { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; font-size: 12px; color: var(--muted); }

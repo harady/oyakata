@@ -176,7 +176,7 @@ import { formatChatQuote, formatFileQuote, insidePath, setCustomAgents, type Fil
 import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
-import { CodexWorktreeDialog } from './codexWorktree'
+import { WorkLocationDialog } from './workLocation'
 import { startProblem } from './missingAgent'
 import { BotDialog, botsPausedByFailures, useBots, useBotWakes } from './bots'
 import { OPEN_CHIP_EVENT, setSkippingAllowed } from './agents'
@@ -316,7 +316,7 @@ export function App() {
   // The bots' conversations: what they start goes in the pane beside them (see addStartedSession).
   const botConversations = useRef<ReadonlySet<string>>(new Set())
   botConversations.current = botConversationIds(bots)
-  const [codexWorktreeSession, setCodexWorktreeSession] = useState<Session | null>(null)
+  const [workLocationSession, setWorkLocationSession] = useState<Session | null>(null)
   const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | 'contents' | 'activity' | 'resources' | 'turn' | null>(null)
   const [paletteQuery, setPaletteQuery] = useState('')
   const closePalette = () => { setPaletteQuery(''); setOverlay(null) }
@@ -1362,7 +1362,7 @@ export function App() {
     // Copies a chat-only conversation to a new tab, or continues a terminal session as a chat.
     onContinueIn: (session: Session, form: ContinueIn) => {
       if (form === 'change-worktree') {
-        setCodexWorktreeSession(session)
+        setWorkLocationSession(session)
         return
       }
       if (form === 'fork-chat') {
@@ -1987,7 +1987,7 @@ export function App() {
       <UsageBar state={state} update={update} bots={bots} />
       <ImageViewer />
       <MediaViewer />
-      {codexWorktreeSession && <CodexWorktreeDialog session={codexWorktreeSession} onClose={() => setCodexWorktreeSession(null)} />}
+      {workLocationSession && <WorkLocationDialog session={workLocationSession} onClose={() => setWorkLocationSession(null)} />}
       {(creatingBot || editingBot) && (
         <BotDialog key={editingBot?.id ?? 'new'} bot={editingBot ?? undefined} vendor={defaultVendor(state.settings)} commandFor={(vendor) => vendorCommand(state.settings, vendor)}
           onClose={() => {
