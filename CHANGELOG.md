@@ -16,7 +16,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - The packages leave out the source and the checks: about 9 MB less once installed, and 2 MB less to download.
 
 ### Fixed
-- On Linux, the app starts on Ubuntu 22.04 and 24.04, where 0.1.20 did not: its terminal library asked for glibc 2.42, and now asks for 2.35 or older. Other systems with such a glibc have not been tried.
+- On Linux, the app starts on Ubuntu 22.04 and 24.04, where 0.1.20 did not: its terminal library asked for glibc 2.42, and no longer does.
 - Without Git on the computer, the Changes panel and the Worktree button say that Git was not found and what to do, instead of "No changes".
 - On Windows, **Install** for an agent opens its terminal also where Windows PowerShell comes last on PATH.
 
