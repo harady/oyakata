@@ -1,6 +1,6 @@
-# Troubleshooting on Windows
+# Troubleshooting
 
-On Linux (experimental), see [Install and update](install-and-update.md#linux-experimental): what to do when the AppImage asks for FUSE, and where it runs [without the sandbox](install-and-update.md#the-sandbox) (the .deb and .rpm do not).
+What follows holds on every system unless a heading or a line names Windows, macOS or Linux. Linux (experimental) has a section of its own, [below](#on-linux-the-app-does-not-start-or-shows-boxes-for-japanese); how to install and update it, and where it runs [without the sandbox](install-and-update.md#the-sandbox), is in [Install and update](install-and-update.md#linux-experimental).
 
 ## Windows stops the installer
 
@@ -9,7 +9,7 @@ The installer is not code-signed yet, so Windows SmartScreen may say **Windows p
 ## The app feels slow
 
 1. Open **Settings → General → Memory usage** and select **Measure memory usage**. Compare the computer's free memory with its total memory. The other number sums the working sets of the app's Electron processes. Shared pages may be counted more than once, and the session host and agents have their own processes.
-2. Open Windows Task Manager with **Ctrl+Shift+Esc**. Sort the Processes list by CPU or Memory. Check what stays busy while you wait and whether an agent, build, or browser tab is responsible.
+2. Open the system's own monitor: on Windows, Task Manager with **Ctrl+Shift+Esc**; on Linux, your desktop's system monitor, or `top` in a terminal. Sort the processes by CPU or Memory. Check what stays busy while you wait and whether an agent, build, or browser tab is responsible.
 3. Close built-in browser tabs you have finished with. Closing a session tab leaves its agent running. When an agent is no longer needed, save any work and archive the session (right-click it in the sidebar, then **Archive**), which stops its process.
 
 ## An agent is not signed in
@@ -70,9 +70,16 @@ Agents connect to their vendors themselves. Oyakata has no proxy setting of its 
 
 Claude's sign-in lasts a limited time (a few weeks). In the last 3 days Oyakata shows a bar above a Claude session once a day with the date it ends. Choose **Sign in** and finish the sign-in in the terminal before then; when it ends, every Claude session stops until you sign in again. The bar needs a Claude Code that names the date; with an older one, nothing is shown.
 
-## A folder on the network or inside WSL does not work
+## On Windows, a folder on the network or inside WSL does not work
 
 Oyakata does not read paths that start with `\\`, which includes network shares and a WSL distribution's `\\wsl.localhost\...`. Use a folder on a drive of this computer. [Using Oyakata with WSL](wsl.md) says what works with WSL.
+
+## On Linux, the app does not start or shows boxes for Japanese
+
+- **The AppImage says that AppImages require FUSE.** Install FUSE 2 as [Install and update](install-and-update.md#linux-experimental) says (on Ubuntu 24.04 the package is `libfuse2t64`). Without it the AppImage stops with `dlopen(): error loading libfuse.so.2`.
+- **Starting from a terminal prints `error while loading shared libraries: lib…`.** A library the system lacks is named: install it with your package manager. The .deb and .rpm name what they need, so a package installed with `apt` or `dnf` brings them in; a bare system or container may lack more than a desktop does.
+- **Japanese text appears as empty boxes.** The system has no font with Japanese letters. Install one, for example `fonts-noto-cjk` on Debian and Ubuntu or `google-noto-sans-cjk-fonts` on Fedora, then start Oyakata again. A Fedora system without one showed every Japanese label as a box.
+- **An agent is not found, though it runs in your terminal.** An app started from the desktop's menu may be given a shorter `PATH` than a terminal has. Oyakata asks your login shell for its `PATH` when it starts (it waits up to 10 seconds), so a program added only where that shell does not look, or that the shell takes longer than that to find, can be missed: set the program's full path in **Settings → Agents**.
 
 ## An update does not arrive
 
@@ -82,7 +89,7 @@ Oyakata does not read paths that start with `\\`, which includes network shares 
 
 ## Prepare a problem report
 
-The **Help** menu is in the ☰ menu at the left of the top bar.
+On Windows and Linux the **Help** menu is in the ☰ menu at the left of the top bar.
 
 Use **Help → Copy problem report template** to copy the version and build details along with places to describe what happened. Add the steps to reproduce the problem and what you expected. If the problem came up just after an update, include the previous version if you know it.
 

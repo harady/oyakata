@@ -92,7 +92,7 @@ A release built to send usage counts shares a few daily counts by default, such 
 - [Features](docs/features.md): everything Oyakata does today
 - [How agents are run](docs/how-agents-run.md): status hooks and resuming conversations
 - [Install and update](docs/install-and-update.md): updates, and installing builds of your own
-- [Troubleshooting on Windows](docs/troubleshooting.md): memory, logs and problem reports
+- [Troubleshooting](docs/troubleshooting.md): memory, logs and problem reports
 - [Using Oyakata with WSL](docs/wsl.md): what works with agents inside a WSL distribution
 - [Privacy](docs/privacy.md): everything the app sends over the network, and what stays on your computer
 - [Usage counts](docs/telemetry.md): what the app counts, and how to turn it off
