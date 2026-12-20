@@ -260,6 +260,8 @@ try {
   // A small one is sent to as usual: the first, compacted since.
   const small = await as('s_other', 'session', 'send', '--compact', '--to', 'Big', '--message', 'one more')
   check('a small one: sent as usual', small.ok && small.message === 'Sent to "Big"', JSON.stringify(small))
+  // The sent text is typed in a moment after the reply: wait for it before counting what was entered.
+  await until(() => entered('s_big').some((p) => p.includes('one more')), 30_000)
   check('no compaction for it', entered('s_big').filter((p) => p.startsWith('/compact')).length === 1 && entered('s_big').at(-1).includes('one more'), JSON.stringify(entered('s_big').map((p) => p.slice(0, 40))))
 
   // Back to the large one, whose compaction went on meanwhile.
