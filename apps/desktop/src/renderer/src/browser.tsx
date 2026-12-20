@@ -91,7 +91,9 @@ const navs = new Map<string, PageNav>()
 const listeners = createListeners()
 const changed = listeners.tell
 const NO_NAV: PageNav = { url: '', title: '', loading: false, canBack: false, canForward: false }
-/** The pages making sound now, by guest ID: one may start before its tab knows which guest it has. */
+/** Each page's guest from the moment it attaches: a page can make sound, and be muted, long before it is ready. */
+const attached = new Map<string, number>()
+/** The guests making sound now. The main process tells of each that stops, or goes. */
 const audibleGuests = new Set<number>()
 type ViewportSize = { width: number; height?: number }
 const viewportSizes = new Map<string, ViewportSize>()
@@ -233,7 +235,7 @@ function useNav(pageId: string): PageNav {
 /** Whether a page is making sound now. */
 export function usePageAudible(pageId: string): boolean {
   return useSyncExternalStore(listeners.subscribe, () => {
-    const guest = navs.get(pageId)?.guestId
+    const guest = attached.get(pageId)
     return guest !== undefined && audibleGuests.has(guest)
   })
 }
@@ -370,13 +372,14 @@ function PageFrame(props: { page: BrowserPage; partition: string; rect: Rect | n
       update()
       if (url) onChange.current(id, { url })
     }
-    // A muted page is silent from its start, before it has loaded.
     view.addEventListener('did-attach', () => {
-      if (muted.current) view.setAudioMuted(true)
+      if (views.get(id) !== view) return
+      attached.set(id, view.getWebContentsId())
+      // A muted page is silent from its start, before it has loaded.
+      view.setAudioMuted(muted.current)
+      changed()
     })
     view.addEventListener('dom-ready', () => {
-      // Muted or unmuted while it was loading.
-      if (!ready.has(id)) view.setAudioMuted(muted.current)
       if (!ready.has(id) && cleanAtAttach !== cleanUserAgent.current) {
         view.setUserAgent(browserUserAgent(cleanUserAgent.current))
       }
@@ -410,8 +413,7 @@ function PageFrame(props: { page: BrowserPage; partition: string; rect: Rect | n
     views.set(id, view)
     changed()
     return () => {
-      const guest = navs.get(id)?.guestId
-      if (guest !== undefined) audibleGuests.delete(guest)
+      attached.delete(id)
       views.delete(id)
       ready.delete(id)
       view.remove()
@@ -425,7 +427,7 @@ function PageFrame(props: { page: BrowserPage; partition: string; rect: Rect | n
     if (view && ready.has(page.id)) view.setUserAgent(browserUserAgent(props.cleanUserAgent))
   }, [page.id, props.cleanUserAgent])
   useLayoutEffect(() => {
-    if (ready.has(page.id)) views.get(page.id)?.setAudioMuted(page.muted === true)
+    if (attached.has(page.id)) views.get(page.id)?.setAudioMuted(page.muted === true)
   }, [page.id, page.muted])
   // A wide page is shrunk again as the pane is resized and as the page finishes loading.
   const shrinkRef = useRef(shrink)

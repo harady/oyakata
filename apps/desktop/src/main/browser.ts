@@ -78,9 +78,12 @@ export function guardWebviews(page: WebContents, onOpen: (url: string) => void, 
     }
     registerBrowserDownloadPage(guest, page)
     // Only the main process hears this; the page's tab shows it.
-    guest.on('audio-state-changed', ({ audible }) => {
-      if (!page.isDestroyed()) page.send('browser:audible', guest.id, audible)
-    })
+    const guestId = guest.id
+    const tellAudible = (audible: boolean) => {
+      if (!page.isDestroyed()) page.send('browser:audible', guestId, audible)
+    }
+    guest.on('audio-state-changed', ({ audible }) => tellAudible(audible))
+    guest.once('destroyed', () => tellAudible(false))
     guest.on('before-input-event', (event, input) => {
       const asked = browserKeyFor(input, choices)
       if (!asked) return

@@ -39,6 +39,11 @@ for (let i = 0; i < RATE; i++) tone.writeInt16LE(Math.round(Math.sin((i * 440 * 
 
 const server = createServer((req, res) => {
   if (req.url === '/tone.wav') return res.writeHead(200, { 'content-type': 'audio/wav', 'content-length': tone.length }).end(tone)
+  // Never finished, so its page plays without ever being ready.
+  if (req.url === '/slow') {
+    res.writeHead(200, { 'content-type': 'text/html' })
+    return res.write(`<!doctype html><title>Slow page</title><h1>Slow page</h1><audio autoplay loop src="/tone.wav"></audio>${' '.repeat(4096)}`)
+  }
   const title = req.url === '/music' ? 'Music page' : 'Docs page'
   res.writeHead(200, { 'content-type': 'text/html' })
   res.end(`<!doctype html><title>${title}</title><h1>${title}</h1><audio loop src="/tone.wav"></audio>`)
@@ -47,6 +52,7 @@ await new Promise((r) => server.listen(0, '127.0.0.1', r))
 const base = `http://127.0.0.1:${server.address().port}`
 const music = `${base}/music`
 const docs = `${base}/docs`
+const slow = `${base}/slow`
 
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
@@ -54,8 +60,9 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
   workbenches: [
     { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 'web:docs', tabs: ['web:docs', 'web:music'] } },
     { id: 'wb_other', name: 'Other', layout: { kind: 'pane', id: 'p_2', sessionId: 'web:blank' } },
+    { id: 'wb_slow', name: 'Slow', layout: { kind: 'pane', id: 'p_3', sessionId: 'web:slow' } },
   ],
-  browserPages: [{ id: 'docs', url: docs, title: 'Docs page' }, { id: 'music', url: music, title: 'Music page' }, { id: 'blank', url: '' }],
+  browserPages: [{ id: 'docs', url: docs, title: 'Docs page' }, { id: 'music', url: music, title: 'Music page' }, { id: 'blank', url: '' }, { id: 'slow', url: slow, title: 'Slow page' }],
   activeWorkbenchId: 'wb_main',
 }))
 
@@ -161,6 +168,14 @@ try {
   await fromMenu('Docs page', 'Mute tab')
   check('a silent tab can be muted from its menu', await until(async () =>
     (await isMuted(docs)) === true && (await label('Docs page')) === 'Unmute tab'))
+  await win.locator('.workbench', { hasText: 'Slow' }).click()
+  check('a page still loading is marked when it makes sound', await until(async () => (await label('Slow page')) === 'Mute tab'))
+  await mark('Slow page').click()
+  check('it can be muted while it loads', await until(async () => (await isMuted(slow)) === true && (await label('Slow page')) === 'Unmute tab'))
+  await mark('Slow page').click()
+  check('and unmuted', await until(async () => (await isMuted(slow)) === false && (await label('Slow page')) === 'Mute tab'))
+  check('it was loading all along', await app.evaluate(({ webContents }, url) =>
+    webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === url)?.isLoadingMainFrame() ?? null, slow))
   const kept = saved().browserPages ?? []
   check('no other page was muted', kept.every((p) => p.id === 'docs' || !p.muted))
 } finally {
