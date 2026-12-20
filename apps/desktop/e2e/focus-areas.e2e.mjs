@@ -76,6 +76,7 @@ const app = await electron.launch({
 })
 try {
   const page = await app.firstWindow()
+  page.on('console', (m) => { if (m.text().startsWith('F6DBG')) console.log(m.text()) })
   await page.waitForSelector('.sidebar')
   const box = page.locator('.pane .chat .composer-box textarea')
   await box.waitFor()

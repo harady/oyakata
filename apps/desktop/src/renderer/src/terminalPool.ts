@@ -67,6 +67,7 @@ export function shellRunsFullScreen(target: EventTarget | null): boolean {
   if (!(target instanceof Node)) return false
   for (const e of entries.values()) {
     const term = e.drawing?.term
+    console.log('F6DBG', JSON.stringify({ vendor: e.vendor, type: term?.buffer.active.type, contains: !!term?.element?.contains(target), n: entries.size }))
     if (term?.element?.contains(target)) return e.vendor === 'shell' && term.buffer.active.type === 'alternate'
   }
   return false
