@@ -53,4 +53,4 @@ packages/
 
 - Windows.
 - Linux, experimental: a .deb, an .rpm and an AppImage for x86_64.
-- macOS is coming in a later version.
+- macOS 13 or later, less tested than Windows: a disk image each for Apple silicon and Intel.
