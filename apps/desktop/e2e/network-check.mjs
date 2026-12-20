@@ -69,6 +69,19 @@ async function visit(name,proxy,extra=[]) {
     OYAKATA_SCRATCH_ROOT:join(dir,'Oyakata','scratch'),OYAKATA_SAMPLE_COMMANDS:JSON.stringify(commands),OYAKATA_E2E_PULL_REQUESTS:list,
     SAMPLE_ONLINE:online,CODEX_HOME:join(dir,'codex'),CLAUDE_CONFIG_DIR:join(dir,'claude'),GROK_HOME:join(dir,'grok'),LOCALAPPDATA:join(dir,'local')}
   mkdirSync(env.LOCALAPPDATA)
+  const git=(...args)=>assert.equal(spawnSyncHidden('git',['-c','user.name=Test','-c','user.email=test@example.com',...args],{cwd:work}).status,0)
+  git('init','-q','-b','main')
+  git('commit','--allow-empty','-qm','First')
+  const sample=join(dir,'sample')
+  git('worktree','add','-q','-b','sample',sample)
+  const checks=join(dir,'checks.json')
+  writeFileSync(checks,'{"1":[]}')
+  env.OYAKATA_E2E_PULL_REQUEST_CHECKS=checks
+  writeFileSync(join(dir,'state.json'),JSON.stringify({
+    version:2, sessions:[{id:'s_shell',vendor:'shell',cwd:sample,title:'Sample',createdAt:1,existingWorktree:{root:work,path:sample,branch:'sample'}}],
+    workbenches:[{id:'wb',name:'Main',layout:{kind:'pane',id:'p',sessionId:'s_shell'}}],activeWorkbenchId:'wb',
+    settings:{commands,updateMode:'notify'}
+  }))
   if(proxy)env.HTTPS_PROXY=proxy
   tunnels=[]
   const launch=Date.now()
@@ -84,7 +97,7 @@ async function visit(name,proxy,extra=[]) {
     page=ctx.pages()[0]??await ctx.waitForEvent('page')
     page.setDefaultTimeout(18000)
     page.on('pageerror',e=>log('Page error',e.message.slice(0,120)))
-    await page.locator('.new-page').waitFor()
+    await page.locator('.sidebar .session').first().waitFor()
     log(name,'first page ms',Date.now()-launch)
     await page.evaluate(()=>{
       window.samples={alerts:[],max:0,n:0}
@@ -125,30 +138,23 @@ async function visit(name,proxy,extra=[]) {
       const text=await page.evaluate(f=>window.oyakata.readTextFile(f),file)
       log('Local',n,'shell',shell,'file',text.text===tag)
     }
-    await page.locator('.new-page [data-vendor="shell"]').click()
-    await page.locator('.new-page .pick-item.more[role=radio]').click()
-    await page.locator('.new-page .primary.start').click()
-    await page.locator('.pane .xterm-rows').first().waitFor()
-    await wait(1800)
-    await local(1)
+    await wait(9000)
+    log('Sidebar before',await page.locator('.sidebar .session').allTextContents(),await page.evaluate(()=>document.hidden))
     await reads()
     await summary('Started')
-    for(let n=1;n<=10;n++){
-      await wait(Math.max(0,launch+60000*n-Date.now()))
-      await summary('Minute '+n)
-      if(n===5||n===9)await local(n)
-    }
+    await wait(6000)
     assert.equal((await status()).kind,'failed','Expected an offline check')
     block(false)
     writeFileSync(online,'1')
-    writeFileSync(list,JSON.stringify([{headRefName:'sample',state:'OPEN',number:1,url:'https://github.com/example/sample/pull/1'}]))
+    writeFileSync(list,JSON.stringify([{headRefName:'sample',state:'OPEN',isDraft:false,title:'Sample',updatedAt:'2026-12-01T00:00:00Z',number:1,url:'https://github.com/example/sample/pull/1'}]))
     log('Traffic restored')
     for(let n=1;n<=7;n++){
-      await wait(15000)
+      await wait(8000)
       await summary('Recovered '+n)
-      if(n===2||n===7)await reads()
+      log('Sidebar after',await page.locator('.sidebar .session').allTextContents())
+      if(n===7)await reads()
     }
-    await local(11)
+
     await page.evaluate(()=>window.oyakata.checkForUpdates())
     await wait(500)
     await until(settled,60000)

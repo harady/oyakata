@@ -234,6 +234,8 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
   e.stream = runsChatOnly(session)
   e.released = undefined
   e.exit = undefined
+  // A new process, its end not seen yet (an adopted one prints it again when it is drawn).
+  e.agentEnded = e.agentEndedTail = undefined
   d.awaitingReplay = false
   d.replayCompleted = undefined
   d.claudeDraftCancelAt = undefined
@@ -257,6 +259,8 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
       ...(e.stream ? { stream: {} } : {}),
     })
     if (res.ok) {
+      // The mark may be long gone from what is drawn again: ask the app, which has kept it.
+      if (session.vendor !== 'shell' && await window.oyakata.agentEnded(session.id).catch(() => false)) e.agentEnded = true
       e.statusSource = res.statusSource
       // The previous renderer could have put a draft in this box. Its unstyled text is ambiguous.
       if (e.vendor === 'claude') e.claudeDraftEdited = true

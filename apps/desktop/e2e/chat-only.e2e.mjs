@@ -692,7 +692,48 @@ try {
   })
   await page.waitForTimeout(600)
   check('a pick picked again at once is taken back, nothing sent', (await card.count()) === 1 && (await card.locator('.question-option.on').count()) === 0)
-  await card.getByRole('button', { name: /Blue/ }).click()
+  // Number keys pick an option, but never take a key meant for typing.
+  const message = page.getByRole('textbox', { name: 'Message Claude' })
+  const chosen = () => card.locator('.question-option.on').count()
+  const blur = () => page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
+  await message.click()
+  await page.keyboard.press('2')
+  await page.waitForTimeout(500)
+  check('a number typed in the message box types it and picks nothing', (await message.inputValue()) === '2' && (await chosen()) === 0 && (await card.count()) === 1)
+  await blur()
+  await page.keyboard.press('2')
+  await page.waitForTimeout(500)
+  check('with a draft in the message box a number picks nothing, keyboard elsewhere', (await chosen()) === 0 && (await card.count()) === 1 && (await message.inputValue()) === '2')
+  await message.fill('')
+  await blur()
+  await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: '2', isComposing: true, keyCode: 229, bubbles: true, cancelable: true })))
+  await page.waitForTimeout(500)
+  check('a key of an input method that is composing picks nothing', (await chosen()) === 0 && (await card.count()) === 1)
+  await page.keyboard.press('Control+2')
+  await page.keyboard.press('3')
+  await page.waitForTimeout(500)
+  check('a number with Ctrl, or one with no such option, picks nothing', (await chosen()) === 0 && (await card.count()) === 1)
+  // A card out of sight (its pane behind a maximized one) takes no number and does not count as a card.
+  const hide = (on) => page.evaluate((hidden) => {
+    const chat = document.querySelector('.question-card')?.closest('.chat')
+    if (chat) chat.style.display = hidden ? 'none' : ''
+  }, on)
+  await hide(true)
+  await page.keyboard.press('2')
+  await page.waitForTimeout(600)
+  await hide(false)
+  check('a question out of sight picks nothing', (await chosen()) === 0 && (await card.count()) === 1)
+  await page.evaluate(() => {
+    const decoy = document.createElement('div')
+    decoy.className = 'question-card'
+    decoy.id = 'decoy-card'
+    decoy.style.display = 'none'
+    document.body.append(decoy)
+  })
+  await page.keyboard.press('2')
+  check('and one out of sight does not stop the shown one from taking it', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Blue.')))
+  await page.evaluate(() => document.getElementById('decoy-card')?.remove())
+  check('the number of an option picks it, as a click does', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Blue.')))
   check('picking one answers: it goes back to the stream', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Blue.')))
   // The turn ends before the next message (the stand-in does not queue messages as Claude Code does).
   const turnEnded = () => until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)

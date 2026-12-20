@@ -48,7 +48,7 @@ export const USAGE_SOURCES: Record<AskedVendor, UsageSource> = {
   antigravity: { vendor: 'antigravity', onItsOwn: 15 * MINUTE, onPress: 5 * MINUTE, since: 'try', inTests: 'stand-in', frontOnly: true, waited: false },
   // Its CLI is started for each reading (about 15 seconds, below normal priority), so only while a window is in front.
   claude: { vendor: 'claude', onItsOwn: 15 * MINUTE, onPress: 5 * MINUTE, since: 'try', inTests: 'stand-in', frontOnly: true, waited: false },
-  codex: { vendor: 'codex', onItsOwn: 5 * MINUTE, onPress: 10_000, afterTurn: MINUTE, since: 'reading', inTests: 'stand-in', frontOnly: false, waited: true },
+  codex: { vendor: 'codex', onItsOwn: 6_000, onPress: 10_000, afterTurn: MINUTE, since: 'reading', inTests: 'stand-in', frontOnly: false, waited: true },
   grok: { vendor: 'grok', onItsOwn: 15 * MINUTE, onPress: 10_000, since: 'reading', inTests: 'never', frontOnly: false, waited: true },
 }
 

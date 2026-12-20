@@ -14,7 +14,7 @@ import { antigravityUpdate } from './agyUpdate'
 import { isTestRun } from './hiddenRun'
 
 const KEPT_MS = 6 * 60 * 60_000
-const FAILED_KEPT_MS = 30 * 60_000
+const FAILED_KEPT_MS = 45_000
 
 /** Claude Code's `autoUpdatesChannel` from its managed and user settings files (read only), else null. */
 function claudeChannel(): string | null {

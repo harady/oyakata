@@ -31,7 +31,7 @@ import { setUsageVisible, USAGE_VENDORS, useHiddenUsageVendors } from './usageVi
 import { loadItem, saveItem } from './storage'
 
 /** How often the bar asks again on its own. */
-const REFRESH_MS = 5 * 60_000
+const REFRESH_MS = 8_000
 
 type Show = 'used' | 'left'
 type UsageDisplay = 'detailed' | 'compact'

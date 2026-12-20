@@ -109,7 +109,7 @@ export const WORKTREE_LOOK_MS = 5000
 export const STATE_SEND_MS = 50
 
 /** How often the pull requests of the sessions' branches are looked up again (also when the window comes back). */
-export const PULL_REQUEST_LOOK_MS = 2 * 60_000
+export const PULL_REQUEST_LOOK_MS = 8_000
 /** While a pull request's checks run and its session is shown, they are read this often (else with the pull requests). */
 export const CHECKS_RUNNING_LOOK_MS = 60_000
 

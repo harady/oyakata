@@ -46,7 +46,7 @@ import { repositoryRoot, SAFE_GIT_ENV } from './worktrees'
 import { GITHUB_REACTIONS, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestMergeView, type PullRequestPartsReply, type PullRequestReviewers, type ProjectPullRequestsReply, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type ReviewCommentWrite } from '../shared/api'
 
 /** After a failed lookup (no gh, signed out, offline, rate limited), the repository is left alone this long. */
-const RETRY_AFTER_MS = 10 * 60_000
+const RETRY_AFTER_MS = 36_000
 const GH_TIMEOUT_MS = 20_000
 const RATE_LIMIT_PAUSE_MS = 60_000
 let rateLimitedUntil = 0

@@ -27,6 +27,14 @@ export function isTerminalYenKey(e: KeyPress): boolean {
     !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && !e.isComposing && e.keyCode !== 229
 }
 
+/**
+ * Shift+Enter on its own, outside an input method. A terminal sends it as a plain Enter, which would
+ * send the message an agent's prompt holds; the agents take Alt+Enter as a new line.
+ */
+export function isTerminalShiftEnter(e: KeyPress): boolean {
+  return e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing && e.keyCode !== 229
+}
+
 export type ShortcutId =
   | 'newSession'
   | 'newTerminalTab'
@@ -142,6 +150,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: 'Esc', label: 'Stop the agent', group: 'Chat' },
   { keys: '/', label: 'Open the list of commands and skills', group: 'Chat' },
   { keys: '@', label: 'Mention a file in the folder', group: 'Chat' },
+  { keys: '1–9', label: 'Pick the option with that number in a question card (not while typing in a box)', group: 'Chat' },
   { id: 'clearUnread', keys: 'Shift+Esc', label: 'Mark all sessions as read', group: 'Window' },
   { id: 'shortcuts', keys: 'Ctrl+/', label: 'Keyboard shortcuts', group: 'Window' },
   { id: 'settings', keys: 'Ctrl+,', label: 'Settings', group: 'Window' },

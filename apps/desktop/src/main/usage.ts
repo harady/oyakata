@@ -393,7 +393,8 @@ function askCodex(command: string, account?: string): Promise<VendorUsage> {
         }
         if (signIn !== undefined && limits !== undefined) {
           // A signed-out Codex answers the rate limit question with an error.
-          finish(parseCodexRateLimits(limits, signIn, Date.now()))
+          const reading = parseCodexRateLimits(limits, signIn, Date.now())
+          finish(reading.state === 'unavailable' ? unavailable('The last reading could not be taken.') : reading)
         }
       }
     })

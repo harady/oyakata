@@ -86,6 +86,15 @@ test('a Codex rate limit answer gives its windows and plan, or says why there ar
   assert.equal(parseCodexRateLimits({ rateLimits: { primary: null, secondary: null } }, null, NOW).state, 'no-limits')
 })
 
+test('a failed Codex request is distinct from an answer without limits', () => {
+  const signedIn = { account: { type: 'chatgpt', planType: 'plus' } }
+  assert.equal(parseCodexRateLimits(null, signedIn, NOW).state, 'unavailable')
+  assert.equal(parseCodexRateLimits(null, null, NOW).state, 'unavailable')
+  assert.equal(parseCodexRateLimits(null, { account: null }, NOW).state, 'signed-out')
+  assert.equal(parseCodexRateLimits(null, { account: { type: 'apiKey' } }, NOW).state, 'no-limits')
+  assert.equal(parseCodexRateLimits({ rateLimits: null }, signedIn, NOW).state, 'no-limits')
+})
+
 test('windows are named by their length', () => {
   assert.deepEqual([300, 1440, 10080, 4320, 90, null].map(windowLabel), ['5h', 'Day', 'Week', '3d', '90m', 'Limit'])
 })

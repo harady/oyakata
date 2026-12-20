@@ -9,7 +9,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeApp, tempFolder } from './testData.mjs'
@@ -58,8 +58,9 @@ else process.stdout.write(args.includes('--text')
 const fakeCodex = join(userData, 'fake-codex.mjs')
 // Asked as `app-server`, it answers the usage questions and records that it was started.
 const codexRan = join(userData, 'codex-ran')
+const codexOffline = join(userData, 'codex-offline')
 writeFileSync(fakeCodex, `
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, existsSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 if (process.argv[2] !== 'app-server') process.stdout.write('Logged in using ChatGPT\\n')
 else {
@@ -67,7 +68,9 @@ else {
   const results = { 1: {}, 2: { account: { planType: 'plus' } }, 3: { rateLimits: { primary: { usedPercent: 61, windowDurationMins: 10080 } } } }
   createInterface({ input: process.stdin }).on('line', (line) => {
     const { id } = JSON.parse(line)
-    if (id) console.log(JSON.stringify({ id, result: results[id] }))
+    if (id === 3 && existsSync(${JSON.stringify(codexOffline)})) {
+      console.log(JSON.stringify({ id, error: { code: -32000, message: 'sample connection failure' } }))
+    } else if (id) console.log(JSON.stringify({ id, result: results[id] }))
   }).on('close', () => process.exit(0))
 }
 `)
@@ -439,6 +442,25 @@ try {
   const codexBefore = codexRuns()
   await live.evaluate((command) => Promise.all([1, 2].map(() => window.oyakata.readUsage({ codex: command }))), `node "${fakeCodex}"`)
   check('an old Codex reading is asked for again, once for two askers', codexRuns() === codexBefore + 1, `${codexBefore} -> ${codexRuns()}`)
+  const readCodexAgain = async () => {
+    await app.evaluate(() => {
+      const now = Date.now.bind(Date)
+      Date.now = () => now() + 15_000
+    })
+    await live.evaluate((command) => window.oyakata.readUsage({ codex: command }, true), `node "${fakeCodex}"`)
+  }
+  writeFileSync(codexOffline, '')
+  await readCodexAgain()
+  const stale = live.locator('footer .usage-vendor[data-vendor="codex"] .usage-win.stale')
+  await stale.waitFor({ timeout: 5000 })
+  check('a failed Codex request marks the last reading as stale and keeps the plan',
+    codexSaved()?.state === 'unavailable' && codexSaved()?.windows[0]?.usedPercent === 61 &&
+    codexSaved()?.plan === 'Plus' && !usageFile().includes('sample connection failure'))
+  unlinkSync(codexOffline)
+  await readCodexAgain()
+  await stale.waitFor({ state: 'detached' })
+  check('the next successful Codex reading clears the stale mark', codexSaved()?.state === 'ok')
+
   const savedUsage = JSON.parse(readFileSync(join(userData, 'usage.json'), 'utf8'))
   check('the last Antigravity reading is saved like the others', savedUsage.some((r) => r.vendor === 'antigravity' && r.state === 'ok'), JSON.stringify(savedUsage.map((r) => r.vendor)))
   await closeApp(app)
