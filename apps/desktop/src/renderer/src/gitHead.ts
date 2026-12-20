@@ -16,7 +16,7 @@ export function useMissingGitHint(check: boolean): string | undefined {
     void window.oyakata.gitMissing().then((absent) => { if (live) setMissing(absent) })
     return () => { live = false }
   }, [check])
-  return check && missing ? t('Git was not found. Install Git, then quit and reopen Oyakata.') : undefined
+  return check && missing ? t('Git was not found. Install Git, then quit Oyakata completely and open it again.') : undefined
 }
 
 export function useGitHead(folder: string | undefined, busy: boolean) {

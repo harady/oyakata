@@ -851,7 +851,7 @@ export const ja: Readonly<Record<string, string>> = {
   '{files} files changed: {added} lines added, {removed} removed': '{files} 個のファイルを変更：{added} 行足して {removed} 行消した',
   'Close (Ctrl+Shift+D)': '閉じる（Ctrl+Shift+D）',
   'No changes': '変更なし',
-  'Git was not found. Install Git, then quit and reopen Oyakata.': 'Git が見つかりません。Git をインストールしてから、Oyakata を終了して開き直してください。',
+  'Git was not found. Install Git, then quit Oyakata completely and open it again.': 'Git が見つかりません。Git をインストールしたら、Oyakata のメニューで［完全に終了］を選び、もう一度開いてください。',
   'Find in loaded diffs': '読み込み済みの差分を検索',
   'Collapse all diffs': '差分をすべて折りたたむ',
   'Hide changes to leading and trailing whitespace': '行頭と行末の空白だけの変更を隠す',
