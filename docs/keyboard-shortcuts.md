@@ -35,6 +35,8 @@ The app's shortcuts, as the app lists them. The same list drives the key handlin
 
 Ctrl+[ and Ctrl+] are control input in a terminal, so a terminal that has the keyboard keeps them.
 
+In the terminal of an agent, Shift+Enter puts a new line in the prompt (it is sent as Alt+Enter, which the agents take as a new line) instead of sending the message. A shell terminal keeps Shift+Enter as it is.
+
 With the keyboard on a tab, the Menu key or Shift+F10 opens the tab's menu (the quick commands are under Terminal); Esc closes it and returns to the tab.
 
 ## Panes, search and changes

@@ -4,7 +4,7 @@ import { Terminal } from '@xterm/xterm'
 import { quietSelectionRedraws } from './xtermQuietSelection'
 import { muteReplayReplies } from './xtermReplayInput'
 import type { TerminalLink } from './chatTerminal'
-import { claudePermissionOnScreen, isTerminalYenKey, osc52Text, terminalClipboardWrites, claudeInputEmpty, claudeInputTyped, codexInputEmpty, selectorOpen, type Session } from '@oyakata/core'
+import { claudePermissionOnScreen, isTerminalShiftEnter, isTerminalYenKey, osc52Text, terminalClipboardWrites, claudeInputEmpty, claudeInputTyped, codexInputEmpty, selectorOpen, type Session } from '@oyakata/core'
 import type { TerminalSize } from '../../shared/api'
 import { t } from './i18n'
 import { droppedFiles } from './files'
@@ -214,25 +214,36 @@ export function makeDrawing(session: Session, e: Entry): Drawing {
   // Words being put together with an IME are not in the terminal yet; nothing is typed over them.
   host.addEventListener('compositionstart', () => composing.add(session.id))
   host.addEventListener('compositionend', () => composing.delete(session.id))
-  if (window.oyakata.platform === 'darwin') {
-    term.attachCustomKeyEventHandler((e) => {
+  // The key handler holds what is the terminal's own: Shift+Enter in an agent's terminal, and a few keys by platform.
+  const platformKey = (e: KeyboardEvent): boolean => {
+    if (window.oyakata.platform === 'darwin') {
       if (e.type !== 'keydown' || !settingsSource()?.terminalYenBackslash || composing.has(session.id) || !isTerminalYenKey(e)) return true
       e.preventDefault()
       term.input('\\', true)
       return false
-    })
-  } else if (window.oyakata.platform === 'win32') {
+    }
     // Ctrl+C copies while text is selected, as Windows terminals do, and interrupts when none is:
     // the selection goes with the copy, so the next press reaches the program.
-    term.attachCustomKeyEventHandler((e) => {
-      // 67 is C, as the terminal itself reads the key it would send as an interrupt.
-      if (e.type !== 'keydown' || e.keyCode !== 67 || !e.ctrlKey || e.shiftKey || e.altKey || e.metaKey || !term.hasSelection()) return true
-      e.preventDefault()
-      window.oyakata.copyText(term.getSelection())
-      term.clearSelection()
-      return false
-    })
+    // 67 is C, as the terminal itself reads the key it would send as an interrupt.
+    if (window.oyakata.platform !== 'win32' || e.type !== 'keydown' || e.keyCode !== 67 || !e.ctrlKey || e.shiftKey || e.altKey || e.metaKey || !term.hasSelection()) return true
+    e.preventDefault()
+    window.oyakata.copyText(term.getSelection())
+    term.clearSelection()
+    return false
   }
+  term.attachCustomKeyEventHandler((e) => {
+    // An agent's prompt takes Alt+Enter (ESC, then Enter) as a new line, where a plain Enter sends the
+    // message and a terminal gives Shift+Enter the same code as Enter. A shell keeps Shift+Enter as it was.
+    // Only the key's press is changed, so the terminal's own Enter is not sent after it.
+    if (session.vendor !== 'shell' && isTerminalShiftEnter(e) && !composing.has(session.id)) {
+      if (e.type === 'keydown') {
+        e.preventDefault()
+        term.input('\x1b\r', true)
+      }
+      return false
+    }
+    return platformKey(e)
+  })
   const mutedReplies = muteReplayReplies(term, () => replaying(d))
   // Prefer the live prompt: editing and history can change its contents without typing text.
   // Until the terminal echoes the last edit, even a readable prompt can still show the old line.

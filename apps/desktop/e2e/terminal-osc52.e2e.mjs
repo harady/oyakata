@@ -1,6 +1,8 @@
 // End-to-end check of OSC 52: a program in a terminal (here, the shell itself) puts text on the
 // clipboard by writing the sequence; a request to read the clipboard back is not answered; with
-// the setting turned off, nothing is copied. Drives a build of the app with Playwright.
+// the setting turned off, nothing is copied. Also what Shift+Enter sends: in an agent's terminal it
+// goes in as Alt+Enter (ESC, Enter: a new line in the agents' prompts), in a shell it stays an Enter.
+// Drives a build of the app with Playwright.
 //
 //   pnpm build && node e2e/terminal-osc52.e2e.mjs
 //
@@ -34,14 +36,21 @@ const until = async (test, ms = 10_000) => {
   }
   return false
 }
+// Stands in for an agent's screen: shows the bytes it is typed, in hex (a bare Enter is 0d).
+const keys = join(userData, 'keys.mjs')
+writeFileSync(keys, "process.stdin.setRawMode(true)\nprocess.stdin.resume()\nconsole.log('KEYS-READY')\nprocess.stdin.on('data', (d) => console.log('KEY:' + Buffer.from(d).toString('hex')))\n")
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
     version: 2,
     chosenPermissions: true,
-    sessions: [{ id: 's_1', vendor: 'shell', cwd: work, title: 'Shell', createdAt: 1 }],
-    workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_1' } }],
+    sessions: [
+      { id: 's_1', vendor: 'shell', cwd: work, title: 'Shell', createdAt: 1 },
+      { id: 's_2', vendor: 'aider', cwd: work, title: 'Agent', createdAt: 2 },
+    ],
+    workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [1, 1], children: [{ kind: 'pane', id: 'p', sessionId: 's_1' }, { kind: 'pane', id: 'p_2', sessionId: 's_2' }] } }],
     activeWorkbenchId: 'wb',
+    settings: { commands: { aider: `node '${keys}'` } },
   }),
 )
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'CLAUDECODE' && !k.startsWith('CLAUDE_CODE_')))
@@ -86,6 +95,30 @@ try {
   await sleep(400)
   await osc52(b64('should not be copied'), 'DONE3')
   check('turned off, nothing is copied', (await clipboard()) === 'copied 日本語', JSON.stringify(await clipboard()))
+
+  // Shift+Enter: the agent's terminal is sent Alt+Enter once, a shell's terminal the same Enter as before.
+  const sent = async (index) => [...(await page.locator('.pane .xterm-rows').nth(index).innerText()).matchAll(/KEY:([0-9a-f]+)/g)].map((m) => m[1])
+  const agent = page.locator('.pane .xterm').nth(1)
+  check('an agent stand-in started in its terminal', await until(async () => (await page.locator('.pane .xterm-rows').nth(1).innerText()).includes('KEYS-READY'), 20_000))
+  await agent.click()
+  await page.keyboard.press('Shift+Enter')
+  await until(async () => (await sent(1)).length >= 1, 5_000)
+  await page.keyboard.press('Enter')
+  await until(async () => (await sent(1)).length >= 2, 5_000)
+  await sleep(500)
+  check('Shift+Enter in an agent terminal goes in as Alt+Enter, once, and Enter stays an Enter', JSON.stringify(await sent(1)) === JSON.stringify(['1b0d', '0d']), JSON.stringify(await sent(1)))
+  await page.keyboard.press('Alt+Enter')
+  await until(async () => (await sent(1)).length >= 3, 5_000)
+  check('and Alt+Enter itself is the same', JSON.stringify(await sent(1)) === JSON.stringify(['1b0d', '0d', '1b0d']), JSON.stringify(await sent(1)))
+  const shell = page.locator('.pane .xterm').first()
+  await shell.click()
+  await page.keyboard.type(`node '${keys}'`)
+  await page.keyboard.press('Enter')
+  check('the same stand-in runs in the shell', await until(async () => (await page.locator('.pane .xterm-rows').first().innerText()).includes('KEYS-READY'), 15_000))
+  await page.keyboard.press('Shift+Enter')
+  await until(async () => (await sent(0)).length >= 1, 5_000)
+  await sleep(500)
+  check('Shift+Enter in a shell terminal is still an Enter', JSON.stringify(await sent(0)) === JSON.stringify(['0d']), JSON.stringify(await sent(0)))
 } finally {
   await app.close().catch(() => {})
   await sleep(1000)

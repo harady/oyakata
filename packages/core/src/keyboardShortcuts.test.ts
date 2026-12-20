@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { commandKey, isTerminalYenKey, keysForPlatform, pressedKeys, pressesShortcut } from './keyboardShortcuts.ts'
+import { commandKey, isTerminalShiftEnter, isTerminalYenKey, keysForPlatform, pressedKeys, pressesShortcut } from './keyboardShortcuts.ts'
 import { closeOtherTabs, closeTabsBeside, findPane, matchShortcut, matchShortcutWith, normalizeKeyCombo, parseSettings, shortcutKeysTakenBy, updateSettings, validShortcutKeyChoices, pane, repeatsWhileHeld, SHORTCUTS, setPaneSession, tabsOf, type KeyPress, type LayoutNode } from './index.ts'
 
 // The checks that name no platform are of Ctrl keyboards. Node gives a navigator too, which on a Mac
@@ -14,6 +14,14 @@ test('the terminal remaps only the physical Yen key when it types an unmodified 
   assert.equal(isTerminalYenKey(yen), true)
   for (const change of [{ code: 'KeyY' }, { key: '|' }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }, { metaKey: true }, { isComposing: true }, { keyCode: 229 }]) {
     assert.equal(isTerminalYenKey({ ...yen, ...change }), false)
+  }
+})
+
+test('the terminal takes Shift+Enter alone as a new line, and leaves an input method its Enter', () => {
+  const shiftEnter = press('Enter', 'Enter', { ctrlKey: false, shiftKey: true })
+  assert.equal(isTerminalShiftEnter(shiftEnter), true)
+  for (const change of [{ shiftKey: false }, { key: 'a' }, { ctrlKey: true }, { altKey: true }, { metaKey: true }, { isComposing: true }, { keyCode: 229 }]) {
+    assert.equal(isTerminalShiftEnter({ ...shiftEnter, ...change }), false)
   }
 })
 
