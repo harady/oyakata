@@ -376,7 +376,7 @@ if (args.includes('--no-session-persistence')) {
           { type: 'tool_use', id: 'toolu_' + rid, name: 'ExitPlanMode', input },
         ] } })
         out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'ExitPlanMode', input, tool_use_id: 'toolu_' + rid } })
-      } else if (text === 'write') {
+      } else if (text === 'write' || text === 'review another edit') {
         // As Claude Code does in its stream mode, both its hook and the stream are asked. The hook
         // is asked first here, so what it was told is known (it must not hold the prompt).
         const url = hooks.PermissionRequest?.[0]?.hooks?.[0]?.url
@@ -929,14 +929,16 @@ try {
   const allow = page.locator('.composer .approval').filter({ hasText: 'wants to use' })
   check('a tool asked about in the stream shows as an approval', await until(async () => (await allow.count()) === 1))
   check('with its own suggestion', (await allow.getByRole('button', { name: 'Yes, and auto-accept edits' }).count()) === 1)
+  const explain = allow.getByRole('button', { name: 'Decline with reason' })
+  check('the stream accepts a reason', await explain.isVisible(), await allow.innerText())
   await allow.getByRole('button', { name: 'Yes', exact: true }).click()
   check('allowing it goes back to the stream, and the hook asked at the same time is let go', await until(async () => (await page.locator('.chat-list').innerText()).includes('Wrote it (the hook left it).')), (await page.locator('.chat-list').innerText()).slice(-200))
   await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
 
-  await box.fill('write')
+  await box.fill('review another edit')
   await box.press('Enter')
-  const explain = allow.getByRole('button', { name: 'Decline with reason' })
-  await explain.waitFor()
+  check('a new tool approval offers a reason', await until(async () => explain.isVisible()),
+    [(await page.locator('.chat-list').innerText()).slice(-200), await page.locator('.composer').innerText(), await statusWord()])
   await box.fill('A separate follow-up')
   await box.press(command('Control+Enter'))
   const followUp = page.locator('.chat-sent-card').filter({ hasText: 'A separate follow-up' })

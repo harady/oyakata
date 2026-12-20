@@ -1776,7 +1776,7 @@ try {
   await box.press('Enter')
   await card.waitFor({ timeout: 15_000 })
   check('a permission prompt shows in the chat with the tool, the file and what goes in it', (await card.innerText()).includes('Write — notes.md') && (await card.locator('.approval-detail').innerText()) === 'hello')
-  check('Claude Code’s own suggestion is offered', (await card.getByRole('button').allInnerTexts()).join('|') === 'Yes|Yes, and auto-accept edits|No|Show terminal')
+  check('Claude Code’s own suggestion is offered alongside both ways to decline', (await card.getByRole('button').allInnerTexts()).join('|') === 'Yes|Yes, and auto-accept edits|No|▾|Show terminal')
   await shot('chat-4-approval.png')
   const approvalLook = await forcedLook('chat-4-approval-forced.png', ['.approval', '.approval-actions button', '.approval-detail', '.approval-mark'])
   // Under High Contrast the card is told apart by its border, and its text reads against its ground.
