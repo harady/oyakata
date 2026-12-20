@@ -21,14 +21,21 @@ directories:
 electronLanguages:
   - en-US
   - ja
+# Every system's package takes its files from this one list. A `files` under win, mac or linux is not
+# added to it but read as another list, and one that only leaves files out starts from every file in
+# this folder: the source and the checks were packed that way (src/packedFiles.test.ts).
 files:
   - out/**
   - "!out/THIRD-PARTY-NOTICES.txt"
   - package.json
   # The terminal library's Windows console programs as it ships them: its install step copies what
-  # it needs from there. Its ready-made parts are chosen for each system below (the same ones
-  # src/main/hostFiles.ts copies for the session host).
+  # it needs from there.
   - "!node_modules/node-pty/third_party/**"
+  # Of its ready-made parts, only those of the package's own system and processor (the same ones
+  # src/main/hostFiles.ts copies for the session host). ${platform} is the system that builds, and
+  # each package is built on its own. There are none for Linux: the part built from source is in
+  # build/.
+  - "!node_modules/node-pty/prebuilds/!(${platform}-${arch})/**"
 # The licenses of the third-party code in the app, written by the build (scripts/thirdPartyNotices.ts),
 # and the app's own license: beside the app as Electron's and Chromium's are on Windows and Linux,
 # in Contents/Resources on macOS (below).
@@ -79,8 +86,6 @@ win:
       to: THIRD-PARTY-NOTICES.txt
     - from: ../../LICENSE
       to: LICENSE.txt
-  files:
-    - "!node_modules/node-pty/prebuilds/!(win32-${arch})/**"
   artifactName: Oyakata-Setup-${version}.${ext}
 nsis:
   # Installs for the current user only, so updates never ask for administrator rights.
@@ -90,8 +95,6 @@ nsis:
   # The name in the system's list of installed apps, which has its own column for the version.
   uninstallDisplayName: ${productName}
 mac:
-  files:
-    - "!node_modules/node-pty/prebuilds/!(darwin-${arch})/**"
   # Not extraFiles: on macOS those land in the bundle's Contents folder itself, which the signature
   # does not cover, and the app copied out of the zip or dmg is then refused as not signed.
   extraResources:
@@ -118,9 +121,6 @@ mac:
   entitlements: signing/entitlements.mac.plist
   entitlementsInherit: signing/entitlements.mac.plist
 linux:
-  # No ready-made parts for Linux: the one built from source is in build/.
-  files:
-    - "!node_modules/node-pty/prebuilds/**"
   extraFiles: *notices
   # The AppImage runs as it is; the .deb (Debian, Ubuntu) and .rpm (Fedora, openSUSE) install to
   # /opt/Oyakata. All three update themselves from the same latest-linux.yml: each installed copy
