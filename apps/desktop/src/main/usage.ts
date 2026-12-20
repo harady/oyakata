@@ -28,7 +28,7 @@ import { askClaude } from './claudeUsage'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 import { isTestRun, runHidden } from './hiddenRun'
 import { USAGE_SOURCES, usageAsker, usageRestores, type AskedVendor } from './usageSources'
-import { accountEnv, accountKey, claudePlanName, claudeReadingIsNew, keepClaudeWindows, parseClaudeStatusLineUsage, parseCodexRateLimits, parseGrokBilling, parseVendorUsage, sessionEnv, usageKey, vendorById, type UsageWindow, type VendorId, type VendorUsage } from '@oyakata/core'
+import { accountEnv, accountKey, claudePlanName, claudeReadingIsNew, keepClaudeWindows, parseClaudeStatusLineUsage, parseCodexRateLimits, parseGrokBilling, parseVendorUsage, sessionEnv, staleUsage, usageKey, vendorById, type UsageWindow, type VendorId, type VendorUsage } from '@oyakata/core'
 import { accountHomes, grokHome, onAccountHomes } from './vendorHome.ts'
 
 const CODEX_TIMEOUT_MS = 20_000
@@ -186,7 +186,10 @@ const ask = usageAsker(
     codex: { read: (command, _inFront, account) => askCodex(command, account) },
     grok: { read: () => readGrok() },
   },
-  (vendor, account) => readings.get(usageKey(vendor, account))?.readAt,
+  (vendor, account) => {
+    const reading = readings.get(usageKey(vendor, account))
+    return reading?.failedAt ?? reading?.readAt
+  },
   store,
 )
 
@@ -239,7 +242,8 @@ export async function readUsage(
 /** The last reading of a vendor, marked as not current, when a new one cannot be had. */
 function stale(vendor: AskedVendor, detail: string, account?: string): VendorUsage {
   const old = readings.get(usageKey(vendor, account))
-  return { vendor, state: 'unavailable', windows: old?.windows ?? [], readAt: Date.now(), detail, ...(old?.plan ? { plan: old.plan } : {}) }
+  if (old?.windows.length) return staleUsage(old, Date.now(), detail)
+  return { vendor, state: 'unavailable', windows: [], readAt: Date.now(), detail, ...(old?.plan ? { plan: old.plan } : {}) }
 }
 
 /**
@@ -393,7 +397,8 @@ function askCodex(command: string, account?: string): Promise<VendorUsage> {
         }
         if (signIn !== undefined && limits !== undefined) {
           // A signed-out Codex answers the rate limit question with an error.
-          finish(parseCodexRateLimits(limits, signIn, Date.now()))
+          const reading = parseCodexRateLimits(limits, signIn, Date.now())
+          finish(reading.state === 'unavailable' ? unavailable('The last reading could not be taken.') : reading)
         }
       }
     })
