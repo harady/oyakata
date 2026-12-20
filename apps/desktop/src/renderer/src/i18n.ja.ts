@@ -667,6 +667,8 @@ export const ja: Readonly<Record<string, string>> = {
   Pinned: 'ピン留め済み',
   Archived: 'アーカイブ済み',
   'Archived ({n})': 'アーカイブ（{n}）',
+  'Unarchive project: {folder}': 'クリックでプロジェクトを一覧に戻す：{folder}',
+  'Not archived: {project} has sessions running. Stop or archive them first.': 'アーカイブしませんでした：{project} に動いているセッションがあります。先に止めるか、アーカイブしてください。',
   'A subagent ({type}) is working': 'サブエージェント（{type}）が作業中',
   'A subagent is working': 'サブエージェントが作業中',
   'A subagent ({type}) has finished': 'サブエージェント（{type}）が終わりました',
