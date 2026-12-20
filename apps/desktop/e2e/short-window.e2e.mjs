@@ -6,7 +6,8 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
@@ -17,9 +18,14 @@ const shotsDir = join(appDir, '../..', '.scratch', 'e2e')
 mkdirSync(shotsDir, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
-const standIn = `const args = process.argv.slice(2)
+const standIn = `import { existsSync } from 'node:fs'
+const args = process.argv.slice(2)
 if (args.includes('--version')) { console.log('2.1.333 (Claude Code)'); process.exit(0) }
-if (args[0] === 'auth') { console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' })); process.exit(0) }
+if (args[0] === 'auth') {
+  // A file beside this one makes the sign-in end in 2 days, which the chat tells above the session.
+  const ending = existsSync(new URL('login-ending', import.meta.url)) ? { loginExpiresAt: new Date(Date.now() + 2 * 86_400_000).toISOString() } : {}
+  console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', ...ending })); process.exit(0)
+}
 if (!args.includes('-p')) setInterval(() => {}, 1000)
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
 out({ type: 'system', subtype: 'init', model: 'claude-sample', permissionMode: 'default', slash_commands: [] })
@@ -176,6 +182,14 @@ for (const language of ['en', 'ja']) {
   const userData = tempFolder()
   const work = join(userData, 'work')
   mkdirSync(work)
+  const git = (...args) => execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: work, encoding: 'utf8' })
+  git('init', '-q', '-b', 'main')
+  mkdirSync(join(work, 'src', 'components', 'settings'), { recursive: true })
+  writeFileSync(join(work, 'README.md'), 'one\n')
+  git('add', 'README.md')
+  git('commit', '-q', '-m', 'First')
+  writeFileSync(join(work, 'README.md'), 'one\ntwo\n')
+  writeFileSync(join(work, 'src', 'components', 'settings', 'a-component-with-a-very-long-name-for-the-settings-page-and-more.tsx'), 'export {}\n')
   const one = (id, title) => ({ id, vendor: 'shell', cwd: work, title, createdAt: 1 })
   writeFileSync(join(userData, 'state.json'), JSON.stringify({
     version: 2,
@@ -211,6 +225,21 @@ for (const language of ['en', 'ja']) {
       await page.locator('.sidebar').getByRole('button', { name: language === 'ja' ? /新しいセッション/ : /^New session$/ }).first().click()
       await page.locator('.new-page').waitFor()
       await look('the New session page')
+      // The Changes list at the side, with files whose names are long.
+      await page.locator('.pane-head').first().click({ position: { x: 5, y: 5 } })
+      await page.keyboard.press('Control+Shift+D')
+      await page.locator('.right-side .changes-file').first().waitFor({ timeout: 15_000 })
+      await look('the Changes list')
+      await page.keyboard.press('Control+Shift+D')
+      await page.locator('.right-side').waitFor({ state: 'detached' })
+      // The dialog that makes a bot, with its role filled in at length.
+      await page.locator('.new-page button.new-bot').click()
+      const botDialog = page.locator('dialog.create-bot')
+      await botDialog.waitFor()
+      await botDialog.locator('textarea, input[type=text]').first().fill('Morning news reader with a long name')
+      await look('the Create a bot dialog', 'dialog.create-bot')
+      await page.keyboard.press('Escape')
+      await botDialog.waitFor({ state: 'detached' })
       // The scheduled page.
       const scheduled = page.locator('.sidebar').getByRole('button', { name: language === 'ja' ? /予定/ : 'Scheduled' }).first()
       if (await scheduled.count()) { await scheduled.click(); await look('the scheduled page') }
@@ -230,6 +259,57 @@ for (const language of ['en', 'ja']) {
       await modal.waitFor({ state: 'detached' })
     }
     await client.send('Emulation.clearDeviceMetricsOverride')
+  } finally {
+    await closeApp(app)
+  }
+}
+// The chat with a card waiting and the sign-in banner above it, in both languages and at both sizes.
+for (const language of ['en', 'ja']) for (const [kind, message, card] of [['permission', 'build', '.composer .approval'], ['question', 'question', '.composer .question-card']]) {
+  const userData = tempFolder()
+  const fake = join(userData, 'fake-claude.mjs')
+  writeFileSync(fake, standIn)
+  writeFileSync(join(userData, 'login-ending'), '')
+  writeFileSync(join(userData, 'state.json'), JSON.stringify({
+    version: 2,
+    chosenPermissions: true,
+    sessions: [{ id: 's_one', vendor: 'claude', cwd: userData, title: 'Short', createdAt: 1, view: 'chat', chatOnly: true }],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p1', sessionId: 's_one' } }],
+    activeWorkbenchId: 'wb_main',
+    settings: { commands: { claude: `node "${fake}"` } },
+  }))
+  const app = await electron.launch({
+    executablePath: electronPath,
+    args: [appDir],
+    env: { ...process.env, OYAKATA_USER_DATA: userData, CLAUDE_CONFIG_DIR: join(userData, 'claude-config'), OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: language, OYAKATA_TRUST_ALL_FOLDERS: '1' },
+  })
+  try {
+    const page = await app.firstWindow()
+    const box = page.locator('.composer-box textarea')
+    await box.waitFor()
+    await page.waitForTimeout(1500)
+    const client = await page.context().newCDPSession(page)
+    const [width, height] = SIZES[0]
+    await client.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+    await page.waitForFunction((w) => innerWidth === w, width)
+    await page.locator('.pane .login-ending').waitFor({ timeout: 20_000 })
+    await box.fill(message)
+    await box.press('Enter')
+    await page.locator(card).waitFor({ timeout: 20_000 })
+    await box.fill('and then publish it')
+    await box.press('Enter')
+    await page.locator('.chat-sent-card').first().waitFor()
+    for (const [w, h] of SIZES) {
+      await client.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false })
+      await page.waitForFunction((x) => innerWidth === x, w)
+      await page.waitForTimeout(500)
+      const problems = await audit(page, 'body')
+      check(`the chat with a ${kind} card and the sign-in banner (${language}, ${w}x${h}) has nothing cut off, out of reach or lying over another`, problems.length === 0, problems.slice(0, 6).join('; '))
+      const { data } = await client.send('Page.captureScreenshot', { format: 'png' })
+      writeFileSync(join(shotsDir, `small-screen-chat-${kind}-${language}-${w}.png`), Buffer.from(data, 'base64'))
+    }
+    const firstButton = page.locator(card).locator('button').first()
+    await firstButton.scrollIntoViewIfNeeded()
+    check(`and the ${kind} card can be answered from its first button (${language})`, await reachable(firstButton))
   } finally {
     await closeApp(app)
   }
