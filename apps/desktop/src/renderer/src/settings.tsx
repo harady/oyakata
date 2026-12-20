@@ -568,7 +568,7 @@ function BrowserSettings({ settings, update }: { settings?: AppSettings; update:
     <section aria-label={t('Built-in browser')}>
       <h3 className="setting-group">{t('Built-in browser')}</h3>
       <SettingRow {...settingTarget('browser-links')} name={t('Open web links in')} htmlFor="browser-links"
-        note={t('Hold Shift to use the other browser when opening a link from chat or a terminal.')}>
+        note={keysForPlatform(t('To open a link in the other browser, Shift+click it in a chat, or Ctrl+Shift+click it in a terminal.'))}>
         <select id="browser-links" value={settings?.browserLinksInApp ? 'built-in' : 'system'}
           onChange={(e) => update((s) => updateSettings(s, { browserLinksInApp: e.target.value === 'built-in' }))}>
           <option value="system">{t('System browser')}</option>
