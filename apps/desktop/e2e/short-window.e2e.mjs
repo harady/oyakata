@@ -204,7 +204,7 @@ for (const language of ['en', 'ja']) {
         const problems = await audit(page, scope)
         check(`${what} (${language}, ${width}x${height}) has nothing cut off, out of reach or lying over another`, problems.length === 0, problems.slice(0, 6).join('; '))
         const { data } = await client.send('Page.captureScreenshot', { format: 'png' })
-        writeFileSync(join(shotsDir, `small-screen-${what.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${language}-${width}.png`), Buffer.from(data, 'base64'))
+        writeFileSync(join(shotsDir, `small-screen-${what.replace(/[^a-z0-9]+/gi, '-').replace(/-$/, '').toLowerCase()}-${language}-${width}.png`), Buffer.from(data, 'base64'))
       }
       await look('two panes side by side')
       // The New session page.
@@ -224,7 +224,7 @@ for (const language of ['en', 'ja']) {
         const button = modal.locator('.settings-nav button').nth(i)
         const label = (await button.innerText()).trim()
         await button.click()
-        await look(`settings ${label}`, '.modal.settings')
+        await look(`settings group ${i + 1} ${label}`, '.modal.settings')
       }
       await page.keyboard.press('Escape')
       await modal.waitFor({ state: 'detached' })
