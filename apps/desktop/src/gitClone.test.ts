@@ -238,3 +238,18 @@ test('a folder in use is tried again, and taken away once it is free', async () 
   assert.equal(calls, 2)
   assert.equal(existsSync(join(into, 'free')), false)
 })
+
+test('removal waits only for "in use", and not after the last try', async () => {
+  const start: CloneStart = () => ({ onOutput: () => {}, onEnd: (l) => { setImmediate(() => l(128)) }, kill: () => {} })
+  for (const [code, calls, least, most] of [['EACCES', 1, 0, 150], ['EIO', 1, 0, 150], ['EBUSY', 6, 1400, 1900]] as const) {
+    const into = parent(`wait-${code}`)
+    let n = 0
+    const remove = () => { n++; throw Object.assign(new Error(code), { code }) }
+    const began = Date.now()
+    assert.equal((await cloneRepository('https://github.com/o/w.git', into, quiet, start, remove).done).ok, false)
+    const waited = Date.now() - began
+    assert.equal(n, calls, code)
+    assert.ok(waited >= least && waited <= most, `${code} waited ${waited}`)
+    assert.ok(existsSync(join(into, 'w')), code)
+  }
+})

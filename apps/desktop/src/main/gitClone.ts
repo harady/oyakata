@@ -21,6 +21,8 @@ export interface CloneProcess {
 }
 export type CloneStart = (args: string[], cwd: string) => CloneProcess
 
+/** What Windows says while a program still has something of the folder open (as removeFolder.ts waits for). */
+const IN_USE = new Set(['EBUSY', 'ENOTEMPTY', 'EPERM', 'EMFILE', 'ENFILE'])
 const REASON: Record<string, string> = {
   empty: 'Enter a Git address.',
   option: 'That is not a Git address.',
@@ -82,7 +84,9 @@ export function cloneRepository(address: unknown, parent: unknown, onProgress: (
           const now = lstatSync(folder, { bigint: true, throwIfNoEntry: false })
           if (!now || !now.isDirectory() || now.dev !== made.dev || now.ino !== made.ino) return
           return remove(folder, 0)
-        } catch {
+        } catch (e) {
+          // Only "in use" is waited for, and not after the last try; any other error leaves it for the person.
+          if (tried === 5 || !IN_USE.has((e as NodeJS.ErrnoException).code ?? '')) return
           Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, (tried + 1) * 100)
         }
       }
