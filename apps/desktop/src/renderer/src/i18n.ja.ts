@@ -1416,6 +1416,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Not delivered?': '届いていないようです',
   // A sign-in that no longer works.
   '{agent} is not signed in.': '{agent} にサインインしていません。',
+  'Your Claude sign-in ends on {date}. Sign in again before then, or all your Claude sessions stop.': 'Claude のサインインは {date} に切れます。それまでにサインインし直さないと、Claude のセッションがすべて止まります。',
   'Signed in to {agent}.': '{agent} にサインインしました。',
   'Finish signing in in the terminal beside this one.': '隣のターミナルでサインインを進めてください。',
   'Finish signing in in the terminal.': 'ターミナルでサインインを進めてください。',

@@ -2,10 +2,12 @@
 // own sign-in from it, and goes on once signed in. Nothing opens by itself, and the app never
 // sees the account's keys.
 
-import { useSyncExternalStore } from 'react'
-import { runsChatOnly, signInAfter, vendorById, type Session, type SessionStatus, type SignInNews, type SignInNeed, type SignInNeeds, type VendorId } from '@oyakata/core'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { loginEndsSoon, runsChatOnly, signInAfter, vendorById, type Session, type SessionStatus, type SignInNews, type SignInNeed, type SignInNeeds, type VendorId } from '@oyakata/core'
 import { t } from './i18n'
 import { createListeners } from './listeners'
+import { useAgentCheck } from './agents'
+import { loadItem, saveItem } from './storage'
 
 let all: SignInNeeds = {}
 const { subscribe, tell } = createListeners()
@@ -19,6 +21,60 @@ export function noteSignIn(sessionId: string, vendor: VendorId, news: SignInNews
 
 export function signInStateOf(sessionId: string): SignInNeed | undefined {
   return all[sessionId]?.state
+}
+
+/** The day (local) the person last put off a Claude sign-in ending soon, by account: it is told once a day. */
+const endingKey = (account?: string) => `oyakata.loginEndingTold:${account ?? ''}`
+const today = () => new Date().toDateString()
+
+/**
+ * Above a Claude session whose sign-in ends within 3 days: the sign-in lasts a limited time, and
+ * when it ends every session stops at once. It reads the answer the app already has of the
+ * sign-in check (nothing new runs on a timer), is told once a day, and starts the same sign-in
+ * as the bar above.
+ */
+export function LoginEndingBar(props: { session: Session; command: string; onSignIn: () => void }) {
+  const account = props.session.account?.folder
+  const { check, recheck } = useAgentCheck('claude', props.command, undefined, true, account)
+  const failed = useSyncExternalStore(subscribe, () => signInStateOf(props.session.id))
+  const [told, setTold] = useState(() => loadItem(endingKey(account)) === today())
+  const expiresAt = check?.signIn === 'signed-in' ? check.loginExpiresAt : undefined
+  const ending = loginEndsSoon(expiresAt, Date.now())
+  // Once signed in again the answer changes: look when the window is back in front, only while this is shown.
+  useEffect(() => {
+    if (!ending) return
+    let last = 0
+    const back = () => {
+      if (document.visibilityState === 'hidden' || Date.now() - last < 30_000) return
+      last = Date.now()
+      recheck()
+    }
+    window.addEventListener('focus', back)
+    return () => window.removeEventListener('focus', back)
+  }, [ending, recheck])
+  if (!ending || told || failed || expiresAt === undefined) return null
+  const put = () => {
+    saveItem(endingKey(account), today())
+    setTold(true)
+  }
+  const date = new Date(expiresAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  return (
+    <div className="sign-in-bar usage-limit login-ending" role="status">
+      <span>{t('Your Claude sign-in ends on {date}. Sign in again before then, or all your Claude sessions stop.', { date })}</span>
+      <button className="mini" onClick={put}>
+        {t('Not now')}
+      </button>
+      <button
+        className="primary"
+        onClick={() => {
+          put()
+          props.onSignIn()
+        }}
+      >
+        {t('Sign in')}
+      </button>
+    </div>
+  )
 }
 
 export function SignInBar(props: { session: Session; status: SessionStatus; onSignIn: () => void; onContinue: () => void }) {

@@ -139,6 +139,8 @@ export interface AgentCheck {
   /** null when it could not be told (no command, or the check timed out). */
   installed: boolean | null
   signIn: SignInState
+  /** When Claude Code's sign-in ends (ms), as its check names it: only the date, nothing of the account. */
+  loginExpiresAt?: number
   /** What these come to: whether it can be started now (see agentReadiness). */
   readiness: AgentReadiness
   /** Set when only whether its program is here was looked at and its own CLI was not run (see RUN_WHEN_CHOSEN): `readiness` then says nothing of sign-in. */
