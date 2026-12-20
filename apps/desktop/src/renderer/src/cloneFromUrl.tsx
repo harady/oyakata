@@ -4,16 +4,8 @@
 // A password is never asked for: when git needs one, its own words are shown.
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { cloneAddress } from '@oyakata/core'
+import { addressHasPassword, addressWithoutPassword, cloneAddress } from '@oyakata/core'
 import { t } from './i18n'
-
-/** The folder a folder is in: its path without the last part (the path itself when it has none). */
-export function parentFolder(path: string | undefined): string {
-  if (!path) return ''
-  const trimmed = path.replace(/[\\/]+$/, '')
-  const cut = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
-  return cut > 0 ? trimmed.slice(0, cut) : trimmed
-}
 
 /** Why an address cannot be cloned, in words, or null when it can. */
 export function addressProblem(text: string): string | null {
@@ -43,7 +35,10 @@ export function CloneFromUrl(props: { startIn: string; onDone: (folder: string) 
     setBusy(true)
     setError(null)
     setProgress(null)
-    void window.oyakata.cloneRepository(address.trim(), parent.trim()).then((result) => {
+    const asked = address.trim()
+    // A password or token in the address is not left in the field: it is used for this try only.
+    if (addressHasPassword(asked)) setAddress(addressWithoutPassword(asked))
+    void window.oyakata.cloneRepository(asked, parent.trim()).then((result) => {
       busyRef.current = false
       setBusy(false)
       if (result.ok) return props.onDone(result.folder)

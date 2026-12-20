@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addressHasPassword, addressWithoutPassword, cloneAddress, cloneArgs, cloneFolderName, cloneProgress, hidePassword } from './index.ts'
+import { addressHasPassword, addressWithoutPassword, cloneAddress, cloneArgs, cloneFolderName, cloneProgress, hidePassword, parentFolder } from './index.ts'
 
 test('https and ssh addresses are taken, with the folder name they give', () => {
   assert.deepEqual(cloneAddress('https://github.com/owner/app.git'), { ok: true, url: 'https://github.com/owner/app.git', name: 'app' })
@@ -76,4 +76,22 @@ test('git\'s progress is read for its last step and percent', () => {
   assert.deepEqual(cloneProgress('Resolving deltas: 100% (3/3), done.\n'), { step: 'Resolving deltas', percent: 100 })
   assert.equal(cloneProgress('fatal: nope'), null)
   assert.equal(cloneProgress(''), null)
+})
+
+test('a password in an ssh address is refused, an ordinary ssh user is not', () => {
+  for (const a of ['ssh://git:secret@host.example/o/r.git', 'ssh://git:@host.example/o/r.git']) assert.equal(cloneAddress(a).ok, false, a)
+  assert.equal(cloneAddress('ssh://git@host.example/o/r.git').ok, true)
+  assert.equal(cloneAddress('git@host.example:o/r.git').ok, true)
+})
+
+test('the folder to suggest keeps a root as a root', () => {
+  assert.equal(parentFolder('/home/me/app'), '/home/me')
+  assert.equal(parentFolder('/home'), '/')
+  assert.equal(parentFolder('/'), '/')
+  assert.equal(parentFolder('C:\\work\\app'), 'C:\\work')
+  assert.equal(parentFolder('C:\\work'), 'C:\\')
+  assert.equal(parentFolder('C:\\work\\'), 'C:\\')
+  assert.equal(parentFolder('C:\\'), 'C:\\')
+  assert.equal(parentFolder('C:/work'), 'C:/')
+  assert.equal(parentFolder(undefined), '')
 })

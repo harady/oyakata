@@ -11,6 +11,7 @@ import {
   keysForPlatform,
   commandKey,
   folderKey,
+  parentFolder,
   type SetupStep,
   folderName,
   isScratchFolder,
@@ -37,7 +38,7 @@ import {
 import { ChipMenu, MenuItem, MenuList, SessionOptionsChips, useAgentCheck, useAgentUpdate } from './agents'
 import { AgentMark, BranchIcon } from './agentMark'
 import { AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
-import { CloneFromUrl, parentFolder } from './cloneFromUrl'
+import { CloneFromUrl } from './cloneFromUrl'
 import { useHalfPane } from './halfPane'
 import { useMissingGitHint } from './gitHead'
 import { t } from './i18n'

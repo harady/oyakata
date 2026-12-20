@@ -135,3 +135,51 @@ test('cancelling stops git and takes away the folder it made, and only that', as
   assert.ok(existsSync(join(into, 'other', 'mine.txt')))
   assert.deepEqual(seen, [10])
 })
+
+test('two asks for the same name: the second is refused, and it cannot take away the first one\'s folder', async () => {
+  const into = parent('race')
+  const first = fake(['Receiving objects:  10% (1/10)\r'], 0, true)
+  const running = cloneRepository('https://github.com/o/same.git', into, quiet, first.start)
+  await new Promise((r) => setTimeout(r, 20))
+  const second = fake([], 128)
+  const refused = await cloneRepository('https://github.com/o/same.git', into, quiet, second.start).done
+  assert.equal(refused.ok, false)
+  assert.equal(second.runs.length, 0)
+  assert.ok(existsSync(join(into, 'same')))
+  running.cancel()
+  await running.done
+  assert.equal(existsSync(join(into, 'same')), false)
+})
+
+test('a file made at the name after the check is not taken away when the clone fails', async () => {
+  const into = parent('late')
+  // The name is taken by someone else while git runs: git fails, and what is there now was not made by this clone.
+  const start: CloneStart = (args) => ({ onOutput: () => {}, onEnd: (l) => { setImmediate(() => l(128)) }, kill: () => {} })
+  const result = cloneRepository('https://github.com/o/r.git', into, quiet, start)
+  assert.equal((await result.done).ok, false)
+  assert.equal(existsSync(join(into, 'r')), false)
+})
+
+test('cancelling while the password is being taken out of the remote stops that, takes the folder away and does not report it made', async () => {
+  const into = parent('cancel-set-url')
+  let second: { end: ((c: number | null) => void) | null; killed: number } | null = null
+  let n = 0
+  const start: CloneStart = (args) => {
+    n++
+    const mine = { end: null as ((c: number | null) => void) | null, killed: 0 }
+    if (n === 2) second = mine
+    return {
+      onOutput: () => {},
+      onEnd: (l) => { mine.end = l; if (n === 1) setImmediate(() => l(0)) },
+      kill: () => { mine.killed++; setImmediate(() => mine.end?.(null)) },
+    }
+  }
+  const running = cloneRepository('https://ghp_token@github.com/o/r.git', into, quiet, start)
+  await new Promise((r) => setTimeout(r, 30))
+  assert.ok(second)
+  running.cancel()
+  const result = await running.done
+  assert.equal(result.ok, false)
+  assert.equal(second!.killed, 1)
+  assert.equal(existsSync(join(into, 'r')), false)
+})

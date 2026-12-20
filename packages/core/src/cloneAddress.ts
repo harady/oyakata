@@ -36,7 +36,9 @@ export function cloneAddress(text: unknown): CloneAddress {
   if (/[\s\u0000-\u001f\u007f]/.test(address) || address.length > 2000) return { ok: false, reason: 'invalid' }
   const url = URL_FORM.exec(address)
   if (url) {
-    const [, , user, , , port, path] = url
+    const [, scheme, user, password, , port, path] = url
+    // A password in an ssh address is not used by git and would not be hidden: ask for a key or agent instead.
+    if (scheme === 'ssh' && password !== undefined) return { ok: false, reason: 'invalid' }
     if (user?.startsWith('-') || (port !== undefined && Number(port) > 65535) || oddPath(path!)) return { ok: false, reason: 'invalid' }
     const name = cloneFolderName(path!)
     return name ? { ok: true, url: address, name } : { ok: false, reason: 'invalid' }
@@ -80,3 +82,15 @@ export function cloneProgress(output: string): { step: string; percent: number |
   }
   return null
 }
+
+/** The folder a folder is in: its path without the last part (the path itself when it has none). */
+export function parentFolder(path: string | undefined): string {
+  if (!path) return ''
+  const trimmed = path.replace(/[\\/]+$/, '')
+  const cut = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
+  // A top-level folder is in the root, which keeps its separator (`C:\`, `/`); a root has no parent.
+  if (cut < 0) return path
+  const above = trimmed.slice(0, cut)
+  return above === '' || /^[A-Za-z]:$/.test(above) ? trimmed.slice(0, cut + 1) : above
+}
+

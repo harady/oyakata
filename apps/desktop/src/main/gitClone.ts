@@ -5,7 +5,7 @@
 // password of an address hidden, and a password is not left in the clone's remote. Cancelling takes
 // away only the folder this made.
 
-import { existsSync, lstatSync, statSync } from 'node:fs'
+import { mkdirSync, statSync } from 'node:fs'
 import { isAbsolute, join, resolve, sep } from 'node:path'
 import { addressHasPassword, addressWithoutPassword, cloneAddress, cloneArgs, cloneProgress, hidePassword, isNetworkPath } from '@oyakata/core'
 import { removeFolderSync } from './removeFolder.ts'
@@ -56,7 +56,13 @@ export function cloneRepository(address: unknown, parent: unknown, onProgress: (
   }
   const folder = join(into, taken.name)
   // Whatever is at that name, a file, a folder or a broken link, is not ours to write into or to take away.
-  if (existsSync(folder) || lstatSync(folder, { throwIfNoEntry: false })) return refuse('A folder or file of that name is there already.')
+  // Taken in one step, so two windows (or two programs) asking for the same name cannot both get it: the one that fails
+  // never owns the folder, and so never takes it away. Git clones into the empty folder.
+  try {
+    mkdirSync(folder)
+  } catch (e) {
+    return refuse((e as NodeJS.ErrnoException).code === 'EEXIST' ? 'A folder or file of that name is there already.' : 'That folder cannot be written to.')
+  }
 
   let cancelled = false
   let output = ''
@@ -80,7 +86,12 @@ export function cloneRepository(address: unknown, parent: unknown, onProgress: (
       if (!addressHasPassword(taken.url)) return finish({ ok: true, folder })
       // Not left in the clone's settings.
       const set = start(['-C', folder, 'remote', 'set-url', 'origin', addressWithoutPassword(taken.url)], into)
-      set.onEnd((setCode) => (setCode === 0 ? finish({ ok: true, folder }) : fail('The clone was made, but its address could not be cleaned of the password.')))
+      child = set
+      // Cancelling now stops this one, and the clone is taken away rather than reported as made.
+      set.onEnd((setCode) => {
+        if (cancelled) return fail('Cancelled.')
+        return setCode === 0 ? finish({ ok: true, folder }) : fail('The clone was made, but its address could not be cleaned of the password.')
+      })
     })
   })
   return { done, cancel: () => { cancelled = true; child?.kill() } }

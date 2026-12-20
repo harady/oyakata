@@ -80,6 +80,7 @@ try {
   check('a clone that fails shows git\'s words', await until(() => draft.locator('.clone-error').isVisible()), '')
   const said = await draft.locator('.clone-error').innerText().catch(() => '')
   check('the password in the address is not shown', !/secret/.test(said) && !/secret/.test(await draft.innerText()), said)
+  check('nor is it left in the address field', !/secret/.test(await address.inputValue()) && !/secret/.test(await into.inputValue()), await address.inputValue())
   check('no folder is left behind', readdirSync(place).length === 0, readdirSync(place).join(','))
   check('the form is open to try again', await address.isEnabled() && await clone.isEnabled())
   await page.screenshot({ path: join(shotsDir, 'clone-from-url-failed.png') })
