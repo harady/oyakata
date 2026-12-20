@@ -6,7 +6,7 @@ on:
       version:
         description: Published version to install
         required: true
-        default: '0.1.22'
+        default: '0.1.23'
       runner:
         description: Test machine image
         type: choice
@@ -29,7 +29,7 @@ jobs:
     runs-on: ${{ inputs.runner || 'windows-latest' }}
     timeout-minutes: 12
     env:
-      VERSION: ${{ inputs.version || '0.1.22' }}
+      VERSION: ${{ inputs.version || '0.1.23' }}
       SUFFIX: ${{ inputs.arch == 'arm64' && '-arm64' || '' }}
       OYAKATA_HIDDEN: '1'
       OYAKATA_LANGUAGE: en
