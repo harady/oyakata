@@ -27,7 +27,7 @@ permissions:
 jobs:
   check:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 12
     env:
       GH_TOKEN: ${{ github.token }}
       FIRST: ${{ inputs.version || '0.1.16' }}
@@ -171,8 +171,10 @@ jobs:
 
           Say "### The same installer carrying the download mark (Zone.Identifier), run with /S"
           Remove-Item $exe -Force -ErrorAction SilentlyContinue
-          Start-Process (Join-Path $env:LOCALAPPDATA 'Programs\oyakata\Uninstall Oyakata.exe') -ArgumentList '/currentuser','/S' -Wait -ErrorAction SilentlyContinue
-          Start-Sleep -Seconds 8
+          $un = Start-Process (Join-Path $env:LOCALAPPDATA 'Programs\oyakata\Uninstall Oyakata.exe') -ArgumentList '/currentuser','/S' -PassThru
+          $un.WaitForExit(60000) | Out-Null
+          Start-Sleep -Seconds 10
+          Say ('registered after removing: ' + @(Get-Registered).Count)
           $marked = Join-Path $env:RUNNER_TEMP "marked-$env:FIRST.exe"
           Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$env:FIRST/Oyakata-Setup-$env:FIRST.exe" -OutFile $marked
           Set-Content -Path $marked -Stream Zone.Identifier -Value "[ZoneTransfer]`nZoneId=3"
