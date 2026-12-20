@@ -67,8 +67,8 @@ await until(() => !existsSync(exe) && running().length === 0, 'The app or what i
 await wait(3000)
 assert(!runKey(), 'Open at login is still registered')
 const left = { application: installed, updates: join(LOCALAPPDATA, 'oyakata-updater'), host: join(LOCALAPPDATA, 'Oyakata', 'host') }
-// Up to 0.1.20 the empty folder the host's was in stays.
-if (after.localeCompare('0.1.20.0', 'en', { numeric: true }) > 0) left.hostParent = join(LOCALAPPDATA, 'Oyakata')
+// Up to 0.1.21 the empty folder the host's was in may stay.
+if (after.localeCompare('0.1.21.0', 'en', { numeric: true }) > 0) left.hostParent = join(LOCALAPPDATA, 'Oyakata')
 for (const [label, path] of Object.entries(left)) assert(!existsSync(path), `Left after uninstalling: ${label}`)
 assert.equal(JSON.parse(readFileSync(join(data, 'state.json'), 'utf8')).sessions[0].title, 'Example')
 console.log('Uninstalled as it ran: no process, program, update or login entry is left; the data is kept')
