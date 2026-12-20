@@ -486,6 +486,7 @@ button.p-branch:hover { text-decoration: underline; }
 .changes-file.viewed .changes-file-row { opacity: 0.6; }
 .changes-viewed-count { margin-left: 6px; }
 .changes-publish-actions, .changes-publish-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.changes-publish-actions .primary.mini { background: var(--accent); color: var(--on-accent); border: 0; font-weight: 700; }
 .changes-publish-dialog form { display: grid; gap: 8px; }
 .changes-publish-dialog label { display: grid; gap: 4px; }
 .changes-publish-dialog input, .changes-publish-dialog textarea { width: 100%; box-sizing: border-box; }
