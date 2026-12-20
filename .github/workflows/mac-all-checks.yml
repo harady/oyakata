@@ -10,6 +10,8 @@
 name: Mac all checks
 
 on:
+  push:
+    branches: [ci/mac-all-checks]
   workflow_dispatch:
     inputs:
       checks:
