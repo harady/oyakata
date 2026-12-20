@@ -591,6 +591,8 @@ try {
   await waitForText(/URL=http\S+?=END/)
   const filesUrl = /URL=(http\S+?)=END/.exec(await terminalText())?.[1] ?? ''
   const fileCommand = (...args) => post(filesUrl, { args: ['file', ...args], cwd: filesRepo }).then((r) => r.json())
+  const empty = await fileCommand('list', '--json')
+  check('file list starts empty', empty.ok && empty.message === '[]', empty.message)
   const staged = await fileCommand('diff', 'edit.txt', '--staged', '--json')
   check('file diff prepares the staged scope without showing the sidebar', staged.ok && JSON.parse(staged.message).scope === 'staged' && !(await page.locator('.right-side').count()), staged.message)
   await page.getByRole('button', { name: 'Files, changes and history', exact: true }).click()
@@ -611,6 +613,10 @@ try {
   const visible = await tabs.filter({ hasText: 'new.txt' }).waitFor({ timeout: 8000 }).then(() => true, () => false)
   await fileCommand('open-changed')
   check('the new tabs keep the selected session and are not duplicated', visible && (await tabs.count()) === 2)
+  const listed = await fileCommand('list', '--json')
+  const rows = listed.ok ? JSON.parse(listed.message) : []
+  check('file list reports the saved background tabs', rows.length === 2 &&
+    changed.every((path) => rows.some((row) => row.path === path && row.active === false && row.unsaved === false)), listed.message)
 
   const overflow = join(filesRepo, 'overflow')
   mkdirSync(overflow)
@@ -651,6 +657,35 @@ try {
     const s = agySession()
     return s?.vendor === 'antigravity' && s.launch?.permission === 'plan' && s.chosenPermission === 'plan' && s.chatOnly !== true && s.cwd === helperDir
   }), JSON.stringify(agySession()))
+
+  // Keep the caller behind an editor in a second window. Only that editor knows about the draft.
+  await page.locator('.sidebar .session').filter({ has: page.getByText('Files shell', { exact: true }) }).click()
+  await tabs.filter({ hasText: 'new.txt' }).waitFor()
+  const current = saved().activeWorkbenchId
+  const other = saved().workbenches.find((w) => w.id !== current)
+  await page.locator('.workbench', { hasText: other.name }).click()
+  check('the first window switches away', await waitForSaved(() => saved().activeWorkbenchId === other.id))
+  const openedWindow = app.waitForEvent('window')
+  await page.evaluate((id) => window.oyakata.openWindow(id), current)
+  const second = await openedWindow
+  await second.locator('.file-tab', { hasText: 'new.txt' }).click()
+  await second.getByRole('button', { name: 'File editor options' }).click()
+  await second.getByRole('menuitemcheckbox', { name: 'Auto save' }).click()
+  await second.locator('.pane .file-editor .view-lines').click()
+  await second.keyboard.type('Private draft')
+  const draft = await fileCommand('list', '--json')
+  const selected = draft.ok ? JSON.parse(draft.message).filter((row) => row.active) : []
+  check('only the selected file is active and its unsaved edits stay private', selected.length === 1 &&
+    selected[0].path === join(filesRepo, 'new.txt') && selected[0].unsaved === true &&
+    !draft.message.includes('Private draft') && !draft.message.includes('untracked'), draft.message)
+  await second.locator('.pane .tab', { hasText: 'Files shell' }).click()
+  const background = await fileCommand('list')
+  check('the tab keeps its unsaved flag in the background', background.ok &&
+    background.message.includes('background\tunsaved\t' + join(filesRepo, 'new.txt')), background.message)
+  await second.locator('.file-tab', { hasText: 'new.txt' }).click()
+  await second.locator('.pane .file-editor .view-lines').click()
+  await second.keyboard.press('ControlOrMeta+s')
+  check('the draft is saved before closing', await waitForSaved(() => readFileSync(join(filesRepo, 'new.txt'), 'utf8').includes('Private draft')))
 } finally {
   await app.close().catch(() => {})
 }

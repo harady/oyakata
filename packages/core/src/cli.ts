@@ -9,7 +9,7 @@
 import { defaultTitle, renameSession, renameWorkbench, setSessionNote, updateLayout, type AppState, type Session, type SessionView, type VendorId, type Workbench } from './index.ts'
 import { VENDORS } from './vendors.ts'
 import { cleanName, cleanNote, NAME_MAX, NOTE_MAX } from './names.ts'
-import { activateTab, fileTabId, paneHolding, panesOf, sessionsInLayout, setPaneSession, splitPane, tabsOf } from './layout.ts'
+import { activateTab, fileTabId, fileTabPath, isFileTab, paneHolding, panesOf, sessionsInLayout, setPaneSession, splitPane, tabsOf } from './layout.ts'
 import { PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { chatInput } from './chat.ts'
 import type { SessionWorktree } from './worktrees.ts'
@@ -122,6 +122,8 @@ export interface OpenFileRequest {
   file: string
 }
 
+type FileListRequest = { kind: 'file-list'; json: boolean }
+
 export type CliFileRequest = { kind: 'file-command'; json: boolean } & (
   | { action: 'diff'; file: string; scope: 'staged' | 'unstaged' }
   | { action: 'open-changed' }
@@ -174,6 +176,7 @@ export type CliRequest =
   | SessionCompactRequest
   | DebugProfileRequest
   | OpenFileRequest
+  | FileListRequest
   | CliWorktreeRequest
   | CliInventoryRequest
   | CliFileRequest
@@ -260,6 +263,7 @@ export const CLI_HELP = [
   '  agent installed [--json]   List installed agents available to session new',
   '  reference list [--worktree <current|active|path:PATH|branch:NAME>] [--json]',
   '                            List saved GitHub links for a checkout in this repository',
+  '  file list [--json]         List file tabs in this session’s workbench',
   '  file diff <file> [--staged] [--json]',
   '                            Open the file’s unstaged or staged diff in Changes',
   '  file open-changed [--json] Open changed files as tabs beside this session',
@@ -404,20 +408,21 @@ function parseWorktree(action: string | undefined, rest: readonly string[]): Cli
   return { ok: false, message: 'oyakata: use worktree list, worktree ps, worktree current, or worktree show --worktree <current|active|path:PATH|branch:NAME>, with optional --json' }
 }
 
-function parseFileCommand(action: string | undefined, rest: readonly string[]): CliFileRequest | CliReply {
+function parseFileCommand(action: string | undefined, rest: readonly string[]): FileListRequest | CliFileRequest | CliReply {
   const separator = rest.indexOf('--')
   const options = separator < 0 ? rest : rest.slice(0, separator)
   const paths = [...options.filter((word) => !word.startsWith('--')), ...(separator < 0 ? [] : rest.slice(separator + 1))]
   const flags = options.filter((word) => word.startsWith('--'))
   const json = flags.includes('--json')
   if (new Set(flags).size !== flags.length) return { ok: false, message: 'oyakata: each option can be given once' }
-  if (action === 'open-changed' && separator < 0 && paths.length === 0 && flags.every((flag) => flag === '--json')) {
-    return { kind: 'file-command', action, json }
+  if (separator < 0 && paths.length === 0 && flags.every((flag) => flag === '--json')) {
+    if (action === 'list') return { kind: 'file-list', json }
+    if (action === 'open-changed') return { kind: 'file-command', action, json }
   }
   if (action === 'diff' && paths.length === 1 && paths[0] && !paths[0].includes('\0') && flags.every((flag) => flag === '--json' || flag === '--staged')) {
     return { kind: 'file-command', action, file: paths[0], scope: flags.includes('--staged') ? 'staged' : 'unstaged', json }
   }
-  return { ok: false, message: 'oyakata: use file diff <file> [--staged] [--json] or file open-changed [--json]' }
+  return { ok: false, message: 'oyakata: use file list [--json], file diff <file> [--staged] [--json] or file open-changed [--json]' }
 }
 
 /** `oyakata debug profile [--seconds <n>]`. */
@@ -439,6 +444,24 @@ function parseOpen(rest: readonly string[]): OpenFileRequest | CliReply {
   if (words.length !== 1 || !words[0]) return { ok: false, message: `oyakata: give one file, ${usage}` }
   if (words[0].includes('\0')) return { ok: false, message: 'oyakata: the file name is not valid' }
   return { kind: 'open', file: words[0] }
+}
+
+/** Inspect only the caller's file tabs. The editor in the window knows which have unsaved edits. */
+export function listFileTabs(state: AppState, callerId: string, json: boolean, isUnsaved: (path: string) => boolean): CliReply {
+  if (!state.sessions.some((s) => s.id === callerId)) return { ok: false, message: 'oyakata: this session is no longer in the app' }
+  const wb = workbenchForSession(state, callerId)
+  if (!wb) return { ok: false, message: 'oyakata: no workbench shows this session' }
+  const files = panesOf(wb.layout).flatMap((pane) =>
+    tabsOf(pane).filter(isFileTab).map((tab) => {
+      const path = fileTabPath(tab)
+      return { path, active: pane.sessionId === tab, unsaved: isUnsaved(path) }
+    }),
+  )
+  if (json) return { ok: true, message: JSON.stringify(files) }
+  const rows = files.map(({ path, active, unsaved }) =>
+    [active ? 'active' : 'background', unsaved ? 'unsaved' : 'saved', path.replace(/[\p{Cc}\u2028\u2029]/gu, ' ')].join('\t'),
+  )
+  return { ok: true, message: rows.join('\n') || 'No file tabs open' }
 }
 
 /**
@@ -751,7 +774,7 @@ export function workbenchForSession(state: AppState, sessionId: string): Workben
 }
 
 /** Applies a request from a session to the app state. */
-export function applyCliRequest(state: AppState, sessionId: string, request: Exclude<WindowCliRequest, SessionNewRequest | OpenFileRequest | OpenChangeRequest | OpenChangedFilesRequest>, now: number): { state: AppState; reply: CliReply } {
+export function applyCliRequest(state: AppState, sessionId: string, request: Exclude<WindowCliRequest, SessionNewRequest | FileListRequest | OpenFileRequest | OpenChangeRequest | OpenChangedFilesRequest>, now: number): { state: AppState; reply: CliReply } {
   const session = state.sessions.find((s) => s.id === sessionId)
   if (!session) return { state, reply: { ok: false, message: 'oyakata: this session is no longer in the app' } }
   if (request.kind === 'session-rename') {

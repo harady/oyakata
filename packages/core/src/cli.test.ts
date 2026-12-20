@@ -10,6 +10,10 @@ import {
   NAME_MAX,
   cliLauncherFiles,
   createInitialState,
+  fileTabId,
+  htmlPreviewTabId,
+  listFileTabs,
+  pane,
   paneHolding,
   parseCliArgs,
   parseState,
@@ -70,6 +74,53 @@ test('workbenchForSession prefers the workbench on screen, then any that shows t
   assert.equal(workbenchForSession(both, id)?.name, 'Main')
   assert.equal(workbenchForSession(setActiveWorkbench(both, both.workbenches[1]!.id), id)?.name, 'Second')
   assert.equal(workbenchForSession(state, 'nope'), null)
+})
+
+test('file list accepts only an optional --json and cannot target another workbench', () => {
+  assert.deepEqual(parseCliArgs(['file', 'list']), { kind: 'file-list', json: false })
+  assert.deepEqual(parseCliArgs(['file', 'list', '--json']), { kind: 'file-list', json: true })
+  for (const args of [['other'], ['--workbench', 'Main'], ['--staged'], ['--json', '--json'], ['--']]) {
+    const reply = parseCliArgs(['file', 'list', ...args])
+    assert.ok('ok' in reply && !reply.ok)
+  }
+})
+
+test('file list uses the caller’s workbench, in pane and tab order, even behind a file', () => {
+  const { state, id } = twoWorkbenches()
+  state.workbenches[0]!.layout = pane(fileTabId('/elsewhere'))
+  const first = fileTabId('/first')
+  const draft = fileTabId('/draft')
+  const last = fileTabId('/two\nlines')
+  state.workbenches[1]!.layout = {
+    kind: 'split', id: 'split', direction: 'row', sizes: [0.5, 0.5],
+    children: [
+      { ...pane(first), tabs: [id, first, 'web:site', htmlPreviewTabId('/preview'), draft] },
+      pane(last),
+    ],
+  }
+  const visited: string[] = []
+  const reply = listFileTabs(state, id, true, (path) => {
+    visited.push(path)
+    return path === '/draft'
+  })
+  assert.ok(reply.ok)
+  assert.deepEqual(visited, ['/first', '/draft', '/two\nlines'])
+  assert.deepEqual(JSON.parse(reply.message), [
+    { path: '/first', active: true, unsaved: false },
+    { path: '/draft', active: false, unsaved: true },
+    { path: '/two\nlines', active: true, unsaved: false },
+  ])
+  assert.equal(listFileTabs(state, id, false, (path) => path === '/draft').message,
+    'active\tsaved\t/first\nbackground\tunsaved\t/draft\nactive\tsaved\t/two lines')
+})
+
+test('file list distinguishes an empty list from a missing caller or workbench', () => {
+  const { state, id } = twoWorkbenches()
+  const noFiles = () => assert.fail('no editor should be queried')
+  assert.deepEqual(listFileTabs(state, id, true, noFiles), { ok: true, message: '[]' })
+  assert.deepEqual(listFileTabs(state, id, false, noFiles), { ok: true, message: 'No file tabs open' })
+  assert.equal(listFileTabs({ ...state, sessions: [] }, id, true, noFiles).ok, false)
+  assert.equal(listFileTabs({ ...state, workbenches: [] }, id, true, noFiles).ok, false)
 })
 
 test('applyCliRequest renames the session and its workbench', () => {
