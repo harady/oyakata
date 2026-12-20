@@ -25,7 +25,7 @@ A single job can span agents, projects and worktrees. In Oyakata, put the sessio
 - **Chat or terminal.** Start a conversation with Claude Code or Codex in either view and continue in the other.
 - **Your turn.** Review approval requests, answer questions and catch up on replies in one place.
 - **Bots.** Give a Claude Code or Codex bot a role and choose the folders it works in. It carries what it learns into the next conversation.
-- **Hand off.** Continue a Claude Code or Codex conversation with another vendor's agent, in the same folder.
+- **Hand off.** Continue a Claude Code or Codex conversation with another vendor's agent, in the same folder. That agent is sent your first request and the recent conversation as text, with long messages shortened.
 - **On your phone.** Read chats, reply and answer approval requests in your phone's browser, over your own Tailscale network.
 - **Git and GitHub.** Start a session in a Git worktree, review its changes and check the status of its pull request.
 - **Usage.** See how much of each subscription's limit you've used and when it resets.
@@ -47,6 +47,8 @@ The full list is in [docs/features.md](docs/features.md).
 The agent CLIs are not bundled. Install and sign in to the ones you want: for Claude Code, Codex, Grok Build and Antigravity, the New session page has an **Install** or **Sign in** button that opens a terminal with the vendor's own command typed, for you to run. [Supported agents](docs/agents.md) lists each one, how to install and sign in to it, and what Oyakata shows for it.
 
 ## Install
+
+A release built to send [usage counts](docs/telemetry.md) reports its first launch before you can turn them off in Settings. To send none at all, set the environment variable `DO_NOT_TRACK=1` before you first open Oyakata.
 
 ### Windows
 
@@ -81,11 +83,11 @@ If the AppImage says that AppImages require FUSE, [install FUSE 2](https://docs.
 ## Getting started
 
 1. In **New session** on the left, pick an agent and click **Choose a folder…** or **No project**. A check mark beside **No project** confirms the session has its own folder.
-2. With Claude Code or Codex, type a request, review **Default permissions** and click **Start chat**. Read any approval request before you answer.
+2. With Claude Code or Codex, type a request and check the permission button at the bottom right: it shows the current mode, or **Default permissions**. Click **Start chat**, and read any approval request before you answer.
 3. Click **＋ New session here** in the empty pane on the right to start a second session alongside the first.
 4. Right-click **Main** under **Workbenches**, choose **Rename…**, type a name and press **Enter**. Your tabs return to the same places when you reopen Oyakata.
 
-**Ctrl+J** jumps to any session, those waiting for you first, and **Ctrl+/** lists every shortcut.
+**Ctrl+J** jumps to any session, those waiting for you first, and **Ctrl+/** lists every shortcut. On a Mac, use **Command** instead of **Ctrl** for both.
 
 ## How it runs your agents
 
