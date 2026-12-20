@@ -373,13 +373,22 @@ function PageFrame(props: { page: BrowserPage; partition: string; rect: Rect | n
       if (url) onChange.current(id, { url })
     }
     // Its first document is there, with nothing of it run yet: a muted page is silent from its start.
-    // (At did-attach the view does not always know its guest yet, and throws.)
-    view.addEventListener('load-commit', () => {
+    // (At did-attach the view does not always know its guest yet, and throws. Should it not here
+    // either, it is asked again when the page is ready.)
+    const meetGuest = () => {
       if (attached.has(id) || views.get(id) !== view) return
-      attached.set(id, view.getWebContentsId())
+      let guest: number
+      try {
+        guest = view.getWebContentsId()
+      } catch {
+        return
+      }
+      attached.set(id, guest)
       view.setAudioMuted(muted.current)
       changed()
-    })
+    }
+    view.addEventListener('load-commit', meetGuest)
+    view.addEventListener('dom-ready', meetGuest)
     view.addEventListener('dom-ready', () => {
       if (!ready.has(id) && cleanAtAttach !== cleanUserAgent.current) {
         view.setUserAgent(browserUserAgent(cleanUserAgent.current))
