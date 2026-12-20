@@ -36,3 +36,13 @@ test('a page keeps a key that is not a shortcut, a key release and a composing k
   assert.equal(browserKeyFor({ ...press('f'), type: 'keyUp' }, undefined, 'win32'), null)
   assert.equal(browserKeyFor({ ...press('f'), isComposing: true }, undefined, 'win32'), null)
 })
+
+test('a page of the browser has its own zoom keys', () => {
+  assert.equal(browserKeyFor(press('='), undefined, 'win32'), 'zoom-in')
+  assert.equal(browserKeyFor(press('+', { shift: true }), undefined, 'win32'), 'zoom-in')
+  assert.equal(browserKeyFor(press('-'), undefined, 'win32'), 'zoom-out')
+  assert.equal(browserKeyFor(press('0'), undefined, 'win32'), 'zoom-reset')
+  assert.equal(browserKeyFor(press('=', { control: false, meta: true }), undefined, 'darwin'), 'zoom-in')
+  assert.equal(browserKeyFor(press('0', { alt: true }), undefined, 'win32'), null)
+  assert.equal(browserKeyFor(press('=', { control: false }), undefined, 'win32'), null)
+})
