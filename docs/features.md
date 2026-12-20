@@ -256,6 +256,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - On Windows and macOS, **Open at login** starts Oyakata in the background so scheduled tasks and phone access can work after a restart.
 - Sessions keep running through updates unless the session host needs replacing. The release notes tell you when that will happen.
 - After a restart, Claude Code and Codex can resume their conversations. An agent interrupted mid-turn is asked to carry on.
+- If Claude Code or Codex has no record of a conversation, its pane says so and offers **New conversation** in the same tab.
 - Use **Run agents at low priority** to give your other work priority. On Windows, **Keep processors free for using the computer** limits which processors agents can use.
 - If sessions stop responding, **Restart session host** in the Resource manager restarts all sessions it runs. The rest of the app stays open.
 

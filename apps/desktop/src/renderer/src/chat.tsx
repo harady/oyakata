@@ -68,6 +68,7 @@ function StreamingText({ text }: { text: string }) {
 export function ChatView(props: {
   session: Session
   agentMissing?: boolean
+  conversationGone?: boolean
   workbenchId?: string
   paneId?: string
   status: SessionStatus
@@ -413,6 +414,7 @@ export function ChatView(props: {
       {props.commandPreviews}
       <Composer
         agentMissing={props.agentMissing}
+        conversationGone={props.conversationGone}
         session={session}
         status={status}
         sent={waiting.filter((m) => !m.begun)}
