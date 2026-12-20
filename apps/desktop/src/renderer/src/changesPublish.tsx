@@ -246,7 +246,10 @@ function PublishDialog({ folder, action, draftSessionId, onAskAgent, onClose, on
       </header>
       {!state && !error && <p role="status">{t('Loading…')}</p>}
       {confirming && state && history && (history.kind === 'amend'
-        ? <p>{t('Replace commit {head} on {branch}? A blank message keeps the previous message.', { head: history.head.slice(0, 12), branch: state.branch })}</p>
+        ? <>
+          <p>{t('Replace commit {head} on {branch}? A blank message keeps the previous message.', { head: history.head.slice(0, 12), branch: state.branch })}</p>
+          <p><bdi>{history.subject}</bdi> (<bdi>{history.author}</bdi>)</p>
+        </>
         : <p>{t('Replace history on {branch} at {origin}? The tip will change from {before} to {after} (remote commits affected: {count}).', {
           count: String(history.replaced), branch: `origin/${state.branch}`, origin: state.origin ?? '', before: history.expected.slice(0, 12), after: history.head.slice(0, 12),
         })}</p>)}

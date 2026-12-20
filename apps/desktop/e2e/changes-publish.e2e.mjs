@@ -17,6 +17,7 @@ const origin = join(userData, 'bare origin')
 const changedOrigin = join(userData, 'changed origin')
 const other = join(userData, 'other checkout')
 const emptyRepo = join(userData, 'first commit')
+const single = join(userData, 'single branch')
 const fixture = join(userData, 'github.json')
 const writesPath = fixture + '.writes'
 const pulls = join(userData, 'pulls.json')
@@ -44,6 +45,10 @@ git(repo, ['add', 'picked.txt', 'private.txt'])
 git(repo, ['commit', '-qm', 'Base'])
 git(repo, ['switch', '-qc', branch])
 git(repo, ['branch', 'unrelated-local'])
+git(userData, ['clone', '-q', '--single-branch', repo, single])
+git(single, ['config', 'user.name', 'Test Developer'])
+git(single, ['config', 'user.email', 'test@example.com'])
+git(single, ['config', 'commit.gpgsign', 'false'])
 git(repo, ['remote', 'add', 'origin', origin])
 writeFileSync(join(repo, 'picked.txt'), 'chosen\n')
 writeFileSync(join(repo, 'private.txt'), 'unselected\n')
@@ -64,8 +69,9 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2, chosenPermissions: true,
   sessions: [{ id: 's_work', vendor: 'shell', cwd: repo, title: 'Work checkout', createdAt: 1 },
     { id: 's_empty', vendor: 'shell', cwd: emptyRepo, title: 'First checkout', createdAt: 2 },
+    { id: 's_single', vendor: 'shell', cwd: single, title: 'Single branch', createdAt: 4 },
     { id: 's_agent', vendor: 'claude', cwd: repo, title: 'Agent chat', createdAt: 3, view: 'chat', chatOnly: true }],
-  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_work', tabs: ['s_work', 's_empty', 's_agent'] } }],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_work', tabs: ['s_work', 's_empty', 's_agent', 's_single'] } }],
   activeWorkbenchId: 'wb_main',
   settings: { commands: { claude: process.platform === 'win32' ? `node "${join(userData, 'fake-claude.mjs')}"` : `node '${join(userData, 'fake-claude.mjs')}'` } },
 }))
@@ -383,8 +389,9 @@ try {
   await commit.click()
   await amend.click()
   await amendNow.waitFor()
-  check('amend waits for confirmation of the exact commit', commits(repo) === original &&
-    (await amendDialog.textContent()).includes(original.slice(0, 12)))
+  const target = await amendDialog.textContent()
+  check('amend identifies the exact commit, subject and author before changing anything', commits(repo) === original &&
+    target.includes(original.slice(0, 12)) && target.includes('Keep this message') && target.includes('Test Developer'))
   writeFileSync(join(repo, 'picked.txt'), 'revised selection\n')
   git(repo, ['add', 'picked.txt'])
   await amendNow.click()
@@ -434,6 +441,27 @@ try {
     preview.includes(commits(repo).slice(0, 12)) && await cancelLease.evaluate((b) => b === document.activeElement))
   await cancelLease.click()
   check('cancel leaves origin alone', remoteTip() === beforeRewrite)
+  await page.locator('.pane .tab-title', { hasText: /^Agent chat$/ }).click()
+  writeFileSync(prePush, '#!/bin/sh\necho "Review the rewritten commit"\nexit 1\n')
+  await openLease()
+  await force.click()
+  await lease.getByRole('alert').getByText(/Review the rewritten commit/).waitFor()
+  await lease.getByRole('button', { name: 'Ask the agent to fix this' }).click()
+  await lease.waitFor({ state: 'hidden' })
+  await until('the rejected push in the agent draft', async () => (await asked.inputValue()).includes('Review the rewritten commit'))
+  check('a refused lease push leaves the hook output in an unsent draft',
+    remoteTip() === beforeRewrite && (await asked.inputValue()).includes('Output of the failed push'))
+  await asked.fill('')
+  writeFileSync(prePush, '#!/bin/sh\nexit 0\n')
+  writeFileSync(preReceive, '#!/bin/sh\necho "Remote branch is protected" >&2\nexit 1\n')
+  await openLease()
+  await force.click()
+  await lease.getByRole('alert').getByText(/Remote branch is protected/).waitFor()
+  check('a server refusal also offers help without moving the branch', remoteTip() === beforeRewrite &&
+    await lease.getByRole('button', { name: 'Ask the agent to fix this' }).isVisible())
+  await cancelLease.click()
+  writeFileSync(preReceive, '#!/bin/sh\nexit 0\n')
+  await page.locator('.pane .tab-title', { hasText: /^Work checkout$/ }).click()
   await openLease()
   await force.click()
   await sidebar.getByText('Branch pushed to origin.', { exact: true }).waitFor()
@@ -464,6 +492,32 @@ try {
   check('a background fetch cannot renew a lease or turn peer divergence into a rewrite',
     remoteTip() === peer && !await history('push'))
   await cancelLease.click()
+
+  // A fork's pull request goes directly to a local branch, outside refs/remotes.
+  git(other, ['commit', '--allow-empty', '-qm', 'Contributor work'])
+  git(other, ['push', '-q', 'origin', 'HEAD:refs/pull/17/head'])
+  git(repo, ['fetch', '-q', 'origin', 'pull/17/head:refs/heads/pr-17'])
+  git(repo, ['restore', '--', 'picked.txt'])
+  git(repo, ['switch', '-q', 'pr-17'])
+  const fork = await page.evaluate((folder) => window.oyakata.changesPublishState(folder, 'commit'), repo)
+  check('a directly fetched pull request tip cannot be amended', fork?.branch === 'pr-17' && !fork.history &&
+    commits(repo) === commits(other) && !git(repo, ['branch', '-r', '--contains', 'HEAD']))
+  git(repo, ['commit', '--allow-empty', '-qm', 'Local follow-up'])
+  check('a local follow-up on the same branch can be amended', (await history('commit'))?.head === commits(repo))
+
+  // The single-branch clone pushes to the temporary work repository. Its new branch is
+  // outside the fetch mapping, so even a successful push creates no tracking ref.
+  git(single, ['switch', '-qc', 'new-topic'])
+  git(single, ['commit', '--allow-empty', '-qm', 'New topic'])
+  const pushed = await page.evaluate(async (folder) => {
+    const state = await window.oyakata.changesPublishState(folder)
+    return window.oyakata.pushChangesBranch(folder, state.revision)
+  }, single)
+  const narrow = await page.evaluate((folder) => window.oyakata.changesPublishState(folder, 'commit'), single)
+  check('a successful push from a single-branch clone cannot expose amend for the published tip',
+    pushed.ok && git(repo, ['rev-parse', 'refs/heads/new-topic']) === commits(single) &&
+    git(single, ['symbolic-ref', 'refs/remotes/origin/HEAD']) === 'refs/remotes/origin/' + branch &&
+    !git(single, ['branch', '-r', '--contains', 'HEAD']) && narrow?.branch === 'new-topic' && !narrow.history)
 
   await page.locator('.pane .tab-title', { hasText: /^First checkout$/ }).click()
   await scope.selectOption('unstaged')

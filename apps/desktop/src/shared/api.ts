@@ -509,7 +509,7 @@ export type ReviewCommentWrite = { id: number; login: string; url: string } & (
 
 /** Offered only inside the corresponding dialog. The revision binds the exact tips under review. */
 export type HistoryChange =
-  | { kind: 'amend'; revision: string; head: string }
+  | { kind: 'amend'; revision: string; head: string; author: string; subject: string }
   | { kind: 'lease'; revision: string; head: string; expected: string; replaced: number }
 
 export interface ChangesPublishState {
