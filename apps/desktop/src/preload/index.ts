@@ -313,6 +313,7 @@ const api: OyakataApi = {
   worktreeOf: (folder) => ipcRenderer.invoke('worktree:of', folder),
   codexWorktreePlan: (sessionId, target) => ipcRenderer.invoke('codex:worktree-plan', sessionId, target),
   moveCodexWorktree: (sessionId, target, revision) => ipcRenderer.invoke('codex:move-worktree', sessionId, target, revision),
+  gitMissing: () => ipcRenderer.invoke('git:missing'),
   gitHead: (folder) => ipcRenderer.invoke('folder:head', folder),
   missingFolders: (folders) => ipcRenderer.invoke('folder:missing', folders),
   branchChanges: (folder, scope, comparison) => ipcRenderer.invoke('changes:list', folder, scope, comparison),
