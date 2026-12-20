@@ -7,7 +7,7 @@
 #
 # What it sees: the signature and notarization of the disk image and the app, with the mark a browser puts
 # on a download (com.apple.quarantine); that the installed app starts on a temporary data folder and
-# shows its first screen; that the checks launch, chat-only and terminal pass on macOS. What it cannot
+# shows its first screen (a picture is kept); that the checks launch, chat-only and terminal pass on macOS. What it cannot
 # see: the question macOS asks when an app is opened for the first time by a person (the program is
 # started from a script here, not by double-clicking), and an Intel Mac.
 name: Mac check
@@ -66,7 +66,7 @@ jobs:
           xattr -r -w com.apple.quarantine "0083;$(printf '%x' "$(date +%s)");Safari;" "$installed"
           echo "APP=$installed" >> "$GITHUB_ENV"
           codesign --verify --deep --strict --verbose=2 "$installed" 2>&1
-          codesign -dv --verbose=2 "$installed" 2>&1 | grep -E "Authority|TeamIdentifier|Identifier|flags|Timestamp" || true
+          codesign -dv --verbose=2 "$installed" 2>&1 | grep -E "^(Identifier|Timestamp)|flags=" || true
           spctl --assess --type exec --verbose=4 "$installed" 2>&1
           xcrun stapler validate "$installed" 2>&1
           lipo -archs "$installed/Contents/MacOS/"* 2>&1 | head -3
