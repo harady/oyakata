@@ -5,7 +5,7 @@
 
 import { answerPhoneItem, installPhoneBridge, markItemSeen, readItemDone, markTurnRead, phoneFetch, phoneHas, phoneLink, readFromComputer, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, sendTerminalLine, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
 import { pause, tryNow } from './linkWatch'
-import { forgetRelay, RelayLink, relayInviteFromPage, RelayUnreached, type LinkFailure } from './relayLink'
+import { forgetRelay, keepRelay, RelayLink, relayInviteFromPage, RelayUnreached, type LinkFailure, type RelayWay } from './relayLink'
 import { closeNotes, onNoteTapped, refreshPush, showTurnBadge, tidyItemNotes, tidyNotes, turnPushOff } from './pagePush'
 import { PhoneSettings, PushOffer } from './phoneSettings'
 import { ownPhoneName, tellPhoneName } from './phoneName'
@@ -29,11 +29,11 @@ import './mobile.css'
 // Before anything asks the app for something.
 installPhoneBridge()
 
+const TOKEN_KEY = 'oyakata-phone-token'
 // Opened from a relay (the QR code for using the phone away from home): everything goes through it.
-const fromRelay = relayInviteFromPage()
+const { way: fromRelay, other: otherComputer } = relayInviteFromPage(savedToken() !== null)
 if (fromRelay) setPhoneRelay(new RelayLink(fromRelay.invite))
 
-const TOKEN_KEY = 'oyakata-phone-token'
 /** Set while the computer has not heard that this phone left: it still lists it. */
 const UNHEARD_KEY = 'oyakata-phone-unpair-unheard'
 /** The sessions as last seen, shown until the computer answers (and while it does not). */
@@ -58,12 +58,10 @@ function saveToken(token: string | null): void {
 }
 
 /** Trades the pairing code in the address for this phone's token, and takes the code out of the address. */
-async function pairFromAddress(): Promise<string | null> {
-  const code = fromRelay ? fromRelay.code : /(?:^|[#&])pair=([A-Za-z0-9_-]+)/.exec(location.hash)?.[1]
+async function pairFromAddress(from: RelayWay | null): Promise<string | null> {
+  const code = from ? from.code : /(?:^|[#&])pair=([A-Za-z0-9_-]+)/.exec(location.hash)?.[1]
   if (!code) return null
-  if (!fromRelay) history.replaceState(null, '', location.pathname)
-  // Perhaps another computer than before: nothing of that one is shown for this one.
-  saveItem(SEEN_KEY, null)
+  if (!from) history.replaceState(null, '', location.pathname)
   const res = await phoneFetch('/api/pair', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -72,11 +70,15 @@ async function pairFromAddress(): Promise<string | null> {
   if (!res.ok) throw new RelayUnreached('pairing')
   const { token } = (await res.json()) as { token: string }
   saveItem(UNHEARD_KEY, null)
+  // Perhaps another computer than before: nothing of that one is shown for this one.
+  saveItem(SEEN_KEY, null)
+  // Only now, so a pairing that fails leaves the one before as it was.
+  if (from) keepRelay(from.invite)
   saveToken(token)
   return token
 }
 
-type Phase = { kind: 'pairing' } | { kind: 'unpaired'; failure?: LinkFailure } | { kind: 'live'; snapshot: MobileSnapshot | null; connected: boolean; failure?: LinkFailure } | { kind: 'mismatch'; /** Which side is too old for the other. */ old: 'page' | 'app' }
+type Phase = { kind: 'pairing' } | { kind: 'other'; /** Whether to pair with the computer of the link opened, in place of the one before. */ answer: (change: boolean) => void } | { kind: 'unpaired'; failure?: LinkFailure } | { kind: 'live'; snapshot: MobileSnapshot | null; connected: boolean; failure?: LinkFailure } | { kind: 'mismatch'; /** Which side is too old for the other. */ old: 'page' | 'app' }
 
 /** Refresh on return too: a push may have changed the icon while the page was away. */
 function useTurnBadge(count: number | null) {
@@ -174,7 +176,14 @@ function App() {
     void (async () => {
       let token: string | null = null
       try {
-        token = (await pairFromAddress()) ?? savedToken()
+        let from = fromRelay
+        // Asked before anything is sent: what this phone holds is for the computer it is paired with.
+        if (otherComputer && (await new Promise<boolean>((answer) => setPhase({ kind: 'other', answer })))) {
+          from = otherComputer
+          setPhoneRelay(new RelayLink(from.invite))
+        }
+        if (otherComputer) setPhase({ kind: 'pairing' })
+        token = (await pairFromAddress(from)) ?? savedToken()
       } catch (e) {
         setPhase({ kind: 'unpaired', failure: e instanceof RelayUnreached ? e.stage : 'pairing' })
         return
@@ -349,6 +358,7 @@ function App() {
   if (settings && phase.kind === 'live' && !opened) {
     return <PhoneSettings computer={phase.snapshot?.computer} older={phase.snapshot !== null && !PHONE_FEATURES.every(phoneHas)} onBack={() => history.back()} onUnpair={unpair} />
   }
+  const lastComputer = phase.kind === 'other' && lastSeen()?.snapshot.computer?.name
   if (opened) return <ChatScreen off={off} session={opened} lost={lost(false)} onBack={() => history.back()} />
 
   return (
@@ -373,6 +383,18 @@ function App() {
         </div>
       )}
       {phase.kind === 'pairing' && <p className="phone-note">{t('Pairing…')}</p>}
+      {phase.kind === 'other' && (
+        <div className="phone-note" role="alertdialog" aria-labelledby="phone-other">
+          <p id="phone-other">{lastComputer
+            ? t('This link is for another computer. This phone is paired with {computer}.', { computer: lastComputer })
+            : t('This link is for another computer than the one this phone is paired with.')}</p>
+          <p>{t('Pair with it instead only if you know whose it is. To come back, you would scan a new pairing code on the current computer.')}</p>
+          <div className="phone-other-answers">
+            <button type="button" className="phone-new" onClick={() => phase.answer(false)}>{t('Stay with the current computer')}</button>
+            <button type="button" className="phone-new" onClick={() => phase.answer(true)}>{t('Pair with the other computer')}</button>
+          </div>
+        </div>
+      )}
       {phase.kind === 'unpaired' && (
         <div className="phone-note">
           {phase.failure && <LinkLost failure={phase.failure} shown={false} linkShown={false} />}

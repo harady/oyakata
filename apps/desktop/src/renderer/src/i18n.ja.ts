@@ -495,6 +495,12 @@ export const ja: Readonly<Record<string, string>> = {
   'Pairing…': 'ペアリング中…',
   'This phone is not paired. On the computer, open Oyakata, Settings, Phone, and scan the pairing code shown there.':
     'このスマートフォンはまだペアリングされていません。PC の Oyakata で「設定 → スマートフォン」を開き、出てくる QR を読んでください。',
+  'This link is for another computer. This phone is paired with {computer}.': 'このリンクは別の PC のものです。このスマートフォンは {computer} とペアリングされています。',
+  'This link is for another computer than the one this phone is paired with.': 'このリンクは、ペアリング中の PC とは別の PC のものです。',
+  'Pair with it instead only if you know whose it is. To come back, you would scan a new pairing code on the current computer.':
+    '心当たりのある PC のときだけペアリングしてください。いまの PC に戻すには、その PC で新しいペアリング QR コードを読み取ります。',
+  'Stay with the current computer': 'いまの PC のまま使う',
+  'Pair with the other computer': '別の PC とペアリング',
   'No sessions.': 'セッションがありません。',
   'Its chat shows once it has a conversation.': 'やり取りが始まると、ここにチャットが出ます。',
   'This session has no chat. Open it on the computer.': 'このセッションにはチャットがありません。PC で開いてください。',

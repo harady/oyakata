@@ -1,14 +1,18 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { relayRandomId, RELAY_CLOSE, RELAY_LIMITS, RELAY_PC_SECRET_HEADER, toBase64Url } from '../../../packages/core/src/relay.ts'
+import { relayRandomId, RELAY_CLOSE, RELAY_LIMITS, RELAY_PC_KNOWS_HEADER, RELAY_PC_SECRET_HEADER, toBase64Url } from '../../../packages/core/src/relay.ts'
 import { handleRelayRequest, RelayRoomCore, type RelayEnv, type RelayRuntime } from './relay.ts'
 
 // Stand-ins for what Cloudflare gives: WebSockets that note what they were sent and how they closed,
-// and a Durable Object's state that finds them by tag.
+// and a Durable Object's state that finds them by tag. As there, one that was closed is still found:
+// here its other end never answers the close.
 
 class FakeSocket implements CfWebSocket {
   sent: (string | Uint8Array)[] = []
   closed: number | null = null
+  get readyState(): number {
+    return this.closed === null ? 1 : 2
+  }
   /** Taken with accept(), which keeps a room awake until the other end answers the close. */
   accepted = false
   private note: unknown = null
@@ -46,7 +50,7 @@ function fakeState() {
       setAlarm: async (at) => void (alarm = at),
     },
     acceptWebSocket: (ws, tags = []) => void sockets.push({ ws: ws as FakeSocket, tags }),
-    getWebSockets: (tag) => sockets.filter((s) => s.ws.closed === null && (!tag || s.tags.includes(tag))).map((s) => s.ws),
+    getWebSockets: (tag) => sockets.filter((s) => !tag || s.tags.includes(tag)).map((s) => s.ws),
     getTags: (ws) => sockets.find((s) => s.ws === ws)?.tags ?? [],
     setWebSocketAutoResponse: () => {},
   }
@@ -76,11 +80,11 @@ const req = (side: 'pc' | 'phone', headers: Record<string, string> = {}, id = pc
 const pcHeaders = (invitation = 'invite-one', s = secret) => ({ authorization: `Bearer ${invitation}`, [RELAY_PC_SECRET_HEADER]: s })
 
 /** A room with its computer connected: the room, the computer's socket, and a way to connect a phone. */
-async function room() {
+async function room(headers: Record<string, string> = pcHeaders()) {
   const rt = fakeRuntime()
   const st = fakeState()
   const core = new RelayRoomCore(st.state, rt)
-  await core.fetch(req('pc', pcHeaders()))
+  await core.fetch(req('pc', headers))
   const pc = rt.servers.at(-1)!
   const phone = async () => {
     await core.fetch(req('phone'))
@@ -283,6 +287,49 @@ test('a phone left quiet makes room for a new one; those in use do not', async (
   assert.deepEqual(phones.map((p) => p.closed !== null), [false, true, false, false])
   // The computer lets it go too, and then meets the new one.
   assert.deepEqual(pc.json().slice(-2), [{ t: 'close', c: 1 }, { t: 'open', c: 4 }])
+})
+
+test('a full room gives the place of the oldest phone its computer does not know, and no place of one it knows', async () => {
+  const { core, pc, phone } = await room({ ...pcHeaders(), [RELAY_PC_KNOWS_HEADER]: '1' })
+  const phones: FakeSocket[] = []
+  for (let i = 0; i < RELAY_LIMITS.phonesPerComputer; i++) phones.push(await phone())
+  for (const p of phones) core.webSocketMessage(p, new ArrayBuffer(1))
+  core.webSocketMessage(pc, JSON.stringify({ t: 'known', c: 0 }))
+  const newer = await phone()
+  assert.equal(newer.closed, null)
+  assert.deepEqual(phones.map((p) => p.closed), [null, RELAY_CLOSE.tooMuch, null, null])
+  assert.deepEqual(pc.json().slice(-2), [{ t: 'close', c: 1 }, { t: 'open', c: 4 }])
+  // Still known after more frames; and with every phone known, a new one is turned away.
+  core.webSocketMessage(phones[0]!, new ArrayBuffer(1))
+  for (const c of [2, 3, 4]) core.webSocketMessage(pc, JSON.stringify({ t: 'known', c }))
+  assert.equal((await phone()).closed, RELAY_CLOSE.tooMuch)
+  assert.deepEqual([phones[0], phones[2], phones[3], newer].map((p) => p!.closed), [null, null, null, null])
+})
+
+test('a closed connection counts no more, though its other end has not answered the close', async () => {
+  const { core, rt, pc, phone } = await room({ ...pcHeaders(), [RELAY_PC_KNOWS_HEADER]: '1' })
+  const most = RELAY_LIMITS.phonesPerComputer
+  const phones: FakeSocket[] = []
+  const open = () => phones.filter((p) => p.closed === null).length
+  for (let i = 0; i < most * 3; i++) {
+    phones.push(await phone())
+    assert.equal(open(), Math.min(i + 1, most))
+  }
+  // All known, and one closed by the computer: its place is free, and what it still sends goes nowhere.
+  for (let c = most * 2; c < most * 3; c++) core.webSocketMessage(pc, JSON.stringify({ t: 'known', c }))
+  core.webSocketMessage(pc, JSON.stringify({ t: 'close', c: most * 2 }))
+  const before = pc.sent.length
+  core.webSocketMessage(phones[most * 2]!, new ArrayBuffer(1))
+  assert.equal(pc.sent.length, before)
+  const newer = await phone()
+  assert.equal(newer.closed, null)
+  assert.equal(open(), most - 1)
+  // The computer connected again: phones and frames go to its new connection.
+  await core.fetch(req('pc', pcHeaders()))
+  const again = rt.servers.at(-1)!
+  const after = await phone()
+  core.webSocketMessage(after, new ArrayBuffer(1))
+  assert.deepEqual(again.json().map((m) => (m as { t: string }).t), ['open', 'data'])
 })
 
 test('the count of frames starts again each minute', async () => {

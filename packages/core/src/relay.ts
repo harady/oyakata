@@ -34,6 +34,8 @@ export const relayPhonePath = (pcId: string) => `/${RELAY_VERSION}/phone/${pcId}
 
 /** The header a computer names itself with, beside the invitation in Authorization (see relayPcPath). */
 export const RELAY_PC_SECRET_HEADER = 'x-oyakata-pc-secret'
+/** Sent by a computer that says which phones it knows (see RelayEnvelope's `known`); without it, the relay treats them all alike. */
+export const RELAY_PC_KNOWS_HEADER = 'x-oyakata-pc-knows'
 
 /** Why the relay closed a computer's or a phone's WebSocket, so its settings can say so. */
 export const RELAY_CLOSE = {
@@ -63,10 +65,11 @@ export const relayIdOk = (id: unknown): id is string => typeof id === 'string' &
 
 /**
  * What goes between the relay and the computer, as text: a phone came (`open`), sent a sealed frame
- * (`data`, in base64) or went (`close`). The computer sends `data` and `close` back. A phone and the
- * relay send each other just the sealed frames, as binary.
+ * (`data`, in base64) or went (`close`). The computer sends `data` and `close` back, and `known` once
+ * a phone has shown it is paired (a relay from before that takes no notice). A phone and the relay
+ * send each other just the sealed frames, as binary.
  */
-export type RelayEnvelope = { t: 'open'; c: number } | { t: 'data'; c: number; d: string } | { t: 'close'; c: number }
+export type RelayEnvelope = { t: 'open'; c: number } | { t: 'data'; c: number; d: string } | { t: 'close'; c: number } | { t: 'known'; c: number }
 
 export function parseRelayEnvelope(text: string): RelayEnvelope | null {
   let x: unknown
@@ -78,7 +81,7 @@ export function parseRelayEnvelope(text: string): RelayEnvelope | null {
   if (!x || typeof x !== 'object') return null
   const { t, c, d } = x as Record<string, unknown>
   if (typeof c !== 'number' || !Number.isSafeInteger(c) || c < 0) return null
-  if (t === 'open' || t === 'close') return { t, c }
+  if (t === 'open' || t === 'close' || t === 'known') return { t, c }
   if (t === 'data' && typeof d === 'string') return { t, c, d }
   return null
 }

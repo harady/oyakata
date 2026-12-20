@@ -6,7 +6,7 @@
 // What only Cloudflare has (making a WebSocket pair, answering with one, the automatic answer to a
 // ping) comes in as a `RelayRuntime`, so this file also runs under Node for its tests.
 
-import { fromBase64Url, parseRelayEnvelope, relayIdOk, RELAY_CLOSE, RELAY_LIMITS, RELAY_PC_SECRET_HEADER, RELAY_VERSION, toBase64Url } from '../../../packages/core/src/relay.ts'
+import { fromBase64Url, parseRelayEnvelope, relayIdOk, RELAY_CLOSE, RELAY_LIMITS, RELAY_PC_KNOWS_HEADER, RELAY_PC_SECRET_HEADER, RELAY_VERSION, toBase64Url } from '../../../packages/core/src/relay.ts'
 
 export interface RelayEnv {
   /** The invitations a computer may connect with, one to a line (a Worker secret, never in the repository). */
@@ -116,11 +116,17 @@ interface PhoneNote {
   frames: number
   /** When its last frame came. */
   heard?: number
+  /** The computer said it is paired. */
+  known?: true
 }
 
 const PC = 'pc'
+/** Beside PC, on a computer that says which phones it knows. */
+const KNOWS = 'knows'
 const PHONE = 'phone'
 const REFUSED = 'refused'
+/** A WebSocket's readyState while it is open. */
+const OPEN = 1
 const phoneTag = (c: number) => `c:${c}`
 
 /** One computer's Durable Object: its WebSocket, and its phones'. */
@@ -135,12 +141,17 @@ export class RelayRoomCore {
     state.setWebSocketAutoResponse(rt.autoResponse())
   }
 
+  /** The open ones: the state goes on listing one closed here until its other end answers the close. */
+  private open(tag: string): CfWebSocket[] {
+    return this.state.getWebSockets(tag).filter((ws) => ws.readyState === OPEN)
+  }
+
   private pc(except?: CfWebSocket): CfWebSocket | undefined {
-    return this.state.getWebSockets(PC).find((ws) => ws !== except)
+    return this.open(PC).find((ws) => ws !== except)
   }
 
   private phones(): CfWebSocket[] {
-    return this.state.getWebSockets(PHONE)
+    return this.open(PHONE)
   }
 
   /**
@@ -158,27 +169,27 @@ export class RelayRoomCore {
   async fetch(request: Request): Promise<Response> {
     const match = PATH.exec(new URL(request.url).pathname)
     if (!match) return new Response('Not found', { status: 404 })
-    return match[1] === 'pc' ? this.computer(request.headers.get(RELAY_PC_SECRET_HEADER) ?? '') : this.phone()
+    return match[1] === 'pc' ? this.computer(request.headers.get(RELAY_PC_SECRET_HEADER) ?? '', request.headers.has(RELAY_PC_KNOWS_HEADER)) : this.phone()
   }
 
   /** A computer: the first to come with this id names its secret, and only that secret may come again. */
-  private async computer(secret: string): Promise<Response> {
+  private async computer(secret: string, knows: boolean): Promise<Response> {
     const hash = toBase64Url(await sha256(secret))
     const known = await this.state.storage.get<string>('pcSecret')
     if (known === undefined) await this.state.storage.put('pcSecret', hash)
     else if (!sameBytes(fromBase64Url(known) ?? new Uint8Array(), fromBase64Url(hash) ?? new Uint8Array(1))) return this.refuse(RELAY_CLOSE.takenId, 'id taken')
     // The same computer again (it lost its connection, or started again): the older one goes, and its phones with it.
-    for (const old of this.state.getWebSockets(PC)) closeQuietly(old, RELAY_CLOSE.replaced, 'replaced')
+    for (const old of this.open(PC)) closeQuietly(old, RELAY_CLOSE.replaced, 'replaced')
     for (const phone of this.phones()) closeQuietly(phone, RELAY_CLOSE.noComputer, 'computer replaced')
     const [client, server] = this.rt.pair()
-    this.state.acceptWebSocket(server, [PC])
+    this.state.acceptWebSocket(server, knows ? [PC, KNOWS] : [PC])
     return this.rt.upgrade(client)
   }
 
   private async phone(): Promise<Response> {
     const pc = this.pc()
     if (!pc) return this.refuse(RELAY_CLOSE.noComputer, 'computer not connected')
-    if (this.phones().length >= RELAY_LIMITS.phonesPerComputer && !this.letQuietestGo(pc)) return this.refuse(RELAY_CLOSE.tooMuch, 'too many phones')
+    if (this.phones().length >= RELAY_LIMITS.phonesPerComputer && !this.letUnknownGo(pc) && !this.letQuietestGo(pc)) return this.refuse(RELAY_CLOSE.tooMuch, 'too many phones')
     const c = (await this.state.storage.get<number>('nextPhone')) ?? 0
     await this.state.storage.put('nextPhone', c + 1)
     const [client, server] = this.rt.pair()
@@ -191,6 +202,20 @@ export class RelayRoomCore {
     const set = await this.state.storage.getAlarm()
     if (set === null || set > due) await this.state.storage.setAlarm(due)
     return this.rt.upgrade(client)
+  }
+
+  /** Closes the oldest phone the computer has not said it knows, if it says so of any; whether one was. A paired phone is known moments after it comes. */
+  private letUnknownGo(pc: CfWebSocket): boolean {
+    if (!this.state.getTags(pc).includes(KNOWS)) return false
+    let oldest: { ws: CfWebSocket; note: PhoneNote } | null = null
+    for (const ws of this.phones()) {
+      const note = ws.deserializeAttachment() as PhoneNote | null
+      if (note && !note.known && (!oldest || note.c < oldest.note.c)) oldest = { ws, note }
+    }
+    if (!oldest) return false
+    closeQuietly(oldest.ws, RELAY_CLOSE.tooMuch, 'not known, and another phone came')
+    pc.send(JSON.stringify({ t: 'close', c: oldest.note.c }))
+    return true
   }
 
   /** Closes the phone that has been quiet the longest, when that is long enough to take it for gone; whether one was. */
@@ -209,9 +234,10 @@ export class RelayRoomCore {
   }
 
   webSocketMessage(ws: CfWebSocket, message: string | ArrayBuffer): void {
+    // Closed here, and still sending before it answers the close: nothing is done with that.
+    if (ws.readyState !== OPEN) return
     const tags = this.state.getTags(ws)
     if (tags.includes(PC)) this.fromComputer(message)
-    // One turned away may have sent its hello before it heard so: nothing is done with that.
     else if (tags.includes(PHONE)) this.fromPhone(ws, message)
   }
 
@@ -219,9 +245,10 @@ export class RelayRoomCore {
     if (typeof message !== 'string') return
     const envelope = parseRelayEnvelope(message)
     if (!envelope || envelope.t === 'open') return
-    const phone = this.state.getWebSockets(phoneTag(envelope.c))[0]
+    const phone = this.open(phoneTag(envelope.c))[0]
     if (!phone) return
     if (envelope.t === 'close') return closeQuietly(phone, 1000, 'closed by the computer')
+    if (envelope.t === 'known') return phone.serializeAttachment({ ...(phone.deserializeAttachment() as PhoneNote), known: true } satisfies PhoneNote)
     const frame = fromBase64Url(envelope.d)
     if (!frame || frame.length > RELAY_LIMITS.frameBytes) return closeQuietly(phone, RELAY_CLOSE.tooMuch, 'frame too large')
     phone.send(frame)

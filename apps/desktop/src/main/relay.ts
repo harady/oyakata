@@ -22,6 +22,7 @@ import {
   relayRandomId,
   toBase64Url,
   RELAY_CLOSE,
+  RELAY_PC_KNOWS_HEADER,
   RELAY_PC_SECRET_HEADER,
   RELAY_PING,
   RELAY_PONG,
@@ -56,6 +57,9 @@ interface Phone {
   /** Its frames, opened one after another, and what is said to it, sealed one after another. */
   queue: Promise<void>
   requests: Map<number, ClientRequest>
+  /** What it last showed to be a paired phone (its Authorization), and until it does, the time it has left. */
+  shown: string | null
+  letGo?: ReturnType<typeof setTimeout>
 }
 
 /** A request from the phone, inside the channel. */
@@ -67,6 +71,8 @@ const PONG_LATE_MS = 25_000
 /** The longest wait before trying the relay again, and while it says it is too busy. */
 const RETRY_MOST_MS = 15_000
 const BUSY_RETRY_MOST_MS = 60_000
+/** A phone that has met this computer shows within this long that it is paired, or is let go: it holds one of the relay's few places. */
+const SHOW_PAIRED_MS = 15_000
 /** Most requests a phone has open at once (its streams among them). */
 const MOST_REQUESTS = 16
 /** What a response's body has gathered for this long goes in one frame, so a busy stream is a few frames a second. */
@@ -79,6 +85,8 @@ const MOST_FRAME_BYTES = 512 * 1024
 let userData = ''
 let mobilePort: () => number = () => 0
 let onChange: () => void = () => {}
+let isPaired: (authorization: string | undefined) => boolean = () => false
+let showPairedMs = SHOW_PAIRED_MS
 let wanted = false
 let socket: WebSocket | null = null
 let state: RelayStatus['state'] = 'off'
@@ -175,7 +183,7 @@ function connect(): void {
       if (!wanted || socket) return
       const address = `${config.url.replace(/^http/, 'ws')}${relayPcPath(id.pcId)}`
       // Node's WebSocket takes headers (a browser's does not): the invitation and this computer's secret.
-      const init = { headers: { authorization: `Bearer ${config.invite}`, [RELAY_PC_SECRET_HEADER]: id.pcSecret } }
+      const init = { headers: { authorization: `Bearer ${config.invite}`, [RELAY_PC_SECRET_HEADER]: id.pcSecret, [RELAY_PC_KNOWS_HEADER]: '1' } }
       const ws = new WebSocket(address, init as unknown as string[])
       socket = ws
       ws.onopen = () => {
@@ -229,11 +237,11 @@ function onEnvelope(text: string): void {
   if (envelope.t === 'open') {
     const known = phones.get(envelope.c)
     if (known) endPhone(known, false)
-    phones.set(envelope.c, { c: envelope.c, channel: null, queue: Promise.resolve(), requests: new Map() })
+    phones.set(envelope.c, { c: envelope.c, channel: null, queue: Promise.resolve(), requests: new Map(), shown: null })
     return
   }
   const phone = phones.get(envelope.c)
-  if (!phone) return
+  if (!phone || envelope.t === 'known') return
   if (envelope.t === 'close') return endPhone(phone, false)
   const sealed = fromBase64Url(envelope.d)
   if (!sealed) return endPhone(phone, true)
@@ -247,7 +255,10 @@ async function onPhoneFrame(phone: Phone, sealed: Uint8Array<ArrayBuffer>): Prom
     const id = await loadIdentity()
     const met = await relayPcAccept(id.privateKey, id.pcId, sealed)
     if (!met) return endPhone(phone, true)
+    // Let go of (the relay closed it) while the keys were made.
+    if (phones.get(phone.c) !== phone) return
     phone.channel = met.channel
+    awaitPaired(phone)
     send(JSON.stringify({ t: 'data', c: phone.c, d: toBase64Url(met.reply) }))
     onChange()
     return
@@ -262,6 +273,18 @@ async function onPhoneFrame(phone: Phone, sealed: Uint8Array<ArrayBuffer>): Prom
     return
   }
   if ('m' in message) forward(phone, message)
+}
+
+/** Lets a phone go unless it shows in time that it is paired (see forward). */
+function awaitPaired(phone: Phone): void {
+  phone.shown = null
+  clearTimeout(phone.letGo)
+  phone.letGo = setTimeout(() => endPhone(phone, true), showPairedMs)
+}
+
+/** The paired phones changed: one that was removed no longer counts as paired. It has the same time again, in which it hears that it was. */
+export function relayPhonesChanged(): void {
+  for (const phone of phones.values()) if (phone.shown !== null && !isPaired(phone.shown)) awaitPaired(phone)
 }
 
 /** Says something to a phone, sealed, after what was said before. */
@@ -304,6 +327,11 @@ function forward(phone: Phone, ask: Ask): void {
   for (const [name, value] of Object.entries(ask.h ?? {})) {
     const key = name.toLowerCase()
     if (key === 'authorization' || key === 'content-type') headers[key] = value
+  }
+  if (phone.shown === null && isPaired(headers.authorization)) {
+    phone.shown = headers.authorization ?? null
+    clearTimeout(phone.letGo)
+    send(JSON.stringify({ t: 'known', c: phone.c }))
   }
   // Once its answer has begun, a request ends with `end` however it ends (and only once): the
   // phone has its start, and waits for its end.
@@ -352,6 +380,7 @@ function forward(phone: Phone, ask: Ask): void {
 function endPhone(phone: Phone, tellRelay: boolean): void {
   if (phones.get(phone.c) !== phone) return
   phones.delete(phone.c)
+  clearTimeout(phone.letGo)
   const open = [...phone.requests.values()]
   phone.requests.clear()
   for (const req of open) req.destroy()
@@ -359,11 +388,13 @@ function endPhone(phone: Phone, tellRelay: boolean): void {
   if (phone.channel) onChange()
 }
 
-/** Where relay.json and this computer's keys are, the phone page's port (0 while it is closed), and whom to tell of a change. */
-export function initRelay(options: { userData: string; mobilePort: () => number; onChange: () => void }): void {
+/** Where relay.json and this computer's keys are, the phone page's port (0 while it is closed), whether a request's Authorization is a paired phone's, and whom to tell of a change. */
+export function initRelay(options: { userData: string; mobilePort: () => number; isPaired: (authorization: string | undefined) => boolean; onChange: () => void; /** For a test: see SHOW_PAIRED_MS. */ showPairedMs?: number }): void {
   userData = options.userData
   mobilePort = options.mobilePort
+  isPaired = options.isPaired
   onChange = options.onChange
+  showPairedMs = options.showPairedMs ?? SHOW_PAIRED_MS
 }
 
 /** Connects to the relay, or lets go of it: connected while the phone page is open and the relay is turned on. */

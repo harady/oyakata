@@ -17,6 +17,7 @@ body { -webkit-text-size-adjust: 100%; }
 .phone-answer { border: 0; margin: 0; padding: 0; min-width: 0; }
 .phone-note { padding: 24px 16px; color: var(--muted); line-height: 1.6; }
 .phone-note .warn { color: var(--ask); }
+.phone-other-answers { display: flex; flex-wrap: wrap; gap: 8px; }
 .phone-push { padding: 16px; font-size: 13px; color: var(--muted); }
 .phone-push label { display: flex; align-items: center; gap: 10px; }
 .phone-push input { width: 18px; height: 18px; flex: none; }
