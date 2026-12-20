@@ -50,6 +50,7 @@ import { BrowserBar, BrowserDownloadShelf, BrowserSlot, profileOf, usePageTabTit
 import { AnnotateButton, PageNotesTray, togglePagePick, type PageNotesActions } from './pageNotes'
 import { PageDrawing, startPageDrawing } from './pageDrawing'
 import { TerminalSearch } from './terminalSearch'
+import { TerminalQuoteOffer } from './terminalQuote'
 import { t } from './i18n'
 import { MissingAgentNote, useMissingAgent } from './missingAgent'
 import { ChatView, type RewindRequest } from './chat'
@@ -176,6 +177,8 @@ type PaneProps = {
   /** The session's folder a file is in. */
   folderOfFile: (path: string) => string | null
   referenceFile: (path: string) => FileReference | undefined
+  /** Quotes text selected in a terminal in the chat last used here; none where there is no chat. */
+  quoteTerminal?: (text: string) => void
   /** The pages of the app's browser, by ID (see browser.tsx). */
   pagesById: ReadonlyMap<string, BrowserPage>
   recentLocalPages?: readonly string[]
@@ -225,6 +228,7 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           jumpArrival={props.jumpArrival}
           folderOfFile={props.folderOfFile}
           referenceFile={props.referenceFile}
+          quoteTerminal={props.quoteTerminal}
           tabs={tabsOf(node).flatMap((id) => props.sessionsById.get(id) ?? [])}
           statusOf={props.statusOf}
           status={session ? props.statusOf(session.id) : 'not-started'}
@@ -521,6 +525,7 @@ export function Pane(props: {
   jumpArrival: { id: string; count: number } | null
   folderOfFile: (path: string) => string | null
   referenceFile: (path: string) => FileReference | undefined
+  quoteTerminal?: (text: string) => void
 }) {
   // A pane just made (split off, or opened) comes in with a short fade; not the ones there at the start.
   const [fresh] = useState(() => panesShown && !seenPanes.has(props.paneId))
@@ -1094,6 +1099,9 @@ export function Pane(props: {
           {/* Placed before the terminal, so it sits over its top right corner. */}
           {!isDraft && !gone && !chat && props.searchRequest > 0 && (
             <TerminalSearch key={`search:${session.id}`} sessionId={session.id} focusRequest={props.searchRequest} onClose={props.onCloseSearch} />
+          )}
+          {!isDraft && !gone && !chat && props.quoteTerminal && (
+            <TerminalQuoteOffer key={`quote:${session.id}`} sessionId={session.id} onQuote={props.quoteTerminal} />
           )}
           {!isDraft && !gone && (
             <WorktreeSetupBar
