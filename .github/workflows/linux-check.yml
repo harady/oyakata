@@ -17,6 +17,9 @@ on:
       tag:
         description: 'The release to open (v0.1.20). Empty: the newest'
         default: ''
+      build:
+        description: 'The number of a build-only run of release.yml: open its files instead of a release'
+        default: ''
 
 permissions:
   contents: read
@@ -41,6 +44,7 @@ jobs:
     timeout-minutes: 25
     env:
       TAG: ${{ inputs.tag }}
+      BUILD: ${{ inputs.build || '50575914233' }}
       FORM: ${{ matrix.form }}
       PATTERN: ${{ matrix.pattern }}
       GH_TOKEN: ${{ github.token }}
@@ -54,6 +58,10 @@ jobs:
       - name: Download from the release
         run: |
           [[ -z "$TAG" || "$TAG" =~ ^v[0-9][0-9.]*$ ]] || { echo "The release is given as v0.1.20"; exit 1; }
+          if [ -n "$BUILD" ]; then
+            gh run download "$BUILD" --repo "$GITHUB_REPOSITORY" -n oyakata-linux --pattern "$PATTERN" --dir "$RUNNER_TEMP/download" 2>/dev/null || gh run download "$BUILD" --repo "$GITHUB_REPOSITORY" -n oyakata-linux --dir "$RUNNER_TEMP/download"
+            ls -l "$RUNNER_TEMP/download"; echo "TAG=build $BUILD" >> "$GITHUB_ENV"; exit 0
+          fi
           [ -n "$TAG" ] || TAG="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 --json tagName --jq '.[0].tagName')"
           mkdir -p "$RUNNER_TEMP/download"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$PATTERN" --dir "$RUNNER_TEMP/download"
