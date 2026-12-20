@@ -1159,6 +1159,7 @@ try {
   // change is shown first, with what is not put back.
   await until(async () => (await page.locator('.composer .stop').count()) === 0)
   const writeMessage = page.locator('.chat-user').filter({ has: page.locator('.chat-user-text', { hasText: /^write$/ }) })
+  console.log('DEBUG chat-list:', JSON.stringify((await page.locator('.chat-list').innerText()).slice(0, 1500)))
   await writeMessage.hover()
   await writeMessage.getByRole('button', { name: 'Rewind to here' }).click()
   check('a message whose turn wrote a file offers to restore the code too', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|') === 'Restore code and conversation|Restore conversation|Restore code|Fork from here|Never mind', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|'))
