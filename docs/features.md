@@ -1,161 +1,276 @@
 # Features
 
-What Oyakata does today, by topic. The [README](../README.md) has the short version.
+A session pairs an agent with a working folder. A workbench brings the sessions for one job together, even across projects.
 
-## Window and layout
-
-- On Windows the top bar is the title bar, with a ☰ menu at its left. The app reopens at the size and place you left it.
-- Every pane shows its sessions as tabs, each marked with its agent.
-- The lower left of a pane says where its agent works: the folder (hover for the whole path), whether that is the repository itself or one of its worktrees, and the branch checked out there. It is read again when a turn ends and when you come back to the pane. A click on the folder opens a menu: show it in the file manager, open its repository on GitHub, copy its path, add a working folder (where the **＋** menu offers it) and open it in a terminal pane. **Local** offers a new session in the same folder with the same agent. The worktree's name offers to show it or copy its path. The branch offers to switch branch (a searchable list of the repository's branches; Oyakata switches nothing itself but puts the request in the session's message box for you to send), to copy its name or to open it on GitHub.
-- A workbench can be opened in a window of its own, and so can a single session's tab (right-click it, **Move to new window**, or drag it out of the window; closing that window puts the tab back). A workbench you are done with for a while can be put to sleep, which stops its sessions and keeps their conversations. The sidebar lists workbenches as you arrange them by hand (drag one to move it), by last use or by name, and keeps those asleep behind **Show more** (see [Workbenches](workbenches.md)).
-- Drag tabs along a pane's tab bar to reorder them. Choose **Pin tab** from a tab's menu to keep it on the left. Pinned tabs keep their place when the workbench reopens, stay open when closing other tabs, and ask before closing individually. Ctrl+Shift+T opens the tab you closed last again, whatever it held: a browser page at its address, a file, a session or a terminal that is still in the sidebar. Press it again for the one before (the last 20 are kept until the app closes).
-- A pane above or below another can be collapsed to its header row with the arrow at the end of it, and the others in that column take the room. Press the header or the arrow again to expand it to the size it had; what runs in it goes on, and the app remembers it.
-- **Maximize**, at the end of a pane's header, makes it fill the workbench while the others go on out of sight; the same button shows them all again, and so does anything that takes you to another pane. It is not kept after the app closes.
-- You can split the window freely (drag borders, drop sessions on pane edges), make the panes the same size at once (Ctrl+Shift+B), and switch workbenches without stopping them; a chat keeps where you were reading, and each workbench keeps the tab chosen in each pane and the pane in use, after a restart too.
-- Keyboard shortcuts cover new sessions, closing, splitting, moving between tabs and opening the chips' menus (Ctrl+/ lists them), and a jump palette (Ctrl+J) goes to any session, those waiting for you first.
-- The app speaks English or Japanese (Settings → General → Language, following the system by default).
-- The app uses a plain grey palette with a near-black accent by default, and each pane is framed in its agent's color.
+- [Starting sessions](#starting-sessions) — Choose an agent, an account and a folder.
+- [Chat](#chat) — Send files, answer questions and review what changed.
+- [Terminal](#terminal) — Work at the command line or switch to chat.
+- [Window and layout](#window-and-layout) — Arrange sessions side by side and save the layout.
+- [Status and notifications](#status-and-notifications) — Find the sessions that need you.
+- [Files, history and the browser](#files-history-and-the-browser) — Open files, resume a conversation or mark up a page.
+- [Git and GitHub](#git-and-github) — Work on a branch, inspect changes and merge a pull request.
+- [Names and the `oyakata` command](#names-and-the-oyakata-command) — Help agents find each other and track work.
+- [Bots](#bots) — Give a recurring job to an agent that remembers its role.
+- [Scheduled tasks and the phone](#scheduled-tasks-and-the-phone) — Run work on a schedule and check in from your phone.
+- [Running in the background](#running-in-the-background) — Know what keeps running when you close the window.
+- [Usage and settings](#usage-and-settings) — Check limits and customize the app.
 
 ## Starting sessions
 
-- When Oyakata finds just one of the four agents (Claude Code, Codex, Grok Build and Antigravity) on first launch, it selects that agent for new sessions. Change the default in **Settings → New sessions → Agent**.
-- **＋** at the end of a pane's tabs starts a new session there with one click; right-click it for the other kinds of tab: a session, a terminal in the folder, a browser tab, a file search (and a terminal with a chosen shell on Windows). The same entries stay in the menu bar and on their keys (Ctrl+N, Ctrl+T). **New session** opens a page in a pane where you pick the agent (or a plain shell; other well-known agent CLIs found on this computer are offered too, and each agent can be given environment variables in Settings) and the folder, optionally type a first message with images or files attached, and start it as a chat or in the terminal, optionally in a new git worktree of its repository or one there already (a new one is removed with the session, after asking about changes not yet committed).
-- The model, effort and permission mode a session was started with on the New session page are the agent's next new session's (a folder's own remembered mode comes first, see below) (the values in Settings → New sessions), and whether it started in a worktree of its own is remembered for that folder, so the New session page offers them again.
-- The permission mode a session was started with is remembered for that folder and agent, and the New session page offers it again there (other folders get the mode the agent's last session started with, which is its default in Settings → New sessions). Starting with the default forgets it. Starting with the mode the folder had remembered leaves other folders as they are. A mode you pick later from the chip of a running session is remembered the same way, for that folder and agent only (in a worktree, for its repository's folder too); Plan mode, at the start or later, and a mode the agent changed to itself are not: the next session is offered the mode it would have been offered before.
-- The app shows whether each vendor CLI is installed and signed in. On the New session page, **Install** and **Sign in** open a terminal tab with the vendor's own command typed; you press Enter.
-- **A Claude sign-in that is about to end** is told in the last 3 days, once a day, in a bar above a Claude session: it names the date, and **Sign in** starts the usual sign-in (in the session's terminal, or in one beside a chat). It reads the date from the sign-in check the app already has, so nothing new runs on a timer; a Claude Code that does not name a date shows nothing.
-- **More than one account of the same agent** (Claude Code and Codex): add an account in Settings → Agents with a name and a folder of its own, and choose it on the New session page; the next new session offers the one you chose last. The agent's CLI keeps that account's sign-in, settings and conversations in its folder (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`), and you sign in with the CLI itself: Oyakata never reads, copies or swaps a sign-in. A session keeps its account, as do its copies and the sessions of the same agent it starts; scheduled tasks and sessions started from the phone use the usual account. The History tab lists the conversations of every account, and the usage bar shows each account's own limits, with its name.
-- When you choose Claude Code, Codex or Antigravity, **Update** appears if the newest release of its program is newer than the installed version (npm's registry for Claude Code and Codex, Google's release information for Antigravity for this platform). It opens a terminal with `<command> update` typed for you to run, and Settings → Agents shows the same note with the command to copy. The model menu of a session has the same **Update** as its first line, while there is a newer release. The check runs only when one of these screens or that menu is open, never at launch.
-- Each session can start with a chosen model, effort and permission mode, changed later from the chips at the bottom right of its pane (when an agent lists more than 12 models, the model menu of a chip has a search box on top that narrows the list by name and ID), which name what the agent will run with (its own defaults included, such as "Default (Opus 5.5)", and the model an alias such as `opus` points to now) and follow changes made inside the agent (`/model`, `/effort`, `/fast`, the permission mode), with fast mode and a ring showing how much of the context is used (its menu offers compaction). In a Claude Code terminal, **See what fills it** runs `/context`. In a Claude Code chat without a terminal, the menu shows what fills the context and which tools load on demand.
-- Shell sessions can use the shell and arguments you choose.
-- A session whose folder is not there (moved, renamed, on a drive not connected) does not start elsewhere: it starts by itself when the folder is back, or you choose where the folder is now and its conversation goes on.
+[Getting started](getting-started.md) walks you through installation and your first conversation. On macOS, use Command for the Ctrl shortcuts on this page.
 
-## Bots
+### Choose an agent
 
-- A bot is a session that keeps a role, and what it learns, from one conversation to the next. Make one with **Create a bot** at the bottom of the New session page, or the **＋** of the Bots group: its name, its role, the folders it works in, and its agent (Claude Code or Codex) with a model, effort and permission mode.
-- Each bot has a folder of its own in the app's data folder (`bots/<name>`), where its conversations start. Oyakata writes the bot's role into `AGENTS.md` there, and `CLAUDE.md`, which brings that and the memory into Claude Code, each time a conversation starts, so a bot cannot change its own role. The bot keeps what it learns in `MEMORY.md`. As with any folder, a Claude Code chat asks once whether you trust it.
-- A bot's conversations are given the folders it works in, in the settings of that conversation alone: Claude Code works there as in its own folder (as with `/add-dir`), and Codex may write there as in its own. A Claude Code conversation also runs the bot's own `oyakata item`, `oyakata session list` and `oyakata session read` without asking; joined to any other command, they are asked about as usual.
-- Once there is a bot, the **Bots** group sits above the workbenches. A row shows the bot's initial on its colour and its name, and at its end how many of its items are open; under the name, the first of: its question waiting for you, whether it is paused, its note, or how many of its sessions are at work. Clicking it opens the bot's own workbench, with its conversation alone. The sessions it starts (`oyakata session new`) open beside the conversation, as tabs of a pane on the right, and are also listed under its row. That workbench is not listed among the workbenches, and the conversation is not among the projects' sessions. A workbench or conversation you closed or put away comes back when you open the bot again.
-- A bot's row has a menu (right-click, or Shift+F10). **New conversation** puts the current one away and starts another with the same role and memory. **Bot settings…** changes its name, role, folders, model, effort and permission mode (its agent stays the one it was made with), and opens its memory or shows its folder. **Remove bot…** first says what becomes of the rest: its open items are canceled, the sessions it started go on, its conversation is put away, and its folder, with its role and memory, is kept where it is.
-- Reports and messages other sessions send a bot (`oyakata session send`, or a session it started with `--report`) do not go into its conversation with you. They are kept, and given together to a work conversation of its own in its folder, listed nowhere, about ten minutes after the first (thirty once half of the day's wakes are used), once a turn it is at has ended. A bot wakes like this at most 30 times a day (until midnight on the computer), not while its agent's plan is used past 80% in any window, and is paused after three wakes in a row fail, which shows in Your turn, saying why, until you resume it or keep it paused there; what is kept waits meanwhile, and a stopped bot still takes messages. A session that runs commands without asking can send to a bot only when none of the bot's conversations, nor its settings, let it do more than that session. Sessions the bot watches (`oyakata session watch`) or started with `--report` are told to the bot (it may watch 20 at once, another session 5), whichever of its conversations asked, also after that conversation is replaced or the app restarts; a turn that ends while the app is closed is not told, only the next one. Its items that go quiet (in progress with none of their sessions at work for two hours, or waiting past their time to look again, or three days) are given to it the same way, once each. The work conversation starts anew each day, or once it has read 100,000 tokens (not while something it started goes on in the background, a message is on its way into it, or it is open in a pane); the last one is stopped and put away.
-- A Claude Code bot can look around for work nobody asked for: turn on **Looking around** in its settings, with the hours it looks (9 at first), whether on weekdays only, and what to look at. At each of those hours it runs once out of sight, with only the tools that read, in its folder and those it works in, given its role, its open items and the first part of its memory; it changes nothing, and ends with at most three suggestions. If ten looks in a row fail, the bot stops looking around (its other wakes go on) and says so once in Your turn, with the reason; turning **Looking around** on again in its settings starts the count anew, with the hours and the rest it had. A look counts as one of the day's wakes, and is skipped while the bot is stopped, as above. When nothing else is said under its name, its row says when it looks next ("Next look 1:00 PM", with the weekday when that is not today), or, once five or fewer of the day's wakes are left, how many. The suggestions wait in Items, not in Your turn, and nothing is done about one until you press **Do it**, which gives it to the bot to work on; **Not this one** closes it.
+- On the **New session** page, choose an agent and a folder. To start another session, click **＋** on a pane's tab bar or press Ctrl+N.
+- **Install** and **Sign in** open a terminal with the agent's own command ready for you to run. [Supported agents](agents.md) lists the options for each agent.
+- If Oyakata finds just one of Claude Code, Codex, Grok Build and Antigravity on first launch, it selects that agent. Change the default in **Settings → New sessions**.
+- Start a chat with Claude Code, Codex, Grok Build, Antigravity or OpenCode. You can also run these and other installed agents in a terminal.
+- With OpenCode 1.19.6, use the terminal or update to 2.6.1 or later for chat.
+- Type a first message, optionally with images or files attached, or start with an empty conversation.
 
-## Status and notifications
+### Choose where to work
 
-- Claude Code, Codex and Grok Build sessions show whether they are working, need approval or are waiting for you; Antigravity sessions in a terminal show an estimate from terminal activity (and start with the model, effort and mode chosen, continuing the folder's latest conversation after a restart); subagents an agent runs are listed under its session while they work, and afterwards to read what they did (two or more finished ones take one line, opened by a click).
-- Codex models list the speed tiers they offer (Fast and so on, as Codex lists them); the model menu shows the current model's tiers under Speed, the chip names the one chosen, and it is dropped when you switch to a model without it. Unset keeps the standard speed.
-- When an agent finishes or waits for you while you look elsewhere, the system shows a notification, the session turns bold as unread, and the taskbar button counts the unread ones.
-- In the sidebar under **Projects** (or **Sessions** when grouped another way), Ctrl+click (Command+click on a Mac) adds or removes a session from the selection. Shift+click selects a range of visible rows. Neither opens a tab. Right-click a selection to remove the sessions together. Choose **Archive** when none are archived or **Unarchive** when all are archived. Removing a session without a worktree of its own leaves its folder and branch alone.
-- Sessions can be pinned to the top of the list or archived (stopped and put away, conversation kept).
-- A project's heading in the sidebar has the same two choices in its right-click menu. **Pin to the top** moves the project above the others. **Archive** takes it out of the list and puts it under **Archived**, where a click on its row brings it back; the folder and its conversations are not touched. A project with a session that runs is not archived: the heading says so. It comes back by itself when a session is started in its folder. Both are kept for this window's view, like the order of the projects.
-- A session can start with no project: "No project" in the folder list gives it a folder of its own under `~/Oyakata/scratch`, outside the app's own data (kept when the session is removed). Such sessions are listed together under "No project". Without a first message, a session starts with the agent's name and a number if needed, such as "Codex" or "Codex 2".
-- Clean up archived worktrees (menu): lists the worktrees archived for 30 days or more (or 7, 14 or 90, chosen in the window) that are clean and fully pushed, and removes the ones you select. The ones kept for uncommitted changes or unpushed commits are listed with the reason, and the last 50 cleanups are listed with what each did. A worktree whose pull request was merged with exactly the commit it holds (checked with the GitHub CLI) is marked in the list, and its local branch is deleted with it; other branches are kept.
-- In each project, sessions with no exchange for a week are kept behind "Show more" (pinned, unread and busy ones stay). A session can also be put there from its menu; a new exchange brings it back.
-- **Your turn** at the top of the sidebar counts the sessions waiting for your approval, an answer to a question or a look at a reply to your own message. Automatic work, including messages from other sessions, stays unread without adding a turn. It opens one box that lists them, the longest waiting first: the first is open with the end of its last answer and the way to answer it (allow or deny, the options of a question, or your own words), and once answered the next one opens. A finished turn shows the answer and the time of the latest turn that was yours, even when the session has since answered another session (Claude Code, Codex and Antigravity; for others, the latest answer). **Mark as read** on a finished turn takes it off the list without opening it (a reply you had begun is kept; **Mark as unread** in the sidebar's menu brings it back); approvals and questions stay until answered. Also from the jump palette (Ctrl+Enter). It is not there while nothing waits. The phone's page shows the same list above its sessions, with **Mark as read** too (where the app on the computer takes it), and a tapped note for a waiting session opens it there.
+- Choose a project folder or a separate Git worktree to keep changes on different branches apart. See [Git and GitHub](#git-and-github) for setup options.
+- For a question unrelated to a project, choose **No project**. The session gets a folder under `~/Oyakata/scratch` that stays when you remove the session.
+- If a folder goes missing, the session waits until it comes back. If you moved it, point the session to its new location.
+
+### Accounts and defaults
+
+- Add another Claude Code or Codex account in **Settings → Agents** and choose it when starting a session. Each account keeps its own sign-in, settings and conversations in a separate folder.
+- Copies of a session keep its account. Scheduled tasks and sessions started from a phone use the default account.
+- Choose a model, effort and permission mode where supported. Oyakata offers those choices again the next time you start that agent.
+- Oyakata remembers your permission mode for each folder and agent. Plan mode and changes the agent makes itself do not override that preference.
+- If Claude Code reports that your sign-in is about to expire, a banner shows the date and offers **Sign in**.
+- When an update is available for Claude Code, Codex or Antigravity, **Update** opens a terminal with the update command ready to run.
 
 ## Chat
 
-- On a permission card, **No** declines immediately. Where the agent accepts a reason, open the arrow on **No**, say what should change and choose **Decline with reason**. This sends the explanation with that decision and leaves drafts and queued messages alone. It works for Claude Code and for Codex terminal sessions shown as a chat.
-- Claude Code and Codex sessions run as a chat or in a terminal (a terminal one can also be shown as a chat, and either can continue in the other). The chat has Markdown tables and images (an image Codex made is shown above the answer, and a screenshot or image file a tool read as a thumbnail under its call), and Claude Code's permission prompts, questions and plan approvals, and Codex's permission prompts, can be answered there. When Codex asks to retry a command outside the sandbox, the chat asks for a separate decision. **No** declines only that command. Ordinary command approvals no longer offer a session grant unless Codex provides one. When Codex proposes a command prefix, you can choose to save a rule in Codex settings that skips future prompts for commands starting with that prefix across chats and folders. In a session run as a chat they wait for you however long you are away, and through an update that leaves the sessions running: one open as the app restarts, or asked meanwhile, shows again. An answer of your own to a question may be several lines (Shift+Enter starts one, Enter sends). The keys 1 to 9 pick the option with that number (in a question that takes several, they mark it and nothing is sent), but not while you type in a box, while an input method is composing, or while the message box holds a draft.
-- Grok Build, Antigravity and OpenCode sessions can be started as a chat too, one with no terminal. OpenCode 1.19.6 can stop responding over ACP. Use the terminal with that release or upgrade to 2.6.1 or later for chat.
-- An Antigravity chat can be copied into a new tab, with `/fork` or **Fork conversation** in the session's menu; both chats go on on their own and use the same files. Grok Build cannot copy a conversation.
-- In an Antigravity chat, `/btw` and a question asks on the side: the answer shows over the chat box and stays out of the conversation, even while the agent works. It is answered in plan mode in a copy of the conversation, which Antigravity keeps among its own.
-- In a Grok Build or Antigravity chat, a message that starts with a command the agent does not have (such as `/rewind`) is not sent, so no tokens are spent on it; a line above the box says so and the words stay to edit.
-- A Grok Build chat can run in Plan mode (the chip at the bottom right, also while it works): it plans and changes nothing, even when the session never asks. Going back to asking does not loosen anything, and never asking stays a start option. Grok Build lists no modes, and its Plan mode ends a turn with the plan as the reply (its request to leave plan mode is declined).
-- In a Grok Build or Antigravity chat, `/compact` ends with a line in the conversation saying it was compacted, and in a Grok Build chat `/context` ends with one saying how much of the context is used (Antigravity has no `/context`). Neither agent says so in words.
-- A reply being written appears smoothly: the newest words come in from faint to full ink, and the chat glides down to each new line rather than jumping to it (neither when the system asks for less motion).
-- The chat's scrollbar spans the whole conversation, however long. As its thumb is dragged, the messages at that place are shown right away, also in parts not read yet: there, each question and its last reply, with a faint line for the steps between until the thumb is let go.
-- Hover over a message you can rewind to, or tab to its actions. **Fork from here** opens a copy of the conversation up to just before that message in a new tab with the text in its box, unsent. Both chats use the same files. The Claude Code rewind menu also offers **Fork from here**.
-- **Edit message** lets you change the text in place. **Send** continues from just before that message in the same tab for Claude Code or a new tab for Codex. It leaves files and any draft alone and sends only the edited text. Choose **Cancel** or press Esc to leave the conversation as it was.
-- In a Grok Build or Antigravity chat, an image a tool made or read is shown as a thumbnail under its call, as in a Claude Code or Codex chat. A path such as `images/portrait.jpg` in a Grok Build reply opens the image it made.
-- Resting the mouse on the path of a PNG or JPEG in a reply shows a small picture with its pixel size and file size, which goes away when the mouse leaves or on a click. Only an image inside the session's folder and at most 8 MB is shown; for others, and other formats, nothing shows and a click opens the path as before.
-- An image opens large over the app on a dark, see-through backdrop with no frame: the picture on its own, a close button at the top right (below the window's own buttons), its name at the bottom left, `‹ 1 / 2 ›` at the bottom centre when there are several (the arrow keys step through them), and its size and zoom at the bottom right (a click on the zoom goes between the fitted and the actual size; the wheel zooms). Esc, Ctrl+W or a click on the dark closes it. An image opened from a chat has **Annotate** at the bottom right: click the image for a numbered pin or drag for a box, write a note for each, and **Add to message** puts a copy of the image with the marks drawn on it, and the numbered notes, in that chat's message box to read over and send.
-- An image in a chat (one a tool gave, one you sent, or one opened large, by **Drag into a message** at its bottom right) can be dragged onto a chat's message box, in the same session or another. It goes as its file's path, marked **Path** in the box, not as the picture again: the conversation it came from holds the picture already, and the agent opens the file only when it needs to. The path is the file a tool read it from while that file still holds the same picture, and otherwise the app's own copy of it.
-- In the chat you can attach images and files (an agent that says in its hello it takes no images is told so as you attach one, and gets the file's path instead; the box also says, before you send, when a picture is too large to go as it is or a pasted file too large to attach), pick commands (Claude Code's everyday ones included), skills and files with `/` and `@`, send a queued message while Claude Code or Codex works, without stopping it, or interrupt and send in Grok Build or Antigravity (by default Enter sends a message into the running turn when the agent can receive it, and queues it otherwise. Queued messages keep their files and can be edited, reordered or cancelled with × until the turn ends; Settings → Agents chooses whether such a message waits for the turn or goes into it where the agent takes one, and Ctrl+Enter does the other for that message, and in an empty box it sends the first queued message now while the agent works, leaving the rest queued; Settings → General can make Ctrl+Enter send and Enter a new line), quote part of a reply by selecting it, and click a file path in a reply to open it, an image in a viewer inside the app (while the agent waits for a choice in its own menu, the chat says so instead of sending into it).
-- If a turn fails, messages still in the queue stay there. You can edit, reorder or cancel them, choose **Resume** to send them, or wait for a successful turn. If you choose **Continue when it resets** after a usage limit, the queue waits for the continuation to succeed. Resuming the queue yourself cancels that scheduled continuation.
-- A **side chat** in a Claude Code or Codex chat (Ctrl+;, or `/btw` and a question) asks about the session without the question or its answer entering the main conversation, and **Ask in side chat** beside text selected in a reply asks about that text.
-- A goal set with `/goal` in a Claude Code or Codex chat (the agent keeps working across turns until it is met) shows in one row above the message box while there is one: how it stands, its words (a click shows them all, with what Claude Code's last check of it said), and Edit and Clear, with Pause and Resume for Codex. Its words are changed in the row, so a message being written stays in the box. Each step of a Claude Code goal (set, not met yet, met, cleared) is a line in the conversation, as Claude Code shows them.
-- Codex's **persistent** effort level, which keeps it working on a long task a day at a time, is named **∞ persistent** in the effort menu and chip, and the menu says under it that it keeps working for hours and uses a lot of your usage. While Codex rests in such a turn, the row at the end of the chat says **Resting** and for how long, in place of Thinking.
-- A conversation cleared with `/clear` in a Claude Code chat can be gone back to: **Undo** beside "Context cleared", until the next message begins a new one, also after the app was started again.
-- A tool call that Claude Code's auto mode did not let run says so under its row, with the reason on one line, instead of showing as failed.
-- A run of tool calls folds into one row, a finished turn keeps just its answer, the agent's to-do list sits above the message box, and the files a turn changed are listed with their line counts and diffs, which show line numbers and step from change to change (F7, Shift+F7); Mermaid code blocks in a reply are drawn as diagrams, and formulas written between dollar signs (`$…$`, `$$…$$`) are typeset (the typesetting library is loaded only when a reply has one).
-- The message box grows with a long message, up to half the height of its pane, and is one line again once the message is sent.
-- **Hand off** continues a Claude Code or Codex conversation with another vendor's agent, in the same folder. The new session opens in an empty pane, or in a new tab next to the first one, and is titled `<title> → <agent>`. Its first message is the conversation so far with a short note on how to carry on, in English, and shows in its conversation as a message sent to it. The new session takes over the permission mode the first was set to (the most permissive of its own that does not go beyond it), and a hand-off asked for while the first agent is answering goes through once its turn ends.
+### Send a message
+
+- Type `/` for commands and skills or `@` to find a file. You can also attach files and images directly in the [message box](chat.md#attach-files-and-images).
+- If the agent cannot accept an image, Oyakata tells you when it will send the file path instead.
+- Select part of a reply to quote it in your next message. Click a file path in the reply to open the file.
+- With Claude Code or Codex, press `Ctrl+;` or type `/btw` to ask a side question outside the main conversation. Antigravity also supports `/btw` in chat.
+
+### While the agent works
+
+- By default, Enter adds your message to the current turn when the agent can take it. Otherwise the message waits in the queue.
+- Edit, reorder or cancel [queued messages](chat.md#send-while-the-agent-is-working). Attachments stay with their messages.
+- With Claude Code or Codex, you can send a queued message into a running turn without interrupting it.
+- With Grok Build or Antigravity, **Interrupt & send** stops the current step to send queued messages.
+- If a turn fails, unsent messages stay in the queue. Choose **Resume** to send them or let the next successful turn release them.
+- Use `/goal` in a Claude Code or Codex chat to keep the agent working toward a goal across turns. Edit or clear the goal above the message box, or pause and resume it in Codex.
+- Use the controls at the bottom of the pane to change the model, effort or permission mode. For Codex models with speed options, choose one under **Speed**.
+- Codex's **∞ persistent** effort can keep it working for hours and use a large share of your allowance.
+- The context ring shows how much of the context window is in use. In Claude Code and Codex you can also compact the conversation from its menu.
+- Open the ring in a Claude Code chat without a terminal to see what takes up space. In a Claude Code terminal, **See what fills it** runs `/context`.
+- In a Grok Build chat, choose Plan mode to have the agent propose changes without making them.
+- In Grok Build and Antigravity chats, unrecognized slash commands stay in the box for you to edit.
+
+### Answer a prompt
+
+- Answer permission requests in the chat. Claude Code also shows questions and plans for you to approve.
+- **No** declines immediately. For Claude Code or a Codex terminal shown as a chat, use the arrow beside **No** to choose **Decline with reason**.
+- With the chat focused and no draft, press 1 through 9 outside a text field to pick a question card option. If several answers are allowed, each key toggles a choice.
+- Codex asks separately before retrying a command outside its sandbox. If you save a command prefix as a rule, it applies across Codex chats and folders.
+- In a Claude Code chat, **Save securely** on a private request saves a secret to a temporary file. The agent receives its path.
+
+### Review the answer
+
+- Drag the scrollbar to jump to a different part of a long conversation. Ctrl+F searches the chat.
+- Read tables, diagrams and formulas in replies. Expand a group of tool calls to see the steps behind an answer.
+- Inspect each turn's changed files and diffs. Press F7 or Shift+F7 to move between changes.
+- Hover over a local PNG or JPEG path in a reply for a preview when the file is small enough and inside the session folder.
+- Open an image to zoom in or step through several images. In a chat, choose **Annotate** to mark points or boxes and **Add to message** to include the marked copy and notes.
+- Drag an image from a chat into another message to share its file path.
+- Claude Code can show a small HTML page in the chat or a preview tab. The preview blocks scripts, links and network requests.
+
+### Try another approach
+
+- Where you can rewind, **Fork from here** opens a copy just before the selected message, with the text ready to edit. Both conversations use the same files.
+- **Edit message** sends the revised text from that point in the same tab for Claude Code or a new tab for Codex. Files and drafts stay as they were.
+- In Antigravity, `/fork` copies the conversation into a new tab. Grok Build cannot copy a conversation.
+- In a Claude Code chat, **Undo** after `/clear` restores the conversation until you start the next one.
+- **Hand off** sends the conversation so far from Claude Code or Codex to another vendor's agent in the same folder. The new session gets the same permissions or fewer.
 
 ## Terminal
 
-- In a terminal, Ctrl+F searches its output, and Ctrl+click opens a web address or a file it names (a file that could run is only shown in its folder).
-- Right-click a file a terminal prints or a chat names, and **Open in** offers each code editor installed here (VS Code, VS Code Insiders, VSCodium, Cursor, Windsurf, Zed). A name followed by a line and column (`src/app.ts:12:5`), or a chat link ending in `#L12C5`, opens the editor there. A session's folder opens in them from its menu.
-- A path in terminal output opens by Ctrl+click even when its name holds a `$`, a `!` before a letter or a word in brackets (`app/[id]/page.tsx`), and a context line of `grep -n` (`src/app.ts-12-text`) opens its file at that line.
-- On Windows, Ctrl+C in a terminal copies the selected text, and with nothing selected it interrupts the running program.
-- A terminal whose mouse or keys act oddly (a program that crashed can leave input modes on) is put right from the tab's right-click menu, **Terminal → Reset terminal**: the modes are cleared and the program is asked to draw again, while the agent and its conversation keep running.
+- Right-click **＋** to open a terminal in the folder. You can also start a shell session with your choice of shell and arguments.
+- For Claude Code or Codex started in a terminal, Ctrl+Shift+F11 switches between the terminal and chat views of the same session.
+- From a Claude Code or Codex chat started without a terminal, [Continue in terminal](chat.md#move-between-chat-and-terminal) opens a copy in a new tab.
+- Ctrl+F searches terminal output. Ctrl+click opens a URL or file path, or shows a runnable file in its folder.
+- Right-click a file path in a chat or terminal and choose **Open in** to use an installed editor. A path such as `src/app.ts:12:5` takes you to the line and column.
+- On Windows, Ctrl+C copies selected text or interrupts the program when nothing is selected.
+- If the mouse or keys stop behaving normally, right-click the tab and choose **Terminal → Reset terminal**. The agent keeps running.
 
-## Git and GitHub
+## Window and layout
 
-- A pane shows the branch its folder has checked out (or where it is, with none).
-- A pane working in a worktree shows its changes as `+N −M` in its header; a click (or Ctrl+Shift+D) opens a Changes panel beside it with what is not committed yet and what the branch has committed since the main line, each file's diff in place.
-- A session working on a branch with a GitHub pull request shows its number in the color of its state (open, draft, merged, closed), and its right-click menu opens the pull request or changes its open or closed state after confirmation. **Show pull request** opens it inside the app, with tabs for its conversation (reviews, comments and comments on lines), its commits, its checks and the files it changes, each file's diff opening in place. From the same menu you can ask people in the repository to review it, and merge it in a way the repository allows; the merge goes through only if no commits arrived since you opened it, and the branch is kept. The dialog remembers the selected merge method for each local repository. It prefers a merge commit when there is no saved choice or that choice is no longer allowed. While required checks or reviews hold it back, you can turn on GitHub's auto-merge there instead (if the repository allows it), and turn it off again; a clock beside its number shows it is waiting. The menu also lists issues in the repository, and **Pull requests…** lists its open pull requests in one place: those asking for your review, your own, or all of them, each with how its checks stand, its review and its author, a stacked one (whose branch goes into another's) right under that one. It opens on those asking for your review when there are any; picking one opens it inside the app. The list is read when opened (again within half a minute, the last one read) and when you refresh it; nothing reads it on a timer. These actions use the GitHub CLI.
-- A new worktree can start on a new branch, on a branch that is there, or on the branch of a pull request. When the base branch cannot be fetched, the new worktree starts from the copy fetched earlier, and the session says so. A project can have a setup command that runs in each new worktree, typed in the settings or carried by the repository in an `oyakata.yaml` (shown and allowed first).
-- In the Changes panel you can stage, unstage or discard changes, commit, push, and open a pull request. A note written on a line of a diff is kept, and the notes are sent to an agent together, as one message. A merge conflict is shown there and can be handed to the agent to resolve. In a Claude Code or Codex session, **Write a draft** fills the commit message, or the pull request title and description, from the changes; you read and edit it before anything is committed or posted. The first button above the others is the one step that comes next: **Commit** while something is uncommitted, **Pull** when origin has new commits, **Push** when it lacks some of yours, and **Create pull request** once the branch is pushed and has none; the other actions stay where they were. Pull only fast-forwards: it brings in origin's new commits on top of yours and never merges or rebases, and it changes nothing when they clash with uncommitted work. When a commit or push is stopped by a Git hook, its output is shown under the message and **Ask the agent to fix this** puts it in the session's box for you to read and send.
-- In the Changes panel, tick a file to mark it viewed: its diff folds, and the group says how many files are viewed. The mark is kept, and it ends by itself when the file's lines change.
-- When an agent in a Claude Code session needs a key or a password only you can give, it asks with a private card in the chat (**Save securely** or **Decline**): the value goes to a file only you can read and the agent is told just the path, not the value. The card is shown only for a session in the chat view. The file is removed when the session ends or after a day.
-- A Claude Code session shown as a chat can also show you a figure or a table: the agent gives its `show_html` tool a small page of HTML, and it is drawn in the chat, titled, in a frame that runs no scripts, opens no links and loads nothing from the network (an image goes in as a `data:` address). It is part of the conversation, so it is there again when the session is opened later. **Open in a new tab** (above the figure) opens it large in a preview tab beside the chat; the page is kept in the app's data folder (the newest 100 are kept) and still runs no scripts.
-- Beside a session's open pull request, a mark says how its checks went, and **Fix failing checks** puts what failed in the session's message box for you to read and send.
-- **Auto-fix**, in the same menu of a chat session, lets its agent answer by itself: the failing checks (with the ends of their logs) and new review comments from the repository's owner, members, collaborators and bots (not from the account the app works as). A message is sent only while the agent is waiting, a failure only once, and at most five messages for a pull request. The message box is left alone. It is on for the running app only: turn it on again after a restart.
-- The git commands the app runs to look at a repository do not run commands its settings name (such as a file system monitor or a diff converter).
+### Arrange a workbench
+
+- Save a layout under a name and switch [workbenches](workbenches.md) in one click. Sessions keep running and can appear on several workbenches.
+- Drag a tab to a pane's edge to split the pane. Drag borders to resize panes or press Ctrl+Shift+B to make them equal.
+- Collapse a stacked pane to its header or **Maximize** one pane to fill the workbench. Sessions in the other panes keep running.
+- Open a workbench in its own window, or drag a single tab out. Closing a detached tab's window puts the tab back.
+- Drag workbenches into your preferred order or sort by name or last use.
+- Put a workbench to sleep to stop its sessions and keep their conversations. Sessions shared with another awake workbench keep running.
+
+### Tabs and shortcuts
+
+- Drag tabs to reorder them or choose **Pin tab** to keep one on the left. Pinned tabs stay open when you close the other tabs.
+- Press Ctrl+Shift+T to reopen the last closed tab. Repeat to go back through earlier tabs.
+- Press Ctrl+J to jump to a session, with those waiting for you first. Ctrl+/ lists [keyboard shortcuts](keyboard-shortcuts.md) and lets you change many of them.
+- The lower left of the pane shows the folder, worktree and branch. Click the folder to copy its path, show it in the file manager or open a terminal there.
+
+## Status and notifications
+
+- Check the tab or sidebar to see who is working, needs approval or is waiting for you. When an agent reports no status, Oyakata [estimates it from terminal activity](how-agents-run.md).
+- Expand a session's subagents to see what each one did.
+- If an agent needs you or finishes while you're elsewhere, you get a notification and the session turns bold.
+
+### Your turn
+
+- Open **Your turn** in the sidebar to see pending approvals, questions and replies to your messages, oldest first. Answer one and the next opens.
+- **Mark as read** clears a finished reply from the list. Approvals and questions stay until you answer.
+- Automatic work can leave unread messages without adding a turn for you.
+
+### Organize the sidebar
+
+- Pin a project or session to the top of the list. Less active sessions appear under **Show more**.
+- Archive a session to stop it and keep its conversation.
+- Archive a project once all its sessions have stopped. It returns to the list when you restore it or start a session there.
+- Ctrl+click to select several sessions, or Shift+click for a range. Right-click to remove the group or, if all have the same archive status, to archive or restore it.
 
 ## Files, history and the browser
 
-- The right sidebar (Ctrl+Shift+L) has the files of the pane's folder, its changes, and the past conversations of Claude Code and Codex, to search and resume. A past conversation of Claude Code or Codex that no session of the app holds can be removed from its menu, after asking: a Claude Code conversation is moved to the Trash (with the folder kept beside it), and a Codex conversation is deleted for good by `codex delete`.
-- Files open as tabs in an editor, with a preview for Markdown, HTML, tables and notebooks, and PDFs open in the app. An open HTML preview reloads by itself when its file is rewritten. Ctrl+P finds a file and Ctrl+Shift+F finds text in the project's files. Text selected in the editor or in a preview can be quoted into the message box of the chat in use ("Add to chat" beside the selection, or a right-click item): the quote is headed by the file and its lines, and is added to the draft for you to read over and send.
-- Open a local audio or video file from Files or a chat link to play, pause and seek in the app. MP3, WAV, MP4 and WebM files stream from disk.
-- A web page can be a tab beside your sessions (**View → New browser tab**, or **Open in Oyakata** on a link). Parts of a page can be picked, noted and sent to an agent, with where each is made in the code when a development build says (React, Vue and build tools that mark it). **Draw on the page** in the page's options draws on a picture of it with a pen, an arrow or a rectangle, and adds it as a note. Notes go in short; **Include page details** in the Send menu adds each part's size, styles and HTML. A page that cannot be loaded says why, with a button to try again. A tab making sound shows a speaker: press it, or choose **Mute tab** from the tab's right-click menu, to turn off the sound of that tab only; it stays off until you turn it on or close the tab. A page wider than its pane can be shrunk to fit from the page menu (**Shrink wide pages to fit**), and the site remembers it. Each page keeps its own zoom: Ctrl with `=`, `-` or `0`, or Ctrl with the mouse wheel, over a page zooms that page only, and the address field shows the zoom while it is not 100% (click it to go back). **Settings → Built-in browser → Browser profiles** adds extra profiles, each with its own cookies and site data (to sign in to a site as two people); a tab's profile is chosen from its **⋯** menu, and new tabs and the tabs agents open use the profile chosen for new tabs. With none added, the browser works as before.
-- A Claude Code chat can work a web page for you: it opens a tab beside the chat, reads the page as text with a number on each button and field, presses and fills them by number, and takes pictures. A card asks once per chat before the first use, and the tab is outlined while the agent works on it. It stops when you use the tab yourself, and it never fills a password field.
+### Files and history
 
-## Scheduled tasks and the phone
+- Press Ctrl+Shift+L to open the right sidebar for files, changes and conversation history. Ctrl+P finds a file and Ctrl+Shift+F searches project text.
+- Open files in editor tabs and preview Markdown, HTML, tables and notebooks. HTML previews refresh when the file changes.
+- Select text in the editor or a preview and choose **Add to chat** to quote it with its filename and line numbers. You can review it before sending.
+- Read PDFs and play local MP3, WAV, MP4 and WebM files in the app.
+- Search and resume past Claude Code and Codex conversations across accounts in **History**.
+- You can remove a conversation that no session holds. Claude Code conversations go to the Trash, while Codex conversations are deleted permanently.
 
-- **Scheduled** starts an agent at set times, with a prompt, in a folder, while the app runs. A short check command can skip a run when there is nothing to do. Times are those of the computer's clock: when it is set forward, a daily or weekly time it skips runs that much later; when it is set back, a daily or weekly time shown twice runs once.
-- A task can go on in the session of its previous run instead of starting a new one each time: its prompt is sent there, and the session is started again if it ended. It is a choice per task, off by default, and not offered with a new worktree per run or for a shell. When that session is gone or archived, the run starts a new one.
-- With **Settings → Phone** turned on, a paired phone shows your sessions in its browser, under the name of the computer they are on, to read a chat, send a message (with photos: up to four, taken or chosen on the phone and made smaller there; for Claude Code and Codex; a message starts a session that is not running), answer prompts and start a new session (an agent, a folder you worked in lately, and a first message; the rest is what a new session has by default). In the message box, `/` offers the agent's commands and skills and `@` the files of the session's folder. At the start of a message, `/` also lists the quick commands saved on the computer for this project or for all projects. Tap one to put its text in the box, then edit or send it. It is reached through Tailscale, in your own tailnet only.
-- The page can be kept on the phone as an app: where the browser can install it (Chrome on Android), a line above the list offers **Install app**; on an iPhone it says how to add it from the Share menu. **Not now** puts the offer away for good.
-- Where the browser supports app badges, the installed page updates its icon with the **Your turn** count when a notification arrives or the list changes. It clears the badge when nothing waits. Chrome on Android shows a notification dot instead of a number.
-- For sessions without a chat, including shells, a paired phone shows the last 120 lines of the running terminal. The view updates every few seconds while the page is visible. Scroll up to read earlier lines or return to the bottom to follow new output. Type one line below the output and tap Send to enter it in the running terminal followed by Enter. The keyboard's Enter key never sends. Older computers that only share the screen stay read-only.
-- The phone can also be told when an agent finishes or needs you while its page is closed: the page asks once above the list, and it is turned on or off in the page's settings (the gear), which also show the computer it is paired with and can unpair the phone. A paired phone is listed by its model where the browser tells it; it can be renamed there or in **Settings → Phone** on the computer, which also shows which are connected. A note is sent only for what the computer would notify about and nobody is looking at there, and tapping it opens that session. It goes away once the session has been looked at or answered elsewhere: at once while the page is open, otherwise with the next note or when the page is opened. As a lock screen is read by others too, **Show what it is about** in the page's settings can be turned off, and notes on that phone then say only that an agent is waiting. It works in browsers with Web Push (Chrome on Android first); on an iPhone, only once the page is added to the Home Screen.
-- The phone's page looks after its connection: when it is shown again, when the network changes, and when nothing has come for a while, it checks that the computer still answers, and connects again by itself when it does not. Meanwhile it keeps showing what it had, faint, says why nothing new comes and when the computer was last seen, lets nothing be pressed that would be sent, and gives a message that did not reach the computer back to the message box. When it can tell where the connection failed, it suggests what to check on the phone, at the relay or in Oyakata on the computer. The page's own files are kept on the phone, so it also opens, with the list last seen, when nothing answers; nothing of a chat is kept for that.
-- Where a relay is set up on the computer (a `relay.json` in the app's data folder, with the relay's address and an invitation it takes), Settings → Phone also offers to reach the page through the relay, off until turned on. The app then keeps one connection open to the relay, outward, and the pairing QR code opens the relay's page with the computer's name and public key after `#`, which the relay never sees. The phone and the computer agree on keys of their own (X25519) and seal every frame (AES-256-GCM), so the relay passes them on without reading them; inside, the phone asks what it asks over Tailscale, with the same token. A phone that does not show within 15 seconds that it is paired is let go, so it does not hold a place at the relay. A paired phone that opens the link of another computer is asked once whether to pair with that one instead; until it is, it stays with its own.
-- A long conversation opens on the phone at its latest turns, shown once they are all there, and only they are sent (a few hundred kilobytes). What came before is sent a part at a time as you scroll up to it, and a command's long output or an edit's lines when you open its row. The page and the app on the computer can be of different versions: the conversation opens all the same, sent whole as before by an app, or to a page, that does not know this yet.
-- A relay serves the phone's page, so the page can be newer than Oyakata on the computer. The app says what it can do for a phone, and the page offers only that (a photo, the changes, the `/` and `@` lists, starting a session that is not running); its settings say when the app is older than the page, and the rest appears once the app is updated. Should the two ever be too far apart to understand each other, the page says which of them to update or reload.
-- Above a session's chat, the phone's page says how many files its folder has changed, with the lines added and removed; it opens the list of those files (not committed yet, then committed on the branch), and a file opens its diff, with long lines wrapped. It is to read only, for a look before answering a prompt. The changes are read as the Changes tab reads them, so ignored files stay out, and only the file opened is sent; of a very long list or diff the first part is sent, and how much is missing is said.
+### Browser tabs
+
+- Choose **View → New browser tab** or **Open in Oyakata** on a link to view a page beside your agent.
+- Pick elements on a page and send notes to an agent. **Include page details** adds each element's size, styles and HTML.
+- Use **Draw on the page** to annotate a screenshot with a pen, arrows or rectangles.
+- Click the speaker on a tab to mute just that tab.
+- Choose **Shrink wide pages to fit** for a page wider than its pane. Oyakata remembers the choice for that site.
+- Zoom a page on its own: Ctrl with `=`, `-` or `0`, or Ctrl with the mouse wheel, over a page. The address field shows the zoom while it is not 100%; click it to go back to 100%. Two pages of the same site shown side by side zoom together.
+- Add browser profiles in Settings to keep cookies and site data separate for different accounts. Choose a tab's profile from its **⋯** menu.
+- With your approval, a Claude Code chat can read a page, click buttons, fill fields and take screenshots. It leaves password fields alone and stops when you take over the tab.
+
+## Git and GitHub
+
+### Branches and worktrees
+
+- Start in an existing worktree or create one on a new branch, an existing branch or a pull request branch. If fetching the base fails, Oyakata warns you when it uses an earlier copy.
+- Right-click a Claude Code or Codex chat's tab and choose **Change working location…** to continue the same conversation in an existing worktree or back in the repository's own folder. Both folders must be on the same commit with no uncommitted changes (see [Move a chat to a worktree](chat.md#move-a-chat-to-a-worktree)).
+- Define a setup command for new worktrees in the project settings. Oyakata asks before running one supplied by a repository's `oyakata.yaml`.
+- Click the branch name to copy it or open it on GitHub. Choosing another branch drafts a switch request for the agent, which you can review and send.
+- Removing a session can remove the worktree created for it, with a prompt about uncommitted changes. Removing a session in an ordinary folder leaves the folder and branch alone.
+- **Clean up archived worktrees** lists old, clean, fully pushed worktrees for you to select. Cleanup also deletes the local branch if GitHub confirms a merge at that exact commit.
+
+### Review and publish changes
+
+- Click the change count in a pane's header or press Ctrl+Shift+D. The Changes panel separates uncommitted edits from commits on the branch.
+- Expand a file to read its diff and mark it viewed to collapse it. A new change to that file clears the mark.
+- Leave notes on diff lines and send them together to the agent. You can also ask it to resolve a merge conflict.
+- Stage, unstage or discard edits, then commit, push and open a pull request from Changes. The main button suggests the next step.
+- **Pull** only fast-forwards the branch. It stops if the incoming commits conflict with your uncommitted work.
+- In a Claude Code or Codex session, **Write a draft** suggests a commit message or pull request title and description for you to review.
+- If a Git hook blocks a commit or push, **Ask the agent to fix this** puts the output in your message box to review and send.
+
+### Pull requests
+
+- With the GitHub CLI, browse repository issues and pull requests from a session's menu. Filter pull requests by those awaiting your review, your own or all open ones.
+- The pull request number shows its state. **Show pull request** opens the discussion, reviews, commits, checks and file diffs in Oyakata.
+- Request a review, close or reopen a pull request, or merge it using a method the repository allows. A manual merge stops if new commits arrived since you opened the pull request.
+- Where GitHub allows it, enable auto-merge while you wait for required reviews or checks. A clock shows that the merge is pending.
+- **Fix failing checks** puts the failures in your message box for review.
+- **Auto-fix** sends failing checks and new review comments to an idle chat agent. It turns off when you restart Oyakata.
+- Auto-fix accepts comments from owners, members, collaborators and bots, excluding your account.
 
 ## Names and the `oyakata` command
 
-- Scripts can use `oyakata session send --wait` to print the receiving turn's answer and distinguish success, failure and timeout by exit code.
-- An agent can keep the work you care about as items with `oyakata item`: each has a title, a goal and one of six states (planned, in progress, waiting on something it names, needs you, done, canceled), links to the sessions and pages it involves, and a log. An item holds one question for you at a time, with two to six choices: it shows in Your turn with a button for each choice (the recommended one marked) and a box for your own words, and your answer is kept on the item and typed to the session that asked. Only the session that added an item (or its bot) moves it, and a bot's open items are canceled when the bot is removed; a session it links to may add notes and links. Closed items are moved aside, never deleted, and their numbers are never used again. `oyakata session new --item <n>` links the session it starts to an item, and when a session an item links to starts work, the item, if planned or waiting, is in progress; and the agents' guide says when to keep an item and to ask on it rather than in a reply. An item a bot adds in its conversation with you, asked for there and worked on out of sight, shows in Your turn once it is done, with how it ended, until you mark it read; on the phone too, where a phone that turned on notes is told of it.
-- **Items** in the sidebar (once there is one) opens a tab with every item in groups: what bots suggest (when there is any), your turn, in progress, waiting, planned and closed, all but the last two open. It can show one bot's items only. An item opens to its goal, its question and choices, your last answer, its links and its log; its question is answered there or in Your turn. The phone's page shows items' questions in its Your turn too, answered the same way, and a phone that turned on notes is told of each new question, a tap on which shows it in Your turn; the session that asked is started to take the answer when it is not running. An app on the computer older than the page sends none.
-- An agent can run `oyakata file list` to see which files are open in its workbench, which tab is selected in each pane and which files have unsaved edits. The list includes no file contents.
-- An agent can read the terminal next to it: `oyakata terminal read <name>` prints the latest commands run there and their output as the terminal shows them, so you can ask why a build failed without pasting it. The agent runs it like any other command, under its own permission mode.
-- A session can be renamed from its tab (double-click, or Rename… on right-click), its tab shows the name given with Claude Code's `/rename` (and a name given in the app is passed on to Claude Code with `/rename` once it waits for input). A Claude Code session is named by itself: its tab starts with the first words of the first message, and takes the title Claude Code gives the conversation once a turn has ended (read from the end of the conversation's file; no model is asked for it), until the tab is given a name.
-- A Grok Build or Antigravity chat's tab takes the title the agent gives the conversation, until you name the tab.
-- An agent can rename its own session or workbench with the `oyakata` command available in every session's terminal; with it an agent can also start a new session beside its own (`oyakata session new`, never with a looser permission mode than its own, and none looser than asking from a plain shell) or ask another vendor's agent a question and read its answer (`oyakata ask`, which only reads, in the session's folder).
-- A program a session started that keeps running while the app starts again (a script left watching in the background, say) can still use the `oyakata` command once the session runs again: when nothing answers at the address it was given, the command sends to the port the app is on now, which the app keeps in its data folder, and the app takes the token the program was given as its session's still (it keeps only a one-way hash of each session's latest tokens, so a session cannot read another's).
+### Connect sessions
+
+- Double-click a tab to name a session. Claude Code, Grok Build and Antigravity chats can use the agent's title until you choose one.
+- With the [`oyakata` command](cli.md), an agent can name its session or workbench, list sessions and send messages to another session.
+- `oyakata session new` starts a session alongside the caller with permissions no broader than the caller's. Sessions started from a plain shell must ask for permission or use stricter limits.
+- `oyakata ask` gets a read-only opinion from another agent in the same folder.
+- `oyakata session send --wait` prints the answer and gives scripts distinct exit codes for success, failure and timeout.
+- `oyakata file list` shows open files in the workbench, selected tabs and unsaved edits. It omits file contents.
+- `oyakata terminal read <name>` lets an agent see recent commands and output in a terminal under its usual permissions.
+
+### Track work
+
+- An agent can use `oyakata item` to record a goal and track its progress. Open **Items** in the sidebar to see questions, linked sessions and a log for each item.
+- Answer an item's question in **Items** or **Your turn**. Choose an option or write your own answer to send it to the session that asked.
+- `oyakata session new --item <n>` links a new session to the item. Closed items remain available for reference.
+
+## Bots
+
+- A bot keeps a role and memory across conversations. Choose **Create a bot** on the New session page and give it a name, a role and folders to work in.
+- Choose Claude Code or Codex and set its model, effort and permissions. The bot has access to the folders you assign.
+- Each bot works in `bots/<name>` under Oyakata's data folder. A Claude Code chat asks once whether you trust that folder.
+- At each conversation start, Oyakata restores the role you set in `AGENTS.md` so the bot cannot change it permanently. It rewrites `CLAUDE.md` to load that file and the bot's notes in `MEMORY.md`.
+- A Claude Code bot can run `oyakata item`, `oyakata session list` and `oyakata session read` without a prompt when it runs each command separately.
+- Open a bot from **Bots** in the sidebar to see its workbench. Sessions it starts appear beside your conversation.
+- A bot handles messages and reports from other sessions in a separate work conversation. If repeated failures pause it, **Your turn** tells you why and lets you resume it.
+- A bot can follow sessions it starts and check on stalled items. It keeps watching across conversations and app restarts.
+- Turn on **Looking around** for a Claude Code bot to have it look for work on a schedule using read-only tools. Review its suggestions in **Items** and choose **Do it** or **Not this one**.
+- Right-click a bot for **Bot settings…** or **New conversation**. A new conversation keeps the bot's role and memory.
+- **Remove bot…** cancels the bot's open items and puts its conversation away. Its folder and memory remain, and sessions it started keep running.
+
+## Scheduled tasks and the phone
+
+### Schedule a task
+
+- In **Scheduled**, choose an agent, a folder, a prompt and times on the computer's clock. Oyakata needs to be running.
+- Add a check command to skip a run when there is nothing to do.
+- If quitting interrupts that check, the run is due again the next time Oyakata starts, provided the task is still within its catch-up window.
+- Start a new session each time or reuse the previous one if available. Reuse is unavailable for shells and tasks that create a new worktree each run.
+
+### Pair a phone
+
+- In [Settings → Phone](settings.md#phone), enable access and scan the pairing code. Use your Tailscale network or enable the optional relay if configured.
+- Read conversations in the phone's browser or add the page to your home screen. Rename or unpair phones in Settings.
+- Open **Your turn** to answer a prompt, respond to an item or mark a reply as read. Check the session's file changes and read diffs before answering.
+- Send a message or start a session in a recently used folder. Claude Code and Codex also accept photos from the phone.
+- Type `/` for commands, skills and saved quick commands, or `@` for files.
+- For a session without chat, read recent terminal output. On supported versions, tap **Send** to enter a line in the running terminal.
+- Enable notifications to know when an agent needs you even with the page closed. Turn off **Show what it is about** to hide details on the lock screen.
+- On iPhone, add the page to your Home Screen to receive notifications.
+- If the connection drops, the page shows when it last heard from the computer and tries again. A message that could not be delivered returns to the box.
 
 ## Running in the background
 
-- The sessions' terminals, and the endpoint the agents' hooks and the `oyakata` command report to, run in a separate session host process. The host runs on the app's own Electron, run as Node, from a copy outside the installation folder, so an update can be installed while it runs on with its sessions, and the new version goes on with them. Only a version that has to replace the process (its release notes say so) starts the sessions again.
-- When the session host gets stuck, **Restart session host** in the Resource manager (☰ → View) restarts it while the app keeps running. Every session it ran stops and starts again, continuing its conversation; one cut off mid-turn is asked to carry on, and messages held for it wait for it.
-- What the sessions run, and everything it starts in turn (an agent's builds, tests and installs), runs below normal priority, and on Windows on three quarters of the processors, so that the computer stays responsive while agents work: they still use all the time the rest of the computer leaves, but a quarter of the processors is always free for the person using it. The app's own windows keep the usual priority.
-- Closing the window leaves the app running by its icon in the notification area, with its sessions, notifications and keeping awake; **Quit completely** (from the icon or the ☰ menu) ends it. Quitting while an agent works asks first. On Windows it first stops the commands the app runs out of sight (a question to another agent, a sign-in check, a usage reading, a scheduled task's check) and waits up to 2 seconds for them to end. A scheduled run whose check is cut short by quitting is not counted as skipped: it comes due again at the next start, if that is still within its catch-up time. On Linux, closing the window quits.
-- **Open at login** (Settings → General; Windows and macOS, off unless turned on) starts the app by its icon, without a window, as you sign in to the computer, so the phone and scheduled tasks reach it after a restart.
-- Claude Code and Codex sessions resume their conversation after a restart, and one that was cut short mid-turn is asked to carry on.
-- Installs on Windows, or on Linux (experimental) as a .deb or .rpm package or runs as an AppImage, and updates itself (see [Install and update](install-and-update.md)).
+- On Windows and macOS, closing the window leaves Oyakata and its sessions running in the background. Choose **Quit completely** to stop them.
+- On Linux, closing the window quits the app. See [Install and update](install-and-update.md) for platform differences.
+- On Windows and macOS, **Open at login** starts Oyakata in the background so scheduled tasks and phone access can work after a restart.
+- Sessions keep running through updates unless the session host needs replacing. The release notes tell you when that will happen.
+- After a restart, Claude Code and Codex can resume their conversations. An agent interrupted mid-turn is asked to carry on.
+- Use **Run agents at low priority** to give your other work priority. On Windows, **Keep processors free for using the computer** limits which processors agents can use.
+- If sessions stop responding, **Restart session host** in the Resource manager restarts all sessions it runs. The rest of the app stays open.
 
 ## Usage and settings
 
-- A bar along the bottom shows how much of the Claude Code, Codex, Grok Build and Antigravity subscription limits has been used, and the day and time each resets (Claude Code's own `/usage` is asked now and then, while a window is in front, and when you press refresh; it adds a model's weekly limit and works before any session has replied), and can keep the computer from sleeping while agents work (off by default).
-- When its usage limit stops Claude Code or Codex in a chat, the pane says which limit it hit and when it resets; choose **Continue when it resets** and the app sends "Continue where you left off." then.
-- A grouped, searchable settings screen covers the light or dark theme and accent color, fonts, notifications and defaults for new sessions. Its Terminal group includes text and cursor appearance, color themes (including imported themes), scrollback and clipboard access.
-- If a part of the window fails to draw (a pane, a sidebar), only that part says so and offers **Retry**, and the rest goes on; a failed pane can also be closed there with **Close**, which keeps its sessions; a failure outside them offers **Reload** instead of leaving a blank window. The log gets the kind of the error, where it was thrown and the components around it, not its words.
-- **Help → Save diagnostic bundle…** collects what is useful for a problem report.
-- **Settings → Agents → Project tools** shows how each of Claude Code's MCP servers stands in a folder (connected, sign-in needed, failed), and adds, removes and signs in to servers through the CLI's own `claude mcp` commands; one declared in the folder's `.mcp.json` can be turned off for you only. Checking starts each server, so it runs when you press the button.
-- Usage counts, a few documented daily totals and an hourly sign of use, can be turned off in Settings (see [Usage counts](telemetry.md)).
-- Behind a company proxy: the app follows the system's proxy settings, and on Windows also `HTTPS_PROXY`, `HTTP_PROXY` or `ALL_PROXY` (with `NO_PROXY` for hosts to skip) when one is set, for update checks, usage counts, the usage bar and the in-app browser. Agents started in a session read the same variables themselves.
+### Subscription limits
+
+- The bottom bar shows usage and reset times for Claude Code, Codex, Grok Build and Antigravity when available. Accounts have separate readings.
+- If Claude Code or Codex hits a usage limit in chat, choose **Continue when it resets** to resume work automatically. Resuming the queue yourself cancels that scheduled continuation.
+- Use the bottom bar to keep the computer awake while agents work.
+
+### Preferences and help
+
+- Search [Settings](settings.md) to change the theme, accent color, fonts, notifications or defaults for new sessions. Choose English or Japanese under **General → Language**.
+- In **Terminal**, customize the cursor, colors, scrollback and clipboard access.
+- Under **Agents → Project tools**, check, add, remove or sign in to Claude Code's MCP servers for a folder. Checking starts the servers.
+- Oyakata uses the system proxy for update checks, usage counts, the usage bar and the in-app browser.
+- On Windows, you can override the system proxy with `HTTPS_PROXY`, `HTTP_PROXY` or `ALL_PROXY`, in that order. Use `NO_PROXY` to list hosts to bypass.
+- Turn off [usage counts](telemetry.md) under **General → Privacy**. To opt out before the first launch, set `DO_NOT_TRACK=1` before starting Oyakata.
+- If a pane or sidebar fails to load, use **Retry** there.
+- For a [problem report](troubleshooting.md), choose **Help → Save diagnostic bundle…**.

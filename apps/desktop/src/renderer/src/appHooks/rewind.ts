@@ -1,5 +1,5 @@
 import type { RefObject } from 'react'
-import { forkClaudeChat, forkCodexChat, newId, createInitialState, vendorCommand, vendorEnv, rewindConversation, type AppState, type Session } from '@oyakata/core'
+import { claudeLeftFiles, forkClaudeChat, forkCodexChat, newId, createInitialState, vendorCommand, vendorEnv, rewindConversation, type AppState, type Session } from '@oyakata/core'
 import * as terminals from '../terminalPool'
 import { isCompacting } from '../compacting'
 import { t } from '../i18n'
@@ -64,9 +64,12 @@ export function createRewind(ctx: { stateRef: RefObject<AppState | null>; update
           conversation,
           messageId: req.messageId,
         })
-        if (!res.ok) {
+        const left = res.ok && claudeLeftFiles(res.output)
+        if (!res.ok || left) {
           void terminals.continueInChat(session)
-          return res.output || t('The files could not be put back.')
+          return left
+            ? t('Claude Code left some files as they are, such as those from before this chat moved to another folder. The conversation was not rewound.')
+            : res.output || t('The files could not be put back.')
         }
         if (req.mode === 'code') {
           void terminals.continueInChat(session)

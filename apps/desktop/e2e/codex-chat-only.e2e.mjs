@@ -1000,9 +1000,9 @@ try {
   writeFileSync(badResume, '')
   const rejected = await page.evaluate(async (path) => {
     const id = 's_codex'
-    const plan = await window.oyakata.codexWorktreePlan(id, path)
-    const started = window.oyakata.moveCodexWorktree(id, path, plan.revision)
-    const duplicate = await window.oyakata.moveCodexWorktree(id, path, plan.revision)
+    const plan = await window.oyakata.workLocationPlan(id, path)
+    const started = window.oyakata.changeWorkLocation(id, path, plan.revision)
+    const duplicate = await window.oyakata.changeWorkLocation(id, path, plan.revision)
     const sent = await window.oyakata.streamSend(id, 'do not send during the move', [])
     const queued = await window.oyakata.editCodexFollowUp(id, { kind: 'add', text: 'do not queue during the move', attachments: [] })
     return { first: await started, duplicate, sent, queued }
@@ -1023,8 +1023,8 @@ try {
   const queuedMove = await page.evaluate(async (path) => {
     const id = 's_codex'
     const queued = await window.oyakata.editCodexFollowUp(id, { kind: 'add', text: 'pending follow-up', attachments: [] })
-    const plan = await window.oyakata.codexWorktreePlan(id, path)
-    const move = await window.oyakata.moveCodexWorktree(id, path, plan.revision)
+    const plan = await window.oyakata.workLocationPlan(id, path)
+    const move = await window.oyakata.changeWorkLocation(id, path, plan.revision)
     const [followUp] = await window.oyakata.codexFollowUps(id)
     if (followUp) await window.oyakata.editCodexFollowUp(id, { kind: 'delete', id: followUp.id })
     return { queued, move, followUp }

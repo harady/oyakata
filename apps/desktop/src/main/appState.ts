@@ -116,12 +116,29 @@ export function keepState(state: unknown): void {
 
 export function writeStateSoon(): void {
   if (stateTimer) return
-  stateTimer = setTimeout(() => {
-    const writing = writeStateInTime().finally(() => {
-      if (stateWriting === writing) stateWriting = null
-    })
-    stateWriting = writing
-  }, STATE_WRITE_MS)
+  stateTimer = setTimeout(() => void startWrite(), STATE_WRITE_MS)
+}
+
+function startWrite(): Promise<StateWritten> {
+  const written = writeStateInTime()
+  const writing = written.then(() => {
+    if (stateWriting === writing) stateWriting = null
+  })
+  stateWriting = writing
+  return written
+}
+
+/** How many times saveState writes again when another write overtook its own. */
+const SAVE_TRIES = 5
+
+/** Writes the state now: true once its file holds it, for a change that is only then gone on with. */
+export async function saveState(): Promise<boolean> {
+  for (let tries = 0; tries < SAVE_TRIES; tries++) {
+    if (stateTimer) clearTimeout(stateTimer)
+    const written = await startWrite()
+    if (written !== 'overtaken') return written === 'written'
+  }
+  return false
 }
 
 /** A write of the state on its way (see writeStateInTime); quitting lets it finish first. */
@@ -130,10 +147,12 @@ let stateWriting: Promise<void> | null = null
 /** Each write's number: a write that a later one has overtaken does not put its file in place. */
 let stateWrites = 0
 
+type StateWritten = 'written' | 'overtaken' | 'failed'
+
 /** Writes the state as it is now, without holding up the main process. */
-export async function writeStateInTime(): Promise<void> {
+async function writeStateInTime(): Promise<StateWritten> {
   stateTimer = null
-  if (stateNow === undefined || stateNow === null) return
+  if (stateNow === undefined || stateNow === null) return 'failed'
   const n = ++stateWrites
   const file = statePath()
   const tmp = `${file}.${n}.tmp`
@@ -142,9 +161,11 @@ export async function writeStateInTime(): Promise<void> {
     await writeFile(tmp, JSON.stringify(stateNow, null, 2), 'utf8')
     if (n === stateWrites) await renameInTime(tmp, file, () => n === stateWrites)
     else await unlink(tmp)
+    return n === stateWrites ? 'written' : 'overtaken'
   } catch (err) {
     console.warn('Oyakata could not write its state:', err)
     await unlink(tmp).catch(() => {})
+    return 'failed'
   }
 }
 

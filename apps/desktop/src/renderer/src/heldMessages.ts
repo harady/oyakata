@@ -5,8 +5,8 @@
 
 import { useSyncExternalStore } from 'react'
 import type { ChatAttachment, SessionStatus } from '@oyakata/core'
-import { chatTerminal } from './chatTerminal'
-import { createListeners } from './listeners'
+import { chatTerminal } from './chatTerminal.ts'
+import { createListeners } from './listeners.ts'
 import type { QueuedMessageChange } from './queuedMessageRows'
 
 export interface HeldMessage {
@@ -135,8 +135,18 @@ export function releaseHeld(sessionId: string, status: SessionStatus): void {
   if (status === 'waiting' || status === 'background' || status === 'quiet' || status === 'running') void sendHeld(sessionId)
 }
 
+/** Sessions on their way to another folder: they take no message meanwhile, so none is handed over. */
+const moving = new Set<string>()
+
+/** Keeps a session's messages back while it moves; the returned function ends that. */
+export function keepWhileMoving(sessionId: string): () => void {
+  moving.add(sessionId)
+  return () => void moving.delete(sessionId)
+}
+
 /** An explicit send also works while paused. Take the batch first, so each message goes once. */
 export async function sendHeld(sessionId: string, count?: number): Promise<void> {
+  if (moving.has(sessionId)) return
   const kept = heldOf(sessionId)
   const waiting = afterFirst.get(sessionId)
   if (count === undefined && waiting) {
@@ -155,11 +165,16 @@ export async function sendHeld(sessionId: string, count?: number): Promise<void>
   const releaser = releasers.get(sessionId)
   if (releaser) return releaser(batch)
   // No chat on the page to show them: the conversation shows them once they are in.
-  for (const m of batch) {
+  for (const [i, m] of batch.entries()) {
+    let taken = false
     try {
-      await chatTerminal().sendMessage(sessionId, m.text, m.vendor, m.attachments ?? [])
+      taken = await chatTerminal().sendMessage(sessionId, m.text, m.vendor, m.attachments ?? [])
     } catch {
       // The session ended before the message arrived.
     }
+    if (taken) continue
+    // Not taken (it moves, or has ended): kept, with those after it, for the next time it can be.
+    afterFirst.delete(sessionId)
+    return setHeld(sessionId, [...batch.slice(i), ...heldOf(sessionId)])
   }
 }

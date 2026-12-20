@@ -5,7 +5,7 @@ Oyakata runs the coding agents you already use side by side in one window. New h
 ## Start here
 
 - [Getting started](getting-started.md): from the installer to your first conversation with an agent.
-- [Features](features.md): everything Oyakata does today, by topic.
+- [Features](features.md) — Find what you can do, from starting a session to reviewing changes and scheduling work.
 - [Install and update](install-and-update.md): how updates arrive, and installing builds of your own.
 
 ## Everyday use
@@ -34,7 +34,7 @@ Oyakata runs the coding agents you already use side by side in one window. New h
 ## About the project
 
 - [Requirements](requirements.md): what the app is meant to do, and the design notes behind it.
-- [Roadmap](roadmap.md): what is done, what comes next, and known issues.
+- [Roadmap](roadmap.md): what comes next, and known issues.
 - [Development](development.md): building, testing and releasing.
 - [Contributing](../CONTRIBUTING.md): reporting bugs, asking for features and opening pull requests.
 - [Security policy](../SECURITY.md): how to report a vulnerability privately, and what counts as one.

@@ -20,7 +20,7 @@ import { stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { cancelCodexSideQuestion } from './codexSideQuestion'
 import { stopWatchingGrok } from './grokWatch'
 import { sessionEndedForKeepAwake } from './keepAwake'
-import { claudeSessions, codexSessions, endedAgents, exitedSessions, lastAgentInfo, markTails, openWindows, ptys, send, sessionFolders, starting, statuses, statusSources, stops, terminalSizes, terminalWindows, unconfirmedCodex, viewers } from './mainContext'
+import { claudeSessions, codexSessions, endedAgents, ending, exitedSessions, lastAgentInfo, markTails, openWindows, ptys, send, sessionFolders, starting, statuses, statusSources, stops, terminalSizes, terminalWindows, unconfirmedCodex, viewers } from './mainContext'
 import { mobileChanged } from './mobile'
 import { previewProjectRoot } from './pathChecks'
 import { pipeCommand, wordsCommand } from './pipeCommand'
@@ -522,4 +522,29 @@ export function killSession(sessionId: string): void {
   forgetSession(sessionId)
   // Stopped from the app (closed, put to sleep, to be started again), not ended: not started.
   exitedSessions.delete(sessionId)
+}
+
+/**
+ * Stops a session's process and waits for it: true once it has ended (or there was none), false
+ * if it had not after 5 s.
+ */
+export function stopSession(sessionId: string): Promise<boolean> {
+  const p = ptys.get(sessionId)
+  // Kept until it has really ended, though it leaves the list now: asked again meanwhile, it is
+  // still waited for, not taken as gone.
+  if (p && !ending.has(sessionId)) {
+    ending.set(
+      sessionId,
+      new Promise<void>((done) =>
+        p.onExit(() => {
+          ending.delete(sessionId)
+          done()
+        }),
+      ),
+    )
+  }
+  const exit = ending.get(sessionId)
+  killSession(sessionId)
+  if (!exit) return Promise.resolve(true)
+  return Promise.race([exit.then(() => true), new Promise<boolean>((done) => setTimeout(() => done(false), 5000))])
 }
