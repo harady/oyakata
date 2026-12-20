@@ -39,7 +39,9 @@ jobs:
         run: |
           [[ -z "$TAG" || "$TAG" =~ ^v[0-9][0-9.]*$ ]] || { echo "The release is given as v0.1.20"; exit 1; }
           mkdir -p "$RUNNER_TEMP/download"
-          gh release download ${TAG:+"$TAG"} --repo "$GITHUB_REPOSITORY" --pattern '*-arm64.dmg' --dir "$RUNNER_TEMP/download"
+          # `gh release download` alone takes the newest that is not a pre-release.
+          [ -n "$TAG" ] || TAG="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 --json tagName --jq ".[0].tagName")"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*-arm64.dmg' --dir "$RUNNER_TEMP/download"
           ls -l "$RUNNER_TEMP/download" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Mark it as a browser does
         run: |
