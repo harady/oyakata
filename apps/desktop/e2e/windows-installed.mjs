@@ -1,7 +1,7 @@
 // Run only on a fresh GitHub-hosted Windows runner. The driver uses Node, the app and
-// the installer get only Windows programs and the directory for the sample agent.
+// the installer get only Windows programs on PATH.
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { chromium } from 'playwright-core'
@@ -14,15 +14,13 @@ const installed = join(LOCALAPPDATA, 'Programs', 'oyakata')
 const exe = join(installed, 'Oyakata.exe')
 const remove = join(installed, 'Uninstall Oyakata.exe')
 const sample = join(root, 'sample')
-const tools = join(root, 'tools')
 const state = join(data, 'state.json')
 assert(!existsSync(installed) && !existsSync(data), 'Expected a clean runner')
-mkdirSync(tools)
 const env = { ...process.env }
 for (const key of Object.keys(env)) {
   if (/^(path$|git_|github_|gh_|node_|actions_|runner_)/i.test(key)) delete env[key]
 }
-env.PATH = [tools, join(SystemRoot, 'System32'), SystemRoot, join(SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0')].join(';')
+env.PATH = [join(SystemRoot, 'System32'), SystemRoot, join(SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0')].join(';')
 env.CODEX_HOME = join(root, 'codex')
 env.OYAKATA_SCRATCH_ROOT = join(root, 'Oyakata', 'scratch')
 const options = { cwd: root, env, stdio: 'ignore' }
@@ -94,7 +92,8 @@ try {
     const form = await openDraft(page)
     const note = form.locator('.agent-next')
     await note.getByText('Codex is not installed here.', { exact: false }).first().waitFor()
-    await note.getByRole('button', { name: 'Install', exact: true }).waitFor()
+    const install = note.getByRole('button', { name: 'Install', exact: true })
+    await install.waitFor()
     const guide = await note.getByRole('link', { name: 'Setup guide' }).getAttribute('href')
     assert.equal(guide, 'https://learn.chatgpt.com/docs/codex/cli')
     const start = form.getByRole('button', { name: /Start chat/ })
@@ -106,6 +105,11 @@ try {
     console.log('Worktree enabled:', await chip.isEnabled(), 'hint:', await chip.getAttribute('title'))
     await note.getByRole('button', { name: 'Check again' }).click()
     assert.equal(await form.locator('textarea').inputValue(), 'Say hello')
+    // Inspect the prefilled line only. Never press Enter or run the vendor installer.
+    await install.click()
+    await page.waitForFunction(() => [...document.querySelectorAll('.xterm-rows')].some(rows =>
+      rows.textContent.replace(/\s/g, '').includes('https://chatgpt.com/codex/install.ps1')))
+    console.log('The terminal offers the official installation command')
   })
   configure('powershell.exe -NoProfile -NonInteractive -File "' + join(import.meta.dirname, 'windows-chat.ps1') + '"')
   await visit(async page => {
@@ -124,6 +128,8 @@ try {
     const panel = page.locator('.right-side')
     await panel.getByRole('tab', { name: 'Changes' }).waitFor()
     await panel.locator('.changes-none, .changes-note, .changes-file-row').first().waitFor()
+    // Let the first Git lookup finish before reporting the empty state.
+    await wait(1000)
     console.log('Changes in a repository with an untracked file:', await panel.locator('.changes-none, .changes-note').allInnerTexts())
     assert(!/ENOENT|not recognized|spawn git/i.test(await panel.innerText()))
     assert(replied, 'Expected the answer from the stand-in')

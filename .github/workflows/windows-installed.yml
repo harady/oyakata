@@ -55,3 +55,12 @@ jobs:
           if ("sha256:$((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash)" -ne $asset.digest) { throw 'Installer checksum mismatch' }
       - name: Check installation, first chat and removal
         run: node --experimental-strip-types apps/desktop/e2e/windows-installed.mjs
+      - name: Check the current user's shortcuts and installed apps
+        run: |
+          $entries = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object DisplayName -eq 'Oyakata'
+          if ($entries) { throw 'Oyakata is still listed as installed' }
+          foreach ($place in 'Desktop', 'Programs') {
+            $path = Join-Path ([Environment]::GetFolderPath($place)) 'Oyakata.lnk'
+            if (Test-Path -LiteralPath $path) { throw "A shortcut remains in $place" }
+          }
+          'No installed app entry or shortcuts remain'
