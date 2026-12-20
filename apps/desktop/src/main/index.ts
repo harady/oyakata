@@ -379,6 +379,13 @@ function resumeProblem(en: string, ja: string): void {
   void dialog.showMessageBox({ type: 'info', message })
 }
 
+// A file tab can be in front of the session, so the visible sessions alone are not enough.
+function windowHoldingSession(state: AppState | null, sessionId: string) {
+  if (!state) return
+  const holders = new Set(state.workbenches.filter((w) => paneHolding(w.layout, sessionId)).map((w) => w.id))
+  return openWindows().find((w) => w.workbenchId !== null && holders.has(w.workbenchId))
+}
+
 async function resumeClaudeFromLaunch(id: string | null): Promise<void> {
   if (!id) {
     resumeProblem('Use --resume-claude with a Claude Code conversation ID.', '--resume-claude には Claude Code の会話 ID を指定してください。')
@@ -411,8 +418,7 @@ async function resumeClaudeFromLaunch(id: string | null): Promise<void> {
     sendStatePatch(patch)
   }
   // The window showing a workbench that holds it, else the leading one (made again when folded).
-  const holders = new Set(state.workbenches.filter((w) => paneHolding(w.layout, sessionId)).map((w) => w.id))
-  const holding = openWindows().find((w) => w.workbenchId !== null && holders.has(w.workbenchId))
+  const holding = windowHoldingSession(state, sessionId)
   showWindow(holding?.win)
   const destination = holding ?? openWindows()[0]
   if (destination) showSessionWhenUp(destination, sessionId)
@@ -516,7 +522,9 @@ app.whenReady().then(async () => {
         caller,
         runsHere,
         (id, sessionId, request) => {
-          const window = (request.kind === 'open-change' ? openWindows().find((w) => w.shown.has(sessionId))?.win : null) ?? leadWindow()
+          const target = request.kind === 'file-list' ? windowHoldingSession(parseState(appState()), sessionId)
+            : request.kind === 'open-change' ? openWindows().find((w) => w.shown.has(sessionId)) : undefined
+          const window = target?.win ?? leadWindow()
           if (!window) return false
           window.webContents.send('cli:request', id, sessionId, request)
           return true
