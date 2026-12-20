@@ -4,8 +4,7 @@ What comes next, and what does not work well yet. Everything Oyakata does today 
 
 ## Next
 
-1. **Code signing for the Windows installer.** It is not signed yet, so Windows SmartScreen asks the first time you run it (see [Install and update](install-and-update.md)). When we start signing it, the [code signing policy](code-signing-policy.md) will apply. The macOS app is already signed and notarized.
-2. **Agents inside WSL.** Starting an agent in a chosen WSL distribution, with its status, chat and `oyakata` command working, is not built. [Using Oyakata with WSL](wsl.md) says what works today.
+- **Code signing for the Windows installer.** It is not signed yet, so Windows SmartScreen asks the first time you run it (see [Install and update](install-and-update.md)). When we start signing it, the [code signing policy](code-signing-policy.md) will apply. The macOS app is already signed and notarized.
 
 ## Known issues
 
@@ -13,32 +12,35 @@ By system first, then by agent. If you hit one that is not here, see [Troublesho
 
 ### Windows
 
-- A launch command that is a path with spaces needs PowerShell's call operator, for example `& 'C:\Tools\my agent\claude.exe'`.
-- The sign-in check starts your shell with its profile, as sessions do, so a slow profile makes it slow. It gives up after 20 seconds.
-- Claude Code's model, effort, fast mode and context chips come from its status line, which needs a POSIX shell (Git Bash, which Claude Code needs too). Without one, the chips show what the session started with.
+- In a terminal session that starts PowerShell, a launch command that is a path with spaces needs PowerShell's call operator, for example `& 'C:\Tools\my agent\claude.exe'`. A chat starts the program directly, so give it the plain path.
+- The sign-in check runs through `cmd.exe` and gives up after 20 seconds.
+- In a terminal session, Claude Code's model, effort, fast mode and context chips come from its status line, which needs a POSIX shell (Git Bash, which Claude Code needs too). Without one, the chips show what the session started with. A chat gets them from the agent's own events.
 
 ### Windows with WSL
 
-- An agent started inside a WSL distribution shows no status, and cannot use the `oyakata` command. Its chat, history, usage and sign-in are not read. See [Using Oyakata with WSL](wsl.md).
+- Agents inside a WSL distribution are not managed by Oyakata yet. One started there shows no status and cannot use the `oyakata` command, and its chat, history, usage and sign-in are not read. See [Using Oyakata with WSL](wsl.md); if you need it, open an issue.
 
 ### Linux
 
 - The Linux build is experimental.
+- Closing the last window quits the app and stops its agents (on Windows and macOS it stays in the tray). Check for running work before you close it.
 - The AppImage starts Oyakata without Chromium's sandbox on systems that restrict it. The .deb and .rpm do not have this limit. See [Install and update](install-and-update.md).
 
 ### Claude Code
 
 - In the chat view of a session running in a terminal, an answer appears block by block as Claude Code saves it, not word by word.
-- A new session gets its conversation ID with its first message, so its chat fills in from then on.
+- A new terminal session gets its conversation ID with its first message, so its chat fills in from then on.
 - A menu that a command opens in the agent's own terminal is answered in the terminal.
 - A prompt declined in the terminal with the arrow keys and Enter (not Escape) sends no hook, so the question can stay in the chat until the agent moves on.
-- If Claude Code is quit with `/exit`, the status becomes Exited while the shell in that pane stays open. Restart resumes the conversation.
+- If Claude Code is quit with `/exit` in a terminal session, the status becomes Exited while the shell in that pane stays open. Restart resumes the conversation.
 
 ### Codex
 
-- Codex prints a startup note that its `-c` options make it run without its shared background server. The session works as usual.
-- Without hooks, a new conversation started inside Codex (for example `/new`) is not followed, and two sessions started in the same folder within a few seconds could have their IDs swapped. With hooks, the ID comes from the hooks.
-- The activity estimate (used where there are no hooks) cannot tell "done" from "asking for approval": both show Done.
+- In a terminal session, Codex prints a startup note that its `-c` options make it run without its shared background server. The session works as usual.
+- A terminal session falls back to the activity estimate if the app's data folder path has a space or a quote, or if `curl` is missing (the hooks use it; Windows 10 and later, macOS and most Linux systems have it).
+- The activity estimate cannot tell "done" from "asking for approval": both show Done.
+- In a terminal session, its chips catch up at the end of each turn, when the conversation file has the turn's settings.
+- Without hooks, a new conversation started inside Codex (for example `/new`) is not followed, and two terminal sessions started in the same folder within a few seconds could have their IDs swapped.
 - Codex may show its own update prompt when it starts. Oyakata does not answer it.
 
 ### Any agent
