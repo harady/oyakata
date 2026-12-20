@@ -10,7 +10,7 @@ How much Oyakata can show for an agent depends on the agent. There are three lev
 | **Chat or terminal** | The session starts in a terminal, or as a chat with no terminal, using the agent's own protocol for editors (the Agent Client Protocol). Its status is shown (a chat is told by the agent; in a terminal, Grok Build's is read from its conversation record and Antigravity's and OpenCode's are estimated). Grok Build and Antigravity also report subscription usage. What a restart continues depends on the agent. |
 | **Terminal only** | The session runs in a terminal. Its status is a guess from the terminal output (**Working** after you press Enter, **Done** once the output stops for a few seconds), a restart does not continue the conversation, and there is no chat view or model options. |
 
-OpenCode or a program in the third level is offered in the new session list once it is found on this computer. One that is not found is listed under **Other agents** there as **Not installed**.
+OpenCode or a program in the third level is offered in the new session list once it is found on this computer, unless you cleared **Show on the New session page** for it in **Settings → Agents**. One that is not found is listed under **Other agents** there as **Not installed**.
 
 ## The agents
 
