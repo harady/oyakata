@@ -47,6 +47,7 @@ import {
   devDataFolderName,
   installsUpdatesOnQuit,
   updateChannelOf,
+  updateModeOf,
   compactsIdleClaude,
   isNetworkPath,
   keepAwakeMode,
@@ -899,7 +900,7 @@ app.whenReady().then(async () => {
     void startTray({ title: baseWindowTitle, open: showWindow, quit: () => app.quit() }, hiddenWindow)
   }
   const saved = savedSettings()
-  startUpdater((status) => send('update:status', status), saved.updateFolder, installsUpdatesOnQuit(saved), updateChannelOf(saved))
+  startUpdater((status) => send('update:status', status), saved.updateFolder, installsUpdatesOnQuit(saved), updateChannelOf(saved), updateModeOf(saved))
   startKeepAwake(keepAwakeMode(saved), (id) => ptys.has(id), (status) => send('awake:status', status))
   app.on('activate', () => showWindow())
   desktopStarted = true

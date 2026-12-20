@@ -96,6 +96,7 @@ test('each saved setting is in the document, or listed here as not on the settin
     browserProfile: 'Profile for new tabs',
     updateFolder: 'Update from',
     updateChannel: 'Update channel',
+    updateMode: 'Automatic updates',
     installUpdatesOnQuit: 'When you quit',
     defaultVendor: 'Agent',
     defaultSessionView: 'Start sessions in',
