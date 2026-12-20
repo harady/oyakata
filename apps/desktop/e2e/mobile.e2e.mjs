@@ -87,7 +87,13 @@ process.stdin.on('data', (d) => {
         const reply = res ? await res.text() : ''
         const d = reply ? JSON.parse(reply).hookSpecificOutput?.decision : undefined
         say('Decision for ' + write[1] + ': ' + (d ? d.behavior : 'none'))
-      } else say('Echo: ' + text)
+      } else {
+        // A real agent answers after the person's line, not in the same instant.
+        await new Promise((done) => setTimeout(done, 300))
+        say('Echo: ' + text)
+      }
+      // When the turn ended, for the check to put beside what the app shows if they disagree.
+      appendFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'stops.log'), Date.now() + ' Stop\\n')
       await post('Stop')
     })()
   }
@@ -650,7 +656,17 @@ try {
   await asked.getByRole('button', { name: 'Yes', exact: true }).click()
   // Allowed, the agent finishes its turn, unseen: it waits again, with the way to reply.
   const box = turns.getByRole('textbox', { name: 'Reply to Build' })
-  check('then, its turn ended, with the end of its answer and a box to reply in', await until(async () => (await box.count()) === 1 && (await turns.locator('.turn-last').innerText().catch(() => '')).includes('Decision for queue.txt: allow'), 20_000), await turns.innerText().catch(() => 'no list'))
+  const endShown = await until(async () => (await box.count()) === 1 && (await turns.locator('.turn-last').innerText().catch(() => '')).includes('Decision for queue.txt: allow'), 20_000)
+  // When it fails, say what the page shows, what the computer answers for it, and what the agent wrote and when.
+  const yourTurnFacts = async () => {
+    const asked = await ask(`/api/last?session=${build.id}`, withToken()).then((r) => r.body.slice(-120), (e) => String(e))
+    const row = JSON.parse((await ask('/api/sessions', withToken())).body).sessions.find((s) => s.id === build.id)
+    const lines = readFileSync(join(claudeHome, 'projects', 'e2e-project', `${conversation}.jsonl`), 'utf8').trim().split('\n').slice(-6)
+      .map((l) => { try { const o = JSON.parse(l); return `${o.timestamp ?? 'no time'} ${o.type} ${JSON.stringify(o.message?.content).slice(0, 60)}` } catch { return 'unreadable' } })
+    const stops = readFileSync(join(claudeHome, 'stops.log'), 'utf8').trim().split('\n').slice(-3).map((l) => `${new Date(Number(l.split(' ')[0])).toISOString()} Stop`)
+    return JSON.stringify({ shown: await turns.innerText().catch(() => 'no list'), asked, status: row?.status, since: row?.since && new Date(row.since).toISOString(), lines, stops })
+  }
+  check('then, its turn ended, with the end of its answer and a box to reply in', endShown, endShown ? '' : await yourTurnFacts().catch((e) => `facts failed: ${e}`))
   await box.fill('thank you')
   await phone.locator('.phone-turns .turn-write button').click()
   check('a reply written there reaches the agent', await until(async () => {
