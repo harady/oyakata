@@ -107,8 +107,18 @@ try {
     assert.equal(await form.locator('textarea').inputValue(), 'Say hello')
     // Inspect the prefilled line only. Never press Enter or run the vendor installer.
     await install.click()
-    await page.waitForFunction(() => [...document.querySelectorAll('.xterm-rows')].some(rows =>
-      rows.textContent.replace(/\s/g, '').includes('https://chatgpt.com/codex/install.ps1')))
+    await page.getByRole('tab', { name: /Install Codex/ }).first().waitFor()
+    const term = page.locator('.pane .xterm-rows:visible').first()
+    await term.waitFor()
+    const command = 'https://chatgpt.com/codex/install.ps1'
+    const screen = await term.innerText()
+    console.log('Installer terminal opened:', !!screen)
+    await page.waitForFunction(url => [...document.querySelectorAll('.xterm-rows')].some(rows =>
+      rows.innerText.replace(/\s/g, '').includes(url)), command, { polling: 200 }).catch(async error => {
+      const rendered = await term.innerText()
+      console.log('Terminal status:', ['PowerShell', 'ExecutionPolicy', 'https:', 'iex', 'error', 'failed', 'ended'].filter(word => rendered.includes(word)))
+      throw error
+    })
     console.log('The terminal offers the official installation command')
   })
   configure('powershell.exe -NoProfile -NonInteractive -File "' + join(import.meta.dirname, 'windows-chat.ps1') + '"')
