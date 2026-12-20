@@ -38,7 +38,7 @@ jobs:
             $ended = $p.WaitForExit($limit * 1000)
             if (-not $ended) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
             $text = (Get-Content $out -Raw) -replace '[\u0008\r]', ''
-            $lines = $text -split "`n" | Where-Object { $_ -match '[A-Za-z]{4}' -and $_ -notmatch '██|▒▒' } | Select-Object -Last 8
+            $lines = $text -split "`n" | Where-Object { $_ -match '[A-Za-z]{4}' -and $_ -notmatch '██|▒▒' } | Select-Object -First 4
             return [pscustomobject]@{ Ended = $ended; Code = $(if ($ended) { $p.ExitCode } else { $null }); Seconds = [int]$watch.Elapsed.TotalSeconds; Tail = ($lines -join "`n") }
           }
 
