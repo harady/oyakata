@@ -39,7 +39,7 @@ git(local, 'worktree', 'add', '-b', 'feature', worktree)
 
 writeFileSync(
   join(userData, 'fake-claude.mjs'),
-  `import { appendFileSync, mkdirSync } from 'node:fs'
+  `import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
@@ -68,9 +68,12 @@ const record = (o) => {
   last = uuid
 }
 const out = (o) => process.stdout.write(JSON.stringify({ session_id: id, ...o }) + '\\n')
+// The hooks the app passed, as Claude Code calls them: they say when a turn begins and ends.
+const hooks = JSON.parse(readFileSync(value('--settings'), 'utf8')).hooks
+const hook = (name) => fetch(hooks[name][0].hooks[0].url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: id }) }).catch(() => {})
 out({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: [] })
 let rest = '', held = false
-process.stdin.setEncoding('utf8').on('data', (d) => {
+process.stdin.setEncoding('utf8').on('data', async (d) => {
   rest += d
   let i
   while ((i = rest.indexOf('\\n')) >= 0) {
@@ -81,12 +84,14 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
       if (m.request.subtype === 'interrupt' && held) {
         held = false
         out({ type: 'result', subtype: 'error_during_execution', is_error: true, terminal_reason: 'aborted_streaming' })
+        await hook('Stop')
       }
       continue
     }
     if (m.type !== 'user') continue
     const text = m.message.content.filter((c) => c.type === 'text').map((c) => c.text).join('')
     record({ type: 'user', message: { role: 'user', content: m.message.content } })
+    await hook('UserPromptSubmit')
     if (text === 'slow') {
       held = true
       continue
@@ -99,6 +104,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     record({ type: 'assistant', message: { id: 'msg_' + randomUUID(), role: 'assistant', content: said } })
     out({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_' + randomUUID(), model: 'stand-in', role: 'assistant', content: said } })
     out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
+    await hook('Stop')
   }
 }).on('end', () => process.exit(0))
 `,
