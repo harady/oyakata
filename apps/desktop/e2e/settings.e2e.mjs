@@ -581,7 +581,11 @@ try {
   check('so does the sidebar', (await page.locator('.side-new').innerText()).includes('新しいセッション'))
   check('the page says it is Japanese', (await page.evaluate(() => document.documentElement.lang)) === 'ja')
   check('the update channels are in Japanese', await channelWords() === '安定版（おすすめ） | 最新版 | 出てから 1 日たち、大きな問題が見つからなかった版を受け取ります。', await channelWords())
-  check('the automatic update choices are in Japanese', (await modal.locator('#update-mode option').allTextContents()).join(',') === '自動的にダウンロード,更新通知のみ,オフ')
+  const updateModeRow = modal.locator('[data-setting="update-mode"]')
+  check('the Japanese update label and note match the choices',
+    await updateModeRow.locator('.setting-name').innerText() === '自動アップデート' &&
+    (await updateModeRow.locator('.setting-note').innerText()).includes('［アップデートの通知のみ］'))
+  check('the automatic update choices are in Japanese', (await modal.locator('#update-mode option').allTextContents()).join(',') === '自動的にダウンロード,アップデートの通知のみ,オフ')
   await shot('settings-5-japanese.png')
   await channelSetting.scrollIntoViewIfNeeded()
   await shot('settings-update-channel-ja.png')
