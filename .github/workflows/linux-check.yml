@@ -26,25 +26,34 @@ permissions:
 
 jobs:
   form:
-    name: ${{ matrix.form }}
+    name: ${{ matrix.form }} ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - form: deb
+            os: ubuntu-24.04
+            pattern: '*-amd64.deb'
+          - form: deb
+            os: ubuntu-22.04
             pattern: '*-amd64.deb'
           - form: rpm
+            os: ubuntu-24.04
             # A container lets a program make a new namespace only when it is given the right to.
             container: {image: 'fedora:latest', options: '--privileged'}
             pattern: '*-x86_64.rpm'
           - form: appimage
+            os: ubuntu-24.04
             pattern: '*-x86_64.AppImage'
-    runs-on: ubuntu-24.04
+          - form: appimage
+            os: ubuntu-22.04
+            pattern: '*-x86_64.AppImage'
+    runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
     timeout-minutes: 25
     env:
       TAG: ${{ inputs.tag }}
-      BUILD: ${{ inputs.build || '50575914233' }}
+      BUILD: ${{ inputs.build }}
       FORM: ${{ matrix.form }}
       PATTERN: ${{ matrix.pattern }}
       GH_TOKEN: ${{ github.token }}
@@ -76,7 +85,7 @@ jobs:
             deb) $SUDO apt-get install -y ./Oyakata-*-amd64.deb ;;
             rpm) dnf install -y ./Oyakata-*-x86_64.rpm ;;
             appimage)
-              sudo apt-get install -y -qq libfuse2t64
+              sudo apt-get install -y -qq libfuse2t64 || sudo apt-get install -y -qq libfuse2
               chmod +x Oyakata-*-x86_64.AppImage ;;
           esac
           if [ "$FORM" = appimage ]; then PROGRAM="$(ls "$PWD"/Oyakata-*-x86_64.AppImage)"
@@ -130,7 +139,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: pictures-${{ matrix.form }}
+          name: pictures-${{ matrix.form }}-${{ matrix.os }}
           path: ${{ runner.temp }}/pictures/
           if-no-files-found: ignore
           retention-days: 7
