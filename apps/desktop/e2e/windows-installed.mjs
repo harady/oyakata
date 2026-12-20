@@ -74,19 +74,24 @@ try {
   })
 
   // Hidden runs skip probes for default CLI names. Use an explicit command for the
-  // probe, then place a Windows-only stand-in there while the draft is open.
-  writeFileSync(state, JSON.stringify({
+  // probe, then open the same project with the stand-in in place of the CLI.
+  const configure = (codex) => writeFileSync(state, JSON.stringify({
     version: 2, chosenPermissions: true,
-    settings: { commands: { codex: 'sample-chat.cmd' }, trustedFolders: [sample] },
+    settings: { commands: { codex }, trustedFolders: [sample] },
     sessions: [{ id: 's_sample', vendor: 'shell', title: 'Example', cwd: sample, createdAt: 1 }],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }],
     activeWorkbenchId: 'wb_main',
   }))
-  await visit(async page => {
+  const openDraft = async page => {
     await page.getByRole('button', { name: '＋ New session', exact: true }).click()
     const form = page.locator('.new-page')
     await form.getByRole('radio', { name: /^Codex/ }).click()
     await form.locator('.pick-item[title]', { hasText: 'sample' }).click()
+    return form
+  }
+  configure('codex.exe')
+  await visit(async page => {
+    const form = await openDraft(page)
     const note = form.locator('.agent-next')
     await note.getByText('Codex is not installed here.', { exact: false }).first().waitFor()
     await note.getByRole('button', { name: 'Install', exact: true }).waitFor()
@@ -99,14 +104,19 @@ try {
     const chip = form.locator('.worktree-chip')
     await chip.waitFor()
     console.log('Worktree enabled:', await chip.isEnabled(), 'hint:', await chip.getAttribute('title'))
-    writeFileSync(join(tools, 'sample-chat.cmd'), '@powershell.exe -NoProfile -NonInteractive -File "' + join(import.meta.dirname, 'windows-chat.ps1') + '" %*\r\n')
     await note.getByRole('button', { name: 'Check again' }).click()
     assert.equal(await form.locator('textarea').inputValue(), 'Say hello')
+  })
+  configure('powershell.exe -NoProfile -NonInteractive -File "' + join(import.meta.dirname, 'windows-chat.ps1') + '"')
+  await visit(async page => {
+    const form = await openDraft(page)
+    await form.locator('textarea').fill('Say hello')
+    const start = form.getByRole('button', { name: /Start chat/ })
     await start.click()
     const replied = await page.getByText('Hello from the sample chat!', { exact: true }).first().waitFor().then(() => true, () => false)
     console.log('Received the first answer without Git or Node on PATH:', replied)
     if (!replied) {
-      console.log('Chat state:', await page.locator('.composer-note, .chat-sent-state, .setup-ask').allTextContents())
+      console.log('Chat stopped:', await page.locator('.composer-stopped').isVisible())
       console.log('Transcript folder created:', existsSync(join(env.CODEX_HOME, 'sessions')))
     }
     await page.locator('.pane-head').first().click({ position: { x: 5, y: 5 } })
