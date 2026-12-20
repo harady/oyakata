@@ -6,7 +6,17 @@ on:
       version:
         description: Published version to install
         required: true
-        default: '0.1.20'
+        default: '0.1.21'
+      runner:
+        description: Test machine image
+        type: choice
+        default: windows-latest
+        options: [windows-latest, windows-2022, windows-11-arm]
+      arch:
+        description: Installer to download (arm64 for the Windows on Arm test machine)
+        type: choice
+        default: x64
+        options: [x64, arm64]
       from:
         description: Older published version that updates itself to the newest, and is uninstalled as it runs
         default: '0.1.16'
@@ -16,10 +26,11 @@ permissions:
 
 jobs:
   install:
-    runs-on: windows-latest
+    runs-on: ${{ inputs.runner || 'windows-latest' }}
     timeout-minutes: 12
     env:
-      VERSION: ${{ inputs.version || '0.1.20' }}
+      VERSION: ${{ inputs.version || '0.1.21' }}
+      SUFFIX: ${{ inputs.arch == 'arm64' && '-arm64' || '' }}
       OYAKATA_HIDDEN: '1'
       OYAKATA_LANGUAGE: en
       DO_NOT_TRACK: '1'
@@ -47,7 +58,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if ($env:VERSION -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected a version number' }
-          $name = "Oyakata-Setup-$env:VERSION.exe"
+          $name = "Oyakata-Setup-$env:VERSION$env:SUFFIX.exe"
           $release = gh release view "v$env:VERSION" --repo harady/oyakata --json assets,isDraft | ConvertFrom-Json
           $asset = $release.assets | Where-Object name -eq $name
           if (!$asset.digest -or $release.isDraft) { throw 'Expected a published installer with a digest' }
@@ -67,6 +78,7 @@ jobs:
           'No installed app entry or shortcuts remain'
 
   running:
+    if: ${{ inputs.arch != 'arm64' }}
     runs-on: windows-latest
     timeout-minutes: 15
     env:
