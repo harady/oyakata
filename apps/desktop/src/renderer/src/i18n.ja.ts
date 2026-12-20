@@ -2046,7 +2046,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Origin does not have this branch yet.': 'origin にはまだこのブランチがありません。',
   'Git could not fetch from origin. Check the connection and permissions.': 'origin から取得できませんでした。接続と権限を確認してください。',
   'Origin has different commits. Pull only brings in new commits on top of yours: integrate them another way.': 'origin に別のコミットがあります。プルは、自分のコミットの上に新しいコミットを重ねるだけです。別の方法で取り込んでください。',
-  'Your uncommitted changes clash with the new commits. Nothing was changed: commit or set them aside first.': '未コミットの変更が新しいコミットとぶつかります。何も変えていません。先にコミットするか、脇に置いてください。',
+  'Your uncommitted changes clash with the new commits. Nothing was changed: commit or set them aside first.': '未コミットの変更が新しいコミットとぶつかります。何も変えていません。先にコミットするか、スタッシュしてください。',
   'Git could not bring in the new commits.': '新しいコミットを取り込めませんでした。',
   'Ask the agent to fix this': 'エージェントに直してもらう',
   'Finish the current Git operation before committing.': '実行中の Git 操作を終えてからコミットしてください。',
