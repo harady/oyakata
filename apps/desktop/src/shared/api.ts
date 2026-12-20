@@ -507,11 +507,17 @@ export type ReviewCommentWrite = { id: number; login: string; url: string } & (
   { kind: 'reply'; body: string } | { kind: 'reaction'; reaction: typeof GITHUB_REACTIONS[number] }
 )
 
+/** Offered only inside the corresponding dialog. The revision binds the exact tips under review. */
+export type HistoryChange =
+  | { kind: 'amend'; revision: string; head: string }
+  | { kind: 'lease'; revision: string; head: string; expected: string; replaced: number }
+
 export interface ChangesPublishState {
   branch: string
   revision: string
   staged: string[]
   commitRevision?: string
+  history?: HistoryChange
   origin?: string
   github?: string
   /** Anything uncommitted, staged or not, untracked files included. */
@@ -813,7 +819,8 @@ export interface OyakataApi {
   /** The recent commits reachable from the checked-out commit. */
   comparisonCommits(folder: string): Promise<ComparisonCommit[]>
   /** The branch, staged files and origin of a checkout, with the revisions its actions must match. */
-  changesPublishState(folder: string): Promise<ChangesPublishState | null>
+  changesPublishState(folder: string, dialog?: 'commit' | 'push'): Promise<ChangesPublishState | null>
+  confirmHistoryChange(folder: string, change: HistoryChange, message: string): Promise<PublishResult>
   /** `owner/name` of the folder's origin when it is on GitHub, whatever is checked out. */
   githubRepositoryOf(folder: string): Promise<string | null>
   /** Commit only what is staged, if the checkout still matches the reviewed revision. */

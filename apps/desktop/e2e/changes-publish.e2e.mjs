@@ -70,8 +70,10 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
   settings: { commands: { claude: process.platform === 'win32' ? `node "${join(userData, 'fake-claude.mjs')}"` : `node '${join(userData, 'fake-claude.mjs')}'` } },
 }))
 
+const trace = join(userData, 'git-trace.json')
 const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: {
-  ...process.env, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_USER_DATA: userData,
+  ...process.env, GIT_TRACE2_EVENT: trace.replaceAll('\\', '/'),
+  OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_USER_DATA: userData,
   GIT_ALLOW_PROTOCOL: 'file', OYAKATA_E2E_PULL_REQUESTS: pulls, OYAKATA_E2E_CREATE_PR: fixture,
 } })
 let failures = 0
@@ -185,14 +187,17 @@ try {
   check('a refused push shows the reason Git gave under the explanation', !git(origin, ['for-each-ref', '--format=%(refname)']) &&
     await push.getByRole('alert').getByText(/Git could not push the branch/).isVisible() &&
     (await push.getByRole('alert').textContent()).includes('pre-receive hook declined'))
-  const shot = await app.evaluate(async ({ BrowserWindow }) => {
-    const contents = BrowserWindow.getAllWindows()[0].webContents
-    contents.invalidate()
-    await new Promise((done) => setTimeout(done, 300))
-    return (await contents.capturePage()).toPNG().toString('base64')
-  })
-  mkdirSync(join(appDir, '..', '..', '.scratch', 'e2e'), { recursive: true })
-  writeFileSync(join(appDir, '..', '..', '.scratch', 'e2e', 'changes-publish-refused.png'), Buffer.from(shot, 'base64'))
+  const capture = async (name) => {
+    const shot = await app.evaluate(async ({ BrowserWindow }) => {
+      const contents = BrowserWindow.getAllWindows()[0].webContents
+      contents.invalidate()
+      await new Promise((done) => setTimeout(done, 300))
+      return (await contents.capturePage()).toPNG().toString('base64')
+    })
+    mkdirSync(join(appDir, '..', '..', '.scratch', 'e2e'), { recursive: true })
+    writeFileSync(join(appDir, '..', '..', '.scratch', 'e2e', 'changes-publish-' + name + '.png'), Buffer.from(shot, 'base64'))
+  }
+  await capture('refused')
   await push.getByRole('button', { name: 'Cancel' }).click()
   writeFileSync(preReceive, '#!/bin/sh\nexit 0\n')
   const prePush = join(hooks, 'pre-push')
@@ -359,6 +364,101 @@ try {
   check('with several fetch addresses Pull is refused before fetching', refused.ok === false && commits(repo) === beforeSeveral)
   git(repo, ['config', '--replace-all', 'remote.origin.url', origin])
 
+  // Set a nonstandard default and start from the same tip in both checkouts.
+  git(repo, ['push', '-q', 'origin', 'refs/heads/main:refs/heads/trunk'])
+  git(origin, ['symbolic-ref', 'HEAD', 'refs/heads/trunk'])
+  git(repo, ['fetch', '-q', 'origin'])
+  git(repo, ['remote', 'set-head', 'origin', 'trunk'])
+  git(repo, ['merge', '--ff-only', 'refs/remotes/origin/' + branch])
+  const history = (action, folder = repo) => page.evaluate(async ([path, dialog]) =>
+    (await window.oyakata.changesPublishState(path, dialog))?.history, [folder, action])
+  check('a published tip cannot be amended', !await history('commit'))
+  git(repo, ['commit', '--allow-empty', '-qm', 'Keep this message'])
+  const original = commits(repo)
+  const amend = commitDialog.getByRole('button', { name: 'Amend last commit…' })
+  const amendDialog = page.getByRole('dialog', { name: 'Amend last commit?' })
+  const amendNow = amendDialog.getByRole('button', { name: 'Amend last commit', exact: true })
+  writeFileSync(join(repo, 'picked.txt'), 'new selection\n')
+  git(repo, ['add', 'picked.txt'])
+  await commit.click()
+  await amend.click()
+  await amendNow.waitFor()
+  check('amend waits for confirmation of the exact commit', commits(repo) === original &&
+    (await amendDialog.textContent()).includes(original.slice(0, 12)))
+  writeFileSync(join(repo, 'picked.txt'), 'revised selection\n')
+  git(repo, ['add', 'picked.txt'])
+  await amendNow.click()
+  await amendDialog.getByRole('alert').getByText(/branch or its changes changed/).waitFor()
+  check('amend refuses a changed selection', commits(repo) === original)
+  await amendDialog.getByRole('button', { name: 'Cancel' }).click()
+  writeFileSync(join(repo, 'picked.txt'), 'unstaged\n')
+  await commit.click()
+  await amend.click()
+  await capture('amend')
+  await amendNow.click()
+  await sidebar.getByText('Commit amended.', { exact: true }).waitFor()
+  check('a blank message keeps the old one and amend only takes staged changes',
+    git(repo, ['show', '-s', '--format=%s']) === 'Keep this message' &&
+    git(repo, ['show', 'HEAD:picked.txt']) === 'revised selection' &&
+    git(repo, ['rev-parse', 'HEAD^']) === commits(other))
+  await commit.click()
+  await message.fill('Updated subject')
+  await amend.click()
+  await amendNow.click()
+  await sidebar.getByText('Commit amended.', { exact: true }).waitFor()
+  check('a message-only amend leaves working edits out', git(repo, ['show', '-s', '--format=%s']) === 'Updated subject' &&
+    git(repo, ['show', 'HEAD:picked.txt']) === 'revised selection')
+  git(repo, ['push', '-q', 'origin', branch])
+  const remoteTip = () => git(origin, ['rev-parse', headRef])
+  const beforeRewrite = remoteTip()
+  check('a matching branch offers neither rewrite', !await history('commit') && !await history('push'))
+  git(repo, ['commit', '--amend', '-qm', 'Rewritten outside the panel'])
+  const openLease = async () => {
+    await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
+    await push.getByRole('button', { name: 'Force push with lease…' }).click()
+  }
+  const lease = page.getByRole('dialog', { name: 'Force push with lease?' })
+  const force = lease.getByRole('button', { name: 'Force push with lease', exact: true })
+  const cancelLease = lease.getByRole('button', { name: 'Cancel' })
+  await openLease()
+  await capture('lease')
+  const preview = await lease.textContent()
+  check('the lease confirmation identifies the destination and both tips, with Cancel focused',
+    preview.includes('origin/' + branch) && preview.includes(beforeRewrite.slice(0, 12)) &&
+    preview.includes(commits(repo).slice(0, 12)) && await cancelLease.evaluate((b) => b === document.activeElement))
+  await cancelLease.click()
+  check('cancel leaves origin alone', remoteTip() === beforeRewrite)
+  await openLease()
+  await force.click()
+  await sidebar.getByText('Branch pushed to origin.', { exact: true }).waitFor()
+  check('a confirmed rewrite updates the reviewed branch', remoteTip() === commits(repo) && remoteTip() !== beforeRewrite)
+  const commands = readFileSync(trace, 'utf8')
+  check('Git received the exact reviewed lease', commands.includes('"--force-with-lease=' + headRef + ':' + beforeRewrite + '"') &&
+    !commands.includes('"--force-with-lease"') && !commands.includes('"--force"'))
+
+  git(other, ['fetch', '-q', 'origin'])
+  git(other, ['merge', '--ff-only', 'refs/remotes/origin/' + branch])
+  git(repo, ['commit', '--amend', '-qm', 'Another rewrite'])
+  await openLease()
+  git(origin, ['symbolic-ref', 'HEAD', headRef])
+  await force.click()
+  await lease.getByRole('alert').getByText(/branch or its changes changed/).waitFor()
+  check('a changed default branch stops the push and hides the action even with a stale origin/HEAD',
+    remoteTip() === commits(other) && !await history('push'))
+  await cancelLease.click()
+  git(origin, ['symbolic-ref', 'HEAD', 'refs/heads/trunk'])
+  await openLease()
+  const peer = advance('peer.txt', 'peer work\n')
+  await force.click()
+  await lease.getByRole('alert').getByText(/branch or its changes changed/).waitFor()
+  check('a peer push stops a pending rewrite even before fetch', remoteTip() === peer)
+  git(repo, ['fetch', '-q', 'origin'])
+  await force.click()
+  await lease.getByRole('alert').getByText(/branch or its changes changed/).waitFor()
+  check('a background fetch cannot renew a lease or turn peer divergence into a rewrite',
+    remoteTip() === peer && !await history('push'))
+  await cancelLease.click()
+
   await page.locator('.pane .tab-title', { hasText: /^First checkout$/ }).click()
   await scope.selectOption('unstaged')
   await stage('initial.txt').click()
@@ -369,6 +469,7 @@ try {
   await sidebar.getByText('Commit created.', { exact: true }).waitFor()
   check('staging and committing also work in a repository with no previous commits',
     git(emptyRepo, ['show', '-s', '--format=%s']) === 'First commit')
+  check('main does not offer amend even without an origin', !await history('commit', emptyRepo))
 } finally {
   await app.close()
 }

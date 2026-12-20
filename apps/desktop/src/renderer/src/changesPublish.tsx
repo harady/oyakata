@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { commandKey } from '@oyakata/core'
 import type { ChangesPublishState, PublishResult, PullRequestDraft } from '../../shared/api'
 import { t } from './i18n'
@@ -63,7 +63,7 @@ export function ChangesPublish({ folder, disabled, onChanged, draftSessionId, re
   onAskAgent?: (message: string) => string | null
 }) {
   const [action, setAction] = useState<PublishAction>()
-  const [done, setDone] = useState<{ action: PublishAction | 'pull'; url?: string }>()
+  const [done, setDone] = useState<{ action: PublishAction | 'pull'; url?: string; amended?: boolean }>()
   const [again, setAgain] = useState(0)
   const [pulling, setPulling] = useState(false)
   const [pullError, setPullError] = useState<{ error: string; detail?: string }>()
@@ -109,15 +109,15 @@ export function ChangesPublish({ folder, disabled, onChanged, draftSessionId, re
       ))}
     </div>
     {done && <div className="changes-publish-status" role="status">
-      <span>{t(done.action === 'pull' ? PULLED : TEXT[done.action].done)}</span>
+      <span>{t(done.amended ? 'Commit amended.' : done.action === 'pull' ? PULLED : TEXT[done.action].done)}</span>
       {done.url && <button type="button" className="mini" onClick={() => window.open(done.url)}>{t('Open the pull request')}</button>}
     </div>}
     {pullError && <div className="changes-publish-error" role="alert">
       <p>{t(pullError.error)}</p>
       {pullError.detail && <pre>{pullError.detail}</pre>}
     </div>}
-    {action && <PublishDialog folder={folder} action={action} draftSessionId={draftSessionId} onAskAgent={onAskAgent} onClose={close} onDone={(result) => {
-      setDone({ action, url: result.url })
+    {action && <PublishDialog key={folder} folder={folder} action={action} draftSessionId={draftSessionId} onAskAgent={onAskAgent} onClose={close} onDone={(result, amended) => {
+      setDone({ action, url: result.url, amended })
       close()
       setAgain((n) => n + 1)
       onChanged()
@@ -131,11 +131,14 @@ function PublishDialog({ folder, action, draftSessionId, onAskAgent, onClose, on
   draftSessionId?: string
   onAskAgent?: (message: string) => string | null
   onClose: () => void
-  onDone: (result: Extract<PublishResult, { ok: true }>) => void
+  onDone: (result: Extract<PublishResult, { ok: true }>, amended: boolean) => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const title = useId()
   const [state, setState] = useState<ChangesPublishState>()
+  const [confirming, setConfirming] = useState(false)
+  const cancel = useRef<HTMLButtonElement>(null)
+  useEffect(() => { if (confirming) cancel.current?.focus() }, [confirming])
   const [draft, setDraft] = useState<PullRequestDraft>()
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
@@ -146,7 +149,7 @@ function PublishDialog({ folder, action, draftSessionId, onAskAgent, onClose, on
     let live = true
     const load = async () => {
       try {
-        const current = await window.oyakata.changesPublishState(folder)
+        const current = await window.oyakata.changesPublishState(folder, action === 'pr' ? undefined : action)
         if (!live) return
         if (!current) {
           setError('Open a local Git branch to use these actions.')
@@ -164,7 +167,7 @@ function PublishDialog({ folder, action, draftSessionId, onAskAgent, onClose, on
           else setError(prepared.error)
         } else if (action === 'push' && !current.origin) {
           setError('Set one push destination for origin first.')
-        } else if (action === 'commit' && !current.commitRevision) {
+        } else if (action === 'commit' && !current.commitRevision && !current.history) {
           setError(current.staged.length ? 'Finish the current Git operation before committing.' : 'Stage the changes you want to commit first.')
         }
       } catch {
@@ -211,17 +214,19 @@ function PublishDialog({ folder, action, draftSessionId, onAskAgent, onClose, on
       {t(drafting ? 'Writing a draft…' : 'Write a draft')}
     </button>
     : null
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (busy || !state || !canSubmit) return
+  const history = state?.history
+  const canRewrite = history && (history.kind === 'lease' || !!state?.staged.length || !!message.trim())
+  const submit = async () => {
+    if (busy || drafting || !state || (confirming ? !canRewrite : !canSubmit)) return
     setError('')
     setDetail('')
     setBusy(true)
     try {
-      const result = action === 'commit' && state.commitRevision ? await window.oyakata.commitStagedChanges(folder, state.commitRevision, message)
+      const result = confirming && history ? await window.oyakata.confirmHistoryChange(folder, history, message)
+        : action === 'commit' && state.commitRevision ? await window.oyakata.commitStagedChanges(folder, state.commitRevision, message)
         : action === 'push' ? await window.oyakata.pushChangesBranch(folder, state.revision)
         : draft ? await window.oyakata.publishChangesPullRequest(folder, state.revision, draft) : null
-      if (result?.ok) onDone(result)
+      if (result?.ok) onDone(result, confirming && action === 'commit')
       else {
         setError(result?.error ?? 'The Git operation failed.')
         setDetail((result && 'detail' in result && result.detail) || '')
@@ -234,18 +239,25 @@ function PublishDialog({ folder, action, draftSessionId, onAskAgent, onClose, on
   }
   return <dialog ref={dialog} className="modal changes-publish-dialog" aria-labelledby={title}
     onCancel={(event) => { event.preventDefault(); if (!busy) onClose() }}>
-    <form onSubmit={(event) => void submit(event)}>
+    <form onSubmit={(event) => { event.preventDefault(); if (!confirming) void submit() }}>
       <header className="modal-head">
-        <h1 id={title}>{t(TEXT[action].title)}</h1>
+        <h1 id={title}>{t(confirming ? action === 'commit' ? 'Amend last commit?' : 'Force push with lease?' : TEXT[action].title)}</h1>
         <button type="button" className="mini" aria-label={t('Close')} title={t('Close')} onClick={onClose} disabled={busy}>×</button>
       </header>
       {!state && !error && <p role="status">{t('Loading…')}</p>}
-      {state && action === 'commit' && state.commitRevision && <>
-        <p>{t('Staged changes on {branch}', { branch: state.branch })}</p>
-        <ul className="changes-publish-files">{state.staged.map((path) => <li key={path}>{path}</li>)}</ul>
-        {draftButton}
+      {confirming && state && history && (history.kind === 'amend'
+        ? <p>{t('Replace commit {head} on {branch}? A blank message keeps the previous message.', { head: history.head.slice(0, 12), branch: state.branch })}</p>
+        : <p>{t('Replace history on {branch} at {origin}? The tip will change from {before} to {after} (remote commits affected: {count}).', {
+          count: String(history.replaced), branch: `origin/${state.branch}`, origin: state.origin ?? '', before: history.expected.slice(0, 12), after: history.head.slice(0, 12),
+        })}</p>)}
+      {state && action === 'commit' && (state.commitRevision || history) && <>
+        {state.staged.length ? <>
+          <p>{t('Staged changes on {branch}', { branch: state.branch })}</p>
+          <ul className="changes-publish-files">{state.staged.map((path) => <li key={path}>{path}</li>)}</ul>
+          {!confirming && draftButton}
+        </> : <p>{t('Enter a new message to amend the last commit.')}</p>}
         <label>{t('Commit message')}
-          <textarea autoFocus rows={4} maxLength={16000} value={message} disabled={busy || drafting}
+          <textarea autoFocus rows={4} maxLength={16000} value={message} readOnly={confirming} disabled={busy || drafting}
             onChange={(event) => setMessage(event.currentTarget.value)}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && commandKey(event) && !event.nativeEvent.isComposing && event.keyCode !== 229) {
@@ -255,7 +267,11 @@ function PublishDialog({ folder, action, draftSessionId, onAskAgent, onClose, on
             }} />
         </label>
       </>}
-      {state && action === 'push' && state.origin && <p>{t('Push {branch} to origin at {origin}?', { branch: state.branch, origin: state.origin })}</p>}
+      {state && action === 'push' && state.origin && !confirming && <p>{t('Push {branch} to origin at {origin}?', { branch: state.branch, origin: state.origin })}</p>}
+      {history && !confirming && <button type="button" className="mini" disabled={!canRewrite || busy || drafting}
+        onClick={() => { setError(''); setDetail(''); setConfirming(true) }}>
+        {t(history.kind === 'amend' ? 'Amend last commit…' : 'Force push with lease…')}
+      </button>}
       {state && action === 'pr' && !draft && !error && <p role="status">{t('Reading the GitHub account…')}</p>}
       {state && action === 'pr' && draft && <>
         <p>{t('This will be posted to GitHub as @{login} using gh.', { login: draft.login })}</p>
@@ -276,8 +292,10 @@ function PublishDialog({ folder, action, draftSessionId, onAskAgent, onClose, on
         {detail && onAskAgent && (action === 'commit' || action === 'push') && <button type="button" className="mini" onClick={askToFix}>{t('Ask the agent to fix this')}</button>}
       </div>}
       <footer className="changes-publish-actions">
-        <button type="button" className="mini" disabled={busy} onClick={onClose}>{t('Cancel')}</button>
-        <button type="submit" className="primary" disabled={!canSubmit || busy || drafting}>{t(busy ? 'Working…' : TEXT[action].submit)}</button>
+        <button ref={cancel} type="button" className="mini" disabled={busy} onClick={onClose}>{t('Cancel')}</button>
+        {confirming ? <button key="rewrite" type="button" className="mini" disabled={!canRewrite || busy} onClick={() => void submit()}>
+          {t(busy ? 'Working…' : action === 'commit' ? 'Amend last commit' : 'Force push with lease')}
+        </button> : <button key="normal" type="submit" className="primary" disabled={!canSubmit || busy || drafting}>{t(busy ? 'Working…' : TEXT[action].submit)}</button>}
       </footer>
     </form>
   </dialog>
