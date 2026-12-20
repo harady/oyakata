@@ -96,8 +96,11 @@ jobs:
           - system: macos
             runner: macos-latest
             script: release:mac:signed # in a release only with the certificate (see the top)
+          # An older Ubuntu on purpose: the terminal library is built here, against this system's C
+          # library, and a program built against a newer one does not start on an older system
+          # (v0.1.20 built on the newest asked for glibc 2.42 and did not start on Ubuntu 24.04, which has 2.39).
           - system: linux
-            runner: ubuntu-latest
+            runner: ubuntu-22.04
             script: release:linux
     runs-on: ${{ matrix.runner }}
     # Only releases need the signing secrets. Build-only runs can start on any branch.
