@@ -292,3 +292,16 @@ test('shortcuts that the editor and the page handle where the key is pressed fol
   // The three can be chosen, and taken keys are refused.
   assert.equal(validShortcutKeyChoices({ copyPageUrl: 'Ctrl+Alt+U', referenceSelection: 'Ctrl+Alt+U' })?.referenceSelection, undefined)
 })
+
+test('the list names each key once, for this computer: none writes the Mac key beside the Ctrl one', () => {
+  for (const shortcut of SHORTCUTS) {
+    assert.ok(!/\bCmd\+/.test(shortcut.keys), `${shortcut.label}: ${shortcut.keys}`)
+  }
+  // Written once, it reads as this computer's keys: Command on a Mac, Ctrl elsewhere.
+  for (const id of ['goToLine', 'copyPageUrl', 'annotateBrowser']) {
+    const keys = SHORTCUTS.find((s) => s.id === id)!.keys
+    assert.ok(!keys.includes(' / '), keys)
+    assert.ok(keysForPlatform(keys, true).includes('⌘'))
+    assert.equal(keysForPlatform(keys, false), keys)
+  }
+})

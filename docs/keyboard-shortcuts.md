@@ -57,10 +57,10 @@ With the keyboard on a tab, the Menu key or Shift+F10 opens the tab's menu (the 
 | Ctrl+Shift+A | Add a note on the change shown (with the diff in focus) |
 | C | Add a note on a diff line |
 | Ctrl+Enter or Cmd+Enter | Send the notes to the agent working in the folder (with the changes in focus) |
-| Ctrl+L or Cmd+L | Go to line in the editor |
+| Ctrl+L | Go to line in the editor |
 | Alt+K | Reference the lines selected in the editor in the chat (the file must be saved) |
-| Ctrl+Shift+C or Shift+Cmd+C | Copy the page URL (in the browser) |
-| Ctrl+Shift+S or Shift+Cmd+S | Pick a part of the page (in the browser) |
+| Ctrl+Shift+C | Copy the page URL (in the browser) |
+| Ctrl+Shift+S | Pick a part of the page (in the browser) |
 
 ## Chat
 
