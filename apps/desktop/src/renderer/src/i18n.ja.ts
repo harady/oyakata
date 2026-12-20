@@ -1263,6 +1263,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Laptop L': 'ノート PC L',
   Desktop: 'デスクトップ',
   'Developer tools': '開発者ツール',
+  'Next area: sidebar, conversation, message box, side panel': '次の領域（サイドバー・会話・入力欄・横のパネル）',
+  'Previous area': '前の領域',
   Window: 'ウィンドウ',
   Minimize: '最小化',
   Maximize: '最大化',

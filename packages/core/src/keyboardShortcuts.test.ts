@@ -67,6 +67,10 @@ test('each shortcut is matched by its keys', () => {
   assert.equal(matchShortcut(press('/', 'Slash')), 'shortcuts')
   assert.equal(matchShortcut(press('F12', 'F12', { ctrlKey: false })), 'devTools')
   assert.equal(matchShortcut(press('F11', 'F11', { ctrlKey: false })), 'fullScreen')
+  assert.equal(matchShortcut(press('F6', 'F6', { ctrlKey: false })), 'nextArea')
+  assert.equal(matchShortcut(press('F6', 'F6', { ctrlKey: false, shiftKey: true })), 'previousArea')
+  assert.equal(matchShortcut(press('F6', 'F6', { ctrlKey: true })), null)
+  assert.equal(matchShortcut(press('F6', 'F6', { ctrlKey: false, altKey: true })), null)
   // Plain typing and other modifiers are left alone.
   assert.equal(matchShortcut(press('n', 'KeyN', { ctrlKey: false })), null)
   assert.equal(matchShortcut(press('n', 'KeyN', { altKey: true })), null)
