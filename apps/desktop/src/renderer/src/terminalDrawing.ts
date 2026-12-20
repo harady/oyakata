@@ -236,19 +236,19 @@ export function makeDrawing(session: Session, e: Entry): Drawing {
     term.clearSelection()
     return false
   }
-  term.attachCustomKeyEventHandler((e) => {
+  term.attachCustomKeyEventHandler((key) => {
     // An agent's prompt takes Alt+Enter (ESC, then Enter) as a new line, where a plain Enter sends the
     // message and a terminal gives Shift+Enter the same code as Enter. A shell keeps Shift+Enter as it was,
     // and so does the shell an agent leaves open in its pane (the terminal printed that the agent ended).
     // Only the key's press is changed, so the terminal's own Enter is not sent after it.
-    if (session.vendor !== 'shell' && !e.agentEnded && isTerminalShiftEnter(e) && !composing.has(session.id)) {
-      if (e.type === 'keydown') {
-        e.preventDefault()
+    if (session.vendor !== 'shell' && !e.agentEnded && isTerminalShiftEnter(key) && !composing.has(session.id)) {
+      if (key.type === 'keydown') {
+        key.preventDefault()
         term.input('\x1b\r', true)
       }
       return false
     }
-    return platformKey(e)
+    return platformKey(key)
   })
   const mutedReplies = muteReplayReplies(term, () => replaying(d))
   // Prefer the live prompt: editing and history can change its contents without typing text.
