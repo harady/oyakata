@@ -201,7 +201,7 @@ const say = (text) => {
   out({ type: 'stream_event', event: { type: 'message_start', message: { id: m } } })
   out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } })
   record({ type: 'assistant', uuid: 'a' + n, message: { id: m, role: 'assistant', content: [{ type: 'text', text }] } })
-  out({ type: 'assistant', parent_tool_use_id: null, message: { id: m, model: 'claude-sample', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, cache_read_input_tokens: 41000, output_tokens: 90 } } })
+  out({ type: 'assistant', parent_tool_use_id: null, message: { id: m, model: 'claude-sample', role: 'assistant', content: [{ type: 'text', text }] } })
 }
 let turns = 0
 let rest = ''
@@ -224,8 +224,7 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
       tool('Bash', { command: 'pnpm test orders', description: words.runTests }, '12 passed')
       say(words.apiDone)
       const now = Math.floor(Date.now() / 1000)
-      out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'seven_day', resetsAt: now + 4 * 86400, unifiedWindows: { five_hour: { utilization: 0.18, resetsAt: now + 3 * 3600 }, seven_day: { utilization: 0.42, resetsAt: now + 4 * 86400 } } } })
-      out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed', modelUsage: { 'claude-sample': { contextWindow: 200000 } } })
+      out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
       await hook('Stop')
     } else {
       tool('Read', { file_path: 'src/orders/count.ts' }, 'export function countOrders() { … }')
@@ -263,7 +262,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     rest = rest.slice(i + 1)
     if (m.method === 'initialize') send({ id: m.id, result: { userAgent: 'sample/0.173.0' } })
     else if (m.method === 'account/read') send({ id: m.id, result: { account: { type: 'chatgpt' } } })
-    else if (m.method === 'account/rateLimits/read') send({ id: m.id, result: { rateLimits: { limitId: 'codex', primary: { usedPercent: 27, windowDurationMins: 10080, resetsAt: Math.floor(Date.now() / 1000) + 5 * 86400 }, secondary: null } } })
+    else if (m.method === 'account/rateLimits/read') send({ id: m.id, result: { rateLimits: { limitId: 'codex', primary: null, secondary: null } } })
     else if (m.method === 'thread/start' || m.method === 'thread/resume') {
       record({ id: threadId, cwd: m.params.cwd, originator: 'codex_cli_rs', cli_version: '0.173.0' }, 'session_meta')
       send({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'gpt-sample', sandbox: { type: 'workspaceWrite' }, approvalPolicy: 'on-request' } })
