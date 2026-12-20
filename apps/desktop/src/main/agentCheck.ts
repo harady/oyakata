@@ -23,6 +23,7 @@ import {
   parseClaudePlanText,
   parseCodexModelsCache,
   parseGrokModelsCache,
+  parseLoginExpiry,
   parseSignIn,
   sessionEnv,
   signInCheckArgs,
@@ -127,6 +128,8 @@ export async function checkAgent(vendor: VendorId, command: string, force = fals
   const { models, defaults } = readVendorFiles(vendor, probe.output, cwd, codexModels, account)
   const check: AgentCheck = { vendor, command, installed: probe.installed, signIn: probe.signIn, readiness: agentReadiness(vendor, probe), models, defaults }
   if (probe.detail) check.detail = probe.detail
+  const loginExpiresAt = parseLoginExpiry(vendor, probe.output)
+  if (loginExpiresAt !== undefined) check.loginExpiresAt = loginExpiresAt
   if (probe.timedOut) check.timedOut = true
   if (renewing) check.renewing = true
   // Its program is here but it was not asked about sign-in: that is "not asked yet", not "could not tell".

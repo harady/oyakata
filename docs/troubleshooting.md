@@ -66,6 +66,10 @@ Agents connect to their vendors themselves. Oyakata has no proxy setting of its 
 1. Run the agent in the terminal where you normally use it. If it cannot connect there either, ask the vendor's guide or your network's administrator.
 2. If it works there but not in Oyakata, that terminal probably sets variables Oyakata does not have. Put the ones your agent's vendor documents (often `HTTPS_PROXY`) under **Environment variables** for the agent in **Settings → Agents**, one `NAME=value` a line, and start a new session. They are saved as plain text, so keep passwords and keys out.
 
+## Claude sessions stopped at once, or a bar says the Claude sign-in ends
+
+Claude's sign-in lasts a limited time (a few weeks). In the last 3 days Oyakata shows a bar above a Claude session once a day with the date it ends. Choose **Sign in** and finish the sign-in in the terminal before then; when it ends, every Claude session stops until you sign in again. The bar needs a Claude Code that names the date; with an older one, nothing is shown.
+
 ## A folder on the network or inside WSL does not work
 
 Oyakata does not read paths that start with `\\`, which includes network shares and a WSL distribution's `\\wsl.localhost\...`. Use a folder on a drive of this computer. [Using Oyakata with WSL](wsl.md) says what works with WSL.

@@ -4,6 +4,9 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+- A Claude session shows a bar in the last 3 days before the Claude sign-in ends, once a day: it says the date, and **Sign in** starts the usual sign-in. Nothing new runs on a timer; it reads the answer of the sign-in check the app already has.
+
 ## [0.1.21] - 2026-12-20
 
 ### Added
