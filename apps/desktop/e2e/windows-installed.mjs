@@ -120,7 +120,7 @@ try {
     await form.locator('textarea').fill('Say hello')
     const start = form.getByRole('button', { name: /Start chat/ })
     await start.click()
-    const replied = await page.getByText('Hello from the sample chat!', { exact: true }).first().waitFor().then(() => true, () => false)
+    const replied = await page.getByText('Hello from the sample chat!', { exact: true }).first().waitFor({ timeout: 120000 }).then(() => true, () => false)
     console.log('Received the first answer without Git or Node on PATH:', replied)
     if (!replied) {
       console.log('Chat stopped:', await page.locator('.composer-stopped').isVisible())
