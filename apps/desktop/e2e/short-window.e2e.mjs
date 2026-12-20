@@ -267,13 +267,13 @@ for (const language of ['en', 'ja']) {
       await page.locator('.new-page button.new-bot').click()
       const botDialog = page.locator('dialog.create-bot')
       await botDialog.waitFor()
-      await botDialog.locator('textarea, input[type=text]').first().fill('Morning news reader with a long name')
+      await botDialog.getByLabel(language === 'ja' ? '名前' : 'Name', { exact: true }).fill('Morning news reader with a long name')
       await look('the Create a bot dialog', 'dialog.create-bot')
       if (width === SIZES[SIZES.length - 1][0]) {
         // Made, the bot is listed in the sidebar under its long name.
-        await botDialog.locator('textarea').last().fill('Read the news every morning.')
+        await botDialog.getByLabel(language === 'ja' ? '役目' : 'Role', { exact: true }).fill('Read the news every morning.')
         await botDialog.locator('footer button.primary').click()
-        await page.locator('.side-section.bots button.workbench.bot').first().waitFor({ timeout: 30_000 })
+        await page.locator('.side-section.bots button.workbench.bot').first().waitFor({ timeout: 30_000 }).catch(async (error) => { throw new Error(`${error.message}\nThe dialog says: ${(await botDialog.innerText().catch(() => 'nothing: it is gone')).slice(-300)}`) })
         await look('the bot list in the sidebar')
         await page.locator('.sidebar .session', { hasText: 'Frontend' }).first().click()
       } else {
