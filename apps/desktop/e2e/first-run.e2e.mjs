@@ -183,6 +183,15 @@ try {
   check('one signed out says so', (await hint('Codex')).includes('Not signed in'))
   check('one whose check gives no answer says it could not be checked', (await hint('Grok')).includes('Could not check'))
   check('one not here says it is not installed', (await hint('Antigravity')).includes('Not installed'))
+  // In a narrow pane the name stays whole: what is said of the agent goes under it.
+  const narrow = await agents.getByRole('radio', { name: /Antigravity/ }).evaluate((row) => {
+    row.style.width = '150px'
+    const label = row.querySelector('.pi-label')
+    const said = { whole: label.scrollWidth <= label.clientWidth, under: row.querySelector('.pi-hint').offsetTop > label.offsetTop }
+    row.style.width = ''
+    return said
+  })
+  check('a narrow list keeps the whole name, with the note under it', narrow.whole && narrow.under, JSON.stringify(narrow))
   // Chosen, one that cannot start yet says what to do next, with the vendor's own page; the app runs none of it.
   const next = page.locator('.new-page .agent-next')
   check('one ready needs no next step', (await next.count()) === 0)
