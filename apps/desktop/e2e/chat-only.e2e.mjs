@@ -989,7 +989,7 @@ try {
   check('taking back a queued message leaves the denial reason alone', (await reason.inputValue()) === 'Show the diff first.')
   await explain.click()
   check('the stream receives the denial reason with the decision', await until(async () =>
-    (await page.locator('.chat-list').innerText()).includes('Did not write it: Show the diff first. (the hook left it).')))
+    (await page.locator('.chat-list').innerText()).includes('Did not write it: The user declined this in Oyakata and said: Show the diff first. (the hook left it).')))
   await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
 
   // A subagent in the background asks: the session's turns end, and its question waits.
