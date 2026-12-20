@@ -766,6 +766,8 @@ export const ja: Readonly<Record<string, string>> = {
   'No keyboard shortcuts found': '該当するキーボードショートカットが見つかりません',
   'Jump to a session': 'セッションへ移動',
   'Your turn': 'あなたの番',
+  'Your turn in {name}.': '{name} があなたの番です。',
+  '{name} finished.': '{name} が完了しました。',
   'Nothing is waiting for you.': '返事を待っているセッションはありません。',
   'Keep paused': '止めたままにする',
   'Not looking around': '見回りを止めました',

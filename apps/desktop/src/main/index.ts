@@ -718,6 +718,14 @@ app.whenReady().then(async () => {
       return (terminal !== undefined && inFront(terminal.win)) || openWindows().some((w) => workbenchShowsSession(w, id) && inFront(w.win))
     },
     notify: showNotification,
+    announce: (changes) => {
+      // Every workbench sees the same statuses. Only the foreground window should speak.
+      const front = openWindows().find(w => inFront(w.win))
+      if (!front) return
+      const visible = changes.filter(change => change.reason === 'needs-you' ||
+        !listBots().some(bot => bot.workSessionId === change.sessionId))
+      if (visible.length) front.win.webContents.send('attention:announce', visible)
+    },
     // Take the phone's snapshot after noteStatus has applied the new unread mark.
     push: (note) => queueMicrotask(() => mobilePush(note)),
     sound: () => {

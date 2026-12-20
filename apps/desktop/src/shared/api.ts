@@ -551,6 +551,12 @@ export interface MemorySnapshot {
   appWorkingSetBytes: number | null
 }
 
+export interface SessionAnnouncement {
+  sessionId: string
+  title: string
+  reason: import('@oyakata/core').Attention
+}
+
 export interface OyakataApi {
   projectTools(folder: string): Promise<ProjectTools | null>
   /** Claude Code's MCP servers in a folder, as its own `claude mcp list` reports them (it checks each one). */
@@ -1040,6 +1046,7 @@ export interface OyakataApi {
   clearUnread(): void
   /** The unread marks and each session's last activity, as the main process keeps them, on each change. */
   onAttention(listener: (marks: AttentionMarks) => void): () => void
+  onSessionAnnouncements(listener: (changes: SessionAnnouncement[]) => void): () => void
   /** Where a dropped or pasted file is on this computer; empty when it has no file (a pasted screenshot). */
   pathForFile(file: File): string
   /** Saves a pasted image that has no file, and returns where; null when it is not an image this accepts. */
