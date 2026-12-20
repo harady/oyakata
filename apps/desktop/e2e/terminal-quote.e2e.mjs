@@ -76,8 +76,17 @@ try {
   check('the output is shown', await until(async () => /result 42 ok/.test(await rows())), (await rows()).slice(-120))
   check('nothing is offered while nothing is selected', (await offer.count()) === 0)
 
-  const line = page.locator('.pane .pane-body:not(.hidden) .xterm-rows > div', { hasText: 'result 42 ok' }).last()
-  await line.click({ clickCount: 3 })
+  // Triple click on the row, by where it is: the rows are redrawn as output arrives, so a locator never finds one still.
+  const tripleClickRow = async (word) => {
+    const at = await page.evaluate((w) => {
+      const rows = [...document.querySelectorAll('.pane .pane-body:not(.hidden) .xterm-rows > div')].filter((r) => r.textContent.includes(w))
+      const r = rows[rows.length - 1]?.getBoundingClientRect()
+      return r ? { x: r.left + 20, y: r.top + r.height / 2 } : null
+    }, word)
+    if (!at) throw new Error(`No row shows "${word}"`)
+    await page.mouse.click(at.x, at.y, { clickCount: 3 })
+  }
+  await tripleClickRow('result 42 ok')
   check('text selected in the terminal offers Add to chat', await offer.waitFor({ timeout: 5_000 }).then(() => true, () => false))
   await offer.click()
   check('the quote is put in the chat box, unsent, and the chat is shown', await until(async () => (await box.inputValue()) === '> result 42 ok\n\n'), JSON.stringify(await box.inputValue().catch(() => null)))
@@ -97,7 +106,7 @@ try {
   await page.keyboard.type(process.platform === 'win32' ? 'Write-Output "alone $(6*7) here"' : 'echo "alone $((6*7)) here"')
   await page.keyboard.press('Enter')
   await until(async () => /alone 42 here/.test(await rows()))
-  await page.locator('.pane .pane-body:not(.hidden) .xterm-rows > div', { hasText: 'alone 42 here' }).last().click({ clickCount: 3 })
+  await tripleClickRow('alone 42 here')
   await sleep(800)
   check('with no chat in the workbench, nothing is offered', (await offer.count()) === 0)
 } finally {
