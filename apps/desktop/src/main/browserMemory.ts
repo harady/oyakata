@@ -15,11 +15,12 @@ const watchEdits = `(() => {
 // Skip editors, embedded documents and controls even when no edit was observed. Custom
 // elements may have closed shadow trees, and a muted movie may never have made a sound.
 const inspect = `(() => {
-  if (window.edited !== false || document.readyState !== 'complete' || document.designMode !== 'off' ||
+  // Replacing a guest loses its tab's session storage. Check only the count, never keys or values.
+  if (window.sessionStorage.length !== 0 || window.edited !== false || document.readyState !== 'complete' || document.designMode !== 'off' ||
       document.querySelector('iframe,frame,object,embed,canvas,input:not([type=hidden]),textarea,select,[contenteditable],[role=textbox]')) return null
   for (const element of document.querySelectorAll('*')) {
     if (element.shadowRoot || element.localName.includes('-')) return null
-    if (element instanceof HTMLMediaElement && (!element.paused || element.srcObject)) return null
+    if (element instanceof HTMLMediaElement && (!element.paused || element.srcObject || element.currentTime !== 0)) return null
   }
   return { x: window.scrollX, y: window.scrollY }
 })()`

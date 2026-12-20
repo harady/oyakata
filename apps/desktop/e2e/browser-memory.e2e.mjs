@@ -97,6 +97,29 @@ try {
   assert.equal(await inPage('current', 'document.querySelector("textarea").value'), 'draft')
   assert.equal((await guests()).length, 2)
   console.log('PASS the visible page and draft stay loaded, other tabs stay asleep')
+
+  // Each background tab has just one reason to stay. The visible tab still holds the draft.
+  await inPage('one', "sessionStorage.setItem('step', 'confirm')")
+  const media = [['two', 'audio'], ['three', 'video']]
+  for (const [id, tag] of media) {
+    await tab(id).click()
+    await until('the ' + tag + ' page returns', async () => await inPage(id, 'document.readyState') === 'complete')
+    // Set a playback position without starting playback or triggering the playing-media guard.
+    await inPage(id, `document.body.appendChild(document.createElement('${tag}')).currentTime = 12`)
+  }
+  await tab('current').click()
+  await win.clock.fastForward(5 * hour)
+  await wait(500)
+  assert.equal(await inPage('one', "sessionStorage.getItem('step')"), 'confirm')
+  for (const [id, tag] of media) {
+    assert.deepEqual(await inPage(id, `[document.querySelector('${tag}').paused, document.querySelector('${tag}').currentTime]`), [true, 12])
+  }
+  console.log('PASS session storage and paused audio and video positions survive the idle interval')
+
+  await inPage('one', "sessionStorage.removeItem('step')")
+  for (const [id, tag] of media) await inPage(id, `document.querySelector('${tag}').currentTime = 0`)
+  await win.clock.fastForward(6 * 60_000)
+  await until('the next check releases all three tabs once their state is cleared', async () => (await guests()).length === 1)
 } finally {
   await closeApp(app)
   server.close()
