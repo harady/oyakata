@@ -157,19 +157,6 @@ function zoomOf(pageId: string): number {
   return (fitFactors.get(pageId) ?? 1) * (userZooms.get(pageId) ?? 1)
 }
 
-/**
- * The browser keeps one zoom per site for all its pages, so a page zoomed alone moves the other pages
- * of the same site with it: each of them is put back to its own zoom.
- */
-function restoreOthers(pageId: string): void {
-  const origin = browserOrigin(navs.get(pageId)?.url ?? '')
-  if (!origin) return
-  for (const [id, view] of views) {
-    if (id === pageId || !ready.has(id) || browserOrigin(navs.get(id)?.url ?? '') !== origin) continue
-    view.setZoomFactor(zoomOf(id))
-  }
-}
-
 /** Steps this page's own zoom (null: back to 100%). */
 function stepPageZoom(pageId: string, step: 1 | -1 | null): void {
   const view = views.get(pageId)
@@ -186,7 +173,6 @@ function stepPageZoom(pageId: string, step: 1 | -1 | null): void {
   else {
     fitFactors.delete(pageId)
     view.setZoomFactor(next)
-    restoreOthers(pageId)
   }
 }
 
@@ -209,7 +195,6 @@ async function fitPageWidth(view: WebviewElement, on: boolean, pageId: string): 
     if (!on) {
       fitFactors.delete(pageId)
       view.setZoomFactor(userZooms.get(pageId) ?? 1)
-      restoreOthers(pageId)
       return
     }
     // Measured once the page is at its own size again, so that it lays itself out as it does unshrunk.
@@ -226,7 +211,6 @@ async function fitPageWidth(view: WebviewElement, on: boolean, pageId: string): 
     if (factor === 1) fitFactors.delete(pageId)
     else fitFactors.set(pageId, factor)
     view.setZoomFactor(zoomOf(pageId))
-    restoreOthers(pageId)
     view.dataset.shrink = `${width}/${pane}=${factor.toFixed(3)}`
   } catch {
     // The page went, or is not loaded yet: it is fitted again when it stops loading.
@@ -524,12 +508,14 @@ function PageFrame(props: { page: BrowserPage; partition: string; rect: Rect | n
       watch.disconnect()
     }
   }, [page.id, shrink, nav.url, nav.loading])
-  // A page keeps its own zoom through its loads, whatever the site's zoom was left at by another page.
+  // The browser keeps one zoom per site, shared by its pages: a page is put back to its own zoom when it is
+  // shown and as it loads, so that zooming another page of the site does not leave it zoomed.
+  const shown = props.rect !== null
   useEffect(() => {
     const view = views.get(page.id)
-    if (!view || !ready.has(page.id) || nav.loading || shrinkRef.current || shrunk.current) return
+    if (!shown || !view || !ready.has(page.id) || nav.loading || shrinkRef.current || shrunk.current) return
     view.setZoomFactor(userZooms.get(page.id) ?? 1)
-  }, [page.id, nav.url, nav.loading])
+  }, [page.id, shown, nav.url, nav.loading])
   const r = props.rect
   const lastRect = useRef<Rect | null>(null)
   if (r) lastRect.current = r
