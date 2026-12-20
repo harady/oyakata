@@ -66,7 +66,7 @@ for (const label of ['cold', 'warm']) {
 // A copy of the stand-in that writes a time stamp at its start and at every request.
 let source = readFileSync(ps, 'utf8')
 const mark = "function Mark($m) { Add-Content -LiteralPath $env:PROBE_LOG -Value ('{0} {1}' -f [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(), $m) }\r\nMark ('start ' + ($args -join ' '))\r\n"
-source = source.replace('$ErrorActionPreference', mark + '$ErrorActionPreference').replace('$request = $line | ConvertFrom-Json', '$request = $line | ConvertFrom-Json; Mark (\'request \' + $request.method)')
+source = source.replace('$ErrorActionPreference', mark + '$ErrorActionPreference').replace('function Write-Frame', 'Mark \'after-get-command\'\r\nfunction Write-Frame').replace('while ($null -ne', 'Mark \'before-loop\'\r\nwhile ($null -ne').replace('$request = $line | ConvertFrom-Json', '$request = $line | ConvertFrom-Json; Mark (\'request \' + $request.method)')
 const timed = join(root, 'timed-chat.ps1')
 writeFileSync(timed, source)
 
@@ -125,6 +125,29 @@ try {
   log('shell pid', pid1, 'hosts', hosts1.join(','))
   for (const f of existsSync(join(data, 'host')) ? walk(join(data, 'host')) : []) log('host file', machine(f), f.slice(data.length + 1))
 
+  // 3. Close the app. Does the shell go on, and is it the same one after opening again?
+  await quit(a)
+  await wait(2000)
+  const hosts2 = hostsRunning()
+  log('after closing the app: hosts', hosts2.join(',') || 'none')
+  a = await open()
+  try {
+    await a.page.locator('.pane .xterm').first().waitFor({ timeout: 20000 })
+    await until(async () => (await screen(a.page)).length > 0, 'No terminal text')
+    log('shell after reopening: terminal text', Date.now() - a.t0, 'ms after start')
+    const kept = await until(async () => /pid=\d+/.test(await screen(a.page)), 'Earlier output not shown again', 20).then(() => true, () => false)
+    await a.page.locator('.pane .xterm').first().click()
+    await a.page.keyboard.type('"again=$env:KEPT pid=$PID"')
+    await a.page.keyboard.press('Enter')
+    await until(async () => /again=\S* pid=\d+/.test(await screen(a.page)), 'The shell did not answer after reopening', 60)
+    const after = (await screen(a.page)).match(/again=(\S*) pid=(\d+)/)
+    log('earlier output shown again:', kept)
+    log('same shell after reopening:', after[2] === pid1, 'pid', after[2], 'variable kept:', after[1] === 'same-shell', 'hosts', hostsRunning().join(','))
+  } catch (e) {
+    log('shell after reopening: not shown;', String(e.message).split('\n')[0])
+    log('pane text:', JSON.stringify((await a.page.locator('.pane').first().innerText()).slice(0, 600)))
+    log('hosts', hostsRunning().join(','))
+  }
   // 2. The first answer of a chat, with the time of each step.
   await a.page.getByRole('button', { name: '＋ New session', exact: true }).click()
   const form = a.page.locator('.new-page')
@@ -134,7 +157,7 @@ try {
   const clicked = Date.now()
   await form.getByRole('button', { name: /Start chat/ }).click()
   log('chat: Start chat clicked')
-  await a.page.getByText('Hello from the sample chat!', { exact: true }).first().waitFor({ timeout: 180000 })
+  await a.page.getByText('Hello from the sample chat!', { exact: true }).first().waitFor({ timeout: 120000 }).catch(async e => { console.log('probe log', existsSync(probeLog) ? readFileSync(probeLog, 'utf8') : 'none'); console.log('page', JSON.stringify((await a.page.locator('body').innerText()).slice(0, 800))); throw e })
   const answered = Date.now()
   log('chat: answer shown', answered - clicked, 'ms after the click')
   for (const line of existsSync(probeLog) ? readFileSync(probeLog, 'utf8').trim().split(/\r?\n/) : []) {
@@ -142,23 +165,6 @@ try {
     log('stand-in:', rest.join(' '), Number(ms) - clicked, 'ms after the click')
   }
 
-  // 3. Close the app. Does the shell go on, and is it the same one after opening again?
-  await quit(a)
-  await wait(2000)
-  const hosts2 = hostsRunning()
-  log('after closing the app: hosts', hosts2.join(',') || 'none')
-  a = await open()
-  await a.page.locator('.pane .xterm').first().waitFor()
-  await until(async () => (await screen(a.page)).length > 0, 'No terminal text')
-  log('shell after reopening: terminal text', Date.now() - a.t0, 'ms after start')
-  const kept = await until(async () => /pid=\d+/.test(await screen(a.page)), 'Earlier output not shown again', 20).then(() => true, () => false)
-  await a.page.locator('.pane .xterm').first().click()
-  await a.page.keyboard.type('"again=$env:KEPT pid=$PID"')
-  await a.page.keyboard.press('Enter')
-  await until(async () => /again=\S* pid=\d+/.test(await screen(a.page)), 'The shell did not answer after reopening', 60)
-  const after = (await screen(a.page)).match(/again=(\S*) pid=(\d+)/)
-  log('earlier output shown again:', kept)
-  log('same shell after reopening:', after[2] === pid1, 'pid', after[2], 'variable kept:', after[1] === 'same-shell', 'hosts', hostsRunning().join(','))
   await quit(a)
 } finally {
   const remove = join(installed, 'Uninstall Oyakata.exe')
