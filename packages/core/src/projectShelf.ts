@@ -63,28 +63,47 @@ export interface ShelvedGroups {
   shown: SessionGroup[]
   /** The archived projects that have sessions in the list. */
   archived: SessionGroup[]
-  /** The shelf without the projects that came back, a session having been started in them since. The same object when none did. */
+  /** The shelf without the projects that came back. The same object when none did. */
   shelf: ProjectShelf
 }
 
 /**
- * Splits the groups of the list by the shelf. `canShelve` says which groups are projects (the others are
- * left as they are). A project that is not among the groups now (narrowed away by a filter, or with no
- * session) keeps its place on the shelf.
+ * The archived projects that come back: one with a session started since it was archived, or with one
+ * that runs again (an old session resumed). `groups` are the whole projects, not narrowed by a filter, so
+ * that a session out of sight still counts.
  */
-export function shelveGroups(groups: readonly SessionGroup[], shelf: ProjectShelf, canShelve: (group: SessionGroup) => boolean): ShelvedGroups {
-  const archived: SessionGroup[] = []
-  const open: SessionGroup[] = []
-  const back: string[] = []
+export function projectsComingBack(
+  groups: readonly SessionGroup[],
+  shelf: ProjectShelf,
+  canShelve: (group: SessionGroup) => boolean,
+  statusOf: (id: string) => SessionStatus,
+): Set<string> {
+  const back = new Set<string>()
   for (const group of groups) {
     const before = canShelve(group) ? shelf.archived[group.key] : undefined
-    if (!before) open.push(group)
-    else if (group.sessions.some((s) => !before.includes(s.id))) {
-      open.push(group)
-      back.push(group.key)
-    } else archived.push(group)
+    if (before && group.sessions.some((s) => !before.includes(s.id) || sessionRuns(statusOf(s.id)))) back.add(group.key)
+  }
+  return back
+}
+
+/**
+ * Splits the groups of the list by the shelf. `canShelve` says which groups are projects (the others are
+ * left as they are); `back` are the projects that come back (see `projectsComingBack`). A project that is
+ * not among the groups now (narrowed away by a filter, or with no session) keeps its place on the shelf.
+ */
+export function shelveGroups(
+  groups: readonly SessionGroup[],
+  shelf: ProjectShelf,
+  canShelve: (group: SessionGroup) => boolean,
+  back: ReadonlySet<string> = new Set(),
+): ShelvedGroups {
+  const archived: SessionGroup[] = []
+  const open: SessionGroup[] = []
+  for (const group of groups) {
+    if (canShelve(group) && shelf.archived[group.key] && !back.has(group.key)) archived.push(group)
+    else open.push(group)
   }
   const pinned = new Set(shelf.pinned)
   const shown = [...open.filter((g) => canShelve(g) && pinned.has(g.key)), ...open.filter((g) => !(canShelve(g) && pinned.has(g.key)))]
-  return { shown, archived, shelf: back.reduce(unarchiveProject, shelf) }
+  return { shown, archived, shelf: [...back].reduce(unarchiveProject, shelf) }
 }

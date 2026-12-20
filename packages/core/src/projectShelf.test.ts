@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Session } from './index.ts'
-import { EMPTY_SHELF, archiveProject, parseShelf, runningSessions, setProjectPinned, shelveGroups, unarchiveProject } from './projectShelf.ts'
+import { EMPTY_SHELF, archiveProject, parseShelf, projectsComingBack, runningSessions, setProjectPinned, shelveGroups, unarchiveProject } from './projectShelf.ts'
 
 const session = (id: string): Session => ({ id, vendor: 'claude', cwd: '/work', title: id, createdAt: 1 }) as Session
 const group = (key: string, ...ids: string[]) => ({ key, label: key, detail: `/${key}`, sessions: ids.map(session) })
@@ -38,10 +38,30 @@ test('archiving takes the pin off, and bringing it back does not pin it again', 
 
 test('a session started in an archived project brings it back, and the shelf forgets it', () => {
   const shelf = archiveProject(EMPTY_SHELF, 'b', ['2'])
-  const out = shelveGroups([group('a', '1'), group('b', '2', '9')], shelf, any)
+  const groups = [group('a', '1'), group('b', '2', '9')]
+  const back = projectsComingBack(groups, shelf, any, () => 'not-started')
+  assert.deepEqual([...back], ['b'])
+  const out = shelveGroups(groups, shelf, any, back)
   assert.deepEqual(out.shown.map((g) => g.key), ['a', 'b'])
   assert.deepEqual(out.archived, [])
   assert.deepEqual(out.shelf, EMPTY_SHELF)
+})
+
+test('an old session that runs again brings the project back, even a working or approval one', () => {
+  const shelf = archiveProject(EMPTY_SHELF, 'b', ['2', '3'])
+  const groups = [group('a', '1'), group('b', '2', '3')]
+  for (const status of ['working', 'needs-approval', 'waiting'] as const) {
+    const back = projectsComingBack(groups, shelf, any, (id) => (id === '3' ? status : 'exited'))
+    assert.deepEqual([...back], ['b'], status)
+  }
+  assert.deepEqual([...projectsComingBack(groups, shelf, any, () => 'exited')], [])
+})
+
+test('a project comes back whole: the sessions a filter hides count, and one that is not a project does not', () => {
+  const shelf = archiveProject(EMPTY_SHELF, 'b', ['2'])
+  const whole = [group('b', '2', '3')]
+  assert.deepEqual([...projectsComingBack(whole, shelf, any, (id) => (id === '3' ? 'working' : 'exited'))], ['b'])
+  assert.deepEqual([...projectsComingBack(whole, shelf, () => false, () => 'working')], [])
 })
 
 test('a project that is not in the list now (a filter, or no session) stays archived and pinned', () => {

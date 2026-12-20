@@ -28,6 +28,7 @@ import {
   setProjectPinned,
   archiveProject,
   unarchiveProject,
+  projectsComingBack,
   shelveGroups,
   runningSessions,
   renameWorkbench,
@@ -229,10 +230,20 @@ function SidebarLists(props: {
   const selectionAnchor = useRef<string | null>(null)
   const [projectOrder, setProjectOrder] = useState(() => loadSidebarKeys(PROJECT_ORDER_KEY))
   const [shelf, setShelf] = useState(() => parseShelf(loadJson(PROJECT_SHELF_KEY)))
-  const saveShelf = (next: typeof shelf) => {
+  // A change is applied to what is saved now, not to what this window read when it opened: another
+  // window may have pinned or archived something since, and that stays.
+  const changeShelf = (change: (latest: typeof shelf) => typeof shelf) => {
+    const next = change(parseShelf(loadJson(PROJECT_SHELF_KEY)))
     setShelf(next)
     saveJson(PROJECT_SHELF_KEY, next)
   }
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === PROJECT_SHELF_KEY) setShelf(parseShelf(loadJson(PROJECT_SHELF_KEY)))
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
   const [projectMenu, setProjectMenu] = useState<{ key: string; x: number; y: number; from: HTMLElement } | null>(null)
   const closeProjectMenu = useCallback(() => setProjectMenu(null), [])
   // Why a project was not archived, shown under its heading for a while.
@@ -458,11 +469,16 @@ function SidebarLists(props: {
   // The pinned projects first; the archived ones leave the list and are under Archived. One with a session
   // started since it was archived comes back, and is taken off the shelf below.
   const shelvable = (g: { key: string; label: string; detail?: string }) => g.label !== '' && !!g.detail && g.key !== NO_PROJECT_KEY
-  const shelved = listView.groupBy === 'folder' ? shelveGroups(groups, shelf, shelvable) : null
+  // Whether a project comes back is judged on the whole project, whatever a filter hides: a session of it
+  // that runs again (resumed under its old id) brings it back too.
+  const comingBack = listView.groupBy === 'folder' && Object.keys(shelf.archived).length
+    ? projectsComingBack(groupSessions(listed, DEFAULT_LIST_VIEW, { ...listContext, hideDetached: false }), shelf, shelvable, statusOf)
+    : undefined
+  const shelved = listView.groupBy === 'folder' ? shelveGroups(groups, shelf, shelvable, comingBack) : null
   if (shelved) groups.splice(0, groups.length, ...shelved.shown)
   const archivedProjects = shelved?.archived ?? []
   useEffect(() => {
-    if (shelved && shelved.shelf !== shelf) saveShelf(shelved.shelf)
+    if (comingBack?.size) changeShelf((latest) => [...comingBack].reduce(unarchiveProject, latest))
   })
   // What the user chose (the view, a pin, a move under another, a session added or removed) shows at once;
   // only the movement that comes of activity (what was last active) waits: while the pointer is on the list,
@@ -626,7 +642,7 @@ function SidebarLists(props: {
       setShelfNote({ key: g.key, text: t('Not archived: {project} has sessions running. Stop or archive them first.', { project: g.label }) })
       return
     }
-    saveShelf(archiveProject(shelf, g.key, all.map((s) => s.id)))
+    changeShelf((latest) => archiveProject(latest, g.key, all.map((s) => s.id)))
   }
   const canReorderProjects = listView.groupBy === 'folder' && !listView.statusFilter && groups.length > 1
   const saveProjectOrder = (keys: string[]) => {
@@ -974,7 +990,7 @@ function SidebarLists(props: {
         {!isFolded('section:sessions') && (
           <>
             {listed.length === 0 && <p className="hint">{t('No sessions yet.')}</p>}
-            {listed.length > 0 && groups.length === 0 && (
+            {listed.length > 0 && groups.length === 0 && archivedProjects.length === 0 && (
               <p className="hint">{t(listView.projectFilter || hideDetached ? 'No sessions match these filters.' : 'No sessions match this status.')}</p>
             )}
             {groups.map((g, index) => {
@@ -1278,7 +1294,7 @@ function SidebarLists(props: {
                         <button
                           className="session archived-project"
                           title={t('Unarchive project: {folder}', { folder: g.detail ?? g.label })}
-                          onClick={() => saveShelf(unarchiveProject(shelf, g.key))}
+                          onClick={() => changeShelf((latest) => unarchiveProject(latest, g.key))}
                         >
                           <span className="s-title">{g.label}</span>
                         </button>
@@ -1363,7 +1379,7 @@ function SidebarLists(props: {
           target={{ tab: null, x: projectMenu.x, y: projectMenu.y, from: projectMenu.from }}
           label={menuProject.label}
           actions={[
-            { label: t(shelf.pinned.includes(menuProject.key) ? 'Unpin' : 'Pin to the top'), run: () => saveShelf(setProjectPinned(shelf, menuProject.key, !shelf.pinned.includes(menuProject.key))) },
+            { label: t(shelf.pinned.includes(menuProject.key) ? 'Unpin' : 'Pin to the top'), run: () => changeShelf((latest) => setProjectPinned(latest, menuProject.key, !shelf.pinned.includes(menuProject.key))) },
             { label: t('Archive'), run: () => archiveGroup(menuProject) },
           ]}
           onClose={closeProjectMenu}
