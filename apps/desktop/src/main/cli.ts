@@ -23,6 +23,7 @@ import {
   type ScheduleAddRequest,
   type SessionListRequest,
   type SessionRenameOtherRequest,
+  type WorkbenchWriteRequest,
   type SessionReadRequest, type TerminalReadRequest,
   type SessionWatchRequest,
   type SessionCompactRequest,
@@ -100,7 +101,7 @@ export function handleCli(
   /** The folder the session was started in (see `oyakata ask`). */
   folderOf: (sessionId: string) => string | undefined = () => undefined,
   /** `oyakata session list` and `send`, answered by the main process (see sessionMail.ts). */
-  sessions: (sessionId: string, request: SessionListRequest | SessionRenameOtherRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | (SessionSendRequest & { message: string })) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
+  sessions: (sessionId: string, request: SessionListRequest | SessionRenameOtherRequest | WorkbenchWriteRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | (SessionSendRequest & { message: string })) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
   /** A session `oyakata session new` started, with what was asked of it (see sessionMail.ts). */
   started: (startedId: string, callerId: string, request: SessionNewRequest) => void = () => {},
   /** `oyakata debug profile`: starts measuring, answering at once (see debugProfile.ts). */
@@ -179,6 +180,12 @@ export function handleCli(
   if (read.kind === 'session-rename-other') {
     return sessions(sessionId, read).then((checked) =>
       checked.ok && checked.target ? askWindow({ kind: 'session-rename', name: read.name, session: checked.target }, sessionId, ask).then((r) => ({ ok: r.ok, message: r.message })) : checked,
+    )
+  }
+  // Sessions put on a workbench: checked by the main process, then placed by the window.
+  if (read.kind === 'workbench-write') {
+    return sessions(sessionId, read).then((checked) =>
+      checked.ok && checked.place ? askWindow(checked.place, sessionId, ask).then((r) => ({ ok: r.ok, message: r.message })) : checked,
     )
   }
   // Run in the shell an agent left (see AGENT_ENDED_MARK): only ever lowers what it may.

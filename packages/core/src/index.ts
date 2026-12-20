@@ -335,6 +335,12 @@ export function addWorkbench(state: AppState, name: string): AppState {
   return setActiveWorkbench({ ...state, workbenches: [...state.workbenches, wb] }, wb.id)
 }
 
+/** Adds a workbench without showing it: the one on screen stays (a command's, not a person's, doing). */
+export function addWorkbenchApart(state: AppState, name: string, id = newId('wb')): AppState {
+  const wb: Workbench = { id, name: cleanName(name) || 'Workbench', layout: gridLayout(2, 1), color: nextWorkbenchColor(state.workbenches) }
+  return { ...state, workbenches: [...state.workbenches, wb] }
+}
+
 export function renameWorkbench(state: AppState, id: string, name: string): AppState {
   const clean = cleanName(name)
   if (!clean) return state

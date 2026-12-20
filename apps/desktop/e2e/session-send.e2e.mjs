@@ -501,6 +501,22 @@ try {
   const benches = await command('workbench', 'list', '--json')
   const benchRows = benches.ok ? JSON.parse(benches.message) : []
   check('workbench list --json names the workbench on screen with its sessions', benchRows.some((w) => w.active === true && w.sessions.some((s) => s.name === 'Console')), JSON.stringify(benches).slice(0, 400))
+  // `oyakata workbench new` and `add`: sessions shown on a workbench made by a command, and the screen stays where it was.
+  const madeBench = await command('workbench', 'new', '--name', 'Release', '--session', 'Lead', '--session', 'Codex lane')
+  check('workbench new makes a workbench with the sessions', madeBench.ok && /^Made the workbench "Release" \(wb_\w+\) with 2 sessions$/.test(madeBench.message), JSON.stringify(madeBench))
+  const releaseRow = async () => JSON.parse((await command('workbench', 'list', '--json')).message).find((w) => w.name === 'Release')
+  check('the workbench is listed with those sessions and is not the one on screen', await until(async () => {
+    const w = await releaseRow()
+    return !!w && w.active === false && w.sessions.map((s) => s.name).sort().join() === 'Codex lane,Lead'
+  }), JSON.stringify(await releaseRow()))
+  check('the person still sees the workbench they were on', (await page.locator('.workbench-list li.on .wb-name').first().innerText()).trim() === 'Main')
+  const addedBench = await command('workbench', 'add', 'release', '--session', 'Not started', '--session', 'Lead')
+  check('workbench add shows another session and leaves one already there', addedBench.ok && /^Added "Not started" to the workbench "Release"; already there: "Lead"$/.test(addedBench.message), JSON.stringify(addedBench))
+  check('the added session is on it', await until(async () => ((await releaseRow())?.sessions ?? []).some((s) => s.name === 'Not started')))
+  const sameName = await command('workbench', 'new', '--name', 'RELEASE')
+  check('a workbench name already taken is refused', sameName.ok === false && /named "RELEASE" already/.test(sameName.message), JSON.stringify(sameName))
+  const noBench = await command('workbench', 'add', 'No such bench', '--session', 'Lead')
+  check('a workbench that is not there is refused', noBench.ok === false && /no workbench is named/.test(noBench.message), JSON.stringify(noBench))
   const status = await command('status')
   check('status says the app is running and counts the sessions', status.ok && /^Oyakata is running: \d+ sessions? /.test(status.message), JSON.stringify(status))
   check('a listing takes nothing but --json', (await command('status', 'now')).ok === false)
@@ -878,6 +894,11 @@ try {
   check('a default set only in the folder’s settings starts nothing looser than asking', fromFolder.ok && /\(Codex, Read only\)/.test(fromFolder.message), JSON.stringify(fromFolder))
   const folderSends = await as('s_folder', folderWithSettings, 'session', 'send', '--to', 'Codex lane', '--message', 'hi')
   check('nor sends to one that may do more, as it runs commands unasked', !folderSends.ok && /may do more than this session/.test(folderSends.message), JSON.stringify(folderSends))
+  const folderBench = await as('s_folder', folderWithSettings, 'workbench', 'add', 'Release', '--session', 'Codex lane')
+  check('nor puts one that may do more on a workbench', !folderBench.ok && /may do more than this session/.test(folderBench.message) && /cannot move it/.test(folderBench.message), JSON.stringify(folderBench))
+  const folderBenchNew = await as('s_folder', folderWithSettings, 'workbench', 'new', '--name', 'Folder bench', '--session', 'Codex lane')
+  check('nor makes a workbench with one', !folderBenchNew.ok && /may do more than this session/.test(folderBenchNew.message), JSON.stringify(folderBenchNew))
+  check('and no workbench was made', !JSON.parse((await command('workbench', 'list', '--json')).message).some((w) => w.name === 'Folder bench'))
   // Set in the person's own settings never to ask: what it starts is not brought down.
   writeFileSync(join(userData, 'claude-home', 'settings.json'), JSON.stringify({ permissions: { defaultMode: 'bypassPermissions' } }))
   const fromOwn = await as('s_plain', userData, 'session', 'new', '--agent', 'codex', '--name', 'From my settings')

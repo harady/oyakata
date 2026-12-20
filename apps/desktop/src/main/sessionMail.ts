@@ -25,6 +25,8 @@ import {
   atRest,
   botSendPermission,
   findSession,
+  findWorkbench,
+  newId,
   KEPT_MAIL_MAX_AGE_MS,
   keptMailFile,
   MAIL_NOT_NOW,
@@ -68,6 +70,7 @@ import {
   type Session,
   type SessionListRequest,
   type SessionRenameOtherRequest,
+  type WorkbenchWriteRequest,
   type SessionReadRequest,
   type SessionWatchRequest,
   type SessionSendRequest,
@@ -423,7 +426,7 @@ function compactionLost(sessionId: string): void {
   if (c.toldHeld && c.from && c.from.id !== sessionId) tell(c.from.id, sessionCompactLostText(target))
 }
 
-export async function sessionsCommand(callerId: string, request: SessionListRequest | SessionRenameOtherRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | (SessionSendRequest & { message: string })): Promise<CliReply> {
+export async function sessionsCommand(callerId: string, request: SessionListRequest | SessionRenameOtherRequest | WorkbenchWriteRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | (SessionSendRequest & { message: string })): Promise<CliReply> {
   if (request.kind === 'session-list') return listSessions(callerId, request)
   const p = parts
   const state = p?.state()
@@ -449,6 +452,35 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
     return { ok: true, message: `Watching "${target.title}": this session is told the next time it finishes its turn or waits for a person` }
   }
   if (request.kind === 'session-compact') return compactCommand(callerId, request, p, state)
+  if (request.kind === 'workbench-write') {
+    // Checked here, which knows each agent's permissions; the window then makes the change (see cli.ts).
+    const asker = state.sessions.find((s) => s.id === callerId)
+    if (!asker) return { ok: false, message: 'oyakata: this session is no longer in the app' }
+    let workbench: string
+    if (request.action === 'add') {
+      const found = findWorkbench(state, request.to)
+      if ('error' in found) return { ok: false, message: found.error }
+      if (found.workbench.asleep) return { ok: false, message: `oyakata: the workbench "${found.workbench.name}" is asleep; wake it first` }
+      workbench = found.workbench.id
+    } else {
+      // A name is how a workbench is addressed: one already taken is not given again.
+      if (state.workbenches.some((w) => w.name.trim().toLowerCase() === request.name.toLowerCase())) return { ok: false, message: `oyakata: a workbench is named "${request.name}" already; give another name, or use workbench add` }
+      workbench = newId('wb')
+    }
+    const ids: string[] = []
+    for (const to of request.sessions) {
+      const named = findSession(state, to)
+      if ('error' in named) return { ok: false, message: named.error }
+      const target = named.session
+      if (target.id !== callerId) {
+        const [askerDefault, targetDefault] = await Promise.all([defaultPermission(asker.vendor, asker.cwd, asker.account?.folder), defaultPermission(target.vendor, target.cwd, target.account?.folder)])
+        const refusal = sessionSendPermission(asker, target, p.agentEnded(callerId) || p.status(callerId) === 'exited', { caller: askerDefault, target: targetDefault }, 'move')
+        if (refusal) return { ok: false, message: refusal }
+      }
+      if (!ids.includes(target.id)) ids.push(target.id)
+    }
+    return { ok: true, message: '', place: { kind: 'workbench-place', workbench, ...(request.action === 'new' ? { name: request.name } : {}), sessions: ids } }
+  }
   if (request.kind === 'session-rename-other') {
     // Checked here, which knows each agent's permissions; the window then makes the change (see cli.ts).
     const asker = state.sessions.find((s) => s.id === callerId)
