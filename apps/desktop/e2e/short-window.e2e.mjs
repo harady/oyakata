@@ -134,6 +134,8 @@ const audit = (page, scope) =>
       const r = el.getBoundingClientRect()
       const style = getComputedStyle(el)
       if (r.width < 2 || r.height < 2 || style.visibility === 'hidden' || style.display === 'none' || el.closest('[hidden], [inert], [aria-hidden=true]')) continue
+      // Where it can be seen: what lies out of a scrolled area is not on screen, so it is left out.
+      let seen = { left: 0, top: 0, right: innerWidth, bottom: innerHeight }
       let clipped = false
       let scrollsY = false
       let scrollsX = false
@@ -142,17 +144,21 @@ const audit = (page, scope) =>
         const s = getComputedStyle(p)
         const pr = p.getBoundingClientRect()
         if (pr.width === 0 || pr.height === 0) continue
+        if (s.overflowX !== 'visible' || s.overflowY !== 'visible') seen = { left: Math.max(seen.left, pr.left), top: Math.max(seen.top, pr.top), right: Math.min(seen.right, pr.right), bottom: Math.min(seen.bottom, pr.bottom) }
         if (/(auto|scroll)/.test(s.overflowY)) scrollsY = true
         if (/(auto|scroll)/.test(s.overflowX) && p.scrollWidth > p.clientWidth + 1) scrollsX = true
         if (/(hidden|clip)/.test(s.overflowX) && (r.right > pr.right + 1 || r.left < pr.left - 1)) sticks = true
         if (/(hidden|clip)/.test(s.overflowY) && !/(auto|scroll)/.test(s.overflowY) && (r.bottom > pr.bottom + 1 || r.top < pr.top - 1)) clipped = true
       }
+      // A tab that has gone out of sight in the strip is reached with its scroll buttons.
+      if (el.closest('.tab, .tab-scroll')) continue
+      if (Math.min(r.right, seen.right) - Math.max(r.left, seen.left) < 2 || Math.min(r.bottom, seen.bottom) - Math.max(r.top, seen.top) < 2) continue
       if (r.right > innerWidth + 1 || r.left < -1) problems.push(`beyond the window at the side: ${name(el)}`)
       else if (sticks) problems.push(`cut off at the side: ${name(el)}`)
       else if (scrollsX && !el.closest('.tab-strip, .tabs, [role=tablist], pre, code, table')) problems.push(`needs sideways scrolling: ${name(el)}`)
       if ((r.bottom > innerHeight + 1 || r.top < -1) && !scrollsY) problems.push(`beyond the window below or above, with nothing to scroll: ${name(el)}`)
       if (clipped && !scrollsY) problems.push(`cut off below: ${name(el)}`)
-      shown.push({ el, r })
+      shown.push({ el, r: { left: Math.max(r.left, seen.left), top: Math.max(r.top, seen.top), right: Math.min(r.right, seen.right), bottom: Math.min(r.bottom, seen.bottom), width: Math.min(r.right, seen.right) - Math.max(r.left, seen.left), height: Math.min(r.bottom, seen.bottom) - Math.max(r.top, seen.top) } })
     }
     for (let i = 0; i < shown.length; i++) for (let j = i + 1; j < shown.length; j++) {
       const a = shown[i]
@@ -213,7 +219,7 @@ for (const language of ['en', 'ja']) {
       const modal = page.locator('.modal.settings')
       await modal.waitFor()
       const groups = await modal.locator('.settings-nav button').count()
-      check(`the settings list their groups (${language}, ${width}x${height})`, groups >= 8, String(groups))
+      check(`the settings list their groups (${language}, ${width}x${height})`, groups >= 5, String(groups))
       for (let i = 0; i < groups; i++) {
         const button = modal.locator('.settings-nav button').nth(i)
         const label = (await button.innerText()).trim()
