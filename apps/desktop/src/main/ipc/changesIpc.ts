@@ -1,6 +1,6 @@
 import type { IpcMain } from 'electron'
 import { abortGitOperation, branchChanges, changeConflict, changeDiff, changeImages, comparisonBranches, comparisonCommits, discardChangeFile, gitOperation, stageChangeFile, stageDiffHunk } from '../changes'
-import { changesPublishState, commitStagedChanges, confirmHistoryChange, draftChangesText, githubRepositoryOf, previewChangesPullRequest, publishChangesPullRequest, pullChangesBranch, pushChangesBranch } from '../changePublish'
+import { changesPublishState, commitStagedChanges, confirmHistoryChange, draftChangesText, githubRepositoryOf, previewChangesPullRequest, previewChangesRepository, publishChangesPullRequest, publishChangesRepository, pullChangesBranch, pushChangesBranch } from '../changePublish'
 
 export function registerChangesIpc(ipcMain: IpcMain): void {
   // What a session's folder has changed (see changes.ts). Only read.
@@ -9,6 +9,8 @@ export function registerChangesIpc(ipcMain: IpcMain): void {
   ipcMain.handle('changes:commits', (_e, folder) => comparisonCommits(folder))
   ipcMain.handle('changes:publish-state', (_e, folder, dialog) => changesPublishState(folder, dialog))
   ipcMain.handle('changes:confirm-history', (_e, folder, change, message) => confirmHistoryChange(folder, change, message))
+  ipcMain.handle('changes:preview-repository', (_e, folder, revision) => previewChangesRepository(folder, revision))
+  ipcMain.handle('changes:publish-repository', (_e, folder, revision, draft) => publishChangesRepository(folder, revision, draft))
   ipcMain.handle('changes:github-repository', (_e, folder) => githubRepositoryOf(folder))
   ipcMain.handle('changes:commit', (_e, folder, revision, message) => commitStagedChanges(folder, revision, message))
   ipcMain.handle('changes:push', (_e, folder, revision) => pushChangesBranch(folder, revision))

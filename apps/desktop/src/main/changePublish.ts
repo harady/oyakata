@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto'
 import { lstat } from 'node:fs/promises'
-import { isAbsolute, join } from 'node:path'
+import { basename, isAbsolute, join } from 'node:path'
 import { draftPrompt, gitFailureLines, parseCommitDraft, parsePullRequestDraft, type DraftKind } from '@oyakata/core'
 import { folderOk, gitIn, repoOf, type Repo } from './changes'
-import { git } from './worktrees'
-import { createGitHubPullRequest, prepareGitHubPullRequest } from './pullRequests'
+import { git, repositoryRoot } from './worktrees'
+import { createGitHubPullRequest, createGitHubRepository, prepareGitHubPullRequest, repositoryOwner } from './pullRequests'
 import { sessionById } from './appState'
 import { askAgentOnce, DRAFT_AGENTS, isDraftAgent } from './draftAgent'
-import type { ChangesPublishState, ChangesTextDraftResult, HistoryChange, PublishResult, PullRequestDraft, PullRequestDraftResult } from '../shared/api'
+import type { ChangesPublishState, ChangesTextDraftResult, HistoryChange, PublishResult, PullRequestDraft, PullRequestDraftResult, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
 
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const active = new Set<string>()
@@ -159,6 +159,12 @@ async function historyOf(repo: Repo, state: Snapshot, action: 'commit' | 'push')
   return { kind: 'lease', head: head.oid, expected, replaced, revision: hash('lease', revision, expected) }
 }
 
+// A missing or unreadable origin is not enough. Another remote may already be in use.
+async function noRemotes(repo: Repo): Promise<boolean> {
+  const listed = await gitIn(repo, ['remote'])
+  return listed.ok && !listed.out.trim()
+}
+
 export async function changesPublishState(folder: unknown, dialog?: unknown): Promise<ChangesPublishState | null> {
   const repo = folderOk(folder) ? await repoOf(folder) : null
   const state = repo && await snapshot(repo)
@@ -169,6 +175,7 @@ export async function changesPublishState(folder: unknown, dialog?: unknown): Pr
     branch: head.branch,
     revision,
     staged: index?.files ?? [],
+    noRemotes: !origin && await noRemotes(repo),
     commitRevision: !occupied && index?.files.length ? hash(revision, index.fingerprint) : undefined,
     history: dialog === 'commit' || (dialog === 'push' && where.ahead && where.behind)
       ? await historyOf(repo, state, dialog) : undefined,
@@ -317,6 +324,64 @@ export function pullChangesBranch(folder: unknown, revision: unknown): Promise<P
     if (/would be overwritten|local changes|untracked working tree/i.test(text)) return failed('Your uncommitted changes clash with the new commits. Nothing was changed: commit or set them aside first.')
     const detail = gitFailureLines(text)
     return { ...failed('Git could not bring in the new commits.'), ...(detail ? { detail } : {}) }
+  })
+}
+
+export function previewChangesRepository(folder: unknown, revision: unknown): Promise<RepositoryDraftResult> {
+  return inCheckout(folder, async (repo): Promise<RepositoryDraftResult> => {
+    const state = await snapshot(repo)
+    if (!state || state.revision !== revision || state.occupied || !await noRemotes(repo)) return stale()
+    if (!state.head.oid) return failed('Create a commit before publishing this repository.')
+    const owner = await repositoryOwner(repo.top)
+    if (!owner.ok) return owner
+    const root = await repositoryRoot(repo.top) ?? repo.top
+    const name = basename(root).replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 100).replace(/(?:\.git)+$/i, '')
+    return { ok: true, draft: { login: owner.login, name: /[a-zA-Z0-9_]/.test(name) ? name : 'repository', private: true } }
+  })
+}
+
+export function publishChangesRepository(folder: unknown, revision: unknown, draft: unknown): Promise<PublishResult> {
+  const input = draft as Partial<RepositoryDraft> | null
+  if (!input || typeof input.login !== 'string' || typeof input.private !== 'boolean') return Promise.resolve(stale())
+  if (typeof input.name !== 'string' || !/^[a-zA-Z0-9._-]{1,100}$/.test(input.name) || /^\.+$|\.git$/i.test(input.name)) {
+    return Promise.resolve(failed('Choose a repository name with letters, numbers, dots, hyphens or underscores.'))
+  }
+  const reviewed = { login: input.login, name: input.name, private: input.private }
+  return inCheckout(folder, async (repo): Promise<PublishResult> => {
+    const reviewedState = async () => {
+      const state = await snapshot(repo)
+      return state?.head.oid && !state.occupied && state.revision === revision && await noRemotes(repo) ? state : null
+    }
+    const before = await reviewedState()
+    if (!before) return stale()
+    const created = await createGitHubRepository(repo.top, reviewed, async () => !!await reviewedState())
+    if (!created.ok) return created
+    // Never replace an existing remote, delete a created repository, or retry creation to retry a push.
+    const stopped: PublishResult = { ...failed('The repository was created on GitHub. Check the branch and origin before pushing.'),
+      detail: created.url, repositoryCreated: true }
+    // HEAD may have moved during the request. Connect the new remote anyway so the user
+    // can review the new tip in Push. Never take over a remote added in the meantime.
+    if (!await noRemotes(repo)) return stopped
+    const added = await writeGit(repo, ['remote', 'add', 'origin', created.remote])
+    if (!added.ok) return stopped
+    const now = await snapshot(repo)
+    // InsteadOf may switch between HTTPS and SSH. Check the complete destination of both
+    // operations, accepting only the same repository on github.com.
+    const fullName = `${reviewed.login}/${reviewed.name}`.toLowerCase()
+    const matches = (address: string | null) => {
+      if (address === created.remote) return true
+      const path = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com(?::22)?\/)(.+)$/i.exec(address ?? '')?.[1]
+      return path?.replace(/\.git$/i, '').toLowerCase() === fullName
+    }
+    if (!now?.origin || !matches(now.origin.raw) || !matches(now.origin.fetchRaw)) return stopped
+    if (now.occupied || now.head.branch !== before.head.branch || now.head.oid !== before.head.oid) {
+      return { ...failed('The repository was created and origin was set. The branch changed. Review it in Push before sending anything.'),
+        detail: created.url, repositoryCreated: true }
+    }
+    const pushed = await pushTip(repo, now.head)
+    if (!pushed.ok) return { ...failed('The repository was created and origin was set. Close this dialog and use Push to try again.'),
+      detail: pushed.detail ?? pushed.error, repositoryCreated: true }
+    return { ok: true, url: created.url }
   })
 }
 
