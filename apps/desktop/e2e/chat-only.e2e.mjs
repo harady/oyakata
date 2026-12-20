@@ -262,7 +262,7 @@ if (args.includes('--no-session-persistence')) {
           record({ type: 'assistant', uuid: 'w' + n, message: { role: 'assistant', content: [{ type: 'tool_use', id: call, name: 'Write', input: { file_path: join(process.cwd(), 'note.txt'), content: 'hi' } }] } })
           record({ type: 'user', uuid: 'wr' + n, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: call, content: 'File created successfully' }] } })
         }
-        if (was === 'write') await reply((r.behavior === 'allow' ? 'Wrote it' : 'Did not write it') + (hookDecided ? ' (the hook decided: ' + hookSaid + ').' : ' (the hook left it).'))
+        if (was === 'write') await reply((r.behavior === 'allow' ? 'Wrote it' : 'Did not write it: ' + r.message) + (hookDecided ? ' (the hook decided: ' + hookSaid + ').' : ' (the hook left it).'))
         if (was === 'background') await reply(r.behavior === 'allow' ? 'The background agent wrote it.' : 'The background agent was told: ' + r.message)
         if (was === 'plan') await reply(r.behavior === 'allow' ? 'Plan approved (' + (r.updatedPermissions?.[0]?.mode ?? 'as it was') + ').' : 'Back to planning: ' + r.message)
         continue
@@ -931,6 +931,30 @@ try {
   check('with its own suggestion', (await allow.getByRole('button', { name: 'Yes, and auto-accept edits' }).count()) === 1)
   await allow.getByRole('button', { name: 'Yes', exact: true }).click()
   check('allowing it goes back to the stream, and the hook asked at the same time is let go', await until(async () => (await page.locator('.chat-list').innerText()).includes('Wrote it (the hook left it).')), (await page.locator('.chat-list').innerText()).slice(-200))
+  await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
+
+  await box.fill('write')
+  await box.press('Enter')
+  const explain = allow.getByRole('button', { name: 'Decline with reason' })
+  await explain.waitFor()
+  await box.fill('A separate follow-up')
+  await box.press(command('Control+Enter'))
+  const followUp = page.locator('.chat-sent-card').filter({ hasText: 'A separate follow-up' })
+  await followUp.waitFor()
+  await explain.click()
+  const reason = allow.getByRole('textbox', { name: 'What should change?' })
+  await reason.fill('Discard this draft')
+  await reason.press('Escape')
+  await explain.click()
+  check('back leaves the approval pending and drops only the reason', (await reason.inputValue()) === '' &&
+    await explain.isDisabled() && await followUp.isVisible())
+  await reason.fill('Show the diff first.')
+  await shotTasks('chat-decline-reason.png')
+  await followUp.getByRole('button', { name: 'Cancel queued message' }).click()
+  check('taking back a queued message leaves the denial reason alone', (await reason.inputValue()) === 'Show the diff first.')
+  await explain.click()
+  check('the stream receives the denial reason with the decision', await until(async () =>
+    (await page.locator('.chat-list').innerText()).includes('Did not write it: Show the diff first. (the hook left it).')))
   await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
 
   await box.fill('slow')

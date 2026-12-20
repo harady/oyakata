@@ -130,7 +130,7 @@ async function ask(name) {
   asking = false
   const d = text ? JSON.parse(text).hookSpecificOutput?.decision : undefined
   const how = d ? d.behavior + (d.updatedPermissions ? ' with ' + d.updatedPermissions[0].mode : '') : 'none'
-  say('Decision for ' + name + ': ' + how)
+  say('Decision for ' + name + ': ' + how + (d?.message ? ' — ' + d.message : ''))
   process.stdout.write('decision: ' + how + '\\r\\n')
   // The turn ends once it is answered, as a real one does: what is typed next goes to an idle agent.
   void post('Stop', {})
@@ -1793,6 +1793,14 @@ try {
   await card.getByRole('button', { name: 'No', exact: true }).click()
   await chat.getByText('Decision for draft.md: deny').waitFor({ timeout: 10_000 })
   check('No declines it', (await card.count()) === 0)
+
+  await box.fill('write review.md')
+  await box.press('Enter')
+  await card.getByRole('button', { name: 'Decline with reason' }).click()
+  await card.getByRole('textbox', { name: 'What should change?' }).fill('Use an existing file.')
+  await card.getByRole('button', { name: 'Decline with reason' }).click()
+  await chat.getByText('Decision for review.md: deny — Use an existing file.').waitFor({ timeout: 10_000 })
+  check('the permission hook receives the reason in the denial', (await card.count()) === 0)
 
   // Answered in the terminal instead: the chat lets go of the question.
   await box.fill('write later.md')

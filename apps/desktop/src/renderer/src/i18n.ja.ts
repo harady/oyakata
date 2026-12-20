@@ -1634,6 +1634,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Allow listed requests ({count})': '表示した{count}件を許可',
   Yes: 'はい',
   No: 'いいえ',
+  'Decline with reason': '理由を添えて拒否',
   Interrupted: '中断',
   'Session compacted': 'セッションを圧縮しました',
   'Context used · {percent}% ({used} of {size} tokens)': 'コンテキストの使用量 · {percent}%（{size} トークン中 {used}）',

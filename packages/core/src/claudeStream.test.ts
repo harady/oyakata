@@ -582,6 +582,11 @@ test('what the stream asks becomes the chat’s approval, and its answer goes ba
   assert.equal(JSON.parse(claudeStreamAnswerLine(plan, p, { behavior: 'plan', approve: false, feedback: 'No' })).response.response.behavior, 'deny')
   const b = claudeStreamApproval('a3', 's_1', bash)!
   assert.equal(b.toolName, 'Bash')
+  assert.equal(b.canExplainDenial, true)
+  assert.equal(q.canExplainDenial, undefined)
+  assert.equal(p.canExplainDenial, undefined)
+  const declined = claudeStreamAnswerLine(bash, b, { behavior: 'deny', reason: '  Show a diff first.  ' })
+  assert.deepEqual(JSON.parse(declined).response.response, { behavior: 'deny', message: 'Show a diff first.' })
   assert.deepEqual(JSON.parse(claudeStreamAnswerLine(bash, b, { behavior: 'allow' })).response.response, { behavior: 'allow', updatedInput: bash.input })
   // No answer (the app went, the turn ended) declines, so the agent does not wait.
   // It says that nobody answered, never that the user declined: only the user's own No says so.

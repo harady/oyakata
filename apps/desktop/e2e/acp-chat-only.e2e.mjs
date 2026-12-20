@@ -297,6 +297,7 @@ try {
   await box.press('Enter')
   const allow = page.locator('.composer .approval').filter({ hasText: 'wants to use' })
   check('a permission request shows as an approval', await until(async () => (await allow.count()) === 1))
+  check('a choice of permission options offers no denial reason', !(await allow.getByRole('button', { name: 'Decline with reason' }).count()))
   check('with no terminal to show', (await allow.getByText('Show terminal').count()) === 0)
   await page.locator('.sidebar .side-turn').click()
   const turnBox = page.getByRole('dialog', { name: 'Your turn' })
