@@ -32,10 +32,6 @@ let setup: Setup | null = null
 const pending = new Map<string, Pending>()
 const allowed = new Set<string>()
 const tabs = new Map<string, number>()
-
-export function agentUsesGuest(id: number): boolean {
-  return opening.size > 0 || [...tabs.values()].includes(id)
-}
 const marks = new Map<string, { key?: string; timer?: ReturnType<typeof setTimeout> }>()
 /** Sessions whose tab the person has used since the agent last opened it. */
 const touched = new Set<string>()
@@ -282,6 +278,11 @@ export function sweepBrowserPictures(isRunning: (sessionId: string) => boolean):
 }
 
 const opening = new Map<string, (guestId: number | null) => void>()
+
+/** While opening, the agent's new guest has no known id yet. */
+export function agentUsesGuest(id: number): boolean {
+  return opening.size > 0 || [...tabs.values()].includes(id)
+}
 
 /** Asks a window to open the tab (it shows the page, as a tab of the app's browser); the page's id, or null. */
 export function requestTab(window: WebContents, sessionId: string, url: string): Promise<number | null> {

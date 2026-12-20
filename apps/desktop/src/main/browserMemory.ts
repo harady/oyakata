@@ -1,6 +1,5 @@
 import { webContents, type WebContents } from 'electron'
 import { browserPosition, canReleasePage, type BrowserPosition } from '../shared/browserMemory'
-import { agentUsesGuest } from './agentBrowser'
 import { hasBrowserDownloads } from './browserDownloads'
 
 // No page scripts share this world. Remember edits even if a site then removes the field.
@@ -28,12 +27,14 @@ const inspect = `(() => {
 interface Activity {
   playing: boolean
   editing: boolean
+  navigation: number
 }
 const activity = new WeakMap<WebContents, Activity>()
 
 export function watchBrowserPage(guest: WebContents): void {
-  const state = { playing: false, editing: false }
+  const state = { playing: false, editing: false, navigation: 0 }
   activity.set(guest, state)
+  guest.on('did-start-navigation', () => { state.navigation++ })
   guest.on('media-started-playing', () => { state.playing = true })
   guest.on('media-paused', () => { state.playing = false })
   guest.on('before-input-event', (_event, input) => {
@@ -46,13 +47,15 @@ export function watchBrowserPage(guest: WebContents): void {
 }
 
 /** Check both sides of the asynchronous document inspection. Fail closed on a lost guest or navigation. */
-export async function idleBrowserPosition(owner: WebContents, id: unknown, url: unknown): Promise<BrowserPosition | null> {
+export async function idleBrowserPosition(owner: WebContents, id: unknown, url: unknown, agentUsesGuest: (id: number) => boolean): Promise<BrowserPosition | null> {
   if (typeof id !== 'number' || !Number.isSafeInteger(id) || typeof url !== 'string') return null
   try {
     const guest = webContents.fromId(id)
     if (!guest) return null
     const state = activity.get(guest)
-    const idle = () => state && !guest.isDestroyed() && guest.hostWebContents === owner && guest.getURL() === url &&
+    if (!state) return null
+    const navigation = state.navigation
+    const idle = () => state.navigation === navigation && !guest.isDestroyed() && guest.hostWebContents === owner && guest.getURL() === url &&
       guest.mainFrame.frames.length === 0 && canReleasePage(url, {
         loading: guest.isLoading(),
         playing: state.playing || guest.isCurrentlyAudible(),
@@ -64,9 +67,8 @@ export async function idleBrowserPosition(owner: WebContents, id: unknown, url: 
         hasHistory: guest.navigationHistory.length() !== 1,
       })
     if (!idle()) return null
-    const frame = guest.mainFrame
     const position = browserPosition(await guest.executeJavaScriptInIsolatedWorld(WORLD, [{ code: inspect }]))
-    return position && idle() && guest.mainFrame === frame ? position : null
+    return position && idle() ? position : null
   } catch {
     return null
   }

@@ -32,7 +32,8 @@ const app = await electron.launch({
   env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
 })
 try {
-  const win = await app.firstWindow()
+  const win = await app.firstWindow({ timeout: 30000 })
+  win.setDefaultTimeout(8000)
   const tab = id => win.locator('.tab.web-tab', { hasText: 'Page ' + id })
   const guests = () => app.evaluate(({ webContents }) => webContents.getAllWebContents()
     .filter(w => w.getType() === 'webview').map(w => w.getURL()).sort())
@@ -55,10 +56,11 @@ try {
     const select = win.locator('#browser-memory')
     if (value === '0') assert.equal(await select.inputValue(), '4')
     await select.selectOption(value)
-    await win.keyboard.press('Escape')
+    await win.getByRole('button', { name: 'Close settings' }).click()
     await win.locator('.modal.settings').waitFor({ state: 'hidden' })
   }
   await settings('0')
+  console.log('PASS four hours by default, switched Off')
   await app.evaluate(({ webContents }, url) => {
     const guest = webContents.getAllWebContents().find(w => w.getURL() === url)
     for (const type of ['keyDown', 'keyUp']) guest.sendInputEvent({ type, keyCode: '=', modifiers: ['control'] })
@@ -72,6 +74,7 @@ try {
   await wait(300)
   assert.equal((await guests()).length, 4, 'Off keeps every tab')
   await settings('4')
+  console.log('PASS Off kept all three background tabs, switched back to four hours')
   await win.clock.fastForward(4 * hour - 60000)
   await wait(500)
   assert.equal((await guests()).length, 4, 'no early release')
