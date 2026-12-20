@@ -5,7 +5,7 @@
 // password of an address hidden, and a password is not left in the clone's remote. Cancelling takes
 // away only the folder this made.
 
-import { mkdirSync, statSync } from 'node:fs'
+import { lstatSync, mkdirSync, statSync } from 'node:fs'
 import { isAbsolute, join, resolve, sep } from 'node:path'
 import { addressHasPassword, addressWithoutPassword, cloneAddress, cloneArgs, cloneProgress, hidePassword, isNetworkPath } from '@oyakata/core'
 import { removeFolderSync } from './removeFolder.ts'
@@ -58,8 +58,12 @@ export function cloneRepository(address: unknown, parent: unknown, onProgress: (
   // Whatever is at that name, a file, a folder or a broken link, is not ours to write into or to take away.
   // Taken in one step, so two windows (or two programs) asking for the same name cannot both get it: the one that fails
   // never owns the folder, and so never takes it away. Git clones into the empty folder.
+  let made: { dev: bigint; ino: bigint }
   try {
     mkdirSync(folder)
+    // What was made, to know it again: a folder that something else took the place of is not taken away.
+    const found = lstatSync(folder, { bigint: true })
+    made = { dev: found.dev, ino: found.ino }
   } catch (e) {
     return refuse((e as NodeJS.ErrnoException).code === 'EEXIST' ? 'A folder or file of that name is there already.' : 'That folder cannot be written to.')
   }
@@ -71,7 +75,11 @@ export function cloneRepository(address: unknown, parent: unknown, onProgress: (
     const clean = () => {
       // Only the folder this started, and only inside the folder asked for.
       if (!resolve(folder).startsWith(into.endsWith(sep) ? into : into + sep)) return
-      try { removeFolderSync(folder, 5) } catch { /* left for the person: the message says where */ }
+      try {
+        const now = lstatSync(folder, { bigint: true, throwIfNoEntry: false })
+        if (!now || !now.isDirectory() || now.dev !== made.dev || now.ino !== made.ino) return
+        removeFolderSync(folder, 5)
+      } catch { /* left for the person: the message says where */ }
     }
     const fail = (error: string) => { clean(); finish({ ok: false, error, ...(cancelled ? { cancelled: true } : {}) }) }
     child = start(cloneArgs(taken.url, folder), into)

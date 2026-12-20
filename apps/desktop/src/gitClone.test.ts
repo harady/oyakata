@@ -1,7 +1,7 @@
 // Cloning from a Git address hands git only what it should, hides a password, and takes away only what it made (see main/gitClone.ts).
 
 import { strict as assert } from 'node:assert'
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -182,4 +182,27 @@ test('cancelling while the password is being taken out of the remote stops that,
   assert.equal(result.ok, false)
   assert.equal(seconds[0]!.killed, 1)
   assert.equal(existsSync(join(into, 'r')), false)
+})
+
+test('a folder that something else took the place of is not taken away, on failure or on cancel', async () => {
+  for (const how of ['fails', 'cancelled'] as const) {
+    const into = parent(`replaced-${how}`)
+    let end: ((c: number | null) => void) | null = null
+    const start: CloneStart = (args) => ({
+      onOutput: () => {},
+      onEnd: (l) => {
+        end = l
+        // The made folder is swapped for someone else's file, then git ends.
+        const dest = args[args.indexOf('--') + 2]!
+        rmSync(dest, { recursive: true })
+        writeFileSync(dest, 'not made by the clone')
+        if (how === 'fails') setImmediate(() => l(128))
+      },
+      kill: () => { setImmediate(() => end?.(null)) },
+    })
+    const running = cloneRepository('https://github.com/o/swapped.git', into, quiet, start)
+    if (how === 'cancelled') { await new Promise((r) => setTimeout(r, 20)); running.cancel() }
+    assert.equal((await running.done).ok, false)
+    assert.equal(readFileSync(join(into, 'swapped'), 'utf8'), 'not made by the clone', how)
+  }
 })
