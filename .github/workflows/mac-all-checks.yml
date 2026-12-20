@@ -1,0 +1,86 @@
+# Runs every screen check (`pnpm e2e`) on GitHub's own Macs (Apple silicon), in groups that run at the same
+# time, to see which fail on macOS. It runs only when asked for, and not before every release:
+#
+#   gh workflow run mac-all-checks.yml --ref <branch>                          every check
+#   gh workflow run mac-all-checks.yml --ref <branch> -f checks="chat files"   only these
+#
+# A check that fails here is one of: a fault of the app on macOS, a check that assumes Windows (a path, a
+# key, a window's height), or something the Mac does not have. Each group's summary lists what failed and
+# what was unsteady (failed, and passed when run once more).
+name: Mac all checks
+
+on:
+  workflow_dispatch:
+    inputs:
+      checks:
+        description: 'The checks, by name (chat files). Empty: every one'
+        default: ''
+      groups:
+        description: 'The most groups, which run at the same time'
+        default: '6'
+
+permissions:
+  contents: read
+
+jobs:
+  groups:
+    runs-on: ubuntu-latest
+    outputs:
+      groups: ${{ steps.split.outputs.groups }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Split the checks into groups
+        id: split
+        env:
+          CHECKS: ${{ inputs.checks }}
+          MOST: ${{ inputs.groups }}
+        run: node apps/desktop/e2e/groups.mjs "${MOST:-6}" "$CHECKS"
+
+  checks:
+    needs: groups
+    name: group ${{ matrix.group }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.groups.outputs.groups) }}
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Fetch Electron
+        working-directory: apps/desktop
+        run: node -e "require('electron')"
+      - run: pnpm build
+        env:
+          OYAKATA_E2E_TURN: '0'
+      - name: Run the checks
+        working-directory: apps/desktop
+        env:
+          CHECKS: ${{ matrix.checks }}
+          OYAKATA_E2E_TURN: '0'
+          OYAKATA_E2E_CHECK_MINUTES: '6'
+          OYAKATA_E2E_AGAIN: '3'
+        run: |
+          read -ra names <<< "$CHECKS"
+          node e2e/run-all.mjs "${names[@]}"
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pictures-mac-${{ matrix.group }}
+          path: |
+            .scratch/e2e/
+            .scratch/e2e-first/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
