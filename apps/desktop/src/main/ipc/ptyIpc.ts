@@ -6,7 +6,7 @@ import { appWindows, ptys, terminalSizes, terminalWindows, viewers, windowOf } f
 export interface PtyIpcDeps {
   hiddenWindow: boolean
   killSession: (sessionId: string, again: boolean) => void
-  stopSession: (sessionId: string) => Promise<boolean>
+  stopSession: (sessionId: string, again: boolean) => Promise<boolean>
   sleepHiddenWorktree: (sessionId: string, path: string) => string[]
 }
 

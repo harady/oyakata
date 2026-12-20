@@ -15,9 +15,12 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { captureWindow } from './captureWindow.mjs'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
+mkdirSync(shotsDir, { recursive: true })
 const userData = tempFolder()
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const stateFile = join(userData, 'state.json')
@@ -297,6 +300,9 @@ try {
     check(`${title}: a message sent as it ends is refused`, taken === false, JSON.stringify(taken))
     check(`${title}: stopped for good, the lead is told so`, watched.ok && await until(() => given('s_lead', `"${title}"`, 'stopped before it finished a turn') === 1), allGiven('s_lead'))
   }
+} catch (error) {
+  await captureWindow(app, join(shotsDir, 'move-keeps-watches.png'))
+  throw error
 } finally {
   await closeApp(app)
 }
