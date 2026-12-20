@@ -66,7 +66,8 @@ let folderServer: { server: Server; folder: string; url: string } | null = null
 /** The source changed while a check was running: check again when it ends. */
 let recheck = false
 /** A check under way (the status may not say so: one ready stays offered while it runs). */
-let checking = false
+let checking: 'manual' | 'automatic' | 'discard' | undefined
+const discarding = () => checking === 'discard'
 let watcher: { watcher: FSWatcher; folder: string } | null = null
 let watchTimer: ReturnType<typeof setTimeout> | undefined
 let builtIn: string | null | undefined
@@ -209,7 +210,6 @@ async function loadUpdater(): Promise<AppUpdater> {
   // CommonJS, its autoUpdater a getter: on the default export when imported.
   const imported = await import('electron-updater')
   const { autoUpdater } = imported.default ?? imported
-  autoUpdater.autoDownload = mode === 'download'
   // Its own limit on a silent server never starts under Electron (see updateTimeout.ts).
   const { httpExecutor } = autoUpdater as unknown as { httpExecutor?: object }
   if (httpExecutor) Object.assign(httpExecutor, { addTimeOutHandler: endWhenSilent })
@@ -221,7 +221,9 @@ async function loadUpdater(): Promise<AppUpdater> {
     Object.assign(autoUpdater, { verifyUpdateCodeSignature: verifyUpdateSignature })
   }
   autoUpdater.autoInstallOnAppQuit = installOnQuit && !isTestRun
-  autoUpdater.on('update-available', (info) => set(onAvailable(status, info.version, autoUpdater.autoDownload)))
+  autoUpdater.on('update-available', (info) => {
+    if (!discarding()) set(onAvailable(status, info.version, autoUpdater.autoDownload))
+  })
   autoUpdater.on('download-progress', (p) => {
     if (status.kind === 'downloading') set(onProgress(status, p.percent))
   })
@@ -290,26 +292,30 @@ async function useSource(autoUpdater: AppUpdater): Promise<LatestFound | null> {
  */
 export async function checkForUpdates(automatic = false): Promise<void> {
   if (!started || (automatic && mode === 'off') || !mayCheck(current()) || checking) return
-  checking = true
+  checking = automatic ? 'automatic' : 'manual'
   set(whileChecking(current()))
   try {
     const autoUpdater = await loadUpdater()
-    const nothing = await useSource(autoUpdater)
-    if (nothing?.preparing) {
+    autoUpdater.autoDownload = !discarding() && mode === 'download'
+    const nothing = discarding() ? null : await useSource(autoUpdater)
+    if (nothing?.preparing && !discarding()) {
       failures++
       set(onPreparing(current(), nothing.preparing))
-    } else if (nothing || !(await autoUpdater.checkForUpdates())?.isUpdateAvailable) {
+    } else if (!discarding() && (nothing || !(await autoUpdater.checkForUpdates())?.isUpdateAvailable)) {
       failures = 0
       set(onNothingNewer(current(), Date.now()))
     }
     // A newer version is announced by update-available. Download events follow only
     // with automatic downloads or after the person asks for it.
   } catch (err) {
-    console.error('Update check failed:', messageOf(err))
-    failures++
-    set(onFailed(current(), shortReason(err)))
+    if (!discarding()) {
+      console.error('Update check failed:', messageOf(err))
+      failures++
+      set(onFailed(current(), shortReason(err)))
+    }
   } finally {
-    checking = false
+    if (discarding() && current().kind !== 'ready') set({ kind: 'none' })
+    checking = undefined
     scheduleNextCheck()
   }
   if (recheck) {
@@ -339,7 +345,8 @@ export function setUpdateMode(next: UpdateMode): void {
   if (mode === next) return
   const wasOff = mode === 'off'
   mode = next
-  if (loaded) loaded.autoDownload = next === 'download'
+  if (next === 'off' && checking === 'automatic') checking = 'discard'
+  if (loaded) loaded.autoDownload = !discarding() && next === 'download'
   if (!started) return
   if (next === 'off') {
     clearTimeout(firstCheck)
@@ -359,8 +366,11 @@ function sourceChanged(): void {
   failures = 0
   if (!started || status.kind === 'downloading') return
   if (status.kind === 'available') set({ kind: 'none' })
-  if (checking) recheck = true
-  else void checkForUpdates(true)
+  if (checking) {
+    checking = 'discard'
+    if (loaded) loaded.autoDownload = false
+    recheck = true
+  } else void checkForUpdates(true)
 }
 
 /** The Update folder setting changed (or was read at launch). Checks again from the new place. */

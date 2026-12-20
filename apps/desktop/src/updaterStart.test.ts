@@ -28,6 +28,7 @@ const updater = {
   httpExecutor: {} as { addTimeOutHandler?: unknown },
   on: (name: string, listener: (info: { version: string }) => void) => events.set(name, listener),
   available: false,
+  beforeAnswer: () => {},
   downloads: 0,
   downloadUpdate: async () => {
     updater.downloads++
@@ -40,6 +41,7 @@ const updater = {
   failing: false,
   checkForUpdates: async () => {
     updater.checks++
+    updater.beforeAnswer()
     if (updater.failing) throw new Error('net::ERR_INTERNET_DISCONNECTED')
     if (updater.available) {
       events.get('update-available')?.({ version: '0.1.8' })
@@ -84,7 +86,7 @@ async function withUpdater(name: string, check: (module: typeof import('./main/u
   woken.length = 0
   github.clear()
   events.clear()
-  Object.assign(updater, { loads: 0, checks: 0, feed: {}, failing: false, downloads: 0, available: false })
+  Object.assign(updater, { loads: 0, checks: 0, feed: {}, failing: false, downloads: 0, available: false, beforeAnswer: () => {} })
   Object.assign(globalThis, {
     setTimeout: (run: () => void, ms: number) => {
       const made = timer(run, ms)
@@ -227,6 +229,23 @@ test('off skips startup, wake, source changes and retries while manual checks st
     assert.equal(waiting.size, 0)
     await module.downloadUpdate()
     assert.equal(updater.downloads, 1)
+    assert.equal(waiting.size, 0)
+  })
+})
+
+test('turning off automatic checks during a request discards the answer before it can download', async () => {
+  await withUpdater('in-flight', async (module) => {
+    module.startUpdater(() => {}, undefined, true)
+    updater.available = true
+    updater.beforeAnswer = () => module.setUpdateMode('off')
+    await module.checkForUpdates(true)
+    assert.equal(updater.downloads, 0)
+    assert.equal(module.updateStatus().kind, 'none')
+    assert.equal(waiting.size, 0)
+    await module.checkForUpdates()
+    assert.equal(module.updateStatus().kind, 'available')
+    module.setUpdateChannel('latest')
+    assert.equal(module.updateStatus().kind, 'none', 'a download from the previous source is no longer offered')
     assert.equal(waiting.size, 0)
   })
 })
