@@ -225,13 +225,6 @@ for (const language of ['en', 'ja']) {
       await page.locator('.sidebar').getByRole('button', { name: language === 'ja' ? /新しいセッション/ : /^New session$/ }).first().click()
       await page.locator('.new-page').waitFor()
       await look('the New session page')
-      // The Changes list at the side, with files whose names are long.
-      await page.locator('.pane-head').first().click({ position: { x: 5, y: 5 } })
-      await page.keyboard.press('Control+Shift+D')
-      await page.locator('.right-side .changes-file').first().waitFor({ timeout: 15_000 })
-      await look('the Changes list')
-      await page.keyboard.press('Control+Shift+D')
-      await page.locator('.right-side').waitFor({ state: 'detached' })
       // The dialog that makes a bot, with its role filled in at length.
       await page.locator('.new-page button.new-bot').click()
       const botDialog = page.locator('dialog.create-bot')
@@ -240,6 +233,13 @@ for (const language of ['en', 'ja']) {
       await look('the Create a bot dialog', 'dialog.create-bot')
       await page.keyboard.press('Escape')
       await botDialog.waitFor({ state: 'detached' })
+      // The Changes list at the side, with files whose names are long.
+      await page.locator('.pane-head').first().click({ position: { x: 5, y: 5 } })
+      await page.keyboard.press('Control+Shift+D')
+      await page.locator('.right-side .changes-file').first().waitFor({ timeout: 15_000 })
+      await look('the Changes list')
+      await page.keyboard.press('Control+Shift+D')
+      await page.locator('.right-side').waitFor({ state: 'detached' })
       // The scheduled page.
       const scheduled = page.locator('.sidebar').getByRole('button', { name: language === 'ja' ? /予定/ : 'Scheduled' }).first()
       if (await scheduled.count()) { await scheduled.click(); await look('the scheduled page') }
