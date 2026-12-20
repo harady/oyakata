@@ -144,7 +144,8 @@ try {
   if (existsSync(remove)) {
     assert.equal(run(remove, ['/S']), 0, 'Uninstaller failed')
     await until(() => !existsSync(exe) && !existsSync(remove), 'Installed programs left behind')
-    await wait(2000)
+    // The folder is the last thing the uninstaller removes; the report below shows what stays either way.
+    for (let i = 0; i < 40 && existsSync(installed); i++) await wait(250)
     for (const [label, path] of Object.entries({
       application: installed, state, profile: data, testHost: join(data, 'host'),
       localHost: join(LOCALAPPDATA, 'Oyakata', 'host'), updateCache: join(LOCALAPPDATA, 'oyakata-updater'),
