@@ -1,0 +1,82 @@
+# Two controls for the winget install check, on a GitHub Windows machine:
+#
+#   1. a small app whose installer is signed, installed from a manifest in a folder, as the check of
+#      Oyakata's manifest does;
+#   2. apps already in the community repository whose installers are not signed, installed by id.
+#
+# Both show whether winget stops at "Starting package install..." because an installer has no signature,
+# or for another reason. It runs only when asked for:
+#
+#   gh workflow run winget-controls.yml
+name: Winget controls
+
+on:
+  push:
+    branches: [ci/winget-install-check]
+    paths: ['.github/workflows/winget-controls.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  controls:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Try the controls
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $summary = $env:GITHUB_STEP_SUMMARY
+          function Say($text) { Add-Content -Path $summary -Value $text; Write-Host $text }
+
+          function Invoke-Winget($wingetArgs, $limit) {
+            $out = Join-Path $env:RUNNER_TEMP ("winget-" + [guid]::NewGuid().ToString('N') + ".log")
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            $p = Start-Process winget -ArgumentList $wingetArgs -PassThru -NoNewWindow -RedirectStandardOutput $out
+            $ended = $p.WaitForExit($limit * 1000)
+            if (-not $ended) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+            $text = (Get-Content $out -Raw) -replace '[\u0008\r]', ''
+            $lines = $text -split "`n" | Where-Object { $_ -match '[A-Za-z]{4}' -and $_ -notmatch '██|▒▒' } | Select-Object -Last 8
+            return [pscustomobject]@{ Ended = $ended; Code = $(if ($ended) { $p.ExitCode } else { $null }); Seconds = [int]$watch.Elapsed.TotalSeconds; Tail = ($lines -join "`n") }
+          }
+
+          Say "## winget version: $(winget --version)"
+          winget source update | Out-Null
+
+          $candidates = @('7zip.7zip', 'Notepad++.Notepad++', 'Git.Git', 'qBittorrent.qBittorrent', 'AutoHotkey.AutoHotkey', 'voidtools.Everything', 'WinMerge.WinMerge', 'Mp3tag.Mp3tag', 'Rufus.Rufus', 'JernejSimoncic.Wget')
+          $found = @()
+          Say "### Which installers are signed (downloaded with winget download, not run)"
+          foreach ($id in $candidates) {
+            $dir = Join-Path $env:RUNNER_TEMP ("dl-" + ($id -replace '[^A-Za-z0-9]', '_'))
+            $r = Invoke-Winget @('download', '--id', $id, '--exact', '--download-directory', $dir, '--accept-source-agreements', '--accept-package-agreements', '--disable-interactivity') 180
+            $exe = Get-ChildItem $dir -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.exe', '.msi' } | Select-Object -First 1
+            if (-not $exe) { Say "- $id : nothing downloaded (exit $($r.Code))"; continue }
+            $sig = Get-AuthenticodeSignature $exe.FullName
+            $yaml = Get-ChildItem $dir -Filter '*.installer.yaml' -ErrorAction SilentlyContinue | Select-Object -First 1
+            $type = if ($yaml) { ((Get-Content $yaml.FullName | Where-Object { $_ -match '^InstallerType:' } | Select-Object -First 1) -replace 'InstallerType:\s*', '') } else { '' }
+            Say "- $id : $($exe.Name), signature $($sig.Status), type $type"
+            $found += [pscustomobject]@{ Id = $id; Dir = $dir; Status = [string]$sig.Status; Type = $type; Kind = $exe.Extension }
+          }
+
+          $okTypes = 'nullsoft', 'inno', 'burn', 'exe'
+          $signed = $found | Where-Object { $_.Status -eq 'Valid' -and $_.Kind -eq '.exe' -and $_.Type -in $okTypes } | Select-Object -First 1
+          $unsigned = @($found | Where-Object { $_.Status -eq 'NotSigned' -and $_.Kind -eq '.exe' -and $_.Type -in $okTypes } | Select-Object -First 2)
+
+          Say "### Control 1: a signed installer, from a manifest in a folder"
+          if ($signed) {
+            Say "app: $($signed.Id) ($($signed.Type))"
+            $r = Invoke-Winget @('install', '--manifest', $signed.Dir, '--silent', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity') 150
+            Say "ended: $($r.Ended), exit code: $($r.Code), $($r.Seconds) s"
+            Say ('```' + "`n" + $r.Tail + "`n" + '```')
+          } else { Say 'no signed exe installer among the candidates' }
+
+          Say "### Control 2: unsigned installers already in the community repository, installed by id"
+          if ($unsigned.Count -eq 0) { Say 'no unsigned exe installer among the candidates' }
+          foreach ($u in $unsigned) {
+            Say "app: $($u.Id) ($($u.Type))"
+            $r = Invoke-Winget @('install', '--id', $u.Id, '--exact', '--silent', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity') 150
+            Say "ended: $($r.Ended), exit code: $($r.Code), $($r.Seconds) s"
+            Say ('```' + "`n" + $r.Tail + "`n" + '```')
+          }

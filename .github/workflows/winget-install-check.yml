@@ -10,8 +10,6 @@
 name: Winget install check
 
 on:
-  push:
-    branches: [ci/winget-install-check]
   workflow_dispatch:
     inputs:
       version:
