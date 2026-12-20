@@ -92,8 +92,8 @@ import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBot
 import { botWakesRemoved, startBotWakes } from './botWakes'
 import { lookAroundOnce, stopLookAround } from './lookAround'
 import { agentInstalled } from './agentPresence'
-import { initMobile, mobileApproval, mobileChanged, mobilePush, mobilePushItem, mobileStatus, startMobile } from './mobile'
-import { initRelay, relayAfterSleep, relayStatus, setRelay } from './relay'
+import { initMobile, mobileApproval, mobileChanged, mobilePaired, mobilePush, mobilePushItem, mobileStatus, startMobile } from './mobile'
+import { initRelay, relayAfterSleep, relayPhonesChanged, relayStatus, setRelay } from './relay'
 import { keepWindowsAway, windowsToOpen } from './windowPlace'
 import { OPENED_AT_LOGIN_ARG, openedAtLogin } from './openAtLogin'
 import { phoneChanges } from './phoneChanges'
@@ -714,7 +714,10 @@ app.whenReady().then(async () => {
   initMobile({
     userData: app.getPath('userData'),
     pageDir: join(__dirname, '../renderer'),
-    onDevices: () => send('mobile:devices-changed'),
+    onDevices: () => {
+      relayPhonesChanged()
+      send('mobile:devices-changed')
+    },
     snapshot: phoneSnapshot,
     hooks: {
       watchChat: (key, sessionId, from, fromEnd, sendEntries) => {
@@ -817,6 +820,7 @@ app.whenReady().then(async () => {
   initRelay({
     userData: app.getPath('userData'),
     mobilePort: () => (mobileStatus().open ? mobileStatus().port : 0),
+    isPaired: mobilePaired,
     onChange: () => send('relay:status', relayStatus()),
   })
   powerMonitor.on('resume', relayAfterSleep)

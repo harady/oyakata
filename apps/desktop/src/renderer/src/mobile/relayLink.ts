@@ -10,26 +10,43 @@ import { loadItem, saveItem } from '../storage'
 
 const INVITE_KEY = 'oyakata-relay'
 
-/**
- * The relay to use: the one in the page's address (from the QR code), kept for next time, or the
- * one kept from before. The pairing code, when there is one, is given back once and not kept.
- */
-export function relayInviteFromPage(): { invite: RelayInvite; code?: string } | null {
-  const given = parseRelayInvite(location.href)
-  if (given) {
-    const { code, ...kept } = given
-    saveItem(INVITE_KEY, JSON.stringify(kept))
-    // The key and the code out of the address, so they are not kept in the history or shared with it.
-    history.replaceState(null, '', location.pathname)
-    return { invite: kept, ...(code ? { code } : {}) }
-  }
+/** A computer to reach, and the pairing code its link came with. */
+export interface RelayWay {
+  invite: RelayInvite
+  code?: string
+}
+
+function keptInvite(): RelayInvite | null {
   try {
     const kept = JSON.parse(loadItem(INVITE_KEY) ?? 'null') as RelayInvite | null
     // Only the relay that served this page: a kept one for another place is not used.
-    return kept && kept.relay === location.origin ? { invite: kept } : null
+    return kept && kept.relay === location.origin ? kept : null
   } catch {
     return null
   }
+}
+
+/**
+ * The computer to reach: the one in the page's address (from the QR code), or the one kept from
+ * before. For a phone that is `paired`, the address of another computer does not take its place: it
+ * is given back as `other`, to be asked about. The pairing code is given back once and not kept.
+ */
+export function relayInviteFromPage(paired: boolean): { way: RelayWay | null; other?: RelayWay } {
+  const kept = keptInvite()
+  const given = parseRelayInvite(location.href)
+  if (!given) return { way: kept && { invite: kept } }
+  // The key and the code out of the address, so they are not kept in the history or shared with it.
+  history.replaceState(null, '', location.pathname)
+  const { code, ...invite } = given
+  const way = { invite, ...(code ? { code } : {}) }
+  if (!paired || (kept?.pcId === invite.pcId && kept.key === invite.key)) return { way }
+  // With no code there is nothing to pair with, so nothing to ask.
+  return { way: kept && { invite: kept }, ...(code ? { other: way } : {}) }
+}
+
+/** Keeps the computer this phone was just paired with, for next time. */
+export function keepRelay(invite: RelayInvite): void {
+  saveItem(INVITE_KEY, JSON.stringify(invite))
 }
 
 /** Forgets the relay (the phone was removed on the computer). */

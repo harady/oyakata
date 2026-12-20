@@ -63,7 +63,7 @@ export async function standInRelay(serve, allowPhone = () => true) {
     if (serve && req.url.startsWith('/v1/phone/')) {
       // A phone: its number, the computer it reaches, and whether its network went without a word.
       const c = phones.length
-      const to = computers.findLast((x) => !x.closed)
+      const to = computers.findLast((x) => !x.closed && x.path === req.url.replace('/phone/', '/pc/'))
       const phone = { dead: now.silent, take: (d) => phone.dead || frame(2, Buffer.from(d, 'base64url')) }
       phones.push(phone)
       if (!to) {

@@ -270,8 +270,8 @@ async function pushKeysNow(): Promise<{ publicKey: string; privateKey: string }>
 }
 
 /** The device a request's token belongs to, or null. Compared as hashes, in constant time. */
-function deviceOf(req: IncomingMessage): Device | null {
-  const m = /^Bearer ([A-Za-z0-9_-]{20,100})$/.exec(String(req.headers.authorization ?? ''))
+function deviceOf(authorization: string | undefined): Device | null {
+  const m = /^Bearer ([A-Za-z0-9_-]{20,100})$/.exec(authorization ?? '')
   if (!m) return null
   const given = hash(m[1]!)
   return devices.find((d) => {
@@ -279,6 +279,9 @@ function deviceOf(req: IncomingMessage): Device | null {
     return known.length === given.length && timingSafeEqual(known, given)
   }) ?? null
 }
+
+/** Whether a request's Authorization is a paired phone's. */
+export const mobilePaired = (authorization: string | undefined): boolean => deviceOf(authorization) !== null
 
 // --- Tailscale -------------------------------------------------------------------------------
 
@@ -508,7 +511,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     onDevicesChanged()
     return send(res, 200, { token: t, device: device.id })
   }
-  const device = deviceOf(req)
+  const device = deviceOf(req.headers.authorization)
   if (!device) return send(res, 401, NOT_PAIRED)
   if (!device.lastSeenAt || Date.now() - device.lastSeenAt > 60_000) {
     device.lastSeenAt = Date.now()

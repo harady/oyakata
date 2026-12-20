@@ -7,7 +7,7 @@ import type { AddressInfo, Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fromBase64Url, relayPhoneHello, toBase64Url, type RelayChannel, type RelayMessage } from '@oyakata/core'
-import { initRelay, relayAfterSleep, relayStatus, setRelay } from './main/relay.ts'
+import { initRelay, relayAfterSleep, relayPhonesChanged, relayStatus, setRelay } from './main/relay.ts'
 
 // The computer's side of the relay (see main/relay.ts), against a stand-in relay and a stand-in
 // phone page: it connects with its invitation, meets a phone, and passes the phone's requests to
@@ -143,6 +143,10 @@ let pagePort = 0
 const userData = mkdtempSync(join(tmpdir(), 'oyakata-relay-'))
 const servers: Server[] = [page]
 let changes = 0
+/** The tokens of the phones paired. */
+const paired = new Set(['Bearer phone-token'])
+const start = (showPairedMs?: number) =>
+  initRelay({ userData, mobilePort: () => pagePort, isPaired: (a) => !!a && paired.has(a), onChange: () => changes++, showPairedMs })
 
 after(() => {
   setRelay(false)
@@ -168,7 +172,8 @@ async function meetPhone(side: RelaySide, c: number): Promise<{ channel: RelayCh
   const hello = await relayPhoneHello(status.invite)
   side.send(JSON.stringify({ t: 'open', c }))
   side.send(JSON.stringify({ t: 'data', c, d: toBase64Url(hello.hello) }))
-  const isMine = (text: string) => (JSON.parse(text) as { c?: number }).c === c
+  // What it tells the relay of this phone (`known`) is not for the phone.
+  const isMine = (text: string) => (({ t, c: of }) => of === c && t !== 'known')(JSON.parse(text) as { t?: string; c?: number })
   const reply = JSON.parse(await side.next(isMine)) as { t: string; d: string }
   assert.equal(reply.t, 'data')
   const channel = await hello.finish(fromBase64Url(reply.d)!)
@@ -208,7 +213,7 @@ let side: RelaySide
 let relayUrl = ''
 
 test('nothing is shown or connected where no relay is set up', () => {
-  initRelay({ userData, mobilePort: () => pagePort, onChange: () => changes++ })
+  start()
   assert.deepEqual(relayStatus(), { configured: false, state: 'off', phones: 0 })
   assert.equal(setRelay(true).state, 'off')
   // An address that is not HTTPS (and not on this computer) is not a relay.
@@ -380,6 +385,42 @@ test('the computer awake again connects anew at once, whatever became of the old
   await new Promise((r) => setTimeout(r, 100))
   assert.equal(relayStatus().state, 'connected')
   await meetPhone(sides[1]!, 1)
+})
+
+test('a phone that does not show in time that it is paired is let go; one that did stays, until it is removed', async () => {
+  const sides: RelaySide[] = []
+  const relay = await standInRelay((s) => sides.push(s))
+  servers.push(relay.server)
+  writeFileSync(join(userData, 'relay.json'), JSON.stringify({ url: relay.url, invite: 'the-invitation' }))
+  start(300)
+  setRelay(false)
+  setRelay(true)
+  await until(() => relayStatus().state === 'connected', 'connected')
+  const at = sides[0]!
+  const of = (c: number) => (text: string) => (JSON.parse(text) as { c?: number }).c === c
+  const own = await meetPhone(at, 1)
+  await own.ask({ id: 1, m: 'GET', p: '/api/sessions', h: { authorization: 'Bearer phone-token' } })
+  assert.deepEqual(JSON.parse(await at.next(of(1))), { t: 'known', c: 1 })
+  await wholeAnswerRest(own.answer)
+  // Asking without a token, or with one not known, is not enough.
+  const other = await meetPhone(at, 2)
+  await other.ask({ id: 1, m: 'GET', p: '/api/sessions', h: { authorization: 'Bearer someone-else' } })
+  await wholeAnswerRest(other.answer)
+  assert.deepEqual(JSON.parse(await at.next(of(2))), { t: 'close', c: 2 })
+  await new Promise((r) => setTimeout(r, 400))
+  assert.equal(relayStatus().phones, 1, 'the paired one stays')
+  // Another phone removed changes nothing for it; removed itself, it is answered once more, then let go.
+  relayPhonesChanged()
+  await new Promise((r) => setTimeout(r, 400))
+  assert.equal(relayStatus().phones, 1)
+  paired.clear()
+  relayPhonesChanged()
+  await own.ask({ id: 2, m: 'GET', p: '/api/sessions', h: { authorization: 'Bearer phone-token' } })
+  await wholeAnswerRest(own.answer)
+  assert.deepEqual(JSON.parse(await at.next(of(1))), { t: 'close', c: 1 })
+  assert.equal(relayStatus().phones, 0)
+  paired.add('Bearer phone-token')
+  start()
 })
 
 test('turned off, it lets the relay go', async () => {
