@@ -383,6 +383,43 @@ try {
   check('another tab of the same site is back at its own size too', await until(win, async () => (await inPage(home, 'window.innerWidth')) === otherWidth), String(await inPage(home, 'window.innerWidth')) + ' ' + otherWidth)
   await inPage(cached, "document.getElementById('wide-probe')?.remove(), true")
 
+  // Ctrl with = - 0 zooms the page that has the focus, and only that tab, even beside a tab of the same site.
+  const keyInPage = (url, keyCode) => app.evaluate(({ webContents }, [url, keyCode]) => {
+    const page = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === url)
+    page?.sendInputEvent({ type: 'keyDown', keyCode, modifiers: ['control'] })
+    page?.sendInputEvent({ type: 'keyUp', keyCode, modifiers: ['control'] })
+  }, [url, keyCode])
+  const appRatio = await win.evaluate(() => window.devicePixelRatio)
+  const zoomChip = (percent) => cachedPane.getByRole('button', { name: `Reset zoom (${percent}%)` })
+  check('a page starts at 100% with no zoom shown', !await zoomChip(110).isVisible() && !await cachedPane.getByRole('button', { name: /^Reset zoom/ }).isVisible())
+  await keyInPage(cached, '=')
+  check('Ctrl+= makes the page one step bigger and shows the zoom', await until(win, async () =>
+    await zoomChip(110).isVisible() && Math.abs((await inPage(cached, 'window.innerWidth')) - paneWidth / 1.1) < 3), String(await inPage(cached, 'window.innerWidth')))
+  check('the other tab of the same site and the app keep their size', (await inPage(home, 'window.innerWidth')) === otherWidth && (await win.evaluate(() => window.devicePixelRatio)) === appRatio)
+  await keyInPage(cached, '=')
+  check('a second step shows 125%', await until(win, async () => await zoomChip(125).isVisible() && Math.abs((await inPage(cached, 'window.innerWidth')) - paneWidth / 1.25) < 3))
+  await keyInPage(cached, '-')
+  check('Ctrl+- steps back down', await until(win, async () => await zoomChip(110).isVisible()))
+  // The shrink to the pane's width and the page's own zoom work together.
+  await inPage(cached, "document.body.appendChild(Object.assign(document.createElement('div'), { id: 'wide-probe', style: 'width:2000px;height:1px' })), true")
+  await widthButton.click()
+  await shrinkItem().click()
+  check('a shrunk wide page is still zoomed by its own step', await until(win, async () => {
+    const width = await inPage(cached, 'window.innerWidth')
+    return width >= 1700 && width <= 1900
+  }), String(await inPage(cached, 'window.innerWidth')))
+  await widthButton.click()
+  await shrinkItem().click()
+  await inPage(cached, "document.getElementById('wide-probe')?.remove(), true")
+  check('turning the shrink off keeps the page zoom', await until(win, async () => Math.abs((await inPage(cached, 'window.innerWidth')) - paneWidth / 1.1) < 3))
+  await zoomChip(110).click()
+  check('clicking the zoom in the address field returns to 100% and hides it', await until(win, async () =>
+    !await cachedPane.getByRole('button', { name: /^Reset zoom/ }).isVisible() && (await inPage(cached, 'window.innerWidth')) === paneWidth))
+  await keyInPage(cached, '=')
+  await until(win, async () => await zoomChip(110).isVisible())
+  await keyInPage(cached, '0')
+  check('Ctrl+0 returns to 100%', await until(win, async () => !await cachedPane.getByRole('button', { name: /^Reset zoom/ }).isVisible() && (await inPage(cached, 'window.innerWidth')) === paneWidth))
+
   // A custom size changes both live dimensions, without reloading the tab.
   const paneHeight = await inPage(cached, 'window.innerHeight')
   const otherHeight = await inPage(home, 'window.innerHeight')
