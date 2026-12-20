@@ -162,12 +162,12 @@ test('a file made at the name after the check is not taken away when the clone f
 
 test('cancelling while the password is being taken out of the remote stops that, takes the folder away and does not report it made', async () => {
   const into = parent('cancel-set-url')
-  let second: { end: ((c: number | null) => void) | null; killed: number } | null = null
+  const seconds: { end: ((c: number | null) => void) | null; killed: number }[] = []
   let n = 0
   const start: CloneStart = (args) => {
     n++
     const mine = { end: null as ((c: number | null) => void) | null, killed: 0 }
-    if (n === 2) second = mine
+    if (n === 2) seconds.push(mine)
     return {
       onOutput: () => {},
       onEnd: (l) => { mine.end = l; if (n === 1) setImmediate(() => l(0)) },
@@ -176,10 +176,10 @@ test('cancelling while the password is being taken out of the remote stops that,
   }
   const running = cloneRepository('https://ghp_token@github.com/o/r.git', into, quiet, start)
   await new Promise((r) => setTimeout(r, 30))
-  assert.ok(second)
+  assert.equal(seconds.length, 1)
   running.cancel()
   const result = await running.done
   assert.equal(result.ok, false)
-  assert.equal(second!.killed, 1)
+  assert.equal(seconds[0]!.killed, 1)
   assert.equal(existsSync(join(into, 'r')), false)
 })
