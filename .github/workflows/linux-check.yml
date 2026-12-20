@@ -86,7 +86,7 @@ jobs:
             rpm) dnf install -y ./Oyakata-*-x86_64.rpm ;;
             appimage)
               # As the page says: only if it asks for FUSE, which is shown here.
-              dpkg -l | grep -i fuse || echo 'no fuse package installed'
+              sudo apt-get install -y -qq libfuse2t64 || sudo apt-get install -y -qq libfuse2
               chmod +x Oyakata-*-x86_64.AppImage ;;
           esac
           if [ "$FORM" = appimage ]; then PROGRAM="$(ls "$PWD"/Oyakata-*-x86_64.AppImage)"
