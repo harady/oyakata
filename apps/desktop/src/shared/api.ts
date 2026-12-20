@@ -511,6 +511,13 @@ export interface ChangesPublishState {
   commitRevision?: string
   origin?: string
   github?: string
+  /** Anything uncommitted, staged or not, untracked files included. */
+  dirty: boolean
+  /** Commits on this branch that origin does not have, and commits origin has that it does not. */
+  ahead: number
+  behind: number
+  /** The branch is the one origin takes new work on (its default branch). */
+  isDefault: boolean
 }
 export interface PullRequestDraft { login: string; base: string; title: string; body: string }
 /** A drafted commit message (`message`) or pull request text (`title`, `body`), for the person to edit. */
@@ -603,8 +610,8 @@ export interface OyakataApi {
   setOpenAtLogin(on: boolean): Promise<boolean | null>
   loadState(): Promise<unknown>
   rememberModel(vendor: VendorId, model: string): void
-  /** Whether the guide to a first session is shown: the first run with this data folder, until seen. */
-  firstRun(): Promise<boolean>
+  /** The first session guide and its suggested agent, or false once seen or on a later run. */
+  firstRun(): Promise<false | { agent?: VendorId }>
   /** The guide seen or put off: not shown again. */
   firstRunSeen(): Promise<void>
   /**
@@ -808,6 +815,8 @@ export interface OyakataApi {
   commitStagedChanges(folder: string, revision: string, message: string): Promise<PublishResult>
   /** Push the checked-out branch to origin, if the checkout still matches the confirmed revision. */
   pushChangesBranch(folder: string, revision: string): Promise<PublishResult>
+  /** Bring origin's new commits on the checked-out branch in by a fast-forward only, if the checkout still matches the confirmed revision. */
+  pullChangesBranch(folder: string, revision: string): Promise<PublishResult>
   /** The account, base and default title a new pull request would use. */
   previewChangesPullRequest(folder: string, revision: string): Promise<PullRequestDraftResult>
   /** Create the pull request shown in the draft, for the pushed branch. */
@@ -896,6 +905,8 @@ export interface OyakataApi {
   /** A page of the app's browser asked to open a web page in a new window: it opens as a tab. */
   onBrowserOpen(cb: (url: string) => void): () => void
   onBrowserShortcut(cb: (guestId: number, action: BrowserShortcut) => void): () => void
+  /** A page of the app's browser began or stopped making sound. */
+  onBrowserAudible(cb: (guestId: number, audible: boolean) => void): () => void
   /** The keys chosen for shortcuts (settings.shortcutKeys), so a page of the browser answers to them too. */
   setBrowserShortcutKeys(choices: ShortcutKeyChoices | undefined): void
   /** Ctrl+Shift+T pressed inside a page: the app reopens the last closed page. */
@@ -981,7 +992,7 @@ export interface OyakataApi {
    * commands; `force` asks again now instead of using a recent reading.
    * `accounts`: the folders of the agents' accounts beside the usual ones, asked too.
    */
-  readUsage(commands: Partial<Record<VendorId, string>>, force?: boolean, refreshAgy?: boolean, accounts?: Partial<Record<VendorId, string[]>>): Promise<VendorUsage[]>
+  readUsage(commands: Partial<Record<VendorId, string>>, force?: boolean, refreshAgy?: boolean, accounts?: Partial<Record<VendorId, string[]>>, hidden?: readonly VendorId[]): Promise<VendorUsage[]>
   /** New usage readings (a Claude Code session replied, or Codex was read). */
   onUsage(listener: (list: VendorUsage[]) => void): () => void
   /** Lets the window frame and native controls follow the Theme setting. */

@@ -80,13 +80,17 @@ async function originOf(repo: Repo) {
   const urls = result.out.replace(/\r?\n$/, '').split(/\r?\n/)
   const raw = urls[0] ?? ''
   const endpoint = urls.length === 1 && result.ok ? safeEndpoint(raw) : null
-  return endpoint ? { raw, ...endpoint } : null
+  // Pull reads from the fetch address, which may differ from the push one: bind both.
+  const fetchResult = await gitIn(repo, ['remote', 'get-url', '--all', 'origin'])
+  const fetchRaw = fetchResult.out.replace(/\r?\n$/, '')
+  const fetchOk = fetchResult.ok && !fetchRaw.includes('\n') && safeEndpoint(fetchRaw) !== null
+  return endpoint ? { raw, fetchRaw: fetchOk ? fetchRaw : null, ...endpoint } : null
 }
 
 async function snapshot(repo: Repo) {
   const [head, index, origin, occupied] = await Promise.all([headOf(repo), stagedOf(repo), originOf(repo), writeInProgress(repo)])
   if (!head) return null
-  const revision = hash(repo.top, head.branch, head.oid, origin?.raw ?? null)
+  const revision = hash(repo.top, head.branch, head.oid, origin?.raw ?? null, origin?.fetchRaw ?? null)
   return { head, index, origin, occupied, revision }
 }
 
@@ -95,6 +99,7 @@ export async function changesPublishState(folder: unknown): Promise<ChangesPubli
   const state = repo && await snapshot(repo)
   if (!state) return null
   const { head, index, origin, occupied, revision } = state
+  const where = await positionOf(repo, head)
   return {
     branch: head.branch,
     revision,
@@ -102,6 +107,28 @@ export async function changesPublishState(folder: unknown): Promise<ChangesPubli
     commitRevision: !occupied && index?.files.length ? hash(revision, index.fingerprint) : undefined,
     origin: head.oid ? origin?.display : undefined,
     github: head.oid ? origin?.github : undefined,
+    ...where,
+  }
+}
+
+/** Whether anything is uncommitted, how far this branch is from origin's copy of it, and whether it is the default branch. */
+async function positionOf(repo: Repo, head: { branch: string; oid: string }) {
+  const remote = `refs/remotes/origin/${head.branch}`
+  const [status, counts, unpublished, base] = await Promise.all([
+    gitIn(repo, ['status', '--porcelain', '--untracked-files=normal']),
+    gitIn(repo, ['rev-list', '--left-right', '--count', `${remote}...HEAD`, '--']),
+    gitIn(repo, ['rev-list', '--count', 'HEAD', '--not', '--remotes=origin', '--']),
+    gitIn(repo, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']),
+  ])
+  const [behind = 0, ahead = 0] = counts.ok ? counts.out.trim().split(/\s+/).map(Number) : []
+  // With no copy of the branch on origin yet, everything origin has no ref for is still to push.
+  const unsent = Number(unpublished.out.trim())
+  const defaultName = base.ok ? base.out.trim().replace(/^origin\//, '') : ''
+  return {
+    dirty: status.ok && status.out.trim() !== '',
+    ahead: head.oid ? (counts.ok ? ahead : Number.isFinite(unsent) ? unsent : 0) : 0,
+    behind: counts.ok ? behind : 0,
+    isDefault: defaultName ? defaultName === head.branch : head.branch === 'main' || head.branch === 'master',
   }
 }
 
@@ -134,7 +161,10 @@ export function commitStagedChanges(folder: unknown, revision: unknown, message:
     // Git holds the index lock during the commit and runs the configured hooks. No paths are
     // passed, so working-tree edits are not added to the reviewed staged changes.
     const result = await writeGit(repo, ['commit', '--file=-', '--cleanup=verbatim'], message.trim() + '\n')
-    return result.ok ? { ok: true } : failed(result.err.trim().slice(0, 4000) || 'Git could not create the commit.')
+    if (result.ok) return { ok: true }
+    // A hook may write its reason to either stream, and a long one is read from its end.
+    const detail = gitFailureLines(`${result.out}\n${result.err}`, 30)
+    return detail ? { ...failed('Git could not create the commit. A Git hook may have refused it.'), detail } : failed('Git could not create the commit.')
   })
 }
 
@@ -151,6 +181,40 @@ export function pushChangesBranch(folder: unknown, revision: unknown): Promise<P
     // A local hook may give its reason on standard output.
     const detail = gitFailureLines(`${result.out}\n${result.err}`)
     return { ...failed('Git could not push the branch to origin. Check the connection, permissions, and Git hooks.'), ...(detail ? { detail } : {}) }
+  })
+}
+
+async function fetchOrigin(repo: Repo, branch: string): Promise<PublishResult> {
+  const fetched = await writeGit(repo, ['-c', 'protocol.ext.allow=never', '-c', 'remote.origin.mirror=false',
+    'fetch', '--no-tags', '--no-recurse-submodules', '--', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`])
+  if (fetched.ok) return { ok: true }
+  if (/couldn't find remote ref/i.test(fetched.err)) return failed('Origin does not have this branch yet.')
+  const detail = gitFailureLines(`${fetched.out}\n${fetched.err}`)
+  return { ...failed('Git could not fetch from origin. Check the connection and permissions.'), ...(detail ? { detail } : {}) }
+}
+
+export function pullChangesBranch(folder: unknown, revision: unknown): Promise<PublishResult> {
+  return inCheckout(folder, async (repo): Promise<PublishResult> => {
+    const state = await snapshot(repo)
+    if (!state?.origin || !state.head.oid || state.occupied || state.revision !== revision) return stale()
+    const branch = state.head.branch
+    // An address that cannot be checked (several, or an unsafe one) cannot be bound to the revision.
+    if (!state.origin.fetchRaw) return failed('Origin has no single fetch address that can be checked, so Pull is not available here.')
+    const fetched = await fetchOrigin(repo, branch)
+    if (!fetched.ok) return fetched
+    // The fetch can take a while: refuse if the branch, its commit or either address changed meanwhile.
+    const after = await snapshot(repo)
+    if (!after || after.occupied || after.revision !== revision) return stale()
+    // Only a fast-forward: nothing is merged or rebased, a change that clashes with an uncommitted
+    // one or overwrites an ignored local file is refused by Git, and no autostash is made.
+    const merged = await writeGit(repo, ['merge', '--ff-only', '--no-edit', '--no-stat', '--no-autostash', '--no-overwrite-ignore',
+      `refs/remotes/origin/${branch}`, '--'])
+    if (merged.ok) return { ok: true }
+    const text = `${merged.out}\n${merged.err}`
+    if (/not possible to fast-forward|diverging/i.test(text)) return failed('Origin has different commits. Pull only brings in new commits on top of yours: integrate them another way.')
+    if (/would be overwritten|local changes|untracked working tree/i.test(text)) return failed('Your uncommitted changes clash with the new commits. Nothing was changed: commit or set them aside first.')
+    const detail = gitFailureLines(text)
+    return { ...failed('Git could not bring in the new commits.'), ...(detail ? { detail } : {}) }
   })
 }
 

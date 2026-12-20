@@ -130,7 +130,7 @@ async function ask(name) {
   asking = false
   const d = text ? JSON.parse(text).hookSpecificOutput?.decision : undefined
   const how = d ? d.behavior + (d.updatedPermissions ? ' with ' + d.updatedPermissions[0].mode : '') : 'none'
-  say('Decision for ' + name + ': ' + how)
+  say('Decision for ' + name + ': ' + how + (d?.message ? ' — ' + d.message : ''))
   process.stdout.write('decision: ' + how + '\\r\\n')
   // The turn ends once it is answered, as a real one does: what is typed next goes to an idle agent.
   void post('Stop', {})
@@ -1776,7 +1776,7 @@ try {
   await box.press('Enter')
   await card.waitFor({ timeout: 15_000 })
   check('a permission prompt shows in the chat with the tool, the file and what goes in it', (await card.innerText()).includes('Write — notes.md') && (await card.locator('.approval-detail').innerText()) === 'hello')
-  check('Claude Code’s own suggestion is offered', (await card.getByRole('button').allInnerTexts()).join('|') === 'Yes|Yes, and auto-accept edits|No|Show terminal')
+  check('Claude Code’s own suggestion is offered alongside both ways to decline', (await card.getByRole('button').allInnerTexts()).join('|') === 'Yes|Yes, and auto-accept edits|No|▾|Show terminal')
   await shot('chat-4-approval.png')
   const approvalLook = await forcedLook('chat-4-approval-forced.png', ['.approval', '.approval-actions button', '.approval-detail', '.approval-mark'])
   // Under High Contrast the card is told apart by its border, and its text reads against its ground.
@@ -1793,6 +1793,14 @@ try {
   await card.getByRole('button', { name: 'No', exact: true }).click()
   await chat.getByText('Decision for draft.md: deny').waitFor({ timeout: 10_000 })
   check('No declines it', (await card.count()) === 0)
+
+  await box.fill('write review.md')
+  await box.press('Enter')
+  await card.getByRole('button', { name: 'Decline with reason' }).click()
+  await card.getByRole('textbox', { name: 'What should change?' }).fill('Use an existing file.')
+  await card.getByRole('button', { name: 'Decline with reason' }).click()
+  await chat.getByText('Decision for review.md: deny — Use an existing file.').waitFor({ timeout: 10_000 })
+  check('the permission hook receives the reason in the denial', (await card.count()) === 0)
 
   // Answered in the terminal instead: the chat lets go of the question.
   await box.fill('write later.md')

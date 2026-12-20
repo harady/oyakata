@@ -34,6 +34,19 @@ export function screenChanged(id: string): void {
   screenListeners.get(id)?.forEach((listener) => listener())
 }
 
+const selectionListeners = new Map<string, Set<() => void>>()
+
+/** Tells a view when a session's selection (or what is scrolled into view with it) changes. */
+export function onTerminalSelection(id: string, listener: () => void): () => void {
+  const listeners = selectionListeners.get(id) ?? new Set()
+  listeners.add(listener)
+  selectionListeners.set(id, listeners)
+  return () => {
+    listeners.delete(listener)
+    if (!listeners.size) selectionListeners.delete(id)
+  }
+}
+
 /** What a terminal sends as it gains or loses focus, once the program asks for it (focus reporting). */
 const FOCUS_REPORT = /^\x1b\[[IO]$/
 export const TERMINAL_MENU_EVENT = 'oyakata:terminal-menu'
@@ -293,6 +306,9 @@ export function makeDrawing(session: Session, e: Entry): Drawing {
     if (data === '\x1b' || data === '\x03') window.oyakata.releaseApprovals(session.id)
   })
   term.onWriteParsed(() => screenChanged(session.id))
+  const selectionMoved = () => selectionListeners.get(session.id)?.forEach((listener) => listener())
+  term.onSelectionChange(selectionMoved)
+  term.onScroll(selectionMoved)
   term.onResize(({ cols, rows }) => {
     if (!replaying(d) && !d.following) window.oyakata.resize(session.id, cols, rows)
     screenChanged(session.id)

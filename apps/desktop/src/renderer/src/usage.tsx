@@ -18,6 +18,7 @@ import {
   windowElapsedPercent,
   vendorCommand,
   type AppState,
+  type Bot,
   type UsageWindow,
   type VendorId,
   type VendorUsage,
@@ -59,33 +60,35 @@ const STATE_DETAIL: Record<Exclude<VendorUsage['state'], 'ok'>, () => string> = 
   unavailable: () => t('The last reading could not be taken.'),
 }
 
-export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) => AppState) => void }) {
-  const claude = useAgentCheck('claude', vendorCommand(props.state.settings, 'claude'))
-  const codex = useAgentCheck('codex', vendorCommand(props.state.settings, 'codex'))
-  const grok = useAgentCheck('grok', vendorCommand(props.state.settings, 'grok'))
-  const agy = useAgentCheck('antigravity', vendorCommand(props.state.settings, 'antigravity'), undefined, true)
-  const checks: Partial<Record<VendorId, typeof claude.check>> = { claude: claude.check, codex: codex.check, grok: grok.check, antigravity: agy.check }
+export function UsageBar(props: { state: AppState; bots: readonly Bot[]; update: (fn: (s: AppState) => AppState) => void }) {
   const hidden = useHiddenUsageVendors()
+  // A bot's wake limit uses the usual account only, even when its agent is hidden.
+  const needed = new Set(props.bots.filter((bot) => !bot.paused && bot.limits.usagePercent > 0).map((bot) => bot.vendor))
+  const visibleCommand = (vendor: (typeof USAGE_VENDORS)[number]) =>
+    hidden.includes(vendor) && !needed.has(vendor) ? undefined : vendorCommand(props.state.settings, vendor)
+  const claude = useAgentCheck('claude', visibleCommand('claude'))
+  const codex = useAgentCheck('codex', visibleCommand('codex'))
+  const grok = useAgentCheck('grok', visibleCommand('grok'))
+  const agy = useAgentCheck('antigravity', visibleCommand('antigravity'), undefined, true)
+  const checks: Partial<Record<VendorId, typeof claude.check>> = { claude: claude.check, codex: codex.check, grok: grok.check, antigravity: agy.check }
   // A check that gave no answer in time (a busy computer) is run again as the user looks at usage.
   const askAgain = () => {
     for (const agent of [claude, codex, grok, agy]) if (agent.check?.timedOut) agent.recheck()
   }
   // The Antigravity presence check does not run the CLI. The main process gates quota on focus.
-  const ask = (vendor: VendorId, installed: boolean | null | undefined) => (installed === false ? '' : vendorCommand(props.state.settings, vendor))
-  const commands: Partial<Record<VendorId, string>> = {
-    codex: ask('codex', codex.check?.installed),
-    // Claude Code's plan is its sign-in check's answer; its usage comes from its sessions and from its own /usage.
-    claude: ask('claude', claude.check?.installed),
-    ...(grok.check?.installed ? { grok: ask('grok', true) } : {}),
-    ...(agy.check?.installed && !hidden.includes('antigravity') ? { antigravity: ask('antigravity', true) } : {}),
-  }
-  // The accounts added in the settings, beside each agent's usual one.
+  const commands: Partial<Record<VendorId, string>> = {}
   const accounts: Partial<Record<VendorId, string[]>> = {}
   for (const vendor of USAGE_VENDORS) {
+    const command = visibleCommand(vendor)
+    if (!command) continue
+    const installed = checks[vendor]?.installed
+    if (installed === false || (!installed && (vendor === 'grok' || vendor === 'antigravity'))) continue
+    commands[vendor] = command
+    if (hidden.includes(vendor)) continue
     const folders = vendorAccounts(props.state.settings, vendor).map((a) => a.folder)
-    if (folders.length && !hidden.includes(vendor)) accounts[vendor] = folders
+    if (folders.length) accounts[vendor] = folders
   }
-  const asked = JSON.stringify([commands, accounts])
+  const asked = JSON.stringify([commands, accounts, hidden])
   const [readings, setReadings] = useState<VendorUsage[]>([])
   const [now, setNow] = useState(() => Date.now())
   const [busy, setBusy] = useState(false)
@@ -99,10 +102,10 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
 
   const refresh = useCallback(
     (force: boolean, refreshAgy = false) => {
-      const [commands, accounts] = JSON.parse(asked) as [Partial<Record<VendorId, string>>, Partial<Record<VendorId, string[]>>]
+      const [commands, accounts, hidden] = JSON.parse(asked) as [Partial<Record<VendorId, string>>, Partial<Record<VendorId, string[]>>, VendorId[]]
       setBusy(true)
       void window.oyakata
-        .readUsage(commands, force, refreshAgy, accounts)
+        .readUsage(commands, force, refreshAgy, accounts, hidden)
         .then(setReadings)
         .finally(() => {
           setBusy(false)
@@ -179,7 +182,8 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
     saveItem(DISPLAY_KEY, choice)
   }
 
-  const installed = USAGE_VENDORS.filter((vendor) => checks[vendor]?.installed === true)
+  // Keep a hidden entry available to turn back on without probing its sign-in.
+  const selectable = USAGE_VENDORS.filter((vendor) => hidden.includes(vendor) || checks[vendor]?.installed === true)
 
   // One entry per visible vendor that is installed (or not known to be missing), then one for each of its other accounts.
   const shown: VendorUsage[] = USAGE_VENDORS.filter((vendor) => !hidden.includes(vendor)).flatMap((vendor) => {
@@ -216,9 +220,9 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
       className="usage-bar"
       ref={ref}
       aria-label={t('Subscription usage')}
-      tabIndex={installed.length ? 0 : undefined}
+      tabIndex={selectable.length ? 0 : undefined}
       onContextMenu={(e) => {
-        if (!installed.length || menu.current?.contains(e.target as Node)) return
+        if (!selectable.length || menu.current?.contains(e.target as Node)) return
         e.preventDefault()
         if (menuLeft === null) beforeMenu.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
         const bounds = e.currentTarget.getBoundingClientRect()
@@ -244,7 +248,7 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
         </button>
       )}
       {keepAwakeMode(props.state.settings) !== 'off' && <KeepAwakeChip state={props.state} update={props.update} />}
-      {menuLeft !== null && installed.length > 0 && (
+      {menuLeft !== null && selectable.length > 0 && (
         <div
           className="options-menu usage-menu"
           ref={menu}
@@ -254,7 +258,7 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
           onKeyDown={(e) => menuKeys(e.nativeEvent)}
         >
           <MenuList>
-            {installed.map((vendor) => (
+            {selectable.map((vendor) => (
               <MenuItem key={vendor} label={vendorById(vendor).label} toggle checked={!hidden.includes(vendor)} onPick={() => setUsageVisible(vendor, hidden.includes(vendor))} />
             ))}
           </MenuList>

@@ -47,6 +47,7 @@ import {
   browserAddressOrSearch,
   matchingWebAddress,
   setBrowserPage,
+  setBrowserPageMuted,
   setBrowserPageProfile,
   rememberLocalBrowserPage,
   webTabId,
@@ -171,7 +172,7 @@ import {
   vendorAccounts,
   type VendorAccount,
 } from '@oyakata/core'
-import { formatFileQuote, insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
+import { formatChatQuote, formatFileQuote, insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
@@ -698,7 +699,7 @@ export function App() {
   // The first time the app is opened (no work saved before), the new session page is opened, with
   // which agents are ready to use: a first session is one step away. Once; closing it puts it off.
   // (openNew is made below, once the state is there.)
-  const openNewRef = useRef<(() => void) | null>(null)
+  const openNewRef = useRef<((opts: { vendor?: VendorId }) => void) | null>(null)
   const firstRunAsked = useRef(false)
   const shown = !!state && !!activePane
   useEffect(() => {
@@ -709,10 +710,12 @@ export function App() {
     firstRunAsked.current = true
     void window.oyakata.firstRun().then((first) => {
       if (!first || stateRef.current?.sessions.length || !openNewRef.current) return
-      openNewRef.current()
+      const vendor = stateRef.current?.settings?.defaultVendor ? undefined : first.agent
+      if (vendor) update((s) => updateSettings(s, { defaultVendor: vendor }))
+      openNewRef.current({ vendor })
       void window.oyakata.firstRunSeen()
     })
-  }, [shown])
+  }, [shown, update])
 
   const archiveFinishedRef = useRef<(sessions: Session[]) => void>(() => {})
   useArchiveFinishedPullRequests({ enabled: archivesFinishedPullRequests(state?.settings), sessions: state?.sessions, pullRequestOf, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking, archive: (sessions) => archiveFinishedRef.current(sessions) })
@@ -885,6 +888,15 @@ export function App() {
       goTo(linkedChat.id, wb.id)
     }
   }
+  // Text selected in a terminal is quoted in the chat last used here, to be read over and sent.
+  const quoteTerminal = linkedChat
+    ? (selected: string) => {
+        const quote = formatChatQuote(selected)
+        if (!quote) return
+        addToChatDraft(linkedChat.id, quote)
+        goTo(linkedChat.id, wb.id)
+      }
+    : undefined
   // The right sidebar shows the folder of the pane in use: of a session started, and there.
   /** The session's folder a file is in (the innermost), to watch it while the file is open. */
   const folderOfFile = (path: string): string | null => {
@@ -1421,9 +1433,11 @@ export function App() {
     jumpArrival,
     folderOfFile,
     referenceFile,
+    quoteTerminal,
     pagesById,
     recentLocalPages: wb.recentLocalPages,
     browserProfiles: state.settings?.browserProfiles,
+    onMutePage: (pageId: string, muted: boolean) => update((s) => setBrowserPageMuted(s, pageId, muted)),
     onBrowserProfile: (pageId: string, profile: string | undefined) => update((s) => setBrowserPageProfile(s, pageId, profile)),
     onVisitBrowserAddress: (address: string) => update((s) => rememberLocalBrowserPage(s, wb.id, address)),
     onNewBrowserTab: (paneId: string) => openPage('', false, paneId),
@@ -1959,13 +1973,14 @@ export function App() {
                 'Use git status to check the operation and inspect the base, current, and incoming versions before editing.',
                 'Preserve unrelated changes. Leave the merge or rebase in progress and explain the proposed resolutions.',
                 'Conflicting files:', ...paths.map((path) => JSON.stringify(path))].join('\n')) : undefined}
+            onAskAgent={sideFolder && shownSession && shownSession.vendor !== 'shell' ? (message) => draftForAgent(shownSession, message) : undefined}
             reviewSessionId={sideFolder && shownSession && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
             draftSessionId={sideFolder && (shownSession?.vendor === 'claude' || shownSession?.vendor === 'codex') ? shownSession.id : undefined}
           />
         </ErrorBoundary>}
         <BrowserLayer pages={shownPages} openPages={state.browserPages} profiles={state.settings?.browserProfiles} cleanUserAgent={state.settings?.cleanBrowserUserAgent === true} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
       </div>
-      <UsageBar state={state} update={update} />
+      <UsageBar state={state} update={update} bots={bots} />
       <ImageViewer />
       <MediaViewer />
       {codexWorktreeSession && <CodexWorktreeDialog session={codexWorktreeSession} onClose={() => setCodexWorktreeSession(null)} />}

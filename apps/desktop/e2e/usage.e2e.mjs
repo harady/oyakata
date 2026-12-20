@@ -338,6 +338,7 @@ try {
   const reopenedBar = reopened.getByRole('contentinfo', { name: 'Subscription usage' })
   await reopenedBar.locator('.usage-vendor[data-vendor="claude"]').waitFor()
   check('usage visibility is kept after restarting the app', (await reopenedBar.locator('.usage-vendor').count()) === 1)
+  await reopened.evaluate(() => localStorage.setItem('oyakata.usageHidden.claude', 'true'))
   await closeApp(app)
 
   app = await launch('')
@@ -350,6 +351,18 @@ try {
   const codexSaved = () => {
     try { return JSON.parse(readFileSync(join(userData, 'usage.json'), 'utf8')).find((r) => r.vendor === 'codex') } catch { return undefined }
   }
+  await signedOut.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await signedOut.locator('.usage-summary').click()
+  await signedOut.getByRole('button', { name: 'Refresh' }).click()
+  await signedOut.getByRole('button', { name: 'Refresh' }).waitFor()
+  await signedOut.keyboard.press('Escape')
+  await signedOut.getByRole('button', { name: 'Settings' }).click()
+  const visible = signedOut.locator('.modal.settings').getByRole('group', { name: 'Subscription usage' })
+  await visible.waitFor()
+  check('hidden agents are not asked on startup, focus or refresh', !existsSync(claudeRan) && !codexSaved() && codexRuns() === 0)
+  await visible.getByRole('checkbox', { name: 'Claude' }).check()
+  await visible.getByRole('checkbox', { name: 'Codex' }).check()
+  await signedOut.keyboard.press('Escape')
   for (let i = 0; i < 200 && codexSaved()?.state !== 'ok'; i++) await signedOut.waitForTimeout(100)
   check('Codex is asked for its usage through its app-server', codexSaved()?.windows[0]?.usedPercent === 61 && codexRuns() === 1, `${codexRuns()} ${JSON.stringify(codexSaved())}`)
   const usageFile = () => readFileSync(join(userData, 'usage.json'), 'utf8')
@@ -460,6 +473,31 @@ try {
   const afterUpdate = readFileSync(agyRan, 'utf8').trim().split('\n').slice(4).map((line) => JSON.parse(line).args[0])
   check('a CLI updated in place without a restart is checked again and asked for quota', afterUpdate.join(',') === '--version,-p',
     `${afterUpdate.join(',')} in ${((Date.now() - askedAt) / 1000).toFixed(1)} s`)
+  // A hidden agent is still needed for an active bot's wake limit, until that bot is paused.
+  await old.locator('footer.usage-bar').click({ button: 'right' })
+  await old.getByRole('menuitemcheckbox', { name: 'Codex', exact: true }).click()
+  await old.keyboard.press('Escape')
+  const hiddenCodex = old.locator('.usage-vendor[data-vendor="codex"]')
+  await hiddenCodex.waitFor({ state: 'hidden' })
+  await app.evaluate(() => {
+    const now = Date.now.bind(Date)
+    Date.now = () => now() + 16 * 60_000
+  })
+  const beforeBot = codexRuns()
+  const made = await old.evaluate(() => window.oyakata.createBot({ name: 'News', role: 'Read news.', projects: [], vendor: 'codex' }))
+  if (!made.ok) throw Error(made.error)
+  for (let i = 0; i < 200 && codexRuns() === beforeBot; i++) await old.waitForTimeout(100)
+  check('an active bot checks its limit without showing the hidden agent', codexRuns() === beforeBot + 1 && !await hiddenCodex.count())
+  const pause = await old.evaluate(id => window.oyakata.updateBot(id, { paused: true }), made.bot.id)
+  if (!pause.ok) throw Error(pause.error)
+  await old.locator('.side-section.bots').getByText('Paused').first().waitFor()
+  await app.evaluate(() => {
+    const now = Date.now.bind(Date)
+    Date.now = () => now() + 16 * 60_000
+  })
+  await old.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await old.waitForTimeout(1000)
+  check('pausing the last bot stops checks for its hidden agent', codexRuns() === beforeBot + 1)
   await closeApp(app)
 
   // The first check of Grok Build gives no answer (a computer too busy to run it). It is not taken
