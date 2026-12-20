@@ -300,6 +300,8 @@ export interface AppSettings {
    * stable; only `latest` is stored.
    */
   updateChannel?: 'latest'
+  /** By default updates download as soon as they are found. */
+  updateMode?: 'notify' | 'off'
   /** Install a downloaded update when Oyakata quits. Missing means yes; only `false` is stored. */
   installUpdatesOnQuit?: false
   /** Compact a large Claude Code conversation resting near an hour (see compactsAtRest). Missing means yes; only `false` is stored. */
@@ -346,6 +348,11 @@ export function notificationDelivery(settings: AppSettings | undefined, reason: 
 }
 
 export type UpdateChannel = 'stable' | 'latest'
+export type UpdateMode = 'download' | 'notify' | 'off'
+
+export function updateModeOf(settings: AppSettings | undefined): UpdateMode {
+  return settings?.updateMode === 'notify' || settings?.updateMode === 'off' ? settings.updateMode : 'download'
+}
 
 /** Which releases the app updates to (stable unless latest is chosen). */
 export function updateChannelOf(settings: AppSettings | undefined): UpdateChannel {
@@ -866,6 +873,7 @@ export function updateSettings(
     agentStatusHooks?: boolean
     installUpdatesOnQuit?: boolean
     updateChannel?: UpdateChannel
+    updateMode?: UpdateMode
     compactIdleClaude?: boolean
     claudePromptSuggestions?: boolean
     followUps?: FollowUps
@@ -995,6 +1003,10 @@ export function updateSettings(
   if ('installUpdatesOnQuit' in patch) {
     if (patch.installUpdatesOnQuit === false) next.installUpdatesOnQuit = false
     else delete next.installUpdatesOnQuit
+  }
+  if ('updateMode' in patch) {
+    if (patch.updateMode === 'notify' || patch.updateMode === 'off') next.updateMode = patch.updateMode
+    else delete next.updateMode
   }
   if ('updateChannel' in patch) {
     if (patch.updateChannel === 'latest') next.updateChannel = 'latest'
@@ -1326,6 +1338,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (folder) settings.updateFolder = folder
   if (r.installUpdatesOnQuit === false) settings.installUpdatesOnQuit = false
   if (r.updateChannel === 'latest') settings.updateChannel = 'latest'
+  if (r.updateMode === 'notify' || r.updateMode === 'off') settings.updateMode = r.updateMode
   if (r.compactIdleClaude === false) settings.compactIdleClaude = false
   if (r.claudePromptSuggestions === false) settings.claudePromptSuggestions = false
   if (r.followUps === 'agent' || r.followUps === 'queue' || r.followUps === 'steer') settings.followUps = r.followUps

@@ -41,6 +41,7 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 | Setting | What it changes | Default |
 | --- | --- | --- |
 | **Version** | Shows the version you run, and **Check for updates** (or **Restart to update** once one is downloaded). A development build does not update. | (Shows the version) |
+| **Automatic updates** | **Download automatically** checks and downloads in the background. **Notify only** shows a Download button when a version is available. **Off** stops automatic checks. You can still check manually in any mode. | Download automatically |
 | **Update from** | Where updates come from: GitHub Releases, or a folder holding an installer you built yourself with its `latest.yml`, so you can try a version before it is released. A build made on this computer may come with its own folder, used until you choose another source. | GitHub Releases |
 | **Update channel** | Which versions from GitHub Releases to take. **Stable (recommended)** takes each version a day after it is out, if no serious problem was found; **Latest** takes each new version as soon as it is out, when it may still have problems (published as a pre-release first; the same files become the stable release a day later if no serious problem was found). Shown only when updates come from GitHub Releases. | Stable |
 | **When you quit** | **Install a downloaded update** when Oyakata quits. Turned off, an update waits until you press **Restart to update**. | On |

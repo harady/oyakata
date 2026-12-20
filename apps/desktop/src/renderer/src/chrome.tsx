@@ -133,6 +133,11 @@ function Brand() {
           {t('Dev')}
         </span>
       )}
+      {update.kind === 'available' && (
+        <button className="update-ready" onClick={() => window.oyakata.downloadUpdate()}>
+          {t('Update {version} available · Download', { version: update.version })}
+        </button>
+      )}
       {update.kind === 'ready' && (
         <button
           className="update-ready"
