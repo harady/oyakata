@@ -233,9 +233,10 @@ export function makeDrawing(session: Session, e: Entry): Drawing {
   }
   term.attachCustomKeyEventHandler((e) => {
     // An agent's prompt takes Alt+Enter (ESC, then Enter) as a new line, where a plain Enter sends the
-    // message and a terminal gives Shift+Enter the same code as Enter. A shell keeps Shift+Enter as it was.
+    // message and a terminal gives Shift+Enter the same code as Enter. A shell keeps Shift+Enter as it was,
+    // and so does the shell an agent leaves open in its pane (the entry's status says it has exited).
     // Only the key's press is changed, so the terminal's own Enter is not sent after it.
-    if (session.vendor !== 'shell' && isTerminalShiftEnter(e) && !composing.has(session.id)) {
+    if (session.vendor !== 'shell' && e.status !== 'exited' && isTerminalShiftEnter(e) && !composing.has(session.id)) {
       if (e.type === 'keydown') {
         e.preventDefault()
         term.input('\x1b\r', true)

@@ -38,7 +38,7 @@ const until = async (test, ms = 10_000) => {
 }
 // Stands in for an agent's screen: shows the bytes it is typed, in hex (a bare Enter is 0d).
 const keys = join(userData, 'keys.mjs')
-writeFileSync(keys, "process.stdin.setRawMode(true)\nprocess.stdin.resume()\nconsole.log('KEYS-READY')\nprocess.stdin.on('data', (d) => console.log('KEY:' + Buffer.from(d).toString('hex')))\n")
+writeFileSync(keys, "process.stdin.setRawMode(true)\nprocess.stdin.resume()\nconsole.log('KEYS-READY')\nprocess.stdin.on('data', (d) => { console.log('KEY:' + Buffer.from(d).toString('hex')); if (d.toString() === 'q') process.exit(0) })\n")
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
@@ -110,6 +110,18 @@ try {
   await page.keyboard.press('Alt+Enter')
   await until(async () => (await sent(1)).length >= 3, 5_000)
   check('and Alt+Enter itself is the same', JSON.stringify(await sent(1)) === JSON.stringify(['1b0d', '0d', '1b0d']), JSON.stringify(await sent(1)))
+  // The agent ends and leaves a shell in the same pane: the session keeps its vendor, but its status is
+  // exited, and Shift+Enter there is an Enter again.
+  await page.keyboard.type('q')
+  await sleep(1500)
+  await page.keyboard.type(`node '${keys}'`)
+  await page.keyboard.press('Enter')
+  const lastRun = async () => { const text = await page.locator('.pane .xterm-rows').nth(1).innerText(); const i = text.lastIndexOf('KEYS-READY'); return i < 0 ? null : [...text.slice(i).matchAll(/KEY:([0-9a-f]+)/g)].map((m) => m[1]) }
+  check('the stand-in runs again in the shell the agent left in its pane', await until(async () => (await lastRun()) !== null && (await page.locator('.pane .xterm-rows').nth(1).innerText()).split('KEYS-READY').length >= 3, 15_000))
+  await page.keyboard.press('Shift+Enter')
+  await until(async () => ((await lastRun()) ?? []).length >= 1, 5_000)
+  await sleep(500)
+  check('Shift+Enter in that shell is an Enter again', JSON.stringify(await lastRun()) === JSON.stringify(['0d']), JSON.stringify(await lastRun()))
   const shell = page.locator('.pane .xterm').first()
   await shell.click()
   await page.keyboard.type(`node '${keys}'`)
