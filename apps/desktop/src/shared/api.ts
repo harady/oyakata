@@ -536,7 +536,7 @@ export type RepositoryDraftResult = { ok: true; draft: RepositoryDraft } | { ok:
 export type ChangesTextDraftResult = { ok: true; message?: string; title?: string; body?: string } | { ok: false; error: string }
 export type PullRequestDraftResult = { ok: true; draft: PullRequestDraft } | { ok: false; error: string }
 /** `detail` is Git's own lines about a failure, shown under the app's sentence. */
-export type PublishResult = { ok: true; url?: string } | { ok: false; error: string; detail?: string; repositoryCreated?: boolean }
+export type PublishResult = { ok: true; url?: string } | { ok: false; error: string; detail?: string; repositoryCreated?: true | 'unknown' }
 
 export type OperationResult = 'ok' | 'failed' | 'filtered' | 'stale'
 export interface GitOperation { kind: 'merge' | 'rebase'; token: string; conflicts: string[] }

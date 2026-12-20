@@ -18,6 +18,8 @@ const changedOrigin = join(userData, 'changed origin')
 const other = join(userData, 'other checkout')
 const emptyRepo = join(userData, 'first commit')
 const single = join(userData, 'single branch')
+const project = join(userData, 'sample project')
+const linked = join(userData, 'linked')
 const fixture = join(userData, 'github.json')
 const createRepo = join(userData, 'create-repository.json')
 const writesPath = fixture + '.writes'
@@ -38,6 +40,9 @@ const init = (cwd) => {
 }
 init(repo)
 init(emptyRepo)
+init(project)
+git(project, ['commit', '--allow-empty', '-qm', 'First commit'])
+git(project, ['worktree', 'add', '-q', '-b', 'topic', linked])
 writeFileSync(join(emptyRepo, 'initial.txt'), 'First work\n')
 git(userData, ['init', '-q', '--bare', origin])
 git(userData, ['init', '-q', '--bare', changedOrigin])
@@ -71,8 +76,9 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
   sessions: [{ id: 's_work', vendor: 'shell', cwd: repo, title: 'Work checkout', createdAt: 1 },
     { id: 's_empty', vendor: 'shell', cwd: emptyRepo, title: 'First checkout', createdAt: 2 },
     { id: 's_single', vendor: 'shell', cwd: single, title: 'Single branch', createdAt: 4 },
+    { id: 's_linked', vendor: 'shell', cwd: linked, title: 'Linked checkout', createdAt: 5 },
     { id: 's_agent', vendor: 'claude', cwd: repo, title: 'Agent chat', createdAt: 3, view: 'chat', chatOnly: true }],
-  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_work', tabs: ['s_work', 's_empty', 's_agent', 's_single'] } }],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_work', tabs: ['s_work', 's_empty', 's_agent', 's_single', 's_linked'] } }],
   activeWorkbenchId: 'wb_main',
   settings: { commands: { claude: process.platform === 'win32' ? `node "${join(userData, 'fake-claude.mjs')}"` : `node '${join(userData, 'fake-claude.mjs')}'` } },
 }))
@@ -562,11 +568,11 @@ try {
   await name.waitFor()
   check('the dialog shows the owner, folder name, branch and private default',
     (await create.textContent()).includes('@example-owner') && (await create.textContent()).includes('main') &&
-    await name.inputValue() === 'first commit' && await visibility.inputValue() === 'private')
+    await name.inputValue() === 'first-commit' && await visibility.inputValue() === 'private')
   await name.fill('example-project')
   await capture('repository')
   await visibility.selectOption('public')
-  await create.getByRole('alert').getByText(/Anyone/).waitFor()
+  await create.getByRole('alert').getByText(/Anyone.*earlier versions and deleted files/).waitFor()
   await create.getByRole('button', { name: 'Cancel' }).click()
   check('cancel does not create or connect a repository', !creations().length && !git(emptyRepo, ['remote']))
   await publish.click()
@@ -631,6 +637,43 @@ try {
     creations().length === 2 && creations()[1].private === false && !await publish.count() &&
     git(publicRemote, ['for-each-ref', '--format=%(refname)']) === 'refs/heads/main' &&
     git(publicRemote, ['rev-parse', 'refs/heads/main']) === commits(emptyRepo))
+
+  await page.locator('.pane .tab-title', { hasText: /^Linked checkout$/ }).click()
+  const newRemote = join(userData, 'new.git')
+  git(userData, ['init', '-q', '--bare', newRemote])
+  const remoteUrl = 'https://github.com/example-owner/sample-project'
+  for (const reply of ['lost', 'mismatch']) {
+    account({ remote: newRemote, reply })
+    await publish.click()
+    await name.waitFor()
+    check('a linked checkout suggests the main folder and explains the default branch',
+      await name.inputValue() === 'sample-project' && (await create.textContent()).includes('topic will become the default'))
+    await submit.click()
+    const warning = create.getByRole('alert')
+    await warning.getByText(reply === 'lost' ? /may have created/ : /may exist/).waitFor()
+    check(reply + ' response asks for a GitHub check and cannot be submitted again',
+      (await warning.textContent()).includes(remoteUrl) && !await submit.count() &&
+      !git(linked, ['remote']) && !git(newRemote, ['for-each-ref']))
+    await page.keyboard.press('Escape')
+  }
+
+  // Wait for the stand-in to receive the POST, then move HEAD before returning its answer.
+  account({ remote: newRemote, reply: 'hold' })
+  const requests = creations().length
+  await publish.click()
+  await submit.click()
+  await until('repository creation request', async () => creations().length === requests + 1)
+  git(linked, ['commit', '--allow-empty', '-qm', 'Concurrent commit'])
+  writeFileSync(createRepo + '.ready', 'ok')
+  await create.getByRole('alert').getByText(/The branch changed/).waitFor()
+  check('a concurrent commit leaves origin connected without pushing either tip',
+    git(linked, ['remote', 'get-url', 'origin']) === newRemote && !git(newRemote, ['for-each-ref']) && !await submit.count())
+  await page.keyboard.press('Escape')
+  await pushButton.click()
+  await push.getByRole('button', { name: 'Push to origin' }).click()
+  await sidebar.getByText('Branch pushed to origin.', { exact: true }).waitFor()
+  check('ordinary Push can send the new tip after review without another creation',
+    creations().length === requests + 1 && git(newRemote, ['rev-parse', 'refs/heads/topic']) === commits(linked))
 } finally {
   await app.close()
 }

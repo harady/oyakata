@@ -3,7 +3,7 @@ import { lstat } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
 import { draftPrompt, gitFailureLines, parseCommitDraft, parsePullRequestDraft, type DraftKind } from '@oyakata/core'
 import { folderOk, gitIn, repoOf, type Repo } from './changes'
-import { git } from './worktrees'
+import { git, repositoryRoot } from './worktrees'
 import { createGitHubPullRequest, createGitHubRepository, prepareGitHubPullRequest, repositoryOwner } from './pullRequests'
 import { sessionById } from './appState'
 import { askAgentOnce, DRAFT_AGENTS, isDraftAgent } from './draftAgent'
@@ -334,7 +334,9 @@ export function previewChangesRepository(folder: unknown, revision: unknown): Pr
     if (!state.head.oid) return failed('Create a commit before publishing this repository.')
     const owner = await repositoryOwner(repo.top)
     if (!owner.ok) return owner
-    return { ok: true, draft: { login: owner.login, name: basename(repo.top), private: true } }
+    const root = await repositoryRoot(repo.top) ?? repo.top
+    const name = basename(root).replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 100).replace(/(?:\.git)+$/i, '')
+    return { ok: true, draft: { login: owner.login, name: /[a-zA-Z0-9_]/.test(name) ? name : 'repository', private: true } }
   })
 }
 
@@ -355,13 +357,27 @@ export function publishChangesRepository(folder: unknown, revision: unknown, dra
     const created = await createGitHubRepository(repo.top, reviewed, async () => !!await reviewedState())
     if (!created.ok) return created
     // Never replace an existing remote, delete a created repository, or retry creation to retry a push.
-    const stopped = { ...failed('The repository was created on GitHub. Check the branch and origin before pushing.'), repositoryCreated: true }
-    if (!await reviewedState()) return stopped
+    const stopped: PublishResult = { ...failed('The repository was created on GitHub. Check the branch and origin before pushing.'),
+      detail: created.url, repositoryCreated: true }
+    // HEAD may have moved during the request. Connect the new remote anyway so the user
+    // can review the new tip in Push. Never take over a remote added in the meantime.
+    if (!await noRemotes(repo)) return stopped
     const added = await writeGit(repo, ['remote', 'add', 'origin', created.remote])
     if (!added.ok) return stopped
     const now = await snapshot(repo)
-    if (!now || now.occupied || !now.origin || now.origin.raw !== created.remote || now.origin.fetchRaw !== created.remote ||
-        now.head.branch !== before.head.branch || now.head.oid !== before.head.oid) return stopped
+    // InsteadOf may switch between HTTPS and SSH. Check the complete destination of both
+    // operations, accepting only the same repository on github.com.
+    const fullName = `${reviewed.login}/${reviewed.name}`.toLowerCase()
+    const matches = (address: string | null) => {
+      if (address === created.remote) return true
+      const path = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com(?::22)?\/)(.+)$/i.exec(address ?? '')?.[1]
+      return path?.replace(/\.git$/i, '').toLowerCase() === fullName
+    }
+    if (!now?.origin || !matches(now.origin.raw) || !matches(now.origin.fetchRaw)) return stopped
+    if (now.occupied || now.head.branch !== before.head.branch || now.head.oid !== before.head.oid) {
+      return { ...failed('The repository was created and origin was set. The branch changed. Review it in Push before sending anything.'),
+        detail: created.url, repositoryCreated: true }
+    }
     const pushed = await pushTip(repo, now.head)
     if (!pushed.ok) return { ...failed('The repository was created and origin was set. Close this dialog and use Push to try again.'),
       detail: pushed.detail ?? pushed.error, repositoryCreated: true }

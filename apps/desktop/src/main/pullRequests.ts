@@ -6,7 +6,7 @@
 // (now, or by GitHub's auto-merge once checks and reviews allow), and ask people to review it.
 
 import { execFileHidden } from '../shared/hiddenChild'
-import { appendFileSync, readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import {
   actionsJobOf,
   failingChecks,
@@ -413,7 +413,7 @@ const publishProblem = (error: string) => ({ ok: false as const, error })
 
 // Only the signed-in user's namespace. Never send a credential to the renderer or put it in a URL.
 const repositoryFixturePath = () => process.env.OYAKATA_HIDDEN === '1' ? process.env.OYAKATA_E2E_CREATE_REPOSITORY : undefined
-type RepositoryFixture = { login: string; remote: string; error?: GitHubReadError }
+type RepositoryFixture = { login: string; remote: string; error?: GitHubReadError; reply?: 'lost' | 'mismatch' | 'hold' }
 
 export async function repositoryOwner(root: string, token?: string): Promise<{ ok: true; login: string } | { ok: false; error: string }> {
   try {
@@ -435,8 +435,13 @@ export async function repositoryOwner(root: string, token?: string): Promise<{ o
 }
 
 export async function createGitHubRepository(root: string, draft: RepositoryDraft, stillCurrent: () => Promise<boolean>): Promise<
-  { ok: true; url: string; remote: string } | { ok: false; error: string }
+  { ok: true; url: string; remote: string } | Extract<PublishResult, { ok: false }>
 > {
+  const fullName = `${draft.login}/${draft.name}`
+  const url = `https://github.com/${fullName}`
+  const uncertain = (error: string) => ({ ...publishProblem(error), repositoryCreated: 'unknown' as const, detail: url })
+  const lost = 'GitHub may have created the repository. Nothing was pushed. Check this address on GitHub before trying again.'
+  let requested = false
   try {
     const path = repositoryFixturePath()
     const token = path ? undefined : await githubCredential(root) ?? undefined
@@ -444,28 +449,40 @@ export async function createGitHubRepository(root: string, draft: RepositoryDraf
     const owner = await repositoryOwner(root, token)
     if (!owner.ok) return owner
     if (owner.login !== draft.login) return publishProblem('The GitHub account changed. Reopen this action and try again.')
+    const protocol = path ? null : await gh(root, ['config', 'get', 'git_protocol', '--host', 'github.com'], 1024)
+    let remote = protocol?.out.trim() === 'ssh' ? `git@github.com:${fullName}.git` : url + '.git'
     if (!await stillCurrent()) return publishProblem('The branch or its changes changed. Review the current state and try again.')
     const input = { name: draft.name, private: draft.private }
-    const fullName = `${owner.login}/${draft.name}`
-    const url = `https://github.com/${fullName}`
+    // A lost response to this POST does not mean that nothing was created.
+    requested = true
+    let created: { full_name?: unknown; private?: unknown }
     if (path) {
       const fixture: RepositoryFixture = JSON.parse(readFileSync(path, 'utf8'))
       appendFileSync(path + '.writes', JSON.stringify({ login: owner.login, ...input }) + '\n')
-      return { ok: true, url, remote: fixture.remote }
+      if (fixture.reply === 'hold') {
+        const until = Date.now() + 10_000
+        while (!existsSync(path + '.ready') && Date.now() < until) await new Promise((done) => setTimeout(done, 50))
+        if (!existsSync(path + '.ready')) return uncertain(lost)
+      }
+      if (fixture.reply === 'lost') return uncertain(lost)
+      created = { full_name: fullName, private: fixture.reply === 'mismatch' ? !input.private : input.private }
+      remote = fixture.remote
+    } else {
+      const sent = await gh(root, ['api', '--hostname', 'github.com', '--method', 'POST', 'user/repos', '--input', '-'],
+        1024 * 1024, false, { token, input: JSON.stringify(input) })
+      if (sent.failed) {
+        if (/HTTP 422/.test(sent.err)) return publishProblem('GitHub could not create the repository. Check the name and whether it is already taken.')
+        if (/HTTP (400|401|403|404|429)\b/.test(sent.err)) return publishProblem(GITHUB_READ_MESSAGES[sent.kind])
+        return uncertain(lost)
+      }
+      created = JSON.parse(sent.out)
     }
-    // Create an empty repository. Only Git, after checking the returned owner and visibility,
-    // gets to attach origin and push the single branch the person reviewed.
-    const sent = await gh(root, ['api', '--hostname', 'github.com', '--method', 'POST', 'user/repos', '--input', '-'],
-      1024 * 1024, false, { token, input: JSON.stringify(input) })
-    if (sent.failed) return publishProblem(/HTTP 422/.test(sent.err)
-      ? 'GitHub could not create the repository. Check the name and whether it is already taken.' : GITHUB_READ_MESSAGES[sent.kind])
-    const created = JSON.parse(sent.out) as { full_name?: unknown; private?: unknown }
     if (created.full_name !== fullName || created.private !== draft.private) {
-      return publishProblem('The repository returned by GitHub did not match your choices. Nothing was pushed.')
+      return uncertain('GitHub returned different repository details. The repository may exist. Nothing was pushed. Check the owner, name and visibility on GitHub before trying again.')
     }
-    return { ok: true, url, remote: url + '.git' }
+    return { ok: true, url, remote }
   } catch {
-    return publishProblem(GITHUB_READ_MESSAGES.failed)
+    return requested ? uncertain(lost) : publishProblem(GITHUB_READ_MESSAGES.failed)
   }
 }
 

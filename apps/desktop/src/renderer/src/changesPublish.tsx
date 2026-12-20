@@ -303,7 +303,8 @@ function PublishDialog({ folder, action, draftSessionId, onAskAgent, onClose, on
             <option value="public">{t('Public')}</option>
           </select>
         </label>
-        {!repository.private && <p role="alert">{t('Anyone will be able to see the files and commit history on this branch.')}</p>}
+        {!state.isDefault && <p>{t('As the first branch pushed, {branch} will become the default on GitHub.', { branch: state.branch })}</p>}
+        {!repository.private && <p role="alert">{t('Anyone will be able to see the full history of this branch, including earlier versions and deleted files.')}</p>}
       </>}
       {state && action === 'pr' && draft && <>
         <p>{t('This will be posted to GitHub as @{login} using gh.', { login: draft.login })}</p>
