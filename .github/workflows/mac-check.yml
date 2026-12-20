@@ -7,7 +7,8 @@
 #
 # What it sees: the signature and notarization of the disk image and the app, with the mark a browser puts
 # on a download (com.apple.quarantine); that the installed app starts on a temporary data folder and
-# shows its first screen (a picture is kept); that the checks launch and terminal pass on macOS (chat-only is run too, and does not pass yet).
+# shows its first screen (a picture is kept); that the checks launch, terminal, tray and those of the session
+# host pass on macOS (chat-only is run too, and does not pass yet).
 # What it cannot
 # see: the question macOS asks when an app is opened for the first time by a person (the program is
 # started from a script here, not by double-clicking), and an Intel Mac.
@@ -86,13 +87,19 @@ jobs:
       - run: pnpm build
         env:
           OYAKATA_E2E_TURN: '0'
+      # GitHub names these machines with some 60 letters, and the shell's prompt shows the name. A prompt
+      # so long wraps, and bash, drawing it again as the pane grows, wipes the line above it, which a check reads.
+      - name: Give the computer a short name, as a person's has
+        run: |
+          sudo scutil --set HostName testpc
+          sudo hostname testpc
       - name: Run the checks on macOS
         working-directory: apps/desktop
         env:
           OYAKATA_E2E_TURN: '0'
           OYAKATA_E2E_CHECK_MINUTES: '6'
           OYAKATA_E2E_AGAIN: '3'
-        run: node e2e/run-all.mjs launch terminal
+        run: node e2e/run-all.mjs launch terminal tray host host-restart host-runs-on host-pipe host-not-started
       # Does not pass on macOS yet: it stops at a message the chat does not show (the list of a long
       # chat); kept here to be seen, and not to hold back the rest.
       - name: Run chat-only on macOS
