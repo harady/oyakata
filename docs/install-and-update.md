@@ -15,7 +15,7 @@ The macOS build is tested much less than the Windows one. It needs macOS 13 or l
 - **Apple silicon**: `Oyakata-<version>-arm64.dmg`
 - **Intel**: `Oyakata-<version>-x64.dmg`
 
-Open the disk image, drag **Oyakata** to **Applications**, and open it from there. The app is signed, and notarized by Apple. The first time, macOS asks whether you want to open it, and says that Apple checked it for malicious software and found none: choose **Open**.
+Open the disk image, drag **Oyakata** to **Applications**, and open it from there. The app is signed with a Developer ID certificate and notarized by Apple. The first time, macOS asks whether you want to open it, and says that Apple checked it for malicious software and found none: choose **Open**.
 
 It updates itself from GitHub Releases as on Windows: **Update x.y.z ready · Restart** appears in the top bar, and the update is installed when you press the button or when you quit Oyakata completely. Your sessions run on through the restart here too.
 
