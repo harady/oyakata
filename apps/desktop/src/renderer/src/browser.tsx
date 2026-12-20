@@ -91,7 +91,7 @@ const navs = new Map<string, PageNav>()
 const listeners = createListeners()
 const changed = listeners.tell
 const NO_NAV: PageNav = { url: '', title: '', loading: false, canBack: false, canForward: false }
-/** Each page's guest from the moment it attaches: a page can make sound, and be muted, long before it is ready. */
+/** Each page's guest from its first document on: a page can make sound, and be muted, long before it is ready. */
 const attached = new Map<string, number>()
 /** The guests making sound now. The main process tells of each that stops, or goes. */
 const audibleGuests = new Set<number>()
@@ -372,10 +372,11 @@ function PageFrame(props: { page: BrowserPage; partition: string; rect: Rect | n
       update()
       if (url) onChange.current(id, { url })
     }
-    view.addEventListener('did-attach', () => {
-      if (views.get(id) !== view) return
+    // Its first document is there, with nothing of it run yet: a muted page is silent from its start.
+    // (At did-attach the view does not always know its guest yet, and throws.)
+    view.addEventListener('load-commit', () => {
+      if (attached.has(id) || views.get(id) !== view) return
       attached.set(id, view.getWebContentsId())
-      // A muted page is silent from its start, before it has loaded.
       view.setAudioMuted(muted.current)
       changed()
     })
