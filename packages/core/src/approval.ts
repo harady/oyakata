@@ -84,7 +84,9 @@ const MAX_SUGGESTIONS = 2
 export const DENIAL_REASON_MAX = 20_000
 
 export function denialMessage(reason?: string): string {
-  return (typeof reason === 'string' && reason.trim()) || 'The user declined this in Oyakata.'
+  // Always says that it was declined (a bare reason reads as advice, and the same thing is asked again), then what the person said.
+  const said = typeof reason === 'string' ? reason.trim() : ''
+  return said ? `The user declined this in Oyakata and said: ${said}` : 'The user declined this in Oyakata.'
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
