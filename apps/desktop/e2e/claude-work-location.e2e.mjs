@@ -284,21 +284,25 @@ try {
   entered(null)
 
   // The app's state cannot be written (a folder stands where its file goes).
-  const kept = stateFile + '.kept'
-  renameSync(stateFile, kept)
-  mkdirSync(join(stateFile, 'in-the-way'), { recursive: true })
-  await open()
-  await until(() => move.isEnabled())
-  const running = starts().length
-  const refusal = dialog.getByRole('alert')
-  await move.click()
-  await refusal.waitFor()
-  const notSaved = await refusal.innerText()
-  rmSync(stateFile, { recursive: true })
-  renameSync(kept, stateFile)
-  check('a move that cannot be saved is said not to have been made', notSaved === 'The new location could not be saved, so the conversation stays where it was.', notSaved)
-  await cancel()
-  check('and the chat goes on where it was', await say('still here') && starts().length === running + 1 && starts().at(-1).cwd === real(work) && current().cwd === work && !current().existingWorktree, JSON.stringify([current(), starts()]))
+  const cannotSave = async (words) => {
+    const kept = stateFile + '.kept'
+    renameSync(stateFile, kept)
+    mkdirSync(join(stateFile, 'in-the-way'), { recursive: true })
+    await open()
+    await until(() => move.isEnabled())
+    const running = starts().length
+    const refusal = dialog.getByRole('alert')
+    await move.click()
+    await refusal.waitFor()
+    const why = await refusal.innerText()
+    rmSync(stateFile, { recursive: true })
+    renameSync(kept, stateFile)
+    check('a move that cannot be saved is said not to have been made', why === 'The new location could not be saved, so the conversation stays where it was.', why)
+    await cancel()
+    check('and Claude is started again once', await say(words) && starts().length === running + 1, JSON.stringify(starts()))
+  }
+  await cannotSave('still here')
+  check('in the folder it was in', starts().at(-1).cwd === real(work) && current().cwd === work && !current().existingWorktree, JSON.stringify([current(), starts()]))
   before = starts().length
 
   await open()
@@ -321,6 +325,9 @@ try {
   check('files left as they are by a rewind are told of', await until(async () => (await rewindMenu.innerText()).includes('Claude Code left some files as they are')), await page.locator('.pane').innerText())
   check('and the conversation goes on from where it was', await until(() => starts().length === before + 2) && starts().at(-1).id === conversation && current().vendorSessionId === conversation, JSON.stringify(starts()))
   await page.keyboard.press('Escape')
+
+  await cannotSave('still there')
+  check('in the worktree it was in', starts().at(-1).cwd === real(destination) && current().cwd === destination && current().existingWorktree?.path === worktree && !current().worktree, JSON.stringify([current(), starts()]))
 
   before = starts().length
   await open()

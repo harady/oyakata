@@ -46,8 +46,9 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
    * The session as it is kept once moved: true when that is saved, so that the app opened again finds
    * it there. Left as it was otherwise. A worktree made for it is not its own to remove any more.
    */
-  async function keepMoved(session: Session, plan: WorkLocationPlan): Promise<boolean> {
-    const { id, cwd, existingWorktree, worktree, worktreeOnBranch } = session
+  async function keepMoved(id: string, plan: WorkLocationPlan): Promise<boolean> {
+    const saved = (appState() as { sessions?: Record<string, unknown>[] } | null)?.sessions?.find((s) => s.id === id)
+    const before = ['cwd', 'existingWorktree', 'worktree', 'worktreeOnBranch'].map((name) => ({ name, value: saved?.[name] }))
     const toLocal = sameFolder(plan.root, plan.to.path)
     const patch: StatePatch = { sessions: { change: [{
       id,
@@ -56,11 +57,10 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     }] } }
     keepState(applyStatePatch(appState(), patch))
     if (!(await saveState())) {
-      const before = Object.entries({ cwd, existingWorktree, worktree, worktreeOnBranch })
       keepState(applyStatePatch(appState(), { sessions: { change: [{
         id,
-        set: Object.fromEntries(before.filter(([, value]) => value !== undefined)),
-        unset: before.flatMap(([name, value]) => (value === undefined ? [name] : [])),
+        set: Object.fromEntries(before.flatMap(({ name, value }) => (value === undefined ? [] : [[name, value]]))),
+        unset: before.flatMap(({ name, value }) => (value === undefined ? [name] : [])),
       }] } }))
       return false
     }
@@ -98,7 +98,7 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     if (!(await stopSession(id))) return { ok: false, error: 'Claude did not stop in time, so the conversation was not moved. Once it has, restart it from the pane header.' }
     // Looked at again with nothing running there: a last change stays with the folder it was made in.
     const plan = await changed()
-    const moved = !!plan && await keepMoved(original, plan)
+    const moved = !!plan && await keepMoved(id, plan)
     const restart = running ? { restart: true as const } : {}
     if (moved) return { ok: true, ...restart }
     return { ok: false, error: plan ? 'The new location could not be saved, so the conversation stays where it was.' : 'The worktrees changed. Review them again before moving.', ...restart }
@@ -133,7 +133,7 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     const checked = resumed.ok ? await workLocationPlan(original.cwd, target) : null
     const current = stillThere()
     if (resumed.ok && checked?.revision === revision && current && ptys.has(id) &&
-        sameLaunchOptions(startLaunchOptions(current), startLaunchOptions(session)) && await keepMoved(current, plan)) {
+        sameLaunchOptions(startLaunchOptions(current), startLaunchOptions(session)) && await keepMoved(id, plan)) {
       unconfirmedCodex.delete(id)
       return { ok: true }
     }
