@@ -1,0 +1,47 @@
+name: Windows installed app timing
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/arm-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-11-arm, suffix: '-arm64' }
+          - { runner: windows-2022, suffix: '' }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      VERSION: '0.1.21'
+      OYAKATA_HIDDEN: '1'
+      OYAKATA_LANGUAGE: en
+      DO_NOT_TRACK: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Prepare the driver and the installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $root = Join-Path $env:RUNNER_TEMP 'probe'
+          New-Item -Type Directory -Path $root | Out-Null
+          gh release download "v$env:VERSION" --repo harady/oyakata --pattern "Oyakata-Setup-$env:VERSION${{ matrix.suffix }}.exe" --output "$root/setup.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "OYAKATA_USER_DATA=$env:APPDATA\Oyakata" >> $env:GITHUB_ENV
+          "CHECK_ROOT=$root" >> $env:GITHUB_ENV
+      - name: Report program files, start-up times and the shell after closing
+        run: node --experimental-strip-types apps/desktop/e2e/windows-arm-probe.mjs
