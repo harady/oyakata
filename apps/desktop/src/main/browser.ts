@@ -99,6 +99,10 @@ export function guardWebviews(page: WebContents, onOpen: (url: string) => void, 
         else page.send('browser:shortcut', guest.id, asked satisfies BrowserShortcut)
       }
     })
+    // Ctrl with the wheel over the page asks for a zoom; the page's tab answers it (the page is not zoomed here).
+    guest.on('zoom-changed', (_event, direction) => {
+      if (!page.isDestroyed()) page.send('browser:shortcut', guest.id, direction === 'in' ? 'zoom-in' : 'zoom-out')
+    })
     guest.setWindowOpenHandler(({ url }) => {
       if (/^https?:\/\//i.test(url)) onOpen(url)
       return { action: 'deny' }
