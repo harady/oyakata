@@ -158,7 +158,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Use **Draw on the page** to annotate a screenshot with a pen, arrows or rectangles.
 - Click the speaker on a tab to mute just that tab.
 - Choose **Shrink wide pages to fit** for a page wider than its pane. Oyakata remembers the choice for that site.
-- Zoom a page on its own: Ctrl with `=`, `-` or `0`, or Ctrl with the mouse wheel, over a page. The address field shows the zoom while it is not 100%; click it to go back to 100%. Two pages of the same site shown side by side zoom together.
+- Zoom a page on its own with Ctrl and `=`, `-` or `0`, or Ctrl and the mouse wheel; the address field shows the zoom while it is not 100% (click it to go back). Pages of one site shown side by side zoom together.
 - Add browser profiles in Settings to keep cookies and site data separate for different accounts. Choose a tab's profile from its **⋯** menu.
 - With your approval, a Claude Code chat can read a page, click buttons, fill fields and take screenshots. It leaves password fields alone and stops when you take over the tab.
 

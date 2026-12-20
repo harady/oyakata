@@ -423,6 +423,20 @@ try {
   await until(win, async () => await zoomChip(110).isVisible())
   await keyInPage(cached, '0')
   check('Ctrl+0 returns to 100%', await until(win, async () => !await cachedPane.getByRole('button', { name: /^Reset zoom/ }).isVisible() && (await inPage(cached, 'window.innerWidth')) === paneWidth))
+  // The engine keeps the zoom by host name, so pages of one host on different ports share it, and the address fields say so.
+  const otherServer = createServer((_req, res) => { res.setHeader('content-type', 'text/html'); res.end(page('Other port page', '<p>other</p>')) })
+  await new Promise((done) => otherServer.listen(0, '127.0.0.1', done))
+  const otherPort = otherServer.address().port
+  const otherPortUrl = `http://127.0.0.1:${otherPort}/`
+  await inPage(home, `location.href = ${JSON.stringify(otherPortUrl)}, true`)
+  check('a page of the same host on another port loads beside it', await until(win, async () => (await inPage(otherPortUrl, 'document.title')) === 'Other port page'))
+  await keyInPage(cached, '=')
+  check('the same host on another port follows the zoom, as the engine shares it', await until(win, async () =>
+    await zoomChip(110).isVisible() && await homeChip.isVisible() && Math.abs((await inPage(otherPortUrl, 'window.innerWidth')) - otherWidth / 1.1) < 3))
+  await keyInPage(cached, '0')
+  await inPage(otherPortUrl, `location.href = ${JSON.stringify(home)}, true`)
+  await until(win, async () => (await inPage(home, 'document.title')) === 'Home page')
+  otherServer.close()
 
   // A custom size changes both live dimensions, without reloading the tab.
   const paneHeight = await inPage(cached, 'window.innerHeight')

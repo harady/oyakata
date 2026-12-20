@@ -158,15 +158,24 @@ function zoomOf(pageId: string): number {
 }
 
 /**
- * The engine shares one zoom per site and profile, so a page of the same site shown beside this one is zoomed with
+ * The engine shares one zoom per host name and profile, so a page of the same host shown beside this one is zoomed with
  * it: its own zoom follows, so that the zoom it shows is the zoom it has. (Pages of another profile do not share it.)
  */
+function zoomHost(pageId: string): string | null {
+  try {
+    return new URL(navs.get(pageId)?.url ?? '').hostname || null
+  } catch {
+    return null
+  }
+}
+
 function followZoom(pageId: string, zoom: number): void {
-  const origin = browserOrigin(navs.get(pageId)?.url ?? '')
+  // The engine keeps the zoom by host name, so the port does not tell two pages apart.
+  const host = zoomHost(pageId)
   const partition = views.get(pageId)?.getAttribute('partition')
-  if (origin === null) return
+  if (host === null) return
   for (const [id, view] of views) {
-    if (id === pageId || !ready.has(id) || browserOrigin(navs.get(id)?.url ?? '') !== origin || view.getAttribute('partition') !== partition || !shownPageView(id)) continue
+    if (id === pageId || !ready.has(id) || zoomHost(id) !== host || view.getAttribute('partition') !== partition || !shownPageView(id)) continue
     if (zoom === 1) userZooms.delete(id)
     else userZooms.set(id, zoom)
     fitFactors.delete(id)
