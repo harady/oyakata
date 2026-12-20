@@ -448,6 +448,13 @@ test('sends a message with its images first', () => {
   })
 })
 
+test('tells that the tools of a turn are done, a subagent’s aside', () => {
+  const line = (more: object) => JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }] }, ...more })
+  assert.deepEqual(parseClaudeStreamLine(line({ parent_tool_use_id: null })), [{ kind: 'tools-done' }])
+  assert.deepEqual(parseClaudeStreamLine(line({ parent_tool_use_id: 'agent' })), [])
+  assert.deepEqual(parseClaudeStreamLine(JSON.stringify({ type: 'user', message: { role: 'user', content: 'words' } })), [])
+})
+
 test('sends an interrupt', () => {
   assert.deepEqual(JSON.parse(claudeInterruptLine('int-1')), { type: 'control_request', request_id: 'int-1', request: { subtype: 'interrupt' } })
 })

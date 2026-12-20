@@ -4,6 +4,21 @@ import { ClaudeInput } from './main/claudeInput.ts'
 import { streamEnded, streamInputUnderWay, streamSend, streamStarted } from './main/claudeStreamSessions.ts'
 import type { Terminal } from './main/sessionHost.ts'
 
+const LONG = 10 * 60_000
+const END = { kind: 'turn-end', isError: false, interrupted: false, subtype: 'success' } as const
+const INIT = { kind: 'init', sessionId: 'c', slashCommands: [] } as const
+const REPLY = { kind: 'message-start' } as const
+const TOOLS = { kind: 'tools-done' } as const
+
+/** A chat whose first message began a turn, which replies. */
+function working(): ClaudeInput {
+  const input = new ClaudeInput()
+  input.wrote('first', 0)
+  input.saw(INIT, 10)
+  input.saw(REPLY, 20)
+  return input
+}
+
 test('a message written to Claude is under way before its turn begins, until the turn ends', () => {
   const terminal = { pid: 1, write: () => {}, statusHook: () => {} } as unknown as Terminal
   const feed = streamStarted('s', terminal, () => {}, () => {})
@@ -19,35 +34,77 @@ test('a message written to Claude is under way before its turn begins, until the
   assert.equal(streamInputUnderWay('s'), false, 'ended with it')
 })
 
-test('a message given while Claude works may begin the next turn', () => {
-  const input = new ClaudeInput()
-  input.wrote(0)
-  input.saw('init', 10)
-  input.wrote(20)
-  input.saw('turn-end', 1000)
-  assert.equal(input.underWay(1001), true, 'its turn may begin any moment')
-  input.saw('init', 1100)
-  assert.equal(input.underWay(60_000), true)
-  input.saw('turn-end', 60_100)
-  assert.equal(input.underWay(60_101), false)
+test('a message given after the last reply of a turn began waits for its own turn, however long that takes', () => {
+  const input = working()
+  // The hook of the turn's end comes before its result: the app takes Claude for idle between the two.
+  input.wrote('next', 1000)
+  input.saw(END, 1010)
+  assert.equal(input.underWay(LONG), true)
+  input.saw(INIT, LONG)
+  assert.equal(input.underWay(2 * LONG), true, 'in its turn')
+  input.saw(REPLY, 2 * LONG)
+  input.saw(END, 2 * LONG + 10)
+  assert.equal(input.underWay(2 * LONG + 11), false)
 })
 
-test('a message Claude read in the turn under way is not waited for long', () => {
-  const input = new ClaudeInput()
-  input.wrote(0)
-  input.saw('init', 10)
-  input.wrote(20)
-  input.saw('turn-end', 1000)
-  assert.equal(input.underWay(10_000), false)
-  // Nor counted with the next one.
-  input.wrote(20_000)
-  input.saw('init', 20_010)
-  input.saw('turn-end', 21_000)
-  assert.equal(input.underWay(21_001), false)
+test('a message read as the tools of a turn were done is not waited for after it', () => {
+  const input = working()
+  input.wrote('also this', 30)
+  input.saw(TOOLS, 40)
+  input.saw(REPLY, 50)
+  input.saw(END, 60)
+  assert.equal(input.underWay(61), false)
 })
 
-test('Claude waking by itself is told by its status, not here', () => {
+test('a reply begun with no tools done before it has read nothing new', () => {
+  const input = working()
+  input.wrote('next', 30)
+  input.saw(REPLY, 40)
+  input.saw(END, 50)
+  assert.equal(input.underWay(LONG), true)
+})
+
+test('a command given while Claude works has a turn of its own, tools or not', () => {
+  const input = working()
+  input.wrote('/compact', 30)
+  input.saw(TOOLS, 40)
+  input.saw(REPLY, 50)
+  input.saw(END, 60)
+  assert.equal(input.underWay(LONG), true)
+  // Some versions do not say that such a turn begins.
+  input.saw(END, LONG)
+  assert.equal(input.underWay(LONG + 1), false)
+})
+
+test('a message that may have been read is waited for a while, then let go of', () => {
+  const given = working()
+  given.saw(TOOLS, 30)
+  given.wrote('just as it goes on', 31)
+  given.saw(REPLY, 40)
+  given.saw(END, 50)
+  assert.deepEqual([given.underWay(30_000), given.underWay(LONG)], [true, false])
+
+  const stopped = working()
+  stopped.wrote('next', 30)
+  stopped.saw({ ...END, interrupted: true }, 40)
+  assert.deepEqual([stopped.underWay(30_000), stopped.underWay(LONG)], [true, false])
+
+  // Two waiting as a turn begins: it may have both.
+  const two = new ClaudeInput()
+  two.wrote('one', 0)
+  two.wrote('two', 1)
+  two.saw(INIT, 10)
+  two.saw(REPLY, 20)
+  two.saw(END, 30)
+  assert.deepEqual([two.underWay(30_000), two.underWay(LONG)], [true, false])
+})
+
+test('a turn Claude woke up for is told from its reply', () => {
   const input = new ClaudeInput()
-  input.saw('init', 0)
+  input.saw(INIT, 0)
   assert.equal(input.underWay(1), false)
+  input.saw(REPLY, 2)
+  input.wrote('meanwhile', 3)
+  input.saw(END, 4)
+  assert.equal(input.underWay(LONG), true, 'the message given meanwhile still waits')
 })

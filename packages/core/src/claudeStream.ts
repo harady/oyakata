@@ -71,6 +71,8 @@ export type ClaudeStreamEvent =
   | { kind: 'plan'; requestId: string; toolUseId?: string; agentId?: string; input: Record<string, unknown>; plan: string }
   /** Any other tool Claude Code asks to use through `can_use_tool`. */
   | { kind: 'permission'; requestId: string; toolName: string; toolUseId?: string; agentId?: string; input: Record<string, unknown>; suggestions: unknown[] }
+  /** Tools Claude ran in the turn are done: their results go back to the model next. */
+  | { kind: 'tools-done' }
   /** Claude Code took back something it asked (the turn was stopped, or it was settled elsewhere). */
   | { kind: 'ask-withdrawn'; requestId: string }
   | {
@@ -137,7 +139,7 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
     case 'stream_event':
       return o.parent_tool_use_id ? [] : streamEvent(o.event)
     case 'user':
-      return claudeTaskShellFile(o)
+      return [...(hasToolResult(o) ? [{ kind: 'tools-done' } as const] : []), ...claudeTaskShellFile(o)]
     case 'control_request':
       return controlRequest(o)
     case 'control_cancel_request': {
@@ -159,6 +161,11 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
     default:
       return []
   }
+}
+
+/** Whether a user line hands the turn's own tool results back (not a subagent's). */
+function hasToolResult(o: Record<string, unknown>): boolean {
+  return !o.parent_tool_use_id && isRecord(o.message) && Array.isArray(o.message.content) && o.message.content.some((c) => isRecord(c) && c.type === 'tool_result')
 }
 
 function initEvent(o: Record<string, unknown>): ClaudeStreamEvent[] {

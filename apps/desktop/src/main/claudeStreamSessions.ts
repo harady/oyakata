@@ -130,7 +130,7 @@ export function streamStarted(
             break
         }
         if (tasksOnly) continue
-        s.input.saw(event.kind)
+        s.input.saw(event)
         if (PAGE_EVENTS.has(event.kind)) page('stream:event', sessionId, event)
         if (event.kind === 'init') {
           const mode = claudePermissionFromHook(event.permissionMode)
@@ -242,7 +242,7 @@ export function streamSend(sessionId: string, text: string, attachments: readonl
   const shown = images.filter((x): x is string => x !== null)
   if (!body && !shown.length) return false
   s.p.write(claudeUserMessageLine(body, shown) + '\n')
-  s.input.wrote()
+  s.input.wrote(body)
   return true
 }
 

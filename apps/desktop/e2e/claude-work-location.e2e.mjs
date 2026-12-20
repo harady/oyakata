@@ -26,6 +26,7 @@ const claudeConfig = join(userData, 'claude-config')
 const startsLog = join(userData, 'starts.log')
 const messagesLog = join(userData, 'messages.log')
 const finishSlow = join(userData, 'finish-slow')
+const beginKept = join(userData, 'begin-kept')
 const beginLate = join(userData, 'begin-late')
 const stateFile = join(userData, 'state.json')
 
@@ -87,10 +88,11 @@ const hook = (name) => fetch(hooks[name][0].hooks[0].url, { method: 'POST', head
 const appears = async (file) => {
   while (!existsSync(file)) await new Promise((r) => setTimeout(r, 50))
 }
-const turn = async (m) => {
-  const text = m.message.content.filter((c) => c.type === 'text').map((c) => c.text).join('')
-  appendFileSync(${JSON.stringify(messagesLog)}, JSON.stringify({ id, text }) + '\\n')
+let waiting = 0
+const turn = async (m, text) => {
+  waiting--
   // Taken, and its turn not begun for a while.
+  if (text === 'kept for later') await appears(${JSON.stringify(beginKept)})
   if (text === 'late') await appears(${JSON.stringify(beginLate)})
   out({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: [] })
   record({ type: 'user', message: { role: 'user', content: m.message.content } })
@@ -103,8 +105,16 @@ const turn = async (m) => {
   const said = [{ type: 'text', text: 'Got it: ' + text }]
   record({ type: 'assistant', message: { id: 'msg_' + randomUUID(), role: 'assistant', content: said } })
   out({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_' + randomUUID(), model: 'stand-in', role: 'assistant', content: said } })
-  out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
+  const result = { type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' }
+  if (text !== 'slow') {
+    out(result)
+    return hook('Stop')
+  }
+  // The hook first, and the result only once the next message has come in: the app gives one it kept
+  // as the hook says that the turn is over.
   await hook('Stop')
+  while (!waiting) await new Promise((r) => setTimeout(r, 20))
+  out(result)
 }
 let rest = '', turns = Promise.resolve()
 process.stdin.setEncoding('utf8').on('data', (d) => {
@@ -115,7 +125,12 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     rest = rest.slice(i + 1)
     if (m.type === 'control_request') {
       out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request.subtype === 'initialize' ? { commands: [], models: [] } : {} } })
-    } else if (m.type === 'user') turns = turns.then(() => turn(m))
+    } else if (m.type === 'user') {
+      const text = m.message.content.filter((c) => c.type === 'text').map((c) => c.text).join('')
+      appendFileSync(${JSON.stringify(messagesLog)}, JSON.stringify({ id, text }) + '\\n')
+      waiting++
+      turns = turns.then(() => turn(m, text))
+    }
   }
 }).on('end', () => process.exit(0))
 `,
@@ -254,6 +269,14 @@ try {
   check('from another tab too', await refused('Wait for Claude to finish and try again.'), await dialog.innerText())
   await cancel()
   check('the kept message is given once the turn ends', await until(() => given('kept for later') === 1), JSON.stringify(logged(messagesLog)))
+  // Its turn takes long to begin. The result of the turn before it, come after it, does not count for it.
+  await page.waitForTimeout(6000)
+  await open()
+  await until(() => move.isEnabled())
+  await move.click()
+  check('it stops the move too, until its own turn has been', await refused('Wait for Claude to finish and try again.'), await dialog.innerText())
+  await cancel()
+  writeFileSync(beginKept, '')
   await tab('Claude chat').click()
   check('and answered, once', await until(async () => (await list.innerText()).includes('Got it: kept for later')) && given('kept for later') === 1, await page.locator('.pane').innerText())
   await until(async () => (await page.locator('.composer .stop').count()) === 0)
