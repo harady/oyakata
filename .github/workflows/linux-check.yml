@@ -1,0 +1,115 @@
+# Opens the released Linux app in its three forms on GitHub's own Linux machines, as a person who has
+# just read docs/install-and-update.md would: it downloads the .deb (Ubuntu 24.04), the .rpm (a Fedora
+# container) and the AppImage (Ubuntu 24.04) from the release, installs each with the command the page
+# gives, starts it on a temporary data folder under a virtual screen and keeps a picture of its first
+# screen, says whether it runs with the sandbox, tries the `oyakata` command, and for a package, removes
+# it and lists what stays behind. It runs only when asked for:
+#
+#   gh workflow run linux-check.yml                       the newest release
+#   gh workflow run linux-check.yml -f tag=v0.1.20        that release
+name: Linux check
+
+on:
+  push:
+    branches: [ci/linux-check]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'The release to open (v0.1.20). Empty: the newest'
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  form:
+    name: ${{ matrix.form }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - form: deb
+            image: ''
+            pattern: '*-amd64.deb'
+          - form: rpm
+            image: fedora:latest
+            pattern: '*-x86_64.rpm'
+          - form: appimage
+            image: ''
+            pattern: '*-x86_64.AppImage'
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    timeout-minutes: 25
+    env:
+      TAG: ${{ inputs.tag }}
+      FORM: ${{ matrix.form }}
+      PATTERN: ${{ matrix.pattern }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Tools (Fedora)
+        if: matrix.form == 'rpm'
+        run: dnf install -y gh xorg-x11-server-Xvfb which findutils procps-ng
+      - name: Tools (Ubuntu)
+        if: matrix.form != 'rpm'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
+      - name: Download from the release
+        run: |
+          [[ -z "$TAG" || "$TAG" =~ ^v[0-9][0-9.]*$ ]] || { echo "The release is given as v0.1.20"; exit 1; }
+          [ -n "$TAG" ] || TAG="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 --json tagName --jq '.[0].tagName')"
+          mkdir -p "$RUNNER_TEMP/download"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$PATTERN" --dir "$RUNNER_TEMP/download"
+          ls -l "$RUNNER_TEMP/download"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+      - name: Install as the page says
+        run: |
+          cd "$RUNNER_TEMP/download"
+          SUDO=""; [ "$(id -u)" = 0 ] || SUDO=sudo
+          case "$FORM" in
+            deb) $SUDO apt-get install -y ./Oyakata-*-amd64.deb ;;
+            rpm) dnf install -y ./Oyakata-*-x86_64.rpm ;;
+            appimage)
+              sudo apt-get install -y -qq libfuse2t64
+              chmod +x Oyakata-*-x86_64.AppImage ;;
+          esac
+          if [ "$FORM" = appimage ]; then PROGRAM="$(ls "$PWD"/Oyakata-*-x86_64.AppImage)"
+          else ls -l /opt/Oyakata | head -30; PROGRAM=/opt/Oyakata/oyakata; [ -x "$PROGRAM" ] || PROGRAM="$(find /opt/Oyakata -maxdepth 1 -type f -perm -u+x -iname 'oyakata*' | head -1)"; fi
+          echo "PROGRAM=$PROGRAM" >> "$GITHUB_ENV"
+      - name: Files the package put on the system
+        if: matrix.form != 'appimage'
+        run: |
+          ls -l /opt/Oyakata/chrome-sandbox 2>&1 || true
+          ls -l /etc/apparmor.d/ 2>&1 | grep -i oyakata || echo "no AppArmor profile named Oyakata"
+          command -v oyakata || echo "no oyakata on the PATH"
+          ls /usr/share/applications | grep -i oyakata || echo "no menu entry"
+      - name: Start it, see the sandbox, take a picture
+        run: |
+          out="$RUNNER_TEMP/pictures"; mkdir -p "$out"
+          export OYAKATA_USER_DATA="$RUNNER_TEMP/data" OYAKATA_LANGUAGE=en OYAKATA_SCREENSHOT="$out/first-screen-$FORM.png" DO_NOT_TRACK=1
+          mkdir -p "$OYAKATA_USER_DATA"
+          # Not as root: Chromium refuses its sandbox for root, and a person is not root.
+          if [ "$(id -u)" = 0 ]; then useradd -m runner2 2>/dev/null || true; chmod -R a+rwx "$RUNNER_TEMP"; RUN="su runner2 -m -c"; else RUN="bash -c"; fi
+          $RUN "xvfb-run -a -s '-screen 0 1280x800x24' '$PROGRAM' > '$out/log-$FORM.txt' 2>&1 & sleep 25; ps -eo args | grep -i oyakata | grep -v grep | cut -c1-160 > '$out/processes-$FORM.txt'; wait" || true
+          echo "--- processes"; cat "$out/processes-$FORM.txt"
+          if grep -q -- '--no-sandbox' "$out/processes-$FORM.txt"; then echo "SANDBOX: off (--no-sandbox)"; else echo "SANDBOX: no --no-sandbox among the processes"; fi
+          grep -i -E "sandbox|namespace|apparmor" "$out/log-$FORM.txt" | head -10 || true
+          test -s "$OYAKATA_SCREENSHOT" && echo "PASS the first screen was saved" || { echo "FAIL no picture of the first screen"; tail -30 "$out/log-$FORM.txt"; exit 1; }
+      - name: The oyakata command
+        if: matrix.form != 'appimage'
+        run: oyakata help 2>&1 | head -8
+      - name: Remove it, and see what stays
+        if: matrix.form != 'appimage'
+        run: |
+          case "$FORM" in
+            deb) sudo apt-get remove -y oyakata || sudo apt-get remove -y Oyakata ;;
+            rpm) dnf remove -y oyakata || dnf remove -y Oyakata ;;
+          esac
+          echo "--- left behind"
+          ls -ld /opt/Oyakata /usr/bin/oyakata /usr/share/applications/*yakata* /etc/apparmor.d/*yakata* 2>&1 | grep -v "No such" || echo "nothing named Oyakata on the system"
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pictures-${{ matrix.form }}
+          path: ${{ runner.temp }}/pictures/
+          if-no-files-found: ignore
+          retention-days: 7
