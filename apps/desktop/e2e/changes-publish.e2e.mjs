@@ -301,7 +301,9 @@ try {
   await pullButton.waitFor()
   check('a branch origin has moved on, not yet fetched, still offers Pull (not as the main button)', await next.count() === 0)
   await pullButton.click()
-  await sidebar.getByText('Pulled the new commits from origin.', { exact: true }).waitFor()
+  await sidebar.getByText('Pulled the new commits from origin.', { exact: true }).waitFor({ timeout: 8000 }).catch(async (error) => {
+    throw new Error('Pull did not report success: ' + (await sidebar.getByRole('alert').allTextContents()).join(' | '), { cause: error })
+  })
   check('Pull fetches origin itself and brings in the new commit', commits(repo) === fresh)
 
   // A local file Git ignores is not overwritten by an incoming file of the same name.
