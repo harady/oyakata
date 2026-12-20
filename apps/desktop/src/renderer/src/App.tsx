@@ -181,7 +181,7 @@ import { startProblem } from './missingAgent'
 import { BotDialog, botsPausedByFailures, useBots, useBotWakes } from './bots'
 import { OPEN_CHIP_EVENT, setSkippingAllowed } from './agents'
 import { askAside } from './sideQuestion'
-import { useAppShortcuts } from './appMenu'
+import { hasOverlay, useAppShortcuts } from './appMenu'
 import { setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
 import { FileContentPalette, JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
@@ -439,6 +439,10 @@ export function App() {
   // The tab of another window, made for it, is dragged: it can be dropped here as one of this window's.
   useEffect(() => window.oyakata.onTabDragged((tab) =>
     setDrag((now) => (tab ? { sessionId: tab.sessionId, fromPaneId: null, fromWorkbenchId: tab.workbenchId } : now?.fromWorkbenchId ? null : now))), [])
+  // As with the shortcut, not while a dialog or palette is open: it has the keyboard.
+  useEffect(() => window.oyakata.onOpenSettings(() => {
+    if (!hasOverlay()) setShowSettings(true)
+  }), [])
   // This window, made for a tab, closes: the tab goes back where it was.
   useEffect(() => window.oyakata.onPutBack(() => update((s) => moveTabBack(s, s.activeWorkbenchId))), [update])
   // Remember each session's vendor conversation so the next launch resumes it.

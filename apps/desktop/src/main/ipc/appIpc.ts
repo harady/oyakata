@@ -6,7 +6,7 @@ import { copyFile, mkdir, stat } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { freemem, homedir, totalmem } from 'node:os'
 import { basename, join } from 'node:path'
-import { acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId } from '@oyakata/core'
+import { acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
 import type { AgentEvent, AppInfo, SpawnReply, SpawnRequest } from '../../shared/api'
 import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
@@ -62,7 +62,7 @@ import { setTrayWords } from '../tray'
 import { builtInUpdateFolder } from '../updater'
 import { readUsage } from '../usage'
 import { addViewer, chatsShownChanged, inFront, readWorkbench } from '../viewers'
-import { badge, copyToClipboard, foldLater, foldState, openWantedWindows, openWorkbenchWindow, pagesUp, pointerOutside, runMenuAction, setMenuBar, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, tellTabDragged, trayWords } from '../windowManager'
+import { badge, copyToClipboard, foldLater, foldState, openWantedWindows, openWorkbenchWindow, pagesUp, pointerOutside, runMenuAction, setMenuBar, settingsOnLoad, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, tellTabDragged, trayWords } from '../windowManager'
 import { gitHead, missingFolders } from '../worktrees'
 import { accountFolder, registerAgentCheckIpc } from './agentCheckIpc'
 import { registerBrowserIpc } from './browserIpc'
@@ -320,6 +320,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     setTrayWords(trayWords())
     setMenuBar()
   })
+  // Keys chosen for shortcuts, as a page sends them (see browser.ts): the settings may be saved a moment later.
+  ipcMain.on('browser:shortcut-keys', (_e, raw: unknown) => setMenuBar(validShortcutKeyChoices(raw) ?? {}))
   // The sessions whose agent is in the middle of a turn, written at once on every change, so
   // the list outlives a quit or a crash. The list found at start is what the window asks for.
   const workingFile = join(app.getPath('userData'), 'working-sessions.json')
@@ -360,6 +362,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     if (w) {
       showOnLoad.delete(w)
       pagesUp.add(w)
+      if (settingsOnLoad.delete(w)) w.win.webContents.send('settings:open')
     }
     const id = opened ?? foldState.clicked
     foldState.clicked = null

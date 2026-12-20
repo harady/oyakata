@@ -218,6 +218,18 @@ test('on a Mac tabs still move with Control+Tab, as in Mac browsers, and Cmd+Tab
   assert.equal(matchShortcut(tab({}), false), 'recentTab')
 })
 
+test('on a Mac the terminal is switched to with Control+`, and Cmd+` is left to the system', () => {
+  const tick = (mods: Partial<KeyPress>): KeyPress => press('`', 'Backquote', { ctrlKey: false, ...mods })
+  assert.equal(matchShortcut(tick({ ctrlKey: true }), true), 'terminalPane')
+  assert.equal(matchShortcut(tick({ ctrlKey: true, shiftKey: true }), true), 'terminalPane')
+  assert.equal(matchShortcut(tick({ metaKey: true }), true), null)
+  assert.equal(matchShortcut(tick({ ctrlKey: true }), false), 'terminalPane')
+  // Pressed for another shortcut, it is kept as written and found again.
+  assert.equal(pressedKeys(tick({ ctrlKey: true }), true), 'Ctrl+`')
+  assert.equal(normalizeKeyCombo(pressedKeys(tick({ metaKey: true }), true)), null)
+  assert.equal(matchShortcutWith(tick({ ctrlKey: true }), { jump: 'Ctrl+`' }, true), 'jump')
+})
+
 test('keys the box handles itself take Command on a Mac and Ctrl elsewhere', () => {
   const keys = (ctrlKey: boolean, metaKey: boolean) => ({ ctrlKey, metaKey })
   assert.equal(commandKey(keys(false, true), true), true)
@@ -233,6 +245,7 @@ test('keys are shown as the keyboard names them: on a Mac with its signs, Comman
   assert.equal(keysForPlatform('Ctrl+Alt+1–9 / Ctrl+Alt+0', true), '⌥⌘1–9 / ⌥⌘0')
   assert.equal(keysForPlatform('Ctrl+Tab', true), '⌃Tab')
   assert.equal(keysForPlatform('Ctrl+Shift+Tab', true), '⌃⇧Tab')
+  assert.equal(keysForPlatform('Ctrl+`', true), '⌃`')
   assert.equal(keysForPlatform('Alt+M / Ctrl+Shift+I', true), '⌥M / ⇧⌘I')
   assert.equal(keysForPlatform('Ctrl+-', true), '⌘-')
   assert.equal(keysForPlatform('Ctrl+↵', true), '⌘↵')

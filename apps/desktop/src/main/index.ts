@@ -396,7 +396,7 @@ async function resumeClaudeFromLaunch(id: string | null): Promise<void> {
   const existing = known && (isStreamSession(known.id) || (runsHere(known.id) && !agentEndedHere(known.id)))
   const conversation = known ? { vendor: 'claude' as const, id, cwd: known.cwd, title: known.title } : await findPastClaudeConversation(id)
   if (!conversation || !isAbsolute(conversation.cwd) || isNetworkPath(conversation.cwd)) {
-    resumeProblem('That local Claude Code conversation could not be found.', 'その Claude Code の会話はこの PC 上に見つかりませんでした。')
+    resumeProblem('That local Claude Code conversation could not be found.', `その Claude Code の会話はこの ${process.platform === 'darwin' ? 'Mac' : 'PC'} 上に見つかりませんでした。`)
     return
   }
   const tree = known ? null : await worktreeOf(conversation.cwd).catch(() => null)

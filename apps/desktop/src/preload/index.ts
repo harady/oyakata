@@ -178,6 +178,11 @@ const api: OyakataApi = {
     ipcRenderer.on('tab:dragged', handler)
     return () => ipcRenderer.removeListener('tab:dragged', handler)
   },
+  onOpenSettings: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('settings:open', handler)
+    return () => ipcRenderer.removeListener('settings:open', handler)
+  },
   onPutBack: (listener) => {
     ipcRenderer.on('window:put-back', listener)
     return () => ipcRenderer.removeListener('window:put-back', listener)

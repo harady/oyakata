@@ -118,10 +118,10 @@ export const badge: { overlay: { image: Electron.NativeImage | null; description
 
 /**
  * No menu bar (the top bar's app menu has what the app does), but on macOS, where the menu is at
- * the top of the screen, the usual minimum in the app's language. Made again when that changes.
+ * the top of the screen, the usual minimum in the app's language and with the keys chosen for shortcuts. Made again when either changes.
  */
-export function setMenuBar(): void {
-  Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate(macMenuBar(ui.language, productName)) : null)
+export function setMenuBar(choices = savedSettings().shortcutKeys): void {
+  Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate(macMenuBar(ui.language, productName, openSettings, choices)) : null)
 }
 
 /**
@@ -682,6 +682,19 @@ export const pagesUp = new WeakSet<AppWindow>()
 
 /** For a window whose page is still loading: the session to show once it is up. */
 export const showOnLoad = new WeakMap<AppWindow, string>()
+
+/** Windows whose page is still loading, to open the settings once it is up. */
+export const settingsOnLoad = new WeakSet<AppWindow>()
+
+/** Opens the settings from the menu at the top of the screen on macOS, where no window may be open. */
+function openSettings(): void {
+  const focused = BrowserWindow.getFocusedWindow()
+  showWindow(openWindows().find((w) => w.win === focused)?.win)
+  const w = openWindows().find((o) => o.win === focused) ?? openWindows()[0]
+  if (!w) return
+  if (pagesUp.has(w)) w.win.webContents.send('settings:open')
+  else settingsOnLoad.add(w)
+}
 
 /** Has a window's page show a session: at once when it is up, else as soon as it is. */
 export function showSessionWhenUp(w: AppWindow, sessionId: string): void {
