@@ -27,7 +27,7 @@ permissions:
 jobs:
   check:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     env:
       GH_TOKEN: ${{ github.token }}
       FIRST: ${{ inputs.version || '0.1.16' }}
@@ -110,6 +110,20 @@ jobs:
             return $dir
           }
 
+          function Invoke-Winget($wingetArgs, $limit = 240) {
+            $out = Join-Path $env:RUNNER_TEMP ("winget-" + [guid]::NewGuid().ToString('N') + ".log")
+            $p = Start-Process winget -ArgumentList $wingetArgs -PassThru -NoNewWindow -RedirectStandardOutput $out
+            if (-not $p.WaitForExit($limit * 1000)) {
+              Say "winget did not end in $limit s; running now:"
+              Say ('```' + "`n" + ((Get-Process | Where-Object { $_.ProcessName -match 'oyakata|winget|setup|nsis|uninst' } | Select-Object Id, ProcessName, StartTime | Format-Table | Out-String).Trim()) + "`n" + '```')
+              Get-Process | Where-Object { $_.ProcessName -match 'oyakata' } | Stop-Process -Force
+              $p.WaitForExit(30000) | Out-Null
+              $script:wingetHung = $true
+            }
+            Say ('```' + "`n" + ((Get-Content $out -Raw) -replace '[\u0008\r]', '').Trim() + "`n" + '```')
+            return $(if ($p.HasExited) { $p.ExitCode } else { -1 })
+          }
+
           function Get-Registered {
             $keys = @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
                       'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
@@ -138,9 +152,8 @@ jobs:
 
           Say "### Silent install of $env:FIRST"
           $watch = [Diagnostics.Stopwatch]::StartNew()
-          winget install --manifest $first --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
-          Say "exit code: $LASTEXITCODE, $([int]$watch.Elapsed.TotalSeconds) s"
-          if ($LASTEXITCODE -ne 0) { throw 'install failed' }
+          $code = Invoke-Winget @('install','--manifest',$first,'--silent','--accept-package-agreements','--accept-source-agreements','--disable-interactivity')
+          Say "exit code: $code, $([int]$watch.Elapsed.TotalSeconds) s, hung: $($script:wingetHung)"
 
           Say "### After the install: what the installer registered"
           Say ('```' + "`n" + ((Get-Registered | Format-List | Out-String).Trim()) + "`n" + '```')
@@ -151,15 +164,15 @@ jobs:
             $second = New-Manifest $env:SECOND
             Say "### Install $env:SECOND over it, as an update"
             winget validate --manifest $second
-            winget install --manifest $second --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
-            Say "exit code: $LASTEXITCODE"
+            $code = Invoke-Winget @('install','--manifest',$second,'--silent','--accept-package-agreements','--accept-source-agreements','--disable-interactivity')
+            Say "exit code: $code"
             Say ('```' + "`n" + ((Get-Registered | Format-List | Out-String).Trim()) + "`n" + '```')
             Say ('```' + "`n" + ((winget list --id harady.Oyakata --exact --accept-source-agreements | Out-String).Trim()) + "`n" + '```')
           }
 
           Say "### Remove it"
-          winget uninstall --id harady.Oyakata --exact --silent --disable-interactivity
-          Say "exit code: $LASTEXITCODE"
+          $code = Invoke-Winget @('uninstall','--id','harady.Oyakata','--exact','--silent','--disable-interactivity')
+          Say "exit code: $code"
           Start-Sleep -Seconds 5
           $left = Get-Registered
           Say ("registered entries left: " + @($left).Count)
