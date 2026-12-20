@@ -33,6 +33,7 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 | **Open web links in** | Where a link from a chat or a terminal opens: the System browser or the Built-in browser. To use the other one for one link, Shift+click it in a chat, or Ctrl+Shift+click it in a terminal (Command+Shift+click on macOS). | System browser |
 | **Terminal URL clicks** | What a click on a web address in a terminal does: Show link actions, Open directly, or Require Ctrl or Command. | Show link actions |
 | **Browser user agent** | How the built-in browser names itself to sites: Native, or Chromium. | Native |
+| **Memory Saver** | Free memory after a tab has been out of view for 1, 2, 4, 8, 12 or 24 hours, or choose Off. Tabs with edits, media playing, downloads, an agent, developer tools or back and forward history stay loaded. | 4 hours |
 | **Browser profiles** | Extra profiles for the built-in browser, each with its own cookies and site data (to sign in to a site as two people). **Add profile** names one; **Remove** deletes it and what it kept. **Profile for new tabs** is the one new tabs, and the tabs agents open, use. A tab's profile can be changed from its **⋯** menu. With none added, the browser works as before. | No extra profiles |
 | **Cookies** | **Clear browser cookies…** removes the built-in browser's cookies and site data. | (A button; nothing is saved) |
 

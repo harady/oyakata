@@ -21,6 +21,11 @@ interface DownloadShelf {
 // Only browser guests registered by their window can send downloads to its shelf.
 const shelves = new WeakMap<WebContents, DownloadShelf>()
 
+// Keep the shelf too: its completed entries belong to the guest.
+export function hasBrowserDownloads(guest: WebContents): boolean {
+  return shelves.get(guest)?.entries.size !== 0
+}
+
 export function registerBrowserDownloadPage(guest: WebContents, owner: WebContents): void {
   shelves.set(guest, { owner, entries: new Map() })
 }

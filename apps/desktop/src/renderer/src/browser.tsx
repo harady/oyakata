@@ -4,12 +4,13 @@
 // that is made once and never moved in the page: a pane showing a page's tab holds only its place
 // (BrowserSlot), and the page is laid over that place. So switching tabs, splitting a pane or
 // moving a tab never loads a page again, and the app's menus and dialogs still show above it. A
-// page not shown is hidden, kept as it was. A page is let go when its tab is closed. What a page
+// hidden page stays live until closed or released by Memory Saver. What a page
 // may do is kept apart from the app by the main process (main/browser.ts).
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
-import { browserAddressOrSearch, isPdfFile, matchLocalBrowserPages, type BrowserPage, type BrowserProfile } from '@oyakata/core'
+import { browserAddressOrSearch, DEFAULT_BROWSER_IDLE_HOURS, isPdfFile, matchLocalBrowserPages, type BrowserPage, type BrowserProfile } from '@oyakata/core'
 import { browserOrigin } from '../../shared/browserOrigin'
+import { browserIdleDelay, type BrowserPosition } from '../../shared/browserMemory'
 import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
 import { BrowserDownloads } from './browserDownloads'
 import { BrowserSiteDataDialog } from './browserSiteData'
@@ -348,7 +349,7 @@ export function profileOf(page: BrowserPage, profiles: readonly BrowserProfile[]
  * Every page of the window, each laid over its place when its tab is shown, hidden (and kept)
  * when not. `onChange` is told where a page went and its title, to keep with the state.
  */
-export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?: readonly BrowserPage[]; profiles?: readonly BrowserProfile[]; cleanUserAgent: boolean; onChange: (pageId: string, change: { url?: string; title?: string }) => void }) {
+export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?: readonly BrowserPage[]; idleHours?: number; profiles?: readonly BrowserProfile[]; cleanUserAgent: boolean; onChange: (pageId: string, change: { url?: string; title?: string }) => void }) {
   const [rects, setRects] = useState<Map<string, Rect>>(new Map())
   const measure = useCallback(() => {
     const next = new Map<string, Rect>()
@@ -387,7 +388,7 @@ export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?:
   return (
     <div className="web-layer">
       {props.pages.map((p) => (
-        <PageFrame key={p.id} page={p} partition={browserPartition(profileOf(p, props.profiles))} rect={rects.get(p.id) ?? null} cleanUserAgent={props.cleanUserAgent} onChange={props.onChange} />
+        <PageFrame key={p.id} page={p} idleHours={props.idleHours ?? DEFAULT_BROWSER_IDLE_HOURS} partition={browserPartition(profileOf(p, props.profiles))} rect={rects.get(p.id) ?? null} cleanUserAgent={props.cleanUserAgent} onChange={props.onChange} />
       ))}
     </div>
   )
@@ -402,8 +403,58 @@ function same(a: Map<string, Rect>, b: Map<string, Rect>): boolean {
   return true
 }
 
-/** One page: its <webview>, made once, loading the page's address at first and never again by itself. */
-function PageFrame(props: { page: BrowserPage; partition: string; rect: Rect | null; cleanUserAgent: boolean; onChange: (pageId: string, change: { url?: string; title?: string }) => void }) {
+type FrameProps = { page: BrowserPage; partition: string; rect: Rect | null; cleanUserAgent: boolean; onChange: (pageId: string, change: { url?: string; title?: string }) => void }
+
+/** Keep the tab, its title and its own zoom when letting go of just the guest. */
+function PageFrame(props: FrameProps & { idleHours: number }) {
+  const { page: { id, url }, idleHours, partition } = props
+  const shown = props.rect !== null
+  const [released, setReleased] = useState<BrowserPosition | null>(null)
+  const hiddenSince = useRef<number | null>(null)
+  useLayoutEffect(() => () => { userZooms.delete(id) }, [id, partition])
+  useLayoutEffect(() => {
+    if (shown) {
+      hiddenSince.current = null
+      if (released) setReleased(null)
+      return
+    }
+    if (released) return
+    if (!idleHours) {
+      hiddenSince.current = null
+      return
+    }
+    hiddenSince.current ??= Date.now()
+    const delay = browserIdleDelay(idleHours, hiddenSince.current, Date.now())
+    if (delay === null || !/^https?:\/\//i.test(url)) return
+    let cancelled = false
+    const view = views.get(id)
+    const stillIdle = () => !cancelled && view && views.get(id) === view && ready.has(id) &&
+      !slots.has(id) && !pendingAddressLoads.has(id) && !view.isLoading() && view.getURL() === url
+    const check = async () => {
+      try {
+        if (view && stillIdle()) {
+          const position = await window.oyakata.idleBrowserPosition(view.getWebContentsId(), url)
+          if (position && stillIdle()) {
+            setReleased(position)
+            return
+          }
+        }
+      } catch {
+        // A busy or unreachable page stays loaded.
+      }
+      if (!cancelled) timer = setTimeout(check, 5 * 60_000)
+    }
+    let timer = setTimeout(check, delay)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [id, url, partition, shown, idleHours, released])
+  if (released && !shown) return null
+  return <LivePageFrame {...props} restore={released} />
+}
+
+function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) {
   const { page } = props
   const viewport = useViewportSize(page.id)
   const nav = useNav(page.id)
@@ -484,6 +535,11 @@ function PageFrame(props: { page: BrowserPage; partition: string; rect: Rect | n
       if (isMainFrame && errorCode !== -3 && /^(https?|file):/i.test(validatedURL)) setFailed({ url: validatedURL, reason: errorDescription })
     })
     view.addEventListener('did-stop-loading', update)
+    const position = props.restore
+    if (position) view.addEventListener('did-finish-load', () => {
+      if (views.get(id) !== view || view.getURL() !== page.url || pendingAddressLoads.has(id)) return
+      void view.executeJavaScript(`window.scrollTo({left:${position.x},top:${position.y},behavior:'instant'})`).catch(() => {})
+    }, { once: true })
     view.src = page.url || 'about:blank'
     navs.set(id, { ...NO_NAV, url: page.url, title: page.title ?? '' })
     box.appendChild(view)
@@ -492,7 +548,7 @@ function PageFrame(props: { page: BrowserPage; partition: string; rect: Rect | n
     return () => {
       attached.delete(id)
       views.delete(id)
-      userZooms.delete(id)
+      navs.delete(id)
       fitFactors.delete(id)
       ready.delete(id)
       view.remove()

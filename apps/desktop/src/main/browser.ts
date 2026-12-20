@@ -13,6 +13,7 @@ import { browserOrigin } from '../shared/browserOrigin'
 import type { BrowserShortcut, BrowserSiteDataResult } from '../shared/api'
 import { BROWSER_PARTITION, browserPartition, isBrowserPartition } from '../shared/browserProfile'
 import { observeBrowserDownloads, registerBrowserDownloadPage } from './browserDownloads'
+import { watchBrowserPage } from './browserMemory'
 
 /** The session the pages of the app's browser share unless a profile is chosen (kept on disk: signing in to a site lasts). */
 export { BROWSER_PARTITION }
@@ -77,6 +78,7 @@ export function guardWebviews(page: WebContents, onOpen: (url: string) => void, 
       return
     }
     registerBrowserDownloadPage(guest, page)
+    watchBrowserPage(guest)
     // Only the main process hears this; the page's tab shows it.
     const guestId = guest.id
     const tellAudible = (audible: boolean) => {

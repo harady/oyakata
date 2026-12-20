@@ -32,6 +32,10 @@ let setup: Setup | null = null
 const pending = new Map<string, Pending>()
 const allowed = new Set<string>()
 const tabs = new Map<string, number>()
+
+export function agentUsesGuest(id: number): boolean {
+  return opening.size > 0 || [...tabs.values()].includes(id)
+}
 const marks = new Map<string, { key?: string; timer?: ReturnType<typeof setTimeout> }>()
 /** Sessions whose tab the person has used since the agent last opened it. */
 const touched = new Set<string>()
