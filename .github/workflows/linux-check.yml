@@ -80,6 +80,11 @@ jobs:
           ls -l /etc/apparmor.d/ 2>&1 | grep -i oyakata || echo "no AppArmor profile named Oyakata"
           command -v oyakata || echo "no oyakata on the PATH"
           ls /usr/share/applications | grep -i oyakata || echo "no menu entry"
+      - name: Native modules in the package
+        if: matrix.form != 'appimage'
+        run: |
+          find /opt/Oyakata -name '*.node' | head -20
+          find /opt/Oyakata -path '*node-pty*' -not -name '*.js' -not -name '*.ts' | head -20
       - name: Let a container behave as Fedora does
         if: matrix.form == 'rpm'
         # The machine is Ubuntu 24.04, which keeps a program from making a user namespace unless an AppArmor
@@ -92,7 +97,7 @@ jobs:
           mkdir -p "$OYAKATA_USER_DATA"
           # Not as root: Chromium refuses its sandbox for root, and a person is not root.
           if [ "$(id -u)" = 0 ]; then useradd -m runner2 2>/dev/null || true; chmod -R a+rwx "$RUNNER_TEMP"; RUN="su runner2 -m -c"; else RUN="bash -c"; fi
-          $RUN "xvfb-run -a -s '-screen 0 1280x800x24' '$PROGRAM' > '$out/log-$FORM.txt' 2>&1 & sleep 25; ps -eo args | grep -i oyakata | grep -v grep | cut -c1-160 > '$out/processes-$FORM.txt'; wait" || true
+          $RUN "timeout 60 xvfb-run -a -s '-screen 0 1280x800x24' '$PROGRAM' > '$out/log-$FORM.txt' 2>&1 & sleep 25; ps -eo args | grep -i oyakata | grep -v grep | cut -c1-160 > '$out/processes-$FORM.txt'; wait" || true
           echo "--- processes"; cat "$out/processes-$FORM.txt"
           if grep -q -- '--no-sandbox' "$out/processes-$FORM.txt"; then echo "SANDBOX: off (--no-sandbox)"; else echo "SANDBOX: no --no-sandbox among the processes"; fi
           grep -i -E "sandbox|namespace|apparmor" "$out/log-$FORM.txt" | head -10 || true
