@@ -171,7 +171,7 @@ import {
   vendorAccounts,
   type VendorAccount,
 } from '@oyakata/core'
-import { formatFileQuote, insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
+import { formatChatQuote, formatFileQuote, insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
@@ -887,6 +887,15 @@ export function App() {
       goTo(linkedChat.id, wb.id)
     }
   }
+  // Text selected in a terminal is quoted in the chat last used here, to be read over and sent.
+  const quoteTerminal = linkedChat
+    ? (selected: string) => {
+        const quote = formatChatQuote(selected)
+        if (!quote) return
+        addToChatDraft(linkedChat.id, quote)
+        goTo(linkedChat.id, wb.id)
+      }
+    : undefined
   // The right sidebar shows the folder of the pane in use: of a session started, and there.
   /** The session's folder a file is in (the innermost), to watch it while the file is open. */
   const folderOfFile = (path: string): string | null => {
@@ -1423,6 +1432,7 @@ export function App() {
     jumpArrival,
     folderOfFile,
     referenceFile,
+    quoteTerminal,
     pagesById,
     recentLocalPages: wb.recentLocalPages,
     browserProfiles: state.settings?.browserProfiles,
