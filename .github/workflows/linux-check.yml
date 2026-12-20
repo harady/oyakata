@@ -29,16 +29,15 @@ jobs:
       matrix:
         include:
           - form: deb
-            image: ''
             pattern: '*-amd64.deb'
           - form: rpm
-            image: fedora:latest
+            # A container lets a program make a new namespace only when it is given the right to.
+            container: {image: 'fedora:latest', options: '--privileged'}
             pattern: '*-x86_64.rpm'
           - form: appimage
-            image: ''
             pattern: '*-x86_64.AppImage'
     runs-on: ubuntu-24.04
-    container: ${{ matrix.image }}
+    container: ${{ matrix.container }}
     timeout-minutes: 25
     env:
       TAG: ${{ inputs.tag }}
