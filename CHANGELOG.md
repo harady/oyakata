@@ -21,7 +21,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - In an agent's terminal, Shift+Enter is sent as Alt+Enter instead of Enter. Where the agent takes Alt+Enter as a new line, it no longer sends a half-written message. A plain shell is as before.
 - On a computer with only one of Claude Code, Codex, Grok Build and Antigravity installed, the first New session page has that one chosen, and keeps it as the default for new sessions.
 - An agent hidden from the usage bar is no longer asked for its usage, unless an active bot needs it for its limit.
-- On macOS, shortcuts are shown with the Mac's signs (⇧⌘L), the menu bar is in the app's language and has **Settings…** and **Full Screen**, and the texts say "this Mac". Switching to the terminal takes Control with the backtick key, and Command with it is left to macOS.
+- On macOS, shortcuts are shown with the Mac's signs (⇧⌘L), the menu bar is in the app's language and has **Settings…** and **Full Screen**, and the texts say "this Mac". By default, switching to the terminal takes Control with the backtick key, and Command with it is left to macOS.
 - The notes on pull requests from a fork, on opening links in the other browser and on hidden usage say what the app does.
 
 ### Fixed
