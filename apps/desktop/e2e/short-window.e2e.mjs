@@ -116,4 +116,116 @@ for (const [kind, message, card] of [['permission', 'build', '.composer .approva
     await closeApp(app)
   }
 }
+// A walk through the main screens at the sizes of a small laptop: 1366x768 at 125% and 150% scaling
+// leaves about 1093x614 and 911x512. In English and Japanese, each screen is looked at for what
+// cannot be pressed (outside the window with nothing to scroll), what is cut off at the side, what
+// needs sideways scrolling, and buttons lying over each other. A picture of each is kept.
+const SIZES = [[1093, 614], [911, 512]]
+const INTERACTIVE = 'button, a[href], input:not([type=hidden]), select, textarea, [role=button], [role=tab], [role=menuitem], [role=checkbox], [role=switch]'
+
+/** What is wrong with the screen as it stands: a list of short descriptions. */
+const audit = (page, scope) =>
+  page.evaluate(({ scope, selector }) => {
+    const root = document.querySelector(scope) ?? document.body
+    const problems = []
+    const name = (el) => `${el.tagName.toLowerCase()}${el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : ''}[${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 30)}]`
+    const shown = []
+    for (const el of root.querySelectorAll(selector)) {
+      const r = el.getBoundingClientRect()
+      const style = getComputedStyle(el)
+      if (r.width < 2 || r.height < 2 || style.visibility === 'hidden' || style.display === 'none' || el.closest('[hidden], [inert], [aria-hidden=true]')) continue
+      let clipped = false
+      let scrollsY = false
+      let scrollsX = false
+      let sticks = false
+      for (let p = el.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+        const s = getComputedStyle(p)
+        const pr = p.getBoundingClientRect()
+        if (pr.width === 0 || pr.height === 0) continue
+        if (/(auto|scroll)/.test(s.overflowY)) scrollsY = true
+        if (/(auto|scroll)/.test(s.overflowX) && p.scrollWidth > p.clientWidth + 1) scrollsX = true
+        if (/(hidden|clip)/.test(s.overflowX) && (r.right > pr.right + 1 || r.left < pr.left - 1)) sticks = true
+        if (/(hidden|clip)/.test(s.overflowY) && !/(auto|scroll)/.test(s.overflowY) && (r.bottom > pr.bottom + 1 || r.top < pr.top - 1)) clipped = true
+      }
+      if (r.right > innerWidth + 1 || r.left < -1) problems.push(`beyond the window at the side: ${name(el)}`)
+      else if (sticks) problems.push(`cut off at the side: ${name(el)}`)
+      else if (scrollsX && !el.closest('.tab-strip, .tabs, [role=tablist], pre, code, table')) problems.push(`needs sideways scrolling: ${name(el)}`)
+      if ((r.bottom > innerHeight + 1 || r.top < -1) && !scrollsY) problems.push(`beyond the window below or above, with nothing to scroll: ${name(el)}`)
+      if (clipped && !scrollsY) problems.push(`cut off below: ${name(el)}`)
+      shown.push({ el, r })
+    }
+    for (let i = 0; i < shown.length; i++) for (let j = i + 1; j < shown.length; j++) {
+      const a = shown[i]
+      const b = shown[j]
+      if (a.el.contains(b.el) || b.el.contains(a.el)) continue
+      const w = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left)
+      const h = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top)
+      if (w > 4 && h > 4 && w * h > 0.3 * Math.min(a.r.width * a.r.height, b.r.width * b.r.height)) problems.push(`lying over each other: ${name(a.el)} and ${name(b.el)}`)
+    }
+    if (document.documentElement.scrollWidth > innerWidth + 1) problems.push(`the page scrolls sideways (${document.documentElement.scrollWidth} > ${innerWidth})`)
+    return [...new Set(problems)]
+  }, { scope, selector: INTERACTIVE })
+
+for (const language of ['en', 'ja']) {
+  const userData = tempFolder()
+  const work = join(userData, 'work')
+  mkdirSync(work)
+  const one = (id, title) => ({ id, vendor: 'shell', cwd: work, title, createdAt: 1 })
+  writeFileSync(join(userData, 'state.json'), JSON.stringify({
+    version: 2,
+    chosenPermissions: true,
+    sessions: [one('s_a', 'Frontend'), one('s_b', 'Api')],
+    workbenches: [
+      { id: 'wb_pair', name: 'Pair', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [0.5, 0.5], children: [{ kind: 'pane', id: 'p_a', sessionId: 's_a' }, { kind: 'pane', id: 'p_b', sessionId: 's_b' }] } },
+    ],
+    activeWorkbenchId: 'wb_pair',
+  }))
+  const app = await electron.launch({
+    executablePath: electronPath,
+    args: [appDir],
+    env: { ...process.env, OYAKATA_USER_DATA: userData, CLAUDE_CONFIG_DIR: join(userData, 'claude-config'), CODEX_HOME: join(userData, 'codex'), GROK_HOME: join(userData, 'grok'), OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: language, OYAKATA_TRUST_ALL_FOLDERS: '1' },
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.locator('.pane').first().waitFor()
+    await page.waitForTimeout(1500)
+    const client = await page.context().newCDPSession(page)
+    for (const [width, height] of SIZES) {
+      await client.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+      await page.waitForFunction((w) => innerWidth === w, width)
+      const look = async (what, scope = 'body') => {
+        await page.waitForTimeout(400)
+        const problems = await audit(page, scope)
+        check(`${what} (${language}, ${width}x${height}) has nothing cut off, out of reach or lying over another`, problems.length === 0, problems.slice(0, 6).join('; '))
+        const { data } = await client.send('Page.captureScreenshot', { format: 'png' })
+        writeFileSync(join(shotsDir, `small-screen-${what.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${language}-${width}.png`), Buffer.from(data, 'base64'))
+      }
+      await look('two panes side by side')
+      // The New session page.
+      await page.locator('.sidebar').getByRole('button', { name: language === 'ja' ? /新しいセッション/ : /^New session$/ }).first().click()
+      await page.locator('.new-page').waitFor()
+      await look('the New session page')
+      // The scheduled page.
+      const scheduled = page.locator('.sidebar').getByRole('button', { name: language === 'ja' ? /予定/ : 'Scheduled' }).first()
+      if (await scheduled.count()) { await scheduled.click(); await look('the scheduled page') }
+      // Every group of the settings.
+      await page.getByRole('button', { name: language === 'ja' ? '設定' : 'Settings' }).first().click()
+      const modal = page.locator('.modal.settings')
+      await modal.waitFor()
+      const groups = await modal.locator('.settings-nav button').count()
+      check(`the settings list their groups (${language}, ${width}x${height})`, groups >= 8, String(groups))
+      for (let i = 0; i < groups; i++) {
+        const button = modal.locator('.settings-nav button').nth(i)
+        const label = (await button.innerText()).trim()
+        await button.click()
+        await look(`settings ${label}`, '.modal.settings')
+      }
+      await page.keyboard.press('Escape')
+      await modal.waitFor({ state: 'detached' })
+    }
+    await client.send('Emulation.clearDeviceMetricsOverride')
+  } finally {
+    await closeApp(app)
+  }
+}
 process.exit(failed ? 1 : 0)
