@@ -225,6 +225,51 @@ for (const language of ['en', 'ja']) {
       await page.locator('.sidebar').getByRole('button', { name: language === 'ja' ? /新しいセッション/ : /^New session$/ }).first().click()
       await page.locator('.new-page').waitFor()
       await look('the New session page')
+      if (language === 'en' && width === 911) {
+        // Exercise the unmodified audit against one failure at a time.
+        const button = page.locator('.new-page .primary.start').first()
+        await button.waitFor()
+        for (const defect of ['partial', 'gone', 'overlap', 'cover', 'horizontal', 'label']) {
+          const state = await button.evaluate((el, defect) => {
+            const rect = el.getBoundingClientRect()
+            const parent = document.createElement('div')
+            parent.id = 'sample-case'
+            parent.style.cssText = 'position:fixed;z-index:10000;left:30px;top:70px;width:110px;height:54px;overflow:hidden'
+            document.body.append(parent)
+            const clone = el.cloneNode(true)
+            clone.className = 'sample-action'
+            clone.textContent = 'Sample action'
+            clone.style.cssText = 'position:absolute;top:2px;left:0;width:100px;height:32px;white-space:nowrap'
+            parent.append(clone)
+            if (defect === 'partial') clone.style.left = '60px'
+            if (defect === 'gone') {
+              parent.remove()
+              el.style.setProperty('transform','translateX(-2000px)','important')
+              el.style.setProperty('transition','none','important')
+              return {originalLeft:rect.left,right:el.getBoundingClientRect().right,scrollWidth:document.documentElement.scrollWidth}
+            }
+            if (defect === 'overlap' || defect === 'cover') {
+              const other = document.createElement(defect === 'cover' ? 'div' : 'button')
+              other.textContent = 'Above'
+              other.style.cssText = clone.style.cssText + ';background:white;z-index:2'
+              parent.append(other)
+            }
+            if (defect === 'horizontal') {parent.style.overflowX='auto';clone.style.width='180px'}
+            if (defect === 'label') {clone.style.overflow='hidden';clone.textContent='This button has a long label that should wrap'}
+            return {button:clone.scrollWidth,visible:clone.clientWidth,parent:parent.scrollWidth,available:parent.clientWidth}
+          }, defect)
+          const issues = await audit(page, 'body')
+          console.log('Sample', defect, JSON.stringify(state), JSON.stringify(issues))
+          check('detects ' + defect, issues.length > 0)
+          await button.evaluate(el => {
+            document.getElementById('sample-case')?.remove()
+            el.style.removeProperty('transform')
+            el.style.removeProperty('transition')
+          })
+        }
+        await closeApp(app)
+        process.exit(failed ? 1 : 0)
+      }
       // The Changes list at the side, with files whose names are long.
       await page.locator('.pane-head').first().click({ position: { x: 5, y: 5 } })
       await page.keyboard.press('Control+Shift+D')
