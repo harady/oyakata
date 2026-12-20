@@ -167,8 +167,18 @@ function stepPageZoom(pageId: string, step: 1 | -1 | null): void {
   else if (step === -1) next = [...ZOOM_STEPS].reverse().find((z) => z < now - 0.004) ?? ZOOM_STEPS[0]
   if (next === 1) userZooms.delete(pageId)
   else userZooms.set(pageId, next)
-  zoomListeners.tell()
+  // The engine shares one zoom per site, so a page of the same site shown beside this one is zoomed with it:
+  // its own zoom follows, so that the zoom it shows is the zoom it has.
   const origin = browserOrigin(navs.get(pageId)?.url ?? '')
+  if (origin !== null) {
+    for (const [id] of views) {
+      if (id === pageId || !ready.has(id) || browserOrigin(navs.get(id)?.url ?? '') !== origin || !shownPageView(id)) continue
+      if (next === 1) userZooms.delete(id)
+      else userZooms.set(id, next)
+      fitFactors.delete(id)
+    }
+  }
+  zoomListeners.tell()
   if (origin !== null && shrinkSites.has(origin)) void fitPageWidth(view, true, pageId)
   else {
     fitFactors.delete(pageId)

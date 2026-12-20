@@ -395,7 +395,8 @@ try {
   await keyInPage(cached, '=')
   check('Ctrl+= makes the page one step bigger and shows the zoom', await until(win, async () =>
     await zoomChip(110).isVisible() && Math.abs((await inPage(cached, 'window.innerWidth')) - paneWidth / 1.1) < 3), String(await inPage(cached, 'window.innerWidth')))
-  check('the app and the other tab keep their zoom', (await win.evaluate(() => window.devicePixelRatio)) === appRatio && !await win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Home page' }) }).getByRole('button', { name: /^Reset zoom/ }).isVisible())
+  const homeChip = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Home page' }) }).getByRole('button', { name: 'Reset zoom (110%)' })
+  check('the app keeps its zoom, and the same site shown beside it shows the zoom it has', (await win.evaluate(() => window.devicePixelRatio)) === appRatio && await until(win, async () => await homeChip.isVisible() && Math.abs((await inPage(home, 'window.innerWidth')) - otherWidth / 1.1) < 3))
   await keyInPage(cached, '=')
   check('a second step shows 125%', await until(win, async () => await zoomChip(125).isVisible() && Math.abs((await inPage(cached, 'window.innerWidth')) - paneWidth / 1.25) < 3))
   await keyInPage(cached, '-')
