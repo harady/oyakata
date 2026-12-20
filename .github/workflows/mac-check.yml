@@ -63,7 +63,7 @@ jobs:
           hdiutil detach "$RUNNER_TEMP/volume" -force
           installed="/Applications/$(basename "$app")"
           # A copy made by a person's drag keeps the mark of the download.
-          xattr -r -w com.apple.quarantine "0083;$(printf '%x' "$(date +%s));Safari;" "$installed"
+          xattr -r -w com.apple.quarantine "0083;$(printf '%x' "$(date +%s)");Safari;" "$installed"
           echo "APP=$installed" >> "$GITHUB_ENV"
           codesign --verify --deep --strict --verbose=2 "$installed" 2>&1
           codesign -dv --verbose=2 "$installed" 2>&1 | grep -E "Authority|TeamIdentifier|Identifier|flags|Timestamp" || true
