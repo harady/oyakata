@@ -12,11 +12,11 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ### Changed
 - When a turn fails, the messages queued behind it wait: they can still be edited or taken back, and **Resume** sends them. They go by themselves once a later turn ends well or is stopped.
 - A phone that is paired asks once before it pairs with the computer of another link, and stays with its own until that is done.
-- A phone connected through a relay shows within 15 seconds that it is paired, or the computer lets it go. When all of the relay's places for a computer are taken, a new phone gets the place of the oldest one that has not.
+- A phone connected through a relay shows within 15 seconds that it is paired, or the computer lets it go. With a relay updated to this version too, a new phone gets the place of the oldest one that has not when all the places for a computer are taken.
 - The packages leave out the source and the checks: about 9 MB less once installed, and 2 MB less to download.
 
 ### Fixed
-- On Linux, the app starts on Ubuntu 22.04 and 24.04, Debian 12 and other systems with glibc 2.35 or newer. Until now its packages asked for glibc 2.42.
+- On Linux, the app starts on Ubuntu 22.04 and 24.04, where 0.1.20 did not: its terminal library asked for glibc 2.42, and now asks for 2.35 or older. Other systems with such a glibc have not been tried.
 - Without Git on the computer, the Changes panel and the Worktree button say that Git was not found and what to do, instead of "No changes".
 - On Windows, **Install** for an agent opens its terminal also where Windows PowerShell comes last on PATH.
 
