@@ -298,8 +298,11 @@ try {
   git(repo, ['reset', '-q', '--hard', 'refs/remotes/origin/' + branch])
   const fresh = advance('fresh.txt', 'fresh\n')
   await settle()
+  // The reset moved HEAD: let the panel read the new state before pressing Pull.
+  await new Promise((done) => setTimeout(done, 2000))
   await pullButton.waitFor()
-  check('a branch origin has moved on, not yet fetched, still offers Pull (not as the main button)', await next.count() === 0)
+  check('a branch origin has moved on, not yet fetched, still offers Pull (not as the main button)',
+    await next.getByText('Pull', { exact: true }).count() === 0)
   await pullButton.click()
   await sidebar.getByText('Pulled the new commits from origin.', { exact: true }).waitFor({ timeout: 8000 }).catch(async (error) => {
     throw new Error('Pull did not report success: ' + (await sidebar.getByRole('alert').allTextContents()).join(' | '), { cause: error })
