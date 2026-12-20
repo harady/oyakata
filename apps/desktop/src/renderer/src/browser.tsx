@@ -40,6 +40,7 @@ interface WebviewElement extends HTMLElement {
   findInPage(text: string, options: { forward: boolean; findNext: boolean }): number
   stopFindInPage(action: 'clearSelection'): void
   setZoomFactor(factor: number): void
+  setAudioMuted(muted: boolean): void
 }
 
 /**
@@ -90,6 +91,8 @@ const navs = new Map<string, PageNav>()
 const listeners = createListeners()
 const changed = listeners.tell
 const NO_NAV: PageNav = { url: '', title: '', loading: false, canBack: false, canForward: false }
+/** The pages making sound now, by guest ID: one may start before its tab knows which guest it has. */
+const audibleGuests = new Set<number>()
 type ViewportSize = { width: number; height?: number }
 const viewportSizes = new Map<string, ViewportSize>()
 const viewportListeners = createListeners()
@@ -227,6 +230,14 @@ function useNav(pageId: string): PageNav {
   return useSyncExternalStore(listeners.subscribe, () => navs.get(pageId) ?? NO_NAV)
 }
 
+/** Whether a page is making sound now. */
+export function usePageAudible(pageId: string): boolean {
+  return useSyncExternalStore(listeners.subscribe, () => {
+    const guest = navs.get(pageId)?.guestId
+    return guest !== undefined && audibleGuests.has(guest)
+  })
+}
+
 // ---- Places: where in the window each shown page goes ------------------------------------
 
 const slots = new Map<string, HTMLElement>()
@@ -287,6 +298,11 @@ export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?:
       window.removeEventListener('resize', measure)
     }
   }, [measure])
+  useEffect(() => window.oyakata.onBrowserAudible((guestId, audible) => {
+    if (audible) audibleGuests.add(guestId)
+    else audibleGuests.delete(guestId)
+    changed()
+  }), [])
   // A page let go of (its tab closed) is forgotten.
   const ids = props.pages.map((p) => p.id).join('\n')
   useEffect(() => {
@@ -327,6 +343,8 @@ function PageFrame(props: { page: BrowserPage; partition: string; rect: Rect | n
   onChange.current = props.onChange
   const cleanUserAgent = useRef(props.cleanUserAgent)
   cleanUserAgent.current = props.cleanUserAgent
+  const muted = useRef(page.muted === true)
+  muted.current = page.muted === true
   const holder = useRef<HTMLDivElement>(null)
   // A page that did not load shows nothing by itself (offline, a server that is not there).
   const [failed, setFailed] = useState<{ url: string; reason: string } | null>(null)
@@ -352,7 +370,13 @@ function PageFrame(props: { page: BrowserPage; partition: string; rect: Rect | n
       update()
       if (url) onChange.current(id, { url })
     }
+    // A muted page is silent from its start, before it has loaded.
+    view.addEventListener('did-attach', () => {
+      if (muted.current) view.setAudioMuted(true)
+    })
     view.addEventListener('dom-ready', () => {
+      // Muted or unmuted while it was loading.
+      if (!ready.has(id)) view.setAudioMuted(muted.current)
       if (!ready.has(id) && cleanAtAttach !== cleanUserAgent.current) {
         view.setUserAgent(browserUserAgent(cleanUserAgent.current))
       }
@@ -386,6 +410,8 @@ function PageFrame(props: { page: BrowserPage; partition: string; rect: Rect | n
     views.set(id, view)
     changed()
     return () => {
+      const guest = navs.get(id)?.guestId
+      if (guest !== undefined) audibleGuests.delete(guest)
       views.delete(id)
       ready.delete(id)
       view.remove()
@@ -398,6 +424,9 @@ function PageFrame(props: { page: BrowserPage; partition: string; rect: Rect | n
     const view = views.get(page.id)
     if (view && ready.has(page.id)) view.setUserAgent(browserUserAgent(props.cleanUserAgent))
   }, [page.id, props.cleanUserAgent])
+  useLayoutEffect(() => {
+    if (ready.has(page.id)) views.get(page.id)?.setAudioMuted(page.muted === true)
+  }, [page.id, page.muted])
   // A wide page is shrunk again as the pane is resized and as the page finishes loading.
   const shrinkRef = useRef(shrink)
   shrinkRef.current = shrink

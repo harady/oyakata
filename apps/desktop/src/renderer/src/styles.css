@@ -1295,6 +1295,9 @@ button.p-branch:hover { text-decoration: underline; }
 .tab-x { border: 0; background: transparent; color: var(--muted); padding: 0 3px; border-radius: 4px; line-height: 16px; visibility: hidden; }
 .tab.on .tab-x, .tab:hover .tab-x { visibility: visible; }
 .tab-x:hover { background: var(--off-soft); color: var(--ink); }
+/* In the place of a page's globe: bigger to press, without pushing the title. */
+.tab-sound { flex: 0 0 auto; display: grid; place-items: center; width: 20px; height: 18px; margin: 0 -4px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; }
+.tab-sound:hover { background: var(--off-soft); color: var(--ink); }
 
 /* Usage bar along the bottom left of the window. */
 .usage-bar { position: relative; display: flex; justify-content: flex-start; align-items: center; gap: 8px; min-height: 24px; padding: 0 8px; border-top: 1px solid var(--line); background: var(--side); font-size: 11px; container-type: inline-size; }

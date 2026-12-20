@@ -46,7 +46,7 @@ import { AcpSessionOptions, SessionOptionsChips } from './agents'
 import { PaneLocation } from './paneLocation'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark } from './agentMark'
-import { BrowserBar, BrowserDownloadShelf, BrowserSlot, profileOf, usePageTabTitle } from './browser'
+import { BrowserBar, BrowserDownloadShelf, BrowserSlot, profileOf, usePageAudible, usePageTabTitle } from './browser'
 import { AnnotateButton, PageNotesTray, togglePagePick, type PageNotesActions } from './pageNotes'
 import { PageDrawing, startPageDrawing } from './pageDrawing'
 import { TerminalSearch } from './terminalSearch'
@@ -180,6 +180,7 @@ type PaneProps = {
   pagesById: ReadonlyMap<string, BrowserPage>
   recentLocalPages?: readonly string[]
   browserProfiles?: readonly BrowserProfile[]
+  onMutePage: (pageId: string, muted: boolean) => void
   onBrowserProfile: (pageId: string, profile: string | undefined) => void
   onVisitBrowserAddress: (address: string) => void
   onNewBrowserTab: (paneId: string) => void
@@ -216,6 +217,7 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           pagesById={props.pagesById}
           recentLocalPages={props.recentLocalPages}
           browserProfiles={props.browserProfiles}
+          onMutePage={props.onMutePage}
           onBrowserProfile={props.onBrowserProfile}
           onVisitBrowserAddress={props.onVisitBrowserAddress}
           onNewBrowserTab={props.onNewBrowserTab}
@@ -511,6 +513,7 @@ export function Pane(props: {
   pagesById: ReadonlyMap<string, BrowserPage>
   recentLocalPages?: readonly string[]
   browserProfiles?: readonly BrowserProfile[]
+  onMutePage: (pageId: string, muted: boolean) => void
   onBrowserProfile: (pageId: string, profile: string | undefined) => void
   onVisitBrowserAddress: (address: string) => void
   onNewBrowserTab: (paneId: string) => void
@@ -544,6 +547,7 @@ export function Pane(props: {
   const menuIndex = menuSession ? props.tabIds.indexOf(menuSession.id) : -1
   const auxiliaryTab = paneMenu?.tab
   const auxiliaryIndex = auxiliaryTab ? props.tabIds.indexOf(auxiliaryTab) : -1
+  const auxiliaryPage = auxiliaryTab && isWebTab(auxiliaryTab) ? props.pagesById.get(webTabPage(auxiliaryTab)) : undefined
   const { session } = props
   const tabById = new Map(props.tabs.map((tab) => [tab.id, tab]))
   const titlePrefixes = sharedTitlePrefixes(props.tabs.filter(tab => !tab.draft).map(tab => tab.title))
@@ -751,6 +755,7 @@ export function Pane(props: {
       pinned={props.pinnedTabs.includes(id)}
       dropBefore={tabDropAt === i}
       onActivate={() => props.onActivate(id)}
+      onMute={(muted) => props.onMutePage(webTabPage(id), muted)}
       onClose={() => props.onCloseTab(id)}
       menuEvents={paneMenuEvents(id)}
     />
@@ -957,6 +962,7 @@ export function Pane(props: {
       {paneMenu && auxiliaryTab && auxiliaryIndex >= 0 && <PaneActionsMenu target={paneMenu} label={t('Tab actions')} onClose={closePaneMenu}
         actions={[
           { label: t(props.pinnedTabs.includes(auxiliaryTab) ? 'Unpin tab' : 'Pin tab'), run: () => props.onPinTab(auxiliaryTab, !props.pinnedTabs.includes(auxiliaryTab)) },
+          ...(auxiliaryPage ? [{ label: t(auxiliaryPage.muted ? 'Unmute tab' : 'Mute tab'), run: () => props.onMutePage(auxiliaryPage.id, !auxiliaryPage.muted) }] : []),
           { label: t('Close tab'), run: () => props.onCloseTab(auxiliaryTab) },
           ...(auxiliaryIndex > 0 ? [{ label: t('Close tabs to the left'), run: () => props.onCloseTabsBeside(auxiliaryTab, 'left') }] : []),
           ...(auxiliaryIndex < props.tabIds.length - 1 ? [{ label: t('Close tabs to the right'), run: () => props.onCloseTabsBeside(auxiliaryTab, 'right') }] : []),
@@ -1268,9 +1274,12 @@ function TabEnd({ pinned, title, hint, onClose }: { pinned: boolean; title: stri
     onClick={(e) => { e.stopPropagation(); onClose() }}>×</button>
 }
 
-/** A page's tab: a globe, and its title as the page says. */
-function PageTab(props: { id: string; page: BrowserPage | undefined; on: boolean; pinned: boolean; dropBefore: boolean; onActivate: () => void; onClose: () => void; menuEvents: Pick<React.HTMLAttributes<HTMLDivElement>, 'onContextMenu' | 'onKeyDown'> }) {
+/** A page's tab: a globe (while it makes sound or is muted, a speaker that turns its sound off or on), and its title as the page says. */
+function PageTab(props: { id: string; page: BrowserPage | undefined; on: boolean; pinned: boolean; dropBefore: boolean; onActivate: () => void; onMute: (muted: boolean) => void; onClose: () => void; menuEvents: Pick<React.HTMLAttributes<HTMLDivElement>, 'onContextMenu' | 'onKeyDown'> }) {
   const title = usePageTabTitle(props.page)
+  const audible = usePageAudible(props.page?.id ?? '')
+  const muted = props.page?.muted === true
+  const muteLabel = t(muted ? 'Unmute tab' : 'Mute tab')
   return (
     <div
       role="tab"
@@ -1288,10 +1297,20 @@ function PageTab(props: { id: string; page: BrowserPage | undefined; on: boolean
         }
       }}
     >
-      <svg className="file-tab-icon" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-        <circle cx="6" cy="6" r="4.5" fill="none" stroke="currentColor" />
-        <path d="M1.5 6h9M6 1.5c-1.6 1.4-1.6 7.6 0 9M6 1.5c1.6 1.4 1.6 7.6 0 9" fill="none" stroke="currentColor" />
-      </svg>
+      {audible || muted ? (
+        <button type="button" className="tab-sound" aria-label={muteLabel} title={muteLabel}
+          onClick={(e) => { e.stopPropagation(); props.onMute(!muted) }}>
+          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+            <path d="M1.5 5.2h2.2L7 2.4v9.2L3.7 8.8H1.5z" fill="currentColor" />
+            <path d={muted ? 'M9 5.2l3.6 3.6M12.6 5.2L9 8.8' : 'M9 5c1 1.2 1 2.8 0 4M10.9 3.4c2 2.2 2 5 0 7.2'} fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+          </svg>
+        </button>
+      ) : (
+        <svg className="file-tab-icon" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <circle cx="6" cy="6" r="4.5" fill="none" stroke="currentColor" />
+          <path d="M1.5 6h9M6 1.5c-1.6 1.4-1.6 7.6 0 9M6 1.5c1.6 1.4 1.6 7.6 0 9" fill="none" stroke="currentColor" />
+        </svg>
+      )}
       <span className="tab-title">{title}</span>
       <TabEnd pinned={props.pinned} title={title} onClose={props.onClose} />
     </div>
