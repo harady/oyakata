@@ -7,6 +7,7 @@
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
 import { execFileSync } from 'node:child_process'
+import { createServer } from 'node:net'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -190,6 +191,13 @@ const audit = (page, scope) =>
     return [...new Set(problems)]
   }, { scope, selector: INTERACTIVE })
 
+/** Waits for what moves to come to rest: the animations that end, the fonts, and two drawn frames. */
+const settle = async (page) => {
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.effect?.getTiming().iterations === Infinity) && document.fonts.status === 'loaded')
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+}
+const freePort = () => new Promise((done) => { const server = createServer().listen(0, () => { const { port } = server.address(); server.close(() => done(port)) }) })
+
 for (const language of ['en', 'ja']) {
   const userData = tempFolder()
   const work = join(userData, 'work')
@@ -211,22 +219,24 @@ for (const language of ['en', 'ja']) {
       { id: 'wb_pair', name: 'Pair', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [0.5, 0.5], children: [{ kind: 'pane', id: 'p_a', sessionId: 's_a' }, { kind: 'pane', id: 'p_b', sessionId: 's_b' }] } },
     ],
     activeWorkbenchId: 'wb_pair',
+    settings: { commands: { claude: `node "${join(userData, 'fake-claude.mjs')}"` } },
   }))
+  writeFileSync(join(userData, 'fake-claude.mjs'), standIn)
+  const phonePort = await freePort()
   const app = await electron.launch({
     executablePath: electronPath,
     args: [appDir],
-    env: { ...process.env, OYAKATA_USER_DATA: userData, CLAUDE_CONFIG_DIR: join(userData, 'claude-config'), CODEX_HOME: join(userData, 'codex'), GROK_HOME: join(userData, 'grok'), OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: language, OYAKATA_TRUST_ALL_FOLDERS: '1' },
+    env: { ...process.env, OYAKATA_USER_DATA: userData, CLAUDE_CONFIG_DIR: join(userData, 'claude-config'), CODEX_HOME: join(userData, 'codex'), GROK_HOME: join(userData, 'grok'), OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: language, OYAKATA_TRUST_ALL_FOLDERS: '1', OYAKATA_MOBILE_PORT: String(phonePort), OYAKATA_TEST_TAILSCALE: JSON.stringify({ installed: true, running: true, host: 'desk.example.ts.net', ownerLogin: 'owner@example.com', httpsReady: true }) },
   })
   try {
     const page = await app.firstWindow()
     await page.locator('.pane').first().waitFor()
-    await page.waitForTimeout(1500)
     const client = await page.context().newCDPSession(page)
     for (const [width, height] of SIZES) {
       await client.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
       await page.waitForFunction((w) => innerWidth === w, width)
       const look = async (what, scope = 'body') => {
-        await page.waitForTimeout(400)
+        await settle(page)
         const problems = await audit(page, scope)
         check(`${what} (${language}, ${width}x${height}) has nothing cut off, out of reach or lying over another`, problems.length === 0, problems.slice(0, 6).join('; '))
         const { data } = await client.send('Page.captureScreenshot', { format: 'png' })
@@ -259,8 +269,17 @@ for (const language of ['en', 'ja']) {
       await botDialog.waitFor()
       await botDialog.locator('textarea, input[type=text]').first().fill('Morning news reader with a long name')
       await look('the Create a bot dialog', 'dialog.create-bot')
-      await page.keyboard.press('Escape')
-      await botDialog.waitFor({ state: 'detached' })
+      if (width === SIZES[SIZES.length - 1][0]) {
+        // Made, the bot is listed in the sidebar under its long name.
+        await botDialog.locator('textarea').last().fill('Read the news every morning.')
+        await botDialog.locator('footer button.primary').click()
+        await page.locator('.side-section.bots button.workbench.bot').first().waitFor({ timeout: 30_000 })
+        await look('the bot list in the sidebar')
+        await page.locator('.sidebar .session', { hasText: 'Frontend' }).first().click()
+      } else {
+        await page.keyboard.press('Escape')
+        await botDialog.waitFor({ state: 'detached' })
+      }
       // The Changes list at the side, with files whose names are long.
       await page.locator('.sidebar .session', { hasText: 'Frontend' }).first().click()
       await page.keyboard.press(command('Control+Shift+D'))
@@ -283,6 +302,15 @@ for (const language of ['en', 'ja']) {
         const label = (await button.innerText()).trim()
         await button.click()
         await look(`settings group ${i + 1} ${label}`, '.modal.settings')
+        if (await modal.locator('[data-setting=phone]').count()) {
+          // The phone window opened: served over Tailscale (stand-ins on this computer) and showing a pairing code.
+          await modal.locator('[data-setting=phone] input[type=checkbox], [data-setting=phone] [role=switch]').first().check()
+          await modal.getByRole('button', { name: language === 'ja' ? 'Tailscale で公開' : 'Serve over Tailscale' }).click()
+          await modal.locator('.mobile-url').waitFor()
+          await modal.getByRole('button', { name: language === 'ja' ? 'ペアリングコードを表示' : 'Show a pairing code' }).click()
+          await modal.locator('.mobile-qr').waitFor()
+          await look(`the phone window with its pairing code ${i + 1}`, '.modal.settings')
+        }
       }
       await page.keyboard.press('Escape')
       await modal.waitFor({ state: 'detached' })
@@ -315,7 +343,6 @@ for (const language of ['en', 'ja']) for (const [kind, message, card] of [['perm
     const page = await app.firstWindow()
     const box = page.locator('.composer-box textarea')
     await box.waitFor()
-    await page.waitForTimeout(1500)
     const client = await page.context().newCDPSession(page)
     const [width, height] = SIZES[0]
     await client.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
@@ -330,7 +357,7 @@ for (const language of ['en', 'ja']) for (const [kind, message, card] of [['perm
     for (const [w, h] of SIZES) {
       await client.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false })
       await page.waitForFunction((x) => innerWidth === x, w)
-      await page.waitForTimeout(500)
+      await settle(page)
       const problems = await audit(page, 'body')
       check(`the chat with a ${kind} card and the sign-in banner (${language}, ${w}x${h}) has nothing cut off, out of reach or lying over another`, problems.length === 0, problems.slice(0, 6).join('; '))
       const { data } = await client.send('Page.captureScreenshot', { format: 'png' })
