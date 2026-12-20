@@ -74,12 +74,12 @@ export class SendWaits {
   /**
    * With `again`, the session starts again: a message still held for it is waited for as before. So
    * is one on its way into it, till it is known whether it went in: refused, it goes again later;
-   * taken, its turn was cut off.
+   * taken, its turn was cut off. One answered already gets its answer.
    */
   stopped(session?: string, again = false): void {
     for (const wait of this.pending.values()) {
       if (session && wait.target !== session && wait.caller !== session) continue
-      if (again && wait.caller !== session && !wait.taken) {
+      if (again && wait.caller !== session && (!wait.taken || wait.end)) {
         if (wait.answer && !wait.end) wait.cut = true
       } else wait.finish(STOPPED)
     }
