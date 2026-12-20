@@ -63,7 +63,7 @@ import { matchAppShortcut } from './shortcutChoices'
 import { SignInBar } from './signIn'
 import { UsageLimitBar } from './usageLimit'
 import { WorktreeSetupBar } from './worktreeSetupBar'
-import { ClockIcon, ListIcon, PinIcon, TabStatus } from './badges'
+import { ClockIcon, ListIcon, PinIcon, PlusIcon, TabStatus } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
 import { showsChat } from './appHelpers'
 import { Divider } from './chrome'
@@ -665,7 +665,7 @@ export function Pane(props: {
     <button className="tab-new" title={t('New session in this pane. Right-click for more options.')}
       aria-label={t('New session in this pane')}
       onClick={props.onNewHere} {...paneMenuEvents(null)}>
-      ＋
+      <PlusIcon />
     </button>
   )
   const canOpenShell = session && !isDraft && session.cwd && !props.folderGone
@@ -1228,7 +1228,7 @@ export function Pane(props: {
                 : t('Click to focus this pane, or drag a session here.')}
             </span>
             <button className="mini empty-new" onClick={props.onNewHere}>
-              ＋ {t('New session here')}
+              <PlusIcon /> {t('New session here')}
             </button>
           </div>
         </>

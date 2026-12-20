@@ -126,6 +126,18 @@ export function ListIcon(props: { className?: string }) {
   )
 }
 
+/**
+ * The plus on the buttons that add something, as big as the letters beside it. Drawn, not typed:
+ * the full-width plus sign is only in East Asian fonts, and a computer without one shows a box.
+ */
+export function PlusIcon() {
+  return (
+    <svg className="plus-icon" width="1em" height="1em" viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M8 3.4v9.2M3.4 8h9.2" fill="none" stroke="currentColor" />
+    </svg>
+  )
+}
+
 /** A clock: the scheduled tasks' mark, in the sidebar and on their page's tab. */
 export function ClockIcon(props: { className?: string }) {
   return (

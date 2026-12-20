@@ -162,7 +162,7 @@ rmSync(join(claudeConfig, '.claude.json'))
 ;({ app, page } = await launch())
 try {
   await app.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }) }, firstTime)
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const form = page.locator('.new-page')
   await form.getByText('Choose a folder…').click()
   await form.locator('textarea').fill('the first words')
@@ -194,7 +194,7 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
 ;({ app, page } = await launch())
 try {
   await app.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }) }, noAgent)
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const form = page.locator('.new-page')
   await form.getByText('Choose a folder…').click()
   const message = 'words with nobody to hear'

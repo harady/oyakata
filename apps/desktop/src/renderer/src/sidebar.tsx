@@ -74,7 +74,7 @@ import { ScheduledTaskLinks } from './scheduled'
 import { BotFace, botStopText, useBotWakes } from './bots'
 import { resetTimeText } from './usageLimit'
 import { SubagentDialog } from './subagentDialog'
-import { AttentionBadge, AttentionDot, ClockIcon, ListIcon, PinIcon, PullRequestBadge, StatusBadge, WindowIcon } from './badges'
+import { AttentionBadge, AttentionDot, ClockIcon, ListIcon, PinIcon, PlusIcon, PullRequestBadge, StatusBadge, WindowIcon } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
 import { askToRemove, showsChat } from './appHelpers'
 import { DRAG_TYPE } from './appTypes'
@@ -707,7 +707,7 @@ function SidebarLists(props: {
         </button>
       )}
       <button className="side-new block" onClick={open}>
-        ＋ {t('New session')}
+        <PlusIcon /> {t('New session')}
       </button>
       <div className="scheduled-nav">
         <button className="side-nav" onClick={() => props.onScheduled()}>
@@ -743,7 +743,7 @@ function SidebarLists(props: {
               <span className="section-name">{t('Bots')}</span>
               {isFolded('section:bots') && shownBot && <span className="section-current">{shownBot.name}</span>}
             </button>
-            <button className="head-action" title={t('New bot')} aria-label={t('New bot')} onClick={props.onNewBot}>＋</button>
+            <button className="head-action" title={t('New bot')} aria-label={t('New bot')} onClick={props.onNewBot}><PlusIcon /></button>
           </div>
           {!isFolded('section:bots') && (
             <ul className="workbench-list bot-list">
@@ -828,7 +828,7 @@ function SidebarLists(props: {
             aria-label={t('New workbench')}
             onClick={props.onNewWorkbench}
           >
-            ＋
+            <PlusIcon />
           </button>
         </div>
         {!isFolded('section:workbenches') && (
@@ -989,7 +989,7 @@ function SidebarLists(props: {
           <ListViewMenu view={listView} onChange={changeListView} projectChoices={projectChoices}
             resetProjectOrder={projectOrder.length ? () => saveProjectOrder([]) : undefined} />
           <button className="head-action" title={t('New session')} aria-label={t('New session in a folder')} onClick={open}>
-            ＋
+            <PlusIcon />
           </button>
         </div>
         {!isFolded('section:sessions') && (
@@ -1086,7 +1086,7 @@ function SidebarLists(props: {
                           aria-label={t('New session in {folder}', { folder: heading })}
                           onClick={() => openIn(g.detail!)}
                         >
-                          ＋
+                          <PlusIcon />
                         </button>
                       )}
                     </div>

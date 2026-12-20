@@ -108,7 +108,7 @@ try {
   check('a menu of the pane opens above its button', at.y + at.height <= from.y + 2 && at.x < from.x + from.width && at.x + at.width > from.x, JSON.stringify({ at, from }))
   await page.keyboard.press('Escape')
 
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const first = page.locator('.new-page .composer-box textarea')
   await first.waitFor()
   await grows('the New session page', first)

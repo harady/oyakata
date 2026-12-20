@@ -2266,7 +2266,7 @@ try {
   // as in the chat, and given to the agent with the first message.
   const draft = page.locator('.new-page')
   const openDraft = async () => {
-    await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+    await page.getByRole('button', { name: 'New session', exact: true }).click()
     await draft.waitFor()
     await draft.locator('[aria-label="Folder"] .pick-item').first().click()
   }

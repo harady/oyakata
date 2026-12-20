@@ -66,7 +66,7 @@ const shot = async (name) => {
 try {
   const page = await app.firstWindow()
   await page.waitForSelector('.pane', { timeout: 40000 })
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const draft = page.locator('.new-page')
   await draft.waitFor()
   check('nothing is made until it is asked for', !existsSync(scratchRoot))
@@ -89,7 +89,7 @@ try {
   check('the empty session shows the agent name', await until(async () => (await titles.allTextContents()).includes('Claude')))
   await shot('no-project-2-sidebar.png')
 
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const again = page.locator('.new-page')
   await again.waitFor()
   const folders = await again.locator('[aria-label="Folder"] [role=radio][title]').allInnerTexts()

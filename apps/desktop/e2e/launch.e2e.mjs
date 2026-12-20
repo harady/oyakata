@@ -152,7 +152,7 @@ try {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] })
   }, repo)
   // ＋ New session opens the New session page in the pane: agents as a list, folders, a message box.
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const draft = page.locator('.new-page')
   await draft.waitFor()
   const agents = await draft.locator('[role=radiogroup][aria-label="Agent"] .pi-label').allInnerTexts()

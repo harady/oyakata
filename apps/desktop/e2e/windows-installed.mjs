@@ -82,7 +82,7 @@ try {
     activeWorkbenchId: 'wb_main',
   }))
   const openDraft = async page => {
-    await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+    await page.getByRole('button', { name: 'New session', exact: true }).click()
     const form = page.locator('.new-page')
     await form.getByRole('radio', { name: /^Codex/ }).click()
     await form.locator('.pick-item[title]', { hasText: 'sample' }).click()

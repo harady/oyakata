@@ -485,7 +485,7 @@ try {
     (await electronApp.evaluate(() => globalThis.oyakataTestResumeProblems ?? [])).some((message) => message.includes('other terminal'))) &&
     !saved().sessions.some((session) => session.vendorSessionId === outsideId))
   rmSync(liveRecord)
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   check('a new session draft has reached the running app', await until(page, () => page.evaluate(async () =>
     (await window.oyakata.loadState())?.sessions.some((session) => session.draft))))
   await askDesktop()

@@ -76,7 +76,7 @@ try {
   check('the folders the agents worked in, newest first, each once', JSON.stringify(listed) === JSON.stringify(folders.slice(0, 8)), JSON.stringify(listed))
   check('one that is gone is left out', !listed.includes(gone))
   check('and one in the temporary folder', !listed.includes(scratch))
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const picks = page.locator('.new-page').getByRole('radiogroup', { name: 'Folder' })
   const listedFolders = picks.locator('[role=radio][title]')
   const shown = async () => (await listedFolders.allInnerTexts()).map((t) => t.trim())

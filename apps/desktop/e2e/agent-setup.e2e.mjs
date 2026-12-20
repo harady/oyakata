@@ -88,7 +88,7 @@ const app = await electron.launch({ executablePath: electronPath, args: [appDir]
 try {
   const page = await app.firstWindow({ timeout: 20_000 })
   await page.waitForSelector('.pane .xterm')
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const agents = page.locator('.new-page').getByRole('radiogroup', { name: 'Agent' })
   const next = page.locator('.new-page .agent-next')
   // The terminal in front, its wrapped lines joined.

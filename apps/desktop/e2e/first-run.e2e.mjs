@@ -139,7 +139,7 @@ try {
   await page.waitForTimeout(500)
   check('nor is the New session page opened for them', (await page.locator('.new-page').count()) === 0)
   check('and nothing is written for it', !existsSync(join(used, 'first-run.json')))
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   await page.locator('.new-page .agent.missing[data-vendor="codex"]').waitFor()
   check('an existing default is kept even if only another agent is installed',
     await page.locator('.new-page .agent[data-vendor="codex"]').getAttribute('aria-checked') === 'true')
@@ -167,7 +167,7 @@ try {
   await shortenMainWaits(app, { 20_000: 4_000 })
   page = await app.firstWindow()
   await page.waitForSelector('.pane .xterm')
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const agents = page.locator('.new-page').getByRole('radiogroup', { name: 'Agent' })
   const hint = (name) => agents.getByRole('radio', { name: new RegExp(name) }).locator('.pi-hint').allTextContents()
   // Both idle stand-ins reach the timeout. Check the IPC result while the page waits for
@@ -248,7 +248,7 @@ try {
   app = await launch(lazy)
   page = await app.firstWindow()
   await page.waitForSelector('.pane .xterm')
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const lazyAgents = page.locator('.new-page').getByRole('radiogroup', { name: 'Agent' })
   const lazyHint = () => lazyAgents.getByRole('radio', { name: /Antigravity/ }).locator('.pi-hint').allTextContents()
   await page.waitForTimeout(1500)
