@@ -1965,7 +1965,7 @@ export function App() {
         </ErrorBoundary>}
         <BrowserLayer pages={shownPages} openPages={state.browserPages} profiles={state.settings?.browserProfiles} cleanUserAgent={state.settings?.cleanBrowserUserAgent === true} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
       </div>
-      <UsageBar state={state} update={update} />
+      <UsageBar state={state} update={update} bots={bots} />
       <ImageViewer />
       <MediaViewer />
       {codexWorktreeSession && <CodexWorktreeDialog session={codexWorktreeSession} onClose={() => setCodexWorktreeSession(null)} />}

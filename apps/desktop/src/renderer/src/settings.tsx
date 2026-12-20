@@ -409,7 +409,8 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
       <SwitchRow {...settingTarget('editor-final-newline')} name={t('Insert final newline on save')}
         checked={props.settings?.editorFinalNewline === true}
         onChange={(on) => props.update((s) => updateSettings(s, { editorFinalNewline: on }))} />
-      <SettingRow {...settingTarget('usage-visibility')} name={t('Subscription usage')} nameId="usage-visibility-label">
+      <SettingRow {...settingTarget('usage-visibility')} name={t('Subscription usage')} nameId="usage-visibility-label"
+        note={t('The bar skips hidden agents unless an active bot needs the usual account’s usage to check its limit.')}>
         <div className="stepper" role="group" aria-labelledby="usage-visibility-label">
           {USAGE_VENDORS.map((vendor) => (
             <label className="check" key={vendor}>
