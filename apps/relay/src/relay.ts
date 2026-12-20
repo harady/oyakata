@@ -125,6 +125,8 @@ const PC = 'pc'
 const KNOWS = 'knows'
 const PHONE = 'phone'
 const REFUSED = 'refused'
+/** A WebSocket's readyState while it is open. */
+const OPEN = 1
 const phoneTag = (c: number) => `c:${c}`
 
 /** One computer's Durable Object: its WebSocket, and its phones'. */
@@ -139,12 +141,17 @@ export class RelayRoomCore {
     state.setWebSocketAutoResponse(rt.autoResponse())
   }
 
+  /** The open ones: the state goes on listing one closed here until its other end answers the close. */
+  private open(tag: string): CfWebSocket[] {
+    return this.state.getWebSockets(tag).filter((ws) => ws.readyState === OPEN)
+  }
+
   private pc(except?: CfWebSocket): CfWebSocket | undefined {
-    return this.state.getWebSockets(PC).find((ws) => ws !== except)
+    return this.open(PC).find((ws) => ws !== except)
   }
 
   private phones(): CfWebSocket[] {
-    return this.state.getWebSockets(PHONE)
+    return this.open(PHONE)
   }
 
   /**
@@ -172,7 +179,7 @@ export class RelayRoomCore {
     if (known === undefined) await this.state.storage.put('pcSecret', hash)
     else if (!sameBytes(fromBase64Url(known) ?? new Uint8Array(), fromBase64Url(hash) ?? new Uint8Array(1))) return this.refuse(RELAY_CLOSE.takenId, 'id taken')
     // The same computer again (it lost its connection, or started again): the older one goes, and its phones with it.
-    for (const old of this.state.getWebSockets(PC)) closeQuietly(old, RELAY_CLOSE.replaced, 'replaced')
+    for (const old of this.open(PC)) closeQuietly(old, RELAY_CLOSE.replaced, 'replaced')
     for (const phone of this.phones()) closeQuietly(phone, RELAY_CLOSE.noComputer, 'computer replaced')
     const [client, server] = this.rt.pair()
     this.state.acceptWebSocket(server, knows ? [PC, KNOWS] : [PC])
@@ -227,9 +234,10 @@ export class RelayRoomCore {
   }
 
   webSocketMessage(ws: CfWebSocket, message: string | ArrayBuffer): void {
+    // Closed here, and still sending before it answers the close: nothing is done with that.
+    if (ws.readyState !== OPEN) return
     const tags = this.state.getTags(ws)
     if (tags.includes(PC)) this.fromComputer(message)
-    // One turned away may have sent its hello before it heard so: nothing is done with that.
     else if (tags.includes(PHONE)) this.fromPhone(ws, message)
   }
 
@@ -237,7 +245,7 @@ export class RelayRoomCore {
     if (typeof message !== 'string') return
     const envelope = parseRelayEnvelope(message)
     if (!envelope || envelope.t === 'open') return
-    const phone = this.state.getWebSockets(phoneTag(envelope.c))[0]
+    const phone = this.open(phoneTag(envelope.c))[0]
     if (!phone) return
     if (envelope.t === 'close') return closeQuietly(phone, 1000, 'closed by the computer')
     if (envelope.t === 'known') return phone.serializeAttachment({ ...(phone.deserializeAttachment() as PhoneNote), known: true } satisfies PhoneNote)
