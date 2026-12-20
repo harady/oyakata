@@ -202,8 +202,13 @@ export async function readUsage(
   force: boolean,
   foreground: () => boolean,
   refreshAgy: boolean,
-  accounts: Partial<Record<VendorId, string[]>> = {},
+  accounts?: Partial<Record<VendorId, string[]>>,
 ): Promise<VendorUsage[]> {
+  // Only the bar sends the complete account selection, even when empty. A snapshot
+  // request from the context menu must leave the bar's selection alone.
+  const previous = barCommands
+  if (accounts) barCommands = commands
+  const stillShown = (vendor: VendorId) => !accounts || barCommands?.[vendor] === commands[vendor]
   const fixture = process.env.OYAKATA_USAGE_FIXTURE
   if (fixture) return fixtureReadings(fixture)
   // A test run asks only stand-ins, never an agent's own CLI or its sign-in (see isTestRun).
@@ -213,10 +218,10 @@ export async function readUsage(
     const command = commands[source.vendor]?.trim()
     // Where none is asked in a test run, it is because its home folder is the user's: stand-ins have no sign-in of their own.
     if (!command || (source.inTests === 'never' ? isTestRun() : own(source.vendor, command))) continue
-    if (source.vendor === 'codex') codexCommand = command
-    const pressed = force || (source.vendor === 'antigravity' && refreshAgy)
-    for (const account of [undefined, ...(accounts[source.vendor] ?? [])]) {
-      const run = ask(source.vendor, command, pressed ? 'onPress' : 'onItsOwn', foreground, account)
+    const restored = accounts && previous && !previous[source.vendor]
+    const pressed = force || restored || (source.vendor === 'antigravity' && refreshAgy)
+    for (const account of [undefined, ...(accounts?.[source.vendor] ?? [])]) {
+      const run = ask(source.vendor, command, pressed ? 'onPress' : 'onItsOwn', () => stillShown(source.vendor) && foreground(), account)
       if (run && source.waited) waits.push(run)
     }
   }
@@ -224,7 +229,7 @@ export async function readUsage(
   // Claude Code's plan, as its sign-in check says it, beside the usage its sessions report.
   const claude = readings.get('claude')
   const claudeCommand = own('claude', commands.claude?.trim()) ? undefined : commands.claude?.trim()
-  const { plan } = claudeCommand ? await claudeSignIn(() => signInAnswer('claude', claudeCommand), claudeCommand) : { plan: undefined }
+  const { plan } = claudeCommand && stillShown('claude') ? await claudeSignIn(() => signInAnswer('claude', claudeCommand), claudeCommand) : { plan: undefined }
   // Before any session replied, the plan shows with "after a reply".
   if (plan && claude?.plan !== plan) store(claude ? { ...claude, plan } : { vendor: 'claude', state: 'waiting', windows: [], readAt: Date.now(), plan })
   return list()
@@ -299,12 +304,13 @@ async function readGrok(): Promise<VendorUsage | null> {
   }
 }
 
-/** The Codex command the bar last asked with. */
-let codexCommand = ''
+/** The latest bar selection, shared by the agent reads that can outlive a refresh. */
+let barCommands: Partial<Record<VendorId, string>> | undefined
 
 /** A Codex session finished a turn: the usage of its account has moved, so read it again (not too often: usageSources.ts). */
 export function codexTurnEnded(account?: string): void {
-  if (!codexCommand || process.env.OYAKATA_USAGE_FIXTURE) return
+  const codexCommand = barCommands?.codex
+  if (!codexCommand || process.env.OYAKATA_USAGE_FIXTURE || (isTestRun() && codexCommand === vendorById('codex').command)) return
   void ask('codex', codexCommand, 'afterTurn', () => false, account)
 }
 

@@ -540,7 +540,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
       }
     }
     const window = appWindows.get(e.sender.id)
-    return readUsage(clean, force === true, () => !!window && inFront(window.win), refreshAgy === true, folders)
+    return readUsage(clean, force === true, () => !!window && inFront(window.win), refreshAgy === true, accounts === undefined ? undefined : folders)
   })
 
   registerAgentCheckIpc(ipcMain)

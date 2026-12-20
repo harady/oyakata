@@ -1900,6 +1900,7 @@ export const ja: Readonly<Record<string, string>> = {
   'The last reading could not be taken.': '最後の読み取りができませんでした。',
   'Subscription usage. Click for details.': 'サブスクリプションの使用量。クリックで詳しく見られます。',
   'Subscription usage': 'サブスクリプションの使用量',
+  'The bar stops checking hidden agents. Bots use the last known usage, which may be out of date.': '非表示のエージェントの使用量はバーから確認しません。ボットが上限の判定に使う使用量は古くなることがあります。',
   'Status bar': 'ステータスバー',
   'Usage display': '使用量の表示形式',
   Compact: 'コンパクト',

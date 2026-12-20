@@ -338,6 +338,7 @@ try {
   const reopenedBar = reopened.getByRole('contentinfo', { name: 'Subscription usage' })
   await reopenedBar.locator('.usage-vendor[data-vendor="claude"]').waitFor()
   check('usage visibility is kept after restarting the app', (await reopenedBar.locator('.usage-vendor').count()) === 1)
+  await reopened.evaluate(() => localStorage.setItem('oyakata.usageHidden.claude', 'true'))
   await closeApp(app)
 
   app = await launch('')
@@ -350,6 +351,18 @@ try {
   const codexSaved = () => {
     try { return JSON.parse(readFileSync(join(userData, 'usage.json'), 'utf8')).find((r) => r.vendor === 'codex') } catch { return undefined }
   }
+  await signedOut.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await signedOut.locator('.usage-summary').click()
+  await signedOut.getByRole('button', { name: 'Refresh' }).click()
+  await signedOut.getByRole('button', { name: 'Refresh' }).waitFor()
+  await signedOut.keyboard.press('Escape')
+  await signedOut.getByRole('button', { name: 'Settings' }).click()
+  const visible = signedOut.locator('.modal.settings').getByRole('group', { name: 'Subscription usage' })
+  await visible.waitFor()
+  check('hidden agents are not asked on startup, focus or refresh', !existsSync(claudeRan) && !codexSaved() && codexRuns() === 0)
+  await visible.getByRole('checkbox', { name: 'Claude' }).check()
+  await visible.getByRole('checkbox', { name: 'Codex' }).check()
+  await signedOut.keyboard.press('Escape')
   for (let i = 0; i < 200 && codexSaved()?.state !== 'ok'; i++) await signedOut.waitForTimeout(100)
   check('Codex is asked for its usage through its app-server', codexSaved()?.windows[0]?.usedPercent === 61 && codexRuns() === 1, `${codexRuns()} ${JSON.stringify(codexSaved())}`)
   const usageFile = () => readFileSync(join(userData, 'usage.json'), 'utf8')
