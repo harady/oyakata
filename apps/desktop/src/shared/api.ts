@@ -1105,6 +1105,8 @@ export interface OyakataApi {
   spawn(req: SpawnRequest): Promise<SpawnReply>
   /** Whether a session host left running when the app last went runs this session's terminal still. */
   adoptable(sessionId: string): Promise<boolean>
+  /** Whether the agent of this session has ended, its shell left open (known to the app, however long ago it ended). */
+  agentEnded(sessionId: string): Promise<boolean>
   /** The sessions the app has: a terminal a session host left running for any other ends. */
   keepOnlySessions(sessionIds: string[]): void
   write(sessionId: string, data: string): void
