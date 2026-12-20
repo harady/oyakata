@@ -8,12 +8,20 @@ function Write-Frame($frame) {
     [Console]::WriteLine(($frame | ConvertTo-Json -Depth 12 -Compress))
 }
 $thread = [guid]::NewGuid().ToString()
+$day = Join-Path $env:CODEX_HOME 'sessions\2026\01\02'
+[void][IO.Directory]::CreateDirectory($day)
+$record = Join-Path $day "rollout-2026-01-02T03-04-05-$thread.jsonl"
+function Add-Record($type, $payload) {
+    $row = @{ timestamp = [DateTime]::UtcNow.ToString('o'); type = $type; payload = $payload }
+    [IO.File]::AppendAllText($record, ($row | ConvertTo-Json -Depth 12 -Compress) + [Environment]::NewLine)
+}
 while ($null -ne ($line = [Console]::ReadLine())) {
     $request = $line | ConvertFrom-Json
     if ($null -eq $request.id) { continue }
     $result = @{}
     switch ($request.method) {
-        'initialize' { $result = @{ userAgent = 'test' } }
+        'initialize' { $result = @{ userAgent = 'test/0.179.0' } }
+        'account/read' { $result = @{ account = @{ type = 'chatgpt' } } }
         'thread/start' {
             $result = @{
                 thread = @{ id = $thread; cwd = $PWD.Path; turns = @() }
@@ -33,6 +41,10 @@ while ($null -ne ($line = [Console]::ReadLine())) {
     if ($request.method -ne 'turn/start') { continue }
     Write-Frame @{ method = 'turn/started'; params = @{ threadId = $thread; turn = $turn } }
     $answer = 'Hello from the sample chat!'
+    Add-Record 'event_msg' @{ type = 'task_started'; turn_id = $turn.id }
+    Add-Record 'response_item' @{ type = 'message'; role = 'user'; id = 'u'; content = @(@{ type = 'input_text'; text = 'Say hello' }) }
+    Add-Record 'response_item' @{ type = 'message'; role = 'assistant'; id = 'a'; content = @(@{ type = 'output_text'; text = $answer }) }
+    Add-Record 'event_msg' @{ type = 'task_complete'; turn_id = $turn.id }
     Write-Frame @{ method = 'item/agentMessage/delta'; params = @{ threadId = $thread; turnId = $turn.id; itemId = 'a'; delta = $answer } }
     Write-Frame @{ method = 'item/completed'; params = @{ threadId = $thread; turnId = $turn.id; item = @{ id = 'a'; type = 'agentMessage'; text = $answer } } }
     $turn.status = 'completed'

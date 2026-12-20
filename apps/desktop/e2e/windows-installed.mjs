@@ -103,8 +103,12 @@ try {
     await note.getByRole('button', { name: 'Check again' }).click()
     assert.equal(await form.locator('textarea').inputValue(), 'Say hello')
     await start.click()
-    await page.getByText('Hello from the sample chat!', { exact: true }).first().waitFor()
-    console.log('Received the first answer without Git or Node on PATH')
+    const replied = await page.getByText('Hello from the sample chat!', { exact: true }).first().waitFor().then(() => true, () => false)
+    console.log('Received the first answer without Git or Node on PATH:', replied)
+    if (!replied) {
+      console.log('Chat state:', await page.locator('.composer-note, .chat-sent-state, .setup-ask').allTextContents())
+      console.log('Transcript folder created:', existsSync(join(env.CODEX_HOME, 'sessions')))
+    }
     await page.locator('.pane-head').first().click({ position: { x: 5, y: 5 } })
     await page.keyboard.press('Control+Shift+D')
     const panel = page.locator('.right-side')
@@ -112,6 +116,7 @@ try {
     await panel.locator('.changes-none, .changes-note, .changes-file-row').first().waitFor()
     console.log('Changes in a repository with an untracked file:', await panel.locator('.changes-none, .changes-note').allInnerTexts())
     assert(!/ENOENT|not recognized|spawn git/i.test(await panel.innerText()))
+    assert(replied, 'Expected the answer from the stand-in')
   })
 } finally {
   if (existsSync(remove)) {
