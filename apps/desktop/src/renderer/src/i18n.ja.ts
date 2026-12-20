@@ -1823,7 +1823,6 @@ export const ja: Readonly<Record<string, string>> = {
   'Automatic updates': '自動更新',
   'Download automatically': '自動的にダウンロード',
   'Notify only': '更新通知のみ',
-  'Off': 'オフ',
   'Notify only lets you choose when to download. Off stops automatic checks. You can still check manually.': '［更新通知のみ］ではダウンロードするタイミングを選べます。［オフ］では自動確認を停止します。手動での確認はいつでもできます。',
   'Update {version} available.': 'アップデート {version} を利用できます。',
   'Update {version} available · Download': 'アップデート {version} · ダウンロード',
