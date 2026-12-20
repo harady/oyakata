@@ -5,7 +5,7 @@ Oyakata runs the coding agents you already use side by side in one window. New h
 ## Start here
 
 - [Getting started](getting-started.md): from the installer to your first conversation with an agent.
-- [Features](features.md): everything Oyakata does today, by topic.
+- [Features](features.md) — Find what you can do, from starting a session to reviewing changes and scheduling work.
 - [Install and update](install-and-update.md): how updates arrive, and installing builds of your own.
 
 ## Everyday use
@@ -23,7 +23,7 @@ Oyakata runs the coding agents you already use side by side in one window. New h
 
 ## When something is wrong
 
-- [Troubleshooting on Windows](troubleshooting.md): the installer, a slow app, agents that are not found, signed out or cannot connect, updates, and preparing a problem report.
+- [Troubleshooting](troubleshooting.md): the Windows installer, a slow app, agents that are not found, signed out or cannot connect, updates, and preparing a problem report.
 - [Using Oyakata with WSL](wsl.md): what works with agents inside a WSL distribution, and what does not yet.
 
 ## The data it collects

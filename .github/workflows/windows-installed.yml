@@ -69,12 +69,20 @@ jobs:
         run: node --experimental-strip-types apps/desktop/e2e/windows-installed.mjs
       - name: Check the current user's shortcuts and installed apps
         run: |
-          $entries = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object DisplayName -eq 'Oyakata'
-          if ($entries) { throw 'Oyakata is still listed as installed' }
-          foreach ($place in 'Desktop', 'Programs') {
-            $path = Join-Path ([Environment]::GetFolderPath($place)) 'Oyakata.lnk'
-            if (Test-Path -LiteralPath $path) { throw "A shortcut remains in $place" }
+          # The uninstaller can finish a moment before Windows drops the entry, so wait for it to go instead of looking once.
+          $left = @()
+          foreach ($try in 1..30) {
+            $left = @()
+            $entries = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object DisplayName -eq 'Oyakata'
+            foreach ($entry in $entries) { $left += "installed app entry $($entry.PSChildName)" }
+            foreach ($place in 'Desktop', 'Programs') {
+              $path = Join-Path ([Environment]::GetFolderPath($place)) 'Oyakata.lnk'
+              if (Test-Path -LiteralPath $path) { $left += "shortcut in $place" }
+            }
+            if (!$left) { break }
+            Start-Sleep -Seconds 2
           }
+          if ($left) { throw "Still there 60 seconds after the uninstaller finished: $($left -join ', ')" }
           'No installed app entry or shortcuts remain'
 
   running:

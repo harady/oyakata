@@ -46,8 +46,8 @@ async function checkGuidance(page, language) {
   // Set the renderer viewport directly: a hidden runner's desktop may clamp native window sizes.
   const client = await page.context().newCDPSession(page)
   try {
-    for (const width of [1600, 800]) {
-      const height = 800
+    // The last two are a small laptop (1366x768) at 125% and 150% scaling.
+    for (const [width, height] of [[1600, 800], [800, 800], [1093, 614], [911, 512]]) {
       await client.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
       await page.waitForFunction((width) => window.innerWidth === width, width)
       const fits = await heading.evaluate((h) => {
