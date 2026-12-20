@@ -348,7 +348,7 @@ jobs:
           gh release upload $env:TAG "dist/$name" "dist/$name.blockmap" dist/latest.yml --clobber
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build and publish
-        if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish == 'true' && steps.signpath.outputs.on != 'true' && (matrix.system == 'windows' || matrix.system == 'linux')
+        if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish == 'true' && steps.signpath.outputs.on != 'true' && matrix.system == 'windows'
         run: pnpm --filter @oyakata/desktop ${{ matrix.script }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -386,8 +386,31 @@ jobs:
           pnpm exec electron-builder --win --arm64 --publish $env:PUBLISH '-c.win.artifactName=Oyakata-Setup-${version}-arm64.${ext}' '-c.publish.channel=latest-arm64'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build only
-        if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish != 'true' && matrix.system != 'windows-arm64'
+        if: steps.chosen.outputs.run == 'true' && (needs.draft.outputs.publish != 'true' || matrix.system == 'linux') && matrix.system != 'windows-arm64'
+        env:
+          OYAKATA_POSTHOG_PROJECT_TOKEN: ${{ needs.draft.outputs.publish == 'true' && secrets.OYAKATA_POSTHOG_PROJECT_TOKEN || '' }}
         run: pnpm --filter @oyakata/desktop ${{ matrix.script == 'release' && 'dist' || (matrix.system == 'macos' && 'dist:mac' || 'dist:linux') }}
+      # The Linux files are started on the oldest system each is meant for before they go anywhere: the
+      # releases v0.1.4 to v0.1.20 did not start on Ubuntu 24.04 and nobody saw it. Built here with nothing
+      # published, they are added to the draft only when all three show their first screen.
+      - name: Start the Linux files on older systems
+        if: steps.chosen.outputs.run == 'true' && matrix.system == 'linux'
+        run: scripts/linux-start-check.sh apps/desktop/dist "${{ runner.temp }}/start-check"
+      - name: Keep the pictures of the start
+        if: always() && steps.chosen.outputs.run == 'true' && matrix.system == 'linux'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: start-check-linux
+          path: ${{ runner.temp }}/start-check/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Add the Linux files to the draft
+        if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish == 'true' && matrix.system == 'linux'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.draft.outputs.tag }}
+        working-directory: apps/desktop/dist
+        run: gh release upload "$TAG" *.deb *.rpm *.AppImage latest-linux.yml --clobber
       - if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish != 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
