@@ -10,7 +10,7 @@ import { changeCodexGoal, codexFollowUps, codexGoalOf, codexPlanMode, codexServe
 import { askClaudeSideQuestion, cancelClaudeSideQuestion } from '../claudeSideQuestion'
 import { askAcpSideQuestion, cancelAcpSideQuestion } from '../acpSideQuestion'
 import { askCodexSideQuestion, cancelCodexSideQuestion } from '../codexSideQuestion'
-import { movingSessions, unconfirmedCodex } from '../mainContext'
+import { movingSessions, ptys, unconfirmedCodex } from '../mainContext'
 import { isFullPath } from '../pathChecks'
 import { chatKind } from '../sessionKind'
 
@@ -23,6 +23,8 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   }
   ipcMain.handle('stream:send', (_e, sessionId: unknown, text: unknown, attachments: unknown, source: unknown) => {
     if (typeof sessionId !== 'string' || typeof text !== 'string' || movingSessions.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
+    // Told to stop, it may still take what is written to it for as long as it takes to end, and never read it.
+    if (!ptys.has(sessionId)) return false
     const clean = cleanChatAttachments(attachments)
     const kind = chatKind(sessionId)
     const acp = kind === 'acp'
@@ -172,7 +174,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   })
   ipcMain.handle('codex:review', (_e, sessionId: unknown, branch: unknown) => {
     const base = branch === null ? null : cleanStartingPoint(branch)
-    if (typeof sessionId !== 'string' || base === undefined) return 'failed'
+    if (typeof sessionId !== 'string' || base === undefined || movingSessions.has(sessionId) || unconfirmedCodex.has(sessionId)) return 'failed'
     return codexServerReview(sessionId, base)
   })
 }

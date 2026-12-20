@@ -53,7 +53,9 @@ export function createRewind(ctx: { stateRef: RefObject<AppState | null>; update
       if (req.mode !== 'conversation') {
         // Its files are put back only once it has really stopped: never under a running agent.
         // Nor is it started again while the old one may still run: Restart, in the pane's header, does.
-        if (!(await window.oyakata.stopProcess(session.id))) {
+        if (!(await window.oyakata.stopProcess(session.id, true))) {
+          // Not started again, then: it counts as stopped.
+          window.oyakata.kill(session.id)
           return t('The session did not stop in time, so its files were not put back. Once it has, restart it from the pane header.')
         }
         const settings = stateRef.current?.settings

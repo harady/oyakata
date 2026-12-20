@@ -20,7 +20,7 @@ import { stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { cancelCodexSideQuestion } from './codexSideQuestion'
 import { stopWatchingGrok } from './grokWatch'
 import { sessionEndedForKeepAwake } from './keepAwake'
-import { claudeSessions, codexSessions, endedAgents, ending, exitedSessions, lastAgentInfo, markTails, openWindows, ptys, send, sessionFolders, starting, statuses, statusSources, stops, terminalSizes, terminalWindows, unconfirmedCodex, viewers } from './mainContext'
+import { claudeSessions, codexSessions, endedAgents, ending, exitedSessions, lastAgentInfo, markTails, movingSessions, openWindows, ptys, send, sessionFolders, starting, statuses, statusSources, stops, terminalSizes, terminalWindows, unconfirmedCodex, viewers } from './mainContext'
 import { mobileChanged } from './mobile'
 import { previewProjectRoot } from './pathChecks'
 import { pipeCommand, wordsCommand } from './pipeCommand'
@@ -413,7 +413,8 @@ export function createSessionRuntime() {
         mobileChanged()
         noteWorking(req.sessionId, status.status)
         noteStatus(req.sessionId, before, status.status)
-        mailStatusChanged(req.sessionId, status.status, status.turnFailed)
+        // Told once its move is over (see workLocation.ts).
+        if (!unconfirmedCodex.has(req.sessionId)) mailStatusChanged(req.sessionId, status.status, status.turnFailed)
       })
       p.onExit(({ exitCode, error: printed, tail }) => {
         const error = stripVTControlCharacters(acpFailure ?? printed ?? codexFailures.get(req.sessionId) ?? '').trim() || undefined
@@ -432,7 +433,8 @@ export function createSessionRuntime() {
         ptys.delete(req.sessionId)
         releaseSecrets(req.sessionId)
         releaseBrowser(req.sessionId)
-        forgetSession(req.sessionId)
+        // A Codex chat's move opens it again itself (see workLocation.ts).
+        forgetSession(req.sessionId, unconfirmedCodex.has(req.sessionId) && movingSessions.has(req.sessionId))
         exitedSessions.add(req.sessionId)
         for (const { win, pageId } of openWindows()) {
           // An attached page may just have released its view while the terminal ended.
@@ -487,13 +489,16 @@ export function sleepHiddenWorktree(sessionId: string, path: string): string[] {
 /**
  * Forgets what was kept for a session whose process is gone, ended by itself or stopped: the one
  * clean-up for both (see runTerminal and killSession), so neither leaves something behind. What was
- * held for it is not delivered, and the senders are told so.
+ * held for it is not delivered, and the senders are told so; with `again`, the app stopped it only
+ * to start it again, and that waits for it, unless work was cut off, which nobody will finish.
  */
-function forgetSession(sessionId: string): void {
+function forgetSession(sessionId: string, again = false): void {
+  const status = statuses.get(sessionId)?.status
+  const cutOff = isWorkingStatus(status) || status === 'background'
   terminalSizes.delete(sessionId)
   statusSources.delete(sessionId)
   if (statuses.delete(sessionId)) agentsWorkingChanged()
-  mailSessionStopped(sessionId)
+  mailSessionStopped(sessionId, again && !cutOff)
   endedAgents.delete(sessionId)
   markTails.delete(sessionId)
   claudeSessions.delete(sessionId)
@@ -508,8 +513,8 @@ function forgetSession(sessionId: string): void {
   sessionEndedForKeepAwake()
 }
 
-/** Stops a session's process and forgets what was kept for it. */
-export function killSession(sessionId: string): void {
+/** Stops a session's process and forgets what was kept for it; `again` when it is to start again (see forgetSession). */
+export function killSession(sessionId: string, again = false): void {
   cancelCodexSideQuestion(sessionId)
   stops.set(sessionId, (stops.get(sessionId) ?? 0) + 1)
   ptys.get(sessionId)?.kill()
@@ -519,16 +524,16 @@ export function killSession(sessionId: string): void {
   releaseBrowser(sessionId)
   // One a host left running runs, that no window took up: ended there.
   endFound(sessionId)
-  forgetSession(sessionId)
+  forgetSession(sessionId, again)
   // Stopped from the app (closed, put to sleep, to be started again), not ended: not started.
   exitedSessions.delete(sessionId)
 }
 
 /**
  * Stops a session's process and waits for it: true once it has ended (or there was none), false
- * if it had not after 5 s.
+ * if it had not after 5 s. `again` as in killSession.
  */
-export function stopSession(sessionId: string): Promise<boolean> {
+export function stopSession(sessionId: string, again = false): Promise<boolean> {
   const p = ptys.get(sessionId)
   // Kept until it has really ended, though it leaves the list now: asked again meanwhile, it is
   // still waited for, not taken as gone.
@@ -544,7 +549,7 @@ export function stopSession(sessionId: string): Promise<boolean> {
     )
   }
   const exit = ending.get(sessionId)
-  killSession(sessionId)
+  killSession(sessionId, again)
   if (!exit) return Promise.resolve(true)
   return Promise.race([exit.then(() => true), new Promise<boolean>((done) => setTimeout(() => done(false), 5000))])
 }

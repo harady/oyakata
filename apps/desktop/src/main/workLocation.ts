@@ -8,6 +8,7 @@ import { streamInputUnderWay, streamTasks } from './claudeStreamSessions'
 import { codexServerIdle } from './codexAppServerSessions'
 import { movingSessions, ptys, sendStatePatch, sessionFolders, starting, statuses, stops, unconfirmedCodex } from './mainContext'
 import { isLocalPath } from './pathChecks'
+import { mailNotStartedAgain, mailSessionStopped, mailStatusChanged } from './sessionMail'
 import { runsHere, type SessionRuntime, stopCodexProcess, stopSession } from './sessionRuntime'
 import { workLocationPlan, sameFolder } from './worktrees'
 
@@ -31,7 +32,14 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     // of the turn would be given and refused, were the turn to end meanwhile.
     if (claude && claudeBusy(id)) return { ok: false, error: CLAUDE_BUSY }
     const move = claude ? moveClaude : moveCodex
-    const moving = move(id, target, revision).finally(() => movingSessions.delete(id))
+    const moving = move(id, target, revision).finally(() => {
+      movingSessions.delete(id)
+      // The page starts a Claude Code chat again, and its start says how that went.
+      if (claude) return
+      if (!ptys.has(id) || unconfirmedCodex.has(id)) return mailNotStartedAgain(id)
+      const status = statuses.get(id)?.status
+      if (status) mailStatusChanged(id, status)
+    })
     movingSessions.set(id, moving)
     return moving
   })
@@ -95,7 +103,10 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     if (await claudeInOwnWorktree(original.vendorSessionId)) return { ok: false, error: 'Claude is in a worktree it entered by itself. Ask it to leave that worktree, then try again.' }
     if (claudeBusy(id)) return { ok: false, error: CLAUDE_BUSY }
     const running = ptys.has(id)
-    if (!(await stopSession(id))) return { ok: false, error: 'Claude did not stop in time, so the conversation was not moved. Once it has, restart it from the pane header.' }
+    if (!(await stopSession(id, running))) {
+      mailNotStartedAgain(id)
+      return { ok: false, error: 'Claude did not stop in time, so the conversation was not moved. Once it has, restart it from the pane header.' }
+    }
     // Looked at again with nothing running there: a last change stays with the folder it was made in.
     const plan = await changed()
     const moved = !!plan && await keepMoved(id, plan)
@@ -125,10 +136,12 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
       return { ok: false, error: 'Wait for Codex to finish and try again.' }
     }
     const session = stillThere()!
+    // From here on, also if it does not end in time: what it is given would be lost with it.
+    unconfirmedCodex.add(id)
+    mailSessionStopped(id, true)
     if (!(await stopCodexProcess(oldProcess))) return { ok: false, error: 'Codex did not stop in the original folder.' }
     if (!stillThere()) return { ok: false, error: 'This conversation is no longer available.' }
 
-    unconfirmedCodex.add(id)
     const resumed = await resumeForHandoff(session, plan.to.cwd)
     const checked = resumed.ok ? await workLocationPlan(original.cwd, target) : null
     const current = stillThere()

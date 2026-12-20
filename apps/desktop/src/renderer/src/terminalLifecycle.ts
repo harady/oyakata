@@ -903,7 +903,7 @@ export function restart(session: Session, options: { fresh?: boolean } = {}): vo
   forgetResumeAgain(session.id)
   const e = ensure(session)
   const d = openHiddenDrawing(session, e)
-  window.oyakata.kill(session.id)
+  window.oyakata.kill(session.id, !options.fresh)
   d.term.reset()
   screenChanged(session.id)
   const { vendorSessionId: _forgotten, forkOf: _source, ...withoutId } = session
@@ -958,7 +958,7 @@ const turnEndLooks = new Map<string, ReturnType<typeof setTimeout>>()
  */
 export async function continueInChat(session: Session): Promise<void> {
   const e = ensure(session)
-  await window.oyakata.stopProcess(session.id)
+  await window.oyakata.stopProcess(session.id, true)
   const d = openHiddenDrawing(session, e)
   d.term.reset()
   screenChanged(session.id)

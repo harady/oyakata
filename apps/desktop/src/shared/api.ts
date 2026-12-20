@@ -1134,10 +1134,13 @@ export interface OyakataApi {
   releaseTerminalView(sessionId: string): void
   /** Replay the output kept by the session host, then resume live output on this page. */
   restoreTerminalView(sessionId: string): void
-  kill(sessionId: string): void
-  /** Stops a session's process, resolving once it has ended (or after a few seconds). */
-  /** Ends a session's program: true once it has ended, false if it had not after a few seconds. */
-  stopProcess(sessionId: string): Promise<boolean>
+  /**
+   * Ends a session's program. With `again`, only to start it again: what other sessions sent it, and
+   * what it and they watch, waits for that.
+   */
+  kill(sessionId: string, again?: boolean): void
+  /** As kill, waiting for it: true once it has ended, false if it had not after a few seconds. */
+  stopProcess(sessionId: string, again?: boolean): Promise<boolean>
   /**
    * Puts a Claude Code conversation's files back as they were before one of its messages (its
    * session stopped first), by Claude Code's own rewind of files. `output`: what it said.

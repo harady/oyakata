@@ -473,8 +473,8 @@ const api: OyakataApi = {
   resize: (sessionId, cols, rows) => ipcRenderer.send('pty:resize', sessionId, cols, rows),
   releaseTerminalView: (sessionId) => ipcRenderer.send('pty:release-view', sessionId),
   restoreTerminalView: (sessionId) => ipcRenderer.send('pty:restore-view', sessionId),
-  kill: (sessionId) => ipcRenderer.send('pty:kill', sessionId),
-  stopProcess: (sessionId) => ipcRenderer.invoke('pty:stop', sessionId),
+  kill: (sessionId, again) => ipcRenderer.send('pty:kill', sessionId, again),
+  stopProcess: (sessionId, again) => ipcRenderer.invoke('pty:stop', sessionId, again),
   rewindClaudeFiles: (req) => ipcRenderer.invoke('claude:rewind-files', req),
   onData: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string, data: string, again: boolean, size?: TerminalSize) => listener(id, data, again, size)
