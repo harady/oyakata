@@ -24,6 +24,7 @@ import { MissingAgentNote, useMissingAgent } from './missingAgent'
 import { LaunchOptionFields, useAgentCheck } from './agents'
 import { t } from './i18n'
 import { runDetail } from './ownWords'
+import { PlusIcon } from './badges'
 
 type Kind = Schedule['kind']
 const KINDS: Kind[] = ['hourly', 'daily', 'weekdays', 'weekly', 'cron', 'manual']
@@ -255,7 +256,7 @@ export function ScheduledPage(props: {
     <div className="scheduled-page">
       <nav className="scheduled-list" aria-label={t('Scheduled tasks')}>
         <button className="primary block" onClick={() => props.onChoose('new')}>
-          ＋ {t('New task')}
+          <PlusIcon /> {t('New task')}
         </button>
         {!list.tasks.length && <p className="scheduled-empty">{t('Run an agent at set times: every morning, every Monday, every hour. It runs while Oyakata does, with its window closed too.')}</p>}
         {!!list.tasks.length && <>

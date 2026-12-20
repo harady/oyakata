@@ -105,6 +105,7 @@ import type { AppInfo, MemorySnapshot, ProjectTools, UpdateStatus } from '../../
 import { t, tAt } from './i18n'
 import { McpServers } from './mcpServers'
 import { SettingRow, SwitchRow } from './settingRow'
+import { PlusIcon } from './badges'
 import { KeepAwakeSetting } from './keepAwake'
 import { PhoneGroup } from './mobileSettings'
 import { BrowserSiteDataDialog } from './browserSiteData'
@@ -1508,7 +1509,7 @@ function TerminalGroup(props: { settings: AppSettings | undefined; update: Updat
           />
           <span aria-hidden="true">px</span>
           <button aria-label={t('Larger')} title={t('Larger')} disabled={size >= TERMINAL_FONT_SIZE.max} onClick={() => setSize(size + 1)}>
-            ＋
+            <PlusIcon />
           </button>
           {size !== TERMINAL_FONT_SIZE.default && (
             <button className="link" onClick={() => setSize(TERMINAL_FONT_SIZE.default)}>
@@ -1611,7 +1612,7 @@ function TerminalLookSettings(props: { settings: AppSettings | undefined; update
           </button>
           <output aria-live="polite">{look.lineHeight.toFixed(1)}</output>
           <button aria-label={t('More')} title={t('More')} disabled={look.lineHeight >= TERMINAL_LINE_HEIGHT.max} onClick={() => setHeight(look.lineHeight + step)}>
-            ＋
+            <PlusIcon />
           </button>
           {look.lineHeight !== TERMINAL_LINE_HEIGHT.default && (
             <button className="link" onClick={() => setHeight(TERMINAL_LINE_HEIGHT.default)}>
@@ -1627,7 +1628,7 @@ function TerminalLookSettings(props: { settings: AppSettings | undefined; update
           </button>
           <output aria-live="polite">{look.padding}px</output>
           <button aria-label={t('More')} title={t('More')} disabled={look.padding >= TERMINAL_PADDING.max} onClick={() => setPadding(look.padding + TERMINAL_PADDING.step)}>
-            ＋
+            <PlusIcon />
           </button>
           {look.padding !== TERMINAL_PADDING.default && (
             <button className="link" onClick={() => setPadding(TERMINAL_PADDING.default)}>

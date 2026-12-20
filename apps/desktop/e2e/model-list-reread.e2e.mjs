@@ -50,7 +50,7 @@ try {
   await app.evaluate(({ dialog }, folder) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] })
   }, repo)
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const draft = page.locator('.new-page')
   await draft.waitFor()
   await draft.getByRole('radio', { name: /Codex/ }).click()

@@ -527,7 +527,7 @@ try {
   check('its status is done again', await idle(page))
 
   // From the New session page, Antigravity starts as a chat with no terminal too.
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const draft = page.locator('.new-page')
   await draft.waitFor()
   // Grok Build's chat carries plan (a mode) and never asking (a flag): the page offers no other.
@@ -569,7 +569,7 @@ try {
   check('reopening preserves the exact order of mid-turn queued and attached messages',
     rq1 >= 0 && rq1 < rr1 && rr1 < rq2 && rq2 < rr2 && rr2 < ra && ra < rra)
 
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const openDraft = page.locator('.new-page')
   await openDraft.getByRole('radio', { name: /OpenCode/ }).click()
   await openDraft.locator('[aria-label="Folder"] .pick-item').first().click()

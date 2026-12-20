@@ -43,7 +43,7 @@ try {
   await panel.getByText(/Git was not found.*quit Oyakata completely/).waitFor()
   assert.doesNotMatch(await panel.innerText(), /No changes|no base branch|ENOENT/i)
   console.log('PASS Changes explains why it cannot read the repository')
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const draft = page.locator('.new-page')
   await draft.locator('.pick-item[title]', { hasText: 'sample' }).click()
   const chip = draft.locator('.worktree-chip[title*="quit Oyakata completely"]')

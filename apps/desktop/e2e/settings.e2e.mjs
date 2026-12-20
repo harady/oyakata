@@ -539,7 +539,7 @@ try {
   )
   await page.keyboard.press('Escape')
 
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const form = page.locator('.new-page')
   await form.waitFor()
   check('the page starts with the chosen agent', (await form.locator('[aria-label="Agent"] [aria-checked="true"] .pi-label').innerText()) === 'Codex')
@@ -655,7 +655,7 @@ try {
     await first.waitForURL(/theme=dark/, { timeout: 10_000 }).catch(() => {})
     await first.waitForSelector('.sidebar')
     check('a change reloaded at once is kept', new URL(first.url()).searchParams.get('theme') === 'dark' && (await first.evaluate(() => document.documentElement.dataset.theme)) === 'dark', first.url())
-    await first.getByRole('button', { name: '＋ New session', exact: true }).click()
+    await first.getByRole('button', { name: 'New session', exact: true }).click()
     check('the agent chosen as default is selected after the app restarts',
       (await first.locator('.new-page').getByRole('radio', { name: /^Shell/ }).getAttribute('aria-checked')) === 'true')
   } finally {

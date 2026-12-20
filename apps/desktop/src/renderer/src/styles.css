@@ -1737,6 +1737,7 @@ button.p-branch:hover { text-decoration: underline; }
 .pane-account { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
 .options-chip.account-chip.on, .options-chip.worktree-chip.on { background: var(--off-soft); border-color: var(--line); color: var(--ink); }
 .branch-icon { vertical-align: -1px; }
+.plus-icon { vertical-align: -.13em; }
 .options-chip.worktree-chip:disabled { opacity: .45; cursor: default; }
 /* Sessions that finished or asked for the user while they were not looking: bold, in the list and on the tab. */
 .session.unread .s-title, .tab.unread .tab-title { font-weight: 700; color: var(--ink); }

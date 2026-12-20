@@ -36,6 +36,7 @@ import {
 } from '@oyakata/core'
 import type { FileContentMatch, FileContentSearch, WorktreeList } from '../../shared/api'
 import { AgentMark, STATUS_ICON } from './agentMark'
+import { PlusIcon } from './badges'
 import { matchAppShortcut } from './shortcutChoices'
 import { menuKeys, MenuItem, MenuList } from './agents'
 import { conversationKey, HISTORY_STEP } from './history'
@@ -767,7 +768,7 @@ export function JumpPalette(props: {
             onMouseEnter={() => setIndex(count - 1)}
             onMouseDown={(e) => { e.preventDefault(); choose(count - 1) }}
           >
-            <span className="palette-mark" aria-hidden>＋</span>
+            <span className="palette-mark" aria-hidden><PlusIcon /></span>
             <span className="palette-title">{t('Create worktree {name}', { name: create.name })}</span>
             <span className="palette-meta">{folderName(create.root)}</span>
           </li>

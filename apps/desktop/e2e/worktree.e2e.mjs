@@ -174,7 +174,7 @@ const newSessionIn = async (title) => {
   // The project's ＋ shows when the pointer is on its heading.
   const head = page.locator('.sidebar .project', { has: page.locator('.session', { hasText: title }) }).locator('.project-head')
   await head.hover()
-  await head.locator('.row-action', { hasText: '＋' }).click()
+  await head.getByRole('button', { name: 'New session in' }).click()
   await page.locator('.new-page').waitFor({ timeout: 5000 })
 }
 const worktreeChip = page.locator('.new-page .worktree-chip')
