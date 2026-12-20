@@ -38,6 +38,7 @@ import { ChipMenu, MenuItem, MenuList, SessionOptionsChips, useAgentCheck, useAg
 import { AgentMark, BranchIcon } from './agentMark'
 import { AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { useHalfPane } from './halfPane'
+import { useMissingGitHint } from './gitHead'
 import { t } from './i18n'
 import { useSendWithModifierEnter } from './sendKeyChoice'
 import { MissingAgentNote, useMissingAgent, missingMessage } from './missingAgent'
@@ -170,6 +171,7 @@ export function NewSessionPage(props: {
     if (session.cwd) void window.oyakata.worktreeStartingPoints(session.cwd).then(setPoints)
   }
   const repository = trees === undefined ? undefined : (trees?.root ?? null)
+  const gitHint = useMissingGitHint(!!session.cwd && repository === null)
   const worktree = Boolean(session.useWorktree) && typeof repository === 'string'
   // A folder outside git switches it off: it would read as off, yet be tried on starting.
   const { useWorktree } = session
@@ -465,7 +467,7 @@ export function NewSessionPage(props: {
               scrolls
               className={`worktree-chip ${worktree || inTree ? 'on' : ''}`}
               disabled={!repository || starting}
-              title={repository === null ? t('A worktree needs a folder in a git repository') : t('Worktree')}
+              title={gitHint ?? (repository === null ? t('A worktree needs a folder in a git repository') : t('Worktree'))}
               label={
                 <>
                   <BranchIcon /> {worktree ? t('New worktree') : inTree ? folderName(inTree.path) : t('Worktree')}

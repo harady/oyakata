@@ -786,6 +786,7 @@ export interface OyakataApi {
   worktreeOf(folder: string): Promise<SessionWorktree | null>
   codexWorktreePlan(sessionId: string, target: string): Promise<CodexWorktreePlan | null>
   moveCodexWorktree(sessionId: string, target: string, revision: string): Promise<CodexWorktreeResult>
+  gitMissing(): Promise<boolean>
   /** What a folder has checked out now (see GitHead), or null outside git. */
   gitHead(folder: string): Promise<GitHead | null>
   /** Of these folders, the ones that are not there. */
