@@ -42,17 +42,18 @@ const project = join(userData, 'projects', 'frontend')
 mkdirSync(project, { recursive: true })
 const fake = join(userData, 'fake-claude.mjs')
 writeFileSync(fake, standIn)
-// A shell that shows a full-screen screen, as vim does, until it is sent q.
+// A shell that shows a full-screen screen, as vim does, until it is sent q. It writes the bytes as they are:
+// Node's own console output turns them into console calls on Windows, which drop the other screen.
 const received = join(userData, 'full-screen-keys.log')
 const shell = join(userData, 'full-screen-shell.mjs')
 writeFileSync(shell, `
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, writeSync } from 'node:fs'
 process.stdin.setRawMode?.(true)
 process.stdin.setEncoding('utf8')
-process.stdout.write('\\x1b[?1049hA FULL SCREEN PROGRAM')
+writeSync(1, '\\x1b[?1049hA FULL SCREEN PROGRAM')
 process.stdin.on('data', (d) => {
   appendFileSync(${JSON.stringify(received)}, JSON.stringify(d) + '\\n')
-  if (d === 'q') process.stdout.write('\\x1b[?1049lBack at the prompt\\r\\n')
+  if (d === 'q') writeSync(1, '\\x1b[?1049lBack at the prompt\\r\\n')
 })
 `)
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
