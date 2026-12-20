@@ -222,11 +222,8 @@ try {
   const pane = (title) => page.locator('.pane', { has: page.locator('.tab', { hasText: title }) })
   const show = async (id, title) => {
     const tab = pane(title).locator('.tab', { hasText: title })
-    await tab.click()
-    if (!(await until(async () => (await tab.getAttribute('aria-selected')) === 'true', 3000))) {
-      console.log('again', title, await tab.boundingBox())
-      await tab.click()
-    }
+    // Pressed again, the tab shown already would be renamed.
+    if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click()
     await page.locator(`.chat[data-session-id="${id}"]`).waitFor()
   }
   const resting = (title) => until(async () => (await pane(title).locator('.composer .stop').count()) === 0)
