@@ -234,6 +234,8 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
   e.stream = runsChatOnly(session)
   e.released = undefined
   e.exit = undefined
+  // A new process, its end not seen yet (an adopted one prints it again when it is drawn).
+  e.agentEnded = e.agentEndedTail = undefined
   d.awaitingReplay = false
   d.replayCompleted = undefined
   d.claudeDraftCancelAt = undefined

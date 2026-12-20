@@ -4,7 +4,7 @@ import { Terminal } from '@xterm/xterm'
 import { quietSelectionRedraws } from './xtermQuietSelection'
 import { muteReplayReplies } from './xtermReplayInput'
 import type { TerminalLink } from './chatTerminal'
-import { claudePermissionOnScreen, isTerminalShiftEnter, isTerminalYenKey, osc52Text, terminalClipboardWrites, claudeInputEmpty, claudeInputTyped, codexInputEmpty, selectorOpen, type Session } from '@oyakata/core'
+import { claudePermissionOnScreen, isTerminalShiftEnter, readAgentEndedMark, isTerminalYenKey, osc52Text, terminalClipboardWrites, claudeInputEmpty, claudeInputTyped, codexInputEmpty, selectorOpen, type Session } from '@oyakata/core'
 import type { TerminalSize } from '../../shared/api'
 import { t } from './i18n'
 import { droppedFiles } from './files'
@@ -73,6 +73,11 @@ export function drawOutput(id: string, e: Entry, d: Drawing, data: string, again
   } else if (d.awaitingReplay) {
     // Live data sent just before the page parked is also in the replay.
     return
+  }
+  if (e.vendor !== 'shell' && !e.agentEnded) {
+    const read = readAgentEndedMark(e.agentEndedTail ?? '', data)
+    if (read.seen) e.agentEnded = true
+    e.agentEndedTail = read.seen ? undefined : read.tail
   }
   const first = firstMessages.get(id)
   if (first) first.lastOutputAt = Date.now()
@@ -234,9 +239,9 @@ export function makeDrawing(session: Session, e: Entry): Drawing {
   term.attachCustomKeyEventHandler((e) => {
     // An agent's prompt takes Alt+Enter (ESC, then Enter) as a new line, where a plain Enter sends the
     // message and a terminal gives Shift+Enter the same code as Enter. A shell keeps Shift+Enter as it was,
-    // and so does the shell an agent leaves open in its pane (the entry's status says it has exited).
+    // and so does the shell an agent leaves open in its pane (the terminal printed that the agent ended).
     // Only the key's press is changed, so the terminal's own Enter is not sent after it.
-    if (session.vendor !== 'shell' && e.status !== 'exited' && isTerminalShiftEnter(e) && !composing.has(session.id)) {
+    if (session.vendor !== 'shell' && !e.agentEnded && isTerminalShiftEnter(e) && !composing.has(session.id)) {
       if (e.type === 'keydown') {
         e.preventDefault()
         term.input('\x1b\r', true)
