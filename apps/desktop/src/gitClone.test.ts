@@ -206,3 +206,35 @@ test('a folder that something else took the place of is not taken away, on failu
     assert.equal(readFileSync(join(into, 'swapped'), 'utf8'), 'not made by the clone', how)
   }
 })
+
+test('a folder swapped while its removal waits (in use) is not taken away by the retry', async () => {
+  const into = parent('busy-then-swapped')
+  let calls = 0
+  const remove = (path: string) => {
+    calls++
+    // The first try finds the folder in use; while it waits, something else takes the name.
+    rmSync(path, { recursive: true })
+    writeFileSync(path, 'someone else')
+    throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+  }
+  const start: CloneStart = () => ({ onOutput: () => {}, onEnd: (l) => { setImmediate(() => l(128)) }, kill: () => {} })
+  const result = await cloneRepository('https://github.com/o/busy.git', into, quiet, start, remove).done
+  assert.equal(result.ok, false)
+  assert.equal(calls, 1)
+  assert.equal(readFileSync(join(into, 'busy'), 'utf8'), 'someone else')
+})
+
+test('a folder in use is tried again, and taken away once it is free', async () => {
+  const into = parent('busy-then-free')
+  let calls = 0
+  const remove = (path: string, retries: number) => {
+    calls++
+    assert.equal(retries, 0)
+    if (calls === 1) throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+    removeFolderSync(path)
+  }
+  const start: CloneStart = () => ({ onOutput: () => {}, onEnd: (l) => { setImmediate(() => l(128)) }, kill: () => {} })
+  assert.equal((await cloneRepository('https://github.com/o/free.git', into, quiet, start, remove).done).ok, false)
+  assert.equal(calls, 2)
+  assert.equal(existsSync(join(into, 'free')), false)
+})

@@ -43,7 +43,7 @@ export interface RunningClone {
 }
 
 /** Clones `address` into a new folder in `parent`, named after the repository. Refuses a folder that is there already. */
-export function cloneRepository(address: unknown, parent: unknown, onProgress: (p: CloneProgress) => void, start: CloneStart): RunningClone {
+export function cloneRepository(address: unknown, parent: unknown, onProgress: (p: CloneProgress) => void, start: CloneStart, remove: (path: string, retries: number) => void = removeFolderSync): RunningClone {
   const refuse = (error: string): RunningClone => ({ done: Promise.resolve({ ok: false, error }), cancel: () => {} })
   const taken = cloneAddress(address)
   if (!taken.ok) return refuse(REASON[taken.reason] ?? REASON.invalid!)
@@ -75,11 +75,18 @@ export function cloneRepository(address: unknown, parent: unknown, onProgress: (
     const clean = () => {
       // Only the folder this started, and only inside the folder asked for.
       if (!resolve(folder).startsWith(into.endsWith(sep) ? into : into + sep)) return
-      try {
-        const now = lstatSync(folder, { bigint: true, throwIfNoEntry: false })
-        if (!now || !now.isDirectory() || now.dev !== made.dev || now.ino !== made.ino) return
-        removeFolderSync(folder, 5)
-      } catch { /* left for the person: the message says where */ }
+      // Tried again while Windows says it is in use, and each time it is the folder made that is looked at again:
+      // what took its place while waiting is not taken away.
+      for (let tried = 0; tried < 6; tried++) {
+        try {
+          const now = lstatSync(folder, { bigint: true, throwIfNoEntry: false })
+          if (!now || !now.isDirectory() || now.dev !== made.dev || now.ino !== made.ino) return
+          return remove(folder, 0)
+        } catch {
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, (tried + 1) * 100)
+        }
+      }
+      // Still in use: left for the person.
     }
     const fail = (error: string) => { clean(); finish({ ok: false, error, ...(cancelled ? { cancelled: true } : {}) }) }
     child = start(cloneArgs(taken.url, folder), into)
