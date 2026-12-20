@@ -4,8 +4,32 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.22] - 2026-12-20
+
 ### Added
-- A Claude session shows a bar in the last 3 days before the Claude sign-in ends, once a day: it says the date, and **Sign in** starts the usual sign-in. Nothing new runs on a timer; it reads the answer of the sign-in check the app already has.
+- The Changes panel has one main button for the next Git step: Commit, Pull, Push or Create pull request. **Pull** only fast-forwards: it never merges or rebases, and says why when it cannot.
+- When a Git hook stops a commit, the end of its output is shown, and **Ask the agent to fix this** puts it in the message box, unsent.
+- In a permission card, the arrow beside **No** opens a field to say why; **Decline with reason** sends it with the answer. This works with Claude Code, and with Codex sessions that run in a terminal.
+- The keys 1 to 9 pick an option of a question card, while no text box is in use and no message is being written.
+- Text selected in a terminal can be quoted into the chat's message box with **Add to chat**.
+- A project in the sidebar can be pinned to the top or archived, from the right-click menu of its heading. Archiving deletes nothing.
+- A tab of the built-in browser that makes sound shows a speaker; press it to mute that tab only.
+- **Settings → General → Updates → Automatic updates** chooses between downloading automatically (as before), being told only, and off.
+- A Claude session shows a bar in the last 3 days before the Claude sign-in ends, once a day. It says the date, and **Sign in** starts the usual sign-in. It needs a Claude Code that names the date.
+
+### Changed
+- In an agent's terminal, Shift+Enter is sent as Alt+Enter, which agents take as a new line, instead of sending the message. A plain shell is as before.
+- On a computer with only one of Claude Code, Codex, Grok Build and Antigravity installed, the first New session page has that one chosen.
+- An agent hidden from the usage bar is no longer asked for its usage, unless an active bot needs it for its limit.
+- On macOS, shortcuts are shown with the Mac's signs (⇧⌘L), the menu bar is in the app's language and has **Settings…** and **Full Screen**, and the texts say "this Mac". Switching to the terminal is Control+`, and Command+` is left to macOS.
+- The notes on pull requests from a fork, on opening links in the other browser and on hidden usage say what the app does.
+
+### Fixed
+- On Linux, the .deb and the .rpm name the sound and graphics libraries the app needs, so it also starts on a system installed without a desktop.
+- The plus of **New session** and other buttons is drawn, so it shows on Linux systems without an East Asian font.
+- When Codex cannot be reached for its usage, the last reading stays, marked as old, with the time it was read.
+- In a narrow pane, the name of an agent on the New session page is no longer cut by the note beside it.
+- Uninstalling on Windows no longer leaves an empty folder.
 
 ## [0.1.21] - 2026-12-20
 
