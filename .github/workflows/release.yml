@@ -395,7 +395,7 @@ jobs:
       # published, they are added to the draft only when all three show their first screen.
       - name: Start the Linux files on older systems
         if: steps.chosen.outputs.run == 'true' && matrix.system == 'linux'
-        run: scripts/linux-start-check.sh apps/desktop/dist "${{ runner.temp }}/start-check"
+        run: bash scripts/linux-start-check.sh apps/desktop/dist "${{ runner.temp }}/start-check"
       - name: Keep the pictures of the start
         if: always() && steps.chosen.outputs.run == 'true' && matrix.system == 'linux'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
