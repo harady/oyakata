@@ -13,7 +13,7 @@ test('the macOS menu bar is in the app’s language, with the same items in each
   const ja = items(macMenuBar('ja', 'Oyakata'))
   assert.deepEqual(ja.map((i) => i.role), en.map((i) => i.role))
   // An item without a label would be named by Electron, in English.
-  for (const item of en) assert.ok(item.label, item.role)
+  for (const item of en) assert.ok(item.label, `no label: ${item.role}`)
   for (const item of ja.slice(1)) assert.match(item.label ?? '', /[\u3040-\u30ff\u4e00-\u9fff]/)
 })
 
