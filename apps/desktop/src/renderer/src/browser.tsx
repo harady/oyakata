@@ -157,6 +157,23 @@ function zoomOf(pageId: string): number {
   return (fitFactors.get(pageId) ?? 1) * (userZooms.get(pageId) ?? 1)
 }
 
+/**
+ * The engine shares one zoom per site and profile, so a page of the same site shown beside this one is zoomed with
+ * it: its own zoom follows, so that the zoom it shows is the zoom it has. (Pages of another profile do not share it.)
+ */
+function followZoom(pageId: string, zoom: number): void {
+  const origin = browserOrigin(navs.get(pageId)?.url ?? '')
+  const partition = views.get(pageId)?.getAttribute('partition')
+  if (origin === null) return
+  for (const [id, view] of views) {
+    if (id === pageId || !ready.has(id) || browserOrigin(navs.get(id)?.url ?? '') !== origin || view.getAttribute('partition') !== partition || !shownPageView(id)) continue
+    if (zoom === 1) userZooms.delete(id)
+    else userZooms.set(id, zoom)
+    fitFactors.delete(id)
+  }
+  zoomListeners.tell()
+}
+
 /** Steps this page's own zoom (null: back to 100%). */
 function stepPageZoom(pageId: string, step: 1 | -1 | null): void {
   const view = views.get(pageId)
@@ -167,17 +184,8 @@ function stepPageZoom(pageId: string, step: 1 | -1 | null): void {
   else if (step === -1) next = [...ZOOM_STEPS].reverse().find((z) => z < now - 0.004) ?? 0.25
   if (next === 1) userZooms.delete(pageId)
   else userZooms.set(pageId, next)
-  // The engine shares one zoom per site, so a page of the same site shown beside this one is zoomed with it:
-  // its own zoom follows, so that the zoom it shows is the zoom it has.
   const origin = browserOrigin(navs.get(pageId)?.url ?? '')
-  if (origin !== null) {
-    for (const [id] of views) {
-      if (id === pageId || !ready.has(id) || browserOrigin(navs.get(id)?.url ?? '') !== origin || !shownPageView(id)) continue
-      if (next === 1) userZooms.delete(id)
-      else userZooms.set(id, next)
-      fitFactors.delete(id)
-    }
-  }
+  followZoom(pageId, next)
   zoomListeners.tell()
   if (origin !== null && shrinkSites.has(origin)) void fitPageWidth(view, true, pageId)
   else {
@@ -524,7 +532,10 @@ function PageFrame(props: { page: BrowserPage; partition: string; rect: Rect | n
   useEffect(() => {
     const view = views.get(page.id)
     if (!shown || !view || !ready.has(page.id) || nav.loading || shrinkRef.current || shrunk.current) return
-    view.setZoomFactor(userZooms.get(page.id) ?? 1)
+    const own = userZooms.get(page.id) ?? 1
+    view.setZoomFactor(own)
+    // Another page of the site already shown has the engine's zoom changed under it: it follows this page's.
+    followZoom(page.id, own)
   }, [page.id, shown, nav.url, nav.loading])
   const r = props.rect
   const lastRect = useRef<Rect | null>(null)

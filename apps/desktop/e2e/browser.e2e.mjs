@@ -397,6 +397,9 @@ try {
     await zoomChip(110).isVisible() && Math.abs((await inPage(cached, 'window.innerWidth')) - paneWidth / 1.1) < 3), String(await inPage(cached, 'window.innerWidth')))
   const homeChip = win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Home page' }) }).getByRole('button', { name: 'Reset zoom (110%)' })
   check('the app keeps its zoom, and the same site shown beside it shows the zoom it has', (await win.evaluate(() => window.devicePixelRatio)) === appRatio && await until(win, async () => await homeChip.isVisible() && Math.abs((await inPage(home, 'window.innerWidth')) - otherWidth / 1.1) < 3))
+  await inPage(home, 'location.reload(), true')
+  check('a same-site page that loads beside a zoomed one keeps both zoom and chip in step', await until(win, async () =>
+    await homeChip.isVisible() && await zoomChip(110).isVisible() && Math.abs((await inPage(home, 'window.innerWidth')) - otherWidth / 1.1) < 3 && Math.abs((await inPage(cached, 'window.innerWidth')) - paneWidth / 1.1) < 3))
   await keyInPage(cached, '=')
   check('a second step shows 125%', await until(win, async () => await zoomChip(125).isVisible() && Math.abs((await inPage(cached, 'window.innerWidth')) - paneWidth / 1.25) < 3))
   await keyInPage(cached, '-')
