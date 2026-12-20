@@ -8,6 +8,7 @@ import { streamInputUnderWay, streamTasks } from './claudeStreamSessions'
 import { codexServerIdle } from './codexAppServerSessions'
 import { movingSessions, ptys, sendStatePatch, sessionFolders, starting, statuses, stops, unconfirmedCodex } from './mainContext'
 import { isLocalPath } from './pathChecks'
+import { mailNotStartedAgain } from './sessionMail'
 import { runsHere, type SessionRuntime, stopCodexProcess, stopSession } from './sessionRuntime'
 import { workLocationPlan, sameFolder } from './worktrees'
 
@@ -31,7 +32,11 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     // of the turn would be given and refused, were the turn to end meanwhile.
     if (claude && claudeBusy(id)) return { ok: false, error: CLAUDE_BUSY }
     const move = claude ? moveClaude : moveCodex
-    const moving = move(id, target, revision).finally(() => movingSessions.delete(id))
+    const moving = move(id, target, revision).finally(() => {
+      movingSessions.delete(id)
+      // A move opens a Codex chat again itself; the page does a Claude Code one.
+      if (!claude && !ptys.has(id)) mailNotStartedAgain(id)
+    })
     movingSessions.set(id, moving)
     return moving
   })
@@ -95,7 +100,10 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     if (await claudeInOwnWorktree(original.vendorSessionId)) return { ok: false, error: 'Claude is in a worktree it entered by itself. Ask it to leave that worktree, then try again.' }
     if (claudeBusy(id)) return { ok: false, error: CLAUDE_BUSY }
     const running = ptys.has(id)
-    if (!(await stopSession(id))) return { ok: false, error: 'Claude did not stop in time, so the conversation was not moved. Once it has, restart it from the pane header.' }
+    if (!(await stopSession(id, running))) {
+      mailNotStartedAgain(id)
+      return { ok: false, error: 'Claude did not stop in time, so the conversation was not moved. Once it has, restart it from the pane header.' }
+    }
     // Looked at again with nothing running there: a last change stays with the folder it was made in.
     const plan = await changed()
     const moved = !!plan && await keepMoved(id, plan)

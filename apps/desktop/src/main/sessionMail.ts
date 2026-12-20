@@ -238,6 +238,12 @@ const waitsForStart = new Set<string>()
  * again, so nothing held for them is lost, and their watchers keep watching.
  */
 const restarting = new Set<string>()
+/**
+ * Sessions the app stopped only to start them again (moved to a worktree, rewound, restarted), till
+ * they run: nothing held for them is lost, what they watch is told them once they do, and their
+ * watchers keep watching.
+ */
+const startsAgain = new Set<string>()
 let expiry: ReturnType<typeof setTimeout> | undefined
 /** Sessions that refused a message in the middle of a turn: what waits for them goes once the turn is over. */
 const noSteer = new Set<string>()
@@ -575,7 +581,7 @@ async function deliver(sessionId: string): Promise<boolean> {
   if (!p || !queue?.length || typing.has(sessionId) || going || !ready) return false
   const status = p.status(sessionId)
   // Held across a restart for one not running again yet: it waits for it to start.
-  if (waitsForStart.has(sessionId) && (status === undefined || status === 'not-started')) return false
+  if ((waitsForStart.has(sessionId) || startsAgain.has(sessionId)) && (status === undefined || status === 'not-started')) return false
   if (status === undefined || status === 'not-started' || status === 'exited' || p.agentEnded(sessionId)) {
     lost(sessionId)
     return false
@@ -814,7 +820,10 @@ export function mailStatusChanged(sessionId: string, status: SessionStatus, turn
   else if (turnFailed) sendWaits.boundary(sessionId, 'oyakata: the receiving turn failed or was interrupted')
   else if (boundary === 'finished') sendWaits.boundary(sessionId)
   // Running again (or ended at once): what waited for it goes as usual.
-  if (status !== 'not-started' && waitsForStart.delete(sessionId)) expireLater()
+  if (status !== 'not-started') {
+    const waited = startsAgain.delete(sessionId)
+    if (waitsForStart.delete(sessionId) || waited) expireLater()
+  }
   // A turn over: the next may take a message mid-turn again.
   if (status !== 'working') {
     noSteer.delete(sessionId)
@@ -920,17 +929,21 @@ function tell(to: string, text: string): void {
   const receiver = parts?.state()?.sessions.find((s) => s.id === to)
   const status = parts?.status(to)
   if (!receiver || receiver.vendor === 'shell' || going) return
-  if (!waitsForStart.has(to) && !restarting.has(to) && (status === undefined || status === 'exited' || parts?.agentEnded(to))) return
+  if (!waitsForStart.has(to) && !startsAgain.has(to) && !restarting.has(to) && (status === undefined || status === 'exited' || parts?.agentEnded(to))) return
   held.set(to, [...(held.get(to) ?? []), { id: newMailId(), text, at: Date.now(), order: heldOrder++ }])
   keep()
+  if (startsAgain.has(to)) expireLater()
   void deliver(to)
 }
 
-/** A session stopped (its process ended, or it was removed): what was held for it is not delivered. */
-export function mailSessionStopped(sessionId: string): void {
+/**
+ * A session stopped (its process ended, or it was removed): what was held for it is not delivered.
+ * With `again`, the app stopped it only to start it again: it waits for that (see startsAgain).
+ */
+export function mailSessionStopped(sessionId: string, again = false): void {
   // The app going stops them all (the session host left running, or ended): nothing is lost by it.
   if (going) return
-  sendWaits.stopped(sessionId)
+  sendWaits.stopped(sessionId, again)
   started.delete(sessionId)
   lastStatus.delete(sessionId)
   compactingNow.delete(sessionId)
@@ -943,10 +956,15 @@ export function mailSessionStopped(sessionId: string): void {
   letGo(sessionId)
   // Ended with the session host, to start again: it goes on watched, and what is held waits for it.
   // A compaction asked of it is not: it would go to a conversation started over.
-  if (restarting.has(sessionId)) {
+  if (restarting.has(sessionId) || again) {
     if (!typing.has(sessionId)) compactionLost(sessionId)
+    if (again) {
+      startsAgain.add(sessionId)
+      expireLater()
+    }
     return
   }
+  startsAgain.delete(sessionId)
   waitsForStart.delete(sessionId)
   // It will not finish a turn now: its watchers are told so and let go, and what it watched is let go.
   const watchers = watches.take(sessionId)
@@ -958,6 +976,11 @@ export function mailSessionStopped(sessionId: string): void {
   }
   if (held.has(sessionId) && !typing.has(sessionId)) lost(sessionId)
   if (!typing.has(sessionId)) compactionLost(sessionId)
+}
+
+/** A session stopped only to start again did not start after all: it counts as stopped. */
+export function mailNotStartedAgain(sessionId: string): void {
+  if (startsAgain.has(sessionId)) mailSessionStopped(sessionId)
 }
 
 /** The session host is about to be restarted, ending these sessions, which start again (see restarting). */
@@ -1308,7 +1331,7 @@ function expireLater(): void {
   expiry = undefined
   if (going) return
   let first = Infinity
-  for (const id of waitsForStart) for (const m of held.get(id) ?? []) first = Math.min(first, m.at)
+  for (const id of [...waitsForStart, ...startsAgain]) for (const m of held.get(id) ?? []) first = Math.min(first, m.at)
   if (first === Infinity) return
   expiry = setTimeout(expire, Math.max(0, first + KEPT_MAIL_MAX_AGE_MS - Date.now()) + 1000)
 }
@@ -1318,7 +1341,7 @@ function expire(): void {
   expiry = undefined
   const now = Date.now()
   const sessions = parts?.state()?.sessions ?? []
-  for (const id of [...waitsForStart]) {
+  for (const id of new Set([...waitsForStart, ...startsAgain])) {
     const queue = held.get(id) ?? []
     const old = queue.filter((m) => now - m.at > KEPT_MAIL_MAX_AGE_MS)
     const young = queue.filter((m) => now - m.at <= KEPT_MAIL_MAX_AGE_MS)

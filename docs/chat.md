@@ -58,6 +58,7 @@ To keep a Claude Code or Codex chat's work apart after it has begun, right-click
 - Nothing is copied between the folders. Both must be on the same commit, with no uncommitted changes.
 - Wait until the agent has finished, background work included.
 - A worktree that was made for the chat stays when the chat moves out of it.
+- What the chat watches with `oyakata session watch`, and what watches it, goes on after the move.
 - Claude Code's rewind leaves files from before the move as they are. The chat tells you when it does.
 
 ## What differs between agents

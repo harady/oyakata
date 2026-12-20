@@ -6,7 +6,7 @@ import { copyFile, mkdir, stat } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { freemem, homedir, totalmem } from 'node:os'
 import { basename, join } from 'node:path'
-import { acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
+import { acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, FOLDER_NOT_TRUSTED, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
 import type { AgentEvent, AppInfo, SpawnReply, SpawnRequest } from '../../shared/api'
 import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
@@ -55,6 +55,7 @@ import { finishFileSaves, HOST_END_WAIT_MS, hostState, quitAfterFileSaves, resta
 import { lookNow as lookAtScheduledTasks } from '../scheduledTasks'
 import { claudeMessageName, grokRecordSaid, userEnv } from '../sessionHooks'
 import { adoptable, foundTerminalPids, keepOnlySessions } from '../sessionHost'
+import { mailNotStartedAgain } from '../sessionMail'
 import { agentEndedHere, createSessionRuntime, killSession, sleepHiddenWorktree, stopSession } from '../sessionRuntime'
 import { findGitBash, hasWindowsWslShell } from '../shellLaunch'
 import { countAgentStart } from '../telemetry'
@@ -619,6 +620,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     void started.then((r) => {
       if (!r.ok && !ptys.has(req.sessionId) && (stops.get(req.sessionId) ?? 0) === stopsAt) {
         exitedSessions.add(req.sessionId)
+        // One waiting for its folder to be trusted starts once it is.
+        if (r.error !== FOLDER_NOT_TRUSTED) mailNotStartedAgain(req.sessionId)
         // Shown in its pane only: kept for when it is asked about later.
         console.warn(`${req.sessionId} (${req.vendor}${req.stream ? ', chat' : ''}${req.adopt ? ', taken up' : ''}) did not start: ${r.error ?? 'no reason given'}`)
       }

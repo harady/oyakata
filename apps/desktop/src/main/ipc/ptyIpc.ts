@@ -5,7 +5,7 @@ import { appWindows, ptys, terminalSizes, terminalWindows, viewers, windowOf } f
 /** What the terminals' ipc needs of index.ts: stopping a session, and letting a hidden worktree's terminals sleep. */
 export interface PtyIpcDeps {
   hiddenWindow: boolean
-  killSession: (sessionId: string) => void
+  killSession: (sessionId: string, again: boolean) => void
   stopSession: (sessionId: string) => Promise<boolean>
   sleepHiddenWorktree: (sessionId: string, path: string) => string[]
 }
@@ -59,7 +59,7 @@ export function registerPtyIpc(ipcMain: IpcMain, { hiddenWindow, killSession, st
   ipcMain.handle('pty:detached-terminals', () => [...terminalWindows.keys()])
   ipcMain.handle('pty:sleep-worktree', (e, sessionId: unknown, path: unknown) =>
     windowOf(e.sender) && typeof sessionId === 'string' && typeof path === 'string' ? sleepHiddenWorktree(sessionId, path) : [])
-  ipcMain.on('pty:kill', (_e, sessionId: string) => killSession(sessionId))
+  ipcMain.on('pty:kill', (_e, sessionId: string, again?: unknown) => killSession(sessionId, again === true))
   // Stopped, and the process waited for: its folder is let go of (Windows will not delete a folder in use).
-  ipcMain.handle('pty:stop', (_e, sessionId: string) => stopSession(sessionId))
+  ipcMain.handle('pty:stop', (_e, sessionId: string, again?: unknown) => stopSession(sessionId, again === true))
 }

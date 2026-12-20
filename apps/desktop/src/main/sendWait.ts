@@ -65,9 +65,10 @@ export class SendWaits {
     this.pending.get(id)?.finish({ ok: false, message: 'oyakata: delivery of the message could not be confirmed' })
   }
 
-  stopped(session?: string): void {
+  /** With `again`, the session starts again: a message still held for it is waited for as before. */
+  stopped(session?: string, again = false): void {
     for (const wait of this.pending.values()) {
-      if (!session || wait.target === session || wait.caller === session) {
+      if (!session || (wait.target === session && !(again && !wait.answer)) || wait.caller === session) {
         wait.finish({ ok: false, message: 'oyakata: the session or app stopped before the command finished' })
       }
     }

@@ -60,3 +60,19 @@ test('failed delivery, failed turn, and stopping either session or the app end t
     assert.equal(reply.exitCode, undefined)
   }
 })
+
+test('a session stopped to start again keeps the wait for a message still held, not one it was answering', async () => {
+  const waits = new SendWaits()
+  const answering = waits.open('answering', 'worker', 'sender', 1)
+  const held = waits.open('held', 'worker', 'sender', 1)
+  const asked = waits.open('asked', 'another', 'worker', 1)
+  waits.attempting(['answering'], reader('cut off'))
+  waits.taken('answering')
+  waits.stopped('worker', true)
+  assert.equal((await answering).ok, false)
+  assert.equal((await asked).ok, false)
+  waits.attempting(['held'], reader('after the restart'))
+  waits.taken('held')
+  waits.boundary('worker')
+  assert.deepEqual(await held, { ok: true, message: 'after the restart' })
+})
