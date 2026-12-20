@@ -13,8 +13,8 @@ test('only the builds that publish a release are given the usage token', () => {
   // one signed through SignPath, the macOS one and the others), never to a build made only to look at.
   const steps = workflow.split(/\n\s+- name: /).slice(1)
   const given = steps.filter((s) => s.includes(passed)).map((s) => s.split(/\r?\n/)[0])
-  assert.deepEqual(given, ['Build Windows to be signed', 'Build and publish', 'Build, sign, notarize and publish macOS'])
-  assert.equal(workflow.split(passed).length, 4)
+  assert.deepEqual(given, ['Build Windows to be signed', 'Build and publish', 'Build, sign, notarize and publish macOS', 'Build the Linux files for a release'])
+  assert.equal(workflow.split(passed).length, 5)
   // The Windows on Arm build both publishes and only builds, in one step: only when publishing.
   const whenPublishing = `${name}: \${{ needs.draft.outputs.publish == 'true' && secrets.${name} || '' }}`
   assert.deepEqual(steps.filter((s) => s.includes(whenPublishing)).map((s) => s.split(/\r?\n/)[0]), ['Build and publish Windows on Arm'])
