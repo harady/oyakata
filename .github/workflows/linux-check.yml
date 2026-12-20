@@ -80,6 +80,11 @@ jobs:
           ls -l /etc/apparmor.d/ 2>&1 | grep -i oyakata || echo "no AppArmor profile named Oyakata"
           command -v oyakata || echo "no oyakata on the PATH"
           ls /usr/share/applications | grep -i oyakata || echo "no menu entry"
+      - name: Let a container behave as Fedora does
+        if: matrix.form == 'rpm'
+        # The machine is Ubuntu 24.04, which keeps a program from making a user namespace unless an AppArmor
+        # profile allows it; Fedora does not. The deb job keeps the restriction: it is what its profile is for.
+        run: sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || echo "could not change it"
       - name: Start it, see the sandbox, take a picture
         run: |
           out="$RUNNER_TEMP/pictures"; mkdir -p "$out"
