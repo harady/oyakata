@@ -11,6 +11,7 @@
 
 import { attentionFrom, type CodexGoalChange, DelegatedTurns, notificationDelivery, vendorById, withAttentionMarks, type AppSettings, type AppState, type Attention, type AttentionMarks, type SessionStatus, type VendorId } from '@oyakata/core'
 import { basename } from 'node:path'
+import type { SessionAnnouncement } from '../shared/api'
 
 /** What is known of a session, from the app's state. */
 interface SessionFacts {
@@ -44,6 +45,8 @@ const yourTurnAt = new Map<string, number>()
 const TIMED: readonly VendorId[] = ['claude', 'codex', 'antigravity']
 const lastActive = new Map<string, number>()
 const lastNotified = new Map<string, number>()
+const pendingAnnouncements = new Map<string, Attention>()
+let announcementTimer: ReturnType<typeof setTimeout> | undefined
 /** Sessions at work for another agent (see sessionMail.ts, which says so). */
 export const delegated = new DelegatedTurns()
 /** Whether the state has been read once: until then, the marks it holds are taken as they are. */
@@ -53,6 +56,7 @@ let hooks: {
   /** Whether the person can see the session now (shown, with the window in front). */
   looking: (sessionId: string) => boolean
   notify: (note: AttentionNote) => void
+  announce?: (changes: SessionAnnouncement[]) => void
   /** The phones that asked are told too (see mobilePush in mobile.ts). */
   push?: (note: AttentionNote) => void
   sound: () => void
@@ -168,8 +172,27 @@ export function sendPhoneLine(id: string, text: string, terminal: { write(data: 
   return true
 }
 
+// Batch nearby changes into one live-region update. Bound the wait from the first change
+// so a steady stream of requests cannot keep postponing the announcement.
+function queueAnnouncement(id: string, reason: Attention): void {
+  if (!hooks?.announce) return
+  pendingAnnouncements.set(id, reason)
+  announcementTimer ??= setTimeout(() => {
+    announcementTimer = undefined
+    const changes: SessionAnnouncement[] = []
+    for (const [sessionId, reason] of pendingAnnouncements) {
+      const session = sessions.get(sessionId)
+      if (!session || session.archived || session.draft || !unread.has(sessionId) || hooks?.looking(sessionId)) continue
+      changes.push({ sessionId, title: session.title, reason })
+    }
+    pendingAnnouncements.clear()
+    if (changes.length) hooks?.announce?.(changes)
+  }, 300)
+}
+
 export function noteStatus(sessionId: string, before: SessionStatus, after: SessionStatus): void {
   if (!hooks) return
+  if (before !== after) pendingAnnouncements.delete(sessionId)
   let changed = false
   // A host first reports what was already on screen. An idle prompt as the process opens
   // likewise says nothing about when the last reply arrived.
@@ -192,7 +215,11 @@ export function noteStatus(sessionId: string, before: SessionStatus, after: Sess
       changed = true
     }
     // Its end is news for the agents; what it asks of the person is not.
-    if (personal || reason === 'needs-you') notifyOf(sessionId, session, reason)
+    if (personal || reason === 'needs-you') {
+      // A newly attached session can report a request that was already there.
+      if (before !== 'not-started' && session.vendor !== 'shell') queueAnnouncement(sessionId, reason)
+      notifyOf(sessionId, session, reason)
+    }
   }
   if (changed) hooks.changed()
 }

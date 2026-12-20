@@ -187,6 +187,7 @@ import { setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
 import { FileContentPalette, JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { YourTurn } from './yourTurn'
+import { SessionAnnouncements } from './sessionAnnouncements'
 import { itemsOf, useItemAsks, useItems, useItemsDone } from './items'
 import { ConversationVisits } from './conversationVisits'
 import { BrowserLayer, guestIdOf } from './browser'
@@ -1851,6 +1852,7 @@ export function App() {
 
   const view = (
     <div className={`app ${drag ? 'dragging' : ''} own-title-bar ${window.oyakata.platform === 'darwin' ? 'mac' : window.oyakata.platform === 'linux' ? 'linux' : ''}`}>
+      <SessionAnnouncements />
       {wb.color && <div className="window-band" data-color={wb.color} aria-hidden="true" />}
       <TopBar
         state={state}
