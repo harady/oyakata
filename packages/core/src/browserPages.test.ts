@@ -19,6 +19,7 @@ import {
   savedState,
   sessionsInLayout,
   setBrowserPage,
+  setBrowserPageMuted,
   setBrowserPageProfile,
   parseBrowserPages,
   setPaneSession,
@@ -129,6 +130,18 @@ test('a page is opened as a tab, follows where it goes, and is let go with its t
   const raw = JSON.parse(JSON.stringify(savedState(s)))
   raw.browserPages.push({ id: 'orphan', url: 'https://example.com' }, { id: 'bad id!', url: 'https://x.com' })
   assert.deepEqual(parseState(raw)!.browserPages?.map((p) => p.id), ['p1'])
+})
+
+test('a muted page stays muted as it goes on and when the app starts again', () => {
+  const { state: s1 } = openBrowserPage(createInitialState(), 'https://example.com', 'w1')
+  const muted = setBrowserPageMuted(s1, 'w1', true)
+  assert.equal(muted.browserPages![0]!.muted, true)
+  assert.equal(setBrowserPageMuted(muted, 'w1', true), muted)
+  assert.equal(setBrowserPageMuted(muted, 'gone', true), muted)
+  const moved = setBrowserPageProfile(setBrowserPage(muted, 'w1', { url: 'https://example.com/next', title: 'Next' }), 'w1', 'work1')
+  assert.equal(moved.browserPages![0]!.muted, true)
+  assert.deepEqual(setBrowserPageMuted(muted, 'w1', false).browserPages, s1.browserPages)
+  assert.deepEqual(parseBrowserPages([{ id: 'w1', url: '', muted: true }, { id: 'w2', url: '', muted: 'yes' }]), [{ id: 'w1', url: '', muted: true }, { id: 'w2', url: '' }])
 })
 
 test('a page keeps the profile it was opened in, and can move to another', () => {

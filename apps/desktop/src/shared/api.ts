@@ -902,6 +902,8 @@ export interface OyakataApi {
   /** A page of the app's browser asked to open a web page in a new window: it opens as a tab. */
   onBrowserOpen(cb: (url: string) => void): () => void
   onBrowserShortcut(cb: (guestId: number, action: BrowserShortcut) => void): () => void
+  /** A page of the app's browser began or stopped making sound. */
+  onBrowserAudible(cb: (guestId: number, audible: boolean) => void): () => void
   /** The keys chosen for shortcuts (settings.shortcutKeys), so a page of the browser answers to them too. */
   setBrowserShortcutKeys(choices: ShortcutKeyChoices | undefined): void
   /** Ctrl+Shift+T pressed inside a page: the app reopens the last closed page. */

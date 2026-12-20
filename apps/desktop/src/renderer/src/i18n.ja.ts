@@ -564,6 +564,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Pin tab': 'タブをピン留め',
   'Unpin tab': 'タブのピン留めを解除',
   'Close this pinned tab?': 'ピン留めしたタブを閉じますか？',
+  'Mute tab': 'タブをミュート',
+  'Unmute tab': 'タブのミュートを解除',
   'Close tab': 'タブを閉じる',
   'Move to new window': '新しいウィンドウに移動',
   'Move back to main window': 'メインウィンドウに戻す',
