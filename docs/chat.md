@@ -51,6 +51,15 @@ For a Claude Code or Codex session started in a terminal, right-click its tab an
 
 A session started as a chat has no terminal of its own. **Continue in terminal**, in its tab's right-click menu, opens a new terminal tab with a copy of the conversation; the chat stays. For a Claude Code or Codex terminal session, **Continue in chat** stops the terminal and continues the conversation as a chat.
 
+## Move a chat to a worktree
+
+To keep a Claude Code or Codex chat's work apart after it has begun, right-click its tab and choose **Change working location…**. You can move it to a worktree that is there already, and from a worktree back to the repository's own folder. The same conversation goes on there.
+
+- Nothing is copied between the folders. Both must be on the same commit, with no uncommitted changes.
+- Wait until the agent has finished, background work included.
+- A worktree that was made for the chat stays when the chat moves out of it.
+- Claude Code's rewind leaves files from before the move as they are. The chat tells you when it does.
+
 ## What differs between agents
 
 | | Claude Code | Codex | Grok Build, Antigravity, OpenCode |

@@ -44,6 +44,7 @@ import {
 } from '@oyakata/core'
 import type { StreamMcpOp, StreamMcpResult } from '../shared/api'
 import { dropApproval, holdStreamApproval, releaseApproval, releaseSession } from './approvals.ts'
+import { ClaudeInput } from './claudeInput.ts'
 import { ClaudeTasks } from './claudeTasks.ts'
 import type { Terminal } from './sessionHost'
 
@@ -55,6 +56,7 @@ interface StreamSession {
   /** The model it was last asked about its context for. */
   contextAskedFor?: string
   tasks: ClaudeTasks
+  input: ClaudeInput
   /** The skills and commands it said it takes (see claudeSessionCommands); until it answers, none. */
   commands: CommandItem[]
   /**
@@ -96,7 +98,7 @@ export function streamStarted(
   const tasks = new ClaudeTasks((line) => p.write(line), (list) => page('stream:tasks', sessionId, list))
   tasks.setVendorSession(vendorSessionId)
   const tellPermission = (permission: string) => page('agent:info', sessionId, { permission })
-  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks, commands: [], tellPermission, waiting: new Map(), asked: new Map() }
+  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks, input: new ClaudeInput(), commands: [], tellPermission, waiting: new Map(), asked: new Map() }
   sessions.set(sessionId, s)
   // Its answer names the skills and commands it takes, plugins' and MCP servers' among them, before
   // anything is sent. It answers each time it is asked, so one taken up is asked again.
@@ -128,6 +130,7 @@ export function streamStarted(
             break
         }
         if (tasksOnly) continue
+        s.input.saw(event)
         if (PAGE_EVENTS.has(event.kind)) page('stream:event', sessionId, event)
         if (event.kind === 'init') {
           const mode = claudePermissionFromHook(event.permissionMode)
@@ -239,7 +242,13 @@ export function streamSend(sessionId: string, text: string, attachments: readonl
   const shown = images.filter((x): x is string => x !== null)
   if (!body && !shown.length) return false
   s.p.write(claudeUserMessageLine(body, shown) + '\n')
+  s.input.wrote(body)
   return true
+}
+
+/** Whether a message written to it is still to be worked through, its turn not begun yet included. */
+export function streamInputUnderWay(sessionId: string): boolean {
+  return sessions.get(sessionId)?.input.underWay() ?? false
 }
 
 /** Changes its model or permission mode as it runs (see claudeStreamLiveChange). False when it does not run. */

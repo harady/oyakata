@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { folderName, type Session } from '@oyakata/core'
-import type { CodexWorktreePlan, WorktreeList } from '../../shared/api'
+import type { WorkLocationPlan, WorkLocationResult, WorktreeList } from '../../shared/api'
+import { keepWhileMoving, releaseHeld } from './heldMessages'
 import { t } from './i18n'
+import { statusOf } from './terminalStatus'
 
-export function CodexWorktreeDialog({ session, onClose }: { session: Session; onClose: () => void }) {
+/** `onRestart`: the session's agent was stopped for the move, and starts again in this folder. */
+export function WorkLocationDialog({ session, onRestart, onClose }: { session: Session; onRestart: (cwd: string) => Promise<void>; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [destinations, setDestinations] = useState<WorktreeList['worktrees'] | null>(null)
   const [target, setTarget] = useState('')
-  const [plan, setPlan] = useState<CodexWorktreePlan | null>(null)
+  const [plan, setPlan] = useState<WorkLocationPlan | null>(null)
   const [error, setError] = useState('')
   const [moving, setMoving] = useState(false)
   const [refresh, setRefresh] = useState(0)
@@ -28,7 +31,7 @@ export function CodexWorktreeDialog({ session, onClose }: { session: Session; on
   useEffect(() => {
     if (!target) return
     let live = true
-    void window.oyakata.codexWorktreePlan(session.id, target).then(
+    void window.oyakata.workLocationPlan(session.id, target).then(
       (choice) => {
         if (!live) return
         setPlan(choice)
@@ -42,7 +45,13 @@ export function CodexWorktreeDialog({ session, onClose }: { session: Session; on
   const move = async () => {
     if (!plan || plan.blocked || moving) return
     setMoving(true)
-    const result = await window.oyakata.moveCodexWorktree(session.id, target, plan.revision).catch(() => ({ ok: false as const, error: 'The move could not be completed.' }))
+    const moved = keepWhileMoving(session.id)
+    const result = await window.oyakata.changeWorkLocation(session.id, target, plan.revision).catch((): WorkLocationResult => ({ ok: false, error: 'The move could not be completed.' }))
+    const restarted = result.restart ? onRestart(result.ok ? plan.to.cwd : session.cwd) : Promise.resolve()
+    void restarted.catch(() => {}).then(() => {
+      moved()
+      releaseHeld(session.id, statusOf(session.id))
+    })
     if (result.ok) {
       onClose()
       return
@@ -54,8 +63,8 @@ export function CodexWorktreeDialog({ session, onClose }: { session: Session; on
   }
 
   return (
-    <dialog ref={dialog} className="modal codex-worktree" aria-labelledby="codex-worktree-title" onCancel={(e) => { e.preventDefault(); if (!moving) onClose() }}>
-      <header className="modal-head"><h2 id="codex-worktree-title">{t('Change working location')}</h2></header>
+    <dialog ref={dialog} className="modal work-location" aria-labelledby="work-location-title" onCancel={(e) => { e.preventDefault(); if (!moving) onClose() }}>
+      <header className="modal-head"><h2 id="work-location-title">{t('Change working location')}</h2></header>
       {destinations === null ? (
         <p>{t('Looking for worktrees…')}</p>
       ) : destinations.length === 0 ? (

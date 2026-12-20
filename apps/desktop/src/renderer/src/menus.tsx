@@ -6,6 +6,7 @@ import {
   WINDOWS_SHELL_PRESETS,
   type WindowsShellPreset,
   acpForksChat,
+  usesClaudeStream,
   usesCodexAppServer,
   runsChatOnly,
   folderName,
@@ -643,14 +644,14 @@ export function TabMenu(props: {
               />
             )}
             {usesCodexAppServer(props.session) && (
-              <>
-                <MenuItem
-                  label={t('Fork conversation')}
-                  detail={t('Copy the conversation to a new chat tab. Both chats use the same files.')}
-                  onPick={pick(() => props.onContinueIn('fork-chat'))}
-                />
-                <MenuItem label={t('Change working location…')} onPick={pick(() => props.onContinueIn('change-worktree'))} />
-              </>
+              <MenuItem
+                label={t('Fork conversation')}
+                detail={t('Copy the conversation to a new chat tab. Both chats use the same files.')}
+                onPick={pick(() => props.onContinueIn('fork-chat'))}
+              />
+            )}
+            {(usesCodexAppServer(props.session) || usesClaudeStream(props.session)) && (
+              <MenuItem label={t('Change working location…')} onPick={pick(() => props.onContinueIn('change-worktree'))} />
             )}
             <MenuItem
               label={t('Continue in terminal')}

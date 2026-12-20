@@ -19,7 +19,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statS
 import { access, copyFile, mkdir, readFile, realpath, rm } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, isNetworkPath, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
-import type { CodexWorktreeLocation, CodexWorktreePlan, CreateWorktreeResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
+import type { WorkLocation, WorkLocationPlan, CreateWorktreeResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
 import { renameSyncInTime } from './fileInPlace'
 import { LinkHeld, outsideLinks, putLinksBack, takeLinksAway, type OutsideLink } from './outsideLinks'
 import { isInRealDirectory } from './realDirectory'
@@ -203,7 +203,7 @@ export async function worktreeOf(folder: string): Promise<SessionWorktree | null
   return { root, path, branch: head.ok ? head.out.trim() : '', existing: true }
 }
 
-async function handoffLocation(path: string, cwd: string): Promise<CodexWorktreeLocation | null> {
+async function handoffLocation(path: string, cwd: string): Promise<WorkLocation | null> {
   if (!within(cwd, path)) return null
   const [top, status] = await Promise.all([
     git(cwd, ['rev-parse', '--show-toplevel'], 5000),
@@ -218,7 +218,7 @@ async function handoffLocation(path: string, cwd: string): Promise<CodexWorktree
 }
 
 /** A read-only check of the two registered work areas and the same relative folder in each. */
-export async function codexWorktreePlan(cwd: string, target: string): Promise<CodexWorktreePlan | null> {
+export async function workLocationPlan(cwd: string, target: string): Promise<WorkLocationPlan | null> {
   try {
     const sourceCwd = await realpath(cwd)
     const listed = await listWorktrees(sourceCwd)
