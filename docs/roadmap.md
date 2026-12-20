@@ -533,7 +533,7 @@ What is done and what comes next. See [requirements.md](requirements.md) for the
 
 ## Next, in order
 
-1. **Code signing** for the installer, before inviting other users: through the SignPath Foundation's free signing for open-source projects, to be applied for once the repository is public. Releases will then be built and signed by GitHub Actions.
+1. **Code signing** for the installer, before inviting other users: to be done by a free or paid code-signing service. Releases will then be built and signed by GitHub Actions.
 
 ## Known issues
 

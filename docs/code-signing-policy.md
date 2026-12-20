@@ -1,8 +1,6 @@
 # Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
-
-Releases are not signed yet. This policy applies from the first signed release.
+The Windows installer of Oyakata is not code-signed yet. When we start signing it, we will follow this policy. The macOS app is signed and notarized by Apple.
 
 ## What is signed
 
@@ -13,7 +11,7 @@ Only Oyakata's own Windows installer and app, built from the source in this repo
 - **Committers and reviewers:** [the maintainers](https://github.com/harady). A change from anyone else comes as a pull request, and a maintainer reviews it before it is merged.
 - **Approvers:** [the maintainers](https://github.com/harady). Every signing request is approved by hand: for each release, one for the app's own programs and one for the installer made from them.
 
-Everyone in these roles uses multi-factor authentication for GitHub and for SignPath.
+Everyone in these roles uses multi-factor authentication for GitHub.
 
 ## Privacy
 
