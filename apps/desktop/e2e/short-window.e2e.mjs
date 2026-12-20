@@ -233,6 +233,22 @@ for (const language of ['en', 'ja']) {
         writeFileSync(join(shotsDir, `small-screen-${what.replace(/[^a-z0-9]+/gi, '-').replace(/-$/, '').toLowerCase()}-${language}-${width}.png`), Buffer.from(data, 'base64'))
       }
       await look('two panes side by side')
+      if (language === 'en' && width === SIZES[0][0]) {
+        // The walk must see what it looks for: put three faults on the page, and look.
+        await page.evaluate(() => {
+          const box = document.createElement('div')
+          box.id = 'planted-faults'
+          box.innerHTML = '<button style="position:fixed;left:-2000px;top:10px">Gone</button>'
+            + '<button style="position:fixed;left:300px;top:300px">Covered</button><div style="position:fixed;left:290px;top:290px;width:200px;height:60px;background:#fff"></div>'
+            + '<button style="position:fixed;left:300px;top:200px;width:96px;white-space:nowrap">A button whose words are far too long to fit</button>'
+          document.body.append(box)
+        })
+        const found = (await audit(page, 'body')).join(' | ')
+        check('the walk finds a control moved out of the window', /out of the window at the side: button\[Gone\]/.test(found), found)
+        check('and one with something lying over it', /covered by .*: button\[Covered\]/.test(found), found)
+        check('and words running past the edge of their button', /its words run past the edge: button\[A button/.test(found), found)
+        await page.evaluate(() => document.getElementById('planted-faults')?.remove())
+      }
       // The New session page.
       await page.locator('.sidebar').getByRole('button', { name: language === 'ja' ? /新しいセッション/ : /^New session$/ }).first().click()
       await page.locator('.new-page').waitFor()
