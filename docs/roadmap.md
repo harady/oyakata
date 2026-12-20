@@ -12,9 +12,9 @@ By system first, then by agent. If you hit one that is not here, see [Troublesho
 
 ### Windows
 
-- In a terminal session that starts PowerShell, a launch command that is a path with spaces needs PowerShell's call operator, for example `& 'C:\Tools\my agent\claude.exe'`. A chat starts the program directly, so give it the plain path.
+- In a terminal session that starts PowerShell, a launch command that is a path with spaces needs PowerShell's call operator, for example `& 'C:\Tools\my agent\claude.exe'`. A chat starts the program directly: keep the path in double quotes and leave out the call operator.
 - The sign-in check runs through `cmd.exe` and gives up after 20 seconds.
-- In a terminal session, Claude Code's model, effort, fast mode and context chips come from its status line, which needs a POSIX shell (Git Bash, which Claude Code needs too). Without one, the chips show what the session started with. A chat gets them from the agent's own events.
+- In a terminal session, Claude Code's model, effort, fast mode and context chips come from its status line, which needs a POSIX shell (Git Bash, which Claude Code needs too). Without one, the chips show what the session started with. A chat gets the model and the context from the agent's own events; effort and fast mode are what it started with.
 
 ### Windows with WSL
 
@@ -37,7 +37,8 @@ By system first, then by agent. If you hit one that is not here, see [Troublesho
 ### Codex
 
 - In a terminal session, Codex prints a startup note that its `-c` options make it run without its shared background server. The session works as usual.
-- A terminal session falls back to the activity estimate if the app's data folder path has a space or a quote, or if `curl` is missing (the hooks use it; Windows 10 and later, macOS and most Linux systems have it).
+- A terminal session falls back to the activity estimate if the app's data folder path has a space or a quote.
+- The hooks deliver their events with `curl` (Windows 10 and later, macOS and most Linux systems have it). Without it the events are not delivered, and the status is not estimated either.
 - The activity estimate cannot tell "done" from "asking for approval": both show Done.
 - In a terminal session, its chips catch up at the end of each turn, when the conversation file has the turn's settings.
 - Without hooks, a new conversation started inside Codex (for example `/new`) is not followed, and two terminal sessions started in the same folder within a few seconds could have their IDs swapped.
