@@ -38,7 +38,7 @@ const ASK_AGAIN_MS = 30_000
  */
 export function LoginEndingBar(props: { session: Session; command: string; onSignIn: () => void }) {
   const account = props.session.account?.folder
-  const { check, recheck } = useAgentCheck('claude', props.command, undefined, true, account)
+  const { check, recheck, reread } = useAgentCheck('claude', props.command, undefined, true, account)
   const failed = useSyncExternalStore(subscribe, () => signInStateOf(props.session.id))
   const [told, setTold] = useState(() => loadItem(endingKey(account)) === today())
   // What the last answer said, kept while the next is awaited (the check reads as none meanwhile): the bar stays in place.
@@ -51,6 +51,8 @@ export function LoginEndingBar(props: { session: Session; command: string; onSig
   const signedOut = !!failed
   const recheckRef = useRef(recheck)
   recheckRef.current = recheck
+  const rereadRef = useRef(reread)
+  rereadRef.current = reread
   // While the end is near, when the window is back in front: the day may have turned (read from what is kept, nothing runs),
   // and once signed in again the answer changes, so ask again, at most every 30 seconds for all the panes of an account.
   useEffect(() => {
@@ -60,7 +62,11 @@ export function LoginEndingBar(props: { session: Session; command: string; onSig
       setTold(put)
       if (put || signedOut) return
       const now = Date.now()
-      if (now - (lastAsked.get(account ?? '') ?? 0) < ASK_AGAIN_MS) return
+      if (now - (lastAsked.get(account ?? '') ?? 0) < ASK_AGAIN_MS) {
+        // Another pane of the account asked a moment ago: take its answer (nothing runs), so no pane keeps an older date.
+        rereadRef.current()
+        return
+      }
       lastAsked.set(account ?? '', now)
       recheckRef.current()
     }
