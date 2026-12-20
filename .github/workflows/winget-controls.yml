@@ -63,15 +63,25 @@ jobs:
 
           $okTypes = 'nullsoft', 'exe'
           $signed = $found | Where-Object { $_.Status -eq 'Valid' -and $_.Kind -eq '.exe' -and $_.Type -in $okTypes } | Select-Object -First 1
-          $unsigned = @($found | Where-Object { $_.Status -eq 'NotSigned' -and $_.Kind -eq '.exe' -and $_.Type -in $okTypes } | Select-Object -First 2)
+          $unsigned = @($found | Where-Object { $_.Status -eq 'NotSigned' -and $_.Id -eq 'qBittorrent.qBittorrent' } | Select-Object -First 1)
 
           Say "### Control 1: a signed installer, from a manifest in a folder"
           if ($signed) {
             Say "app: $($signed.Id) ($($signed.Type))"
-            $r = Invoke-Winget @('install', '--manifest', $signed.Dir, '--silent', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity') 150
+            $yamlFile = (Get-ChildItem $signed.Dir -Filter '*.yaml' | Select-Object -First 1).FullName
+            $r = Invoke-Winget @('install', '--manifest', $yamlFile, '--silent', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity') 150
             Say "ended: $($r.Ended), exit code: $($r.Code), $($r.Seconds) s"
             Say ('```' + "`n" + $r.Tail + "`n" + '```')
           } else { Say 'no signed exe installer among the candidates' }
+
+          Say "### Control 3: an unsigned installer, from a manifest in a folder"
+          $local = $found | Where-Object { $_.Status -eq 'NotSigned' -and $_.Kind -eq '.exe' -and $_.Id -eq 'AutoHotkey.AutoHotkey' } | Select-Object -First 1
+          if ($local) {
+            $yamlFile = (Get-ChildItem $local.Dir -Filter '*.yaml' | Select-Object -First 1).FullName
+            $r = Invoke-Winget @('install', '--manifest', $yamlFile, '--silent', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity') 150
+            Say "app: $($local.Id) ($($local.Type)); ended: $($r.Ended), exit code: $($r.Code), $($r.Seconds) s"
+            Say ('```' + "`n" + $r.Tail + "`n" + '```')
+          }
 
           Say "### Control 2: unsigned installers already in the community repository, installed by id"
           if ($unsigned.Count -eq 0) { Say 'no unsigned exe installer among the candidates' }
