@@ -11,7 +11,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - **Settings → General → Built-in browser → Memory Saver** frees the memory of a browser tab that has been out of view for 4 hours, or the time you choose, or never. Selecting the tab loads its page again, at the same zoom. Tabs with something a reload would lose, such as edits or a video paused partway, stay loaded.
 - Each tab of the built-in browser has its own zoom: Ctrl (Command on macOS) with `=`, `-` or `0`, or Ctrl with the mouse wheel. The address field shows it while it is not 100%. Pages of one site shown side by side zoom together.
 - F6 and Shift+F6 move the keyboard round the sidebar, the conversation, its message box and the side panel. The keys can be changed in the shortcut sheet.
-- When a subagent asks for permission or an answer, its name is on the card where the agent gives it: in the chat, in **Your turn** and on the phone.
+- When a subagent asks for permission or an answer, its name, if known, is at the top of the card: in the chat, in **Your turn** and on the phone.
 - `oyakata workbench new` and `oyakata workbench add` let an agent make a workbench and show sessions on it. The workbench on screen does not change.
 
 ### Changed
