@@ -35,6 +35,11 @@ const until = async (test, ms = 20_000) => {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(150)) if (await test()) return true
   return false
 }
+// The app's own clock is moved past the minute the send limit counts, rather than waiting it out.
+const overTheMinute = () => app.evaluate(() => {
+  const now = Date.now
+  Date.now = () => now() + 61_000
+})
 const read = (file) => {
   try {
     return readFileSync(file, 'utf8')
@@ -134,7 +139,6 @@ try {
   // Two messages, sent while its conversation is not running, are kept and given together.
   const first = await asPlain('session', 'send', '--to', 'News', 'The build is green.')
   check('a message to a bot not running is kept for it, saying so', first.ok === true && /^Kept for the bot "News": it is given what comes in for it together, within about 1 minute$/.test(first.message), JSON.stringify(first))
-  const firstSentAt = Date.now()
   const waited = await asPlain('session', 'send', '--to', 'News', '--wait', 'Answer me now.')
   check('a bot is not waited for (--wait): it is given messages later', waited.ok === false && /send without --wait/.test(waited.message), JSON.stringify(waited))
   const second = await asPlain('session', 'send', '--to', 'News', 'The docs are out.')
@@ -189,7 +193,7 @@ try {
   const deskInfo = async () => (await page.evaluate(() => window.oyakata.botWakes()))[desk.id]
   const deskNow = async () => (await page.evaluate(() => window.oyakata.bots())).find((b) => b.id === desk.id)
   // The minute of the messages above over first.
-  await sleep(Math.max(0, firstSentAt + 61_000 - Date.now()))
+  await overTheMinute()
   const started = Date.now()
   await asPlain('session', 'send', '--to', 'Desk', 'Fourth.')
   check('three failed wakes pause the bot', await until(async () => (await deskNow())?.paused === true, 60_000), `${JSON.stringify(await deskInfo())} after ${Math.round((Date.now() - started) / 1000)} s`)
@@ -245,7 +249,7 @@ try {
     Date.now = () => now() + 24 * 3_600_000
   })
   // The minute of the messages above over first.
-  await sleep(Math.max(0, started + 61_000 - Date.now()))
+  await overTheMinute()
   // The last one is given work as the new one is made ready (held there by the check).
   await app.evaluate(({ ipcMain }, folder) => {
     ipcMain.removeHandler('folder:missing')
