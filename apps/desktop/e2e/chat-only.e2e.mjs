@@ -751,9 +751,15 @@ try {
   const taskOutput = (id) => page.evaluate((taskId) => window.oyakata.streamTaskOutput('s_chat', taskId), id)
   check('only the tasks running are listed: one that failed is not', (await tasks.locator('.chat-task').count()) === 2 && (await tasks.locator('.chat-task', { hasText: 'Other shell' }).count()) === 0)
   // A small chip over the left of the composer's column, with no line across the pane.
-  const column = await page.locator('.chat .composer-box').boundingBox()
-  const bar = await tasks.boundingBox()
-  check('the chip lines up with the composer’s column, with no line above it', !!column && !!bar && Math.abs(bar.x - column.x) <= 1 && Math.abs(bar.width - column.width) <= 1 &&
+  // Read together: the list may get its scroll bar between two readings, which moves both.
+  const { column, bar } = await tasks.evaluate((el) => {
+    const place = (of) => {
+      const { x, y, width, height } = of.getBoundingClientRect()
+      return { x, y, width, height }
+    }
+    return { column: place(el.closest('.chat').querySelector('.composer-box')), bar: place(el) }
+  })
+  check('the chip lines up with the composer’s column, with no line above it', Math.abs(bar.x - column.x) <= 1 && Math.abs(bar.width - column.width) <= 1 &&
     await tasks.evaluate((el) => getComputedStyle(el).borderTopStyle === 'none'), JSON.stringify({ bar, column }))
   await shell.getByRole('button', { name: /Check build.*Shell command/ }).click()
   check('the running shell output is displayed', await until(async () => (await shell.locator('pre').innerText()).includes('Shell output, still running')))
