@@ -12,6 +12,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
 import { closeApp, tempFolder } from './testData.mjs'
+import { command } from './commandKey.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const shotsDir = join(appDir, '../..', '.scratch', 'e2e')
@@ -158,12 +159,23 @@ const audit = (page, scope) =>
       }
       // A tab that has gone out of sight in the strip is reached with its scroll buttons.
       if (el.closest('.tab, .tab-scroll')) continue
-      if (Math.min(r.right, seen.right) - Math.max(r.left, seen.left) < 2 || Math.min(r.bottom, seen.bottom) - Math.max(r.top, seen.top) < 2) continue
+      const outAtTheSide = r.right <= seen.left + 2 || r.left >= seen.right - 2
+      const outAbove = r.bottom <= seen.top + 2 || r.top >= seen.bottom - 2
+      if (outAtTheSide && !scrollsX) { problems.push(`out of the window at the side: ${name(el)}`); continue }
+      if (outAbove && !scrollsY) { problems.push(`out of the window below or above, with nothing to scroll: ${name(el)}`); continue }
+      if (outAtTheSide || outAbove) continue
       if (r.right > innerWidth + 1 || r.left < -1) problems.push(`beyond the window at the side: ${name(el)}`)
       else if (sticks) problems.push(`cut off at the side: ${name(el)}`)
       else if (scrollsX && !el.closest('.tab-strip, .tabs, [role=tablist], pre, code, table')) problems.push(`needs sideways scrolling: ${name(el)}`)
       if ((r.bottom > innerHeight + 1 || r.top < -1) && !scrollsY) problems.push(`beyond the window below or above, with nothing to scroll: ${name(el)}`)
       if (clipped && !scrollsY) problems.push(`cut off below: ${name(el)}`)
+      // Something lying over its middle, so a press would not reach it.
+      const cx = (Math.max(r.left, seen.left) + Math.min(r.right, seen.right)) / 2
+      const cy = (Math.max(r.top, seen.top) + Math.min(r.bottom, seen.bottom)) / 2
+      const hit = document.elementFromPoint(cx, cy)
+      if (hit && !el.contains(hit) && !hit.contains(el) && !(el.labels && [...el.labels].some((l) => l.contains(hit)))) problems.push(`covered by ${name(hit)}: ${name(el)}`)
+      // The words of a button running past its edge, unless it ends them with an ellipsis on purpose.
+      if (!/^(input|select|textarea)$/i.test(el.tagName) && el.scrollWidth > el.clientWidth + 1 && style.textOverflow !== 'ellipsis' && !el.querySelector('[style*="ellipsis"]')) problems.push(`its words run past the edge: ${name(el)}`)
       shown.push({ el, r: { left: Math.max(r.left, seen.left), top: Math.max(r.top, seen.top), right: Math.min(r.right, seen.right), bottom: Math.min(r.bottom, seen.bottom), width: Math.min(r.right, seen.right) - Math.max(r.left, seen.left), height: Math.min(r.bottom, seen.bottom) - Math.max(r.top, seen.top) } })
     }
     for (let i = 0; i < shown.length; i++) for (let j = i + 1; j < shown.length; j++) {
@@ -234,11 +246,12 @@ for (const language of ['en', 'ja']) {
       await page.keyboard.press('Escape')
       await botDialog.waitFor({ state: 'detached' })
       // The Changes list at the side, with files whose names are long.
-      await page.locator('.pane-head').first().click({ position: { x: 5, y: 5 } })
-      await page.keyboard.press('Control+Shift+D')
-      await page.locator('.right-side .changes-file').first().waitFor({ timeout: 15_000 })
+      await page.locator('.sidebar .session', { hasText: 'Frontend' }).first().click()
+      await page.keyboard.press(command('Control+Shift+D'))
+      await page.locator('.right-side').waitFor({ timeout: 15_000 })
+      await page.locator('.right-side .changes-file-row').first().waitFor({ timeout: 15_000 }).catch(async (error) => { throw new Error(`${error.message}\nThe side panel says: ${(await page.locator('.right-side').innerText()).slice(0, 300)}`) })
       await look('the Changes list')
-      await page.keyboard.press('Control+Shift+D')
+      await page.keyboard.press(command('Control+Shift+D'))
       await page.locator('.right-side').waitFor({ state: 'detached' })
       // The scheduled page.
       const scheduled = page.locator('.sidebar').getByRole('button', { name: language === 'ja' ? /予定/ : 'Scheduled' }).first()
