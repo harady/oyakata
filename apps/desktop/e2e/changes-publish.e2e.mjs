@@ -357,7 +357,7 @@ try {
   const beforeSeveral = commits(repo)
   const refused = await page.evaluate(([folder, revision]) => window.oyakata.pullChangesBranch(folder, revision), [repo, several?.revision ?? ''])
   check('with several fetch addresses Pull is refused before fetching', refused.ok === false && commits(repo) === beforeSeveral)
-  git(repo, ['remote', 'set-url', '--delete', 'origin', changedOrigin])
+  git(repo, ['config', '--replace-all', 'remote.origin.url', origin])
 
   await page.locator('.pane .tab-title', { hasText: /^First checkout$/ }).click()
   await scope.selectOption('unstaged')
