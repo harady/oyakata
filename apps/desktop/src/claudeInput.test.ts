@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { ClaudeStreamEvent } from '@oyakata/core'
 import { ClaudeInput } from './main/claudeInput.ts'
 import { streamEnded, streamInputUnderWay, streamSend, streamStarted } from './main/claudeStreamSessions.ts'
 import type { Terminal } from './main/sessionHost.ts'
 
 const LONG = 10 * 60_000
-const END = { kind: 'turn-end', isError: false, interrupted: false, subtype: 'success' } as const
-const INIT = { kind: 'init', sessionId: 'c', slashCommands: [] } as const
-const REPLY = { kind: 'message-start' } as const
-const TOOLS = { kind: 'tools-done' } as const
+const END: ClaudeStreamEvent = { kind: 'turn-end', isError: false, interrupted: false, subtype: 'success' }
+const STOPPED: ClaudeStreamEvent = { ...END, interrupted: true }
+const INIT: ClaudeStreamEvent = { kind: 'init', sessionId: 'c', slashCommands: [] }
+const REPLY: ClaudeStreamEvent = { kind: 'message-start' }
+const TOOLS: ClaudeStreamEvent = { kind: 'tools-done' }
 
 /** A chat whose first message began a turn, which replies. */
 function working(): ClaudeInput {
@@ -86,7 +88,7 @@ test('a message that may have been read is waited for a while, then let go of', 
 
   const stopped = working()
   stopped.wrote('next', 30)
-  stopped.saw({ ...END, interrupted: true }, 40)
+  stopped.saw(STOPPED, 40)
   assert.deepEqual([stopped.underWay(30_000), stopped.underWay(LONG)], [true, false])
 
   // Two waiting as a turn begins: it may have both.
