@@ -41,7 +41,13 @@ export interface VendorUsage {
   plan?: string
   /** When this was read, in milliseconds since the epoch. */
   readAt: number
+  /** A failed refresh has its own time for retry limits. The retained values keep their original readAt. */
+  failedAt?: number
   detail?: string
+}
+
+export function staleUsage(previous: VendorUsage, failedAt: number, detail: string): VendorUsage {
+  return { ...previous, state: 'unavailable', failedAt, detail }
 }
 
 /** One name for each account's usage: an agent's usual account, or one of its others. */
@@ -473,6 +479,7 @@ export function parseVendorUsage(raw: unknown): VendorUsage | null {
     state: u.state as UsageState,
     windows,
     readAt,
+    ...(u.state === 'unavailable' && finite(u.failedAt) !== null ? { failedAt: u.failedAt } : {}),
     ...(typeof u.plan === 'string' ? { plan: u.plan } : {}),
   }
 }

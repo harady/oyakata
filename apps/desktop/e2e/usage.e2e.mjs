@@ -442,22 +442,33 @@ try {
   const codexBefore = codexRuns()
   await live.evaluate((command) => Promise.all([1, 2].map(() => window.oyakata.readUsage({ codex: command }))), `node "${fakeCodex}"`)
   check('an old Codex reading is asked for again, once for two askers', codexRuns() === codexBefore + 1, `${codexBefore} -> ${codexRuns()}`)
-  const readCodexAgain = async () => {
-    await app.evaluate(() => {
+  const lastGood = codexSaved().readAt
+  const readCodexAgain = async (delay) => {
+    await app.evaluate((_, ms) => {
       const now = Date.now.bind(Date)
-      Date.now = () => now() + 15_000
-    })
+      Date.now = () => now() + ms
+    }, delay)
     await live.evaluate((command) => window.oyakata.readUsage({ codex: command }, true), `node "${fakeCodex}"`)
   }
   writeFileSync(codexOffline, '')
-  await readCodexAgain()
+  await readCodexAgain(3 * 60_000)
   const stale = live.locator('footer .usage-vendor[data-vendor="codex"] .usage-win.stale')
   await stale.waitFor({ timeout: 5000 })
   check('a failed Codex request marks the last reading as stale and keeps the plan',
     codexSaved()?.state === 'unavailable' && codexSaved()?.windows[0]?.usedPercent === 61 &&
     codexSaved()?.plan === 'Plus' && !usageFile().includes('sample connection failure'))
+  const attempts = codexRuns()
+  await live.evaluate((time) => {
+    Date.now = () => time
+    window.dispatchEvent(new Event('focus'))
+  }, lastGood + 3 * 60_000)
+  const age = live.locator('.usage-card[data-vendor="codex"] .usage-read')
+  await age.filter({ hasText: 'Read 3 min ago' }).waitFor({ timeout: 5000 })
+  check('a failed refresh keeps the original time in the card and on disk', codexSaved()?.readAt === lastGood)
+  await readCodexAgain(0)
+  check('another press still waits after a failure', codexRuns() === attempts)
   unlinkSync(codexOffline)
-  await readCodexAgain()
+  await readCodexAgain(15_000)
   await stale.waitFor({ state: 'detached' })
   check('the next successful Codex reading clears the stale mark', codexSaved()?.state === 'ok')
 

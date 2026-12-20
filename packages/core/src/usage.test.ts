@@ -22,6 +22,7 @@ import {
   parseGrokBilling,
   parseVendorUsage,
   pickClaudeStatusLine,
+  staleUsage,
   orderVendorsByUse,
   usageKey,
   usageLevel,
@@ -93,6 +94,17 @@ test('a failed Codex request is distinct from an answer without limits', () => {
   assert.equal(parseCodexRateLimits(null, { account: null }, NOW).state, 'signed-out')
   assert.equal(parseCodexRateLimits(null, { account: { type: 'apiKey' } }, NOW).state, 'no-limits')
   assert.equal(parseCodexRateLimits({ rateLimits: null }, signedIn, NOW).state, 'no-limits')
+})
+
+test('repeated failures keep the reading time and save the last attempt separately', () => {
+  const good = parseCodexRateLimits({ rateLimits: { primary: { usedPercent: 61, windowDurationMins: 300 } } }, null, NOW)
+  const first = staleUsage(good, NOW + 180_000, 'Offline')
+  const saved = parseVendorUsage(JSON.parse(JSON.stringify(staleUsage(first, NOW + 240_000, 'Offline'))))
+  assert.equal(saved?.readAt, NOW)
+  assert.equal(saved?.failedAt, NOW + 240_000)
+  assert.equal(saved?.state, 'unavailable')
+  assert.deepEqual(saved?.windows, good.windows)
+  assert.equal(parseVendorUsage({ ...good, failedAt: NOW })?.failedAt, undefined)
 })
 
 test('windows are named by their length', () => {
