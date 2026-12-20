@@ -35,7 +35,7 @@ async function fetchPublished(vendor: VendorId, tag: string): Promise<string | n
   const name = UPDATE_PACKAGES[vendor]
   if (!name) return null
   // Tests never reach the network: the version a test names, or none.
-  if (isTestRun()) return process.env[`OYAKATA_TEST_${vendor.toUpperCase()}_RELEASE`] ?? null
+  if (isTestRun() && !process.env.OYAKATA_SAMPLE_COMMANDS) return process.env[`OYAKATA_TEST_${vendor.toUpperCase()}_RELEASE`] ?? null
   const response = await net.fetch(`https://registry.npmjs.org/${name}/${tag}`, {
     credentials: 'omit', redirect: 'error', headers: { accept: 'application/json' }, signal: AbortSignal.timeout(5000),
   })

@@ -57,6 +57,9 @@ export function appState(): unknown {
     } catch {
       // Not readable: none (the page starts afresh, and does not end the host's sessions).
     }
+    if (!read && process.env.OYAKATA_HIDDEN === '1' && process.env.OYAKATA_SAMPLE_COMMANDS) {
+      read = { version: 2, sessions: [], workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: null } }], activeWorkbenchId: 'wb', settings: { commands: JSON.parse(process.env.OYAKATA_SAMPLE_COMMANDS), updateMode: 'notify' } }
+    }
     noteSessionFolders(read)
     noteState(read)
     noteWorkingState(read)
