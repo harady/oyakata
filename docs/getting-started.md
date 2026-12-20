@@ -25,7 +25,7 @@ Oyakata does not bundle the agents. It starts the official command-line program 
 
 ## 3. Open a new session
 
-The first time Oyakata starts, it opens the **New session** page for you. Later, press **＋ New session** (or Ctrl+N).
+The first time Oyakata starts, it opens the **New session** page for you. Later, press **＋ New session** (or Ctrl+N). On macOS, use Command where this page says Ctrl.
 
 ![The New session page, with the agents listed and Codex chosen](images/getting-started-new-session.png)
 
@@ -50,7 +50,7 @@ If you chose **Terminal** in **Settings → New sessions → Start sessions in**
 
 The chips at the bottom right of the pane show the model, effort and permission mode the agent runs with. Select one to change it.
 
-A session stays running when you close its tab or the window. The icon in the notification area keeps Oyakata alive; **Quit completely** ends it. (On Linux, closing the window quits Oyakata.)
+A session stays running when you close its tab or the window. The icon in the notification area (on macOS, in the menu bar) keeps Oyakata alive; **Quit completely** ends it. (On Linux, closing the window quits Oyakata.)
 
 ## 5. What to read next
 

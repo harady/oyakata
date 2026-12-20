@@ -280,7 +280,7 @@ try {
   check('keys another shortcut has are refused with its name',
     (await sheet.getByRole('status').innerText()).includes('already used for "New session"') && (await splitRow.locator('kbd').count()) === 0)
   await page.keyboard.press('Shift+KeyK')
-  check('keys without Ctrl or Alt are refused', (await sheet.getByRole('status').innerText()).includes(mac ? 'Cmd or Alt' : 'Ctrl or Alt'))
+  check('keys without Ctrl or Alt are refused', (await sheet.getByRole('status').innerText()).includes(mac ? 'Command or Option' : 'Ctrl or Alt'))
   await page.keyboard.press(command('Control+Shift+KeyK'))
   check('free keys replace the shown ones', (await splitRow.locator('kbd').innerText()) === shownKeys('Ctrl+Shift+K'))
   check('and are saved as a choice', await until(() => saved().settings?.shortcutKeys?.splitRight === 'Ctrl+Shift+K'))

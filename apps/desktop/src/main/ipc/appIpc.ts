@@ -62,7 +62,7 @@ import { setTrayWords } from '../tray'
 import { builtInUpdateFolder } from '../updater'
 import { readUsage } from '../usage'
 import { addViewer, chatsShownChanged, inFront, readWorkbench } from '../viewers'
-import { badge, copyToClipboard, foldLater, foldState, openWantedWindows, openWorkbenchWindow, pagesUp, pointerOutside, runMenuAction, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, tellTabDragged, trayWords } from '../windowManager'
+import { badge, copyToClipboard, foldLater, foldState, openWantedWindows, openWorkbenchWindow, pagesUp, pointerOutside, runMenuAction, setMenuBar, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, tellTabDragged, trayWords } from '../windowManager'
 import { gitHead, missingFolders } from '../worktrees'
 import { accountFolder, registerAgentCheckIpc } from './agentCheckIpc'
 import { registerBrowserIpc } from './browserIpc'
@@ -318,6 +318,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.on('language:set', (_e, language: unknown) => {
     ui.language = language === 'ja' ? 'ja' : 'en'
     setTrayWords(trayWords())
+    setMenuBar()
   })
   // The sessions whose agent is in the middle of a turn, written at once on every change, so
   // the list outlives a quit or a crash. The list found at start is what the window asks for.

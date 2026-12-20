@@ -76,7 +76,8 @@ export function AppMenu(props: {
         { label: t('Zoom out'), keys: 'Ctrl+-', run: win('zoomOut') },
         { label: t('Actual size'), keys: 'Ctrl+0', run: win('resetZoom') },
         'separator',
-        { label: t('Full screen'), keys: 'F11', run: win('fullScreen') },
+        { label: t('Full screen'), // macOS keeps F11 for showing the desktop; the menu at the top of the screen has its usual keys.
+          keys: isMac() ? '⌃⌘F' : 'F11', run: win('fullScreen') },
         'separator',
         { label: t('Reload'), run: win('reload') },
         { label: t('Developer tools'), keys: 'F12', run: win('devTools') },
