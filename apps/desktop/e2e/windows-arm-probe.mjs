@@ -81,7 +81,7 @@ const configure = (extra) => writeFileSync(state, JSON.stringify({
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_sample' } }],
   activeWorkbenchId: 'wb_main', ...extra,
 }))
-const hostsRunning = () => spawnSyncHidden('powershell.exe', ['-NoProfile', '-Command', "Get-Process -Name 'oyakata-host' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id }"], { ...options, stdio: 'pipe', encoding: 'utf8' }).stdout.split(/\r?\n/).map(s => s.trim()).filter(Boolean)
+const hostsRunning = () => spawnSyncHidden('powershell.exe', ['-NoProfile', '-Command', "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like '*\\host\\*' -or $_.Name -like 'oyakata-host*' } | ForEach-Object { \"$($_.Name):$($_.ProcessId)\" }"], { ...options, stdio: 'pipe', encoding: 'utf8' }).stdout.split(/\r?\n/).map(s => s.trim()).filter(Boolean)
 
 async function open() {
   const t0 = Date.now()
@@ -107,6 +107,7 @@ async function quit({ app, browser, page }) {
 }
 
 mkdirSync(sample, { recursive: true })
+mkdirSync(data, { recursive: true })
 try {
   // 1. A shell in the first window, and a variable that only that shell knows.
   configure({})
@@ -122,6 +123,7 @@ try {
   const pid1 = (await screen(a.page)).match(/pid=(\d+)/)[1]
   const hosts1 = hostsRunning()
   log('shell pid', pid1, 'hosts', hosts1.join(','))
+  for (const f of existsSync(join(data, 'host')) ? walk(join(data, 'host')) : []) log('host file', machine(f), f.slice(data.length + 1))
 
   // 2. The first answer of a chat, with the time of each step.
   await a.page.getByRole('button', { name: '＋ New session', exact: true }).click()
