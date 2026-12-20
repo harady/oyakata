@@ -125,6 +125,9 @@ try {
     if (!replied) {
       console.log('Chat stopped:', await page.locator('.composer-stopped').isVisible())
       console.log('Transcript folder created:', existsSync(join(env.CODEX_HOME, 'sessions')))
+      console.log('Chat pane text:', JSON.stringify((await page.locator('main, .workbench-area, body').first().innerText()).slice(0, 1500)))
+      const probe = spawnSyncHidden('powershell.exe', ['-NoProfile', '-NonInteractive', '-File', join(import.meta.dirname, 'windows-chat.ps1'), '--version'], { ...options, stdio: 'pipe', encoding: 'utf8', timeout: 60000 })
+      console.log('Stand-in run directly:', probe.status, JSON.stringify(String(probe.stdout)), JSON.stringify(String(probe.stderr)).slice(0, 400), probe.error?.message)
     }
     await page.locator('.pane-head').first().click({ position: { x: 5, y: 5 } })
     await page.keyboard.press('Control+Shift+D')
