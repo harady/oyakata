@@ -84,7 +84,10 @@ jobs:
         if: matrix.form != 'appimage'
         run: |
           find /opt/Oyakata -name '*.node' | head -20
-          find /opt/Oyakata -path '*node-pty*' -not -name '*.js' -not -name '*.ts' | head -20
+          P=/opt/Oyakata/resources/app.asar.unpacked/node_modules/node-pty/build/Release/pty.node
+          ls -l $P; ldd $P | grep -i 'not found' || echo 'no library missing'
+          id
+          ELECTRON_RUN_AS_NODE=1 /opt/Oyakata/oyakata -e "try { process.dlopen({exports:{}}, '$P'); console.log('loads') } catch (e) { console.log('does not load:', e.message) }" 2>&1 | head -5
       - name: Let a container behave as Fedora does
         if: matrix.form == 'rpm'
         # The machine is Ubuntu 24.04, which keeps a program from making a user namespace unless an AppArmor
