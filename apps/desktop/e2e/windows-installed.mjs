@@ -20,7 +20,8 @@ const env = { ...process.env }
 for (const key of Object.keys(env)) {
   if (/^(path$|git_|github_|gh_|node_|actions_|runner_)/i.test(key)) delete env[key]
 }
-env.PATH = [join(SystemRoot, 'System32'), SystemRoot, join(SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0')].join(';')
+// The terminal library in 0.1.20 skips the last directory when looking for a shell.
+env.PATH = [join(SystemRoot, 'System32'), join(SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0'), SystemRoot].join(';')
 env.CODEX_HOME = join(root, 'codex')
 env.OYAKATA_SCRATCH_ROOT = join(root, 'Oyakata', 'scratch')
 const options = { cwd: root, env, stdio: 'ignore' }
@@ -51,7 +52,7 @@ async function visit(check) {
     page = context.pages()[0] ?? await context.waitForEvent('page')
     page.setDefaultTimeout(20000)
     await page.locator('.sidebar').waitFor()
-    await check(page, () => log)
+    await check(page)
   } finally {
     try {
       await page?.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
@@ -88,7 +89,7 @@ try {
     return form
   }
   configure('codex.exe')
-  await visit(async (page, readLog) => {
+  await visit(async page => {
     const form = await openDraft(page)
     const note = form.locator('.agent-next')
     await note.getByText('Codex is not installed here.', { exact: false }).first().waitFor()
@@ -108,19 +109,9 @@ try {
     // Inspect the prefilled line only. Never press Enter or run the vendor installer.
     await install.click()
     await page.getByRole('tab', { name: /Install Codex/ }).first().waitFor()
-    const term = page.locator('.pane .xterm-rows:visible').first()
-    await term.waitFor()
     const command = 'https://chatgpt.com/codex/install.ps1'
     await page.waitForFunction(url => [...document.querySelectorAll('.xterm-rows')].some(rows =>
-      rows.innerText.replace(/\s/g, '').includes(url)), command, { polling: 200 }).catch(async error => {
-      const rendered = (await term.innerText()).trim()
-      const pane = await page.locator('.pane').first().innerText()
-      const words = ['PowerShell', 'PS ', 'ExecutionPolicy', 'https:', 'iex', 'error', 'failed', 'ended', 'trust', 'exit', 'start', 'allow', 'install', 'shell', 'not found', 'unavailable', 'denied', 'restart', 'running', 'session', 'terminal', 'ENOENT', 'host', 'folder', 'connected', 'missing', 'sign in']
-      const matches = text => words.filter(word => text.toLowerCase().includes(word.toLowerCase()))
-      console.log('Terminal status:', rendered.length, matches(rendered), 'Pane:', matches(pane))
-      console.log('Diagnostics:', ['pty', 'spawn', 'powershell', 'error', 'failure', 'enoent', 'conpty'].filter(word => readLog().toLowerCase().includes(word)))
-      throw error
-    })
+      rows.innerText.replace(/\s/g, '').includes(url)), command, { polling: 200 })
     console.log('The terminal offers the official installation command')
   })
   configure('powershell.exe -NoProfile -NonInteractive -File "' + join(import.meta.dirname, 'windows-chat.ps1') + '"')
