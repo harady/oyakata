@@ -678,7 +678,7 @@ try {
   check('only the selected file is active and its unsaved edits stay private', selected.length === 1 &&
     selected[0].path === join(filesRepo, 'new.txt') && selected[0].unsaved === true &&
     !draft.message.includes('Private draft') && !draft.message.includes('untracked'), draft.message)
-  await second.locator('.pane .tab', { hasText: 'Files shell' }).click()
+  await second.getByRole('tab', { name: 'Files shell', exact: true }).click()
   const background = await fileCommand('list')
   check('the tab keeps its unsaved flag in the background', background.ok &&
     background.message.includes('background\tunsaved\t' + join(filesRepo, 'new.txt')), background.message)
