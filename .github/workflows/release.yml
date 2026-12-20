@@ -386,10 +386,14 @@ jobs:
           pnpm exec electron-builder --win --arm64 --publish $env:PUBLISH '-c.win.artifactName=Oyakata-Setup-${version}-arm64.${ext}' '-c.publish.channel=latest-arm64'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build only
-        if: steps.chosen.outputs.run == 'true' && (needs.draft.outputs.publish != 'true' || matrix.system == 'linux') && matrix.system != 'windows-arm64'
-        env:
-          OYAKATA_POSTHOG_PROJECT_TOKEN: ${{ needs.draft.outputs.publish == 'true' && secrets.OYAKATA_POSTHOG_PROJECT_TOKEN || '' }}
+        if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish != 'true' && matrix.system != 'windows-arm64'
         run: pnpm --filter @oyakata/desktop ${{ matrix.script == 'release' && 'dist' || (matrix.system == 'macos' && 'dist:mac' || 'dist:linux') }}
+      # A release's Linux files are built here and published by a step of their own, below, once started.
+      - name: Build the Linux files for a release
+        if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish == 'true' && matrix.system == 'linux'
+        run: pnpm --filter @oyakata/desktop dist:linux
+        env:
+          OYAKATA_POSTHOG_PROJECT_TOKEN: ${{ secrets.OYAKATA_POSTHOG_PROJECT_TOKEN }}
       # The Linux files are started on the oldest system each is meant for before they go anywhere: the
       # releases v0.1.4 to v0.1.20 did not start on Ubuntu 24.04 and nobody saw it. Built here with nothing
       # published, they are added to the draft only when all three show their first screen.
