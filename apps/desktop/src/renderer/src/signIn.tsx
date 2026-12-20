@@ -2,7 +2,7 @@
 // own sign-in from it, and goes on once signed in. Nothing opens by itself, and the app never
 // sees the account's keys.
 
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { loginEndsSoon, runsChatOnly, signInAfter, vendorById, type Session, type SessionStatus, type SignInNews, type SignInNeed, type SignInNeeds, type VendorId } from '@oyakata/core'
 import { t } from './i18n'
 import { createListeners } from './listeners'
@@ -26,6 +26,9 @@ export function signInStateOf(sessionId: string): SignInNeed | undefined {
 /** The day (local) the person last put off a Claude sign-in ending soon, by account: it is told once a day. */
 const endingKey = (account?: string) => `oyakata.loginEndingTold:${account ?? ''}`
 const today = () => new Date().toDateString()
+/** When the sign-in check was last asked again because the window came back in front, by account: shared by its panes. */
+const lastAsked = new Map<string, number>()
+const ASK_AGAIN_MS = 30_000
 
 /**
  * Above a Claude session whose sign-in ends within 3 days: the sign-in lasts a limited time, and
@@ -38,21 +41,33 @@ export function LoginEndingBar(props: { session: Session; command: string; onSig
   const { check, recheck } = useAgentCheck('claude', props.command, undefined, true, account)
   const failed = useSyncExternalStore(subscribe, () => signInStateOf(props.session.id))
   const [told, setTold] = useState(() => loadItem(endingKey(account)) === today())
-  const expiresAt = check?.signIn === 'signed-in' ? check.loginExpiresAt : undefined
+  // What the last answer said, kept while the next is awaited (the check reads as none meanwhile): the bar stays in place.
+  const [known, setKnown] = useState<number | undefined>()
+  useEffect(() => {
+    if (check) setKnown(check.signIn === 'signed-in' ? check.loginExpiresAt : undefined)
+  }, [check])
+  const expiresAt = known
   const ending = loginEndsSoon(expiresAt, Date.now())
-  // Once signed in again the answer changes: look when the window is back in front, only while this is shown.
+  const signedOut = !!failed
+  const recheckRef = useRef(recheck)
+  recheckRef.current = recheck
+  // While the end is near, when the window is back in front: the day may have turned (read from what is kept, nothing runs),
+  // and once signed in again the answer changes, so ask again, at most every 30 seconds for all the panes of an account.
   useEffect(() => {
     if (!ending) return
-    let last = 0
     const back = () => {
-      if (document.visibilityState === 'hidden' || Date.now() - last < 30_000) return
-      last = Date.now()
-      recheck()
+      const put = loadItem(endingKey(account)) === today()
+      setTold(put)
+      if (put || signedOut) return
+      const now = Date.now()
+      if (now - (lastAsked.get(account ?? '') ?? 0) < ASK_AGAIN_MS) return
+      lastAsked.set(account ?? '', now)
+      recheckRef.current()
     }
     window.addEventListener('focus', back)
     return () => window.removeEventListener('focus', back)
-  }, [ending, recheck])
-  if (!ending || told || failed || expiresAt === undefined) return null
+  }, [ending, account, signedOut])
+  if (!ending || told || signedOut || expiresAt === undefined) return null
   const put = () => {
     saveItem(endingKey(account), today())
     setTold(true)
