@@ -32,6 +32,7 @@ import { editorById, editorPosition, editorUrl, installedEditors } from '../edit
 import { copyFileToClipboard } from '../fileClipboard'
 import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl } from '../files'
 import { firstRunSeen, isFirstRun } from '../firstRun'
+import { firstSessionAgent } from '../agentPresence'
 import { goOnTurn, readSystemRoom, startTurn } from '../goOnTurns'
 import { watchGrokConversation } from '../grokWatch'
 import { restartHostFromApp } from '../hostRestart'
@@ -185,7 +186,15 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('login:open', () => openAtLogin())
   ipcMain.handle('login:set-open', (_e, on: unknown) => setOpenAtLogin(on === true))
   // The guide to a first session: shown on the first run only, until seen (see firstRun.ts).
-  ipcMain.handle('first-run:get', () => isFirstRun(app.getPath('userData'), statePath()))
+  ipcMain.handle('first-run:get', async () => {
+    if (!isFirstRun(app.getPath('userData'), statePath())) return false
+    // The window may have opened before the login shell answered. Keep the guide available then.
+    const agent = await Promise.race([
+      firstSessionAgent(savedSettings()).catch(() => undefined),
+      new Promise<undefined>((resolve) => setTimeout(resolve, 250)),
+    ])
+    return { agent }
+  })
   ipcMain.handle('first-run:seen', () => firstRunSeen(app.getPath('userData')))
 
   // The app's state is the main process's: read from its file once, kept here, and given to each

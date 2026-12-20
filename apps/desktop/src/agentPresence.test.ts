@@ -4,11 +4,26 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { vendorById } from '@oyakata/core'
-import { agentInstalled } from './main/agentPresence.ts'
+import { agentInstalled, firstSessionAgent } from './main/agentPresence.ts'
 import { programOnPath } from './main/hiddenRun.ts'
 
 const ready = async () => true
 const absent = 'oyakata-test-no-such-cli'
+
+test('the only installed standard agent is selected for the first session', async () => {
+  for (const agent of ['claude', 'codex', 'grok', 'antigravity']) {
+    assert.equal(await firstSessionAgent({}, async (id) => id === agent), agent)
+  }
+  assert.equal(await firstSessionAgent({ commands: { codex: 'sample' } }, async (_, command) => command === 'sample'), 'codex')
+})
+
+test('a first session keeps the usual default when the choice is uncertain or already set', async () => {
+  assert.equal(await firstSessionAgent({}, async () => false), undefined)
+  assert.equal(await firstSessionAgent({}, async (id) => id === 'codex' || id === 'grok'), undefined)
+  assert.equal(await firstSessionAgent({}, async (id) => id === 'claude' ? null : id === 'codex'), undefined)
+  assert.equal(await firstSessionAgent({ hiddenAgents: ['codex'] }, async (id) => id === 'codex'), undefined)
+  assert.equal(await firstSessionAgent({ defaultVendor: 'shell' }, async () => assert.fail('unexpected lookup')), undefined)
+})
 
 test('only a missing program blocks a start, including terminal-only agents', async () => {
   for (const vendor of ['claude', 'codex', 'grok', 'antigravity', 'opencode', 'gemini'] as const) {

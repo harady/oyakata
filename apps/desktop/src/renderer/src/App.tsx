@@ -698,7 +698,7 @@ export function App() {
   // The first time the app is opened (no work saved before), the new session page is opened, with
   // which agents are ready to use: a first session is one step away. Once; closing it puts it off.
   // (openNew is made below, once the state is there.)
-  const openNewRef = useRef<(() => void) | null>(null)
+  const openNewRef = useRef<((opts: { vendor?: VendorId }) => void) | null>(null)
   const firstRunAsked = useRef(false)
   const shown = !!state && !!activePane
   useEffect(() => {
@@ -709,10 +709,12 @@ export function App() {
     firstRunAsked.current = true
     void window.oyakata.firstRun().then((first) => {
       if (!first || stateRef.current?.sessions.length || !openNewRef.current) return
-      openNewRef.current()
+      const vendor = stateRef.current?.settings?.defaultVendor ? undefined : first.agent
+      if (vendor) update((s) => updateSettings(s, { defaultVendor: vendor }))
+      openNewRef.current({ vendor })
       void window.oyakata.firstRunSeen()
     })
-  }, [shown])
+  }, [shown, update])
 
   const archiveFinishedRef = useRef<(sessions: Session[]) => void>(() => {})
   useArchiveFinishedPullRequests({ enabled: archivesFinishedPullRequests(state?.settings), sessions: state?.sessions, pullRequestOf, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking, archive: (sessions) => archiveFinishedRef.current(sessions) })
