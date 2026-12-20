@@ -174,7 +174,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   })
   ipcMain.handle('codex:review', (_e, sessionId: unknown, branch: unknown) => {
     const base = branch === null ? null : cleanStartingPoint(branch)
-    if (typeof sessionId !== 'string' || base === undefined) return 'failed'
+    if (typeof sessionId !== 'string' || base === undefined || movingSessions.has(sessionId) || unconfirmedCodex.has(sessionId)) return 'failed'
     return codexServerReview(sessionId, base)
   })
 }

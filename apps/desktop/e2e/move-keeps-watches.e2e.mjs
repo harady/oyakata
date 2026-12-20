@@ -291,16 +291,22 @@ try {
     check(`${title}: each once, and never that it stopped`, given(id, '"Worker"') === times && given('s_lead', `"${title}"`) === times, JSON.stringify([allGiven(id), allGiven('s_lead')]))
   }
 
-  // Stopped for good, it is not waited for; and what is sent to it while it still ends is refused,
-  // not taken and lost.
-  for (const [id, title] of [['s_claude', 'Claude chat'], ['s_codex', 'Codex chat']]) {
+  // An agent that does not end in time (no time is given it here) is not moved. It counts as stopped;
+  // and what is sent to it while it still ends is refused, not taken and lost.
+  await app.evaluate(() => {
+    const real = globalThis.setTimeout
+    globalThis.setTimeout = (done, ms, ...rest) => real(done, ms === 5000 ? 0 : ms, ...rest)
+  })
+  for (const [id, title, why] of [['s_claude', 'Claude chat', 'Claude did not stop in time'], ['s_codex', 'Codex chat', 'Codex did not stop in the original folder.']]) {
     const watched = await cli('s_lead', 'session', 'watch', title)
-    const taken = await page.evaluate((session) => {
-      window.oyakata.kill(session)
-      return window.oyakata.streamSend(session, 'sent as it ends', [])
-    }, id)
-    check(`${title}: a message sent as it ends is refused`, taken === false, JSON.stringify(taken))
-    check(`${title}: stopped for good, the lead is told so`, watched.ok && await until(() => given('s_lead', `"${title}"`, 'stopped before it finished a turn') === 1), allGiven('s_lead'))
+    const { moved, sent } = await page.evaluate(async ([session, folder]) => {
+      const plan = await window.oyakata.workLocationPlan(session, folder)
+      const moved = await window.oyakata.changeWorkLocation(session, folder, plan.revision)
+      return { moved, sent: await window.oyakata.streamSend(session, 'sent as it ends', []) }
+    }, [id, local])
+    check(`${title}: not ended in time, it is not moved`, !moved.ok && moved.error.startsWith(why) && saved(id).cwd === worktree, JSON.stringify(moved))
+    check(`${title}: a message sent as it ends is refused`, sent === false, JSON.stringify(sent))
+    check(`${title}: the lead is told that it stopped`, watched.ok && await until(() => given('s_lead', `"${title}"`, 'stopped before it finished a turn') === 1), allGiven('s_lead'))
   }
 } catch (error) {
   await captureWindow(app, join(shotsDir, 'move-keeps-watches.png'))

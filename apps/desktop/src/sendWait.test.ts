@@ -61,7 +61,7 @@ test('failed delivery, failed turn, and stopping either session or the app end t
   }
 })
 
-test('a session stopped to start again keeps the wait for a message still held, not one it was answering', async () => {
+test('a session stopped to start again keeps the wait for a message it has not taken, not for one it was answering', async () => {
   const waits = new SendWaits()
   const answering = waits.open('answering', 'worker', 'sender', 1)
   const held = waits.open('held', 'worker', 'sender', 1)
@@ -75,4 +75,21 @@ test('a session stopped to start again keeps the wait for a message still held, 
   waits.taken('held')
   waits.boundary('worker')
   assert.deepEqual(await held, { ok: true, message: 'after the restart' })
+})
+
+test('a message on its way into a session stopped to start again is waited for till it is known whether it went in', async () => {
+  const waits = new SendWaits()
+  const refused = waits.open('refused', 'worker', 'sender', 1)
+  const taken = waits.open('taken', 'worker', 'sender', 1)
+  waits.attempting(['refused', 'taken'], reader('lost with the stop'))
+  waits.stopped('worker', true)
+  waits.retry('refused')
+  // A turn of its after the start, before either message is known of, answers neither.
+  waits.boundary('worker')
+  waits.taken('taken')
+  assert.equal((await taken).ok, false)
+  waits.attempting(['refused'], reader('after the restart'))
+  waits.taken('refused')
+  waits.boundary('worker')
+  assert.deepEqual(await refused, { ok: true, message: 'after the restart' })
 })

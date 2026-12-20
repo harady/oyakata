@@ -8,7 +8,7 @@ import { streamInputUnderWay, streamTasks } from './claudeStreamSessions'
 import { codexServerIdle } from './codexAppServerSessions'
 import { movingSessions, ptys, sendStatePatch, sessionFolders, starting, statuses, stops, unconfirmedCodex } from './mainContext'
 import { isLocalPath } from './pathChecks'
-import { mailNotStartedAgain } from './sessionMail'
+import { mailNotStartedAgain, mailSessionStopped, mailStatusChanged } from './sessionMail'
 import { runsHere, type SessionRuntime, stopCodexProcess, stopSession } from './sessionRuntime'
 import { workLocationPlan, sameFolder } from './worktrees'
 
@@ -34,8 +34,11 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     const move = claude ? moveClaude : moveCodex
     const moving = move(id, target, revision).finally(() => {
       movingSessions.delete(id)
-      // A move opens a Codex chat again itself; the page does a Claude Code one.
-      if (!claude && !ptys.has(id)) mailNotStartedAgain(id)
+      // The page starts a Claude Code chat again, and its start says how that went.
+      if (claude) return
+      if (!ptys.has(id) || unconfirmedCodex.has(id)) return mailNotStartedAgain(id)
+      const status = statuses.get(id)?.status
+      if (status) mailStatusChanged(id, status)
     })
     movingSessions.set(id, moving)
     return moving
@@ -133,10 +136,12 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
       return { ok: false, error: 'Wait for Codex to finish and try again.' }
     }
     const session = stillThere()!
+    // From here on, also if it does not end in time: what it is given would be lost with it.
+    unconfirmedCodex.add(id)
+    mailSessionStopped(id, true)
     if (!(await stopCodexProcess(oldProcess))) return { ok: false, error: 'Codex did not stop in the original folder.' }
     if (!stillThere()) return { ok: false, error: 'This conversation is no longer available.' }
 
-    unconfirmedCodex.add(id)
     const resumed = await resumeForHandoff(session, plan.to.cwd)
     const checked = resumed.ok ? await workLocationPlan(original.cwd, target) : null
     const current = stillThere()

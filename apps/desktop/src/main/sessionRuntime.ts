@@ -361,8 +361,6 @@ export function createSessionRuntime() {
             )
           : streamStarted(req.sessionId, p, send, (payload) => onStatusLine(payload, req.sessionId), req.stream.resume ?? req.stream.sessionId)
       ptys.set(req.sessionId, p)
-      // A Codex chat being moved is stopped, and opened again, by the move itself (see workLocation.ts).
-      const reopens = () => req.vendor === 'codex' && movingSessions.has(req.sessionId)
       const startedAt = Date.now()
       const stopsAtStart = stops.get(req.sessionId) ?? 0
       exitedSessions.delete(req.sessionId)
@@ -415,8 +413,8 @@ export function createSessionRuntime() {
         mobileChanged()
         noteWorking(req.sessionId, status.status)
         noteStatus(req.sessionId, before, status.status)
-        // Stopped by its move, it has not ended for other sessions: its exit, which comes next, says so.
-        if (status.status !== 'exited' || !reopens()) mailStatusChanged(req.sessionId, status.status, status.turnFailed)
+        // Told once its move is over (see workLocation.ts).
+        if (!unconfirmedCodex.has(req.sessionId)) mailStatusChanged(req.sessionId, status.status, status.turnFailed)
       })
       p.onExit(({ exitCode, error: printed, tail }) => {
         const error = stripVTControlCharacters(acpFailure ?? printed ?? codexFailures.get(req.sessionId) ?? '').trim() || undefined
@@ -435,7 +433,8 @@ export function createSessionRuntime() {
         ptys.delete(req.sessionId)
         releaseSecrets(req.sessionId)
         releaseBrowser(req.sessionId)
-        forgetSession(req.sessionId, reopens())
+        // A Codex chat's move opens it again itself (see workLocation.ts).
+        forgetSession(req.sessionId, unconfirmedCodex.has(req.sessionId) && movingSessions.has(req.sessionId))
         exitedSessions.add(req.sessionId)
         for (const { win, pageId } of openWindows()) {
           // An attached page may just have released its view while the terminal ended.

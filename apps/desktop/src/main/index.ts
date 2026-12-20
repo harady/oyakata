@@ -547,7 +547,8 @@ app.whenReady().then(async () => {
       // A terminal whose status is not told yet counts as idle: the window looks at its screen before
       // typing. One the session host left running, not taken up yet, runs as well: the window takes
       // it up to type in it.
-      status: (id) => (runsHere(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
+      // A Codex chat its move has stopped does not run till that is over, whatever its process says.
+      status: (id) => (runsHere(id) && !unconfirmedCodex.has(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
       agentEnded: agentEndedHere,
       exited: (id) => exitedSessions.has(id),
       type: (id, text) => actInWindow(id, { kind: 'mail', text }, PHONE_ACT_MS, (why) => mailNotTaken(id, why)),
