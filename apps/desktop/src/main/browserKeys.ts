@@ -4,7 +4,7 @@
 
 import { matchShortcutWith, type ShortcutId, type ShortcutKeyChoices } from '@oyakata/core'
 
-export type BrowserKey = 'copy-url' | 'reopen' | 'annotate' | 'find' | 'address' | 'new-tab' | 'area-next' | 'area-previous'
+export type BrowserKey = 'copy-url' | 'reopen' | 'annotate' | 'find' | 'address' | 'new-tab' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'area-next' | 'area-previous'
 
 /** The parts of an Electron key press that matter here. */
 export interface BrowserInput {
@@ -52,6 +52,10 @@ export function browserKeyFor(input: BrowserInput, choices: ShortcutKeyChoices |
   if (!primary || input.alt) return null
   const key = input.key.toLowerCase()
   const moved = (id: ShortcutId) => Boolean(choices?.[id])
+  // The page's own zoom (Ctrl with =, + , - or 0; the shifted + and _ of a keyboard that needs Shift for them).
+  if (key === '=' || key === '+') return 'zoom-in'
+  if (key === '-' || key === '_') return 'zoom-out'
+  if (key === '0' && !input.shift) return 'zoom-reset'
   if (input.shift) {
     if (key === 'c') return moved('copyPageUrl') ? null : 'copy-url'
     if (key === 't') return moved('reopenClosedPage') ? null : 'reopen'

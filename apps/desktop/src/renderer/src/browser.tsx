@@ -143,13 +143,74 @@ function setShrinks(origin: string, on: boolean): void {
   shrinkListeners.tell()
 }
 
+/** The zooms a page steps through (Ctrl with =, - and 0, and Ctrl with the wheel). Each page keeps its own. */
+const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5]
+const userZooms = new Map<string, number>()
+// What a page was shrunk to by "Shrink wide pages to fit" (the zoom it has is this times its own zoom).
+const fitFactors = new Map<string, number>()
+const zoomListeners = createListeners()
+
+function useUserZoom(pageId: string): number {
+  return useSyncExternalStore(zoomListeners.subscribe, () => userZooms.get(pageId) ?? 1)
+}
+
+function zoomOf(pageId: string): number {
+  return (fitFactors.get(pageId) ?? 1) * (userZooms.get(pageId) ?? 1)
+}
+
+/**
+ * The engine shares one zoom per host name and profile, so a page of the same host shown beside this one is zoomed with
+ * it: its own zoom follows, so that the zoom it shows is the zoom it has. (Pages of another profile do not share it.)
+ */
+function zoomHost(pageId: string): string | null {
+  try {
+    return new URL(navs.get(pageId)?.url ?? '').hostname || null
+  } catch {
+    return null
+  }
+}
+
+function followZoom(pageId: string, zoom: number): void {
+  // The engine keeps the zoom by host name, so the port does not tell two pages apart.
+  const host = zoomHost(pageId)
+  const partition = views.get(pageId)?.getAttribute('partition')
+  if (host === null) return
+  for (const [id, view] of views) {
+    if (id === pageId || !ready.has(id) || zoomHost(id) !== host || view.getAttribute('partition') !== partition || !shownPageView(id)) continue
+    if (zoom === 1) userZooms.delete(id)
+    else userZooms.set(id, zoom)
+    fitFactors.delete(id)
+  }
+  zoomListeners.tell()
+}
+
+/** Steps this page's own zoom (null: back to 100%). */
+function stepPageZoom(pageId: string, step: 1 | -1 | null): void {
+  const view = views.get(pageId)
+  if (!view || !ready.has(pageId)) return
+  const now = userZooms.get(pageId) ?? 1
+  let next = 1
+  if (step === 1) next = ZOOM_STEPS.find((z) => z > now + 0.004) ?? 5
+  else if (step === -1) next = [...ZOOM_STEPS].reverse().find((z) => z < now - 0.004) ?? 0.25
+  if (next === 1) userZooms.delete(pageId)
+  else userZooms.set(pageId, next)
+  const origin = browserOrigin(navs.get(pageId)?.url ?? '')
+  followZoom(pageId, next)
+  zoomListeners.tell()
+  if (origin !== null && shrinkSites.has(origin)) void fitPageWidth(view, true, pageId)
+  else {
+    fitFactors.delete(pageId)
+    view.setZoomFactor(next)
+  }
+}
+
 /** The smallest a page is shrunk to: below this the text is too small to read anyway. */
 const MIN_SHRINK = 0.25
 
 const fitRuns = new WeakMap<WebviewElement, number>()
 
 /** Shrinks the page in `view` to the width of its pane when it is wider (1 when it fits or `on` is off). */
-async function fitPageWidth(view: WebviewElement, on: boolean): Promise<void> {
+async function fitPageWidth(view: WebviewElement, on: boolean, pageId: string): Promise<void> {
   const run = (fitRuns.get(view) ?? 0) + 1
   fitRuns.set(view, run)
   const stale = () => fitRuns.get(view) !== run
@@ -159,7 +220,11 @@ async function fitPageWidth(view: WebviewElement, on: boolean): Promise<void> {
     const pane = view.clientWidth
     if (on && !(pane > 0)) return
     view.setZoomFactor(1)
-    if (!on) return
+    if (!on) {
+      fitFactors.delete(pageId)
+      view.setZoomFactor(userZooms.get(pageId) ?? 1)
+      return
+    }
     // Measured once the page is at its own size again, so that it lays itself out as it does unshrunk.
     let width = 0
     for (let tries = 0; tries < 20; tries++) {
@@ -171,7 +236,9 @@ async function fitPageWidth(view: WebviewElement, on: boolean): Promise<void> {
     }
     if (stale()) return
     const factor = Number.isFinite(width) && width > pane && pane > 0 ? Math.max(MIN_SHRINK, pane / width) : 1
-    view.setZoomFactor(factor)
+    if (factor === 1) fitFactors.delete(pageId)
+    else fitFactors.set(pageId, factor)
+    view.setZoomFactor(zoomOf(pageId))
     view.dataset.shrink = `${width}/${pane}=${factor.toFixed(3)}`
   } catch {
     // The page went, or is not loaded yet: it is fitted again when it stops loading.
@@ -426,6 +493,8 @@ function PageFrame(props: { page: BrowserPage; partition: string; rect: Rect | n
     return () => {
       attached.delete(id)
       views.delete(id)
+      userZooms.delete(id)
+      fitFactors.delete(id)
       ready.delete(id)
       view.remove()
     }
@@ -453,7 +522,7 @@ function PageFrame(props: { page: BrowserPage; partition: string; rect: Rect | n
     const run = () => {
       if (!ready.has(page.id)) return
       shrunk.current = shrinkRef.current
-      void fitPageWidth(view, shrinkRef.current)
+      void fitPageWidth(view, shrinkRef.current, page.id)
     }
     run()
     if (!shrink) return
@@ -467,6 +536,17 @@ function PageFrame(props: { page: BrowserPage; partition: string; rect: Rect | n
       watch.disconnect()
     }
   }, [page.id, shrink, nav.url, nav.loading])
+  // The browser keeps one zoom per site, shared by its pages: a page is put back to its own zoom when it is
+  // shown and as it loads, so that zooming another page of the site does not leave it zoomed.
+  const shown = props.rect !== null
+  useEffect(() => {
+    const view = views.get(page.id)
+    if (!shown || !view || !ready.has(page.id) || nav.loading || shrinkRef.current || shrunk.current) return
+    const own = userZooms.get(page.id) ?? 1
+    view.setZoomFactor(own)
+    // Another page of the site already shown has the engine's zoom changed under it: it follows this page's.
+    followZoom(page.id, own)
+  }, [page.id, shown, nav.url, nav.loading])
   const r = props.rect
   const lastRect = useRef<Rect | null>(null)
   if (r) lastRect.current = r
@@ -692,6 +772,7 @@ export function BrowserBar(props: {
   const origin = browserOrigin(nav.url)
   const viewport = useViewportSize(props.pageId)
   const shrinks = useShrinks(origin)
+  const pageZoom = useUserZoom(props.pageId)
   const url = nav.url && nav.url !== 'about:blank' ? nav.url : ''
   const [typed, setTyped] = useState<string | null>(null)
   const [refused, setRefused] = useState(false)
@@ -723,6 +804,9 @@ export function BrowserBar(props: {
       if (action === 'find') openFind()
       else if (action === 'new-tab') newTab.current()
       else if (action === 'annotate') annotate.current()
+      else if (action === 'zoom-in') stepPageZoom(props.pageId, 1)
+      else if (action === 'zoom-out') stepPageZoom(props.pageId, -1)
+      else if (action === 'zoom-reset') stepPageZoom(props.pageId, null)
       else if (action === 'area-next' || action === 'area-previous') moveFocusArea(action === 'area-next' ? 1 : -1)
       else {
         input.current?.focus()
@@ -733,7 +817,7 @@ export function BrowserBar(props: {
       el?.removeEventListener(FIND_EVENT, openFind)
       off()
     }
-  }, [nav.guestId, openFind])
+  }, [nav.guestId, openFind, props.pageId])
   const addressField = useRef<HTMLDivElement>(null)
   const results = useRef<HTMLDivElement>(null)
   const historyId = useId()
@@ -858,6 +942,17 @@ export function BrowserBar(props: {
               {viewport.height === undefined
                 ? t('{width} px', { width: viewport.width })
                 : t('{width} × {height} px', { width: viewport.width, height: viewport.height })}
+            </button>
+          )}
+          {pageZoom !== 1 && (
+            <button
+              type="button"
+              className="web-viewport-chip"
+              title={t('Reset zoom')}
+              aria-label={t('Reset zoom ({percent}%)', { percent: Math.round(pageZoom * 100) })}
+              onClick={() => { stepPageZoom(props.pageId, null); input.current?.focus() }}
+            >
+              {t('{percent}%', { percent: Math.round(pageZoom * 100) })}
             </button>
           )}
           {expanded && (
