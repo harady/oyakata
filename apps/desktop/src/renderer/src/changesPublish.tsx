@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { commandKey } from '@oyakata/core'
 import type { ChangesPublishState, PublishResult, PullRequestDraft } from '../../shared/api'
 import { t } from './i18n'
+import { nextStep, type NextStep } from './publishNext'
 
 type PublishAction = 'commit' | 'push' | 'pr'
 const TEXT = {
@@ -10,9 +11,83 @@ const TEXT = {
   pr: { open: 'Create pull request…', title: 'Create pull request', submit: 'Create pull request', done: 'Pull request created.' },
 } as const
 
-export function ChangesPublish({ folder, disabled, onChanged, draftSessionId }: { folder: string; disabled: boolean; onChanged: () => void; draftSessionId?: string }) {
+const NEXT_LABEL: Record<NextStep, string> = { commit: 'Commit', pull: 'Pull', push: 'Push', pr: 'Create pull request' }
+const PULLED = 'Pulled the new commits from origin.'
+
+/** Where the checkout stands, read again when `refresh` (the folder's changes) or an action here changes it. */
+function usePublishState(folder: string, refresh: unknown, again: number) {
+  // A fetch or a push made elsewhere (a terminal) shows when the window is looked at again.
+  const [looked, setLooked] = useState(0)
+  useEffect(() => {
+    const back = () => { if (!document.hidden) setLooked((n) => n + 1) }
+    window.addEventListener('focus', back)
+    document.addEventListener('visibilitychange', back)
+    return () => {
+      window.removeEventListener('focus', back)
+      document.removeEventListener('visibilitychange', back)
+    }
+  }, [])
+  const [state, setState] = useState<{ folder: string; state: ChangesPublishState | null }>()
+  const [pullRequest, setPullRequest] = useState<{ folder: string; branch: string; exists: boolean } | null>(null)
+  useEffect(() => {
+    let live = true
+    window.oyakata.changesPublishState(folder).then(
+      (current) => { if (live) setState({ folder, state: current }) },
+      () => { if (live) setState({ folder, state: null }) })
+    return () => { live = false }
+  }, [folder, refresh, again, looked])
+  const current = state?.folder === folder ? state.state : null
+  const branch = current?.branch
+  const asks = !!current && !current.dirty && current.ahead === 0 && current.behind === 0 && !!current.github && !current.isDefault
+  useEffect(() => {
+    if (!asks || !branch) return
+    let live = true
+    // Only an answer from GitHub counts: when it cannot be asked, no pull request is offered.
+    window.oyakata.pullRequests([folder]).then((found) => {
+      if (live && found[folder]) setPullRequest({ folder, branch, exists: !!found[folder]?.[branch] })
+    }, () => {})
+    return () => { live = false }
+  }, [folder, asks, branch, refresh, again, looked])
+  const known = pullRequest?.folder === folder && pullRequest.branch === branch
+  return { state: current, pullRequest: known ? (pullRequest.exists ? 'exists' as const : 'none' as const) : 'unknown' as const }
+}
+
+export function ChangesPublish({ folder, disabled, onChanged, draftSessionId, refresh, onAskAgent }: {
+  folder: string
+  disabled: boolean
+  onChanged: () => void
+  draftSessionId?: string
+  /** Anything that changes when the folder's changes do, to read the checkout's state again. */
+  refresh?: unknown
+  /** Puts a message for the session's agent in its box; the reason when that could not be done. */
+  onAskAgent?: (message: string) => string | null
+}) {
   const [action, setAction] = useState<PublishAction>()
-  const [done, setDone] = useState<{ action: PublishAction; url?: string }>()
+  const [done, setDone] = useState<{ action: PublishAction | 'pull'; url?: string }>()
+  const [again, setAgain] = useState(0)
+  const [pulling, setPulling] = useState(false)
+  const [pullError, setPullError] = useState<{ error: string; detail?: string }>()
+  const { state, pullRequest } = usePublishState(folder, refresh, again)
+  const next = state ? nextStep({ dirty: state.dirty, ahead: state.ahead, behind: state.behind, published: !!state.origin,
+    github: !!state.github, isDefault: state.isDefault }, pullRequest) : null
+  const pull = async () => {
+    if (!state || pulling) return
+    setDone(undefined)
+    setPullError(undefined)
+    setPulling(true)
+    try {
+      const result = await window.oyakata.pullChangesBranch(folder, state.revision)
+      if (result.ok) {
+        setDone({ action: 'pull' })
+        onChanged()
+      } else setPullError({ error: result.error, detail: result.detail })
+    } catch {
+      setPullError({ error: 'The Git operation failed.' })
+    } finally {
+      setPulling(false)
+      setAgain((n) => n + 1)
+    }
+  }
   const controls = useRef<HTMLDivElement>(null)
   const close = () => {
     const button = action && controls.current?.querySelector<HTMLButtonElement>(`[data-publish-action="${action}"]`)
@@ -21,27 +96,37 @@ export function ChangesPublish({ folder, disabled, onChanged, draftSessionId }: 
   }
   return <>
     <div ref={controls} className="changes-publish-actions">
+      {next && <button type="button" className="primary mini" data-publish-next={next} disabled={disabled || pulling}
+        onClick={() => { if (next === 'pull') void pull(); else { setDone(undefined); setPullError(undefined); setAction(next) } }}>
+        {t(pulling ? 'Working…' : NEXT_LABEL[next])}
+      </button>}
       {(['commit', 'push', 'pr'] as const).map((entry) => (
         <button key={entry} data-publish-action={entry} type="button" className="mini" disabled={disabled}
-          onClick={() => { setDone(undefined); setAction(entry) }}>{t(TEXT[entry].open)}</button>
+          onClick={() => { setDone(undefined); setPullError(undefined); setAction(entry) }}>{t(TEXT[entry].open)}</button>
       ))}
     </div>
     {done && <div className="changes-publish-status" role="status">
-      <span>{t(TEXT[done.action].done)}</span>
+      <span>{t(done.action === 'pull' ? PULLED : TEXT[done.action].done)}</span>
       {done.url && <button type="button" className="mini" onClick={() => window.open(done.url)}>{t('Open the pull request')}</button>}
     </div>}
-    {action && <PublishDialog folder={folder} action={action} draftSessionId={draftSessionId} onClose={close} onDone={(result) => {
+    {pullError && <div className="changes-publish-error" role="alert">
+      <p>{t(pullError.error)}</p>
+      {pullError.detail && <pre>{pullError.detail}</pre>}
+    </div>}
+    {action && <PublishDialog folder={folder} action={action} draftSessionId={draftSessionId} onAskAgent={onAskAgent} onClose={close} onDone={(result) => {
       setDone({ action, url: result.url })
       close()
+      setAgain((n) => n + 1)
       onChanged()
     }} />}
   </>
 }
 
-function PublishDialog({ folder, action, draftSessionId, onClose, onDone }: {
+function PublishDialog({ folder, action, draftSessionId, onAskAgent, onClose, onDone }: {
   folder: string
   action: PublishAction
   draftSessionId?: string
+  onAskAgent?: (message: string) => string | null
   onClose: () => void
   onDone: (result: Extract<PublishResult, { ok: true }>) => void
 }) {
@@ -107,6 +192,16 @@ function PublishDialog({ folder, action, draftSessionId, onClose, onDone }: {
     } finally {
       setDrafting(false)
     }
+  }
+  // A commit or push that a check stopped: the agent can fix what the check found, from its own words.
+  const askToFix = () => {
+    const what = action === 'push' ? 'push' : 'commit'
+    const why = onAskAgent?.([
+      `Git stopped the ${what}, probably because a check (a Git hook) failed. Fix what the output below points at in this checkout, and stage any files you change.`,
+      `Do not bypass the check (no --no-verify) and do not ${what} yourself: I will ${what} again once it passes.`,
+      `Output of the failed ${what}:`, detail].join('\n'))
+    if (why) setError(why)
+    else onClose()
   }
   const draftButton = draftSessionId && (action === 'commit' || action === 'pr')
     ? <button type="button" className="mini" disabled={busy || drafting} onClick={() => void writeDraft()}>
@@ -175,6 +270,7 @@ function PublishDialog({ folder, action, draftSessionId, onClose, onDone }: {
       {error && <div className="changes-publish-error" role="alert">
         <p>{t(error)}</p>
         {detail && <pre>{detail}</pre>}
+        {detail && onAskAgent && (action === 'commit' || action === 'push') && <button type="button" className="mini" onClick={askToFix}>{t('Ask the agent to fix this')}</button>}
       </div>}
       <footer className="changes-publish-actions">
         <button type="button" className="mini" disabled={busy} onClick={onClose}>{t('Cancel')}</button>

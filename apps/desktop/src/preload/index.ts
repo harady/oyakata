@@ -323,6 +323,7 @@ const api: OyakataApi = {
   githubRepositoryOf: (folder) => ipcRenderer.invoke('changes:github-repository', folder),
   commitStagedChanges: (folder, revision, message) => ipcRenderer.invoke('changes:commit', folder, revision, message),
   pushChangesBranch: (folder, revision) => ipcRenderer.invoke('changes:push', folder, revision),
+  pullChangesBranch: (folder, revision) => ipcRenderer.invoke('changes:pull', folder, revision),
   previewChangesPullRequest: (folder, revision) => ipcRenderer.invoke('changes:preview-pr', folder, revision),
   publishChangesPullRequest: (folder, revision, draft) => ipcRenderer.invoke('changes:create-pr', folder, revision, draft),
   draftChangesText: (folder, revision, kind, sessionId, base) => ipcRenderer.invoke('changes:draft-text', folder, revision, kind, sessionId, base),

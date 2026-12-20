@@ -510,6 +510,13 @@ export interface ChangesPublishState {
   commitRevision?: string
   origin?: string
   github?: string
+  /** Anything uncommitted, staged or not, untracked files included. */
+  dirty: boolean
+  /** Commits on this branch that origin does not have, and commits origin has that it does not. */
+  ahead: number
+  behind: number
+  /** The branch is the one origin takes new work on (its default branch). */
+  isDefault: boolean
 }
 export interface PullRequestDraft { login: string; base: string; title: string; body: string }
 /** A drafted commit message (`message`) or pull request text (`title`, `body`), for the person to edit. */
@@ -805,6 +812,8 @@ export interface OyakataApi {
   commitStagedChanges(folder: string, revision: string, message: string): Promise<PublishResult>
   /** Push the checked-out branch to origin, if the checkout still matches the confirmed revision. */
   pushChangesBranch(folder: string, revision: string): Promise<PublishResult>
+  /** Bring origin's new commits on the checked-out branch in by a fast-forward only, if the checkout still matches the confirmed revision. */
+  pullChangesBranch(folder: string, revision: string): Promise<PublishResult>
   /** The account, base and default title a new pull request would use. */
   previewChangesPullRequest(folder: string, revision: string): Promise<PullRequestDraftResult>
   /** Create the pull request shown in the draft, for the pushed branch. */
