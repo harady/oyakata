@@ -163,8 +163,8 @@ function stepPageZoom(pageId: string, step: 1 | -1 | null): void {
   if (!view || !ready.has(pageId)) return
   const now = userZooms.get(pageId) ?? 1
   let next = 1
-  if (step === 1) next = ZOOM_STEPS.find((z) => z > now + 0.004) ?? ZOOM_STEPS[ZOOM_STEPS.length - 1]
-  else if (step === -1) next = [...ZOOM_STEPS].reverse().find((z) => z < now - 0.004) ?? ZOOM_STEPS[0]
+  if (step === 1) next = ZOOM_STEPS.find((z) => z > now + 0.004) ?? 5
+  else if (step === -1) next = [...ZOOM_STEPS].reverse().find((z) => z < now - 0.004) ?? 0.25
   if (next === 1) userZooms.delete(pageId)
   else userZooms.set(pageId, next)
   // The engine shares one zoom per site, so a page of the same site shown beside this one is zoomed with it:
