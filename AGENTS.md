@@ -23,6 +23,7 @@ If a task needs context that is private, keep it out of the repository and descr
 
 - Usage telemetry sends only documented, allowlisted daily counts, an hourly sign of use and a random installation ID; the receiver derives an approximate location (country, region, city and the like) from the connection. Never collect free text, credentials, account or machine identifiers, paths, or diagnostic content. Update [the event list](docs/telemetry.md) alongside any schema change.
 - Write code, comments, documentation and commit messages in English.
+- In [docs/features.md](docs/features.md), cover one feature per bullet in at most two sentences and link to a guide for details.
 - Keep commits small and explain *why* in the message.
 - Stage specific paths. Never use `git add -A`.
 - Run official vendor CLIs, unmodified, as the user installed and signed in to them. Never handle their sign-in, resell tokens, or proxy vendor APIs. To show usage, Oyakata may read the token a CLI already saved and send it only to that vendor's own usage endpoint, never anywhere else; it never stores or logs it. Claude Code is the exception: Oyakata never reads its token, and asks the `claude` CLI itself for usage instead. See "Claude and the Agent SDK" in [docs/requirements.md](docs/requirements.md).
