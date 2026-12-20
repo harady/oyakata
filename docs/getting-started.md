@@ -33,7 +33,7 @@ The first time Oyakata starts, it opens the **New session** page for you. Later,
 
 | Shown beside the agent | Meaning |
 | --- | --- |
-| nothing | Installed and signed in for the four agents above. For agents under **Settings → Agents → Other agents**, Oyakata only checks that it can find the command. (*Default* only marks the agent chosen first, and can stand beside any of the others. Antigravity's sign-in is looked at only once you choose it, so until then it shows nothing.) |
+| nothing | Claude, Codex and Grok Build: installed and signed in. Antigravity: installed; its sign-in is looked at only once you choose it. An agent under **Settings → Agents → Other agents**: its command was found, and nothing more was checked. (*Default* only marks the agent chosen first, and can stand beside any of the others.) |
 | **Not signed in** | Installed, but its sign-in is missing. |
 | **Not installed** | The command was not found on this computer. |
 | **Could not check** | The program did not answer, or its answer is not one Oyakata knows. Select **Check again** below the list to retry. You can still try starting it. |
@@ -44,7 +44,7 @@ When you choose an agent that cannot start yet, a line under the list says what 
 
 ## 4. Send your first message
 
-Type what you want done in the box at the bottom, then press **Start chat** (Enter with the default settings). You can leave the box empty and talk once the session opens. The first time a Claude chat starts in a folder Claude Code does not trust yet, it asks **Do you trust the files in this folder?** and your message waits until you answer. **Start in the terminal** (Ctrl+Enter) opens the agent's own terminal instead of the chat; [Using the chat](chat.md#move-between-chat-and-terminal) says how to move between the two later.
+Type what you want done in the box at the bottom, then press **Start chat** (Enter with the default settings). For an agent without a chat in Oyakata, the button says **Start** and opens its terminal. You can leave the box empty and talk once the session opens. The first time a Claude chat starts in a folder Claude Code does not trust yet, it asks **Do you trust the files in this folder?** and your message waits until you answer. **Start in the terminal** (Ctrl+Enter) opens the agent's own terminal instead of the chat; [Using the chat](chat.md#move-between-chat-and-terminal) says how to move between the two later.
 
 If you chose **Terminal** in **Settings → New sessions → Start sessions in**, the two shortcuts swap. With **Settings → General → Send messages with** turned on, Ctrl+Enter starts the default view and Ctrl+Alt+Enter starts the other. Enter adds a new line.
 
