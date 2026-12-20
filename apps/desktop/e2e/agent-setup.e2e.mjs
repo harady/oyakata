@@ -77,7 +77,14 @@ writeFileSync(
   }),
 )
 
-const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_TEST_AGY_RELEASE: '1.2.10' } })
+const env = { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_TEST_AGY_RELEASE: '1.2.10' }
+if (windows) {
+  // Reproduce a Windows installation with PowerShell last on PATH.
+  const key = Object.keys(env).find(name => name.toLowerCase() === 'path')
+  const folders = env[key].split(';').filter(dir => !existsSync(join(dir, 'powershell.exe')))
+  env[key] = [...folders, join(env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0')].join(';')
+}
+const app = await electron.launch({ executablePath: electronPath, args: [appDir], env })
 try {
   const page = await app.firstWindow({ timeout: 20_000 })
   await page.waitForSelector('.pane .xterm')
