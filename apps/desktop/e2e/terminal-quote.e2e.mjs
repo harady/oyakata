@@ -97,6 +97,19 @@ try {
   await sleep(500)
   check('the cleared selection offers nothing', (await offer.count()) === 0)
 
+  // A selection from the screen's first row to its last has no room above or below: the offer is in a corner.
+  const screenBox = await page.locator('.pane .pane-body:not(.hidden) .xterm-screen').first().boundingBox()
+  await page.mouse.move(screenBox.x + 2, screenBox.y + 2)
+  await page.mouse.down()
+  await page.mouse.move(screenBox.x + screenBox.width - 4, screenBox.y + screenBox.height - 4, { steps: 8 })
+  await page.mouse.up()
+  const corner = await offer.waitFor({ timeout: 5_000 }).then(() => true, () => false)
+  const inView = corner && (await offer.boundingBox().then((b) => b && b.y >= screenBox.y && b.y + b.height <= screenBox.y + screenBox.height + 1))
+  check('a selection over the whole screen still offers Add to chat, inside the terminal', inView)
+  // Typing clears the selection: the offer goes.
+  await page.keyboard.type('x')
+  check('and goes with the selection', await offer.waitFor({ state: 'detached', timeout: 3_000 }).then(() => true, () => false))
+
   // A workbench with no chat in it has nowhere to quote to.
   await page.locator('.workbench', { hasText: 'Lone' }).click()
   const lone = page.locator('.pane .pane-body:not(.hidden) .xterm').first()

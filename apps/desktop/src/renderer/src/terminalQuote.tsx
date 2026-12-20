@@ -13,43 +13,51 @@ const OFFER_HEIGHT = 26
 const OFFER_GAP = 4
 
 interface Offer {
-  text: string
   top: number
   left: number
 }
 
-/** The selection of a session's terminal and where its offer goes (in the window), or null. */
-function readOffer(sessionId: string): Offer | null {
+/**
+ * Where the offer goes (in the window) for a session's selection, or null. Only the selection's
+ * place is read, never its text, as this runs at each scroll: the text is read when it is quoted.
+ */
+function offerPlace(sessionId: string): Offer | null {
   const d = entries.get(sessionId)?.drawing
   if (!d || !d.opened || !d.host.isConnected || !d.term.hasSelection()) return null
-  const text = d.term.getSelection()
   const position = d.term.getSelectionPosition()
   const screen = d.host.querySelector('.xterm-screen')
-  if (!text.trim() || !position || !screen) return null
+  if (!position || !screen) return null
   const box = screen.getBoundingClientRect()
   // Not drawn (another tab is shown, or the pane is closed).
   if (!box.width || !box.height || !d.term.rows || !d.term.cols) return null
   const cellHeight = box.height / d.term.rows
   const cellWidth = box.width / d.term.cols
-  const top = d.term.buffer.active.viewportY
-  const first = position.start.y - top
-  const last = position.end.y - top
+  const viewTop = d.term.buffer.active.viewportY
+  const first = position.start.y - viewTop
+  const last = position.end.y - viewTop
+  // Out of view altogether.
+  if (last < 0 || first >= d.term.rows) return null
+  const clampLeft = (x: number) => Math.max(box.left + 8, Math.min(x, box.right - 130))
   // Below the last line when it is in view and fits, else above the first line.
-  let at: number
-  let x: number
-  if (last >= 0 && last < d.term.rows && box.top + (last + 1) * cellHeight + OFFER_GAP + OFFER_HEIGHT <= box.bottom) {
-    at = box.top + (last + 1) * cellHeight + OFFER_GAP
-    x = box.left + position.end.x * cellWidth
-  } else if (first >= 0 && first < d.term.rows && box.top + first * cellHeight - OFFER_GAP - OFFER_HEIGHT >= box.top) {
-    at = box.top + first * cellHeight - OFFER_GAP - OFFER_HEIGHT
-    x = box.left + position.start.x * cellWidth
-  } else return null
-  return { text: text.length > MAX_QUOTED ? `${text.slice(0, MAX_QUOTED)}\n…` : text, top: at, left: Math.max(box.left + 8, Math.min(x, box.right - 130)) }
+  if (last < d.term.rows && box.top + (last + 1) * cellHeight + OFFER_GAP + OFFER_HEIGHT <= box.bottom) {
+    return { top: box.top + (last + 1) * cellHeight + OFFER_GAP, left: clampLeft(box.left + position.end.x * cellWidth) }
+  }
+  if (first >= 0 && box.top + first * cellHeight - OFFER_GAP - OFFER_HEIGHT >= box.top) {
+    return { top: box.top + first * cellHeight - OFFER_GAP - OFFER_HEIGHT, left: clampLeft(box.left + position.start.x * cellWidth) }
+  }
+  // The selection fills the screen (all of it, or from its first row to its last): in its corner.
+  return { top: box.bottom - OFFER_GAP - OFFER_HEIGHT, left: clampLeft(box.right) }
+}
+
+/** The text selected in a session's terminal as it is now, cut at the most that is quoted. */
+function selectedText(sessionId: string): string {
+  const text = entries.get(sessionId)?.drawing?.term.getSelection() ?? ''
+  return text.length > MAX_QUOTED ? `${text.slice(0, MAX_QUOTED)}\n…` : text
 }
 
 /**
  * Offers to quote what is selected in a session's terminal. Seen once the mouse is let go (it
- * follows the selection while the terminal scrolls), and gone when the selection is cleared.
+ * follows the selection while the terminal scrolls or moves), and gone when the selection is cleared.
  */
 export function TerminalQuoteOffer(props: { sessionId: string; onQuote: (text: string) => void }) {
   const { sessionId } = props
@@ -57,7 +65,25 @@ export function TerminalQuoteOffer(props: { sessionId: string; onQuote: (text: s
   useEffect(() => {
     let pressed = false
     let settle: ReturnType<typeof setTimeout> | undefined
-    const read = () => setOffer(pressed ? null : readOffer(sessionId))
+    const place = () => {
+      const next = pressed ? null : offerPlace(sessionId)
+      // Scrolling output moves nothing most of the time: no new render for the same place.
+      setOffer((now) => (now && next && now.top === next.top && now.left === next.left ? now : next))
+    }
+    // The terminal's size or place changes with the window and when a divider between panes is moved.
+    const watch = new ResizeObserver(place)
+    let watched: Element | null = null
+    const follow = () => {
+      const host = entries.get(sessionId)?.drawing?.host ?? null
+      if (host === watched) return
+      if (watched) watch.unobserve(watched)
+      watched = host
+      if (host) watch.observe(host)
+    }
+    const read = () => {
+      follow()
+      place()
+    }
     const down = (e: MouseEvent) => {
       const host = entries.get(sessionId)?.drawing?.host
       if (!host || !(e.target instanceof Node) || !host.contains(e.target)) return
@@ -81,6 +107,7 @@ export function TerminalQuoteOffer(props: { sessionId: string; onQuote: (text: s
       document.removeEventListener('mousedown', down, true)
       document.removeEventListener('mouseup', up, true)
       window.removeEventListener('resize', read)
+      watch.disconnect()
       stop()
     }
   }, [sessionId])
@@ -93,7 +120,7 @@ export function TerminalQuoteOffer(props: { sessionId: string; onQuote: (text: s
       // Pressing must not clear the selection or take the keyboard from the terminal.
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => {
-        props.onQuote(offer.text)
+        props.onQuote(selectedText(sessionId))
         entries.get(sessionId)?.drawing?.term.clearSelection()
       }}
     >
