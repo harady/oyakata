@@ -307,9 +307,12 @@ for (const language of ['en', 'ja']) {
           await modal.getByRole('checkbox', { name: language === 'ja' ? 'スマートフォンで Oyakata を開く' : 'Open Oyakata on the phone' }).check()
           // At the second size it is already served, and a code may still be shown.
           const serve = modal.getByRole('button', { name: language === 'ja' ? 'Tailscale で公開' : 'Serve over Tailscale' })
+          // Wait for either, so a slow machine is not counted before the page has answered.
+          await serve.or(modal.locator('.mobile-url')).first().waitFor()
           if (await serve.count()) await serve.click()
           await modal.locator('.mobile-url').waitFor()
           const pair = modal.getByRole('button', { name: language === 'ja' ? 'ペアリングコードを表示' : 'Show a pairing code' })
+          await pair.or(modal.locator('.mobile-qr')).first().waitFor()
           if (await pair.count()) await pair.click()
           await modal.locator('.mobile-qr').waitFor()
           await look(`the phone window with its pairing code ${i + 1}`, '.modal.settings')
