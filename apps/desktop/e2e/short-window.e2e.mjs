@@ -305,9 +305,12 @@ for (const language of ['en', 'ja']) {
         if (await modal.locator('[data-setting=phone]').count()) {
           // The phone window opened: served over Tailscale (stand-ins on this computer) and showing a pairing code.
           await modal.getByRole('checkbox', { name: language === 'ja' ? 'スマートフォンで Oyakata を開く' : 'Open Oyakata on the phone' }).check()
-          await modal.getByRole('button', { name: language === 'ja' ? 'Tailscale で公開' : 'Serve over Tailscale' }).click({ timeout: 10_000 }).catch(async (error) => { throw new Error(`${error.message}\nThe phone group says: ${(await modal.innerText()).slice(-400)}`) })
+          // At the second size it is already served, and a code may still be shown.
+          const serve = modal.getByRole('button', { name: language === 'ja' ? 'Tailscale で公開' : 'Serve over Tailscale' })
+          if (await serve.count()) await serve.click()
           await modal.locator('.mobile-url').waitFor()
-          await modal.getByRole('button', { name: language === 'ja' ? 'ペアリングコードを表示' : 'Show a pairing code' }).click()
+          const pair = modal.getByRole('button', { name: language === 'ja' ? 'ペアリングコードを表示' : 'Show a pairing code' })
+          if (await pair.count()) await pair.click()
           await modal.locator('.mobile-qr').waitFor()
           await look(`the phone window with its pairing code ${i + 1}`, '.modal.settings')
         }
