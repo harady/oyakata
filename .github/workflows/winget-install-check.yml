@@ -110,7 +110,7 @@ jobs:
             return $dir
           }
 
-          function Invoke-Winget($wingetArgs, $limit = 120) {
+          function Invoke-Winget($wingetArgs, $limit = 60) {
             $out = Join-Path $env:RUNNER_TEMP ("winget-" + [guid]::NewGuid().ToString('N') + ".log")
             $p = Start-Process winget -ArgumentList $wingetArgs -PassThru -NoNewWindow -RedirectStandardOutput $out
             if (-not $p.WaitForExit($limit * 1000)) {
@@ -169,24 +169,45 @@ jobs:
           Say ('```' + "`n" + ((Get-Registered | Format-List | Out-String).Trim()) + "`n" + '```')
           Say ('```' + "`n" + (((Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'yakata' } | ForEach-Object { "$($_.ProcessId) $($_.Name) $($_.CommandLine)" })) -join "`n") + "`n" + '```')
 
+          Say "### The same installer carrying the download mark (Zone.Identifier), run with /S"
+          Remove-Item $exe -Force -ErrorAction SilentlyContinue
+          Start-Process (Join-Path $env:LOCALAPPDATA 'Programs\oyakata\Uninstall Oyakata.exe') -ArgumentList '/currentuser','/S' -Wait -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 8
+          $marked = Join-Path $env:RUNNER_TEMP "marked-$env:FIRST.exe"
+          Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$env:FIRST/Oyakata-Setup-$env:FIRST.exe" -OutFile $marked
+          Set-Content -Path $marked -Stream Zone.Identifier -Value "[ZoneTransfer]`nZoneId=3"
+          $m = Start-Process $marked -ArgumentList '/S' -PassThru
+          $mEnded = $m.WaitForExit(60000)
+          Say "ended in time: $mEnded"
+          if (-not $mEnded) {
+            $all = Get-CimInstance Win32_Process
+            Say ('```' + "`n" + (($all | Where-Object { $_.Name -match 'SmartScreen|CHX|yakata|Setup' } | ForEach-Object { "$($_.ProcessId) $($_.Name)" }) -join "`n") + "`n" + '```')
+            Stop-Process -Id $m.Id -Force -ErrorAction SilentlyContinue
+          }
+          Say ('```' + "`n" + ((Get-Registered | Format-List | Out-String).Trim()) + "`n" + '```')
+
           Say "### After the install: what the installer registered"
           Say ('```' + "`n" + ((Get-Registered | Format-List | Out-String).Trim()) + "`n" + '```')
           Say "### winget list --id harady.Oyakata"
           Say ('```' + "`n" + ((winget list --id harady.Oyakata --exact --accept-source-agreements | Out-String).Trim()) + "`n" + '```')
 
           if ($env:SECOND) {
-            $second = New-Manifest $env:SECOND
-            Say "### Install $env:SECOND over it, as an update"
-            winget validate --manifest $second
-            $code = Invoke-Winget @('install','--manifest',$second,'--silent','--accept-package-agreements','--accept-source-agreements','--disable-interactivity')
-            Say "exit code: $code"
+            Say "### Install $env:SECOND over it with /S, as the app's own update does"
+            $exe2 = Join-Path $env:RUNNER_TEMP "direct-$env:SECOND.exe"
+            Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$env:SECOND/Oyakata-Setup-$env:SECOND.exe" -OutFile $exe2
+            $u = Start-Process $exe2 -ArgumentList '/S' -PassThru
+            $uEnded = $u.WaitForExit(120000)
+            Say "ended in time: $uEnded, exit code: $(if ($uEnded) { $u.ExitCode })"
+            Start-Sleep -Seconds 5
             Say ('```' + "`n" + ((Get-Registered | Format-List | Out-String).Trim()) + "`n" + '```')
-            Say ('```' + "`n" + ((winget list --id harady.Oyakata --exact --accept-source-agreements | Out-String).Trim()) + "`n" + '```')
+            Say "winget's own list, to see what it shows after an update:"
+            Say ('```' + "`n" + ((winget list --name Oyakata --accept-source-agreements | Out-String).Trim()) + "`n" + '```')
           }
 
           Say "### Remove it"
-          $code = Invoke-Winget @('uninstall','--id','harady.Oyakata','--exact','--silent','--disable-interactivity')
-          Say "exit code: $code"
+          $q = (Get-Registered | Select-Object -First 1).QuietUninstallString
+          Say "registered quiet uninstall: $q"
+          if ($q) { cmd /c "$q"; Say "exit code: $LASTEXITCODE" }
           Start-Sleep -Seconds 5
           $left = Get-Registered
           Say ("registered entries left: " + @($left).Count)
