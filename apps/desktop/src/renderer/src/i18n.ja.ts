@@ -2056,7 +2056,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Force push with lease…': 'lease 付きで強制プッシュ…',
   'Force push with lease?': 'lease 付きで強制プッシュしますか？',
   'Force push with lease': 'lease 付きで強制プッシュ',
-  'Replace history on {branch} at {origin}? The tip will change from {before} to {after} (remote commits affected: {count}).': '{origin} の {branch} を {before} から {after} に更新しますか？ リモートのコミット {count} 件を置き換えます。'
+  'Replace history on {branch} at {origin}? The tip will change from {before} to {after} (remote commits affected: {count}).': '{origin} の {branch} を {before} から {after} に更新しますか？ リモートのコミット {count} 件を置き換えます。',
   'Commit message': 'コミットメッセージ',
   'Commit created.': 'コミットを作成しました。',
   'Staged changes on {branch}': '{branch} のステージ済みの変更',
