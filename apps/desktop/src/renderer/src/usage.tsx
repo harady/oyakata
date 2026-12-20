@@ -18,6 +18,7 @@ import {
   windowElapsedPercent,
   vendorCommand,
   type AppState,
+  type Bot,
   type UsageWindow,
   type VendorId,
   type VendorUsage,
@@ -59,10 +60,12 @@ const STATE_DETAIL: Record<Exclude<VendorUsage['state'], 'ok'>, () => string> = 
   unavailable: () => t('The last reading could not be taken.'),
 }
 
-export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) => AppState) => void }) {
+export function UsageBar(props: { state: AppState; bots: readonly Bot[]; update: (fn: (s: AppState) => AppState) => void }) {
   const hidden = useHiddenUsageVendors()
+  // A bot's wake limit uses the usual account only, even when its agent is hidden.
+  const needed = new Set(props.bots.filter((bot) => !bot.paused && bot.limits.usagePercent > 0).map((bot) => bot.vendor))
   const visibleCommand = (vendor: (typeof USAGE_VENDORS)[number]) =>
-    hidden.includes(vendor) ? undefined : vendorCommand(props.state.settings, vendor)
+    hidden.includes(vendor) && !needed.has(vendor) ? undefined : vendorCommand(props.state.settings, vendor)
   const claude = useAgentCheck('claude', visibleCommand('claude'))
   const codex = useAgentCheck('codex', visibleCommand('codex'))
   const grok = useAgentCheck('grok', visibleCommand('grok'))
@@ -81,6 +84,7 @@ export function UsageBar(props: { state: AppState; update: (fn: (s: AppState) =>
     const installed = checks[vendor]?.installed
     if (installed === false || (!installed && (vendor === 'grok' || vendor === 'antigravity'))) continue
     commands[vendor] = command
+    if (hidden.includes(vendor)) continue
     const folders = vendorAccounts(props.state.settings, vendor).map((a) => a.folder)
     if (folders.length) accounts[vendor] = folders
   }

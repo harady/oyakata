@@ -410,7 +410,7 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
         checked={props.settings?.editorFinalNewline === true}
         onChange={(on) => props.update((s) => updateSettings(s, { editorFinalNewline: on }))} />
       <SettingRow {...settingTarget('usage-visibility')} name={t('Subscription usage')} nameId="usage-visibility-label"
-        note={t('The bar stops checking hidden agents. Bots use the last known usage, which may be out of date.')}>
+        note={t('The bar skips hidden agents unless an active bot needs the usual account’s usage to check its limit.')}>
         <div className="stepper" role="group" aria-labelledby="usage-visibility-label">
           {USAGE_VENDORS.map((vendor) => (
             <label className="check" key={vendor}>
