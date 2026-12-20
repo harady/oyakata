@@ -2,7 +2,7 @@
 // GitHub pull request against a stand-in. All repositories, data and accounts are temporary.
 import { _electron as electron } from 'playwright-core'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -283,6 +283,68 @@ try {
   check('Pull refuses diverged commits and leaves the branch as it was, with no merge', commits(repo) === diverged &&
     git(repo, ['rev-list', '--merges', '-n', '1', 'HEAD']) === '')
   git(repo, ['reset', '-q', '--hard', remoteHead])
+
+  // Pull is always there, and checks origin itself: nothing has fetched here yet.
+  const advance = (name, text) => {
+    writeFileSync(join(other, name), text)
+    git(other, ['add', name])
+    git(other, ['commit', '-qm', 'Change ' + name])
+    git(other, ['push', '-q', 'origin', branch])
+    return commits(other)
+  }
+  const pullButton = sidebar.getByRole('button', { name: 'Pull', exact: true }).and(page.locator('[data-publish-pull]'))
+  const settle = async () => { await page.evaluate(() => window.dispatchEvent(new Event('focus'))) }
+  git(repo, ['fetch', '-q', 'origin'])
+  git(repo, ['reset', '-q', '--hard', 'refs/remotes/origin/' + branch])
+  const fresh = advance('fresh.txt', 'fresh\n')
+  await settle()
+  await pullButton.waitFor()
+  check('a branch origin has moved on, not yet fetched, still offers Pull (not as the main button)', await next.count() === 0)
+  await pullButton.click()
+  await sidebar.getByText('Pulled the new commits from origin.', { exact: true }).waitFor()
+  check('Pull fetches origin itself and brings in the new commit', commits(repo) === fresh)
+
+  // A local file Git ignores is not overwritten by an incoming file of the same name.
+  mkdirSync(join(repo, '.git', 'info'), { recursive: true })
+  writeFileSync(join(repo, '.git', 'info', 'exclude'), 'ignored.txt\n')
+  writeFileSync(join(repo, 'ignored.txt'), 'local only\n')
+  const beforeIgnored = commits(repo)
+  advance('ignored.txt', 'from origin\n')
+  await settle()
+  await pullButton.click()
+  await sidebar.getByRole('alert').waitFor()
+  check('Pull refuses to overwrite an ignored local file', commits(repo) === beforeIgnored &&
+    readFileSync(join(repo, 'ignored.txt'), 'utf8') === 'local only\n')
+  rmSync(join(repo, 'ignored.txt'))
+  writeFileSync(join(repo, '.git', 'info', 'exclude'), '')
+  await pullButton.click()
+  await sidebar.getByText('Pulled the new commits from origin.', { exact: true }).waitFor()
+
+  // merge.autoStash=true must not turn a clash into a half-applied pull.
+  git(repo, ['config', 'merge.autoStash', 'true'])
+  writeFileSync(join(repo, 'picked.txt'), 'local edit\n')
+  const beforeStash = commits(repo)
+  advance('picked.txt', 'remote edit\n')
+  await settle()
+  await pullButton.click()
+  await sidebar.getByRole('alert').waitFor()
+  check('Pull with autostash configured refuses a clashing edit: no move, no stash, edit kept', commits(repo) === beforeStash &&
+    git(repo, ['stash', 'list']) === '' && readFileSync(join(repo, 'picked.txt'), 'utf8') === 'local edit\n')
+  git(repo, ['checkout', '--', 'picked.txt'])
+  git(repo, ['config', '--unset', 'merge.autoStash'])
+  await pullButton.click()
+  await sidebar.getByText('Pulled the new commits from origin.', { exact: true }).waitFor()
+
+  // A checked state is bound to the address Pull reads from, not only the one Push writes to.
+  git(repo, ['remote', 'set-url', '--push', 'origin', origin])
+  const checked = await page.evaluate((folder) => window.oyakata.changesPublishState(folder), repo)
+  const beforeUrl = commits(repo)
+  advance('elsewhere.txt', 'from the first origin\n')
+  git(repo, ['remote', 'set-url', 'origin', changedOrigin])
+  const stale = await page.evaluate(([folder, revision]) => window.oyakata.pullChangesBranch(folder, revision), [repo, checked.revision])
+  check('changing only the fetch address makes an earlier check stale, and nothing is brought in', stale.ok === false && commits(repo) === beforeUrl)
+  git(repo, ['remote', 'set-url', 'origin', origin])
+  git(repo, ['config', '--unset', 'remote.origin.pushurl'])
 
   await page.locator('.pane .tab-title', { hasText: /^First checkout$/ }).click()
   await scope.selectOption('unstaged')

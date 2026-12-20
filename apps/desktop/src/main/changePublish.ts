@@ -80,13 +80,17 @@ async function originOf(repo: Repo) {
   const urls = result.out.replace(/\r?\n$/, '').split(/\r?\n/)
   const raw = urls[0] ?? ''
   const endpoint = urls.length === 1 && result.ok ? safeEndpoint(raw) : null
-  return endpoint ? { raw, ...endpoint } : null
+  // Pull reads from the fetch address, which may differ from the push one: bind both.
+  const fetchResult = await gitIn(repo, ['remote', 'get-url', '--all', 'origin'])
+  const fetchRaw = fetchResult.out.replace(/\r?\n$/, '')
+  const fetchOk = fetchResult.ok && !fetchRaw.includes('\n') && safeEndpoint(fetchRaw) !== null
+  return endpoint ? { raw, fetchRaw: fetchOk ? fetchRaw : null, ...endpoint } : null
 }
 
 async function snapshot(repo: Repo) {
   const [head, index, origin, occupied] = await Promise.all([headOf(repo), stagedOf(repo), originOf(repo), writeInProgress(repo)])
   if (!head) return null
-  const revision = hash(repo.top, head.branch, head.oid, origin?.raw ?? null)
+  const revision = hash(repo.top, head.branch, head.oid, origin?.raw ?? null, origin?.fetchRaw ?? null)
   return { head, index, origin, occupied, revision }
 }
 
@@ -180,26 +184,33 @@ export function pushChangesBranch(folder: unknown, revision: unknown): Promise<P
   })
 }
 
+async function fetchOrigin(repo: Repo, branch: string): Promise<PublishResult> {
+  const fetched = await writeGit(repo, ['-c', 'protocol.ext.allow=never', '-c', 'remote.origin.mirror=false',
+    'fetch', '--no-tags', '--no-recurse-submodules', '--', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`])
+  if (fetched.ok) return { ok: true }
+  if (/couldn't find remote ref/i.test(fetched.err)) return failed('Origin does not have this branch yet.')
+  const detail = gitFailureLines(`${fetched.out}\n${fetched.err}`)
+  return { ...failed('Git could not fetch from origin. Check the connection and permissions.'), ...(detail ? { detail } : {}) }
+}
+
 export function pullChangesBranch(folder: unknown, revision: unknown): Promise<PublishResult> {
   return inCheckout(folder, async (repo): Promise<PublishResult> => {
     const state = await snapshot(repo)
     if (!state?.origin || !state.head.oid || state.occupied || state.revision !== revision) return stale()
     const branch = state.head.branch
-    const remote = `refs/remotes/origin/${branch}`
-    const fetched = await writeGit(repo, ['-c', 'protocol.ext.allow=never', '-c', 'remote.origin.mirror=false',
-      'fetch', '--no-tags', '--no-recurse-submodules', '--', 'origin', `+refs/heads/${branch}:${remote}`])
-    if (!fetched.ok) {
-      if (/couldn't find remote ref/i.test(fetched.err)) return failed('Origin does not have this branch yet.')
-      const detail = gitFailureLines(`${fetched.out}\n${fetched.err}`)
-      return { ...failed('Git could not fetch from origin. Check the connection and permissions.'), ...(detail ? { detail } : {}) }
-    }
-    // Only a fast-forward: nothing is merged or rebased, and a change that clashes with an
-    // uncommitted one is refused by Git before anything is touched.
-    const merged = await writeGit(repo, ['merge', '--ff-only', '--no-edit', '--no-stat', remote, '--'])
+    const fetched = await fetchOrigin(repo, branch)
+    if (!fetched.ok) return fetched
+    // The fetch can take a while: refuse if the branch, its commit or either address changed meanwhile.
+    const after = await snapshot(repo)
+    if (!after || after.occupied || after.revision !== revision) return stale()
+    // Only a fast-forward: nothing is merged or rebased, a change that clashes with an uncommitted
+    // one or overwrites an ignored local file is refused by Git, and no autostash is made.
+    const merged = await writeGit(repo, ['merge', '--ff-only', '--no-edit', '--no-stat', '--no-autostash', '--no-overwrite-ignore',
+      `refs/remotes/origin/${branch}`, '--'])
     if (merged.ok) return { ok: true }
     const text = `${merged.out}\n${merged.err}`
     if (/not possible to fast-forward|diverging/i.test(text)) return failed('Origin has different commits. Pull only brings in new commits on top of yours: integrate them another way.')
-    if (/would be overwritten|local changes/i.test(text)) return failed('Your uncommitted changes clash with the new commits. Nothing was changed: commit or set them aside first.')
+    if (/would be overwritten|local changes|untracked working tree/i.test(text)) return failed('Your uncommitted changes clash with the new commits. Nothing was changed: commit or set them aside first.')
     const detail = gitFailureLines(text)
     return { ...failed('Git could not bring in the new commits.'), ...(detail ? { detail } : {}) }
   })

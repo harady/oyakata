@@ -100,6 +100,9 @@ export function ChangesPublish({ folder, disabled, onChanged, draftSessionId, re
         onClick={() => { if (next === 'pull') void pull(); else { setDone(undefined); setPullError(undefined); setAction(next) } }}>
         {t(pulling ? 'Working…' : NEXT_LABEL[next])}
       </button>}
+      {state?.origin && next !== 'pull' && <button type="button" className="mini" data-publish-pull disabled={disabled || pulling} onClick={() => void pull()}>
+        {t(pulling ? 'Working…' : NEXT_LABEL.pull)}
+      </button>}
       {(['commit', 'push', 'pr'] as const).map((entry) => (
         <button key={entry} data-publish-action={entry} type="button" className="mini" disabled={disabled}
           onClick={() => { setDone(undefined); setPullError(undefined); setAction(entry) }}>{t(TEXT[entry].open)}</button>
