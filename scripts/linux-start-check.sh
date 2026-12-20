@@ -8,9 +8,11 @@
 # The program saves a picture of its first screen and quits (OYAKATA_SCREENSHOT), on a temporary data folder,
 # under a virtual screen, as a user that is not root (Chromium refuses its sandbox for root). The container is
 # privileged so that the sandbox can make the namespaces it needs, as on a person's computer. The AppImage
-# is started with its own unpacking in place of FUSE, which a container has no use for. A person's desktop has
-# the graphics and sound libraries; a bare container does not, so the .deb is given them (the package does not
-# name libgbm1 among what it needs).
+# is started with its own unpacking in place of FUSE, which a container has no use for.
+#
+# The .deb and the .rpm are installed alone first, without what they only recommend: a library the program
+# needs and the package does not name is missing there, and fails the check. An AppImage names nothing, so it
+# is given the libraries a person's desktop has.
 set -u
 dist="$(cd "${1:?the folder the build wrote to}" && pwd)"
 pictures="${2:-$dist/../start-check}"
@@ -38,13 +40,14 @@ try() { # form image install-commands start-command
 }
 
 export DEBIAN_FRONTEND=noninteractive
+complete='if ldd /opt/Oyakata/oyakata | grep "not found"; then echo "The package does not name these among what it needs"; exit 1; fi'
 try deb ubuntu:22.04 \
-  'apt-get update -qq; apt-get install -y -qq /dist/*.deb xvfb libgbm1 libasound2 >/dev/null' \
+  "apt-get update -qq; apt-get install -y -qq --no-install-recommends /dist/*.deb >/dev/null; $complete; apt-get install -y -qq xvfb >/dev/null" \
   '/opt/Oyakata/oyakata'
 try appimage ubuntu:22.04 \
   'apt-get update -qq; apt-get install -y -qq xvfb libgtk-3-0 libnss3 libasound2 libgbm1 >/dev/null; cp /dist/*.AppImage /home/app.AppImage; chmod a+rx /home/app.AppImage' \
   'env APPIMAGE_EXTRACT_AND_RUN=1 /home/app.AppImage'
 try rpm fedora:42 \
-  'dnf install -y -q /dist/*.rpm xorg-x11-server-Xvfb >/dev/null' \
+  "dnf install -y -q --setopt=install_weak_deps=False /dist/*.rpm >/dev/null; $complete; dnf install -y -q xorg-x11-server-Xvfb >/dev/null" \
   '/opt/Oyakata/oyakata'
 exit "$failed"
