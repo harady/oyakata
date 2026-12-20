@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { cloneRepository, type CloneProcess, type CloneStart } from './main/gitClone.ts'
+import { CANCEL_WAIT_MS, cloneRepository, sshWithoutQuestions, type CloneProcess, type CloneStart } from './main/gitClone.ts'
 import { removeFolderSync } from './main/removeFolder.ts'
 
 const base = mkdtempSync(join(tmpdir(), 'oyakata-clone-'))
@@ -252,4 +252,33 @@ test('removal waits only for "in use", and not after the last try', async () => 
     assert.ok(waited >= least && waited <= most, `${code} waited ${waited}`)
     assert.ok(existsSync(join(into, 'w')), code)
   }
+})
+
+test('a cancel is not left waiting for a git that does not end: the clone is taken away after a limit', async () => {
+  const into = parent('cancel-stuck')
+  // A git whose own child holds its output open: the end never comes, as when ssh is left behind.
+  const start: CloneStart = (args) => {
+    const dest = args[args.indexOf('--') + 2]
+    if (dest) writeFileSync(join(dest, 'partial.txt'), 'x')
+    return { onOutput: () => {}, onEnd: () => {}, kill: () => {} }
+  }
+  const running = cloneRepository('https://github.com/o/stuck.git', into, quiet, start)
+  const began = Date.now()
+  running.cancel()
+  const result = await running.done
+  const waited = Date.now() - began
+  assert.deepEqual(result, { ok: false, error: 'Cancelled.', cancelled: true })
+  assert.ok(waited >= CANCEL_WAIT_MS - 100 && waited <= CANCEL_WAIT_MS + 1500, `waited ${waited}`)
+  assert.equal(existsSync(join(into, 'stuck')), false)
+  // A clone of the same name can be made again.
+  assert.equal(cloneRepository('https://github.com/o/stuck.git', into, quiet, fake([], 0).start).done instanceof Promise, true)
+})
+
+test('ssh is told never to ask a question, keeping the command the person set', () => {
+  assert.equal(sshWithoutQuestions({}, undefined), 'ssh -o BatchMode=yes')
+  assert.equal(sshWithoutQuestions({}, '  C:/Windows/System32/OpenSSH/ssh.exe -i key\n'), 'C:/Windows/System32/OpenSSH/ssh.exe -i key -o BatchMode=yes')
+  assert.equal(sshWithoutQuestions({ GIT_SSH_COMMAND: 'ssh -p 2222' }, 'other'), 'ssh -p 2222 -o BatchMode=yes')
+  // A program set with GIT_SSH is kept as it is.
+  assert.equal(sshWithoutQuestions({ GIT_SSH: 'plink.exe' }, undefined), undefined)
+  assert.equal(sshWithoutQuestions({ GIT_SSH: 'plink.exe', GIT_SSH_COMMAND: 'ssh' }, undefined), 'ssh -o BatchMode=yes')
 })

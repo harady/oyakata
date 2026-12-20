@@ -32,7 +32,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 - Choose a project folder or a separate Git worktree to keep changes on different branches apart. See [Git and GitHub](#git-and-github) for setup options.
 - For a question unrelated to a project, choose **No project**. The session gets a folder under `~/Oyakata/scratch` that stays when you remove the session.
-- To start from a repository that is not on this computer yet, choose **Clone from URL…**, enter an https or ssh address and the folder to put it in, and Oyakata clones it and chooses the new folder. Git never asks for a password here: when it needs one, its own message is shown, and a password written into the address is hidden and not kept in the clone. Cancel stops the clone and removes only the folder it made.
+- To start from a repository that is not on this computer yet, choose **Clone from URL…**, enter an https or ssh address and the folder to put it in, and Oyakata clones it and chooses the new folder. Git never asks a question here (its own message is shown instead), a password in the address is hidden and not kept in the clone, and Cancel removes only the folder it made.
 - If a folder goes missing, the session waits until it comes back. If you moved it, point the session to its new location.
 
 ### Accounts and defaults

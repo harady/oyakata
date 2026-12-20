@@ -19,6 +19,22 @@ export interface CloneProcess {
   onEnd(listener: (code: number | null, error?: string) => void): void
   kill(): void
 }
+/** After a cancel, how long the end of git is waited for before the clone is taken away anyway. */
+export const CANCEL_WAIT_MS = 3000
+
+/**
+ * The ssh command to clone with: the one the person set (GIT_SSH_COMMAND, else core.sshCommand, else plain ssh) with
+ * BatchMode added, so that ssh says "Host key verification failed." where it would ask a question nobody can answer
+ * (an unknown host, a key's passphrase) on a console that is not shown. A GIT_SSH program is kept as it is: what it
+ * takes as options is not known.
+ */
+export function sshWithoutQuestions(env: Record<string, string | undefined>, configured: string | undefined): string | undefined {
+  const set = env.GIT_SSH_COMMAND?.trim()
+  if (set) return `${set} -o BatchMode=yes`
+  if (env.GIT_SSH) return undefined
+  const config = configured?.trim()
+  return `${config || 'ssh'} -o BatchMode=yes`
+}
 export type CloneStart = (args: string[], cwd: string) => CloneProcess
 
 /** What Windows says while a program still has something of the folder open (as removeFolder.ts waits for). */
@@ -73,6 +89,7 @@ export function cloneRepository(address: unknown, parent: unknown, onProgress: (
   let cancelled = false
   let output = ''
   let child: CloneProcess | null = null
+  let giveUp: () => void = () => {}
   const done = new Promise<CloneResult>((finish) => {
     const clean = () => {
       // Only the folder this started, and only inside the folder asked for.
@@ -92,7 +109,14 @@ export function cloneRepository(address: unknown, parent: unknown, onProgress: (
       }
       // Still in use: left for the person.
     }
-    const fail = (error: string) => { clean(); finish({ ok: false, error, ...(cancelled ? { cancelled: true } : {}) }) }
+    let settled = false
+    const fail = (error: string) => {
+      if (settled) return
+      settled = true
+      clean()
+      finish({ ok: false, error, ...(cancelled ? { cancelled: true } : {}) })
+    }
+    giveUp = () => fail('Cancelled.')
     child = start(cloneArgs(taken.url, folder), into)
     child.onOutput((text) => {
       output = (output + text).slice(-TAIL)
@@ -113,5 +137,13 @@ export function cloneRepository(address: unknown, parent: unknown, onProgress: (
       })
     })
   })
-  return { done, cancel: () => { cancelled = true; child?.kill() } }
+  return {
+    done,
+    cancel: () => {
+      cancelled = true
+      child?.kill()
+      // A program left running by the one stopped can hold its output open, and the end then never comes: not waited for for ever.
+      setTimeout(() => giveUp(), CANCEL_WAIT_MS).unref?.()
+    },
+  }
 }
