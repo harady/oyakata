@@ -1,4 +1,5 @@
 import { app } from 'electron'
+import { createInitialState } from '@oyakata/core'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { mkdir, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -59,7 +60,7 @@ export function appState(): unknown {
     }
     // The first screen check supplies only stand-in commands, without a previous state file.
     if (!read && process.env.OYAKATA_HIDDEN === '1' && process.env.OYAKATA_SAMPLE_COMMANDS) {
-      read = { version: 2, sessions: [], workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: null } }], activeWorkbenchId: 'wb', settings: { commands: JSON.parse(process.env.OYAKATA_SAMPLE_COMMANDS) } }
+      read = { ...createInitialState(), settings: { commands: JSON.parse(process.env.OYAKATA_SAMPLE_COMMANDS) } }
     }
     noteSessionFolders(read)
     noteState(read)

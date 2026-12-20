@@ -6,7 +6,6 @@ const args=process.argv.slice(2)
 if(args.includes('models') && !args.includes('app-server')) console.log('You are logged in with test@example.com')
 if(args.includes('--version')) console.log('codex-cli 0.179.0')
 if(args.join(' ')==='login status'){
- 
  console.log('Logged in using ChatGPT')
 }
 if(args.includes('app-server')){
