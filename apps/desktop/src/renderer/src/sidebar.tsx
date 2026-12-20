@@ -79,7 +79,7 @@ import type { DraftWorktreeAttempt } from './newSession'
 import { askToRemove, showsChat } from './appHelpers'
 import { DRAG_TYPE } from './appTypes'
 import { ListViewMenu, PaneActionsMenu, SessionRowMenu, WorkbenchRowMenu, WorkbenchSortMenu } from './menus'
-import { loadJson, saveJson } from './storage'
+import { loadItem, loadJson, saveJson } from './storage'
 
 // Which projects are folded in the sidebar. A view preference of this window only, so it is not part of the saved state.
 const COLLAPSED_KEY = 'oyakata.collapsedProjects'
@@ -232,14 +232,19 @@ function SidebarLists(props: {
   const [shelf, setShelf] = useState(() => parseShelf(loadJson(PROJECT_SHELF_KEY)))
   // A change is applied to what is saved now, not to what this window read when it opened: another
   // window may have pinned or archived something since, and that stays.
+  // When the storage cannot be written (it is full), what this window holds is the latest it has: it is built on.
+  const heldShelf = useRef<typeof shelf | null>(null)
   const changeShelf = (change: (latest: typeof shelf) => typeof shelf) => {
-    const next = change(parseShelf(loadJson(PROJECT_SHELF_KEY)))
+    const next = change(heldShelf.current ?? parseShelf(loadJson(PROJECT_SHELF_KEY)))
     setShelf(next)
     saveJson(PROJECT_SHELF_KEY, next)
+    heldShelf.current = loadItem(PROJECT_SHELF_KEY) === JSON.stringify(next) ? null : next
   }
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (event.key === null || event.key === PROJECT_SHELF_KEY) setShelf(parseShelf(loadJson(PROJECT_SHELF_KEY)))
+      if (event.key !== null && event.key !== PROJECT_SHELF_KEY) return
+      heldShelf.current = null
+      setShelf(parseShelf(loadJson(PROJECT_SHELF_KEY)))
     }
     window.addEventListener('storage', onStorage)
     return () => window.removeEventListener('storage', onStorage)
