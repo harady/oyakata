@@ -7,7 +7,7 @@ import { git } from './worktrees'
 import { createGitHubPullRequest, prepareGitHubPullRequest } from './pullRequests'
 import { sessionById } from './appState'
 import { askAgentOnce, DRAFT_AGENTS, isDraftAgent } from './draftAgent'
-import type { ChangesPublishState, ChangesTextDraftResult, PublishResult, PullRequestDraft, PullRequestDraftResult } from '../shared/api'
+import type { ChangesPublishState, ChangesTextDraftResult, HistoryChange, PublishResult, PullRequestDraft, PullRequestDraftResult } from '../shared/api'
 
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const active = new Set<string>()
@@ -15,8 +15,8 @@ const failed = (error: string): { ok: false; error: string } => ({ ok: false, er
 const stale = () => failed('The branch or its changes changed. Review the current state and try again.')
 const hash = (...fields: (string | null)[]) => createHash('sha256').update(JSON.stringify(fields)).digest('hex')
 
-function writeGit(repo: Repo, args: string[], input?: string) {
-  return git(repo.top, [`--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...args], 120_000, input, { optional: true })
+function writeGit(repo: Repo, args: string[], input?: string, timeout = 120_000) {
+  return git(repo.top, [`--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...args], timeout, input, { optional: true })
 }
 
 async function headOf(repo: Repo): Promise<{ branch: string; oid: string } | null> {
@@ -94,7 +94,72 @@ async function snapshot(repo: Repo) {
   return { head, index, origin, occupied, revision }
 }
 
-export async function changesPublishState(folder: unknown): Promise<ChangesPublishState | null> {
+type Snapshot = NonNullable<Awaited<ReturnType<typeof snapshot>>>
+
+/** A fork alone could mean someone else pushed. Require this branch's own log to show the
+ * remote tip being replaced by an amend or rebase, followed only by further local work. */
+async function rewroteTip(repo: Repo, head: Snapshot['head'], expected: string): Promise<boolean> {
+  const log = await gitIn(repo, ['reflog', 'show', '-n', '101', '--format=%H%x00%gs', `refs/heads/${head.branch}`, '--'])
+  if (!log.ok) return false
+  const rows = log.out.trimEnd().split('\n')
+  if (!rows[0]?.startsWith(head.oid + '\0')) return false
+  for (let i = 0; i + 1 < rows.length; i++) {
+    const action = rows[i]!.split('\0')[1] ?? ''
+    const rewrite = /^(commit \(amend\)|rebase(?: -i)? \(finish\)):/.test(action)
+    if (rows[i + 1]!.startsWith(expected + '\0')) return rewrite
+    if (!rewrite && !action.startsWith('commit:')) return false
+  }
+  return false
+}
+
+/** Only an explicitly opened dialog asks for a rewrite. Never run this on panel refresh. */
+async function historyOf(repo: Repo, state: Snapshot, action: 'commit' | 'push'): Promise<HistoryChange | undefined> {
+  const { head, origin, index, revision } = state
+  if (!head.oid || state.occupied || !index || /^(main|master|HEAD)$/i.test(head.branch)) return
+  const base = await gitIn(repo, ['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'])
+  const tracking = `refs/remotes/origin/${head.branch}`
+  if (base.ok && base.out.trimEnd().toLowerCase() === tracking.toLowerCase()) return
+  if (action === 'commit') {
+    const [remotes, published, shallow, initial, log, fetch] = await Promise.all([
+      gitIn(repo, ['remote']),
+      gitIn(repo, ['for-each-ref', '--count=1', `--contains=${head.oid}`, '--format=%(refname)', 'refs/remotes/']),
+      gitIn(repo, ['rev-parse', '--is-shallow-repository']),
+      gitIn(repo, ['config', '--get', 'init.defaultBranch']),
+      gitIn(repo, ['reflog', 'show', '-1', '--format=%H%x00%gs%x00%an%x00%s', `refs/heads/${head.branch}`, '--']),
+      gitIn(repo, ['config', '--get-all', 'remote.origin.fetch']),
+    ])
+    if (!remotes.ok || initial.out.trim() === head.branch || !published.ok || published.out.trim() ||
+        !shallow.ok || shallow.out.trim() !== 'false') return
+    // A fork's pull request can be fetched directly into a local branch, with no tracking ref.
+    const [oid, entry, author, subject] = log.out.trimEnd().split('\0')
+    const committedHere = /^(?:commit(?: \((?:initial|amend|merge)\))?:|merge .+: Merge made by )/.test(entry ?? '')
+    if (!log.ok || oid !== head.oid || !committedHere) return
+    if (remotes.out.trim()) {
+      // A single-branch clone can push a new branch without recording it. Accept only a
+      // known mapping for this branch, without exclusions or ambiguous destinations.
+      const mapping = fetch.out.trimEnd().replace(/^\+/, '')
+      if (!origin || origin.fetchRaw !== origin.raw || !base.ok || !fetch.ok ||
+          (mapping !== 'refs/heads/*:refs/remotes/origin/*' && mapping !== `refs/heads/${head.branch}:${tracking}`)) return
+    }
+    return { kind: 'amend', head: head.oid, revision: hash('amend', revision, index.fingerprint),
+      author: author?.slice(0, 80) ?? '', subject: subject?.slice(0, 160) ?? '' }
+  }
+  if (!origin || origin.fetchRaw !== origin.raw) return
+  const tip = await gitIn(repo, ['show-ref', '--verify', '--hash', tracking])
+  const expected = tip.out.trim()
+  if (!tip.ok || !OID.test(expected) || expected === head.oid) return
+  const counts = await gitIn(repo, ['rev-list', '--left-right', '--count', `${expected}...${head.oid}`, '--'])
+  const [replaced, ahead] = counts.out.trim().split(/\s+/).map(Number)
+  if (!counts.ok || !replaced || !ahead || !await rewroteTip(repo, head, expected)) return
+  // The default can change on the server independently of origin/HEAD. Never guess its name.
+  const refs = await writeGit(repo, ['-c', 'protocol.ext.allow=never', 'ls-remote', '--symref', '--', 'origin', 'HEAD', `refs/heads/${head.branch}`], undefined, 10_000)
+  const currentDefault = /^ref: refs\/heads\/(.+)\tHEAD$/m.exec(refs.out)?.[1]
+  if (!refs.ok || !currentDefault || currentDefault.toLowerCase() === head.branch.toLowerCase() ||
+      !refs.out.split(/\r?\n/).includes(`${expected}\trefs/heads/${head.branch}`)) return
+  return { kind: 'lease', head: head.oid, expected, replaced, revision: hash('lease', revision, expected) }
+}
+
+export async function changesPublishState(folder: unknown, dialog?: unknown): Promise<ChangesPublishState | null> {
   const repo = folderOk(folder) ? await repoOf(folder) : null
   const state = repo && await snapshot(repo)
   if (!state) return null
@@ -105,6 +170,8 @@ export async function changesPublishState(folder: unknown): Promise<ChangesPubli
     revision,
     staged: index?.files ?? [],
     commitRevision: !occupied && index?.files.length ? hash(revision, index.fingerprint) : undefined,
+    history: dialog === 'commit' || (dialog === 'push' && where.ahead && where.behind)
+      ? await historyOf(repo, state, dialog) : undefined,
     origin: head.oid ? origin?.display : undefined,
     github: head.oid ? origin?.github : undefined,
     ...where,
@@ -158,13 +225,41 @@ export function commitStagedChanges(folder: unknown, revision: unknown, message:
   return inCheckout(folder, async (repo): Promise<PublishResult> => {
     const state = await snapshot(repo)
     if (!state || state.occupied || !state.index?.files.length || hash(state.revision, state.index.fingerprint) !== revision) return stale()
-    // Git holds the index lock during the commit and runs the configured hooks. No paths are
-    // passed, so working-tree edits are not added to the reviewed staged changes.
-    const result = await writeGit(repo, ['commit', '--file=-', '--cleanup=verbatim'], message.trim() + '\n')
-    if (result.ok) return { ok: true }
-    // A hook may write its reason to either stream, and a long one is read from its end.
-    const detail = gitFailureLines(`${result.out}\n${result.err}`, 30)
-    return detail ? { ...failed('Git could not create the commit. A Git hook may have refused it.'), detail } : failed('Git could not create the commit.')
+    return commitIndex(repo, message, false)
+  })
+}
+
+async function commitIndex(repo: Repo, message: string, amend: boolean): Promise<PublishResult> {
+  // Keep the configured hooks and pass no paths, so unstaged edits stay outside the commit.
+  const args = ['commit', ...(amend ? ['--amend'] : [])]
+  const result = message.trim()
+    ? await writeGit(repo, [...args, '--file=-', '--cleanup=verbatim'], message.trim() + '\n')
+    : await writeGit(repo, [...args, '--no-edit'])
+  if (result.ok) return { ok: true }
+  // A hook may write its reason to either stream, and a long one is read from its end.
+  const detail = gitFailureLines(`${result.out}\n${result.err}`, 30)
+  return detail ? { ...failed('Git could not create the commit. A Git hook may have refused it.'), detail } : failed('Git could not create the commit.')
+}
+
+export function confirmHistoryChange(folder: unknown, change: unknown, message: unknown): Promise<PublishResult> {
+  if (!change || typeof change !== 'object' || typeof message !== 'string' || message.includes('\0') || message.length > 16000) {
+    return Promise.resolve(stale())
+  }
+  const reviewed = change as Partial<HistoryChange>
+  return inCheckout(folder, async (repo): Promise<PublishResult> => {
+    const state = await snapshot(repo)
+    if (!state || state.head.oid !== reviewed.head || (reviewed.kind !== 'amend' && reviewed.kind !== 'lease')) return stale()
+    const checked = await historyOf(repo, state, reviewed.kind === 'amend' ? 'commit' : 'push')
+    if (!checked || checked.revision !== reviewed.revision) return stale()
+    // Recheck the checkout after any slow Git reads. The lease below stays pinned to the original tip.
+    const now = await snapshot(repo)
+    if (!now || now.occupied || now.revision !== state.revision) return stale()
+    if (checked.kind === 'amend') {
+      if (!now.index || now.index.fingerprint !== state.index?.fingerprint || (!message.trim() && !now.index.files.length)) return stale()
+      return commitIndex(repo, message, true)
+    }
+    if (reviewed.kind !== 'lease' || reviewed.expected !== checked.expected) return stale()
+    return pushTip(repo, now.head, reviewed.expected)
   })
 }
 
@@ -172,16 +267,23 @@ export function pushChangesBranch(folder: unknown, revision: unknown): Promise<P
   return inCheckout(folder, async (repo): Promise<PublishResult> => {
     const state = await snapshot(repo)
     if (!state?.origin || !state.head.oid || state.revision !== revision) return stale()
-    // Push the confirmed commit to one explicit ref. Let Git apply the origin URL mapping once
-    // and retain its normal remote-tracking behavior, without mirror pushes or extra tags.
-    const result = await writeGit(repo, ['-c', 'protocol.ext.allow=never', '-c', 'remote.origin.mirror=false',
-      'push', '--no-force', '--no-follow-tags', '--recurse-submodules=no', '--', 'origin', `${state.head.oid}:refs/heads/${state.head.branch}`])
-    if (result.ok) return { ok: true }
-    if (/non-fast-forward|fetch first|stale info/i.test(result.err)) return failed('Origin has different commits. Integrate them before pushing.')
-    // A local hook may give its reason on standard output.
-    const detail = gitFailureLines(`${result.out}\n${result.err}`)
-    return { ...failed('Git could not push the branch to origin. Check the connection, permissions, and Git hooks.'), ...(detail ? { detail } : {}) }
+    return pushTip(repo, state.head)
   })
+}
+
+/** Push the confirmed commit to one explicit ref, without mirror pushes or extra tags. */
+async function pushTip(repo: Repo, head: Snapshot['head'], expected?: string): Promise<PublishResult> {
+  const ref = `refs/heads/${head.branch}`
+  const mode = expected ? `--force-with-lease=${ref}:${expected}` : '--no-force'
+  const result = await writeGit(repo, ['-c', 'protocol.ext.allow=never', '-c', 'remote.origin.mirror=false',
+    'push', mode, '--no-follow-tags', '--recurse-submodules=no', '--', 'origin', `${head.oid}:${ref}`])
+  if (result.ok) return { ok: true }
+  if (/\[rejected\].*\((non-fast-forward|fetch first|stale info)\)/i.test(result.err)) {
+    return expected ? stale() : failed('Origin has different commits. Integrate them before pushing.')
+  }
+  // A local hook may give its reason on standard output.
+  const detail = gitFailureLines(`${result.out}\n${result.err}`)
+  return { ...failed('Git could not push the branch to origin. Check the connection, permissions, and Git hooks.'), ...(detail ? { detail } : {}) }
 }
 
 async function fetchOrigin(repo: Repo, branch: string): Promise<PublishResult> {

@@ -184,6 +184,8 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Expand a file to read its diff and mark it viewed to collapse it. A new change to that file clears the mark.
 - Leave notes on diff lines and send them together to the agent. You can also ask it to resolve a merge conflict.
 - Stage, unstage or discard edits, then commit, push and open a pull request from Changes. The main button suggests the next step.
+- On a non-default branch, **Amend last commit** updates an unpublished commit with staged changes or a new message. Leave the message blank to keep the original.
+- After a local history rewrite, **Force push with lease** appears in the push dialog only for a recognized rewrite on a non-default branch. Review the destination and commits before confirming.
 - **Pull** only fast-forwards the branch. It stops if the incoming commits conflict with your uncommitted work.
 - In a Claude Code or Codex session, **Write a draft** suggests a commit message or pull request title and description for you to review.
 - If a Git hook blocks a commit or push, **Ask the agent to fix this** puts the output in your message box to review and send.
