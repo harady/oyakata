@@ -43,6 +43,7 @@ jobs:
           }
 
           Say "## winget version: $(winget --version)"
+          winget settings --enable LocalManifestFiles | Out-Null
           winget source update | Out-Null
 
           $candidates = @('Notepad++.Notepad++', 'qBittorrent.qBittorrent', '7zip.7zip', 'AutoHotkey.AutoHotkey')
