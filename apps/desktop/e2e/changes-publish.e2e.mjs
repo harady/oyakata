@@ -292,7 +292,7 @@ try {
     git(other, ['push', '-q', 'origin', branch])
     return commits(other)
   }
-  const pullButton = sidebar.getByRole('button', { name: 'Pull', exact: true }).and(page.locator('[data-publish-pull]'))
+  const pullButton = sidebar.getByRole('button', { name: 'Pull', exact: true })
   const settle = async () => { await page.evaluate(() => window.dispatchEvent(new Event('focus'))) }
   git(repo, ['fetch', '-q', 'origin'])
   git(repo, ['reset', '-q', '--hard', 'refs/remotes/origin/' + branch])
