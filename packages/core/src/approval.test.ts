@@ -33,13 +33,22 @@ test('the reply allows, allows with a suggestion, declines, or leaves the prompt
     behavior: 'allow',
     updatedPermissions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }],
   })
-  assert.equal(decision(permissionReply(r, { behavior: 'deny' })).behavior, 'deny')
+  assert.equal(r.canExplainDenial, true)
+  for (const reason of [undefined, '  \n ']) {
+    assert.deepEqual(decision(permissionReply(r, { behavior: 'deny', reason })), {
+      behavior: 'deny', message: 'The user declined this in Oyakata.',
+    })
+  }
+  assert.deepEqual(decision(permissionReply(r, { behavior: 'deny', reason: '  Read first.\nUse "notes".  ' })), {
+    behavior: 'deny', message: 'Read first.\nUse "notes".',
+  })
   assert.equal(permissionReply(r, null), '{}')
 })
 
 test('questions and plans are answered in the terminal', () => {
   const q = parsePermissionRequest('q', 's1', { tool_name: 'AskUserQuestion', tool_input: { questions: [] } })!
   assert.equal(q.answerInTerminal, true)
+  assert.equal(q.canExplainDenial, undefined)
   assert.equal(permissionReply(q, { behavior: 'allow' }), '{}')
 })
 

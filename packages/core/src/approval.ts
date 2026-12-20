@@ -41,6 +41,8 @@ export interface ApprovalRequest {
   suggestions: PermissionSuggestion[]
   /** Tools whose prompt is more than a yes or no (a question, a plan), answered in the terminal. */
   answerInTerminal: boolean
+  /** The agent accepts a message with a denial of this tool call. */
+  canExplainDenial?: true
   /** The questions of an AskUserQuestion, which the chat can answer by keys in the terminal. */
   questions?: AskQuestion[]
   /** The plan an ExitPlanMode asks to go ahead with, as Markdown. */
@@ -65,7 +67,7 @@ export type ApprovalAnswer =
       /** Only a card that showed the lasting effect can choose a Codex rule. */
       saveCodexRule?: true
     }
-  | { behavior: 'deny' }
+  | { behavior: 'deny'; reason?: string }
   /** A question's answers, for a request asked in the stream mode. */
   | { behavior: 'answer'; selections: AskSelection[] }
   /** A plan approved (in a permission mode) or sent back with what should change, the same way. */
@@ -76,6 +78,12 @@ export type ApprovalAnswer =
 const TERMINAL_ONLY_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode'])
 const DETAIL_LIMIT = 4000
 const MAX_SUGGESTIONS = 2
+
+export const DENIAL_REASON_MAX = 20_000
+
+export function denialMessage(reason?: string): string {
+  return (typeof reason === 'string' && reason.trim()) || 'The user declined this in Oyakata.'
+}
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
@@ -134,6 +142,7 @@ function detailOf(input: Record<string, unknown>): string {
 export function parsePermissionRequest(id: string, sessionId: string, body: unknown): ApprovalRequest | null {
   if (!isRecord(body) || typeof body.tool_name !== 'string') return null
   if (body.hook_event_name !== undefined && body.hook_event_name !== 'PermissionRequest') return null
+  const answerInTerminal = TERMINAL_ONLY_TOOLS.has(body.tool_name)
   const input = isRecord(body.tool_input) ? body.tool_input : {}
   const suggestions: PermissionSuggestion[] = []
   for (const s of Array.isArray(body.permission_suggestions) ? body.permission_suggestions : []) {
@@ -148,7 +157,8 @@ export function parsePermissionRequest(id: string, sessionId: string, body: unkn
     summary: toolSummary(body.tool_name, input),
     detail: detailOf(input),
     suggestions,
-    answerInTerminal: TERMINAL_ONLY_TOOLS.has(body.tool_name),
+    answerInTerminal,
+    ...(!answerInTerminal ? { canExplainDenial: true } : {}),
     ...(body.tool_name === 'AskUserQuestion' ? { questions: parseAskQuestions(input) } : {}),
     ...(body.tool_name === 'ExitPlanMode' && typeof input.plan === 'string' ? { plan: input.plan } : {}),
   }
@@ -162,7 +172,7 @@ export function permissionReply(request: ApprovalRequest, answer: ApprovalAnswer
   if (!answer || request.answerInTerminal || answer.behavior === 'answer' || answer.behavior === 'plan') return '{}'
   if (answer.behavior === 'deny') {
     return JSON.stringify({
-      hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message: 'The user declined this in Oyakata.' } },
+      hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message: denialMessage(answer.reason) } },
     })
   }
   const decision: Record<string, unknown> = { behavior: 'allow' }

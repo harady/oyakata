@@ -483,6 +483,7 @@ async function checkBackgroundApprovals(app, page) {
     !await approvalCard.filter({ hasText: 'Check the fourth change' }).count())
   check('the chat says why it was allowed', await until(() =>
     page.locator('.chat-notice', { hasText: 'Allowed, as full access was turned on' }).isVisible()))
+  check('a decision without a message field offers no denial reason', !(await approvalCard.getByRole('button', { name: 'Decline with reason' }).count()))
   await approvalCard.getByRole('button', { name: 'No', exact: true }).click()
   check('the remaining request receives its own decision', await until(() => hasDecision('later-command')?.result.decision === 'decline'))
 }

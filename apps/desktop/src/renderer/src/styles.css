@@ -1084,6 +1084,11 @@ button.p-branch:hover { text-decoration: underline; }
 /* A rule to remember can be long: its button wraps inside a narrow card. */
 .approval-actions > button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .approval-actions > button[data-prefix] { white-space: pre-wrap; }
+.approval-no { display: inline-flex; }
+.approval-no .mini:not(:only-child):first-child { border-radius: 6px 0 0 6px; }
+.approval-no .mini + .mini { border-radius: 0 6px 6px 0; border-left: 0; min-width: 26px; }
+.approval-no .mini:hover { background: var(--off-soft); }
+.approval-reason { display: flex; flex-direction: column; gap: 6px; }
 .approval-terminal { margin-left: auto; font-size: 12px; }
 /* Messages sent while the agent works, held above the box until it takes them in. */
 .chat-sent { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -1543,7 +1548,7 @@ button.p-branch:hover { text-decoration: underline; }
 .question-option-detail { font-size: 12px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; text-align: start; }
 .question-other { margin-top: 6px; width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 8px; background: var(--field); padding: 5px 10px; font: inherit; resize: none; }
 .plan-text { max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--field); padding: 8px 12px; margin: 6px 0; }
-.plan-feedback textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 8px; background: var(--field); padding: 6px 10px; font: inherit; resize: vertical; }
+.plan-feedback textarea, .approval-reason textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 8px; background: var(--field); padding: 6px 10px; font: inherit; resize: vertical; }
 
 /* The agent's task list above the message box. */
 .task-panel { border: 1px solid var(--line); border-radius: 8px; background: var(--side); padding: 4px 10px; font-size: 13px; }
