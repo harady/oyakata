@@ -713,7 +713,26 @@ try {
   await page.keyboard.press('3')
   await page.waitForTimeout(500)
   check('a number with Ctrl, or one with no such option, picks nothing', (await chosen()) === 0 && (await card.count()) === 1)
+  // A card out of sight (its pane behind a maximized one) takes no number and does not count as a card.
+  const hide = (on) => page.evaluate((hidden) => {
+    const chat = document.querySelector('.question-card')?.closest('.chat')
+    if (chat) chat.style.display = hidden ? 'none' : ''
+  }, on)
+  await hide(true)
   await page.keyboard.press('2')
+  await page.waitForTimeout(600)
+  await hide(false)
+  check('a question out of sight picks nothing', (await chosen()) === 0 && (await card.count()) === 1)
+  await page.evaluate(() => {
+    const decoy = document.createElement('div')
+    decoy.className = 'question-card'
+    decoy.id = 'decoy-card'
+    decoy.style.display = 'none'
+    document.body.append(decoy)
+  })
+  await page.keyboard.press('2')
+  check('and one out of sight does not stop the shown one from taking it', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Blue.')))
+  await page.evaluate(() => document.getElementById('decoy-card')?.remove())
   check('the number of an option picks it, as a click does', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Blue.')))
   check('picking one answers: it goes back to the stream', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Blue.')))
   // The turn ends before the next message (the stand-in does not queue messages as Claude Code does).

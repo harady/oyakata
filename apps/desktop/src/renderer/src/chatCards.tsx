@@ -269,6 +269,9 @@ export function QuestionCard(props: {
   numberKeys.current = (e) => {
     if (sent || e.defaultPrevented || e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.isComposing || e.keyCode === 229) return
     if (!/^[1-9]$/.test(e.key) || !card.current) return
+    // A card out of sight (its pane is behind a maximized one) takes no key and does not count as one.
+    const shown = (el: Element) => el.getClientRects().length > 0
+    if (!shown(card.current)) return
     const target = e.target instanceof HTMLElement ? e.target : null
     if (target?.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return
     const root = card.current.closest<HTMLElement>('.chat, .turn-answer') ?? card.current.parentElement
@@ -276,7 +279,7 @@ export function QuestionCard(props: {
     const focus = document.activeElement
     const inside = !!root && focus instanceof Node && root.contains(focus)
     const nowhere = !focus || focus === document.body
-    if (!inside && !(nowhere && document.querySelectorAll('.question-card').length === 1)) return
+    if (!inside && !(nowhere && [...document.querySelectorAll('.question-card')].filter(shown).length === 1)) return
     for (const box of root?.querySelectorAll('textarea') ?? []) if (box.value.trim()) return
     const oi = Number(e.key) - 1
     const options = questions[index]?.options ?? []
