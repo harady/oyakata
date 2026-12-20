@@ -85,7 +85,8 @@ jobs:
             deb) $SUDO apt-get install -y ./Oyakata-*-amd64.deb ;;
             rpm) dnf install -y ./Oyakata-*-x86_64.rpm ;;
             appimage)
-              sudo apt-get install -y -qq libfuse2t64 || sudo apt-get install -y -qq libfuse2
+              # As the page says: only if it asks for FUSE, which is shown here.
+              dpkg -l | grep -i fuse || echo 'no fuse package installed'
               chmod +x Oyakata-*-x86_64.AppImage ;;
           esac
           if [ "$FORM" = appimage ]; then PROGRAM="$(ls "$PWD"/Oyakata-*-x86_64.AppImage)"
@@ -118,8 +119,9 @@ jobs:
           mkdir -p "$OYAKATA_USER_DATA"
           # Not as root: Chromium refuses its sandbox for root, and a person is not root.
           if [ "$(id -u)" = 0 ]; then useradd -m runner2 2>/dev/null || true; chmod -R a+rwx "$RUNNER_TEMP"; RUN="su runner2 -m -c"; else RUN="bash -c"; fi
-          $RUN "timeout 60 xvfb-run -a -s '-screen 0 1280x800x24' '$PROGRAM' > '$out/log-$FORM.txt' 2>&1 & sleep 25; ps -eo args | grep -i oyakata | grep -v grep | cut -c1-160 > '$out/processes-$FORM.txt'; wait" || true
+          $RUN "timeout 60 xvfb-run -a -s '-screen 0 1280x800x24' '$PROGRAM' > '$out/log-$FORM.txt' 2>&1 & sleep 25; ps -eo args | grep -i oyakata | grep -v grep > '$out/processes-$FORM.txt'; wait" || true
           echo "--- processes"; cat "$out/processes-$FORM.txt"
+          cut -c1-90 "$out/processes-$FORM.txt" | head -3
           if grep -q -- '--no-sandbox' "$out/processes-$FORM.txt"; then echo "SANDBOX: off (--no-sandbox)"; else echo "SANDBOX: no --no-sandbox among the processes"; fi
           grep -i -E "sandbox|namespace|apparmor" "$out/log-$FORM.txt" | head -10 || true
           test -s "$OYAKATA_SCREENSHOT" && echo "PASS the first screen was saved" || { echo "FAIL no picture of the first screen"; tail -30 "$out/log-$FORM.txt"; exit 1; }
