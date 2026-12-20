@@ -1987,9 +1987,9 @@ export function App() {
       <UsageBar state={state} update={update} bots={bots} />
       <ImageViewer />
       <MediaViewer />
-      {workLocationSession && <WorkLocationDialog session={workLocationSession} onClose={() => setWorkLocationSession(null)} onRestart={(cwd) => {
+      {workLocationSession && <WorkLocationDialog session={workLocationSession} onClose={() => setWorkLocationSession(null)} onRestart={async (cwd) => {
         const now = stateRef.current?.sessions.find((s) => s.id === workLocationSession.id)
-        if (now && !now.archived) void terminals.continueInChat({ ...now, cwd })
+        if (now && !now.archived) await terminals.continueInChat({ ...now, cwd })
       }} />}
       {(creatingBot || editingBot) && (
         <BotDialog key={editingBot?.id ?? 'new'} bot={editingBot ?? undefined} vendor={defaultVendor(state.settings)} commandFor={(vendor) => vendorCommand(state.settings, vendor)}

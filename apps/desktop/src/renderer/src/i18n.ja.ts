@@ -69,6 +69,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Wait for Codex to finish and try again.': 'Codexの処理が終わってから、もう一度お試しください。',
   'Wait for Claude to finish and try again.': 'Claude の処理が終わってから、もう一度お試しください。',
   'Claude did not stop in time, so the conversation was not moved. Once it has, restart it from the pane header.': 'Claude がすぐに止まらなかったので、会話を移動していません。止まったら、ペインの上の「再起動」から起こし直してください。',
+  'The new location could not be saved, so the conversation stays where it was.': '移動先を保存できなかったので、会話は元の作業場所のままです。',
   'Claude is in a worktree it entered by itself. Ask it to leave that worktree, then try again.': 'Claude が自分で入ったワークツリーで作業しています。そのワークツリーから出るよう Claude に頼んでから、もう一度お試しください。',
   'Codex did not stop in the original folder.': '元の作業場所でCodexを停止できませんでした。',
   'Codex did not stop in the destination folder.': '移動先でCodexを停止できませんでした。',
