@@ -34,6 +34,7 @@ const app = await electron.launch({
 try {
   const win = await app.firstWindow({ timeout: 30000 })
   win.setDefaultTimeout(8000)
+  win.on('console', message => { if (message.text().startsWith('Advancing timers')) console.log(message.text()) })
   const tab = id => win.locator('.tab.web-tab', { hasText: 'Page ' + id })
   const guests = () => app.evaluate(({ webContents }) => webContents.getAllWebContents()
     .filter(w => w.getType() === 'webview').map(w => w.getURL()).sort())
@@ -46,7 +47,16 @@ try {
       if (await fn()) return console.log('PASS ' + name)
       await wait(150)
     }
-    assert.fail(name + ' ' + JSON.stringify(await guests()))
+    const state = await app.evaluate(async ({ webContents }) => Promise.all(webContents.getAllWebContents()
+      .filter(w => w.getType() === 'webview').map(async w => ({
+        url: w.getURL(), owner: w.hostWebContents?.id, frames: w.mainFrame.frames.length,
+        loading: w.isLoading(), sound: w.isCurrentlyAudible(), captured: w.isBeingCaptured(),
+        tools: w.isDevToolsOpened(), debug: w.debugger.isAttached(), history: w.navigationHistory.length(),
+        document: await w.executeJavaScriptInIsolatedWorld(1001, [{ code: '[window.edited, document.readyState, document.designMode, window.scrollY]' }]),
+      }))))
+    const positions = await win.evaluate(() => Promise.all([...document.querySelectorAll('.web-frame webview')]
+      .map(async view => [view.parentElement.className, view.getURL(), await window.oyakata.idleBrowserPosition(view.getWebContentsId(), view.getURL())])))
+    assert.fail(name + ' ' + JSON.stringify({ state, positions }))
   }
   for (const id of ids) await tab(id).waitFor({ timeout: 15000 })
   console.log('PASS all four pages loaded')
@@ -67,6 +77,7 @@ try {
     window.clearTimeout = id => { if (!timers.delete(id)) cancel(id) }
     window.advanceIdleTime = elapsed => {
       now += elapsed
+      console.log('Advancing timers', now, JSON.stringify([...timers.values()]))
       for (const [id, timer] of [...timers]) {
         if (timer.at <= now && timers.delete(id)) timer.fn()
       }
