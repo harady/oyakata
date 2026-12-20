@@ -432,7 +432,7 @@ try {
   check('a page of the same host on another port loads beside it', await until(win, async () => (await inPage(otherPortUrl, 'document.title')) === 'Other port page'))
   await keyInPage(cached, '=')
   check('the same host on another port follows the zoom, as the engine shares it', await until(win, async () =>
-    await zoomChip(110).isVisible() && await homeChip.isVisible() && Math.abs((await inPage(otherPortUrl, 'window.innerWidth')) - otherWidth / 1.1) < 3))
+    await zoomChip(110).isVisible() && await win.locator('.pane', { has: win.locator('.tab.web-tab.on', { hasText: 'Other port page' }) }).getByRole('button', { name: 'Reset zoom (110%)' }).isVisible() && Math.abs((await inPage(otherPortUrl, 'window.innerWidth')) - otherWidth / 1.1) < 3))
   await keyInPage(cached, '0')
   await inPage(otherPortUrl, `location.href = ${JSON.stringify(home)}, true`)
   await until(win, async () => (await inPage(home, 'document.title')) === 'Home page')
