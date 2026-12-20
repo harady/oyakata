@@ -62,41 +62,49 @@ export function isTestRun(): boolean {
  * which shows the empty "How do you want to open this file?" window instead of running it.
  */
 export function canStart(commandLine: string, platform: NodeJS.Platform = process.platform, path = process.env.PATH, pathExt = process.env.PATHEXT): boolean {
-  if (platform !== 'win32') return canStartElsewhere(commandLine, path)
-  const quoted = /^"([^"]+)"/.exec(commandLine.trim())
-  const name = quoted ? quoted[1]! : (commandLine.trim().split(/\s+/)[0] ?? '')
-  if (!name) return false
-  const endings = (pathExt || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
-  const withEnding = (file: string) => (endings.some((e) => file.toLowerCase().endsWith(e.toLowerCase())) ? [file] : endings.map((e) => file + e))
-  const isFile = (path: string) => {
-    try {
-      return statSync(path).isFile()
-    } catch {
-      return false
-    }
-  }
-  if (/[\\/]/.test(name)) return withEnding(name).some(isFile)
-  const folders = (path || '').split(';').filter(Boolean)
-  return folders.some((folder) => withEnding(name).some((file) => isFile(join(folder.replace(/^"|"$/g, ''), file))))
+  return programOnPath(commandLine, platform, path, pathExt) === true
 }
 
-function canStartElsewhere(commandLine: string, path: string | undefined): boolean {
-  const quoted = /^(["'])(.+?)\1/.exec(commandLine.trim())
-  const name = quoted ? quoted[2]! : (commandLine.trim().split(/\s+/)[0] ?? '')
-  if (!name) return false
+/**
+ * A program that cannot be inspected may still start. In particular, stat can give EACCES for
+ * Windows app execution aliases. Keep looking in case a later folder has a regular executable.
+ */
+export function programOnPath(
+  commandLine: string, platform: NodeJS.Platform, path: string | undefined, pathExt: string | undefined,
+  isFile = (file: string) => statSync(file).isFile(),
+): boolean | null {
+  const windows = platform === 'win32'
+  const line = commandLine.trim()
+  const name = (windows ? /^"([^"]+)"/.exec(line)?.[1] : /^(["'])(.+?)\1/.exec(line)?.[2]) ?? line.split(/\s+/)[0]
+  if (!name) return null
+  let uncertain = false
   const runnable = (file: string) => {
     try {
-      if (!statSync(file).isFile()) return false
-      accessSync(file, constants.X_OK)
+      if (!isFile(file)) {
+        uncertain = true
+        return false
+      }
+      if (!windows) accessSync(file, constants.X_OK)
       return true
-    } catch {
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') uncertain = true
       return false
     }
   }
-  if (name.includes('/')) return runnable(name.replace(/^~(?=\/)/, homedir()))
-  return (path || '').split(':').some((folder) => !!folder && runnable(join(folder, name)))
+  const endings = windows ? (pathExt || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean) : []
+  const suffixes = !windows || endings.some((e) => name.toLowerCase().endsWith(e.toLowerCase())) ? [''] : endings
+  const found = (file: string) => suffixes.some((suffix) => runnable(file + suffix))
+  if (windows ? /[\\/]/.test(name) : name.includes('/')) {
+    if (found(windows ? name : name.replace(/^~(?=\/)/, homedir()))) return true
+  } else {
+    if (!path) return null
+    for (const dir of path.split(windows ? ';' : ':')) {
+      if (dir && found(join(windows ? dir.replace(/^"|"$/g, '') : dir, name))) return true
+    }
+  }
+  return uncertain ? null : false
 }
-
 
 export interface HiddenRunOptions {
   cwd?: string

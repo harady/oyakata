@@ -9,7 +9,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeApp, tempFolder } from './testData.mjs'
@@ -58,8 +58,9 @@ else process.stdout.write(args.includes('--text')
 const fakeCodex = join(userData, 'fake-codex.mjs')
 // Asked as `app-server`, it answers the usage questions and records that it was started.
 const codexRan = join(userData, 'codex-ran')
+const codexOffline = join(userData, 'codex-offline')
 writeFileSync(fakeCodex, `
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, existsSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 if (process.argv[2] !== 'app-server') process.stdout.write('Logged in using ChatGPT\\n')
 else {
@@ -67,7 +68,9 @@ else {
   const results = { 1: {}, 2: { account: { planType: 'plus' } }, 3: { rateLimits: { primary: { usedPercent: 61, windowDurationMins: 10080 } } } }
   createInterface({ input: process.stdin }).on('line', (line) => {
     const { id } = JSON.parse(line)
-    if (id) console.log(JSON.stringify({ id, result: results[id] }))
+    if (id === 3 && existsSync(${JSON.stringify(codexOffline)})) {
+      console.log(JSON.stringify({ id, error: { code: -32000, message: 'sample connection failure' } }))
+    } else if (id) console.log(JSON.stringify({ id, result: results[id] }))
   }).on('close', () => process.exit(0))
 }
 `)
@@ -338,6 +341,7 @@ try {
   const reopenedBar = reopened.getByRole('contentinfo', { name: 'Subscription usage' })
   await reopenedBar.locator('.usage-vendor[data-vendor="claude"]').waitFor()
   check('usage visibility is kept after restarting the app', (await reopenedBar.locator('.usage-vendor').count()) === 1)
+  await reopened.evaluate(() => localStorage.setItem('oyakata.usageHidden.claude', 'true'))
   await closeApp(app)
 
   app = await launch('')
@@ -350,6 +354,18 @@ try {
   const codexSaved = () => {
     try { return JSON.parse(readFileSync(join(userData, 'usage.json'), 'utf8')).find((r) => r.vendor === 'codex') } catch { return undefined }
   }
+  await signedOut.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await signedOut.locator('.usage-summary').click()
+  await signedOut.getByRole('button', { name: 'Refresh' }).click()
+  await signedOut.getByRole('button', { name: 'Refresh' }).waitFor()
+  await signedOut.keyboard.press('Escape')
+  await signedOut.getByRole('button', { name: 'Settings' }).click()
+  const visible = signedOut.locator('.modal.settings').getByRole('group', { name: 'Subscription usage' })
+  await visible.waitFor()
+  check('hidden agents are not asked on startup, focus or refresh', !existsSync(claudeRan) && !codexSaved() && codexRuns() === 0)
+  await visible.getByRole('checkbox', { name: 'Claude' }).check()
+  await visible.getByRole('checkbox', { name: 'Codex' }).check()
+  await signedOut.keyboard.press('Escape')
   for (let i = 0; i < 200 && codexSaved()?.state !== 'ok'; i++) await signedOut.waitForTimeout(100)
   check('Codex is asked for its usage through its app-server', codexSaved()?.windows[0]?.usedPercent === 61 && codexRuns() === 1, `${codexRuns()} ${JSON.stringify(codexSaved())}`)
   const usageFile = () => readFileSync(join(userData, 'usage.json'), 'utf8')
@@ -426,6 +442,36 @@ try {
   const codexBefore = codexRuns()
   await live.evaluate((command) => Promise.all([1, 2].map(() => window.oyakata.readUsage({ codex: command }))), `node "${fakeCodex}"`)
   check('an old Codex reading is asked for again, once for two askers', codexRuns() === codexBefore + 1, `${codexBefore} -> ${codexRuns()}`)
+  const lastGood = codexSaved().readAt
+  const readCodexAgain = async (delay) => {
+    await app.evaluate((_, ms) => {
+      const now = Date.now.bind(Date)
+      Date.now = () => now() + ms
+    }, delay)
+    await live.evaluate((command) => window.oyakata.readUsage({ codex: command }, true), `node "${fakeCodex}"`)
+  }
+  writeFileSync(codexOffline, '')
+  await readCodexAgain(3 * 60_000)
+  const stale = live.locator('footer .usage-vendor[data-vendor="codex"] .usage-win.stale')
+  await stale.waitFor({ timeout: 5000 })
+  check('a failed Codex request marks the last reading as stale and keeps the plan',
+    codexSaved()?.state === 'unavailable' && codexSaved()?.windows[0]?.usedPercent === 61 &&
+    codexSaved()?.plan === 'Plus' && !usageFile().includes('sample connection failure'))
+  const attempts = codexRuns()
+  await live.evaluate((time) => {
+    Date.now = () => time
+    window.dispatchEvent(new Event('focus'))
+  }, lastGood + 3 * 60_000)
+  const age = live.locator('.usage-card[data-vendor="codex"] .usage-read')
+  await age.filter({ hasText: 'Read 3 min ago' }).waitFor({ timeout: 5000 })
+  check('a failed refresh keeps the original time in the card and on disk', codexSaved()?.readAt === lastGood)
+  await readCodexAgain(0)
+  check('another press still waits after a failure', codexRuns() === attempts)
+  unlinkSync(codexOffline)
+  await readCodexAgain(15_000)
+  await stale.waitFor({ state: 'detached' })
+  check('the next successful Codex reading clears the stale mark', codexSaved()?.state === 'ok')
+
   const savedUsage = JSON.parse(readFileSync(join(userData, 'usage.json'), 'utf8'))
   check('the last Antigravity reading is saved like the others', savedUsage.some((r) => r.vendor === 'antigravity' && r.state === 'ok'), JSON.stringify(savedUsage.map((r) => r.vendor)))
   await closeApp(app)
@@ -460,6 +506,31 @@ try {
   const afterUpdate = readFileSync(agyRan, 'utf8').trim().split('\n').slice(4).map((line) => JSON.parse(line).args[0])
   check('a CLI updated in place without a restart is checked again and asked for quota', afterUpdate.join(',') === '--version,-p',
     `${afterUpdate.join(',')} in ${((Date.now() - askedAt) / 1000).toFixed(1)} s`)
+  // A hidden agent is still needed for an active bot's wake limit, until that bot is paused.
+  await old.locator('footer.usage-bar').click({ button: 'right' })
+  await old.getByRole('menuitemcheckbox', { name: 'Codex', exact: true }).click()
+  await old.keyboard.press('Escape')
+  const hiddenCodex = old.locator('.usage-vendor[data-vendor="codex"]')
+  await hiddenCodex.waitFor({ state: 'hidden' })
+  await app.evaluate(() => {
+    const now = Date.now.bind(Date)
+    Date.now = () => now() + 16 * 60_000
+  })
+  const beforeBot = codexRuns()
+  const made = await old.evaluate(() => window.oyakata.createBot({ name: 'News', role: 'Read news.', projects: [], vendor: 'codex' }))
+  if (!made.ok) throw Error(made.error)
+  for (let i = 0; i < 200 && codexRuns() === beforeBot; i++) await old.waitForTimeout(100)
+  check('an active bot checks its limit without showing the hidden agent', codexRuns() === beforeBot + 1 && !await hiddenCodex.count())
+  const pause = await old.evaluate(id => window.oyakata.updateBot(id, { paused: true }), made.bot.id)
+  if (!pause.ok) throw Error(pause.error)
+  await old.locator('.side-section.bots').getByText('Paused').first().waitFor()
+  await app.evaluate(() => {
+    const now = Date.now.bind(Date)
+    Date.now = () => now() + 16 * 60_000
+  })
+  await old.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await old.waitForTimeout(1000)
+  check('pausing the last bot stops checks for its hidden agent', codexRuns() === beforeBot + 1)
   await closeApp(app)
 
   // The first check of Grok Build gives no answer (a computer too busy to run it). It is not taken

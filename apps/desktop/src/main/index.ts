@@ -35,6 +35,7 @@ import {
   phoneMayMarkRead,
   projectFolder,
   quickCommandsFor,
+  vendorCommand,
   mobileStartFolder,
   PHONE_SAYS,
   PHONE_START_TASK_ID,
@@ -46,6 +47,7 @@ import {
   devDataFolderName,
   installsUpdatesOnQuit,
   updateChannelOf,
+  updateModeOf,
   compactsIdleClaude,
   isNetworkPath,
   keepAwakeMode,
@@ -90,8 +92,9 @@ import { allItems, answerKeptItem, cancelBotItems, itemAnswerSent, itemAnswerSta
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
 import { botWakesRemoved, startBotWakes } from './botWakes'
 import { lookAroundOnce, stopLookAround } from './lookAround'
-import { initMobile, mobileApproval, mobileChanged, mobilePush, mobilePushItem, mobileStatus, startMobile } from './mobile'
-import { initRelay, relayAfterSleep, relayStatus, setRelay } from './relay'
+import { agentInstalled } from './agentPresence'
+import { initMobile, mobileApproval, mobileChanged, mobilePaired, mobilePush, mobilePushItem, mobileStatus, startMobile } from './mobile'
+import { initRelay, relayAfterSleep, relayPhonesChanged, relayStatus, setRelay } from './relay'
 import { keepWindowsAway, windowsToOpen } from './windowPlace'
 import { OPENED_AT_LOGIN_ARG, openedAtLogin } from './openAtLogin'
 import { phoneChanges } from './phoneChanges'
@@ -124,7 +127,7 @@ import {
   claudeSessions,
   codexSessions,
   leadWindow,
-  movingCodex,
+  movingSessions,
   exitedSessions,
   openWindows,
   ptys,
@@ -377,6 +380,13 @@ function resumeProblem(en: string, ja: string): void {
   void dialog.showMessageBox({ type: 'info', message })
 }
 
+// A file tab can be in front of the session, so the visible sessions alone are not enough.
+function windowHoldingSession(state: AppState | null, sessionId: string) {
+  if (!state) return
+  const holders = new Set(state.workbenches.filter((w) => paneHolding(w.layout, sessionId)).map((w) => w.id))
+  return openWindows().find((w) => w.workbenchId !== null && holders.has(w.workbenchId))
+}
+
 async function resumeClaudeFromLaunch(id: string | null): Promise<void> {
   if (!id) {
     resumeProblem('Use --resume-claude with a Claude Code conversation ID.', '--resume-claude には Claude Code の会話 ID を指定してください。')
@@ -386,7 +396,7 @@ async function resumeClaudeFromLaunch(id: string | null): Promise<void> {
   const existing = known && (isStreamSession(known.id) || (runsHere(known.id) && !agentEndedHere(known.id)))
   const conversation = known ? { vendor: 'claude' as const, id, cwd: known.cwd, title: known.title } : await findPastClaudeConversation(id)
   if (!conversation || !isAbsolute(conversation.cwd) || isNetworkPath(conversation.cwd)) {
-    resumeProblem('That local Claude Code conversation could not be found.', 'その Claude Code の会話はこの PC 上に見つかりませんでした。')
+    resumeProblem('That local Claude Code conversation could not be found.', `その Claude Code の会話はこの ${process.platform === 'darwin' ? 'Mac' : 'PC'} 上に見つかりませんでした。`)
     return
   }
   const tree = known ? null : await worktreeOf(conversation.cwd).catch(() => null)
@@ -409,8 +419,7 @@ async function resumeClaudeFromLaunch(id: string | null): Promise<void> {
     sendStatePatch(patch)
   }
   // The window showing a workbench that holds it, else the leading one (made again when folded).
-  const holders = new Set(state.workbenches.filter((w) => paneHolding(w.layout, sessionId)).map((w) => w.id))
-  const holding = openWindows().find((w) => w.workbenchId !== null && holders.has(w.workbenchId))
+  const holding = windowHoldingSession(state, sessionId)
   showWindow(holding?.win)
   const destination = holding ?? openWindows()[0]
   if (destination) showSessionWhenUp(destination, sessionId)
@@ -514,7 +523,9 @@ app.whenReady().then(async () => {
         caller,
         runsHere,
         (id, sessionId, request) => {
-          const window = (request.kind === 'open-change' ? openWindows().find((w) => w.shown.has(sessionId))?.win : null) ?? leadWindow()
+          const target = request.kind === 'file-list' ? windowHoldingSession(parseState(appState()), sessionId)
+            : request.kind === 'open-change' ? openWindows().find((w) => w.shown.has(sessionId)) : undefined
+          const window = target?.win ?? leadWindow()
           if (!window) return false
           window.webContents.send('cli:request', id, sessionId, request)
           return true
@@ -542,7 +553,7 @@ app.whenReady().then(async () => {
       type: (id, text) => actInWindow(id, { kind: 'mail', text }, PHONE_ACT_MS, (why) => mailNotTaken(id, why)),
       startCodex: async (id, text, beforeSend, later) => {
         const ready = await actInWindow(id, { kind: 'mail', text: '', checkOnly: true }, PHONE_ACT_MS, (why) => mailNotTaken(id, why))
-        if (ready !== true || movingCodex.has(id) || unconfirmedCodex.has(id)) return 'refused'
+        if (ready !== true || movingSessions.has(id) || unconfirmedCodex.has(id)) return 'refused'
         mailNotTaken(id, 'codex-not-ready')
         return codexServerStartMail(id, text, beforeSend, later)
       },
@@ -712,7 +723,10 @@ app.whenReady().then(async () => {
   initMobile({
     userData: app.getPath('userData'),
     pageDir: join(__dirname, '../renderer'),
-    onDevices: () => send('mobile:devices-changed'),
+    onDevices: () => {
+      relayPhonesChanged()
+      send('mobile:devices-changed')
+    },
     snapshot: phoneSnapshot,
     hooks: {
       watchChat: (key, sessionId, from, fromEnd, sendEntries) => {
@@ -740,6 +754,7 @@ app.whenReady().then(async () => {
         setUnread(sessionId, false)
         return true
       },
+      agentMissing: async (vendor) => (await agentInstalled(vendor, vendorCommand(savedSettings(), vendor))) === false,
       // As a scheduled run starts: a window's page makes the session with the new-session defaults (see useScheduledStarts).
       startSession: async (start) => {
         const state = parseState(appState())
@@ -814,6 +829,7 @@ app.whenReady().then(async () => {
   initRelay({
     userData: app.getPath('userData'),
     mobilePort: () => (mobileStatus().open ? mobileStatus().port : 0),
+    isPaired: mobilePaired,
     onChange: () => send('relay:status', relayStatus()),
   })
   powerMonitor.on('resume', relayAfterSleep)
@@ -884,7 +900,7 @@ app.whenReady().then(async () => {
     void startTray({ title: baseWindowTitle, open: showWindow, quit: () => app.quit() }, hiddenWindow)
   }
   const saved = savedSettings()
-  startUpdater((status) => send('update:status', status), saved.updateFolder, installsUpdatesOnQuit(saved), updateChannelOf(saved))
+  startUpdater((status) => send('update:status', status), saved.updateFolder, installsUpdatesOnQuit(saved), updateChannelOf(saved), updateModeOf(saved))
   startKeepAwake(keepAwakeMode(saved), (id) => ptys.has(id), (status) => send('awake:status', status))
   app.on('activate', () => showWindow())
   desktopStarted = true

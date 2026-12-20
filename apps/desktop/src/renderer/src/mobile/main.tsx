@@ -5,7 +5,7 @@
 
 import { answerPhoneItem, installPhoneBridge, markItemSeen, readItemDone, markTurnRead, phoneFetch, phoneHas, phoneLink, readFromComputer, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, sendTerminalLine, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
 import { pause, tryNow } from './linkWatch'
-import { forgetRelay, RelayLink, relayInviteFromPage, RelayUnreached, type LinkFailure } from './relayLink'
+import { forgetRelay, keepRelay, RelayLink, relayInviteFromPage, RelayUnreached, type LinkFailure, type RelayWay } from './relayLink'
 import { closeNotes, onNoteTapped, refreshPush, showTurnBadge, tidyItemNotes, tidyNotes, turnPushOff } from './pagePush'
 import { PhoneSettings, PushOffer } from './phoneSettings'
 import { ownPhoneName, tellPhoneName } from './phoneName'
@@ -13,6 +13,7 @@ import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { isMobileTerminalLine, ITEM_DONE_SHOWN, PHONE_FEATURES, phoneMismatch, phoneTurns, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileItemDone, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
 import { AgentMark, STATUS_ICON } from '../agentMark'
+import { MissingAgentNote, useMissingAgent } from '../missingAgent'
 import { ChatView } from '../chat'
 import { unsentFirstMessage, waitingFirstMessage } from '../firstMessages'
 import { setLanguage, systemLanguage, t } from '../i18n'
@@ -28,11 +29,11 @@ import './mobile.css'
 // Before anything asks the app for something.
 installPhoneBridge()
 
+const TOKEN_KEY = 'oyakata-phone-token'
 // Opened from a relay (the QR code for using the phone away from home): everything goes through it.
-const fromRelay = relayInviteFromPage()
+const { way: fromRelay, other: otherComputer } = relayInviteFromPage(savedToken() !== null)
 if (fromRelay) setPhoneRelay(new RelayLink(fromRelay.invite))
 
-const TOKEN_KEY = 'oyakata-phone-token'
 /** Set while the computer has not heard that this phone left: it still lists it. */
 const UNHEARD_KEY = 'oyakata-phone-unpair-unheard'
 /** The sessions as last seen, shown until the computer answers (and while it does not). */
@@ -57,12 +58,10 @@ function saveToken(token: string | null): void {
 }
 
 /** Trades the pairing code in the address for this phone's token, and takes the code out of the address. */
-async function pairFromAddress(): Promise<string | null> {
-  const code = fromRelay ? fromRelay.code : /(?:^|[#&])pair=([A-Za-z0-9_-]+)/.exec(location.hash)?.[1]
+async function pairFromAddress(from: RelayWay | null): Promise<string | null> {
+  const code = from ? from.code : /(?:^|[#&])pair=([A-Za-z0-9_-]+)/.exec(location.hash)?.[1]
   if (!code) return null
-  if (!fromRelay) history.replaceState(null, '', location.pathname)
-  // Perhaps another computer than before: nothing of that one is shown for this one.
-  saveItem(SEEN_KEY, null)
+  if (!from) history.replaceState(null, '', location.pathname)
   const res = await phoneFetch('/api/pair', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -71,11 +70,15 @@ async function pairFromAddress(): Promise<string | null> {
   if (!res.ok) throw new RelayUnreached('pairing')
   const { token } = (await res.json()) as { token: string }
   saveItem(UNHEARD_KEY, null)
+  // Perhaps another computer than before: nothing of that one is shown for this one.
+  saveItem(SEEN_KEY, null)
+  // Only now, so a pairing that fails leaves the one before as it was.
+  if (from) keepRelay(from.invite)
   saveToken(token)
   return token
 }
 
-type Phase = { kind: 'pairing' } | { kind: 'unpaired'; failure?: LinkFailure } | { kind: 'live'; snapshot: MobileSnapshot | null; connected: boolean; failure?: LinkFailure } | { kind: 'mismatch'; /** Which side is too old for the other. */ old: 'page' | 'app' }
+type Phase = { kind: 'pairing' } | { kind: 'other'; /** Whether to pair with the computer of the link opened, in place of the one before. */ answer: (change: boolean) => void } | { kind: 'unpaired'; failure?: LinkFailure } | { kind: 'live'; snapshot: MobileSnapshot | null; connected: boolean; failure?: LinkFailure } | { kind: 'mismatch'; /** Which side is too old for the other. */ old: 'page' | 'app' }
 
 /** Refresh on return too: a push may have changed the icon while the page was away. */
 function useTurnBadge(count: number | null) {
@@ -173,7 +176,14 @@ function App() {
     void (async () => {
       let token: string | null = null
       try {
-        token = (await pairFromAddress()) ?? savedToken()
+        let from = fromRelay
+        // Asked before anything is sent: what this phone holds is for the computer it is paired with.
+        if (otherComputer && (await new Promise<boolean>((answer) => setPhase({ kind: 'other', answer })))) {
+          from = otherComputer
+          setPhoneRelay(new RelayLink(from.invite))
+        }
+        if (otherComputer) setPhase({ kind: 'pairing' })
+        token = (await pairFromAddress(from)) ?? savedToken()
       } catch (e) {
         setPhase({ kind: 'unpaired', failure: e instanceof RelayUnreached ? e.stage : 'pairing' })
         return
@@ -348,6 +358,7 @@ function App() {
   if (settings && phase.kind === 'live' && !opened) {
     return <PhoneSettings computer={phase.snapshot?.computer} older={phase.snapshot !== null && !PHONE_FEATURES.every(phoneHas)} onBack={() => history.back()} onUnpair={unpair} />
   }
+  const lastComputer = phase.kind === 'other' && lastSeen()?.snapshot.computer?.name
   if (opened) return <ChatScreen off={off} session={opened} lost={lost(false)} onBack={() => history.back()} />
 
   return (
@@ -372,6 +383,18 @@ function App() {
         </div>
       )}
       {phase.kind === 'pairing' && <p className="phone-note">{t('Pairing…')}</p>}
+      {phase.kind === 'other' && (
+        <div className="phone-note" role="alertdialog" aria-labelledby="phone-other">
+          <p id="phone-other">{lastComputer
+            ? t('This link is for another computer. This phone is paired with {computer}.', { computer: lastComputer })
+            : t('This link is for another computer than the one this phone is paired with.')}</p>
+          <p>{t('Pair with it instead only if you know whose it is. To come back, you would scan a new pairing code on the current computer.')}</p>
+          <div className="phone-other-answers">
+            <button type="button" className="phone-new" onClick={() => phase.answer(false)}>{t('Stay with the current computer')}</button>
+            <button type="button" className="phone-new" onClick={() => phase.answer(true)}>{t('Pair with the other computer')}</button>
+          </div>
+        </div>
+      )}
       {phase.kind === 'unpaired' && (
         <div className="phone-note">
           {phase.failure && <LinkLost failure={phase.failure} shown={false} linkShown={false} />}
@@ -690,6 +713,13 @@ function SessionList(props: { sessions: readonly MobileSession[]; onOpen: (id: s
   )
 }
 
+/** Only a paired computer that advertises this check knows whether its CLI is there. */
+async function missingOnComputer(vendor: MobileSession['vendor']): Promise<boolean> {
+  if (!phoneHas('agent-presence')) return false
+  const reply = await readFromComputer('/api/agent?vendor=' + encodeURIComponent(vendor))
+  return (reply as { missing?: boolean } | undefined)?.missing === true
+}
+
 /**
  * Starts a session from the phone, in the smallest way: an agent, one of the folders last worked in,
  * and the first message. The rest (model, permission, branch) is what a new session has on the
@@ -702,7 +732,9 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; link: Re
   const [prompt, setPrompt] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const ready = !props.off && !!vendor && !!folder && !!prompt.trim() && !busy
+  const chosen = agents.find((a) => a.id === vendor)?.id
+  const agent = useMissingAgent(chosen, '', missingOnComputer)
+  const ready = !agent.missing && !props.off && !!vendor && !!folder && !!prompt.trim() && !busy
   const start = async () => {
     setBusy(true)
     setError('')
@@ -721,7 +753,7 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; link: Re
       {folders.length === 0 ? <p className="phone-note">{t('Start a session on the computer first; its folder shows here.')}</p> : (
         <form className="phone-new-form" onSubmit={(e) => { e.preventDefault(); if (ready) void start() }}>
           <label>{t('Agent')}
-            <select value={vendor} onChange={(e) => setVendor(e.currentTarget.value as typeof vendor)}>
+            <select value={vendor} onChange={(e) => { setVendor(e.currentTarget.value as typeof vendor); setError('') }}>
               {agents.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
             </select>
           </label>
@@ -733,7 +765,7 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; link: Re
           <label>{t('First message')}
             <textarea rows={5} value={prompt} onChange={(e) => setPrompt(e.currentTarget.value)} />
           </label>
-          {error && <p className="warn" role="status">{error}</p>}
+          {agent.missing && chosen ? <MissingAgentNote vendor={chosen} onCheck={() => void agent.check()} /> : error && <p className="warn" role="status">{error}</p>}
           <button type="submit" className="phone-start" disabled={!ready}>{busy ? t('Starting…') : t('Start')}</button>
         </form>
       )}
@@ -842,6 +874,7 @@ function PhoneTerminal({ id, off }: { id: string; off: boolean }) {
 /** A session's chat, or its last terminal screen when it has no chat. */
 function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.ReactNode; onBack: () => void }) {
   const s = props.session
+  const agent = useMissingAgent(s.status === 'exited' || s.status === 'not-started' ? s.vendor : undefined, '', missingOnComputer)
   // What the chat view reads of a session: the conversation it follows is looked up by the app.
   const session = { id: s.id, vendor: s.vendor, title: s.title, cwd: '', createdAt: 0, ...(s.vendorSessionId ? { vendorSessionId: s.vendorSessionId } : {}) } as Session
   return (
@@ -854,13 +887,14 @@ function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.R
         <StatusBadge status={s.status} />
         {props.lost}
       </header>
+      {agent.missing && <MissingAgentNote vendor={s.vendor} onCheck={() => void agent.check()} />}
       {phoneHas('changes') && <PhoneChanges key={s.id} session={s} />}
       {s.hasChat && (s.vendorSessionId || waitingFirstMessage(s.id) || unsentFirstMessage(s.id) !== null) ? (
         <div className="phone-chat-body">
-          <ChatView key={session.id} session={session} status={s.status} onShowTerminal={() => {}} />
+          <ChatView key={session.id} session={session} status={s.status} agentMissing={agent.missing} onShowTerminal={() => {}} />
         </div>
       ) : !s.hasChat && phoneHas('terminal-screen') ? (
-        <PhoneTerminal key={s.id} id={s.id} off={props.off} />
+        <PhoneTerminal key={s.id} id={s.id} off={props.off || agent.missing} />
       ) : (
         <p className="phone-note">{s.hasChat ? t('Its chat shows once it has a conversation.') : t('This session has no chat. Open it on the computer.')}</p>
       )}

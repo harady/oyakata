@@ -27,6 +27,7 @@ import {
   TERMINAL_FONT_FAMILY_DEFAULT,
   installsUpdatesOnQuit,
   updateChannelOf,
+  updateModeOf,
   compactsIdleClaude,
   suggestsPrompts,
   followUpsOf,
@@ -242,6 +243,17 @@ test('a downloaded update is installed on quit unless turned off', () => {
   assert.equal(installsUpdatesOnQuit(parseState(JSON.parse(JSON.stringify(off)))!.settings), false)
   const on = updateSettings(off, { installUpdatesOnQuit: true })
   assert.equal('installUpdatesOnQuit' in on.settings!, false, 'the default is not stored')
+})
+
+test('automatic downloads are the default for old and invalid settings', () => {
+  const fresh = createInitialState()
+  assert.equal(updateModeOf(fresh.settings), 'download')
+  assert.equal(updateModeOf(parseState({ ...fresh, settings: { updateMode: 'other' } })!.settings), 'download')
+  for (const updateMode of ['notify', 'off'] as const) {
+    const saved = updateSettings(fresh, { updateMode })
+    assert.equal(updateModeOf(parseState(JSON.parse(JSON.stringify(saved)))!.settings), updateMode)
+    assert.equal(updateSettings(saved, { updateMode: 'download' }).settings?.updateMode, undefined)
+  }
 })
 
 test('updates come from stable releases unless latest is chosen', () => {

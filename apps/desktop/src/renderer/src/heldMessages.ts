@@ -4,9 +4,9 @@
 // of the pane or the terminal is shown.
 
 import { useSyncExternalStore } from 'react'
-import type { ChatAttachment } from '@oyakata/core'
-import { chatTerminal } from './chatTerminal'
-import { createListeners } from './listeners'
+import type { ChatAttachment, SessionStatus } from '@oyakata/core'
+import { chatTerminal } from './chatTerminal.ts'
+import { createListeners } from './listeners.ts'
 import type { QueuedMessageChange } from './queuedMessageRows'
 
 export interface HeldMessage {
@@ -23,6 +23,26 @@ export interface HeldMessage {
 const NONE: readonly HeldMessage[] = []
 const all = new Map<string, readonly HeldMessage[]>()
 const listeners = createListeners()
+// A status change and the result that explains it can arrive separately. Remember the
+// outcome outside the chat as well: an inactive tab releases from a status listener.
+const paused = new Map<string, 'pending' | 'failed'>()
+
+export function noteQueueState(sessionId: string, state: 'pending' | 'failed' | undefined): boolean {
+  if (paused.get(sessionId) === state) return false
+  if (state) paused.set(sessionId, state)
+  else paused.delete(sessionId)
+  if (state === 'failed') {
+    firstOnlyUntil.delete(sessionId)
+    afterFirst.delete(sessionId)
+  }
+  listeners.tell()
+  return true
+}
+
+export function useQueuePaused(sessionId: string): boolean {
+  return useSyncExternalStore(listeners.subscribe, () => paused.get(sessionId) === 'failed')
+}
+
 let nextId = 1
 
 export function heldOf(sessionId: string): readonly HeldMessage[] {
@@ -99,6 +119,9 @@ const AFTER_FIRST_MS = 30_000
 
 /** Tells that a session works or not, so that what waits for its turn knows the turn began and ended. */
 export function noteWorking(sessionId: string, working: boolean): void {
+  // A failure belongs to one turn. The next can end with Esc alone, without a Stop hook.
+  // Keep a pending stream result until it distinguishes failure from interruption.
+  if (working && paused.get(sessionId) === 'failed') noteQueueState(sessionId, undefined)
   const wait = afterFirst.get(sessionId)
   if (!wait) return
   if (working) wait.sawWorking = true
@@ -106,8 +129,24 @@ export function noteWorking(sessionId: string, working: boolean): void {
   else if (wait.sawWorking) wait.ended = true
 }
 
-/** Hands the kept messages to the agent in queue order, all of them or the first `count`. Each goes once: they are taken first. */
-export async function releaseHeld(sessionId: string, count?: number): Promise<void> {
+/** Both the chat and the window watching a hidden tab may see the turn end. */
+export function releaseHeld(sessionId: string, status: SessionStatus): void {
+  if (paused.has(sessionId) || !heldOf(sessionId).length) return
+  if (status === 'waiting' || status === 'background' || status === 'quiet' || status === 'running') void sendHeld(sessionId)
+}
+
+/** Sessions on their way to another folder: they take no message meanwhile, so none is handed over. */
+const moving = new Set<string>()
+
+/** Keeps a session's messages back while it moves; the returned function ends that. */
+export function keepWhileMoving(sessionId: string): () => void {
+  moving.add(sessionId)
+  return () => void moving.delete(sessionId)
+}
+
+/** An explicit send also works while paused. Take the batch first, so each message goes once. */
+export async function sendHeld(sessionId: string, count?: number): Promise<void> {
+  if (moving.has(sessionId)) return
   const kept = heldOf(sessionId)
   const waiting = afterFirst.get(sessionId)
   if (count === undefined && waiting) {
@@ -126,11 +165,16 @@ export async function releaseHeld(sessionId: string, count?: number): Promise<vo
   const releaser = releasers.get(sessionId)
   if (releaser) return releaser(batch)
   // No chat on the page to show them: the conversation shows them once they are in.
-  for (const m of batch) {
+  for (const [i, m] of batch.entries()) {
+    let taken = false
     try {
-      await chatTerminal().sendMessage(sessionId, m.text, m.vendor, m.attachments ?? [])
+      taken = await chatTerminal().sendMessage(sessionId, m.text, m.vendor, m.attachments ?? [])
     } catch {
       // The session ended before the message arrived.
     }
+    if (taken) continue
+    // Not taken (it moves, or has ended): kept, with those after it, for the next time it can be.
+    afterFirst.delete(sessionId)
+    return setHeld(sessionId, [...batch.slice(i), ...heldOf(sessionId)])
   }
 }

@@ -14,6 +14,7 @@ import { unwatchChatsOf } from './chatWatch'
 import { agentVersionLines, saveDiagnosticBundle } from './diagnostics'
 import { appPage } from './ipcGuard'
 import { type AppWindow, appWindows, baseWindowTitle, closesToTray, hiddenWindow, leadWindow, openWindows, phoneActs, productName, ptys, say, send, statuses, terminalWindows, ui, viewers } from './mainContext'
+import { macMenuBar } from './macMenuBar'
 import { openLocalPath, openUrl } from './outsideApp'
 import { askToQuit, confirmDiscardFileEdits, finishFileSaves, forgetQuitQuestion, quitNow, quitState } from './quit'
 import { quitHeld } from './quitHold'
@@ -116,15 +117,19 @@ function loadPage(win: BrowserWindow): void {
 export const badge: { overlay: { image: Electron.NativeImage | null; description: string } | null } = { overlay: null }
 
 /**
+ * No menu bar (the top bar's app menu has what the app does), but on macOS, where the menu is at
+ * the top of the screen, the usual minimum in the app's language and with the keys chosen for shortcuts. Made again when either changes.
+ */
+export function setMenuBar(choices = savedSettings().shortcutKeys): void {
+  Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate(macMenuBar(ui.language, productName, openSettings, choices)) : null)
+}
+
+/**
  * Makes a window of the app, showing a workbench. One opened again (at the start, or after it was
  * folded) is where it was; a new one opens a little below and to the right of the window in front.
  */
 export function createWindow(workbenchId?: string, again?: { place: WindowPlace; entry?: KeptEntry }, unseen = false): BrowserWindow {
-  // No menu bar (the top bar's app menu has what the app does). On macOS, where the menu is at the
-  // top of the screen, the usual minimum: the app's (About, Hide, Quit), Edit's (so copy, paste and
-  // undo work in text boxes) and Window's. Electron's own would also reload the page and open its
-  // developer tools.
-  Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]) : null)
+  setMenuBar()
   const first = !leadWindow()
   // Test runs keep their windows off screen.
   const place = hiddenWindow ? null : (again?.place ?? null)
@@ -677,6 +682,19 @@ export const pagesUp = new WeakSet<AppWindow>()
 
 /** For a window whose page is still loading: the session to show once it is up. */
 export const showOnLoad = new WeakMap<AppWindow, string>()
+
+/** Windows whose page is still loading, to open the settings once it is up. */
+export const settingsOnLoad = new WeakSet<AppWindow>()
+
+/** Opens the settings from the menu at the top of the screen on macOS, where no window may be open. */
+function openSettings(): void {
+  const focused = BrowserWindow.getFocusedWindow()
+  showWindow(openWindows().find((w) => w.win === focused)?.win)
+  const w = openWindows().find((o) => o.win === focused) ?? openWindows()[0]
+  if (!w) return
+  if (pagesUp.has(w)) w.win.webContents.send('settings:open')
+  else settingsOnLoad.add(w)
+}
 
 /** Has a window's page show a session: at once when it is up, else as soon as it is. */
 export function showSessionWhenUp(w: AppWindow, sessionId: string): void {

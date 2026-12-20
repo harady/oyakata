@@ -1,7 +1,7 @@
 {
   "renewal": 1,
-  "why": "Codex's choices for a command approval are read by the app alone; the host takes only the status from that line, as before. The rest of the changes in the shared packages are used by the app, not by the host.",
-  "script": "e8d20cd86af251cd",
+  "why": "The host's script changed only in shared code it is built with: the guide to the oyakata command, its new file list, and what the app and a relay say to each other about phones. The app alone uses these; the host's own files, pipe protocol and hooks are unchanged. Nothing running must move.",
+  "script": "6b4b9dff792ce1b4",
   "terminalLibrary": "1.1.0, patch 18151dfd08c5191c, Windows part npm:node-pty@1.2.0-beta.13",
   "electron": "45.6.1"
 }

@@ -33,7 +33,7 @@ const check = (name, ok, detail = '') => {
 const launch = (userData, language = 'en') =>
   electron.launch({ executablePath: electronPath, args: [appDir], env: {
     ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: language,
-    CLAUDE_CONFIG_DIR: join(root, 'claude'), CODEX_HOME: join(root, 'codex'), GROK_HOME: join(root, 'grok'),
+    OYAKATA_SCRATCH_ROOT: join(root, 'Oyakata', 'scratch'), CLAUDE_CONFIG_DIR: join(root, 'claude'), CODEX_HOME: join(root, 'codex'), GROK_HOME: join(root, 'grok'),
   } })
 
 const shots = join(resolve(appDir, '../..'), '.scratch', 'e2e')
@@ -46,8 +46,8 @@ async function checkGuidance(page, language) {
   // Set the renderer viewport directly: a hidden runner's desktop may clamp native window sizes.
   const client = await page.context().newCDPSession(page)
   try {
-    for (const width of [1600, 800]) {
-      const height = 800
+    // The last two are a small laptop (1366x768) at 125% and 150% scaling.
+    for (const [width, height] of [[1600, 800], [800, 800], [1093, 614], [911, 512]]) {
       await client.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
       await page.waitForFunction((width) => window.innerWidth === width, width)
       const fits = await heading.evaluate((h) => {
@@ -127,7 +127,10 @@ try {
   // Someone who has used the app (a state is there, written before the mark existed): never the first run.
   writeFileSync(
     join(used, 'state.json'),
-    JSON.stringify({ version: 2, chosenPermissions: true, sessions: [], workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: null } }], activeWorkbenchId: 'wb' }),
+    JSON.stringify({
+      version: 2, chosenPermissions: true, sessions: [], workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: null } }], activeWorkbenchId: 'wb',
+      settings: { defaultVendor: 'codex', commands: { claude: signedIn, codex: missing, grok: missing, antigravity: missing } },
+    }),
   )
   app = await launch(used)
   page = await app.firstWindow()
@@ -136,6 +139,10 @@ try {
   await page.waitForTimeout(500)
   check('nor is the New session page opened for them', (await page.locator('.new-page').count()) === 0)
   check('and nothing is written for it', !existsSync(join(used, 'first-run.json')))
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
+  await page.locator('.new-page .agent.missing[data-vendor="codex"]').waitFor()
+  check('an existing default is kept even if only another agent is installed',
+    await page.locator('.new-page .agent[data-vendor="codex"]').getAttribute('aria-checked') === 'true')
   await app.close()
 
   // The New session page says it beside each agent.
@@ -160,7 +167,7 @@ try {
   await shortenMainWaits(app, { 20_000: 4_000 })
   page = await app.firstWindow()
   await page.waitForSelector('.pane .xterm')
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const agents = page.locator('.new-page').getByRole('radiogroup', { name: 'Agent' })
   const hint = (name) => agents.getByRole('radio', { name: new RegExp(name) }).locator('.pi-hint').allTextContents()
   // Both idle stand-ins reach the timeout. Check the IPC result while the page waits for
@@ -176,6 +183,15 @@ try {
   check('one signed out says so', (await hint('Codex')).includes('Not signed in'))
   check('one whose check gives no answer says it could not be checked', (await hint('Grok')).includes('Could not check'))
   check('one not here says it is not installed', (await hint('Antigravity')).includes('Not installed'))
+  // In a narrow pane the name stays whole: what is said of the agent goes under it.
+  const narrow = await agents.getByRole('radio', { name: /Antigravity/ }).evaluate((row) => {
+    row.style.width = '150px'
+    const label = row.querySelector('.pi-label')
+    const said = { whole: label.scrollWidth <= label.clientWidth, under: row.querySelector('.pi-hint').offsetTop > label.offsetTop }
+    row.style.width = ''
+    return said
+  })
+  check('a narrow list keeps the whole name, with the note under it', narrow.whole && narrow.under, JSON.stringify(narrow))
   // Chosen, one that cannot start yet says what to do next, with the vendor's own page; the app runs none of it.
   const next = page.locator('.new-page .agent-next')
   check('one ready needs no next step', (await next.count()) === 0)
@@ -185,9 +201,18 @@ try {
   check('with the vendor\'s own page', (await next.getByRole('link', { name: 'Setup guide' }).getAttribute('href')) === 'https://learn.chatgpt.com/docs/codex/cli')
   await agents.getByRole('radio', { name: /Antigravity/ }).click()
   check('one not here says so, with its page', (await next.innerText()).includes('Antigravity is not installed here.') && (await next.getByRole('link').getAttribute('href')) === 'https://antigravity.google/docs/getting-started?tab=cli')
+  const startChat = page.locator('.new-page .start')
+  const terminal = page.locator('.new-page .new-foot').getByRole('button', { name: /Start in the terminal/ })
+  await page.locator('.new-page .pick-item.more', { hasText: 'No project' }).click()
+  await page.locator('.new-page .pick-item[aria-checked="true"]', { hasText: 'No project' }).waitFor()
+  check('a missing agent cannot start a chat or terminal, even with a folder', await startChat.isDisabled() && await terminal.isDisabled())
+  await page.locator('.new-page textarea').press('Enter')
+  await page.locator('.new-page textarea').press(process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter')
+  check('neither keyboard shortcut leaves the draft', await next.getByRole('button', { name: 'Install', exact: true }).isVisible())
   await agents.getByRole('radio', { name: /Grok/ }).click()
   const retry = next.getByRole('button', { name: 'Check again' })
   check('one that could not be checked can be checked again', await retry.waitFor({ timeout: 5_000 }).then(() => true, () => false), await next.innerText())
+  check('a timeout still allows both start actions', await startChat.isEnabled() && await terminal.isEnabled())
   check('and has the vendor\'s own page too', (await next.getByRole('link', { name: 'Setup guide' }).getAttribute('href')) === 'https://docs.grok.com/build/overview')
   await agents.getByRole('radio', { name: /Codex/ }).click()
   const png = await app.evaluate(async ({ BrowserWindow }) => {
@@ -232,7 +257,7 @@ try {
   app = await launch(lazy)
   page = await app.firstWindow()
   await page.waitForSelector('.pane .xterm')
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const lazyAgents = page.locator('.new-page').getByRole('radiogroup', { name: 'Agent' })
   const lazyHint = () => lazyAgents.getByRole('radio', { name: /Antigravity/ }).locator('.pi-hint').allTextContents()
   await page.waitForTimeout(1500)
@@ -241,6 +266,23 @@ try {
   const toldOut = await lazyAgents.getByRole('radio', { name: /Antigravity/ }).filter({ hasText: 'Not signed in' }).waitFor({ timeout: 40000 }).then(() => true, () => false)
   check('chosen, it is asked by itself, and its row says it needs signing in', toldOut, (await lazyHint()).join(','))
   check('and its next step says how, with no "could not check"', (await page.locator('.new-page .agent-next').innerText().catch(() => '')).includes('sign in'), await page.locator('.new-page .agent-next').innerText().catch(() => ''))
+  await app.close()
+
+  // A session left by a previous version with no program to resume.
+  const stopped = join(root, 'stopped')
+  mkdirSync(stopped)
+  writeFileSync(join(stopped, 'state.json'), JSON.stringify({
+    version: 2, chosenPermissions: true, activeWorkbenchId: 'wb',
+    workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 'lost' } }],
+    sessions: [{ id: 'lost', vendor: 'codex', cwd: work, title: 'Lost', createdAt: 1, view: 'chat' }],
+    settings: { commands: { codex: missing }, trustedFolders: [work] },
+  }))
+  app = await launch(stopped)
+  page = await app.firstWindow()
+  const guide = page.locator('.pane .agent-next')
+  await guide.getByRole('button', { name: 'Install', exact: true }).waitFor({ timeout: 20000 })
+  check('an exited chat shows setup instead of a restart loop', await guide.getByRole('link', { name: 'Setup guide' }).isVisible()
+    && !(await page.locator('.pane').innerText()).includes('Restart'))
 } finally {
   // Its folders go when it ends (see testData.mjs), as far as they can: removed here, a file
   // still held would fail the check after all it checked.

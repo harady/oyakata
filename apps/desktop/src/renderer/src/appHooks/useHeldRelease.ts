@@ -2,8 +2,7 @@
 // whichever tab or view is on the page then.
 
 import { useEffect } from 'react'
-import { RUNNING } from '../chatComposer'
-import { heldOf, noteWorking, releaseHeld } from '../heldMessages'
+import { noteWorking, releaseHeld } from '../heldMessages'
 import * as terminals from '../terminalPool'
 
 export function useHeldRelease(): void {
@@ -11,7 +10,7 @@ export function useHeldRelease(): void {
     () =>
       terminals.onStatus((id, status) => {
         noteWorking(id, status === 'working')
-        if (status !== 'working' && status !== 'needs-approval' && RUNNING.includes(status) && heldOf(id).length) void releaseHeld(id)
+        releaseHeld(id, status)
       }),
     [],
   )

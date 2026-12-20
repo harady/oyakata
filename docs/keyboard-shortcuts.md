@@ -5,14 +5,14 @@ The app's shortcuts, as the app lists them. The same list drives the key handlin
 ## How the keys work
 
 - **Windows and Linux** use the keys as written.
-- **macOS** uses **Command** where this page says Ctrl, and **Option** where it says Alt. Control itself is left to the terminal and the text box. The exceptions are Ctrl+Tab and Ctrl+Shift+Tab, which stay on Control, and picking a part of the page, which takes either key.
-- macOS also has its standard app keys from the system menus (Cmd+Q to quit, Cmd+H to hide, Cmd+M to minimize, and the editing keys Cmd+C, Cmd+V, Cmd+X, Cmd+Z, Cmd+A).
+- **macOS** uses **Command** where this page says Ctrl, and **Option** where it says Alt. Control itself is left to the terminal and the text box. The exceptions are Ctrl+Tab, Ctrl+Shift+Tab and Ctrl+\`, which stay on Control (Cmd+\` moves between an app's windows on a Mac), and picking a part of the page, which takes either key. The app shows these keys there with the signs the Mac's menus use: ⌘ Command, ⇧ Shift, ⌥ Option and ⌃ Control.
+- macOS also has its standard app keys from the system menus (Cmd+, for the settings, Cmd+Q to quit, Cmd+H to hide, Cmd+M to minimize, and the editing keys Cmd+C, Cmd+V, Cmd+X, Cmd+Z, Cmd+A, and Control+Cmd+F for full screen).
 - Keys are matched by the character typed and, when none is typed, by the key's place. They work on a Japanese keyboard as well as a US one, where `\`, `[` and `]` sit on different keys and Shift turns them into other characters.
 - While an input method is composing text, no shortcut fires.
 - A shortcut is the app's even while a terminal has the keyboard, except where noted.
 - While a dialog or palette is open, keys act on it, not on the sessions behind it (zoom, full screen and developer tools still work).
 - Holding a key down repeats only next and previous tab (also of the same kind) and zoom. The others act once per press.
-- You can give a shortcut other keys in the shortcut sheet (**Ctrl+/**): press **Change** beside it, then press the new keys; **Reset** puts the first keys back. Rows marked **Fixed** (the text box's own keys, the diff's keys) cannot be changed. A moved shortcut no longer answers to its first keys, and a key already in use is refused. A shortcut you choose must hold Ctrl or Alt (on macOS, Cmd or Option) or be a function key, so it never takes the keys typed into a box.
+- You can give a shortcut other keys in the shortcut sheet (**Ctrl+/**): press **Change** beside it, then press the new keys; **Reset** puts the first keys back. Rows marked **Fixed** (the text box's own keys, the diff's keys) cannot be changed. A moved shortcut no longer answers to its first keys, and a key already in use is refused. A shortcut you choose must hold Ctrl or Alt (on macOS, Command or Option) or be a function key, so it never takes the keys typed into a box.
 
 ## Sessions and tabs
 
@@ -34,6 +34,8 @@ The app's shortcuts, as the app lists them. The same list drives the key handlin
 | Ctrl+] | Forward in conversation history |
 
 Ctrl+[ and Ctrl+] are control input in a terminal, so a terminal that has the keyboard keeps them.
+
+In the terminal of an agent, Shift+Enter puts a new line in the prompt (it is sent as Alt+Enter, which the agents take as a new line) instead of sending the message. A shell terminal keeps Shift+Enter as it is.
 
 With the keyboard on a tab, the Menu key or Shift+F10 opens the tab's menu (the quick commands are under Terminal); Esc closes it and returns to the tab.
 
@@ -80,6 +82,7 @@ With the keyboard on a tab, the Menu key or Shift+F10 opens the tab's menu (the 
 | Esc | Stop the agent |
 | / | Open the list of commands and skills |
 | @ | Mention a file in the folder |
+| 1 to 9 | Pick the option with that number in a question card (not while typing in a box) |
 
 ## Window
 

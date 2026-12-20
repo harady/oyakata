@@ -1,0 +1,55 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { vendorById, vendorCommand, vendorProgram, type AppState, type VendorId } from '@oyakata/core'
+import { t } from './i18n'
+
+/** A failed lookup is not evidence that an agent is absent. Never test a shell this way. */
+async function missing(vendor: VendorId, command: string, refresh = false): Promise<boolean> {
+  if (vendor === 'shell' || !command) return false
+  return window.oyakata.agentMissing(vendor, command, refresh).catch(() => false)
+}
+
+export function missingMessage(vendor: VendorId): string {
+  return t('{program} is not installed here.', { program: vendorProgram(vendor) })
+}
+
+/** Before allocating a session or a worktree. Do not send the configured command to a phone. */
+export async function startProblem(settings: AppState['settings'], vendor: VendorId): Promise<string | null> {
+  return await missing(vendor, vendorCommand(settings, vendor)) ? missingMessage(vendor) : null
+}
+
+/** Recheck the executable, even for agents with no sign-in check. Ignore answers for an earlier selection. */
+export function useMissingAgent(vendor: VendorId | undefined, command: string, lookup = missing) {
+  const [absent, setAbsent] = useState<string>()
+  const key = vendor + '\n' + command
+  const latest = useRef(0)
+  const [revision, setRevision] = useState(0)
+  const check = useCallback(async (refresh = false) => {
+    const request = ++latest.current
+    const unavailable = !!vendor && (await lookup(vendor, command, refresh))
+    // If the selection changed while a start was waiting, do not launch the old draft.
+    if (request !== latest.current) return true
+    setAbsent(unavailable ? key : undefined)
+    return unavailable
+  }, [vendor, command, key, lookup])
+  useEffect(() => {
+    void check()
+    return () => { ++latest.current }
+  }, [check, revision])
+  return { missing: absent === key, check, reread: () => setRevision((n) => n + 1) }
+}
+
+export function MissingAgentNote(props: { vendor: VendorId; onInstall?: () => void; onCheck: () => void; checking?: boolean }) {
+  const v = vendorById(props.vendor)
+  return (
+    <div className="agent-next" role="status">
+      {missingMessage(props.vendor)}{' '}
+      {props.onInstall && v.install && (
+        <button type="button" className="mini" title={t('Opens a terminal with the command typed. You press Enter.')} onClick={props.onInstall}>
+          {t('Install')}
+        </button>
+      )}{' '}
+      {v.setupUrl && <a href={v.setupUrl} target="_blank" rel="noreferrer">{t('Setup guide')}</a>}{' '}
+      <button type="button" className="link-button" disabled={props.checking} onClick={props.onCheck}>{t('Check again')}</button>
+    </div>
+  )
+}

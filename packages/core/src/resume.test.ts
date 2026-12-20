@@ -2,6 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   addSession,
+  claudeLeftFiles,
+  claudeWorktreeLine,
   continueInTerminal,
   conversationIdFromHook,
   createInitialState,
@@ -108,4 +110,19 @@ test('Codex session files are matched to the launch that created them', () => {
 test('sameFolder ignores slashes, trailing separators and (on Windows) case', () => {
   assert.ok(sameFolder('C:\\a\\B\\', 'c:/a/b', 'win32'))
   assert.ok(!sameFolder('/a/B', '/a/b', 'darwin'))
+})
+
+test('a worktree Claude entered by itself is told from its conversation', () => {
+  const line = (worktreeSession: unknown) => JSON.stringify({ type: 'worktree-state', sessionId: ID, ...(worktreeSession === undefined ? {} : { worktreeSession }) })
+  assert.equal(claudeWorktreeLine(line({ worktreePath: '/w/.claude/worktrees/a' })), true)
+  assert.equal(claudeWorktreeLine(line(null)), false)
+  assert.equal(claudeWorktreeLine(line(undefined)), false)
+  assert.equal(claudeWorktreeLine(JSON.stringify({ type: 'user', message: { content: 'about "worktree-state" records' } })), null)
+  assert.equal(claudeWorktreeLine('{"type":"worktree-state"'), null)
+})
+
+test('files Claude Code left as they are by a rewind are told from what it printed', () => {
+  assert.equal(claudeLeftFiles(`Files rewound to state at message ${NEW}`), false)
+  assert.equal(claudeLeftFiles(`Files rewound to state at message ${NEW}\nWarning: 1 tracked path was skipped: its directory changed`), true)
+  assert.equal(claudeLeftFiles(`Files rewound to state at message ${NEW}\nWarning: 12 tracked paths were skipped: their directory changed`), true)
 })

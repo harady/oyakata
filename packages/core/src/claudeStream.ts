@@ -18,7 +18,7 @@
 // defensive: a line that cannot be understood is skipped, never fatal.
 
 import { parseAskQuestions, type AskQuestion, type AskSelection } from './agentPrompts.ts'
-import { parsePermissionRequest, type ApprovalAnswer, type ApprovalRequest } from './approval.ts'
+import { denialMessage, parsePermissionRequest, type ApprovalAnswer, type ApprovalRequest } from './approval.ts'
 import type { AgentHookEvent } from './status.ts'
 import { isValidOptionValue, launchOptionArgv, startLaunchOptions, type LaunchOptions } from './launch.ts'
 import type { ChatItem } from './chat.ts'
@@ -71,6 +71,8 @@ export type ClaudeStreamEvent =
   | { kind: 'plan'; requestId: string; toolUseId?: string; agentId?: string; input: Record<string, unknown>; plan: string }
   /** Any other tool Claude Code asks to use through `can_use_tool`. */
   | { kind: 'permission'; requestId: string; toolName: string; toolUseId?: string; agentId?: string; input: Record<string, unknown>; suggestions: unknown[] }
+  /** Tools Claude ran in the turn are done: their results go back to the model next. */
+  | { kind: 'tools-done' }
   /** Claude Code took back something it asked (the turn was stopped, or it was settled elsewhere). */
   | { kind: 'ask-withdrawn'; requestId: string }
   | {
@@ -137,7 +139,7 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
     case 'stream_event':
       return o.parent_tool_use_id ? [] : streamEvent(o.event)
     case 'user':
-      return claudeTaskShellFile(o)
+      return [...(hasToolResult(o) ? [{ kind: 'tools-done' } as const] : []), ...claudeTaskShellFile(o)]
     case 'control_request':
       return controlRequest(o)
     case 'control_cancel_request': {
@@ -159,6 +161,11 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
     default:
       return []
   }
+}
+
+/** Whether a user line hands the turn's own tool results back (not a subagent's). */
+function hasToolResult(o: Record<string, unknown>): boolean {
+  return !o.parent_tool_use_id && isRecord(o.message) && Array.isArray(o.message.content) && o.message.content.some((c) => isRecord(c) && c.type === 'tool_result')
 }
 
 function initEvent(o: Record<string, unknown>): ClaudeStreamEvent[] {
@@ -789,7 +796,7 @@ export const CLAUDE_NOT_ANSWERED = 'Nobody answered this in Oyakata before the t
 /** The line that gives the user's answer back to the stream. No answer allows nothing, and says that nobody answered. */
 export function claudeStreamAnswerLine(ask: ClaudeStreamAsk, request: ApprovalRequest, answer: ApprovalAnswer | null): string {
   if (!answer) return claudeDenyLine(ask.requestId, CLAUDE_NOT_ANSWERED)
-  if (answer.behavior === 'deny') return claudeDenyLine(ask.requestId, 'The user declined this in Oyakata.')
+  if (answer.behavior === 'deny') return claudeDenyLine(ask.requestId, denialMessage(ask.kind === 'permission' ? answer.reason : undefined))
   if (ask.kind === 'question') {
     return answer.behavior === 'answer' ? claudeQuestionAnswerLine(ask, answer.selections) : claudeDenyLine(ask.requestId, 'The user did not answer.')
   }
@@ -797,7 +804,7 @@ export function claudeStreamAnswerLine(ask: ClaudeStreamAsk, request: ApprovalRe
     if (answer.behavior !== 'plan') return claudeDenyLine(ask.requestId, 'Keep planning.')
     return claudePlanAnswerLine(ask, answer.approve ? { approve: true, ...(answer.mode ? { mode: answer.mode } : {}) } : { approve: false, feedback: answer.feedback })
   }
-  if (answer.behavior !== 'allow') return claudeDenyLine(ask.requestId, 'The user declined this in Oyakata.')
+  if (answer.behavior !== 'allow') return claudeDenyLine(ask.requestId, denialMessage())
   const picked = answer.suggestion === undefined ? undefined : request.suggestions[answer.suggestion]
   return controlAnswer(ask.requestId, { behavior: 'allow', updatedInput: ask.input, ...(picked ? { updatedPermissions: [picked.update] } : {}) })
 }

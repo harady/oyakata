@@ -96,7 +96,7 @@ writeFileSync(join(data, 'state.json'), JSON.stringify({
   sessions: [{ id: 's_plain', vendor: 'claude', title: 'Plain chat', view: 'chat', chatOnly: true, cwd: work, createdAt: 1 }],
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [0.5, 0.5], children: [{ kind: 'pane', id: 'p_0', sessionId: 's_plain' }, { kind: 'pane', id: 'p_1', sessionId: null }] } }],
   activeWorkbenchId: 'wb_main',
-  settings: { commands: { claude: `node "${join(data, 'stand-in.mjs')}"` } },
+  settings: { commands: { codex: 'oyakata-test-missing-codex', claude: `node "${join(data, 'stand-in.mjs')}"` } },
 }))
 
 const app = await electron.launch({
@@ -126,6 +126,12 @@ try {
   check('the agent menu offers Claude and Codex', await until(async () => (await dialog.locator('.options-menu .mi-label').allInnerTexts()).join() === 'Claude,Codex'))
   await page.keyboard.press('Escape')
   check('Escape closes the menu, not the dialog', await until(async () => (await dialog.locator('.options-menu').count()) === 0) && (await dialog.count()) === 1)
+  await dialog.locator('.bot-picks .agent-chip').click()
+  await dialog.locator('.options-menu .mi-label', { hasText: 'Codex' }).click()
+  await dialog.locator('.agent-next').waitFor()
+  check('a bot cannot start with a missing CLI', await dialog.locator('footer button.primary').isDisabled())
+  await dialog.locator('.bot-picks .agent-chip').click()
+  await dialog.locator('.options-menu .mi-label', { hasText: 'Claude' }).click()
   await dialog.locator('.bot-picks .permission-chip').click()
   const picked = dialog.locator('.options-menu .menu-item').nth(1)
   const pickedName = await picked.locator('.mi-label').innerText()

@@ -64,6 +64,12 @@ export function forgetUsageLimit(sessionId: string): void {
   if (all.has(sessionId)) set(sessionId, undefined)
 }
 
+/** Resuming the queue by hand replaces a continuation scheduled for this limit. */
+export function cancelLimitContinuation(sessionId: string): void {
+  const limit = all.get(sessionId)
+  if (limit?.auto) set(sessionId, { ...limit, auto: false })
+}
+
 export function limitWindowLabel(window: string | undefined): string {
   if (window === 'five_hour') return t('5-hour')
   if (window === 'seven_day') return t('weekly')

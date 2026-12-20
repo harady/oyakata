@@ -105,7 +105,7 @@ const startInWorktree = async () => {
   const before = new Set(saved().sessions.map((s) => s.id))
   const head = page.locator('.sidebar .project', { has: page.locator('.session', { hasText: 'In the repository' }) }).locator('.project-head')
   await head.hover()
-  await head.locator('.row-action', { hasText: '＋' }).click()
+  await head.getByRole('button', { name: 'New session in' }).click()
   await page.locator('.new-page').waitFor({ timeout: 5000 })
   const chip = page.locator('.new-page .worktree-chip')
   await until(() => chip.isEnabled())

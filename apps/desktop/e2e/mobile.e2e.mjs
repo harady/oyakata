@@ -14,7 +14,7 @@
 import { _electron as electron } from 'playwright-core'
 import { createServer, get } from 'node:http'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -86,8 +86,14 @@ process.stdin.on('data', (d) => {
         const res = await post('PermissionRequest', { tool_name: 'Write', tool_input: { file_path: write[1], content: 'hello' } })
         const reply = res ? await res.text() : ''
         const d = reply ? JSON.parse(reply).hookSpecificOutput?.decision : undefined
-        say('Decision for ' + write[1] + ': ' + (d ? d.behavior : 'none'))
-      } else say('Echo: ' + text)
+        say('Decision for ' + write[1] + ': ' + (d ? d.behavior : 'none') + (d?.message ? ' — ' + d.message : ''))
+      } else {
+        // A real agent answers after the person's line, not in the same instant.
+        await new Promise((done) => setTimeout(done, 300))
+        say('Echo: ' + text)
+      }
+      // When the turn ended, for the check to put beside what the app shows if they disagree.
+      appendFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'stops.log'), Date.now() + ' Stop\\n')
       await post('Stop')
     })()
   }
@@ -108,7 +114,7 @@ writeFileSync(
     ],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }],
     activeWorkbenchId: 'wb_main',
-    settings: { commands: { claude: `node '${agent}'` } },
+    settings: { commands: { codex: 'oyakata-test-missing-codex', claude: `node '${agent}'` } },
   }),
 )
 const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
@@ -253,6 +259,26 @@ try {
     check('a phone can unpair itself', (await ask('/api/unpair', { method: 'POST', ...its })).status === 200)
     check('and its token is refused from then on', (await ask('/api/sessions', its)).status === 401)
     check('the computer lists the other phone only', await until(async () => (await modal.locator('.mobile-devices li').count()) === 1))
+  }
+  {
+    // A phone removed on the computer, which cannot save that at first: said, until it is saved.
+    const third = await modal.evaluate(() => window.oyakata.mobilePair())
+    const paired = JSON.parse((await ask('/api/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: third.code, name: 'Third' }) })).body)
+    const inTheWay = join(userData, 'mobile-devices.json.tmp')
+    mkdirSync(inTheWay)
+    await modal.locator('.mobile-devices li', { hasText: 'Third' }).getByRole('button', { name: 'Remove' }).click()
+    const unsaved = modal.getByRole('alert').filter({ hasText: 'could not be saved yet' })
+    check('a phone’s removal that is not saved is said', await until(async () => (await unsaved.count()) === 1))
+    check('the phone is out already', (await ask('/api/sessions', { headers: { authorization: `Bearer ${paired.token}` } })).status === 401)
+    writeFileSync(join(shotsDir, 'mobile-removal-unsaved.png'), Buffer.from(await app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] >= 500)
+      w.webContents.invalidate()
+      await new Promise((r) => setTimeout(r, 300))
+      return (await w.webContents.capturePage()).toPNG().toString('base64')
+    }), 'base64'))
+    rmdirSync(inTheWay)
+    check('and no longer once it is saved', await until(async () => (await unsaved.count()) === 0, 20_000))
+    check('the file has the other phone only', JSON.parse(readFileSync(join(userData, 'mobile-devices.json'), 'utf8')).length === 1)
   }
   {
     // A phone is named on either side, and the computer says which is connected.
@@ -432,6 +458,14 @@ try {
   await card.getByRole('button', { name: 'Yes', exact: true }).click()
   check('answered on the phone, it reaches the agent', await until(async () => (await chat.innerText()).includes('Decision for notes.txt: allow'), 20_000), (await chat.innerText()).slice(-200))
   check('and the prompt goes', await until(async () => (await card.count()) === 0))
+  await phoneBox.fill('write review.txt')
+  await phoneBox.press('Enter')
+  const explainDenial = card.getByRole('button', { name: 'Decline with reason' })
+  await explainDenial.click()
+  await card.getByRole('textbox', { name: 'What should change?' }).fill('Read the file first.')
+  await explainDenial.click()
+  check('a denial on the phone includes its reason', await until(async () =>
+    (await chat.innerText()).includes('Decision for review.txt: deny — Read the file first.'), 20_000))
   await phone.goBack().catch(() => {})
   check('back goes to the list', await until(async () => (await phone.locator('.phone-sessions').count()) === 1))
 
@@ -492,6 +526,13 @@ try {
   check('with the phone’s token, the sessions are given', (await ask('/api/sessions', withToken())).status === 200)
   check('through Tailscale, from the computer’s owner, too', (await ask('/api/sessions', withToken({ 'tailscale-user-login': 'Owner@Example.com' }))).status === 200)
   check('but not from anyone else in the tailnet, token or not', (await ask('/api/sessions', withToken({ 'tailscale-user-login': 'guest@example.com' }))).status === 403)
+  check('a phone cannot query an arbitrary program', (await ask('/api/agent?vendor=unlisted', withToken())).status === 400)
+  const absent = await ask('/api/agent?vendor=codex', withToken())
+  check('only the presence result is shared', absent.status === 200 && absent.body === JSON.stringify({ missing: true }))
+  const previousCount = saved().sessions.length
+  const unavailable = await ask('/api/new', { method: 'POST', ...withToken({ 'content-type': 'application/json' }), body: JSON.stringify({ vendor: 'codex', folder: work, prompt: 'hello' }) })
+  check('a phone without the presence check still cannot start a missing agent', unavailable.status === 200
+    && JSON.parse(unavailable.body).error === 'Codex is not installed here.' && saved().sessions.length === previousCount)
   const refused = await ask('/api/new', { method: 'POST', ...withToken({ 'content-type': 'application/json' }), body: JSON.stringify({ vendor: 'claude', folder: '/somewhere/else', prompt: 'x' }) })
   check('a new session in a folder the app does not list is refused', refused.status === 200 && refused.body.includes('not available'), refused.body)
 
@@ -623,7 +664,17 @@ try {
   await asked.getByRole('button', { name: 'Yes', exact: true }).click()
   // Allowed, the agent finishes its turn, unseen: it waits again, with the way to reply.
   const box = turns.getByRole('textbox', { name: 'Reply to Build' })
-  check('then, its turn ended, with the end of its answer and a box to reply in', await until(async () => (await box.count()) === 1 && (await turns.locator('.turn-last').innerText().catch(() => '')).includes('Decision for queue.txt: allow'), 20_000), await turns.innerText().catch(() => 'no list'))
+  const endShown = await until(async () => (await box.count()) === 1 && (await turns.locator('.turn-last').innerText().catch(() => '')).includes('Decision for queue.txt: allow'), 20_000)
+  // When it fails, say what the page shows, what the computer answers for it, and what the agent wrote and when.
+  const yourTurnFacts = async () => {
+    const asked = await ask(`/api/last?session=${build.id}`, withToken()).then((r) => r.body.slice(-120), (e) => String(e))
+    const row = JSON.parse((await ask('/api/sessions', withToken())).body).sessions.find((s) => s.id === build.id)
+    const lines = readFileSync(join(claudeHome, 'projects', 'e2e-project', `${conversation}.jsonl`), 'utf8').trim().split('\n').slice(-6)
+      .map((l) => { try { const o = JSON.parse(l); return `${o.timestamp ?? 'no time'} ${o.type} ${JSON.stringify(o.message?.content).slice(0, 60)}` } catch { return 'unreadable' } })
+    const stops = readFileSync(join(claudeHome, 'stops.log'), 'utf8').trim().split('\n').slice(-3).map((l) => `${new Date(Number(l.split(' ')[0])).toISOString()} Stop`)
+    return JSON.stringify({ shown: await turns.innerText().catch(() => 'no list'), asked, status: row?.status, since: row?.since && new Date(row.since).toISOString(), lines, stops })
+  }
+  check('then, its turn ended, with the end of its answer and a box to reply in', endShown, endShown ? '' : await yourTurnFacts().catch((e) => `facts failed: ${e}`))
   await box.fill('thank you')
   await phone.locator('.phone-turns .turn-write button').click()
   check('a reply written there reaches the agent', await until(async () => {

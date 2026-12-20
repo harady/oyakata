@@ -15,7 +15,7 @@ import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -262,7 +262,7 @@ if (args.includes('--no-session-persistence')) {
           record({ type: 'assistant', uuid: 'w' + n, message: { role: 'assistant', content: [{ type: 'tool_use', id: call, name: 'Write', input: { file_path: join(process.cwd(), 'note.txt'), content: 'hi' } }] } })
           record({ type: 'user', uuid: 'wr' + n, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: call, content: 'File created successfully' }] } })
         }
-        if (was === 'write') await reply((r.behavior === 'allow' ? 'Wrote it' : 'Did not write it') + (hookDecided ? ' (the hook decided: ' + hookSaid + ').' : ' (the hook left it).'))
+        if (was === 'write') await reply((r.behavior === 'allow' ? 'Wrote it' : 'Did not write it: ' + r.message) + (hookDecided ? ' (the hook decided: ' + hookSaid + ').' : ' (the hook left it).'))
         if (was === 'background') await reply(r.behavior === 'allow' ? 'The background agent wrote it.' : 'The background agent was told: ' + r.message)
         if (was === 'plan') await reply(r.behavior === 'allow' ? 'Plan approved (' + (r.updatedPermissions?.[0]?.mode ?? 'as it was') + ').' : 'Back to planning: ' + r.message)
         continue
@@ -336,6 +336,7 @@ if (args.includes('--no-session-persistence')) {
         continue
       }
       if (text === 'hit limit') {
+        await waitForSignal(join(process.env.CLAUDE_CONFIG_DIR, 'finish-limit'))
         // As Claude Code says the plan's limit was reached: it resets a few seconds from now.
         const resetsAt = Math.floor(Date.now() / 1000) + 3
         out({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt, unifiedWindows: { five_hour: { utilization: 1, resetsAt } } } })
@@ -343,6 +344,7 @@ if (args.includes('--no-session-persistence')) {
         continue
       }
       if (text === 'old sign-in') {
+        await waitForSignal(join(process.env.CLAUDE_CONFIG_DIR, 'finish-sign-in'))
         // As Claude Code says a request failed on the sign-in; no hook reports the turn's end.
         out({ type: 'assistant', error: 'authentication_failed', parent_tool_use_id: null, message: { id: 'msg_x' + ++n, model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text: 'Login reached its time limit · Please run /login' }] } })
         out({ type: 'result', subtype: 'success', is_error: true, terminal_reason: 'completed' })
@@ -374,7 +376,7 @@ if (args.includes('--no-session-persistence')) {
           { type: 'tool_use', id: 'toolu_' + rid, name: 'ExitPlanMode', input },
         ] } })
         out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'ExitPlanMode', input, tool_use_id: 'toolu_' + rid } })
-      } else if (text === 'write') {
+      } else if (text === 'write' || text === 'review another edit') {
         // As Claude Code does in its stream mode, both its hook and the stream are asked. The hook
         // is asked first here, so what it was told is known (it must not hold the prompt).
         const url = hooks.PermissionRequest?.[0]?.hooks?.[0]?.url
@@ -427,7 +429,8 @@ writeFileSync(
       { id: 's_chat', vendor: 'claude', cwd: work, title: 'Chat only', createdAt: 1, view: 'chat', chatOnly: true },
       { id: 's_shell', vendor: 'shell', cwd: work, title: 'Shell', createdAt: 2 },
     ],
-    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_chat' } }],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_chat' } },
+      { id: 'wb_away', name: 'Away', layout: { kind: 'pane', id: 'p_away', sessionId: null } }],
     activeWorkbenchId: 'wb_main',
     settings: { commands: { claude: 'claude' } },
   }),
@@ -689,7 +692,48 @@ try {
   })
   await page.waitForTimeout(600)
   check('a pick picked again at once is taken back, nothing sent', (await card.count()) === 1 && (await card.locator('.question-option.on').count()) === 0)
-  await card.getByRole('button', { name: /Blue/ }).click()
+  // Number keys pick an option, but never take a key meant for typing.
+  const message = page.getByRole('textbox', { name: 'Message Claude' })
+  const chosen = () => card.locator('.question-option.on').count()
+  const blur = () => page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
+  await message.click()
+  await page.keyboard.press('2')
+  await page.waitForTimeout(500)
+  check('a number typed in the message box types it and picks nothing', (await message.inputValue()) === '2' && (await chosen()) === 0 && (await card.count()) === 1)
+  await blur()
+  await page.keyboard.press('2')
+  await page.waitForTimeout(500)
+  check('with a draft in the message box a number picks nothing, keyboard elsewhere', (await chosen()) === 0 && (await card.count()) === 1 && (await message.inputValue()) === '2')
+  await message.fill('')
+  await blur()
+  await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: '2', isComposing: true, keyCode: 229, bubbles: true, cancelable: true })))
+  await page.waitForTimeout(500)
+  check('a key of an input method that is composing picks nothing', (await chosen()) === 0 && (await card.count()) === 1)
+  await page.keyboard.press('Control+2')
+  await page.keyboard.press('3')
+  await page.waitForTimeout(500)
+  check('a number with Ctrl, or one with no such option, picks nothing', (await chosen()) === 0 && (await card.count()) === 1)
+  // A card out of sight (its pane behind a maximized one) takes no number and does not count as a card.
+  const hide = (on) => page.evaluate((hidden) => {
+    const chat = document.querySelector('.question-card')?.closest('.chat')
+    if (chat) chat.style.display = hidden ? 'none' : ''
+  }, on)
+  await hide(true)
+  await page.keyboard.press('2')
+  await page.waitForTimeout(600)
+  await hide(false)
+  check('a question out of sight picks nothing', (await chosen()) === 0 && (await card.count()) === 1)
+  await page.evaluate(() => {
+    const decoy = document.createElement('div')
+    decoy.className = 'question-card'
+    decoy.id = 'decoy-card'
+    decoy.style.display = 'none'
+    document.body.append(decoy)
+  })
+  await page.keyboard.press('2')
+  check('and one out of sight does not stop the shown one from taking it', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Blue.')))
+  await page.evaluate(() => document.getElementById('decoy-card')?.remove())
+  check('the number of an option picks it, as a click does', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Blue.')))
   check('picking one answers: it goes back to the stream', await until(async () => (await page.locator('.chat-list').innerText()).includes('You chose Blue.')))
   // The turn ends before the next message (the stand-in does not queue messages as Claude Code does).
   const turnEnded = () => until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
@@ -707,9 +751,15 @@ try {
   const taskOutput = (id) => page.evaluate((taskId) => window.oyakata.streamTaskOutput('s_chat', taskId), id)
   check('only the tasks running are listed: one that failed is not', (await tasks.locator('.chat-task').count()) === 2 && (await tasks.locator('.chat-task', { hasText: 'Other shell' }).count()) === 0)
   // A small chip over the left of the composer's column, with no line across the pane.
-  const column = await page.locator('.chat .composer-box').boundingBox()
-  const bar = await tasks.boundingBox()
-  check('the chip lines up with the composer’s column, with no line above it', !!column && !!bar && Math.abs(bar.x - column.x) <= 1 && Math.abs(bar.width - column.width) <= 1 &&
+  // Read together: the list may get its scroll bar between two readings, which moves both.
+  const { column, bar } = await tasks.evaluate((el) => {
+    const place = (of) => {
+      const { x, y, width, height } = of.getBoundingClientRect()
+      return { x, y, width, height }
+    }
+    return { column: place(el.closest('.chat').querySelector('.composer-box')), bar: place(el) }
+  })
+  check('the chip lines up with the composer’s column, with no line above it', Math.abs(bar.x - column.x) <= 1 && Math.abs(bar.width - column.width) <= 1 &&
     await tasks.evaluate((el) => getComputedStyle(el).borderTopStyle === 'none'), JSON.stringify({ bar, column }))
   await shell.getByRole('button', { name: /Check build.*Shell command/ }).click()
   check('the running shell output is displayed', await until(async () => (await shell.locator('pre').innerText()).includes('Shell output, still running')))
@@ -906,6 +956,31 @@ try {
 
   await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
 
+  await box.fill('review another edit')
+  await box.press('Enter')
+  const allow = page.locator('.composer .approval').filter({ hasText: 'wants to use' })
+  const explain = allow.getByRole('button', { name: 'Decline with reason' })
+  await explain.waitFor()
+  await box.fill('A separate follow-up')
+  await box.press(command('Control+Enter'))
+  const followUp = page.locator('.chat-sent-card').filter({ hasText: 'A separate follow-up' })
+  await followUp.waitFor()
+  await explain.click()
+  const reason = allow.getByRole('textbox', { name: 'What should change?' })
+  await reason.fill('Discard this draft')
+  await reason.press('Escape')
+  await explain.click()
+  check('back leaves the approval pending and drops only the reason', (await reason.inputValue()) === '' &&
+    await explain.isDisabled() && await followUp.isVisible())
+  await reason.fill('Show the diff first.')
+  await shotTasks('chat-decline-reason.png')
+  await followUp.getByRole('button', { name: 'Cancel queued message' }).click()
+  check('taking back a queued message leaves the denial reason alone', (await reason.inputValue()) === 'Show the diff first.')
+  await explain.click()
+  check('the stream receives the denial reason with the decision', await until(async () =>
+    (await page.locator('.chat-list').innerText()).includes('Did not write it: Show the diff first. (the hook left it).')))
+  await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
+
   // A subagent in the background asks: the session's turns end, and its question waits.
   const backgroundText = () => page.locator('.chat-list').innerText()
   const statusWord = () => page.locator('.pane .tab.on .tab-status').first().getAttribute('title', { timeout: 2000 }).catch(() => 'not shown')
@@ -923,7 +998,6 @@ try {
 
   await box.fill('write')
   await box.press('Enter')
-  const allow = page.locator('.composer .approval').filter({ hasText: 'wants to use' })
   check('a tool asked about in the stream shows as an approval', await until(async () => (await allow.count()) === 1))
   check('with its own suggestion', (await allow.getByRole('button', { name: 'Yes, and auto-accept edits' }).count()) === 1)
   await allow.getByRole('button', { name: 'Yes', exact: true }).click()
@@ -956,10 +1030,23 @@ try {
   // The page's clock is moved on from here, for the app's own waits of several seconds.
   await page.clock.install()
   const pageTime = () => page.evaluate(() => Date.now())
-  const limitedAt = await pageTime()
   await box.fill('hit limit')
   await box.press('Enter')
+  await page.locator('.composer .stop').waitFor()
+  await box.fill('After the limit')
+  await box.press(command('Control+Enter'))
+  const behindLimit = page.locator('.chat-sent-card').filter({ hasText: 'After the limit' })
+  const cancelBehindLimit = behindLimit.getByRole('button', { name: 'Cancel queued message' })
+  await cancelBehindLimit.waitFor()
+  const limitedAt = await pageTime()
+  writeFileSync(join(claudeConfig, 'finish-limit'), '')
   const limitBar = page.locator('.usage-limit')
+  await turnEnded()
+  const resumeQueue = page.locator('.composer-note').getByRole('button', { name: 'Resume', exact: true })
+  await resumeQueue.waitFor()
+  await captureWindow(app, join(shotsDir, 'chat-queue-limit.png'))
+  check('a failed turn leaves the next message queued and cancellable', await cancelBehindLimit.isVisible(),
+    (await page.locator('.chat-list').innerText()).slice(-200))
   check('a limit reached shows which one and when it resets', await until(async () => /Claude hit its 5-hour limit\. It resets at /.test(await limitBar.innerText().catch(() => ''))))
   check('it does not go on by itself unless chosen', !(await limitBar.innerText()).includes('The app will continue then.') && (await page.locator('.chat-list').innerText()).split('Continue where you left off.').length === 1)
   await limitBar.getByRole('button', { name: 'Continue when it resets' }).click()
@@ -967,11 +1054,17 @@ try {
   // It resets two or three seconds after it was reached, and the app sends five seconds after that.
   await page.clock.fastForward(Math.max(0, limitedAt + 6_000 - (await pageTime())))
   check('nothing is sent before the reset', (await limitBar.count()) === 1 && !(await page.locator('.chat-list').innerText()).includes('Continue where you left off.'))
+  check('the queue waits too', await cancelBehindLimit.isVisible() && !(await page.locator('.chat-list').innerText()).includes('After the limit'))
   // What the stop dropped says so once the agent has been quiet for eight seconds, to be sent again.
   const droppedUpdate = page.locator('.chat-sent-card.lost').filter({ hasText: 'update the running reply' })
   check('a message the stop dropped is not said to be lost while it may still be on its way', (await queuedUpdate.count()) === 1 && (await droppedUpdate.count()) === 0)
   await page.clock.fastForward(5_000)
   check('at the reset the app sends the one message, and the bar goes', await until(async () => (await page.locator('.chat-list').innerText()).includes('Continue where you left off.') && (await limitBar.count()) === 0, 20_000))
+  check('only a successful continuation releases the queue, once', await until(async () => {
+    const log = await page.locator('.chat-list').innerText()
+    return log.includes('Got it: After the limit.') && log.indexOf('After the limit') > log.indexOf('Got it: Continue where you left off.') &&
+      log.split('Got it: After the limit.').length === 2 && !await resumeQueue.isVisible()
+  }))
   await page.screenshot({ path: join(shotsDir, 'chat-only.png') })
   // The turn just sent may have begun the eight seconds anew.
   await turnEnded()
@@ -1014,6 +1107,22 @@ try {
   const signInBar = page.locator('.pane .sign-in-bar')
   await box.fill('old sign-in')
   await box.press('Enter')
+  await page.locator('.composer .stop').waitFor()
+  await box.fill('Keep until signed in')
+  await box.press(command('Control+Enter'))
+  const cancelAfterFailure = page.locator('.chat-sent-card').filter({ hasText: 'Keep until signed in' }).getByRole('button', { name: 'Cancel queued message' })
+  await cancelAfterFailure.waitFor()
+  await page.locator('.workbench', { hasText: 'Away' }).first().click()
+  await page.locator('.chat').waitFor({ state: 'hidden' })
+  writeFileSync(join(claudeConfig, 'finish-sign-in'), '')
+  check('the sign-in failure ends the turn out of sight', await until(() => page.evaluate(async () =>
+    new Map(await window.oyakata.agentStatuses()).get('s_chat') === 'waiting')))
+  await page.locator('.workbench', { hasText: 'Main' }).first().click()
+  await resumeQueue.waitFor()
+  await cancelAfterFailure.click()
+  check('a queue held off screen can be taken back after returning', await box.inputValue() === 'Keep until signed in' &&
+    !await resumeQueue.isVisible() && !(await page.locator('.chat-list').innerText()).includes('Keep until signed in'))
+  await box.fill('')
   check('a chat with no terminal says its sign-in failed', await until(async () => (await signInBar.getByRole('button', { name: 'Sign in' }).count()) === 1))
   await signInBar.getByRole('button', { name: 'Sign in' }).click()
   check('pressed, a shell opens beside it', await until(async () => (await page.locator('.pane').count()) === 2))
@@ -1055,7 +1164,7 @@ try {
   await sidePanel.getByRole('button', { name: 'Put in the message box' }).click()
   check('Put in the message box closes the panel and quotes the question and answer in the box', (await until(async () => (await sidePanel.count()) === 0)) && (await messageBox.inputValue()).startsWith('> which file was it?') && (await messageBox.inputValue()).includes('Side answer: which file was it?'), await messageBox.inputValue())
   await messageBox.fill('')
-  await page.keyboard.press('Control+;')
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+;' : 'Control+;')
   check('Ctrl+; opens the panel again, with the earlier answers kept', (await until(async () => (await sidePanel.count()) === 1)) && (await sidePanel.locator('.side-pager').count()) === 1)
   await sidePanel.getByRole('button', { name: 'Close side chat' }).click()
   check('closing it takes the panel away', await until(async () => (await sidePanel.count()) === 0))
@@ -1121,6 +1230,12 @@ try {
   // change is shown first, with what is not put back.
   await until(async () => (await page.locator('.composer .stop').count()) === 0)
   const writeMessage = page.locator('.chat-user').filter({ has: page.locator('.chat-user-text', { hasText: /^write$/ }) })
+  // The list draws only the messages near the view: on a window that is not tall (a Mac's here) the
+  // message is not drawn until the list has been scrolled to it. Down from the top, half a view at a time.
+  for (let step = 0; step < 40 && (await writeMessage.count()) !== 1; step++) {
+    await page.locator('.chat-list').evaluate((el, n) => { el.scrollTop = (n * el.clientHeight) / 2 }, step)
+    await page.waitForTimeout(250)
+  }
   await writeMessage.hover()
   await writeMessage.getByRole('button', { name: 'Rewind to here' }).click()
   check('a message whose turn wrote a file offers to restore the code too', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|') === 'Restore code and conversation|Restore conversation|Restore code|Fork from here|Never mind', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|'))
@@ -1173,6 +1288,8 @@ try {
   await page.locator('.modal.settings').getByRole('radio', { name: '日本語' }).click()
   await page.keyboard.press('Escape')
   const editButton = oldTyped.getByRole('button', { name: 'メッセージを編集' })
+  // The pointer stays where the last hover left it: on a window that is not tall it can be over this message.
+  await page.mouse.move(0, 0)
   check('edit stays hidden until the message is hovered or focused', await editButton.evaluate((el) => getComputedStyle(el).opacity === '0'))
   await oldTyped.hover()
   check('the message offers edit and fork together', await editButton.evaluate((el) => getComputedStyle(el).opacity === '1') &&
@@ -1280,7 +1397,7 @@ try {
   check('saving a local preview does not start the command', !existsSync(startedFile) && previewRequests === 0)
   await commands.getByRole('button', { name: 'Run Local preview command', exact: true }).click()
   check('running the command starts it in the chat folder', await until(() =>
-    existsSync(startedFile) && readFileSync(startedFile, 'utf8') === work))
+    existsSync(startedFile) && realpathSync(readFileSync(startedFile, 'utf8')) === realpathSync(work)))
   await chatTab.click()
   const localPreviews = page.getByRole('region', { name: 'Local previews' })
   await localPreviews.getByText(previewUrl, { exact: true }).waitFor()

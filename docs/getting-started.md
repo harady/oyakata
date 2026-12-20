@@ -25,7 +25,7 @@ Oyakata does not bundle the agents. It starts the official command-line program 
 
 ## 3. Open a new session
 
-The first time Oyakata starts, it opens the **New session** page for you. Later, press **＋ New session** (or Ctrl+N).
+The first time Oyakata starts, it opens the **New session** page for you. Later, press **＋ New session** (or Ctrl+N). On macOS, use Command where this page says Ctrl.
 
 ![The New session page, with the agents listed and Codex chosen](images/getting-started-new-session.png)
 
@@ -33,22 +33,24 @@ The first time Oyakata starts, it opens the **New session** page for you. Later,
 
 | Shown beside the agent | Meaning |
 | --- | --- |
-| nothing | Installed and signed in. Ready to start. (*Default* only marks the agent chosen first, and can stand beside any of the others. Antigravity's sign-in is looked at only once you choose it, so until then it shows nothing.) |
+| nothing | Claude, Codex and Grok Build: installed and signed in. Antigravity: installed; its sign-in is looked at only once you choose it. An agent under **Settings → Agents → Other agents**: its command was found, and nothing more was checked. (*Default* only marks the agent chosen first, and can stand beside any of the others.) |
 | **Not signed in** | Installed, but its sign-in is missing. |
 | **Not installed** | The command was not found on this computer. |
-| **Could not check** | The program did not answer, or its answer is not one Oyakata knows. It may still start, and it asks you to sign in when it does. |
+| **Could not check** | The program did not answer, or its answer is not one Oyakata knows. Select **Check again** below the list to retry. You can still try starting it. |
 
 When you choose an agent that cannot start yet, a line under the list says what to do, for example **Run codex login in a terminal to sign in.**, with a **Setup guide** link. **Sign in** or **Install** opens a terminal with the command already typed; you press Enter. Oyakata never signs in for you. When you come back to the window it checks again by itself; if the mark is still there, select **Check again** in **Settings → Agents**. [Troubleshooting](troubleshooting.md) has the steps for an agent that is not signed in and for one that is not found.
 
-**Folder.** The list holds the folders you used before, and the folders your Claude Code and Codex conversations were last in, so a first start already offers somewhere to go. Temporary folders from those conversations are left out. **Choose a folder…** opens a folder picker. The agent works in this folder.
+**Folder.** The list holds the folders you used before, and the folders your Claude Code and Codex conversations were last in, if there are any. Temporary folders from those conversations are left out. **No project** creates a folder just for this session. **Choose a folder…** opens a folder picker. The agent works in this folder.
 
 ## 4. Send your first message
 
-Type what you want done in the box at the bottom, then press **Start chat** (Enter). You can leave the box empty and talk once the session opens. The first time a Claude chat starts in a folder Claude Code does not trust yet, it asks **Do you trust the files in this folder?** and your message waits until you answer. **Start in the terminal** (Ctrl+Enter) opens the agent's own terminal instead of the chat; [Using the chat](chat.md#move-between-chat-and-terminal) says how to move between the two later.
+Type what you want done in the box at the bottom, then press **Start chat** (Enter with the default settings). For an agent without a chat in Oyakata, the button says **Start** and opens its terminal. You can leave the box empty and talk once the session opens. The first time a Claude chat starts in a folder Claude Code does not trust yet, it asks **Do you trust the files in this folder?** and your message waits until you answer. **Start in the terminal** (Ctrl+Enter) opens the agent's own terminal instead of the chat; [Using the chat](chat.md#move-between-chat-and-terminal) says how to move between the two later.
+
+If you chose **Terminal** in **Settings → New sessions → Start sessions in**, the two shortcuts swap. With **Settings → General → Send messages with** turned on, Ctrl+Enter starts the default view and Ctrl+Alt+Enter starts the other. Enter adds a new line.
 
 The chips at the bottom right of the pane show the model, effort and permission mode the agent runs with. Select one to change it.
 
-A session stays running when you close its tab or the window. The icon in the notification area keeps Oyakata alive; **Quit completely** ends it. (On Linux, closing the window quits Oyakata.)
+A session stays running when you close its tab or the window. The icon in the notification area (on macOS, in the menu bar) keeps Oyakata alive; **Quit completely** ends it. (On Linux, closing the window quits Oyakata.)
 
 ## 5. What to read next
 

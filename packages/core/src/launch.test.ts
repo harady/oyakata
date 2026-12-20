@@ -18,6 +18,8 @@ import {
   launchOptionArgv,
   parseGrokModelsCache,
   parseSignIn,
+  parseLoginExpiry,
+  loginEndsSoon,
   agentReadiness,
   readinessRank,
   parseState,
@@ -253,6 +255,22 @@ test('a session keeps its permission mode through a save and load', () => {
   assert.deepEqual(loaded.sessions[0]!.launch, { permission: 'acceptEdits' })
   assert.equal(sameLaunchOptions({ permission: 'plan' }, { permission: 'plan', model: '' }), true)
   assert.equal(sameLaunchOptions({ permission: 'plan' }, {}), false)
+})
+
+test('when a Claude sign-in ends is read from its status output, and told only in the last 3 days', () => {
+  const out = (at: string) => JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', loginExpiresAt: at, email: 'someone@example.com' })
+  const at = Date.parse('2026-12-28T20:29:44.071Z')
+  assert.equal(parseLoginExpiry('claude', out('2026-12-28T20:29:44.071Z')), at)
+  assert.equal(parseLoginExpiry('claude', '{ "loggedIn": true }'), undefined)
+  assert.equal(parseLoginExpiry('claude', '{ "loggedIn": false, "loginExpiresAt": "2026-12-28T00:00:00Z" }'), undefined)
+  assert.equal(parseLoginExpiry('claude', out('soon')), undefined)
+  assert.equal(parseLoginExpiry('claude', 'command not found'), undefined)
+  assert.equal(parseLoginExpiry('codex', out('2026-12-28T20:29:44.071Z')), undefined)
+  assert.equal(loginEndsSoon(at, at - 4 * 86_400_000), false)
+  assert.equal(loginEndsSoon(at, at - 3 * 86_400_000), true)
+  assert.equal(loginEndsSoon(at, at - 1000), true)
+  assert.equal(loginEndsSoon(at, at + 1000), false)
+  assert.equal(loginEndsSoon(undefined, at), false)
 })
 
 test('sign-in state is read from each vendor’s status output', () => {

@@ -47,6 +47,7 @@ const activeOnRead = join(userData, 'thread-active')
 const releaseFollowUps = join(userData, 'release-follow-ups')
 const finishFirstCompaction = join(userData, 'finish-first-compaction')
 const finishFailedCompaction = join(userData, 'finish-failed-compaction')
+const finishLimit = join(userData, 'finish-limit')
 const finishHello = join(userData, 'finish-hello')
 const finishOrdinaryCompactPrompt = join(userData, 'finish-ordinary-compact-prompt')
 const finishRecordedChanges = join(userData, 'finish-recorded-changes')
@@ -269,6 +270,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         out({ method: 'turn/diff/updated', params: { threadId, turnId: previousDiffTurn, diff: 'A stale snapshot.' } })
         await reply('No edits in this turn.')
       } else if (text === 'hit limit') {
+        await waitForSignal(${JSON.stringify(finishLimit)})
         // As codex-cli 0.177.3 ends a turn its usage limit stops: it says its limits first, here
         // the five-hour one used up and resetting a few seconds from now, and the turn fails.
         const resetsAt = Math.ceil(Date.now() / 1000) + 3
@@ -481,6 +483,7 @@ async function checkBackgroundApprovals(app, page) {
     !await approvalCard.filter({ hasText: 'Check the fourth change' }).count())
   check('the chat says why it was allowed', await until(() =>
     page.locator('.chat-notice', { hasText: 'Allowed, as full access was turned on' }).isVisible()))
+  check('a decision without a message field offers no denial reason', !(await approvalCard.getByRole('button', { name: 'Decline with reason' }).count()))
   await approvalCard.getByRole('button', { name: 'No', exact: true }).click()
   check('the remaining request receives its own decision', await until(() => hasDecision('later-command')?.result.decision === 'decline'))
 }
@@ -851,11 +854,23 @@ try {
   // The page's clock is moved on from here, for the app's own wait of several seconds.
   await page.clock.install()
   const pageTime = () => page.evaluate(() => Date.now())
-  const limitedAt = await pageTime()
   await box.fill('hit limit')
   await box.press('Enter')
+  await page.locator('.composer .stop').waitFor()
+  await box.fill('wait behind the limit')
+  await box.press(command('Control+Enter'))
+  const pausedRow = page.locator('.codex-follow-ups li').filter({ hasText: 'wait behind the limit' })
+  await pausedRow.waitFor()
+  const limitedAt = await pageTime()
+  writeFileSync(finishLimit, '')
   const limitBar = page.locator('.usage-limit')
   check('a usage limit reached shows which one and when it resets', await until(async () => /Codex hit its 5-hour limit\. It resets at /.test(await limitBar.innerText().catch(() => ''))))
+  const resumeQueue = page.locator('.composer-note').getByRole('button', { name: 'Resume', exact: true })
+  await resumeQueue.waitFor()
+  check('the failed turn explains why the follow-up is still queued', await pausedRow.isVisible() &&
+    !sent().some((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === 'wait behind the limit')))
+  await pausedRow.getByRole('button', { name: 'Delete' }).click()
+  await resumeQueue.waitFor({ state: 'hidden' })
   await limitBar.getByRole('button', { name: 'Continue when it resets' }).click()
   const goneOn = () => sent().filter((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === 'Continue where you left off.'))
   // It resets three seconds after it was reached, and the app sends five seconds after that.
@@ -985,9 +1000,9 @@ try {
   writeFileSync(badResume, '')
   const rejected = await page.evaluate(async (path) => {
     const id = 's_codex'
-    const plan = await window.oyakata.codexWorktreePlan(id, path)
-    const started = window.oyakata.moveCodexWorktree(id, path, plan.revision)
-    const duplicate = await window.oyakata.moveCodexWorktree(id, path, plan.revision)
+    const plan = await window.oyakata.workLocationPlan(id, path)
+    const started = window.oyakata.changeWorkLocation(id, path, plan.revision)
+    const duplicate = await window.oyakata.changeWorkLocation(id, path, plan.revision)
     const sent = await window.oyakata.streamSend(id, 'do not send during the move', [])
     const queued = await window.oyakata.editCodexFollowUp(id, { kind: 'add', text: 'do not queue during the move', attachments: [] })
     return { first: await started, duplicate, sent, queued }
@@ -1008,8 +1023,8 @@ try {
   const queuedMove = await page.evaluate(async (path) => {
     const id = 's_codex'
     const queued = await window.oyakata.editCodexFollowUp(id, { kind: 'add', text: 'pending follow-up', attachments: [] })
-    const plan = await window.oyakata.codexWorktreePlan(id, path)
-    const move = await window.oyakata.moveCodexWorktree(id, path, plan.revision)
+    const plan = await window.oyakata.workLocationPlan(id, path)
+    const move = await window.oyakata.changeWorkLocation(id, path, plan.revision)
     const [followUp] = await window.oyakata.codexFollowUps(id)
     if (followUp) await window.oyakata.editCodexFollowUp(id, { kind: 'delete', id: followUp.id })
     return { queued, move, followUp }

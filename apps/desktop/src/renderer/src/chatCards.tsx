@@ -5,6 +5,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import {
   askAnswerKeys,
   codexModelSwitchMenu,
+  DENIAL_REASON_MAX,
   isFeedbackChoice,
   screenChoices,
   selectorOpen,
@@ -261,6 +262,37 @@ export function QuestionCard(props: {
     }, PICK_SHOWN_MS)
     goingOn.current = { timer, qi, oi }
   }
+  // 1 to 9 pick the option with that number, as the menus do, but only when no one is typing: not in a
+  // box (the message box, the answer's own box, a terminal), not while an input method composes, and
+  // not while the message box holds a draft that the keyboard could be meant for.
+  const card = useRef<HTMLDivElement>(null)
+  const numberKeys = useRef<(e: KeyboardEvent) => void>(() => {})
+  numberKeys.current = (e) => {
+    if (sent || e.defaultPrevented || e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.isComposing || e.keyCode === 229) return
+    if (!/^[1-9]$/.test(e.key) || !card.current) return
+    // A card out of sight (its pane is behind a maximized one) takes no key and does not count as one.
+    const shown = (el: Element) => el.getClientRects().length > 0
+    if (!shown(card.current)) return
+    const target = e.target instanceof HTMLElement ? e.target : null
+    if (target?.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return
+    const root = card.current.closest<HTMLElement>('.chat, .turn-answer') ?? card.current.parentElement
+    // Whose keys these are: the card's own chat has the keyboard, or no chat does and this is the only card.
+    const focus = document.activeElement
+    const inside = !!root && focus instanceof Node && root.contains(focus)
+    const nowhere = !focus || focus === document.body
+    if (!inside && !(nowhere && [...document.querySelectorAll('.question-card')].filter(shown).length === 1)) return
+    for (const box of root?.querySelectorAll('textarea') ?? []) if (box.value.trim()) return
+    const oi = Number(e.key) - 1
+    const options = questions[index]?.options ?? []
+    if (oi >= options.length) return
+    e.preventDefault()
+    pick(index, oi)
+  }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => numberKeys.current(e)
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
   // The question set aside, as Esc does in the terminal.
   const dismiss = () => {
     stopGoingOn()
@@ -275,7 +307,7 @@ export function QuestionCard(props: {
   // Marks to make, or words typed: a button goes on (on the last question, sends).
   const needsButton = q.multiSelect || Boolean(selections[qi]?.other?.trim())
   return (
-    <div className="question-card" role="group" aria-label={t('{agent} asks you', { agent: props.label })}>
+    <div ref={card} className="question-card" role="group" aria-label={t('{agent} asks you', { agent: props.label })}>
       <div className="question-head">
         <span className="question-text" dir="auto">{q.question}</span>
         {questions.length > 1 && (
@@ -298,7 +330,7 @@ export function QuestionCard(props: {
         {q.options.map((o, oi) => {
           const on = selections[qi]?.indices.includes(oi) ?? false
           return (
-            <button key={oi} type="button" className={`question-option${on ? ' on' : ''}`} aria-pressed={on} disabled={sent} onClick={() => pick(qi, oi)}>
+            <button key={oi} type="button" className={`question-option${on ? ' on' : ''}`} aria-pressed={on} aria-keyshortcuts={oi < 9 ? String(oi + 1) : undefined} disabled={sent} onClick={() => pick(qi, oi)}>
               <span className="question-badge" aria-hidden>
                 {on ? '✓' : oi + 1}
               </span>
@@ -509,6 +541,13 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
   const { request, label } = props
   const [busy, setBusy] = useState(false)
   const [reviewIds, setReviewIds] = useState<Set<string> | null>(null)
+  // This draft belongs to this request alone, never to the session's message queue.
+  const [reason, setReason] = useState<string | null>(null)
+  const explainButton = useRef<HTMLButtonElement>(null)
+  const back = () => {
+    setReason(null)
+    requestAnimationFrame(() => explainButton.current?.focus())
+  }
   const followLatest = useContext(FollowLatest)
   const reply = (a: Parameters<typeof approvals.answer>[1]) => {
     followLatest()
@@ -564,7 +603,23 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
         </span>}
       </div>
       {detail && <pre className="approval-detail">{detail}</pre>}
-      <div className="approval-actions">
+      {reason !== null ? (
+        <div className="approval-reason" onKeyDown={(event) => {
+          if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229) return
+          event.stopPropagation()
+          back()
+        }}>
+          <textarea autoFocus rows={2} maxLength={DENIAL_REASON_MAX} disabled={busy}
+            aria-label={t('What should change?')} placeholder={t('What should change?')}
+            value={reason} onChange={(e) => setReason(e.target.value)} />
+          <div className="approval-actions">
+            <button className="primary" disabled={busy || !reason.trim()} onClick={() => reply({ behavior: 'deny', reason: reason.trim() })}>
+              {t('Decline with reason')}
+            </button>
+            <button className="mini" disabled={busy} onClick={back}>{t('Back')}</button>
+          </div>
+        </div>
+      ) : <div className="approval-actions">
         <button className="primary" disabled={busy} onClick={() => reply({ behavior: 'allow' })}>
           {permissions ? t('Allow for this turn') : t('Yes')}
         </button>
@@ -577,9 +632,15 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
             </button>
           )
         })}
-        <button className="mini" disabled={busy} onClick={() => reply({ behavior: 'deny' })}>
-          {t('No')}
-        </button>
+        <span className="approval-no">
+          <button className="mini" disabled={busy} onClick={() => reply({ behavior: 'deny' })}>
+            {t('No')}
+          </button>
+          {request.canExplainDenial && (
+            <button ref={explainButton} className="mini" disabled={busy}
+              aria-label={t('Decline with reason')} title={t('Decline with reason')} onClick={() => setReason('')}>▾</button>
+          )}
+        </span>
         {group.length > 1 && <button className="mini" disabled={busy} onClick={() => setReviewIds(new Set(group.map((item) => item.id)))}>
           {t('Review pending requests')}
         </button>}
@@ -588,7 +649,7 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
             {t('Show terminal')}
           </button>
         )}
-      </div>
+      </div>}
     </div>
   )
 }

@@ -4,6 +4,72 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.22] - 2026-12-20
+
+### Added
+- The Changes panel has one main button for the next Git step: Commit, Pull, Push or Create pull request. **Pull** only fast-forwards: it never merges or rebases, and says why when it cannot.
+- When a Git hook stops a commit or a push, the end of its output is shown. In an agent's session, **Ask the agent to fix this** puts it in the message box, unsent.
+- In a permission card, the arrow beside **No** opens a field to say why; **Decline with reason** sends it with the answer. This works with Claude Code, and with Codex sessions that run in a terminal.
+- The keys 1 to 9 pick an option of a question card, while no text box is in use and no message is being written.
+- Text selected in a terminal can be quoted into the chat's message box with **Add to chat**.
+- A project in the sidebar can be pinned to the top or archived, from the right-click menu of its heading. Archiving deletes nothing.
+- A tab of the built-in browser that makes sound shows a speaker; press it to mute that tab only.
+- **Settings → General → Updates → Automatic updates** chooses between downloading automatically (as before), being told only, and off.
+- A Claude session shows a bar in the last 3 days before the sign-in of its account ends, once a day. It says the date, and **Sign in** starts the usual sign-in. A Claude Code that does not name the date shows nothing.
+
+### Changed
+- In an agent's terminal, Shift+Enter is sent as Alt+Enter instead of Enter. Where the agent takes Alt+Enter as a new line, it no longer sends a half-written message. A plain shell is as before.
+- On a computer with only one of Claude Code, Codex, Grok Build and Antigravity installed, the first New session page has that one chosen, and keeps it as the default for new sessions.
+- An agent hidden from the usage bar is no longer asked for its usage, unless an active bot needs it for its limit.
+- On macOS, shortcuts are shown with the Mac's signs (⇧⌘L), the menu bar is in the app's language and has **Settings…** and **Full Screen**, and the texts say "this Mac". By default, switching to the terminal takes Control with the backtick key, and Command with it is left to macOS.
+- The notes on pull requests from a fork, on opening links in the other browser and on hidden usage say what the app does.
+
+### Fixed
+- On Linux, the .deb and the .rpm name the sound and graphics libraries the app needs, so a system that lacks them gets them at install. The AppImage is as before.
+- The plus of **New session** and other buttons is drawn, so it shows on Linux systems without an East Asian font.
+- When Codex cannot be reached for its usage, the last reading stays, marked as old, with the time it was read.
+- In a narrow pane, the name of an agent on the New session page is no longer cut by the note beside it.
+- Uninstalling on Windows no longer leaves an empty folder.
+
+## [0.1.21] - 2026-12-20
+
+### Added
+- `oyakata file list` shows an agent which files are open in its workbench, which tab is selected and which have unsaved edits. No contents are given.
+
+### Changed
+- When a turn fails, the messages queued behind it wait: they can still be edited or taken back, and **Resume** sends them. They go by themselves once a later turn ends well or is stopped.
+- A phone that is paired asks once before it pairs with the computer of another link, and stays with its own until that is done.
+- A phone connected through a relay shows within 15 seconds that it is paired, or the computer lets it go. With a relay updated to this version too, a new phone gets the place of the oldest one that has not when all the places for a computer are taken.
+- The packages leave out the source and the checks: about 9 MB less once installed, and 2 MB less to download.
+
+### Fixed
+- On Linux, the app starts on Ubuntu 22.04 and 24.04, where 0.1.20 did not: its terminal library asked for glibc 2.42, and no longer does.
+- Without Git on the computer, the Changes panel and the Worktree button say that Git was not found and what to do, instead of "No changes".
+- On Windows, **Install** for an agent opens its terminal also where Windows PowerShell comes last on PATH.
+
+## [0.1.20] - 2026-12-20
+
+### Changed
+- `oyakata schedule pause` and `remove` follow the same permission limits as `add`, `run` and `resume`. You can pause or remove any task on the Scheduled page.
+- A session's message to a bot is held to the permission modes of the bot's conversations and of its settings, as one to any other session is held to that session's.
+- A paired phone's removal that could not be saved is tried again until it is, and **Settings → Phone** says so meanwhile. A request a removed phone was still sending is refused.
+- Choosing **No project** for a new session keeps that row, checked, instead of adding a second one. A session started there with no message is named after its agent (Codex, Codex 2).
+
+## [0.1.19] - 2026-12-20
+
+### Added
+- The right-click menu of a picture opened large has **Save as…**, with the copy and reveal actions a file link has.
+
+### Changed
+- When the agent's program is not installed, a new session, a terminal, a scheduled task, a bot and the phone's page do not start it and say so. What was typed is kept. Where you start it, and in a session that ended for that reason, there is **Check again**, with the setup guide for the agents Oyakata has one for.
+- The first start after installing shows the window's contents sooner: the copy of the program the session host runs on no longer holds them up.
+- The conversation, its notes and cards, and the message box stand in one column on a wide window. A note between messages is one grey line at the left.
+
+### Fixed
+- **Your turn** shows an answer whose last line the agent dated a few milliseconds after the end of its turn, instead of the answer before it.
+- On the phone, an item or a session opened from a note just after **Mark as read** stays open.
+- An approval, a question or a plan in **Your turn** offers **Show terminal** only when the session runs in a terminal.
+
 ## [0.1.18] - 2026-12-19
 
 ### Added

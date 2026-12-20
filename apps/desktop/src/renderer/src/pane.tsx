@@ -46,11 +46,13 @@ import { AcpSessionOptions, SessionOptionsChips } from './agents'
 import { PaneLocation } from './paneLocation'
 import { NewSessionPage, type WorktreeChoiceValue } from './newSession'
 import { AgentMark } from './agentMark'
-import { BrowserBar, BrowserDownloadShelf, BrowserSlot, profileOf, usePageTabTitle } from './browser'
+import { BrowserBar, BrowserDownloadShelf, BrowserSlot, profileOf, usePageAudible, usePageTabTitle } from './browser'
 import { AnnotateButton, PageNotesTray, togglePagePick, type PageNotesActions } from './pageNotes'
 import { PageDrawing, startPageDrawing } from './pageDrawing'
 import { TerminalSearch } from './terminalSearch'
+import { TerminalQuoteOffer } from './terminalQuote'
 import { t } from './i18n'
+import { MissingAgentNote, useMissingAgent } from './missingAgent'
 import { ChatView, type RewindRequest } from './chat'
 import { handOffTargets } from './handoff'
 import { HtmlPreview } from './htmlPreview'
@@ -58,10 +60,10 @@ import { FileEditor, type FileReference } from './fileEditor'
 import { ScheduledPage } from './scheduled'
 import { ItemsPage } from './itemsPage'
 import { matchAppShortcut } from './shortcutChoices'
-import { SignInBar } from './signIn'
+import { LoginEndingBar, SignInBar } from './signIn'
 import { UsageLimitBar } from './usageLimit'
 import { WorktreeSetupBar } from './worktreeSetupBar'
-import { ClockIcon, ListIcon, PinIcon, TabStatus } from './badges'
+import { ClockIcon, ListIcon, PinIcon, PlusIcon, TabStatus } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
 import { showsChat } from './appHelpers'
 import { Divider } from './chrome'
@@ -175,10 +177,13 @@ type PaneProps = {
   /** The session's folder a file is in. */
   folderOfFile: (path: string) => string | null
   referenceFile: (path: string) => FileReference | undefined
+  /** Quotes text selected in a terminal in the chat last used here; none where there is no chat. */
+  quoteTerminal?: (text: string) => void
   /** The pages of the app's browser, by ID (see browser.tsx). */
   pagesById: ReadonlyMap<string, BrowserPage>
   recentLocalPages?: readonly string[]
   browserProfiles?: readonly BrowserProfile[]
+  onMutePage: (pageId: string, muted: boolean) => void
   onBrowserProfile: (pageId: string, profile: string | undefined) => void
   onVisitBrowserAddress: (address: string) => void
   onNewBrowserTab: (paneId: string) => void
@@ -215,6 +220,7 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           pagesById={props.pagesById}
           recentLocalPages={props.recentLocalPages}
           browserProfiles={props.browserProfiles}
+          onMutePage={props.onMutePage}
           onBrowserProfile={props.onBrowserProfile}
           onVisitBrowserAddress={props.onVisitBrowserAddress}
           onNewBrowserTab={props.onNewBrowserTab}
@@ -224,6 +230,7 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           jumpArrival={props.jumpArrival}
           folderOfFile={props.folderOfFile}
           referenceFile={props.referenceFile}
+          quoteTerminal={props.quoteTerminal}
           tabs={tabsOf(node).flatMap((id) => props.sessionsById.get(id) ?? [])}
           statusOf={props.statusOf}
           status={session ? props.statusOf(session.id) : 'not-started'}
@@ -510,6 +517,7 @@ export function Pane(props: {
   pagesById: ReadonlyMap<string, BrowserPage>
   recentLocalPages?: readonly string[]
   browserProfiles?: readonly BrowserProfile[]
+  onMutePage: (pageId: string, muted: boolean) => void
   onBrowserProfile: (pageId: string, profile: string | undefined) => void
   onVisitBrowserAddress: (address: string) => void
   onNewBrowserTab: (paneId: string) => void
@@ -520,6 +528,7 @@ export function Pane(props: {
   jumpArrival: { id: string; count: number } | null
   folderOfFile: (path: string) => string | null
   referenceFile: (path: string) => FileReference | undefined
+  quoteTerminal?: (text: string) => void
 }) {
   // A pane just made (split off, or opened) comes in with a short fade; not the ones there at the start.
   const [fresh] = useState(() => panesShown && !seenPanes.has(props.paneId))
@@ -543,6 +552,7 @@ export function Pane(props: {
   const menuIndex = menuSession ? props.tabIds.indexOf(menuSession.id) : -1
   const auxiliaryTab = paneMenu?.tab
   const auxiliaryIndex = auxiliaryTab ? props.tabIds.indexOf(auxiliaryTab) : -1
+  const auxiliaryPage = auxiliaryTab && isWebTab(auxiliaryTab) ? props.pagesById.get(webTabPage(auxiliaryTab)) : undefined
   const { session } = props
   const tabById = new Map(props.tabs.map((tab) => [tab.id, tab]))
   const titlePrefixes = sharedTitlePrefixes(props.tabs.filter(tab => !tab.draft).map(tab => tab.title))
@@ -557,6 +567,8 @@ export function Pane(props: {
   // Its worktree was taken away outside the app: it is not started (anywhere else either) and says
   // so. One still running goes on as it is.
   const gone = Boolean(session && !isDraft && props.folderGone && (props.status === 'not-started' || props.status === 'exited'))
+  const stopped = !gone && !isDraft && props.status === 'exited' ? session : null
+  const agent = useMissingAgent(stopped?.vendor, stopped ? props.commandFor(stopped.vendor) : '')
   const branchFolder = session && !isDraft && !gone ? session.cwd : null
 
   // Move the session's terminal into this pane while it is shown. Only another session moves it:
@@ -653,7 +665,7 @@ export function Pane(props: {
     <button className="tab-new" title={t('New session in this pane. Right-click for more options.')}
       aria-label={t('New session in this pane')}
       onClick={props.onNewHere} {...paneMenuEvents(null)}>
-      ＋
+      <PlusIcon />
     </button>
   )
   const canOpenShell = session && !isDraft && session.cwd && !props.folderGone
@@ -748,6 +760,7 @@ export function Pane(props: {
       pinned={props.pinnedTabs.includes(id)}
       dropBefore={tabDropAt === i}
       onActivate={() => props.onActivate(id)}
+      onMute={(muted) => props.onMutePage(webTabPage(id), muted)}
       onClose={() => props.onCloseTab(id)}
       menuEvents={paneMenuEvents(id)}
     />
@@ -954,6 +967,7 @@ export function Pane(props: {
       {paneMenu && auxiliaryTab && auxiliaryIndex >= 0 && <PaneActionsMenu target={paneMenu} label={t('Tab actions')} onClose={closePaneMenu}
         actions={[
           { label: t(props.pinnedTabs.includes(auxiliaryTab) ? 'Unpin tab' : 'Pin tab'), run: () => props.onPinTab(auxiliaryTab, !props.pinnedTabs.includes(auxiliaryTab)) },
+          ...(auxiliaryPage ? [{ label: t(auxiliaryPage.muted ? 'Unmute tab' : 'Mute tab'), run: () => props.onMutePage(auxiliaryPage.id, !auxiliaryPage.muted) }] : []),
           { label: t('Close tab'), run: () => props.onCloseTab(auxiliaryTab) },
           ...(auxiliaryIndex > 0 ? [{ label: t('Close tabs to the left'), run: () => props.onCloseTabsBeside(auxiliaryTab, 'left') }] : []),
           ...(auxiliaryIndex < props.tabIds.length - 1 ? [{ label: t('Close tabs to the right'), run: () => props.onCloseTabsBeside(auxiliaryTab, 'right') }] : []),
@@ -1047,11 +1061,11 @@ export function Pane(props: {
               </button>
             )}
             {/* Not while its worktree is gone: it would not start (its pane says why). */}
-            {props.status === 'exited' && !gone && (
+            {stopped && !agent.missing && (
               <button
                 className="mini"
                 title={session.vendorSessionId && !session.clearedAt ? t('Start again and resume the conversation') : t('Start again')}
-                onClick={() => terminals.restart(session)}
+                onClick={async () => { if (!(await agent.check())) terminals.restart(session) }}
               >
                 {t('Restart')}
               </button>
@@ -1083,9 +1097,17 @@ export function Pane(props: {
           )}
           {gone && session.worktree && <WorktreeGone session={session} onRemove={() => props.onRemove(session)} onMakeAgain={() => props.onMakeWorktreeAgain(session)} />}
           {gone && !session.worktree && <FolderGone session={session} onChoose={() => props.onMoveFolder(session)} onRemove={() => props.onRemove(session)} />}
+          {stopped && agent.missing && (
+            <div className="sign-in-bar setup-ask">
+              <MissingAgentNote vendor={session.vendor} onInstall={() => props.draft.onDraftSetup(session, 'install')} onCheck={() => void agent.check(true)} />
+            </div>
+          )}
           {/* Placed before the terminal, so it sits over its top right corner. */}
           {!isDraft && !gone && !chat && props.searchRequest > 0 && (
             <TerminalSearch key={`search:${session.id}`} sessionId={session.id} focusRequest={props.searchRequest} onClose={props.onCloseSearch} />
+          )}
+          {!isDraft && !gone && !chat && props.quoteTerminal && (
+            <TerminalQuoteOffer key={`quote:${session.id}`} sessionId={session.id} onQuote={props.quoteTerminal} />
           )}
           {!isDraft && !gone && (
             <WorktreeSetupBar
@@ -1099,6 +1121,9 @@ export function Pane(props: {
           )}
           {!isDraft && !gone && (
             <SignInBar key={`sign-in:${session.id}`} session={session} status={props.status} onSignIn={() => props.onSignIn(session)} onContinue={() => terminals.continueAfterSignIn(session)} />
+          )}
+          {!isDraft && !gone && session.vendor === 'claude' && (
+            <LoginEndingBar key={`login-ending:${session.id}`} session={session} command={props.commandFor('claude')} onSignIn={() => props.onSignIn(session)} />
           )}
           {!isDraft && !gone && <UsageLimitBar key={`limit:${session.id}`} session={session} />}
           {/* The terminal stays attached while the chat is shown: it is the same running agent. */}
@@ -1158,6 +1183,7 @@ export function Pane(props: {
                 paneId={props.paneId}
                 workbenchId={props.workbenchId}
                 status={props.status}
+                agentMissing={agent.missing}
                 commandPreviews={props.commandPreviews}
                 searchRequest={props.searchRequest}
                 onCloseSearch={props.onCloseSearch}
@@ -1205,7 +1231,7 @@ export function Pane(props: {
                 : t('Click to focus this pane, or drag a session here.')}
             </span>
             <button className="mini empty-new" onClick={props.onNewHere}>
-              ＋ {t('New session here')}
+              <PlusIcon /> {t('New session here')}
             </button>
           </div>
         </>
@@ -1259,9 +1285,12 @@ function TabEnd({ pinned, title, hint, onClose }: { pinned: boolean; title: stri
     onClick={(e) => { e.stopPropagation(); onClose() }}>×</button>
 }
 
-/** A page's tab: a globe, and its title as the page says. */
-function PageTab(props: { id: string; page: BrowserPage | undefined; on: boolean; pinned: boolean; dropBefore: boolean; onActivate: () => void; onClose: () => void; menuEvents: Pick<React.HTMLAttributes<HTMLDivElement>, 'onContextMenu' | 'onKeyDown'> }) {
+/** A page's tab: a globe (while it makes sound or is muted, a speaker that turns its sound off or on), and its title as the page says. */
+function PageTab(props: { id: string; page: BrowserPage | undefined; on: boolean; pinned: boolean; dropBefore: boolean; onActivate: () => void; onMute: (muted: boolean) => void; onClose: () => void; menuEvents: Pick<React.HTMLAttributes<HTMLDivElement>, 'onContextMenu' | 'onKeyDown'> }) {
   const title = usePageTabTitle(props.page)
+  const audible = usePageAudible(props.page?.id ?? '')
+  const muted = props.page?.muted === true
+  const muteLabel = t(muted ? 'Unmute tab' : 'Mute tab')
   return (
     <div
       role="tab"
@@ -1279,10 +1308,20 @@ function PageTab(props: { id: string; page: BrowserPage | undefined; on: boolean
         }
       }}
     >
-      <svg className="file-tab-icon" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-        <circle cx="6" cy="6" r="4.5" fill="none" stroke="currentColor" />
-        <path d="M1.5 6h9M6 1.5c-1.6 1.4-1.6 7.6 0 9M6 1.5c1.6 1.4 1.6 7.6 0 9" fill="none" stroke="currentColor" />
-      </svg>
+      {audible || muted ? (
+        <button type="button" className="tab-sound" aria-label={muteLabel} title={muteLabel}
+          onClick={(e) => { e.stopPropagation(); props.onMute(!muted) }}>
+          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+            <path d="M1.5 5.2h2.2L7 2.4v9.2L3.7 8.8H1.5z" fill="currentColor" />
+            <path d={muted ? 'M9 5.2l3.6 3.6M12.6 5.2L9 8.8' : 'M9 5c1 1.2 1 2.8 0 4M10.9 3.4c2 2.2 2 5 0 7.2'} fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+          </svg>
+        </button>
+      ) : (
+        <svg className="file-tab-icon" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <circle cx="6" cy="6" r="4.5" fill="none" stroke="currentColor" />
+          <path d="M1.5 6h9M6 1.5c-1.6 1.4-1.6 7.6 0 9M6 1.5c1.6 1.4 1.6 7.6 0 9" fill="none" stroke="currentColor" />
+        </svg>
+      )}
       <span className="tab-title">{title}</span>
       <TabEnd pinned={props.pinned} title={title} onClose={props.onClose} />
     </div>

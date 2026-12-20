@@ -12,7 +12,7 @@ import { folderName, hasChatView, recentFolders, vendorById, VENDORS, type AppSt
 import type { SessionStatus } from './status.ts'
 import { itemAsks, itemsDoneUnseen, type Item } from './items.ts'
 import type { KeyStep } from './agentPrompts.ts'
-import type { ApprovalAnswer } from './approval.ts'
+import { DENIAL_REASON_MAX, type ApprovalAnswer } from './approval.ts'
 import type { ChatAttachment } from './chat.ts'
 
 /** The port the app serves the phone's page on, on this computer only (a build in development uses the next one). */
@@ -61,7 +61,10 @@ export type MobileAct =
 export function parseMobileAnswer(raw: unknown): ApprovalAnswer | null {
   const a = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
   if (!a) return null
-  if (a.behavior === 'deny') return { behavior: 'deny' }
+  if (a.behavior === 'deny') {
+    if (a.reason === undefined) return { behavior: 'deny' }
+    return typeof a.reason === 'string' && a.reason.length <= DENIAL_REASON_MAX ? { behavior: 'deny', reason: a.reason } : null
+  }
   if (a.behavior === 'allow') {
     const suggestion = a.suggestion
     if (typeof suggestion === 'number' && Number.isInteger(suggestion) && suggestion >= 0 && suggestion < 20) {
@@ -218,7 +221,7 @@ export function mobileItemAsks(items: readonly Item[], titleOf: (sessionId: stri
  * of different versions as a rule when a relay serves the page: add a name here with each new thing
  * a page asks for, and have the page offer it only where phoneFeatures has it.
  */
-export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done'] as const
+export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done', 'agent-presence'] as const
 
 /** Only the computer adds Enter. A paste must not carry another Enter or a terminal key. */
 export function isMobileTerminalLine(text: unknown): text is string {

@@ -1,0 +1,117 @@
+name: Windows install without developer tools
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published version to install
+        required: true
+        default: '0.1.22'
+      runner:
+        description: Test machine image
+        type: choice
+        default: windows-latest
+        options: [windows-latest, windows-2022, windows-11-arm]
+      arch:
+        description: Installer to download (arm64 for the Windows on Arm test machine)
+        type: choice
+        default: x64
+        options: [x64, arm64]
+      from:
+        description: Older published version that updates itself to the newest, and is uninstalled as it runs
+        default: '0.1.16'
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: ${{ inputs.runner || 'windows-latest' }}
+    timeout-minutes: 12
+    env:
+      VERSION: ${{ inputs.version || '0.1.22' }}
+      SUFFIX: ${{ inputs.arch == 'arm64' && '-arm64' || '' }}
+      OYAKATA_HIDDEN: '1'
+      OYAKATA_LANGUAGE: en
+      DO_NOT_TRACK: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Prepare the driver and a repository with an untracked file
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $root = Join-Path $env:RUNNER_TEMP 'installed-check'
+          New-Item -Type Directory -Path $root | Out-Null
+          git init -q -b main "$root/sample"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Set-Content -LiteralPath "$root/sample/example.txt" -Value 'New file'
+          "OYAKATA_USER_DATA=$env:APPDATA\Oyakata" >> $env:GITHUB_ENV
+          "CHECK_ROOT=$root" >> $env:GITHUB_ENV
+      - name: Download and verify the published installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected a version number' }
+          $name = "Oyakata-Setup-$env:VERSION$env:SUFFIX.exe"
+          $release = gh release view "v$env:VERSION" --repo harady/oyakata --json assets,isDraft | ConvertFrom-Json
+          $asset = $release.assets | Where-Object name -eq $name
+          if (!$asset.digest -or $release.isDraft) { throw 'Expected a published installer with a digest' }
+          $exe = Join-Path $env:CHECK_ROOT 'setup.exe'
+          Invoke-WebRequest -Uri $asset.url -OutFile $exe
+          if ("sha256:$((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash)" -ne $asset.digest) { throw 'Installer checksum mismatch' }
+      - name: Check installation, first chat and removal
+        run: node --experimental-strip-types apps/desktop/e2e/windows-installed.mjs
+      - name: Check the current user's shortcuts and installed apps
+        run: |
+          # The uninstaller can finish a moment before Windows drops the entry, so wait for it to go instead of looking once.
+          $left = @()
+          foreach ($try in 1..30) {
+            $left = @()
+            $entries = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object DisplayName -eq 'Oyakata'
+            foreach ($entry in $entries) { $left += "installed app entry $($entry.PSChildName)" }
+            foreach ($place in 'Desktop', 'Programs') {
+              $path = Join-Path ([Environment]::GetFolderPath($place)) 'Oyakata.lnk'
+              if (Test-Path -LiteralPath $path) { $left += "shortcut in $place" }
+            }
+            if (!$left) { break }
+            Start-Sleep -Seconds 2
+          }
+          if ($left) { throw "Still there 60 seconds after the uninstaller finished: $($left -join ', ')" }
+          'No installed app entry or shortcuts remain'
+
+  running:
+    if: ${{ inputs.arch != 'arm64' }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ inputs.from || '0.1.16' }}
+      OYAKATA_LANGUAGE: en
+      DO_NOT_TRACK: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Prepare the driver and the older installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected a version number' }
+          $root = Join-Path $env:RUNNER_TEMP 'running-check'
+          New-Item -Type Directory -Path $root | Out-Null
+          gh release download "v$env:VERSION" --repo harady/oyakata --pattern "Oyakata-Setup-$env:VERSION.exe" --output "$root/setup.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "CHECK_ROOT=$root" >> $env:GITHUB_ENV
+      - name: Update with a session running, then uninstall as it runs
+        run: node --experimental-strip-types apps/desktop/e2e/windows-removed.mjs

@@ -59,7 +59,7 @@ const shot = async (name) => {
 
 try {
   await page.waitForSelector('.pane .xterm')
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const draft = page.locator('.new-page')
   await draft.waitFor()
   const agents = draft.getByRole('radiogroup', { name: 'Agent' })

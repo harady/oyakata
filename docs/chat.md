@@ -18,10 +18,10 @@ Type in the box at the bottom and press **Enter**. **Shift+Enter** starts a new 
 
 You do not have to wait for a turn to finish. What happens to a message sent in the middle of a turn depends on the agent (see the table below). For Claude Code:
 
-- By default, **Enter** sends your message into the running turn. Claude Code reads it after its current step. Until then it shows above the box as **Waiting to be read**; hover over that to see when it is read. Press **Ctrl+Enter** to queue a message for the next turn. Queued messages show as **Queued**, keep their attachments and reach the agent in the order you sent them.
-- Select **×** to cancel a queued message before it is sent. Its text and files go back into the box, in front of anything you have typed, so you can change it and send it again. **Up** on the first line of the box does the same with the last queued message. **Copy** puts a message's text on the clipboard.
+- By default, **Enter** sends your message into the running turn. Claude Code reads it after its current step. Until then it shows above the box as **Waiting to be read**; hover over that to see when it is read. Press **Ctrl+Enter** to queue a message for the next turn. Queued messages show as **Queued**, keep their attachments and reach the agent in the order you sent them. If a turn fails, the queue pauses. Select **Resume** to start sending again.
+- Select **×** to cancel a queued message before it is sent. Its text and files go back into the box, in front of anything you have typed, so you can change it and send it again. **Up** on the first line of the box does the same with the last queued message. **Copy message** puts a message's text on the clipboard.
 - Select **Steer** (or press **Ctrl+Shift+Enter**) to hand queued messages to Claude Code without stopping it. It reads them after its current step. To stop the step yourself, press **Esc** or select **■**. For an agent that takes one turn at a time, such as Grok Build or Antigravity, the queued action is **Interrupt & send**. It stops the current step and sends the queued messages.
-- Hover over the message box to see what **Enter** and **Ctrl+Enter** do with a draft while the agent works. The shortcuts follow your **Settings → Agents** choice and the agent's capabilities. On Mac, use **Cmd** in place of **Ctrl**.
+- Hover over the message box to see what **Enter** and **Ctrl+Enter** do with a draft while the agent works. With **Send messages with** turned on, the two shortcuts are **Ctrl+Enter** and **Ctrl+Alt+Enter**. The actions follow your **Settings → Agents** choice and the agent's capabilities. On Mac, use **Cmd** in place of **Ctrl** and **Option** in place of **Alt**.
 - A message the conversation never shows is marked **Not delivered?**. Select **Put back in the box** to send it again, or **×** to drop it.
 
 ![A queued message above the box, with actions to copy, cancel or send it](images/chat-queued.png)
@@ -31,13 +31,13 @@ You do not have to wait for a turn to finish. What happens to a message sent in 
 - Drop files or images anywhere on the chat, or paste them into the box. Choose **＋ › Add files or photos…** to pick them from a dialog.
 - Attached files wait in the box with your draft until you send. They are kept if you switch to another session and back.
 - Pasting 32 KB or more of text attaches it as a file (`pasted.txt`) instead of filling the box. Press **Ctrl+Shift+V** to paste it as ordinary text instead.
-- What will not reach the agent as it is says so as you attach it, before you send. In a Claude Code chat with no terminal, or with Grok Build or Antigravity, a picture over 10 MB goes as its file path, for the agent to open, not as the picture: its chip is outlined and a line under the box names it. A pasted file over 20 MB is not attached, and the box says so: save it as a file and attach that. In a terminal, and with Codex, a large picture is sent as it is, and the agent resizes it.
+- What will not reach the agent as it is says so as you attach it, before you send. In a Claude Code chat with no terminal, or with Grok Build, Antigravity or OpenCode, a picture over 10 MB goes as its file path, for the agent to open, not as the picture: its chip is outlined and a line under the box names it. A pasted file over 20 MB is not attached, and the box says so: save it as a file and attach that. In a terminal, and with Codex, a large picture is sent as it is, and the agent resizes it.
 
 ![A pasted file attached above the text in the box](images/chat-attachment.png)
 
 ## Reply to part of an answer
 
-Select text in the agent's reply and choose **Add to chat**. The selection is quoted in the box, so you can answer that part. Only the agent's replies can be quoted, not tool calls or your own messages.
+Select text in the agent's reply and choose **Add to chat**. The selection is quoted in the box, so you can answer that part. Only the agent's replies can be quoted, not tool calls or your own messages. Text selected in a terminal can be quoted too (the same button beside the selection): it goes to the chat last used in the workbench, as plain quoted text, and nothing is offered where the workbench has no chat. A quote is cut at 20,000 characters.
 
 Code blocks have a **Copy code** button. Replies and your own messages have a **Copy message** button.
 
@@ -47,9 +47,18 @@ These sit at the bottom right of the pane, under the box. Select one to open its
 
 ## Move between chat and terminal
 
-For a session started in a terminal, right-click its tab and pick **Chat** or **Terminal** under **Show as**, or press **Ctrl+Shift+F11**. Where its chat asks you to approve something, **Show terminal** opens the same prompt in the terminal.
+For a Claude Code or Codex session started in a terminal, right-click its tab and pick **Chat** or **Terminal** under **Show as**, or press **Ctrl+Shift+F11**. Where its chat asks you to approve something, **Show terminal** opens the same prompt in the terminal.
 
-A session started as a chat has no terminal of its own. **Continue in terminal**, in its tab's right-click menu, opens a new terminal tab with a copy of the conversation; the chat stays. For a terminal session, **Continue in chat** does the opposite.
+A session started as a chat has no terminal of its own. **Continue in terminal**, in its tab's right-click menu, opens a new terminal tab with a copy of the conversation; the chat stays. For a Claude Code or Codex terminal session, **Continue in chat** stops the terminal and continues the conversation as a chat.
+
+## Move a chat to a worktree
+
+To keep a Claude Code or Codex chat's work apart after it has begun, right-click its tab and choose **Change working location…**. You can move it to a worktree that is there already, and from a worktree back to the repository's own folder. The same conversation goes on there.
+
+- Nothing is copied between the folders. Both must be on the same commit, with no uncommitted changes.
+- Wait until the agent has finished, background work included.
+- A worktree that was made for the chat stays when the chat moves out of it.
+- Claude Code's rewind leaves files from before the move as they are. The chat tells you when it does.
 
 ## What differs between agents
 

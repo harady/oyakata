@@ -433,6 +433,33 @@ export function parseSignIn(vendor: VendorId, output: string): SignInState {
   return 'unknown'
 }
 
+/** How long before a sign-in ends the person is told: the last 3 days. */
+const LOGIN_ENDING_DAYS = 3
+const DAY_MS = 86_400_000
+
+/**
+ * When Claude Code's sign-in ends (its `auth status` names it as `loginExpiresAt`), in milliseconds;
+ * undefined when the answer has none or it cannot be read. Nothing else of the answer is read.
+ */
+export function parseLoginExpiry(vendor: VendorId, output: string): number | undefined {
+  if (vendor !== 'claude') return undefined
+  const start = output.indexOf('{')
+  if (start === -1) return undefined
+  try {
+    const json = JSON.parse(output.slice(start, output.lastIndexOf('}') + 1)) as { loggedIn?: unknown; loginExpiresAt?: unknown }
+    if (json.loggedIn !== true || typeof json.loginExpiresAt !== 'string') return undefined
+    const at = Date.parse(json.loginExpiresAt)
+    return Number.isFinite(at) ? at : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Whether a sign-in that ends at `expiresAt` ends within the last 3 days from `now` (and has not ended yet). */
+export function loginEndsSoon(expiresAt: number | undefined, now: number): boolean {
+  return expiresAt !== undefined && expiresAt > now && expiresAt - now <= LOGIN_ENDING_DAYS * DAY_MS
+}
+
 // --- Model lists the vendors keep on disk ----------------------------------
 
 /** Codex's `$CODEX_HOME/models_cache.json`: the models its own `/model` picker lists. */

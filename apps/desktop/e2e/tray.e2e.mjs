@@ -239,7 +239,7 @@ process.stdin.resume()
     await page.locator('.pane .xterm').first().click()
     await page.keyboard.type('echo AFTER-FOLD')
     await page.keyboard.press('Enter')
-    check('and the same session goes on there', await until(async () => /AFTER-FOLD\s[\s\S]*PS /.test(await text())), (await text()).slice(-200))
+    check('and the same session goes on there', await until(async () => /AFTER-FOLD\s+AFTER-FOLD\s[\s\S]*[>$#%]\s*$/.test(await text())), (await text()).slice(-200))
   } finally {
     await foldApp.close().catch(() => {})
     await sleep(800)

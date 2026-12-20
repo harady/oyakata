@@ -76,7 +76,7 @@ const until = async (ok, ms = 10_000) => {
   }
 }
 
-const app = await electron.launch({
+const launch = () => electron.launch({
   executablePath: electronPath,
   args: [appDir],
   env: {
@@ -90,7 +90,8 @@ const app = await electron.launch({
     OYAKATA_ANTIGRAVITY_HOME: join(userData, 'antigravity-home'),
   },
 })
-const page = await app.firstWindow()
+let app = await launch()
+let page = await app.firstWindow()
 const shot = async (name) => {
   const b64 = await app.evaluate(async ({ BrowserWindow }) => {
     const wc = BrowserWindow.getAllWindows()[0].webContents
@@ -280,7 +281,7 @@ try {
   check('keys another shortcut has are refused with its name',
     (await sheet.getByRole('status').innerText()).includes('already used for "New session"') && (await splitRow.locator('kbd').count()) === 0)
   await page.keyboard.press('Shift+KeyK')
-  check('keys without Ctrl or Alt are refused', (await sheet.getByRole('status').innerText()).includes(mac ? 'Cmd or Alt' : 'Ctrl or Alt'))
+  check('keys without Ctrl or Alt are refused', (await sheet.getByRole('status').innerText()).includes(mac ? 'Command or Option' : 'Ctrl or Alt'))
   await page.keyboard.press(command('Control+Shift+KeyK'))
   check('free keys replace the shown ones', (await splitRow.locator('kbd').innerText()) === shownKeys('Ctrl+Shift+K'))
   check('and are saved as a choice', await until(() => saved().settings?.shortcutKeys?.splitRight === 'Ctrl+Shift+K'))
@@ -301,6 +302,18 @@ try {
   check('Ctrl+W does nothing behind the open settings', JSON.stringify(mainPane()) === behind)
   await page.keyboard.press('Escape')
   check('Esc closes the settings', (await settings.count()) === 0)
+  if (mac) {
+    const pickSettings = () => app.evaluate(({ Menu }) => Menu.getApplicationMenu().items[0].submenu.items.find((i) => i.label === 'Settings…').click())
+    await pickSettings()
+    check('Settings… in the menu at the top of the screen opens them', await settings.waitFor({ timeout: 5_000 }).then(() => true, () => false))
+    await page.keyboard.press('Escape')
+    await page.keyboard.press(command('Control+Slash'))
+    await sheet.waitFor({ timeout: 5_000 })
+    await pickSettings()
+    await settle(page)
+    check('but not over another dialog', (await settings.count()) === 0)
+    await page.keyboard.press('Escape')
+  }
 
   // The jump palette: find a session in another workbench and go there.
   await page.keyboard.press(command('Control+Shift+KeyJ'))
@@ -359,6 +372,47 @@ try {
   )
   await page.locator('.tab-menu .menu-item', { hasText: 'Close tabs to the left' }).click()
   check('which leaves this one', await until(() => (mainPane().tabs ?? [mainPane().sessionId]).join(',') === 's_claude'))
+
+  // Settings moved to other keys, and its old ones given to the jump palette.
+  const menuKeys = () => app.evaluate(({ Menu }) =>
+    Menu.getApplicationMenu()?.items[0].submenu.items.find((i) => i.label === 'Settings…')?.accelerator ?? null)
+  const menuHas = async (keys) => {
+    if (!mac) return true // Only macOS has the menu at the top of the screen.
+    const end = Date.now() + 5_000
+    while ((await menuKeys()) !== keys && Date.now() < end) await page.waitForTimeout(100)
+    return (await menuKeys()) === keys
+  }
+  const rowOf = async (label) => {
+    const search = page.locator('.shortcut-sheet').getByRole('searchbox')
+    await search.fill(label)
+    return page.locator('.shortcut-row').filter({ has: page.locator('dt').getByText(label, { exact: true }) })
+  }
+  const rebind = async (label, keys) => {
+    await (await rowOf(label)).getByRole('button', { name: /^Change keys for/ }).click()
+    await page.keyboard.press(command(keys))
+  }
+  check('the settings have their usual keys in the menu', await menuHas('Command+,'))
+  await page.keyboard.press(command('Control+Slash'))
+  await rebind('Settings', 'Control+Shift+KeyY')
+  await rebind('Jump to a session', 'Control+Comma')
+  check('the old keys of a moved shortcut can be given to another', await until(() => saved().settings?.shortcutKeys?.settings === 'Ctrl+Shift+Y' && saved().settings.shortcutKeys.jump === 'Ctrl+,'))
+  check('and the menu lets go of them', await menuHas(null))
+  await page.keyboard.press('Escape')
+  await app.close()
+  app = await launch()
+  page = await app.firstWindow()
+  await page.waitForSelector('.pane .xterm, .pane .chat')
+  check('also after a restart', await menuHas(null))
+  await page.keyboard.press(command('Control+Comma'))
+  check('where they open the jump palette, not the settings', await page.locator('.jump-palette').waitFor({ timeout: 5_000 }).then(() => true, () => false) && (await page.locator('.modal.settings').count()) === 0)
+  await page.keyboard.press('Escape')
+  await page.keyboard.press(command('Control+Slash'))
+  await (await rowOf('Jump to a session')).getByRole('button', { name: 'Reset' }).click()
+  await (await rowOf('Settings')).getByRole('button', { name: 'Reset' }).click()
+  check('Reset gives the settings their keys back', await until(() => saved().settings?.shortcutKeys === undefined) && await menuHas('Command+,'))
+  await page.keyboard.press('Escape')
+  await page.keyboard.press(command('Control+Comma'))
+  check('which open them again', await page.locator('.modal.settings').waitFor({ timeout: 5_000 }).then(() => true, () => false))
 } finally {
   await app.close().catch(() => {})
 }

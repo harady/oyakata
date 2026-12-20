@@ -38,6 +38,7 @@ import { TERMINAL_WINDOW_PREFIX } from '../../shared/api'
 import { t } from './i18n'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
+import { heldOf, noteQueueState, releaseHeld } from './heldMessages'
 import { noteCompacting } from './compacting'
 import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 
@@ -56,6 +57,13 @@ const vendorSessionListeners = new Set<VendorSessionListener>()
 const clearedListeners = new Set<(sessionId: string) => void>()
 
 let wired = false
+
+function queueTurnEnded(id: string, failed: boolean): void {
+  const changed = noteQueueState(id, failed ? 'failed' : undefined)
+  // Esc can report idle before the result or cancellation hook. A hidden chat will
+  // have no render or further status change to release its queue.
+  if (changed && !failed) releaseHeld(id, statusOf(id))
+}
 
 function wireIpc(): void {
   if (wired) return
@@ -88,7 +96,8 @@ function wireIpc(): void {
   })
   // Each session's status, as where its process runs keeps it: from its agent's hooks, its
   // output and the keys sent to it (see shared/statusTracker.ts). Nothing here decides it.
-  window.oyakata.onAgentStatus((id, status, source) => {
+  window.oyakata.onAgentStatus((id, status, source, awaitResult) => {
+    if (awaitResult) noteQueueState(id, 'pending')
     const e = entries.get(id)
     if (!e) return setStatusElsewhere(id, status)
     if (status !== 'exited') e.exit = undefined
@@ -97,6 +106,7 @@ function wireIpc(): void {
   })
   // A chat with no terminal says it as it prints.
   window.oyakata.onStreamEvent((id, event) => {
+    if (event.kind === 'turn-end') queueTurnEnded(id, event.isError && !event.interrupted)
     noteUsageLimit(id, event)
     if (event.kind === 'compacting' || event.kind === 'turn-end') noteCompacting(id, event.kind === 'compacting' && event.on)
     const news = event.kind === 'sign-in-failed' ? 'failed' : event.kind === 'turn-end' && !event.isError && !event.interrupted ? 'worked' : null
@@ -122,6 +132,10 @@ function wireIpc(): void {
     // (Grok Build's, which every Grok session runs) would say it twice.
     const session = sessionsSource().find((s) => s.id === id)
     if (!event.sessionId && session && usesAcp(session)) return
+    if (!event.agentId && !e.stream) {
+      if (event.name === 'StopFailure') queueTurnEnded(id, true)
+      if (event.name === 'Stop' || event.name === 'StopCancelled' || event.name === 'Interrupt') queueTurnEnded(id, false)
+    }
     // One that names no session reached no status yet: whose it is, is known here (and told by
     // the one window that looks after the terminal).
     if (!event.sessionId && looksAfter(id)) window.oyakata.statusHook(id, event)
@@ -220,6 +234,8 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
   e.stream = runsChatOnly(session)
   e.released = undefined
   e.exit = undefined
+  // A new process, its end not seen yet (an adopted one prints it again when it is drawn).
+  e.agentEnded = e.agentEndedTail = undefined
   d.awaitingReplay = false
   d.replayCompleted = undefined
   d.claudeDraftCancelAt = undefined
@@ -243,6 +259,8 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
       ...(e.stream ? { stream: {} } : {}),
     })
     if (res.ok) {
+      // The mark may be long gone from what is drawn again: ask the app, which has kept it.
+      if (session.vendor !== 'shell' && await window.oyakata.agentEnded(session.id).catch(() => false)) e.agentEnded = true
       e.statusSource = res.statusSource
       // The previous renderer could have put a draft in this box. Its unstyled text is ambiguous.
       if (e.vendor === 'claude') e.claudeDraftEdited = true
@@ -992,6 +1010,7 @@ function forgetTerminal(sessionId: string): void {
   forgetGoOn(sessionId)
   forgetResumeAgain(sessionId)
   forgetUsageLimit(sessionId)
+  if (!heldOf(sessionId).length) noteQueueState(sessionId, undefined)
   entered.delete(sessionId)
   setChildren(sessionId, NO_CHILDREN)
   if (e) {

@@ -52,7 +52,8 @@ import { dropPromptSuggestion, usePromptSuggestion } from './promptSuggestions'
 import { useAgentInfo } from './agents'
 import { McpPanel } from './mcpPanel'
 import { SIDE_HISTORY_MAX, SIDE_QUESTION_EVENT, type SideQuestionRequest } from './sideQuestion'
-import { changeHeld, heldOf, releaseFirstOnly, type HeldMessage } from './heldMessages'
+import { changeHeld, heldOf, releaseFirstOnly, useQueuePaused, type HeldMessage } from './heldMessages'
+import { cancelLimitContinuation } from './usageLimit'
 import { QueuedMessageRows } from './queuedMessageRows'
 import { recordSteer } from './steers'
 import { useFollowUps } from './followUpsChoice'
@@ -111,6 +112,7 @@ function onFirstLine(box: HTMLTextAreaElement): boolean {
 
 /** The message box. Enter sends, Shift+Enter starts a new line. */
 export function Composer(props: {
+  agentMissing?: boolean
   session: Session
   status: SessionStatus
   sent: readonly SentMessage[]
@@ -157,7 +159,7 @@ export function Composer(props: {
   useHalfPane(ref)
   const keepPasteInline = useRef(false)
   // From a phone there is no Restart to press: a message starts a session that is not running.
-  const startsIt = chatTerminal().remote === true && phoneCan('start-stopped') && (status === 'not-started' || status === 'exited')
+  const startsIt = !props.agentMissing && chatTerminal().remote === true && phoneCan('start-stopped') && (status === 'not-started' || status === 'exited')
   const running = RUNNING.includes(status) || startsIt
   const firstUnsent = useSyncExternalStore(onFirstMessage, () => unsentFirstMessage(session.id) !== null)
   const label = vendorById(session.vendor).label
@@ -302,6 +304,7 @@ export function Composer(props: {
     setSideBack(to === sideHistory.length - 1 && sideReply?.ok ? null : to)
   }
   const followUps = useCodexFollowUps(session.id, codex)
+  const queuePaused = useQueuePaused(session.id)
   const [followUpError, setFollowUpError] = useState(false)
   const codexGoal = useCodexGoal(session.id, codex)
   const goal = codex ? codexGoal : session.vendor === 'claude' ? props.goal : null
@@ -460,6 +463,7 @@ export function Composer(props: {
   const canQueue = codex && (status === 'working' || status === 'needs-approval') && canSend && !props.attachmentsLoading &&
     !showStatus && !isCodexPlanCommand(text, attachments.length) && !isCodexCompactCommand(text, attachments.length) && !codexGoalCommand(text, attachments.length)
   const editFollowUp = async (edit: CodexFollowUpEdit) => {
+    if (queuePaused && edit.kind === 'send') cancelLimitContinuation(session.id)
     const ok = await window.oyakata.editCodexFollowUp(session.id, edit).catch(() => false)
     setFollowUpError(!ok)
     return ok
@@ -945,7 +949,7 @@ export function Composer(props: {
           <button type="button" className="primary" onClick={() => chatTerminal().trustFolderAndStart?.(session)}>{t('Trust this folder')}</button>
         </div>
       )}
-      {!running && status !== 'not-started' && !chatTerminal().needsFolderTrust?.(session.id) && (
+      {!props.agentMissing && !running && status !== 'not-started' && !chatTerminal().needsFolderTrust?.(session.id) && (
         <div className="composer-note composer-stopped" role="status">
           <span>
             <span aria-hidden="true">■ </span>
@@ -961,6 +965,19 @@ export function Composer(props: {
       {goal && <GoalRow goal={goal} actions={goalActions} editing={editingGoal} onEditing={setEditingGoal} disabled={!running} />}
       {goalError && <div className="composer-note ask" role="alert">{t(goalError)}</div>}
       {(plan || showChecklist) && <TaskPanel plan={plan} todos={showChecklist ? checklist : []} latest={!!plan || session.vendor === 'codex'} />}
+      {queuePaused && (props.held.length > 0 || followUps.length > 0) && (
+        <div className="composer-note ask" role="status">
+          <span>{t('Queue paused because the last turn failed.')}</span>
+          <button type="button" className="mini" disabled={!running || working || compacting || status === 'needs-approval'}
+            onClick={() => {
+              if (codex && followUps[0]) void editFollowUp({ kind: 'send', id: followUps[0].id })
+              else {
+                cancelLimitContinuation(session.id)
+                void props.onReleaseHeld()
+              }
+            }}>{t('Resume')}</button>
+        </div>
+      )}
       {(props.sent.length > 0 || props.held.length > 0) && (
         <ul className="chat-sent" aria-label={t('Sent messages')}>
           <QueuedMessageRows entries={props.held} held onChange={(change) => changeHeld(session.id, change)} actions={(m, index) => (

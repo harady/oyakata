@@ -16,7 +16,7 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 | **Editor font** | The font of the file editor. Empty follows the terminal font. | Follow terminal font |
 | **Editor minimap** | Shows the small overview along the side of the editor. | Off |
 | **Insert final newline on save** | Adds a line end at the end of a file when saving, if it has none. | Off |
-| **Subscription usage** | Which agents' subscription limits the bar along the bottom shows: Claude, Codex, Grok Build and Antigravity. | All shown |
+| **Subscription usage** | Hiding an agent stops usage checks for its accounts, except for the usual account while an active bot needs it for its wake limit. Show the agent again to refresh. Click the bar and choose **Used** (% used) or **Left** (% left). | All shown, Used |
 | **Chat text size** | The size of the text in the chat view: Standard or Large. | Standard |
 | **Send messages with** | Turn on to send a message with Ctrl+Enter (Cmd+Enter on macOS) and use Enter for a new line. Applies to the message box, the new session page and side chats. While on, Ctrl+Alt+Enter does what Ctrl+Enter does otherwise (the other way to send while an agent works, or the other view on the new session page). | Off: Enter sends, Shift+Enter adds a new line |
 | **Notifications** | What happens **when an agent finishes** and **when an agent needs you**, each one: System notification, Sound only, or Unread mark only. Nothing is sent for the session you are viewing while Oyakata is in front. | System notification, for both |
@@ -30,7 +30,7 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 
 | Setting | What it changes | Default |
 | --- | --- | --- |
-| **Open web links in** | Where a link from a chat or a terminal opens: the System browser or the Built-in browser. Hold Shift to use the other one for one link. | System browser |
+| **Open web links in** | Where a link from a chat or a terminal opens: the System browser or the Built-in browser. To use the other one for one link, Shift+click it in a chat, or Ctrl+Shift+click it in a terminal (Command+Shift+click on macOS). | System browser |
 | **Terminal URL clicks** | What a click on a web address in a terminal does: Show link actions, Open directly, or Require Ctrl or Command. | Show link actions |
 | **Browser user agent** | How the built-in browser names itself to sites: Native, or Chromium. | Native |
 | **Browser profiles** | Extra profiles for the built-in browser, each with its own cookies and site data (to sign in to a site as two people). **Add profile** names one; **Remove** deletes it and what it kept. **Profile for new tabs** is the one new tabs, and the tabs agents open, use. A tab's profile can be changed from its **⋯** menu. With none added, the browser works as before. | No extra profiles |
@@ -41,6 +41,7 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 | Setting | What it changes | Default |
 | --- | --- | --- |
 | **Version** | Shows the version you run, and **Check for updates** (or **Restart to update** once one is downloaded). A development build does not update. | (Shows the version) |
+| **Automatic updates** | **Download automatically** checks and downloads in the background. **Notify only** shows a Download button when a version is available. **Off** stops automatic checks. You can still check manually in any mode. | Download automatically |
 | **Update from** | Where updates come from: GitHub Releases, or a folder holding an installer you built yourself with its `latest.yml`, so you can try a version before it is released. A build made on this computer may come with its own folder, used until you choose another source. | GitHub Releases |
 | **Update channel** | Which versions from GitHub Releases to take. **Stable (recommended)** takes each version a day after it is out, if no serious problem was found; **Latest** takes each new version as soon as it is out, when it may still have problems (published as a pre-release first; the same files become the stable release a day later if no serious problem was found). Shown only when updates come from GitHub Releases. | Stable |
 | **When you quit** | **Install a downloaded update** when Oyakata quits. Turned off, an update waits until you press **Restart to update**. | On |

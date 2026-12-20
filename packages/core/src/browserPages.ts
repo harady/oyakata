@@ -13,6 +13,8 @@ export interface BrowserPage {
   title?: string
   /** The browser profile it uses (see BrowserProfile). Missing means the built-in one. */
   profile?: string
+  /** Its sound is off (the user muted its tab). */
+  muted?: boolean
 }
 
 const WEB_TAB = 'web:'
@@ -163,6 +165,17 @@ export function setBrowserPageProfile(state: AppState, id: string, profile: stri
   return { ...state, browserPages: next }
 }
 
+/** Turns a page's sound off or on. Kept with the page, so it stays as chosen when the page is loaded again (another window, a restart). */
+export function setBrowserPageMuted(state: AppState, id: string, muted: boolean): AppState {
+  const pages = state.browserPages ?? []
+  const at = pages.findIndex((p) => p.id === id)
+  if (at < 0 || (pages[at]!.muted === true) === muted) return state
+  const { muted: _was, ...rest } = pages[at]!
+  const next = [...pages]
+  next[at] = muted ? { ...rest, muted } : rest
+  return { ...state, browserPages: next }
+}
+
 /** The pages whose tab is in none of the layouts are let go (a tab closed, a pane closed), and their notes for an agent. */
 export function forgetClosedPages(state: AppState): AppState {
   const pages = state.browserPages ?? []
@@ -187,7 +200,7 @@ export function parseBrowserPages(raw: unknown): BrowserPage[] {
     const url = typeof p.url === 'string' ? (browserAddress(p.url) ?? '') : ''
     const title = typeof p.title === 'string' ? p.title.slice(0, 300) : ''
     const profile = typeof p.profile === 'string' && /^[a-z0-9]{3,12}$/.test(p.profile) ? p.profile : ''
-    out.push({ id, url, ...(title ? { title } : {}), ...(profile ? { profile } : {}) })
+    out.push({ id, url, ...(title ? { title } : {}), ...(profile ? { profile } : {}), ...(p.muted === true ? { muted: true } : {}) })
   }
   return out.slice(-BROWSER_PAGES_MAX)
 }

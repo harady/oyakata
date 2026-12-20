@@ -96,8 +96,11 @@ jobs:
           - system: macos
             runner: macos-latest
             script: release:mac:signed # in a release only with the certificate (see the top)
+          # An older Ubuntu on purpose: the terminal library is built here, against this system's C
+          # library, and a program built against a newer one does not start on an older system
+          # (v0.1.20 built on the newest asked for glibc 2.42 and did not start on Ubuntu 24.04, which has 2.39).
           - system: linux
-            runner: ubuntu-latest
+            runner: ubuntu-22.04
             script: release:linux
     runs-on: ${{ matrix.runner }}
     # Only releases need the signing secrets. Build-only runs can start on any branch.
@@ -345,7 +348,7 @@ jobs:
           gh release upload $env:TAG "dist/$name" "dist/$name.blockmap" dist/latest.yml --clobber
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build and publish
-        if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish == 'true' && steps.signpath.outputs.on != 'true' && (matrix.system == 'windows' || matrix.system == 'linux')
+        if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish == 'true' && steps.signpath.outputs.on != 'true' && matrix.system == 'windows'
         run: pnpm --filter @oyakata/desktop ${{ matrix.script }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -385,6 +388,33 @@ jobs:
       - name: Build only
         if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish != 'true' && matrix.system != 'windows-arm64'
         run: pnpm --filter @oyakata/desktop ${{ matrix.script == 'release' && 'dist' || (matrix.system == 'macos' && 'dist:mac' || 'dist:linux') }}
+      # A release's Linux files are built here and published by a step of their own, below, once started.
+      - name: Build the Linux files for a release
+        if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish == 'true' && matrix.system == 'linux'
+        run: pnpm --filter @oyakata/desktop dist:linux
+        env:
+          OYAKATA_POSTHOG_PROJECT_TOKEN: ${{ secrets.OYAKATA_POSTHOG_PROJECT_TOKEN }}
+      # The Linux files are started on the oldest system each is meant for before they go anywhere: the
+      # releases v0.1.4 to v0.1.20 did not start on Ubuntu 24.04 and nobody saw it. Built here with nothing
+      # published, they are added to the draft only when all three show their first screen.
+      - name: Start the Linux files on older systems
+        if: steps.chosen.outputs.run == 'true' && matrix.system == 'linux'
+        run: bash scripts/linux-start-check.sh apps/desktop/dist "${{ runner.temp }}/start-check"
+      - name: Keep the pictures of the start
+        if: always() && steps.chosen.outputs.run == 'true' && matrix.system == 'linux'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: start-check-linux
+          path: ${{ runner.temp }}/start-check/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Add the Linux files to the draft
+        if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish == 'true' && matrix.system == 'linux'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.draft.outputs.tag }}
+        working-directory: apps/desktop/dist
+        run: gh release upload "$TAG" *.deb *.rpm *.AppImage latest-linux.yml --clobber
       - if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish != 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

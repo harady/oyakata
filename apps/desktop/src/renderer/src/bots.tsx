@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { BOT_NAME_MAX, BOT_PROJECTS_MAX, BOT_ROLE_MAX, BOT_VENDORS, folderName, hasLaunchOptions, vendorById, type Bot, type BotLookAround, type BotStop, type LaunchOptions, type Session, type VendorId } from '@oyakata/core'
 import type { BotWakeInfo } from '../../shared/api'
 import { ChipMenu, MenuItem, MenuList, offeredPermissions, SessionOptionsChips } from './agents'
+import { MissingAgentNote, useMissingAgent } from './missingAgent'
 import { t } from './i18n'
 import { createListeners } from './listeners'
 import { revealLabel } from './terminalSearch'
@@ -196,6 +197,7 @@ export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (ven
   const [lookWeekdays, setLookWeekdays] = useState(was?.weekdaysOnly ?? true)
   const [lookFocus, setLookFocus] = useState(was?.focus ?? '')
   const [error, setError] = useState('')
+  const agent = useMissingAgent(editing ? undefined : vendor, props.commandFor(vendor))
   const [making, setMaking] = useState(false)
   useEffect(() => { dialog.current?.showModal() }, [])
 
@@ -208,6 +210,7 @@ export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (ven
     if (!name.trim()) return setError(t('Give the bot a name.'))
     setMaking(true)
     setError('')
+    if (!editing && await agent.check()) return setMaking(false)
     // Only what was changed here: the main process puts changed limits onto the bot's current ones.
     const limits = editing ? { ...changedLimit('wakesPerDay', wakesPerDay, editing.limits.wakesPerDay), ...changedLimit('usagePercent', usagePercent, editing.limits.usagePercent) } : {}
     const look = editing ? changedLookAround(looks, lookHours, lookWeekdays, lookFocus, editing.lookAround) : undefined
@@ -295,10 +298,11 @@ export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (ven
           <button type="button" className="link-button" title={editing.folder} onClick={() => void window.oyakata.openFile(inFolder(editing.folder, 'AGENTS.md'), undefined, 'reveal')}>{revealLabel()}</button>
         </p>
       )}
+      {agent.missing && <MissingAgentNote vendor={vendor} onCheck={() => void agent.check(true)} />}
       {error && <p role="alert" className="create-bot-error">{error}</p>}
       <footer>
         <button className="mini" disabled={making} onClick={props.onClose}>{t('Cancel')}</button>
-        <button className="primary" disabled={making} onClick={() => void create()}>{editing ? t(making ? 'Saving…' : 'Save') : t(making ? 'Creating…' : 'Create')}</button>
+        <button className="primary" disabled={making || agent.missing} onClick={() => void create()}>{editing ? t(making ? 'Saving…' : 'Save') : t(making ? 'Creating…' : 'Create')}</button>
       </footer>
     </dialog>
   )

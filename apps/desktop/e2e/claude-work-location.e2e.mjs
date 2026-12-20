@@ -1,0 +1,381 @@
+// End-to-end check of moving a Claude Code chat between the repository's own folder and a worktree:
+// the same conversation goes on there, and nothing is moved while there is a change to lose. Hidden
+// like layout.e2e.mjs. The same move of a Codex chat is checked in codex-chat-only.e2e.mjs.
+//
+// No real agent is started: the stand-in below speaks stream-json, keeps its conversation file as
+// Claude Code does, and writes down the folder and options of each start.
+//
+//   pnpm build && node e2e/claude-work-location.e2e.mjs
+
+import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { delimiter, dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { captureWindow } from './captureWindow.mjs'
+import { command } from './commandKey.mjs'
+import { closeApp, rootArgs, tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
+mkdirSync(shotsDir, { recursive: true })
+const userData = tempFolder()
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const claudeConfig = join(userData, 'claude-config')
+const startsLog = join(userData, 'starts.log')
+const messagesLog = join(userData, 'messages.log')
+const finishSlow = join(userData, 'finish-slow')
+const beginKept = join(userData, 'begin-kept')
+const beginLate = join(userData, 'begin-late')
+const stateFile = join(userData, 'state.json')
+
+// The chat works in a folder inside its repository: it goes on in the same folder of the worktree.
+const local = join(userData, 'local')
+const worktree = join(userData, 'worktree')
+const work = join(local, 'project')
+const destination = join(worktree, 'project')
+mkdirSync(work, { recursive: true })
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', '-c', 'commit.gpgSign=false', ...args], { cwd, windowsHide: true, encoding: 'utf8' }).trim()
+writeFileSync(join(work, 'tracked.txt'), 'example\n')
+git(local, 'init', '-b', 'main')
+git(local, 'add', 'project/tracked.txt')
+git(local, 'commit', '-m', 'Fixture')
+git(local, 'worktree', 'add', '-b', 'feature', worktree)
+
+writeFileSync(
+  join(userData, 'fake-claude.mjs'),
+  `import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
+const args = process.argv.slice(2)
+if (args[0] === '--version') {
+  console.log('2.1.333 (Claude Code)')
+  process.exit(0)
+}
+if (!args.includes('-p')) {
+  console.log(JSON.stringify({ loggedIn: true }))
+  process.exit(0)
+}
+const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined)
+if (args.includes('--rewind-files')) {
+  // What Claude Code says of files from before the move: it leaves them, and ends well.
+  console.log('Files rewound to state at message ' + value('--rewind-files') + '\\nWarning: 1 tracked path was skipped: its directory changed since the checkpoint')
+  process.exit(0)
+}
+const id = value('--session-id') ?? value('--resume')
+// Where the app had saved its chat to be, as this run begins.
+const saved = (() => {
+  try {
+    return JSON.parse(readFileSync(${JSON.stringify(stateFile)}, 'utf8')).sessions.find((s) => s.id === 's_chat').cwd
+  } catch {
+    return null
+  }
+})()
+appendFileSync(${JSON.stringify(startsLog)}, JSON.stringify({ cwd: process.cwd(), id, resumed: args.includes('--resume'), saved }) + '\\n')
+const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'e2e-project')
+mkdirSync(dir, { recursive: true })
+let last = null
+const record = (o) => {
+  const uuid = randomUUID()
+  appendFileSync(join(dir, id + '.jsonl'), JSON.stringify({ sessionId: id, cwd: process.cwd(), timestamp: new Date().toISOString(), uuid, parentUuid: last, ...o }) + '\\n')
+  last = uuid
+}
+const out = (o) => process.stdout.write(JSON.stringify({ session_id: id, ...o }) + '\\n')
+// The hooks the app passed, as Claude Code calls them: they say when a turn begins and ends.
+const hooks = JSON.parse(readFileSync(value('--settings'), 'utf8')).hooks
+const hook = (name) => fetch(hooks[name][0].hooks[0].url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: id }) }).catch(() => {})
+const appears = async (file) => {
+  while (!existsSync(file)) await new Promise((r) => setTimeout(r, 50))
+}
+let waiting = 0
+const turn = async (m, text) => {
+  waiting--
+  // Taken, and its turn not begun for a while.
+  if (text === 'kept for later') await appears(${JSON.stringify(beginKept)})
+  if (text === 'late') await appears(${JSON.stringify(beginLate)})
+  out({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: [] })
+  record({ type: 'user', message: { role: 'user', content: m.message.content } })
+  await hook('UserPromptSubmit')
+  if (text === 'slow') await appears(${JSON.stringify(finishSlow)})
+  if (text === 'write a note') {
+    record({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_note', name: 'Write', input: { file_path: join(process.cwd(), 'note.txt'), content: 'hi' } }] } })
+    record({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_note', content: 'File created successfully' }] } })
+  }
+  const said = [{ type: 'text', text: 'Got it: ' + text }]
+  record({ type: 'assistant', message: { id: 'msg_' + randomUUID(), role: 'assistant', content: said } })
+  out({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_' + randomUUID(), model: 'stand-in', role: 'assistant', content: said } })
+  const result = { type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' }
+  if (text !== 'slow') {
+    out(result)
+    return hook('Stop')
+  }
+  // The hook first, and the result only once the next message has come in: the app gives one it kept
+  // as the hook says that the turn is over.
+  await hook('Stop')
+  while (!waiting) await new Promise((r) => setTimeout(r, 20))
+  out(result)
+}
+let rest = '', turns = Promise.resolve()
+process.stdin.setEncoding('utf8').on('data', (d) => {
+  rest += d
+  let i
+  while ((i = rest.indexOf('\\n')) >= 0) {
+    const m = JSON.parse(rest.slice(0, i))
+    rest = rest.slice(i + 1)
+    if (m.type === 'control_request') {
+      out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request.subtype === 'initialize' ? { commands: [], models: [] } : {} } })
+    } else if (m.type === 'user') {
+      const text = m.message.content.filter((c) => c.type === 'text').map((c) => c.text).join('')
+      appendFileSync(${JSON.stringify(messagesLog)}, JSON.stringify({ id, text }) + '\\n')
+      waiting++
+      turns = turns.then(() => turn(m, text))
+    }
+  }
+}).on('end', () => process.exit(0))
+`,
+)
+writeFileSync(
+  join(userData, process.platform === 'win32' ? 'claude.cmd' : 'claude'),
+  process.platform === 'win32' ? '@ECHO off\r\nSET dp0=%~dp0\r\nnode "%dp0%\\fake-claude.mjs" %*\r\n' : `#!/bin/sh\nexec node '${join(userData, 'fake-claude.mjs')}' "$@"\n`,
+  { mode: 0o755 },
+)
+writeFileSync(
+  stateFile,
+  JSON.stringify({
+    version: 2,
+    chosenPermissions: true,
+    sessions: [{ id: 's_chat', vendor: 'claude', cwd: work, title: 'Claude chat', createdAt: 1, view: 'chat', chatOnly: true },
+      { id: 's_other', vendor: 'claude', cwd: work, title: 'Other chat', createdAt: 2, view: 'chat', chatOnly: true }],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_chat', tabs: ['s_chat', 's_other'] } }],
+    activeWorkbenchId: 'wb_main',
+    settings: { commands: { claude: 'claude' } },
+  }),
+)
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : `  ${detail}`}`)
+  if (!ok) failed++
+}
+const until = async (fn, ms = 15000) => {
+  const end = Date.now() + ms
+  while (Date.now() < end) {
+    try {
+      if (await fn()) return true
+    } catch {
+      // Not there yet.
+    }
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  return false
+}
+const logged = (file) => (existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
+/** The moved chat's conversation, as its first start named it. */
+let conversation
+const starts = () => logged(startsLog).filter((s) => !conversation || s.id === conversation)
+const given = (text) => logged(messagesLog).filter((m) => m.id === conversation && m.text === text).length
+const real = (path) => realpathSync.native(path)
+const current = () => JSON.parse(readFileSync(stateFile, 'utf8')).sessions.find((s) => s.id === 's_chat')
+
+const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
+const launch = () => electron.launch({
+  executablePath: electronPath,
+  args: [...rootArgs, appDir],
+  env: {
+    ...process.env,
+    [pathKey]: userData + delimiter + (process.env[pathKey] ?? ''),
+    OYAKATA_USER_DATA: userData,
+    OYAKATA_HIDDEN: '1',
+    OYAKATA_LANGUAGE: 'en',
+    OYAKATA_KEEP_SESSIONS: '0',
+    CLAUDE_CONFIG_DIR: claudeConfig,
+  },
+})
+let app = await launch()
+try {
+  const page = await app.firstWindow()
+  page.setDefaultTimeout(20000)
+  await page.waitForSelector('.chat', { timeout: 40000 })
+  const list = page.locator('.chat-list')
+  const box = page.locator('.composer textarea')
+  const say = async (text) => {
+    await box.fill(text)
+    await box.press('Enter')
+    return until(async () => (await list.innerText()).includes('Got it: ' + text) && (await page.locator('.composer .stop').count()) === 0)
+  }
+  check('the chat answers in the repository’s own folder', await say('write a note'), await page.locator('.pane').innerText())
+  conversation = starts()[0]?.id
+  check('its conversation is kept', await until(() => !!conversation && current().vendorSessionId === conversation))
+
+  const dialog = page.getByRole('dialog', { name: 'Change working location' })
+  const move = dialog.getByRole('button', { name: 'Move conversation' })
+  const tab = (title) => page.locator('.pane .tab', { hasText: title })
+  const open = async () => {
+    await tab('Claude chat').click({ button: 'right' })
+    await page.locator('.tab-menu').getByText('Change working location…').click()
+    await dialog.getByRole('button', { name: 'Cancel' }).waitFor()
+  }
+  const cancel = async () => {
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await dialog.waitFor({ state: 'hidden' })
+  }
+  const refused = async (why) => await until(async () => (await dialog.getByRole('alert').innerText()) === why) && starts().length === before && current().cwd === work
+  let before = starts().length
+
+  // A change on either side is never left behind or run into.
+  const unsaved = join(work, 'unsaved.txt')
+  writeFileSync(unsaved, 'not committed\n')
+  await open()
+  check('a change not committed here blocks the move', await until(() => dialog.getByText('main · Has uncommitted changes').isVisible()) && await move.isDisabled())
+  await cancel()
+  rmSync(unsaved)
+  git(worktree, 'commit', '--allow-empty', '-m', 'Different commit')
+  await open()
+  check('so does another commit in the worktree', await until(() => dialog.getByText('Both locations must be on the same commit.').isVisible()) && await move.isDisabled())
+  await cancel()
+  git(worktree, 'reset', '--hard', 'HEAD^')
+
+  await open()
+  check('with nothing to lose, the move is offered', await until(() => move.isEnabled()), await dialog.innerText())
+  await captureWindow(app, join(shotsDir, 'claude-work-location.png'))
+  writeFileSync(unsaved, 'changed after looking\n')
+  await move.click()
+  check('a change made after that look stops the move, with Claude left running', await refused('The worktrees changed. Review them again before moving.'), await dialog.innerText())
+  await cancel()
+  rmSync(unsaved)
+
+  // Claude at work is not stopped for a move.
+  await box.fill('slow')
+  await box.press('Enter')
+  await page.locator('.composer .stop').waitFor()
+  await open()
+  await until(() => move.isEnabled())
+  await move.click()
+  check('a turn under way stops the move', await refused('Wait for Claude to finish and try again.'), await dialog.innerText())
+  await cancel()
+
+  // A message kept for the end of that turn, its chat behind another tab: refused as it is, the
+  // move takes nothing from it.
+  await box.fill('kept for later')
+  await box.press(command('Control+Enter'))
+  await page.locator('.chat-sent-card', { hasText: 'kept for later' }).waitFor()
+  await tab('Other chat').click()
+  await page.locator('.chat[data-session-id="s_other"]').waitFor()
+  await open()
+  await until(() => move.isEnabled())
+  await move.click()
+  writeFileSync(finishSlow, '')
+  check('from another tab too', await refused('Wait for Claude to finish and try again.'), await dialog.innerText())
+  await cancel()
+  check('the kept message is given once the turn ends', await until(() => given('kept for later') === 1), JSON.stringify(logged(messagesLog)))
+  // Its turn takes long to begin. The result of the turn before it, come after it, does not count for it.
+  await page.waitForTimeout(6000)
+  await open()
+  await until(() => move.isEnabled())
+  await move.click()
+  check('it stops the move too, until its own turn has been', await refused('Wait for Claude to finish and try again.'), await dialog.innerText())
+  await cancel()
+  writeFileSync(beginKept, '')
+  await tab('Claude chat').click()
+  check('and answered, once', await until(async () => (await list.innerText()).includes('Got it: kept for later')) && given('kept for later') === 1, await page.locator('.pane').innerText())
+  await until(async () => (await page.locator('.composer .stop').count()) === 0)
+
+  // Given to Claude, and its turn not begun yet: nothing on the page says that it works.
+  await box.fill('late')
+  await box.press('Enter')
+  await until(() => given('late') === 1)
+  await open()
+  await until(() => move.isEnabled())
+  await move.click()
+  check('a message Claude has taken stops the move before its turn begins', await refused('Wait for Claude to finish and try again.') && (await page.locator('.composer .stop').count()) === 0, await dialog.innerText())
+  writeFileSync(beginLate, '')
+  await cancel()
+  check('and is answered where it was sent', await until(async () => (await list.innerText()).includes('Got it: late')) && given('late') === 1 && starts().length === before, await page.locator('.pane').innerText())
+  await until(async () => (await page.locator('.composer .stop').count()) === 0)
+
+  // In a worktree it entered by itself, Claude Code would go back there wherever it is started.
+  const projects = join(claudeConfig, 'projects')
+  const transcript = join(projects, readdirSync(projects)[0], conversation + '.jsonl')
+  const entered = (worktreeSession) => appendFileSync(transcript, JSON.stringify({ type: 'worktree-state', sessionId: conversation, worktreeSession }) + '\n')
+  entered({ originalCwd: work, worktreePath: worktree })
+  await open()
+  await until(() => move.isEnabled())
+  await move.click()
+  check('Claude in a worktree of its own choice is not moved', await refused('Claude is in a worktree it entered by itself. Ask it to leave that worktree, then try again.'), await dialog.innerText())
+  await cancel()
+  entered(null)
+
+  // The app's state cannot be written (a folder stands where its file goes).
+  const cannotSave = async (words) => {
+    const kept = stateFile + '.kept'
+    renameSync(stateFile, kept)
+    mkdirSync(join(stateFile, 'in-the-way'), { recursive: true })
+    await open()
+    await until(() => move.isEnabled())
+    const running = starts().length
+    const refusal = dialog.getByRole('alert')
+    await move.click()
+    await refusal.waitFor()
+    const why = await refusal.innerText()
+    rmSync(stateFile, { recursive: true })
+    renameSync(kept, stateFile)
+    check('a move that cannot be saved is said not to have been made', why === 'The new location could not be saved, so the conversation stays where it was.', why)
+    await cancel()
+    check('and Claude is started again once', await say(words) && starts().length === running + 1, JSON.stringify(starts()))
+  }
+  await cannotSave('still here')
+  check('in the folder it was in', starts().at(-1).cwd === real(work) && current().cwd === work && !current().existingWorktree, JSON.stringify([current(), starts()]))
+  before = starts().length
+
+  await open()
+  await until(() => move.isEnabled())
+  await move.click()
+  await dialog.waitFor({ state: 'hidden' })
+  check('the chat moves into the same folder of the worktree', await until(() => current().cwd === destination && current().existingWorktree?.path === worktree), JSON.stringify(current()))
+  check('Claude is started there once, going on in the same conversation', await until(() => starts().length === before + 1) &&
+    starts().at(-1).cwd === real(destination) && starts().at(-1).resumed && starts().at(-1).id === conversation, JSON.stringify(starts()))
+  check('the new location was saved before that', starts().at(-1).saved === destination, JSON.stringify(starts().at(-1)))
+  check('what was said before is still shown', (await list.innerText()).includes('Got it: write a note'))
+  check('and the next message is answered there', await say('after the move') && starts().length === before + 1 && current().vendorSessionId === conversation, await page.locator('.pane').innerText())
+
+  // Claude Code leaves the files of the folder the chat was in before: that is said.
+  const typed = page.locator('.chat-user', { hasText: 'write a note' }).first()
+  await typed.hover()
+  await typed.getByRole('button', { name: 'Rewind to here' }).click()
+  const rewindMenu = page.locator('.chat-rewind-menu')
+  await rewindMenu.getByRole('menuitem', { name: 'Restore code and conversation' }).click()
+  check('files left as they are by a rewind are told of', await until(async () => (await rewindMenu.innerText()).includes('Claude Code left some files as they are')), await page.locator('.pane').innerText())
+  check('and the conversation goes on from where it was', await until(() => starts().length === before + 2) && starts().at(-1).id === conversation && current().vendorSessionId === conversation, JSON.stringify(starts()))
+  await page.keyboard.press('Escape')
+
+  await cannotSave('still there')
+  check('in the worktree it was in', starts().at(-1).cwd === real(destination) && current().cwd === destination && current().existingWorktree?.path === worktree && !current().worktree, JSON.stringify([current(), starts()]))
+
+  before = starts().length
+  await open()
+  await until(() => move.isEnabled())
+  await move.click()
+  await dialog.waitFor({ state: 'hidden' })
+  check('it moves back to the repository’s own folder the same way', await until(() => current().cwd === work && !current().existingWorktree && starts().length === before + 1) &&
+    starts().at(-1).cwd === real(work) && starts().at(-1).id === conversation, JSON.stringify([current(), starts()]))
+  check('and answers there', await say('back again'), await page.locator('.pane').innerText())
+
+  // Opened again, the app goes on with the same conversation in the folder it was moved to last.
+  await open()
+  await until(() => move.isEnabled())
+  await move.click()
+  await dialog.waitFor({ state: 'hidden' })
+  await until(() => starts().length === before + 2)
+  await closeApp(app)
+  check('the closed app has the conversation and its new folder saved', current().vendorSessionId === conversation && current().cwd === destination && current().existingWorktree?.path === worktree, JSON.stringify(current()))
+  app = await launch()
+  const again = await app.firstWindow()
+  await again.waitForSelector('.chat', { timeout: 40000 })
+  check('opened again, Claude goes on with it there', await until(() => starts().length === before + 3, 30000) && starts().at(-1).cwd === real(destination) && starts().at(-1).resumed, JSON.stringify(starts()))
+  check('and the conversation is shown', await until(async () => (await again.locator('.chat-list').innerText()).includes('Got it: back again')), await again.locator('.pane').innerText())
+} finally {
+  await closeApp(app)
+}
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)

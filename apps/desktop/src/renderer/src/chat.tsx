@@ -41,7 +41,7 @@ import { QuoteOffer } from './chatQuote'
 import { askAside, hasSideQuestion } from './sideQuestion'
 import { WorkingRow } from './chatWorking'
 import { Composer, RUNNING } from './chatComposer'
-import { dropHeld, holdMessage, releaseHeld, setReleaser, useHeld, type HeldMessage } from './heldMessages'
+import { dropHeld, holdMessage, releaseHeld, sendHeld, setReleaser, useHeld, type HeldMessage } from './heldMessages'
 import { conversationFor, readWhole, useConversation } from './chatConversation'
 import { NO_SENDER, SenderOpener } from './chatMessage'
 import { ShownBlock } from './chatBlocks'
@@ -67,6 +67,7 @@ function StreamingText({ text }: { text: string }) {
 
 export function ChatView(props: {
   session: Session
+  agentMissing?: boolean
   workbenchId?: string
   paneId?: string
   status: SessionStatus
@@ -301,9 +302,8 @@ export function ChatView(props: {
   showReleasedRef.current = showReleased
   useEffect(() => setReleaser(session.id, (batch) => showReleasedRef.current(batch)), [session.id])
   // The turn ended (the app also watches this where no chat is on the page).
-  const running = RUNNING.includes(status)
   useEffect(() => {
-    if (!busy && running && held.length) void releaseHeld(session.id)
+    if (held.length) releaseHeld(session.id, status)
   })
   const spaceHeight = (px: number, unreadPx = 0) => `calc(${px + unreadPx}px - var(--chat-row-gap))`
   // What the list shows below the conversation's rows.
@@ -412,6 +412,7 @@ export function ChatView(props: {
       {(session.vendor === 'claude' || usesCodexAppServer(session)) && chatOnly && !chatTerminal().remote && <ChatTasks key={session.id} sessionId={session.id} />}
       {props.commandPreviews}
       <Composer
+        agentMissing={props.agentMissing}
         session={session}
         status={status}
         sent={waiting.filter((m) => !m.begun)}
@@ -421,7 +422,7 @@ export function ChatView(props: {
         held={held}
         onHold={(text, files) => holdMessage(session.id, text, session.vendor, files)}
         onDropHeld={(id) => dropHeld(session.id, id)}
-        onReleaseHeld={(count) => releaseHeld(session.id, count)}
+        onReleaseHeld={(count) => sendHeld(session.id, count)}
         attachments={attachments}
         onAddFiles={addFiles}
         onAddPaths={addPaths}

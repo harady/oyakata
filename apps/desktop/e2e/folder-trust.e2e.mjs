@@ -162,7 +162,7 @@ rmSync(join(claudeConfig, '.claude.json'))
 ;({ app, page } = await launch())
 try {
   await app.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }) }, firstTime)
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const form = page.locator('.new-page')
   await form.getByText('Choose a folder…').click()
   await form.locator('textarea').fill('the first words')
@@ -178,23 +178,41 @@ try {
   await closed('a first message')
 }
 
-// Trusted, but the agent cannot start: said at once, with why, and the message is kept.
+// The program is present at the start check but disappears while the trust card is open.
 const noAgent = join(userData, 'no-agent')
 mkdirSync(noAgent)
-writeFileSync(join(userData, 'state.json'), JSON.stringify({ ...saved(), settings: { commands: { claude: 'no-such-agent-here' } }, sessions: [{ id: 's_chat', vendor: 'claude', cwd: strange, title: 'Trust check', createdAt: 1, view: 'chat', chatOnly: true }] }))
+const windows = process.platform === 'win32'
+const removable = join(userData, windows ? 'temporary-agent.cmd' : 'temporary-agent')
+writeFileSync(removable, windows ? `@node "${fake}" %*\r\n` : `#!/bin/sh\nexec node "${fake}" "$@"\n`, { mode: 0o755 })
+writeFileSync(join(userData, 'state.json'), JSON.stringify({
+  ...saved(),
+  settings: { commands: { claude: `"${removable}"` } },
+  sessions: [],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }],
+  activeWorkbenchId: 'wb_main',
+}))
 ;({ app, page } = await launch())
 try {
   await app.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }) }, noAgent)
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const form = page.locator('.new-page')
   await form.getByText('Choose a folder…').click()
-  await form.locator('textarea').fill('words with nobody to hear')
+  const message = 'words with nobody to hear'
+  await form.getByRole('radio', { name: /^Claude/ }).click()
+  await form.locator('textarea').fill(message)
   await form.locator('textarea').press('Enter')
   const card = page.getByRole('alertdialog', { name: 'Trust this folder?' })
-  await until(() => card.isVisible())
+  await card.getByText(noAgent, { exact: true }).waitFor()
+  rmSync(removable)
   await card.getByRole('button', { name: 'Trust this folder' }).click()
-  check('a start that fails after trusting says the message was not delivered', await until(() => page.getByText('Not delivered?').isVisible()))
-  check('and says why it did not start', await until(() => page.locator('.composer-error').isVisible()))
+  const lost = page.locator('.chat-sent-card', { hasText: 'Not delivered?' })
+  check('the undelivered card keeps the first message after trusting', await until(async () =>
+    await lost.isVisible() && await lost.locator('.chat-sent-text').innerText() === message))
+  const setup = page.locator('.setup-ask', { hasText: 'is not installed here' })
+  const error = page.locator('.composer-error')
+  check('the failed start shows setup guidance or a reason', await until(async () =>
+    await setup.getByRole('link', { name: 'Setup guide' }).isVisible() || (await error.isVisible() && !!(await error.innerText()).trim())))
+  await shot(app, 'chat-folder-trust-missing-agent.png')
 } finally {
   await closed('no agent')
 }

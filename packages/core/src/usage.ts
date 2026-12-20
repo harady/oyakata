@@ -41,7 +41,13 @@ export interface VendorUsage {
   plan?: string
   /** When this was read, in milliseconds since the epoch. */
   readAt: number
+  /** A failed refresh has its own time for retry limits. The retained values keep their original readAt. */
+  failedAt?: number
   detail?: string
+}
+
+export function staleUsage(previous: VendorUsage, failedAt: number, detail: string): VendorUsage {
+  return { ...previous, state: 'unavailable', failedAt, detail }
 }
 
 /** One name for each account's usage: an agent's usual account, or one of its others. */
@@ -220,6 +226,10 @@ function codexPlanName(plan: unknown): string | undefined {
 export function parseCodexRateLimits(result: unknown, account: unknown, readAt: number): VendorUsage {
   const acc = account && typeof account === 'object' ? (account as { account?: unknown }).account : undefined
   if (account !== null && acc === null) return { vendor: 'codex', state: 'signed-out', windows: [], readAt }
+  // The caller passes null for an RPC error. An API key has no subscription limits to read.
+  if (result === null && !(acc && typeof acc === 'object' && 'type' in acc && acc.type === 'apiKey')) {
+    return { vendor: 'codex', state: 'unavailable', windows: [], readAt }
+  }
   const r = result && typeof result === 'object' ? (result as { rateLimits?: unknown }).rateLimits : undefined
   if (!r || typeof r !== 'object') return { vendor: 'codex', state: 'no-limits', windows: [], readAt }
   const limits = r as { primary?: unknown; secondary?: unknown; planType?: unknown }
@@ -469,6 +479,7 @@ export function parseVendorUsage(raw: unknown): VendorUsage | null {
     state: u.state as UsageState,
     windows,
     readAt,
+    ...(u.state === 'unavailable' && finite(u.failedAt) !== null ? { failedAt: u.failedAt } : {}),
     ...(typeof u.plan === 'string' ? { plan: u.plan } : {}),
   }
 }

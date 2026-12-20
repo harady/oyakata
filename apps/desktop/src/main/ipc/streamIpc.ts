@@ -10,7 +10,7 @@ import { changeCodexGoal, codexFollowUps, codexGoalOf, codexPlanMode, codexServe
 import { askClaudeSideQuestion, cancelClaudeSideQuestion } from '../claudeSideQuestion'
 import { askAcpSideQuestion, cancelAcpSideQuestion } from '../acpSideQuestion'
 import { askCodexSideQuestion, cancelCodexSideQuestion } from '../codexSideQuestion'
-import { movingCodex, unconfirmedCodex } from '../mainContext'
+import { movingSessions, unconfirmedCodex } from '../mainContext'
 import { isFullPath } from '../pathChecks'
 import { chatKind } from '../sessionKind'
 
@@ -22,7 +22,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     return files.map((a) => ({ path: a.path, image: a.image === true }))
   }
   ipcMain.handle('stream:send', (_e, sessionId: unknown, text: unknown, attachments: unknown, source: unknown) => {
-    if (typeof sessionId !== 'string' || typeof text !== 'string' || movingCodex.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
+    if (typeof sessionId !== 'string' || typeof text !== 'string' || movingSessions.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
     const clean = cleanChatAttachments(attachments)
     const kind = chatKind(sessionId)
     const acp = kind === 'acp'
@@ -155,13 +155,13 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   ipcMain.handle('codex:goal-change', (_e, sessionId: unknown, change: unknown) => {
     const clean = cleanCodexGoalChange(change)
     if (typeof sessionId !== 'string' || !clean) return 'Could not change the goal.'
-    if (movingCodex.has(sessionId) || unconfirmedCodex.has(sessionId)) return 'Wait for Codex to open the conversation, then try again.'
+    if (movingSessions.has(sessionId) || unconfirmedCodex.has(sessionId)) return 'Wait for Codex to open the conversation, then try again.'
     goalChanged(sessionId, clean)
     return changeCodexGoal(sessionId, clean)
   })
   ipcMain.handle('codex:follow-up-edit', (_e, sessionId: unknown, edit: unknown) => {
     if (typeof sessionId !== 'string' || !edit || typeof edit !== 'object') return false
-    if (movingCodex.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
+    if (movingSessions.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
     const { kind, text, attachments, id, by } = edit as Record<string, unknown>
     if (kind === 'add' && typeof text === 'string') return editCodexFollowUp(sessionId, { kind, text, attachments: cleanChatAttachments(attachments) })
     if (typeof id !== 'number' || !Number.isSafeInteger(id)) return false

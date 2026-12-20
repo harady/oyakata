@@ -69,10 +69,10 @@ A single session can have a window too: right-click its tab and choose **Move to
 
 ## Sleep
 
-A workbench you are not looking at still runs its sessions. When you are done with one for a while, right-click it and choose **Sleep**. This stops its sessions to free memory and CPU. Their conversations are kept, and they do not start when the app opens.
+A workbench you are not looking at still runs its sessions. When you are done with one for a while, right-click it and choose **Sleep**. This stops its sessions to free memory and CPU. Their conversations are kept, and they do not start when the app opens. A command running in a plain terminal stops too, so save your work first.
 
 - A session that another awake workbench also shows keeps running.
-- A sleeping workbench leaves the list for **Show more** at its end. There it is marked **Sleeping**. Opening it wakes it, returns it to the list, and starts its sessions again where they left off.
+- A sleeping workbench leaves the list for **Show more** at its end. There it is marked **Sleeping**. Opening it wakes it, returns it to the list, and starts its stopped sessions again: an agent that can resume continues its conversation, and a plain terminal opens as a new shell.
 - A workbench on screen in a window can't be put to sleep: **Sleep** is shown dimmed in its menu, and says so.
 
 ## Remove

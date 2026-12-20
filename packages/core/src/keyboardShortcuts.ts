@@ -27,6 +27,14 @@ export function isTerminalYenKey(e: KeyPress): boolean {
     !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && !e.isComposing && e.keyCode !== 229
 }
 
+/**
+ * Shift+Enter on its own, outside an input method. A terminal sends it as a plain Enter, which would
+ * send the message an agent's prompt holds; the agents take Alt+Enter as a new line.
+ */
+export function isTerminalShiftEnter(e: KeyPress): boolean {
+  return e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing && e.keyCode !== 229
+}
+
 export type ShortcutId =
   | 'newSession'
   | 'newTerminalTab'
@@ -142,6 +150,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: 'Esc', label: 'Stop the agent', group: 'Chat' },
   { keys: '/', label: 'Open the list of commands and skills', group: 'Chat' },
   { keys: '@', label: 'Mention a file in the folder', group: 'Chat' },
+  { keys: '1–9', label: 'Pick the option with that number in a question card (not while typing in a box)', group: 'Chat' },
   { id: 'clearUnread', keys: 'Shift+Esc', label: 'Mark all sessions as read', group: 'Window' },
   { id: 'shortcuts', keys: 'Ctrl+/', label: 'Keyboard shortcuts', group: 'Window' },
   { id: 'settings', keys: 'Ctrl+,', label: 'Settings', group: 'Window' },
@@ -178,6 +187,9 @@ export function isMac(): boolean {
   return /^Mac/i.test(nav?.platform ?? '')
 }
 
+/** The keys whose Ctrl is Control on a Mac too: with Command they are the system's. */
+const STAYS_ON_CONTROL: ReadonlySet<string> = new Set(['Tab', '`'])
+
 /**
  * On a Mac a shortcut's Ctrl is the Command key, and the Control key itself is left to the
  * terminal and the text box (Ctrl+A, Ctrl+E and so on). Reads a Cmd press as the Ctrl one the list
@@ -186,7 +198,8 @@ export function isMac(): boolean {
 function forPlatform(e: KeyPress, mac: boolean): KeyPress | null {
   if (!mac || (!e.ctrlKey && !e.metaKey)) return e
   // Moving between tabs stays on Control+Tab, as in Mac browsers: Cmd+Tab belongs to the system.
-  if (e.key === 'Tab') return e.ctrlKey && !e.metaKey ? e : null
+  // So does switching to the terminal, as in Mac editors: Cmd+` moves between an app's windows.
+  if (STAYS_ON_CONTROL.has(e.key)) return e.ctrlKey && !e.metaKey ? e : null
   // Shift+Cmd+S and Shift+Ctrl+S are both the page picker, on any platform.
   if (e.shiftKey && !e.altKey && e.ctrlKey !== e.metaKey && ascii(e) && e.key.toLowerCase() === 's') return e
   if (e.ctrlKey || !e.metaKey) return null
@@ -221,32 +234,46 @@ function orderedCombo(combo: string): string {
   return [...MODIFIER_ORDER.filter((m) => parts.includes(m)), key].join('+')
 }
 
+/** The modifiers' signs on a Mac, in the order its menus write them. */
+const MAC_SIGNS = [['Ctrl', '⌃'], ['Alt', '⌥'], ['Shift', '⇧'], ['Cmd', '⌘']] as const
+
+/** Each combination in a text, its modifiers as a Mac's menus write them: `Cmd+Shift+L` is `⇧⌘L`. */
+function withMacSigns(text: string): string {
+  return text.replace(/\b(?:(?:Ctrl|Cmd|Alt|Shift)\+)+(click|クリック)?/g, (combo, click?: string) => {
+    const held = combo.split('+')
+    const signs = MAC_SIGNS.filter(([name]) => held.includes(name)).map(([, sign]) => sign).join('')
+    return click ? `${signs}+${click}` : signs
+  })
+}
+
 /**
  * Keys as written in the list (or a text that names them), as this computer's keyboard names
- * them: on a Mac, Cmd for Ctrl, except Control+Tab, which stays. A list of choices
- * (`Ctrl+L / Cmd+L`) loses the ones that then read the same.
+ * them: on a Mac, the signs its menus use, with Command for Ctrl, except Control+Tab and
+ * Control+`, which stay. A list of choices (`Ctrl+L / Cmd+L`) loses the ones that then read the same.
  */
 export function keysForPlatform(text: string, mac: boolean = isMac()): string {
   if (!mac) return text
-  const named = text.replace(/\bCtrl\+(?!(Shift\+)?Tab\b)/g, 'Cmd+')
-  if (!named.includes(' / ')) return named
+  const named = text.replace(/\bCtrl\+(?!(Alt\+)?(Shift\+)?(Tab\b|`))/g, 'Cmd+')
+  if (!named.includes(' / ')) return withMacSigns(named)
   const seen = new Set<string>()
   return named.split(' / ').filter((one) => {
     const key = orderedCombo(one)
     if (seen.has(key)) return false
     seen.add(key)
     return true
-  }).join(' / ')
+  }).map(withMacSigns).join(' / ')
 }
 
 /**
  * The keys a press is, as the list writes them (`Ctrl+Shift+K`): on a Mac, Command is the list's
- * Ctrl, and Control (which the terminal keeps) counts for nothing but Control+Tab.
+ * Ctrl, and Control (which the terminal keeps) counts for nothing but Control+Tab
+ * and Control+`.
  */
 export function pressedKeys(e: Pick<KeyPress, 'key' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey'>, mac: boolean = isMac()): string {
   const key = e.key === 'Escape' ? 'Esc' : e.key === ' ' ? 'Space' : e.key.length === 1 ? e.key.toUpperCase() : e.key
-  const ctrl = mac ? e.metaKey || (e.ctrlKey && e.key === 'Tab') : e.ctrlKey
-  const cmd = !mac && e.metaKey
+  const asWritten = !mac || STAYS_ON_CONTROL.has(e.key)
+  const ctrl = asWritten ? e.ctrlKey : e.metaKey
+  const cmd = asWritten && e.metaKey
   return [ctrl && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', cmd && 'Cmd', key].filter(Boolean).join('+')
 }
 

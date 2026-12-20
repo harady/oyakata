@@ -448,6 +448,13 @@ test('sends a message with its images first', () => {
   })
 })
 
+test('tells that the tools of a turn are done, a subagent’s aside', () => {
+  const line = (more: object) => JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }] }, ...more })
+  assert.deepEqual(parseClaudeStreamLine(line({ parent_tool_use_id: null })), [{ kind: 'tools-done' }])
+  assert.deepEqual(parseClaudeStreamLine(line({ parent_tool_use_id: 'agent' })), [])
+  assert.deepEqual(parseClaudeStreamLine(JSON.stringify({ type: 'user', message: { role: 'user', content: 'words' } })), [])
+})
+
 test('sends an interrupt', () => {
   assert.deepEqual(JSON.parse(claudeInterruptLine('int-1')), { type: 'control_request', request_id: 'int-1', request: { subtype: 'interrupt' } })
 })
@@ -582,6 +589,11 @@ test('what the stream asks becomes the chat’s approval, and its answer goes ba
   assert.equal(JSON.parse(claudeStreamAnswerLine(plan, p, { behavior: 'plan', approve: false, feedback: 'No' })).response.response.behavior, 'deny')
   const b = claudeStreamApproval('a3', 's_1', bash)!
   assert.equal(b.toolName, 'Bash')
+  assert.equal(b.canExplainDenial, true)
+  assert.equal(q.canExplainDenial, undefined)
+  assert.equal(p.canExplainDenial, undefined)
+  const declined = claudeStreamAnswerLine(bash, b, { behavior: 'deny', reason: '  Show a diff first.  ' })
+  assert.deepEqual(JSON.parse(declined).response.response, { behavior: 'deny', message: 'Show a diff first.' })
   assert.deepEqual(JSON.parse(claudeStreamAnswerLine(bash, b, { behavior: 'allow' })).response.response, { behavior: 'allow', updatedInput: bash.input })
   // No answer (the app went, the turn ended) declines, so the agent does not wait.
   // It says that nobody answered, never that the user declined: only the user's own No says so.

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { commandKey, isTerminalYenKey, keysForPlatform, pressedKeys, pressesShortcut } from './keyboardShortcuts.ts'
+import { commandKey, isTerminalShiftEnter, isTerminalYenKey, keysForPlatform, pressedKeys, pressesShortcut } from './keyboardShortcuts.ts'
 import { closeOtherTabs, closeTabsBeside, findPane, matchShortcut, matchShortcutWith, normalizeKeyCombo, parseSettings, shortcutKeysTakenBy, updateSettings, validShortcutKeyChoices, pane, repeatsWhileHeld, SHORTCUTS, setPaneSession, tabsOf, type KeyPress, type LayoutNode } from './index.ts'
 
 // The checks that name no platform are of Ctrl keyboards. Node gives a navigator too, which on a Mac
@@ -14,6 +14,14 @@ test('the terminal remaps only the physical Yen key when it types an unmodified 
   assert.equal(isTerminalYenKey(yen), true)
   for (const change of [{ code: 'KeyY' }, { key: '|' }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }, { metaKey: true }, { isComposing: true }, { keyCode: 229 }]) {
     assert.equal(isTerminalYenKey({ ...yen, ...change }), false)
+  }
+})
+
+test('the terminal takes Shift+Enter alone as a new line, and leaves an input method its Enter', () => {
+  const shiftEnter = press('Enter', 'Enter', { ctrlKey: false, shiftKey: true })
+  assert.equal(isTerminalShiftEnter(shiftEnter), true)
+  for (const change of [{ shiftKey: false }, { key: 'a' }, { ctrlKey: true }, { altKey: true }, { metaKey: true }, { isComposing: true }, { keyCode: 229 }]) {
+    assert.equal(isTerminalShiftEnter({ ...shiftEnter, ...change }), false)
   }
 })
 
@@ -210,6 +218,18 @@ test('on a Mac tabs still move with Control+Tab, as in Mac browsers, and Cmd+Tab
   assert.equal(matchShortcut(tab({}), false), 'recentTab')
 })
 
+test('on a Mac the terminal is switched to with Control+`, and Cmd+` is left to the system', () => {
+  const tick = (mods: Partial<KeyPress>): KeyPress => press('`', 'Backquote', { ctrlKey: false, ...mods })
+  assert.equal(matchShortcut(tick({ ctrlKey: true }), true), 'terminalPane')
+  assert.equal(matchShortcut(tick({ ctrlKey: true, shiftKey: true }), true), 'terminalPane')
+  assert.equal(matchShortcut(tick({ metaKey: true }), true), null)
+  assert.equal(matchShortcut(tick({ ctrlKey: true }), false), 'terminalPane')
+  // Pressed for another shortcut, it is kept as written and found again.
+  assert.equal(pressedKeys(tick({ ctrlKey: true }), true), 'Ctrl+`')
+  assert.equal(normalizeKeyCombo(pressedKeys(tick({ metaKey: true }), true)), null)
+  assert.equal(matchShortcutWith(tick({ ctrlKey: true }), { jump: 'Ctrl+`' }, true), 'jump')
+})
+
 test('keys the box handles itself take Command on a Mac and Ctrl elsewhere', () => {
   const keys = (ctrlKey: boolean, metaKey: boolean) => ({ ctrlKey, metaKey })
   assert.equal(commandKey(keys(false, true), true), true)
@@ -219,22 +239,27 @@ test('keys the box handles itself take Command on a Mac and Ctrl elsewhere', () 
   assert.equal(commandKey(keys(false, true), false), false)
 })
 
-test('keys are shown as the keyboard names them: Cmd for Ctrl on a Mac, but Control+Tab', () => {
-  assert.equal(keysForPlatform('Ctrl+Shift+W', true), 'Cmd+Shift+W')
+test('keys are shown as the keyboard names them: on a Mac with its signs, Command for Ctrl but Control+Tab', () => {
+  assert.equal(keysForPlatform('Ctrl+Shift+W', true), '⇧⌘W')
   assert.equal(keysForPlatform('Ctrl+Shift+W', false), 'Ctrl+Shift+W')
-  assert.equal(keysForPlatform('Ctrl+Alt+1–9 / Ctrl+Alt+0', true), 'Cmd+Alt+1–9 / Cmd+Alt+0')
-  assert.equal(keysForPlatform('Ctrl+Tab', true), 'Ctrl+Tab')
-  assert.equal(keysForPlatform('Ctrl+Shift+Tab', true), 'Ctrl+Shift+Tab')
+  assert.equal(keysForPlatform('Ctrl+Alt+1–9 / Ctrl+Alt+0', true), '⌥⌘1–9 / ⌥⌘0')
+  assert.equal(keysForPlatform('Ctrl+Tab', true), '⌃Tab')
+  assert.equal(keysForPlatform('Ctrl+Shift+Tab', true), '⌃⇧Tab')
+  assert.equal(keysForPlatform('Ctrl+`', true), '⌃`')
+  assert.equal(keysForPlatform('Alt+M / Ctrl+Shift+I', true), '⌥M / ⇧⌘I')
+  assert.equal(keysForPlatform('Ctrl+-', true), '⌘-')
+  assert.equal(keysForPlatform('Ctrl+↵', true), '⌘↵')
+  assert.equal(keysForPlatform('F11', true), 'F11')
   // The choices the list writes for both keyboards become one.
-  assert.equal(keysForPlatform('Ctrl+L / Cmd+L', true), 'Cmd+L')
-  assert.equal(keysForPlatform('Ctrl+Shift+C / Shift+Cmd+C', true), 'Cmd+Shift+C')
+  assert.equal(keysForPlatform('Ctrl+L / Cmd+L', true), '⌘L')
+  assert.equal(keysForPlatform('Ctrl+Shift+C / Shift+Cmd+C', true), '⇧⌘C')
   assert.equal(keysForPlatform('Ctrl+Shift+C / Shift+Cmd+C', false), 'Ctrl+Shift+C / Shift+Cmd+C')
   // Inside words, as the tooltips give them (and their translations).
-  assert.equal(keysForPlatform('Ctrl+click to open', true), 'Cmd+click to open')
-  assert.equal(keysForPlatform('Ctrl+クリックで開く', true), 'Cmd+クリックで開く')
-  assert.equal(keysForPlatform('Send now (Ctrl+Shift+Enter)', true), 'Send now (Cmd+Shift+Enter)')
+  assert.equal(keysForPlatform('Ctrl+click to open', true), '⌘+click to open')
+  assert.equal(keysForPlatform('Ctrl+クリックで開く', true), '⌘+クリックで開く')
+  assert.equal(keysForPlatform('Send now (Ctrl+Shift+Enter)', true), 'Send now (⇧⌘Enter)')
   // Every row of the sheet reads once on a Mac.
-  for (const s of SHORTCUTS) assert.doesNotMatch(keysForPlatform(s.keys, true), /Ctrl\+(?!(Shift\+)?Tab)/)
+  for (const s of SHORTCUTS) assert.doesNotMatch(keysForPlatform(s.keys, true), /Ctrl|Cmd|Alt|Shift/)
 })
 
 test('a press is written as the list writes keys, with Command as its Ctrl on a Mac', () => {

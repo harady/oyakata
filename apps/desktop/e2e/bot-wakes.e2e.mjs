@@ -35,6 +35,11 @@ const until = async (test, ms = 20_000) => {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(150)) if (await test()) return true
   return false
 }
+// The app's own clock is moved past the minute the send limit counts, rather than waiting it out.
+const overTheMinute = () => app.evaluate(() => {
+  const now = Date.now
+  Date.now = () => now() + 61_000
+})
 const read = (file) => {
   try {
     return readFileSync(file, 'utf8')
@@ -93,8 +98,8 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
 writeFileSync(join(data, 'state.json'), JSON.stringify({
   version: 2,
   chosenPermissions: true,
-  sessions: [{ id: 's_plain', vendor: 'claude', title: 'Plain chat', view: 'chat', chatOnly: true, cwd: work, createdAt: 1 }],
-  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_0', sessionId: 's_plain' } }],
+  sessions: [{ id: 's_plain', vendor: 'claude', title: 'Plain chat', view: 'chat', chatOnly: true, cwd: work, createdAt: 1 }, { id: 's_auto', vendor: 'claude', title: 'Auto chat', view: 'chat', chatOnly: true, cwd: work, createdAt: 2, launch: { permission: 'auto' }, chosenPermission: 'auto' }],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'split', id: 'sp_0', direction: 'row', sizes: [0.5, 0.5], children: [{ kind: 'pane', id: 'p_0', sessionId: 's_plain' }, { kind: 'pane', id: 'p_1', sessionId: 's_auto' }] } }],
   activeWorkbenchId: 'wb_main',
   settings: { commands: { claude: `node "${join(data, 'stand-in.mjs')}"` } },
 }))
@@ -134,7 +139,6 @@ try {
   // Two messages, sent while its conversation is not running, are kept and given together.
   const first = await asPlain('session', 'send', '--to', 'News', 'The build is green.')
   check('a message to a bot not running is kept for it, saying so', first.ok === true && /^Kept for the bot "News": it is given what comes in for it together, within about 1 minute$/.test(first.message), JSON.stringify(first))
-  const firstSentAt = Date.now()
   const waited = await asPlain('session', 'send', '--to', 'News', '--wait', 'Answer me now.')
   check('a bot is not waited for (--wait): it is given messages later', waited.ok === false && /send without --wait/.test(waited.message), JSON.stringify(waited))
   const second = await asPlain('session', 'send', '--to', 'News', 'The docs are out.')
@@ -189,7 +193,7 @@ try {
   const deskInfo = async () => (await page.evaluate(() => window.oyakata.botWakes()))[desk.id]
   const deskNow = async () => (await page.evaluate(() => window.oyakata.bots())).find((b) => b.id === desk.id)
   // The minute of the messages above over first.
-  await sleep(Math.max(0, firstSentAt + 61_000 - Date.now()))
+  await overTheMinute()
   const started = Date.now()
   await asPlain('session', 'send', '--to', 'Desk', 'Fourth.')
   check('three failed wakes pause the bot', await until(async () => (await deskNow())?.paused === true, 60_000), `${JSON.stringify(await deskInfo())} after ${Math.round((Date.now() - started) / 1000)} s`)
@@ -245,7 +249,7 @@ try {
     Date.now = () => now() + 24 * 3_600_000
   })
   // The minute of the messages above over first.
-  await sleep(Math.max(0, started + 61_000 - Date.now()))
+  await overTheMinute()
   // The last one is given work as the new one is made ready (held there by the check).
   await app.evaluate(({ ipcMain }, folder) => {
     ipcMain.removeHandler('folder:missing')
@@ -284,6 +288,19 @@ try {
   await asPlain('session', 'send', '--to', 'News', 'Another day.')
   check('shown in a pane, it is given what comes in on a new day too', await until(() => heard(shownId).some((t) => t.includes('Another day.')), 30_000), JSON.stringify(heard(shownId)))
   check('and stays there', (await nextId()) === shownId && (await inPane()))
+
+  // A session that runs commands unasked sends to a bot only while none of its conversations may do more.
+  const autoFile = join(data, 'where-s_auto.json')
+  check('(the chat in Auto can use the app’s command)', await until(() => existsSync(autoFile), 30_000))
+  const auto = JSON.parse(read(autoFile))
+  const asAuto = async (...args) => (await fetch(auto.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: auto.session, args }) })).json()
+  const modes = async (permission) => page.evaluate(([id, p]) => window.oyakata.updateBot(id, { launch: { permission: p } }), [bot.id, permission])
+  await modes('manual')
+  const may = await asAuto('session', 'send', '--to', bot.homeSessionId, 'Within its mode.')
+  check('a chat in Auto sends to a bot that may do no more', may.ok === true, JSON.stringify(may))
+  await modes('bypassPermissions')
+  const mayNot = await asAuto('session', 'send', '--to', bot.homeSessionId, 'Past its mode.')
+  check('and not to one whose next conversation may do more', mayNot.ok === false && /may do more than this session/.test(mayNot.message), JSON.stringify(mayNot))
 } finally {
   await app.close().catch(() => {})
 }

@@ -107,7 +107,7 @@ export function useAgentUpdate(vendor: VendorId, command: string, installed: boo
  */
 export function useAgentCheck(
   vendor: VendorId,
-  command: string,
+  command: string | undefined,
   cwd?: string,
   light = false,
   account?: string,
@@ -116,7 +116,7 @@ export function useAgentCheck(
   const [round, setRound] = useState(0)
   const [reads, setReads] = useState(0)
   useEffect(() => {
-    if (!hasLaunchOptions(vendor)) {
+    if (command === undefined || !hasLaunchOptions(vendor)) {
       setCheck(null)
       return
     }
@@ -132,7 +132,7 @@ export function useAgentCheck(
     }
   }, [vendor, command, cwd, round, light, account])
   useEffect(() => {
-    if (!reads || !hasLaunchOptions(vendor)) return
+    if (!reads || command === undefined || !hasLaunchOptions(vendor)) return
     let live = true
     void window.oyakata.checkAgent(vendor, command, false, cwd, light, account).then((c) => live && setCheck(c))
     return () => {

@@ -1,5 +1,7 @@
 import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react'
-import { newSessionView, newId, type OpenChangeRequest, folderName, type SessionWorktree, newSessionDefaults, worktreeOptions, allowsSkippingPermissions, addFileTab, workbenchForSession, applyCliRequest, addStartedSession, isFolderIn, permissionChoices, sessionNewPermission, sessionNewRefusal, type CliReply, type SessionNewRequest, vendorById, type AppState, type Session } from '@oyakata/core'
+import { newSessionView, newId, type OpenChangeRequest, folderName, type SessionWorktree, newSessionDefaults, worktreeOptions, allowsSkippingPermissions, addFileTab, listFileTabs, workbenchForSession, applyCliRequest, addStartedSession, isFolderIn, permissionChoices, sessionNewPermission, sessionNewRefusal, type CliReply, type SessionNewRequest, vendorById, type AppState, type Session } from '@oyakata/core'
+import { EditorDocument } from '../editorDocument'
+import { startProblem } from '../missingAgent'
 import * as terminals from '../terminalPool'
 import { t } from '../i18n'
 import { noteOlderBase } from '../worktreeSetupBar'
@@ -19,6 +21,10 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
         }
         const current = stateRef.current
         if (!current) return window.oyakata.answerCli(id, { ok: false, message: 'oyakata: the app is still loading' })
+        if (request.kind === 'file-list') {
+          const reply = listFileTabs(current, sessionId, request.json, (path) => EditorDocument.find(path)?.dirty ?? false)
+          return window.oyakata.answerCli(id, reply)
+        }
         if (request.kind === 'open') {
           const { reply } = addFileTab(current, sessionId, request.file)
           if (reply.ok) update((s) => addFileTab(s, sessionId, request.file).state)
@@ -90,6 +96,8 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     const vendor = request.agent
     // A report is typed into the caller: in a shell, it would run as a command.
     if (request.report && caller.vendor === 'shell') return { ok: false, message: 'oyakata: --report tells an agent; this session is a shell' }
+    const problem = await startProblem(current.settings, vendor)
+    if (problem) return { ok: false, message: 'oyakata: ' + problem }
     const defaults = newSessionDefaults(current.settings, vendor)
     // It stays with the account of a caller of the same agent (see addStartedSession).
     const account = vendor === caller.vendor ? caller.account?.folder : undefined

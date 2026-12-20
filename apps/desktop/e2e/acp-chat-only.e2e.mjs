@@ -30,6 +30,8 @@ mkdirSync(work, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
 const sentLog = join(userData, 'sent.log')
+const finishRefusal = join(userData, 'finish-refusal')
+const askAgain = join(userData, 'ask-again')
 const historyFile = join(userData, 'history.json')
 const OPEN_COPY = 'ses_sampleCopy123'
 const OPEN_SESSION = 'ses_sampleOpenCode123'
@@ -113,10 +115,14 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
       update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Thinking' } })
       if (openCode && text === 'sign-in test') {
         out({ id: m.id, error: { code: -32000, message: 'Authentication required' } })
-      } else if (text === 'run') {
-        update({ sessionUpdate: 'tool_call', toolCallId: 'call_1', status: 'pending', kind: 'execute', title: 'echo hi > c.txt' })
-        asked.set(50, m.id)
-        out({ id: 50, method: 'session/request_permission', params: { sessionId, toolCall: { toolCallId: 'call_1', kind: 'execute', title: 'echo hi > c.txt', rawInput: { CommandLine: 'echo hi > c.txt' } }, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }] } })
+      } else if (text === 'run' || text === 'run again') {
+        const id = text === 'run' ? 50 : 51
+        if (id === 51) while (!existsSync(${JSON.stringify(askAgain)})) await new Promise((r) => setTimeout(r, 50))
+        const toolCallId = 'call_' + id
+        const title = id === 50 ? 'echo hi > c.txt' : 'echo bye > d.txt'
+        update({ sessionUpdate: 'tool_call', toolCallId, status: 'pending', kind: 'execute', title })
+        asked.set(id, m.id)
+        out({ id, method: 'session/request_permission', params: { sessionId, toolCall: { toolCallId, kind: 'execute', title, rawInput: { CommandLine: title } }, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }] } })
       } else if (text === 'draw') {
         // An image file read (its data comes back), and an image made (the file it was saved to).
         update({ sessionUpdate: 'tool_call', toolCallId: 'call_read', status: 'pending', kind: 'read', title: 'read_file' })
@@ -128,6 +134,7 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
         // Both are done without a word, as Grok and Antigravity do.
         out({ id: m.id, result: { stopReason: 'end_turn' } })
       } else if (text === 'refuse') {
+        while (!existsSync(${JSON.stringify(finishRefusal)})) await new Promise((r) => setTimeout(r, 50))
         out({ id: m.id, error: { code: -32603, message: 'Internal error', data: 'API error (status 403 Forbidden): permission-denied' } })
       } else if (m.params.prompt[0]?.text?.startsWith('Answer only the following side question')) {
         update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Aside: ' + text } })
@@ -142,7 +149,7 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
       const promptId = asked.get(m.id)
       asked.delete(m.id)
       const chose = m.result?.outcome?.optionId ?? 'cancelled'
-      update({ sessionUpdate: 'tool_call_update', toolCallId: 'call_1', status: chose === 'allow' ? 'completed' : 'failed', content: [{ type: 'content', content: { type: 'text', text: chose === 'allow' ? 'hi written' : 'Denied' } }] })
+      update({ sessionUpdate: 'tool_call_update', toolCallId: 'call_' + m.id, status: chose === 'allow' ? 'completed' : 'failed', content: [{ type: 'content', content: { type: 'text', text: chose === 'allow' ? 'hi written' : 'Denied' } }] })
       await reply(promptId, 'Ran it: ' + chose + '.')
     }
   }
@@ -290,6 +297,7 @@ try {
   await box.press('Enter')
   const allow = page.locator('.composer .approval').filter({ hasText: 'wants to use' })
   check('a permission request shows as an approval', await until(async () => (await allow.count()) === 1))
+  check('a choice of permission options offers no denial reason', !(await allow.getByRole('button', { name: 'Decline with reason' }).count()))
   check('with no terminal to show', (await allow.getByText('Show terminal').count()) === 0)
   await page.locator('.sidebar .side-turn').click()
   const turnBox = page.getByRole('dialog', { name: 'Your turn' })
@@ -298,6 +306,20 @@ try {
   await allow.getByRole('button', { name: 'Yes', exact: true }).click()
   check('allowing it answers with the agent’s own option', await until(() => sent().some((m) => m.id === 50 && m.result?.outcome?.optionId === 'allow')))
   check('the tool call shows, and the reply', await until(async () => (await list.innerText()).includes('Ran it: allow.')))
+  await idle(page)
+
+  await box.fill('run again')
+  await box.press('Enter')
+  await page.locator('.composer .stop').waitFor()
+  await box.fill('after declining a tool')
+  await box.press('Enter')
+  await page.locator('.chat-sent-card', { hasText: 'after declining a tool' }).waitFor()
+  writeFileSync(askAgain, '')
+  await allow.getByRole('button', { name: 'No', exact: true }).click()
+  check('declining a tool does not pause the queue after a successful turn', await until(async () => {
+    const log = await list.innerText()
+    return log.includes('Ran it: deny.') && log.includes('Got it: after declining a tool.')
+  }))
   await idle(page)
 
   // The images a tool gave show in the chat: the one it read from the app's own copy, the one it made from the file it was saved to.
@@ -319,10 +341,19 @@ try {
   await idle(page)
   await box.fill('refuse')
   await box.press('Enter')
-  check('a refused turn shows the reason, not only "Internal error"', await until(async () => (await list.innerText()).includes('permission-denied')), await list.innerText())
-  await idle(page)
+  await page.locator('.composer .stop').waitFor()
   await box.fill('after refusal')
   await box.press('Enter')
+  const afterRefusal = page.locator('.chat-sent-card').filter({ hasText: 'after refusal' })
+  await afterRefusal.waitFor()
+  writeFileSync(finishRefusal, '')
+  check('a refused turn shows the reason, not only "Internal error"', await until(async () => (await list.innerText()).includes('permission-denied')), await list.innerText())
+  await idle(page)
+  const resume = page.locator('.composer-note').getByRole('button', { name: 'Resume', exact: true })
+  await resume.waitFor()
+  check('a failed prompt leaves its follow-up editable until resumed', await afterRefusal.getByRole('button', { name: 'Edit' }).isVisible() &&
+    !sent().some((m) => m.method === 'session/prompt' && m.params.prompt.some((p) => p.text === 'after refusal')))
+  await resume.click()
   check('a message sent after it is answered', await until(async () => (await list.innerText()).includes('Got it: after refusal.')))
   await idle(page)
   await page.waitForTimeout(9000)
@@ -496,7 +527,7 @@ try {
   check('its status is done again', await idle(page))
 
   // From the New session page, Antigravity starts as a chat with no terminal too.
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const draft = page.locator('.new-page')
   await draft.waitFor()
   // Grok Build's chat carries plan (a mode) and never asking (a flag): the page offers no other.
@@ -538,7 +569,7 @@ try {
   check('reopening preserves the exact order of mid-turn queued and attached messages',
     rq1 >= 0 && rq1 < rr1 && rr1 < rq2 && rq2 < rr2 && rr2 < ra && ra < rra)
 
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const openDraft = page.locator('.new-page')
   await openDraft.getByRole('radio', { name: /OpenCode/ }).click()
   await openDraft.locator('[aria-label="Folder"] .pick-item').first().click()

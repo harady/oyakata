@@ -42,6 +42,8 @@ const api: OyakataApi = {
   quitAsking: () => ipcRenderer.invoke('app:quit-asking'),
   answerQuit: (answer) => ipcRenderer.send('app:quit-answer', answer),
   checkForUpdates: () => ipcRenderer.send('update:check'),
+  downloadUpdate: () => ipcRenderer.send('update:download'),
+  setUpdateMode: (mode) => ipcRenderer.send('update:mode', mode),
   setUpdateFolder: (folder) => ipcRenderer.send('update:folder', folder),
   setInstallUpdatesOnQuit: (on) => ipcRenderer.send('update:installOnQuit', on),
   setUpdateChannel: (channel) => ipcRenderer.send('update:channel', channel),
@@ -176,6 +178,11 @@ const api: OyakataApi = {
     ipcRenderer.on('tab:dragged', handler)
     return () => ipcRenderer.removeListener('tab:dragged', handler)
   },
+  onOpenSettings: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('settings:open', handler)
+    return () => ipcRenderer.removeListener('settings:open', handler)
+  },
   onPutBack: (listener) => {
     ipcRenderer.on('window:put-back', listener)
     return () => ipcRenderer.removeListener('window:put-back', listener)
@@ -198,6 +205,7 @@ const api: OyakataApi = {
   },
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
   createScratchFolder: () => ipcRenderer.invoke('scratch:create'),
+  agentMissing: (vendor, command, refresh) => ipcRenderer.invoke('agent:missing', vendor, command, refresh === true),
   checkAgent: (vendor, command, force, cwd, light, account) => ipcRenderer.invoke('agent:check', vendor, command, force === true, cwd, light === true, account),
   agentUpdate: (vendor) => ipcRenderer.invoke('agent:update', vendor),
   homeFolder: () => ipcRenderer.invoke('agent:home-folder'),
@@ -205,7 +213,7 @@ const api: OyakataApi = {
   findAgents: (commands, force) => ipcRenderer.invoke('agent:find', commands, force === true),
   hasWindowsWslShell: () => ipcRenderer.invoke('shell:wsl-available'),
   findGitBash: () => ipcRenderer.invoke('shell:git-bash-path'),
-  readUsage: (commands, force, refreshAgy, accounts) => ipcRenderer.invoke('usage:read', commands, force === true, refreshAgy === true, accounts),
+  readUsage: (commands, force, refreshAgy, accounts, hidden) => ipcRenderer.invoke('usage:read', commands, force === true, refreshAgy === true, accounts, hidden),
   onUsage: (listener) => {
     const handler = (_e: IpcRendererEvent, list: VendorUsage[]) => listener(list)
     ipcRenderer.on('usage:changed', handler)
@@ -278,6 +286,11 @@ const api: OyakataApi = {
     ipcRenderer.on('browser:shortcut', listener)
     return () => ipcRenderer.removeListener('browser:shortcut', listener)
   },
+  onBrowserAudible: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, guestId: number, audible: boolean) => cb(guestId, audible)
+    ipcRenderer.on('browser:audible', listener)
+    return () => ipcRenderer.removeListener('browser:audible', listener)
+  },
   setBrowserShortcutKeys: (choices) => ipcRenderer.send('browser:shortcut-keys', choices),
   onBrowserReopen: (cb) => {
     const listener = () => cb()
@@ -310,8 +323,9 @@ const api: OyakataApi = {
   worktreeHasChanges: (root, path) => ipcRenderer.invoke('worktree:has-changes', root, path),
   listWorktrees: (folder) => ipcRenderer.invoke('worktree:list', folder),
   worktreeOf: (folder) => ipcRenderer.invoke('worktree:of', folder),
-  codexWorktreePlan: (sessionId, target) => ipcRenderer.invoke('codex:worktree-plan', sessionId, target),
-  moveCodexWorktree: (sessionId, target, revision) => ipcRenderer.invoke('codex:move-worktree', sessionId, target, revision),
+  workLocationPlan: (sessionId, target) => ipcRenderer.invoke('work-location:plan', sessionId, target),
+  changeWorkLocation: (sessionId, target, revision) => ipcRenderer.invoke('work-location:change', sessionId, target, revision),
+  gitMissing: () => ipcRenderer.invoke('git:missing'),
   gitHead: (folder) => ipcRenderer.invoke('folder:head', folder),
   missingFolders: (folders) => ipcRenderer.invoke('folder:missing', folders),
   branchChanges: (folder, scope, comparison) => ipcRenderer.invoke('changes:list', folder, scope, comparison),
@@ -321,6 +335,7 @@ const api: OyakataApi = {
   githubRepositoryOf: (folder) => ipcRenderer.invoke('changes:github-repository', folder),
   commitStagedChanges: (folder, revision, message) => ipcRenderer.invoke('changes:commit', folder, revision, message),
   pushChangesBranch: (folder, revision) => ipcRenderer.invoke('changes:push', folder, revision),
+  pullChangesBranch: (folder, revision) => ipcRenderer.invoke('changes:pull', folder, revision),
   previewChangesPullRequest: (folder, revision) => ipcRenderer.invoke('changes:preview-pr', folder, revision),
   publishChangesPullRequest: (folder, revision, draft) => ipcRenderer.invoke('changes:create-pr', folder, revision, draft),
   draftChangesText: (folder, revision, kind, sessionId, base) => ipcRenderer.invoke('changes:draft-text', folder, revision, kind, sessionId, base),
@@ -452,6 +467,7 @@ const api: OyakataApi = {
   answerAgentBrowserOpen: (id, guestId) => ipcRenderer.send('agentbrowser:opened', id, guestId),
   spawn: (req) => ipcRenderer.invoke('pty:spawn', req),
   adoptable: (sessionId) => ipcRenderer.invoke('host:adoptable', sessionId),
+  agentEnded: (sessionId) => ipcRenderer.invoke('host:agent-ended', sessionId),
   keepOnlySessions: (sessionIds) => ipcRenderer.send('host:keep-only', sessionIds),
   write: (sessionId, data) => ipcRenderer.send('pty:write', sessionId, data),
   resize: (sessionId, cols, rows) => ipcRenderer.send('pty:resize', sessionId, cols, rows),
@@ -520,7 +536,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('stream:event', handler)
   },
   onAgentStatus: (listener) => {
-    const handler = (_e: IpcRendererEvent, sessionId: string, status: SessionStatus, source: StatusSource) => listener(sessionId, status, source)
+    const handler = (_e: IpcRendererEvent, sessionId: string, status: SessionStatus, source: StatusSource, awaitResult?: boolean) => listener(sessionId, status, source, awaitResult)
     ipcRenderer.on('agent:status', handler)
     return () => ipcRenderer.removeListener('agent:status', handler)
   },

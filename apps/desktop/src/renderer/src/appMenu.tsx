@@ -76,7 +76,8 @@ export function AppMenu(props: {
         { label: t('Zoom out'), keys: 'Ctrl+-', run: win('zoomOut') },
         { label: t('Actual size'), keys: 'Ctrl+0', run: win('resetZoom') },
         'separator',
-        { label: t('Full screen'), keys: 'F11', run: win('fullScreen') },
+        { label: t('Full screen'), // macOS keeps F11 for showing the desktop; the menu at the top of the screen has its usual keys.
+          keys: isMac() ? '⌃⌘F' : 'F11', run: win('fullScreen') },
         'separator',
         { label: t('Reload'), run: win('reload') },
         { label: t('Developer tools'), keys: 'F12', run: win('devTools') },
@@ -196,6 +197,11 @@ export function AppMenu(props: {
   )
 }
 
+/** Whether a dialog or palette is open, which keys then act on. */
+export function hasOverlay(): boolean {
+  return document.querySelector('dialog:modal, .modal-backdrop, .palette-overlay') !== null
+}
+
 /** The window's own shortcuts, which go to the main process. */
 const WINDOW_ACTIONS: Partial<Record<ShortcutId, MenuAction>> = {
   zoomIn: 'zoomIn',
@@ -215,7 +221,6 @@ export function useAppShortcuts(actions: Partial<Record<ShortcutId, (key?: strin
   const ref = useRef(actions)
   ref.current = actions
   useEffect(() => {
-    const hasOverlay = () => document.querySelector('dialog:modal, .modal-backdrop, .palette-overlay') !== null
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement && e.target.hasAttribute('data-shortcut-capture')) return
       const id = matchAppShortcut(e)

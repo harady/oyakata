@@ -486,6 +486,7 @@ button.p-branch:hover { text-decoration: underline; }
 .changes-file.viewed .changes-file-row { opacity: 0.6; }
 .changes-viewed-count { margin-left: 6px; }
 .changes-publish-actions, .changes-publish-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.changes-publish-actions .primary.mini { background: var(--accent); color: var(--on-accent); border: 0; font-weight: 700; }
 .changes-publish-dialog form { display: grid; gap: 8px; }
 .changes-publish-dialog label { display: grid; gap: 4px; }
 .changes-publish-dialog input, .changes-publish-dialog textarea { width: 100%; box-sizing: border-box; }
@@ -655,14 +656,14 @@ button.p-branch:hover { text-decoration: underline; }
 .session-resources th:first-child { width: 60%; }
 .session-resources td:last-child { font-variant-numeric: tabular-nums; }
 .session-resources td button, .session-resource-folder { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.codex-worktree { color: var(--ink); }
-.codex-worktree::backdrop { background: var(--backdrop); }
-.codex-worktree label { display: grid; gap: 6px; }
-.codex-worktree select { width: 100%; }
-.codex-worktree dl { display: grid; gap: 12px; }
-.codex-worktree dt { font-weight: 600; }
-.codex-worktree dd { margin: 3px 0 0; overflow-wrap: anywhere; }
-.codex-worktree footer { display: flex; justify-content: flex-end; gap: 8px; }
+.work-location { color: var(--ink); }
+.work-location::backdrop { background: var(--backdrop); }
+.work-location label { display: grid; gap: 6px; }
+.work-location select { width: 100%; }
+.work-location dl { display: grid; gap: 12px; }
+.work-location dt { font-weight: 600; }
+.work-location dd { margin: 3px 0 0; overflow-wrap: anywhere; }
+.work-location footer { display: flex; justify-content: flex-end; gap: 8px; }
 .create-bot { color: var(--ink); }
 .create-bot::backdrop { background: var(--backdrop); }
 .create-bot label, .create-bot-folders { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; font-size: 12px; color: var(--muted); }
@@ -1084,6 +1085,11 @@ button.p-branch:hover { text-decoration: underline; }
 /* A rule to remember can be long: its button wraps inside a narrow card. */
 .approval-actions > button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .approval-actions > button[data-prefix] { white-space: pre-wrap; }
+.approval-no { display: inline-flex; }
+.approval-no .mini:not(:only-child):first-child { border-radius: 6px 0 0 6px; }
+.approval-no .mini + .mini { border-radius: 0 6px 6px 0; border-left: 0; min-width: 26px; }
+.approval-no .mini:hover { background: var(--off-soft); }
+.approval-reason { display: flex; flex-direction: column; gap: 6px; }
 .approval-terminal { margin-left: auto; font-size: 12px; }
 /* Messages sent while the agent works, held above the box until it takes them in. */
 .chat-sent { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -1099,6 +1105,7 @@ button.p-branch:hover { text-decoration: underline; }
 .setup-ask-command { flex-basis: 100%; order: 1; margin: 0; max-height: 9em; overflow: auto; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); font: 12px ui-monospace, Consolas, monospace; font-weight: 400; white-space: pre-wrap; }
 .sign-in-bar.setup-ask button { order: 2; }
 .sign-in-bar.usage-limit { background: var(--side); color: var(--ink); font-weight: 400; }
+.sign-in-bar.login-ending { font-weight: 700; }
 .sign-in-bar.signed-in { background: var(--side); color: var(--ink); }
 .setup-row .setup-command { flex: 1; width: 220px; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; background: var(--panel); color: inherit; }
 .chat-sent-card.lost { border-color: var(--warn); }
@@ -1295,6 +1302,9 @@ button.p-branch:hover { text-decoration: underline; }
 .tab-x { border: 0; background: transparent; color: var(--muted); padding: 0 3px; border-radius: 4px; line-height: 16px; visibility: hidden; }
 .tab.on .tab-x, .tab:hover .tab-x { visibility: visible; }
 .tab-x:hover { background: var(--off-soft); color: var(--ink); }
+/* In the place of a page's globe: bigger to press, without pushing the title. */
+.tab-sound { flex: 0 0 auto; display: grid; place-items: center; width: 20px; height: 18px; margin: 0 -4px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; }
+.tab-sound:hover { background: var(--off-soft); color: var(--ink); }
 
 /* Usage bar along the bottom left of the window. */
 .usage-bar { position: relative; display: flex; justify-content: flex-start; align-items: center; gap: 8px; min-height: 24px; padding: 0 8px; border-top: 1px solid var(--line); background: var(--side); font-size: 11px; container-type: inline-size; }
@@ -1398,6 +1408,9 @@ button.p-branch:hover { text-decoration: underline; }
 .agent-add input { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font-family: Consolas, monospace; }
 .other-agents .pick-item { cursor: default; }
 .pi-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+/* An agent's note goes under its name where both do not fit, so the name stays readable. */
+.pick-item.agent .pi-text { flex-flow: row wrap; align-items: baseline; column-gap: 8px; }
+.pick-item.agent .pi-label { flex: 1 0 auto; max-width: 100%; }
 .pi-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pi-detail { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
 .pi-hint { font-size: 11px; color: var(--muted); white-space: nowrap; }
@@ -1543,7 +1556,7 @@ button.p-branch:hover { text-decoration: underline; }
 .question-option-detail { font-size: 12px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; text-align: start; }
 .question-other { margin-top: 6px; width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 8px; background: var(--field); padding: 5px 10px; font: inherit; resize: none; }
 .plan-text { max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--field); padding: 8px 12px; margin: 6px 0; }
-.plan-feedback textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 8px; background: var(--field); padding: 6px 10px; font: inherit; resize: vertical; }
+.plan-feedback textarea, .approval-reason textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 8px; background: var(--field); padding: 6px 10px; font: inherit; resize: vertical; }
 
 /* The agent's task list above the message box. */
 .task-panel { border: 1px solid var(--line); border-radius: 8px; background: var(--side); padding: 4px 10px; font-size: 13px; }
@@ -1725,6 +1738,7 @@ button.p-branch:hover { text-decoration: underline; }
 .pane-account { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
 .options-chip.account-chip.on, .options-chip.worktree-chip.on { background: var(--off-soft); border-color: var(--line); color: var(--ink); }
 .branch-icon { vertical-align: -1px; }
+.plus-icon { vertical-align: -.13em; }
 .options-chip.worktree-chip:disabled { opacity: .45; cursor: default; }
 /* Sessions that finished or asked for the user while they were not looking: bold, in the list and on the tab. */
 .session.unread .s-title, .tab.unread .tab-title { font-weight: 700; color: var(--ink); }

@@ -24,6 +24,8 @@ test('oyakata guide prints the guide, and help points to it', () => {
   assert.match(guide.message, /## Run one task on several agents\n[\s\S]*--agent codex --worktree new [^\n]*--report\n/)
   const agents = `<${SESSION_NEW_AGENTS.join('|')}>`
   assert.ok(guide.message.includes(`session new --agent ${agents}`), 'guide lists the new-session agents')
+  assert.ok(guide.message.includes('oyakata file list [--json]'))
+  assert.ok(CLI_HELP.includes('file list [--json]'))
   assert.ok(CLI_HELP.includes(`session new --agent ${agents}`))
   assert.match(CLI_HELP, /\n {2}guide {21}How to work with the other sessions/)
 })
@@ -39,6 +41,7 @@ test('the Claude Code plugin: a manifest named oyakata and one skill, its descri
   // The description is a JSON string, which YAML reads as a double-quoted one.
   const description = JSON.parse(/^description: (.*)$/m.exec(front[1]!)![1]!)
   assert.equal(description, GUIDE_SKILL_DESCRIPTION)
+  assert.match(description, /oyakata file list/)
   // Claude Code cuts a skill's description in its listing at 1,536 characters.
   assert.ok(GUIDE_SKILL_DESCRIPTION.length < 1536, String(GUIDE_SKILL_DESCRIPTION.length))
   assert.ok(skill.endsWith(OYAKATA_GUIDE))

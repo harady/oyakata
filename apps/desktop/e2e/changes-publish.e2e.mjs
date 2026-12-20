@@ -2,7 +2,7 @@
 // GitHub pull request against a stand-in. All repositories, data and accounts are temporary.
 import { _electron as electron } from 'playwright-core'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -54,12 +54,20 @@ git(repo, ['config', 'core.hooksPath', hooks])
 writeFileSync(commitMsg, '#!/bin/sh\nif grep -q "Rejected commit" "$1"; then\n  echo "Fixture rejected the message" >&2\n  exit 1\nfi\n')
 chmodSync(commitMsg, 0o755)
 writeFileSync(pulls, '[]')
+// Claude Code, as a stand-in that only stays alive: the session is there to receive a message in its box.
+writeFileSync(join(userData, 'fake-claude.mjs'), `const args = process.argv.slice(2)
+if (args.includes('--version')) { console.log('2.1.333 (Claude Code)'); process.exit(0) }
+if (args[0] === 'auth') { console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' })); process.exit(0) }
+setInterval(() => {}, 1000)
+`)
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2, chosenPermissions: true,
   sessions: [{ id: 's_work', vendor: 'shell', cwd: repo, title: 'Work checkout', createdAt: 1 },
-    { id: 's_empty', vendor: 'shell', cwd: emptyRepo, title: 'First checkout', createdAt: 2 }],
-  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_work', tabs: ['s_work', 's_empty'] } }],
+    { id: 's_empty', vendor: 'shell', cwd: emptyRepo, title: 'First checkout', createdAt: 2 },
+    { id: 's_agent', vendor: 'claude', cwd: repo, title: 'Agent chat', createdAt: 3, view: 'chat', chatOnly: true }],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_work', tabs: ['s_work', 's_empty', 's_agent'] } }],
   activeWorkbenchId: 'wb_main',
+  settings: { commands: { claude: process.platform === 'win32' ? `node "${join(userData, 'fake-claude.mjs')}"` : `node '${join(userData, 'fake-claude.mjs')}'` } },
 }))
 
 const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: {
@@ -74,6 +82,14 @@ const check = (name, ok) => {
 const published = (oid, login = 'fixture-author', base = 'main') =>
   writeFileSync(fixture, JSON.stringify({ login, repo: 'example/test-app', published: oid, base, url: 'https://github.com/example/test-app/pull/42' }))
 const commits = (cwd) => git(cwd, ['rev-parse', 'HEAD'])
+const until = async (what, fn, ms = 15_000) => {
+  const end = Date.now() + ms
+  while (Date.now() < end) {
+    if (await fn().catch(() => false)) return
+    await new Promise((done) => setTimeout(done, 150))
+  }
+  throw new Error('Did not show: ' + what)
+}
 const reads = () => existsSync(writesPath) ? readFileSync(writesPath, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []
 
 try {
@@ -88,6 +104,11 @@ try {
   await stage('picked.txt').waitFor({ state: 'detached' })
   writeFileSync(join(repo, 'picked.txt'), 'working after stage\n')
   const old = commits(repo)
+  const next = sidebar.locator('[data-publish-next]')
+  await next.getByText('Commit', { exact: true }).waitFor()
+  check('uncommitted changes make Commit the one main button, and the other actions stay', await next.count() === 1 &&
+    await sidebar.getByRole('button', { name: 'Push…', exact: true }).isVisible() &&
+    await sidebar.getByRole('button', { name: 'Create pull request…', exact: true }).isVisible())
   const commit = sidebar.getByRole('button', { name: 'Commit…', exact: true })
   const commitDialog = page.getByRole('dialog', { name: 'Commit staged changes' })
   const message = commitDialog.getByRole('textbox', { name: 'Commit message' })
@@ -107,6 +128,24 @@ try {
   await commitDialog.getByRole('alert').getByText(/Fixture rejected the message/).waitFor()
   check('a Git hook rejection preserves both the head and the typed message', commits(repo) === old &&
     await message.inputValue() === 'Rejected commit')
+  // The same refusal, in a chat session of this folder: its agent can be asked to fix what the hook found.
+  await commitDialog.getByRole('button', { name: 'Cancel' }).click()
+  await page.locator('.pane .tab-title', { hasText: /^Agent chat$/ }).click()
+  await commit.click()
+  await message.fill('Rejected commit')
+  await commitDialog.getByRole('button', { name: 'Commit', exact: true }).click()
+  await commitDialog.getByRole('alert').getByText(/Fixture rejected the message/).waitFor()
+  await commitDialog.getByRole('button', { name: 'Ask the agent to fix this' }).click()
+  await commitDialog.waitFor({ state: 'hidden' })
+  const asked = page.locator('.composer textarea')
+  await asked.waitFor()
+  await until('the message for the agent', async () => (await asked.inputValue()).includes('Fixture rejected the message'))
+  const draft = await asked.inputValue()
+  check('the hook output and the rule not to bypass it are put in the agent\'s box, unsent', commits(repo) === old &&
+    draft.includes('Do not bypass the check') && draft.includes('Output of the failed commit'))
+  await asked.fill('')
+  await page.locator('.pane .tab-title', { hasText: /^Work checkout$/ }).click()
+  await commit.click()
   await message.fill('Commit the staged version\n\nFrom the changes panel.')
   await commitDialog.getByRole('button', { name: 'Commit', exact: true }).click()
   await sidebar.getByText('Commit created.', { exact: true }).waitFor()
@@ -117,7 +156,13 @@ try {
     readFileSync(join(repo, 'picked.txt'), 'utf8') === 'working after stage\n')
   check('the multiline commit message is used', git(repo, ['show', '-s', '--format=%B']).includes('From the changes panel.'))
 
-  await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
+  // Nothing is left to commit, so the push is what comes next.
+  writeFileSync(join(repo, 'picked.txt'), 'chosen\n')
+  writeFileSync(join(repo, 'private.txt'), 'base\n')
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await next.getByText('Push', { exact: true }).waitFor()
+  check('after the commit, Push is the one main button and it opens the push', await next.count() === 1)
+  await next.click()
   const push = page.getByRole('dialog', { name: 'Push branch to origin' })
   await push.getByText(/Push feature\/publish-example to origin/).waitFor()
   check('push waits for confirmation and presents the destination', (await push.textContent()).includes('bare origin') &&
@@ -164,6 +209,7 @@ try {
   await sidebar.getByText('Branch pushed to origin.', { exact: true }).waitFor()
   check('only the chosen branch was pushed to the temporary origin', git(origin, ['for-each-ref', '--format=%(refname)']) === headRef &&
     git(origin, ['rev-parse', headRef]) === committed)
+  await until('no main button once everything is pushed', async () => (await next.count()) === 0)
   git(userData, ['clone', '-q', '-b', branch, origin, other])
   git(other, ['config', 'user.name', 'Other Developer'])
   git(other, ['config', 'user.email', 'other@example.com'])
@@ -180,6 +226,9 @@ try {
   // This origin exercises URL parsing. GitHub and remote network transport are both stood in for.
   git(repo, ['remote', 'set-url', 'origin', 'https://github.com/example/test-app.git'])
   published('0'.repeat(40))
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await sidebar.locator('[data-publish-next="pr"]').waitFor()
+  check('a pushed branch with no pull request makes Create pull request the one main button', await next.count() === 1)
   const create = sidebar.getByRole('button', { name: 'Create pull request…', exact: true })
   const pr = page.getByRole('dialog', { name: 'Create pull request' })
   await create.click()
@@ -212,6 +261,103 @@ try {
   check('the approved title and description reach the stand-in for the exact repo and account', reads().length === 1 &&
     reads()[0].login === 'fixture-author' && reads()[0].repo === 'example/test-app' && reads()[0].head === branch &&
     reads()[0].title === 'Publish selected changes' && reads()[0].body.includes('\n\nThe second paragraph.'))
+
+  // Pull needs a branch that origin has moved on: it only fast-forwards, and refuses anything else.
+  git(repo, ['remote', 'set-url', 'origin', origin])
+  git(repo, ['fetch', '-q', 'origin'])
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await next.getByText('Pull', { exact: true }).waitFor()
+  check('origin having a new commit makes Pull the one main button', await next.count() === 1)
+  await next.click()
+  await sidebar.getByText('Pulled the new commits from origin.', { exact: true }).waitFor()
+  check('Pull fast-forwards to origin\'s commit', commits(repo) === remoteHead)
+  git(other, ['commit', '--allow-empty', '-qm', 'Advance the remote again'])
+  git(other, ['push', '-q', 'origin', branch])
+  git(repo, ['commit', '--allow-empty', '-qm', 'A local commit'])
+  const diverged = commits(repo)
+  git(repo, ['fetch', '-q', 'origin'])
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await next.getByText('Pull', { exact: true }).waitFor()
+  await next.click()
+  await sidebar.getByRole('alert').getByText(/Origin has different commits/).waitFor()
+  check('Pull refuses diverged commits and leaves the branch as it was, with no merge', commits(repo) === diverged &&
+    git(repo, ['rev-list', '--merges', '-n', '1', 'HEAD']) === '')
+  git(repo, ['reset', '-q', '--hard', remoteHead])
+
+  // Pull is always there, and checks origin itself: nothing has fetched here yet.
+  const advance = (name, text) => {
+    writeFileSync(join(other, name), text)
+    git(other, ['add', name])
+    git(other, ['commit', '-qm', 'Change ' + name])
+    git(other, ['push', '-q', 'origin', branch])
+    return commits(other)
+  }
+  const pullButton = sidebar.getByRole('button', { name: 'Pull', exact: true })
+  const settle = async () => { await page.evaluate(() => window.dispatchEvent(new Event('focus'))) }
+  git(repo, ['fetch', '-q', 'origin'])
+  git(repo, ['reset', '-q', '--hard', 'refs/remotes/origin/' + branch])
+  const fresh = advance('fresh.txt', 'fresh\n')
+  await settle()
+  // The reset moved HEAD: let the panel read the new state before pressing Pull.
+  await new Promise((done) => setTimeout(done, 2000))
+  await pullButton.waitFor()
+  check('a branch origin has moved on, not yet fetched, still offers Pull (not as the main button)',
+    await next.getByText('Pull', { exact: true }).count() === 0)
+  await pullButton.click()
+  await sidebar.getByText('Pulled the new commits from origin.', { exact: true }).waitFor({ timeout: 8000 }).catch(async (error) => {
+    throw new Error('Pull did not report success: ' + (await sidebar.getByRole('alert').allTextContents()).join(' | '), { cause: error })
+  })
+  check('Pull fetches origin itself and brings in the new commit', commits(repo) === fresh)
+
+  // A local file Git ignores is not overwritten by an incoming file of the same name.
+  mkdirSync(join(repo, '.git', 'info'), { recursive: true })
+  writeFileSync(join(repo, '.git', 'info', 'exclude'), 'ignored.txt\n')
+  writeFileSync(join(repo, 'ignored.txt'), 'local only\n')
+  const beforeIgnored = commits(repo)
+  advance('ignored.txt', 'from origin\n')
+  await settle()
+  await pullButton.click()
+  await sidebar.getByRole('alert').waitFor()
+  check('Pull refuses to overwrite an ignored local file', commits(repo) === beforeIgnored &&
+    readFileSync(join(repo, 'ignored.txt'), 'utf8') === 'local only\n')
+  rmSync(join(repo, 'ignored.txt'))
+  writeFileSync(join(repo, '.git', 'info', 'exclude'), '')
+  await pullButton.click()
+  await sidebar.getByText('Pulled the new commits from origin.', { exact: true }).waitFor()
+
+  // merge.autoStash=true must not turn a clash into a half-applied pull.
+  git(repo, ['config', 'merge.autoStash', 'true'])
+  writeFileSync(join(repo, 'picked.txt'), 'local edit\n')
+  const beforeStash = commits(repo)
+  advance('picked.txt', 'remote edit\n')
+  await settle()
+  await pullButton.click()
+  await sidebar.getByRole('alert').waitFor()
+  check('Pull with autostash configured refuses a clashing edit: no move, no stash, edit kept', commits(repo) === beforeStash &&
+    git(repo, ['stash', 'list']) === '' && readFileSync(join(repo, 'picked.txt'), 'utf8') === 'local edit\n')
+  git(repo, ['checkout', '--', 'picked.txt'])
+  git(repo, ['config', '--unset', 'merge.autoStash'])
+  await pullButton.click()
+  await sidebar.getByText('Pulled the new commits from origin.', { exact: true }).waitFor()
+
+  // A checked state is bound to the address Pull reads from, not only the one Push writes to.
+  git(repo, ['remote', 'set-url', '--push', 'origin', origin])
+  const checked = await page.evaluate((folder) => window.oyakata.changesPublishState(folder), repo)
+  const beforeUrl = commits(repo)
+  advance('elsewhere.txt', 'from the first origin\n')
+  git(repo, ['remote', 'set-url', 'origin', changedOrigin])
+  const stale = await page.evaluate(([folder, revision]) => window.oyakata.pullChangesBranch(folder, revision), [repo, checked.revision])
+  check('changing only the fetch address makes an earlier check stale, and nothing is brought in', stale.ok === false && commits(repo) === beforeUrl)
+  git(repo, ['remote', 'set-url', 'origin', origin])
+  git(repo, ['config', '--unset', 'remote.origin.pushurl'])
+
+  // Two fetch addresses cannot be checked, so Pull does not fetch from either.
+  git(repo, ['remote', 'set-url', '--add', 'origin', changedOrigin])
+  const several = await page.evaluate((folder) => window.oyakata.changesPublishState(folder), repo)
+  const beforeSeveral = commits(repo)
+  const refused = await page.evaluate(([folder, revision]) => window.oyakata.pullChangesBranch(folder, revision), [repo, several?.revision ?? ''])
+  check('with several fetch addresses Pull is refused before fetching', refused.ok === false && commits(repo) === beforeSeveral)
+  git(repo, ['config', '--replace-all', 'remote.origin.url', origin])
 
   await page.locator('.pane .tab-title', { hasText: /^First checkout$/ }).click()
   await scope.selectOption('unstaged')

@@ -5,6 +5,8 @@ import {
   addWorkbench,
   moveSession,
   createInitialState,
+  applyCodexThreadNames,
+  findSession,
   focusedPaneOf,
   noteFocusedPane,
   openDraft,
@@ -184,6 +186,32 @@ test('with every pane full, the draft opens as a tab of the focused pane', () =>
   const next = openDraft(state, { vendor: 'claude', focusedPaneId: second.id }, 's_new').state
   assert.equal(panesOf(next.workbenches[0]!.layout).length, 2)
   assert.equal(panesOf(next.workbenches[0]!.layout)[1]!.sessionId, 's_new')
+})
+
+test('empty No project sessions have distinct destinations until their conversations are named', () => {
+  const first = openDraft(createInitialState(), { vendor: 'codex', cwd: '/Oyakata/scratch/one' }, 'first')
+  const second = openDraft(startDraft(first.state, 'first'), { vendor: 'codex', cwd: 'C:\\Oyakata\\scratch\\two' }, 'second')
+  const state = startDraft(second.state, 'second', { message: '  ' })
+  const [one, two] = state.sessions
+  assert.deepEqual(state.sessions.map((s) => s.title), ['Codex', 'Codex 2'])
+  assert.deepEqual(findSession(state, 'Codex'), { session: one })
+  assert.deepEqual(findSession(state, 'codex 2'), { session: two })
+  const named = applyCodexThreadNames(
+    { ...state, sessions: [one!, { ...two!, vendorSessionId: 'thread' }] },
+    [['thread', 'Review the parser']],
+  )
+  assert.equal(named.sessions[1]!.title, 'Review the parser')
+  assert.equal(startDraft(second.state, 'second', { message: 'Fix the parser' }).sessions[1]!.title, 'Fix the parser')
+})
+
+test('No project names skip existing destinations regardless of agent, folder or case', () => {
+  let state = addSession(createInitialState(), { vendor: 'claude', cwd: '/work', title: 'CODEX' }).state
+  state = addSession(state, { vendor: 'codex', cwd: '/work', title: 'Codex 2' }).state
+  const draft = openDraft(state, { vendor: 'codex', cwd: '/Oyakata/scratch/three' }, 'third')
+  const started = startDraft(draft.state, 'third')
+  assert.equal(started.sessions[2]!.title, 'Codex 3')
+  assert.deepEqual(findSession(started, 'Codex'), { session: state.sessions[0] })
+  assert.deepEqual(findSession(started, 'Codex 3'), { session: started.sessions[2] })
 })
 
 test('a draft switches agents with their own options, and starts with a title from its message', () => {

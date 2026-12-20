@@ -20,7 +20,7 @@ import { stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { cancelCodexSideQuestion } from './codexSideQuestion'
 import { stopWatchingGrok } from './grokWatch'
 import { sessionEndedForKeepAwake } from './keepAwake'
-import { claudeSessions, codexSessions, endedAgents, exitedSessions, lastAgentInfo, markTails, openWindows, ptys, send, sessionFolders, starting, statuses, statusSources, stops, terminalSizes, terminalWindows, unconfirmedCodex, viewers } from './mainContext'
+import { claudeSessions, codexSessions, endedAgents, ending, exitedSessions, lastAgentInfo, markTails, openWindows, ptys, send, sessionFolders, starting, statuses, statusSources, stops, terminalSizes, terminalWindows, unconfirmedCodex, viewers } from './mainContext'
 import { mobileChanged } from './mobile'
 import { previewProjectRoot } from './pathChecks'
 import { pipeCommand, wordsCommand } from './pipeCommand'
@@ -323,7 +323,15 @@ export function createSessionRuntime() {
         : acpStart
           ? acpStarted(req.sessionId, p, acpStart, {
               onSession: (id) => send('agent:vendor-session', req.sessionId, id),
-              onStatus: (event) => p.statusHook({ ...event, sessionId: '' }),
+              onStatus: (event) => {
+                // Tell the queue how the prompt ended before the host reports an idle session.
+                if (event.name === 'Stop' || event.name === 'StopFailure' || event.name === 'Interrupt') {
+                  send('stream:event', req.sessionId, {
+                    kind: 'turn-end', isError: event.name === 'StopFailure', interrupted: event.name === 'Interrupt', subtype: event.name,
+                  } satisfies ClaudeStreamEvent)
+                }
+                p.statusHook({ ...event, sessionId: '' })
+              },
               onInfo: (info) => send('agent:info', req.sessionId, info),
               onCommands: (commands) => send('stream:event', req.sessionId, { kind: 'commands', commands } satisfies ClaudeStreamEvent),
               onQueued: (pending) => send('stream:event', req.sessionId, { kind: 'send-queued', pending } satisfies ClaudeStreamEvent),
@@ -398,7 +406,10 @@ export function createSessionRuntime() {
         if (ptys.get(req.sessionId) !== p) return
         const before = statuses.get(req.sessionId)?.status ?? 'not-started'
         statuses.set(req.sessionId, status)
-        send('agent:status', req.sessionId, status.status, status.source)
+        // The host reports idle before forwarding the stream result. Its flag covers both
+        // failure and interruption: wait for the result to distinguish them.
+        const awaitResult = !!(req.stream && req.vendor === 'claude' && status.turnFailed)
+        send('agent:status', req.sessionId, status.status, status.source, awaitResult)
         mobileChanged()
         noteWorking(req.sessionId, status.status)
         noteStatus(req.sessionId, before, status.status)
@@ -511,4 +522,29 @@ export function killSession(sessionId: string): void {
   forgetSession(sessionId)
   // Stopped from the app (closed, put to sleep, to be started again), not ended: not started.
   exitedSessions.delete(sessionId)
+}
+
+/**
+ * Stops a session's process and waits for it: true once it has ended (or there was none), false
+ * if it had not after 5 s.
+ */
+export function stopSession(sessionId: string): Promise<boolean> {
+  const p = ptys.get(sessionId)
+  // Kept until it has really ended, though it leaves the list now: asked again meanwhile, it is
+  // still waited for, not taken as gone.
+  if (p && !ending.has(sessionId)) {
+    ending.set(
+      sessionId,
+      new Promise<void>((done) =>
+        p.onExit(() => {
+          ending.delete(sessionId)
+          done()
+        }),
+      ),
+    )
+  }
+  const exit = ending.get(sessionId)
+  killSession(sessionId)
+  if (!exit) return Promise.resolve(true)
+  return Promise.race([exit.then(() => true), new Promise<boolean>((done) => setTimeout(() => done(false), 5000))])
 }

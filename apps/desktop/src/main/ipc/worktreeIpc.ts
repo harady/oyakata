@@ -2,6 +2,8 @@ import type { IpcMain } from 'electron'
 import { realpath } from 'node:fs/promises'
 import { archivedWorktreesToRemove, cleanupDays, parseState, repositoryPreference, worktreeToDelete } from '@oyakata/core'
 import { appState } from '../appState'
+import { programOnPath } from '../hiddenRun'
+import { takeLoginShellEnv } from '../loginShellEnv'
 import { allowRepoSetup, readRepoSetup } from '../repoSetup'
 import { ending, ptys, starting } from '../mainContext'
 import { mergedPullRequestHeads, viewPullRequest } from '../pullRequests'
@@ -11,6 +13,9 @@ import { addCleanupRecord, readCleanupRecords } from '../worktreeCleanupLog'
 import { checkArchivedWorktree, cleanArchivedWorktree, createWorktree, createWorktreeForPullRequest, listWorktrees, madeWorktree, makeWorktreeAgain, matchesCheckoutLocation, removeWorktree, repositoryRoot, startingPoints, worktreeHasChanges, worktreeLinks, worktreeOf, worktreeOptionsFrom, worktreeState } from '../worktrees'
 
 export function registerWorktreeIpc(ipcMain: IpcMain): void {
+  // Only a definite miss can explain an empty result. No extra Git process.
+  ipcMain.handle('git:missing', async () => (await takeLoginShellEnv()) &&
+    programOnPath('git', process.platform, process.env.PATH, '.EXE;.COM') === false)
   // Worktrees for sessions (see worktrees.ts).
   ipcMain.handle('worktree:root', (_e, folder: unknown) => (isFullPath(folder) ? repositoryRoot(folder) : null))
   const preferredWorktreeBase = (root: string) => repositoryPreference(parseState(appState())?.settings, root, process.platform)?.base

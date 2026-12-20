@@ -8,7 +8,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -66,27 +66,42 @@ const shot = async (name) => {
 try {
   const page = await app.firstWindow()
   await page.waitForSelector('.pane', { timeout: 40000 })
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const draft = page.locator('.new-page')
   await draft.waitFor()
   check('nothing is made until it is asked for', !existsSync(scratchRoot))
   await draft.getByRole('radio', { name: /^Claude/ }).click()
   await shot('no-project-1-new-session.png')
-  await draft.getByRole('button', { name: /^No project/ }).click()
+  const noProject = draft.getByRole('radio', { name: /^No project/ })
+  await noProject.dblclick()
   check('a folder of its own is made outside the app’s data', await until(() => existsSync(scratchRoot)))
   check('and checked as the folder to start in', await until(async () => (await draft.locator('[aria-label="Folder"] [aria-checked="true"] .pi-label').innerText()) === 'No project'))
+  check('the same row keeps its description and shows a check', await draft.getByText('No project', { exact: true }).count() === 1 &&
+    await noProject.getByText('A folder of its own, for a short talk').isVisible() && await noProject.locator('.pi-check').isVisible())
+  await noProject.click()
+  await shot('no-project-selected.png')
+  check('clicking again creates no extra folder', readdirSync(scratchRoot).length === 1)
   await draft.getByRole('button', { name: /Start in the terminal/ }).click()
   await page.waitForSelector('.pane-foot .model-chip', { timeout: 30000 })
   const heading = page.locator('.sidebar .project-name')
   check('the sidebar lists the session under "No project"', await until(async () => (await heading.allInnerTexts()).includes('No project')), (await heading.allInnerTexts()).join(','))
+  const titles = page.locator('.sidebar .session .s-title')
+  check('the empty session shows the agent name', await until(async () => (await titles.allTextContents()).includes('Claude')))
   await shot('no-project-2-sidebar.png')
 
-  await page.getByRole('button', { name: '＋ New session', exact: true }).click()
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
   const again = page.locator('.new-page')
   await again.waitFor()
-  const radios = await again.locator('[aria-label="Folder"] [role=radio]').allInnerTexts()
-  check('its folder is not offered among the folders to pick', radios.every((t) => !t.includes('scratch') && !t.includes('No project')), 'radios: ' + radios.join(' | '))
-  check('"No project" itself is still offered', (await again.getByRole('button', { name: /^No project/ }).count()) === 1)
+  const folders = await again.locator('[aria-label="Folder"] [role=radio][title]').allInnerTexts()
+  check('its folder is not offered among the folders to pick', folders.every((t) => !t.includes('scratch')), folders.join(' | '))
+  check('a new draft starts with its own unchecked choice', await noProject.count() === 1 && !await noProject.isChecked())
+  await again.getByRole('radio', { name: /^Claude/ }).click()
+  await noProject.click()
+  await again.getByRole('button', { name: /Start in the terminal/ }).click()
+  check('a second empty session gets a distinct name and folder', await until(async () => {
+    const names = await titles.allTextContents()
+    return names.includes('Claude') && names.includes('Claude 2') && readdirSync(scratchRoot).length === 2
+  }))
 } finally {
   await app.close().catch(() => {})
 }

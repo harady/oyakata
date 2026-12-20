@@ -3,7 +3,7 @@
 
 import type { Bot, BotChange, BotLookAround, BotDraft, BotStop, LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
 import type { BrowserAccessRequest, Item, MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, SecretRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeContextBreakdown, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PastTurn, PullRequestCheck } from '@oyakata/core'
-import type { TurnSource, AgentGoal, CodexGoalChange, GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestCommit, PullRequestFile, PullRequestToMerge, ProjectPullRequest, ShortcutKeyChoices, SystemRoom, UpdateChannel } from '@oyakata/core'
+import type { TurnSource, AgentGoal, CodexGoalChange, GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestCommit, PullRequestFile, PullRequestToMerge, ProjectPullRequest, ShortcutKeyChoices, SystemRoom, UpdateChannel, UpdateMode } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
 
 /** What a bot's row says of its waking by itself (see main/botWakes.ts). */
@@ -85,6 +85,8 @@ export interface MobileStatus {
   open: boolean
   port: number
   error?: string
+  /** A phone's removal could not be saved yet; it is tried again until it is. */
+  removalUnsaved?: true
 }
 
 /** What Tailscale has on this computer, for reaching the phone's page (see mobile.ts in main). */
@@ -137,6 +139,8 @@ export interface AgentCheck {
   /** null when it could not be told (no command, or the check timed out). */
   installed: boolean | null
   signIn: SignInState
+  /** When Claude Code's sign-in ends (ms), as its check names it: only the date, nothing of the account. */
+  loginExpiresAt?: number
   /** What these come to: whether it can be started now (see agentReadiness). */
   readiness: AgentReadiness
   /** Set when only whether its program is here was looked at and its own CLI was not run (see RUN_WHEN_CHOSEN): `readiness` then says nothing of sign-in. */
@@ -158,7 +162,7 @@ export interface WorktreeList {
   worktrees: { path: string; branch: string }[]
 }
 
-export interface CodexWorktreeLocation {
+export interface WorkLocation {
   path: string
   cwd: string
   branch: string | null
@@ -166,15 +170,16 @@ export interface CodexWorktreeLocation {
   dirty: boolean
 }
 
-export interface CodexWorktreePlan {
+export interface WorkLocationPlan {
   root: string
-  from: CodexWorktreeLocation
-  to: CodexWorktreeLocation
+  from: WorkLocation
+  to: WorkLocation
   blocked: 'changes' | 'different-commit' | null
   revision: string
 }
 
-export type CodexWorktreeResult = { ok: true } | { ok: false; error: string }
+/** `restart`: its agent was stopped for the move, and the page starts it again where the session is now. */
+export type WorkLocationResult = { ok: true; restart?: true } | { ok: false; error: string; restart?: true }
 
 /** A worktree made for a new session: where it is, its branch, and the folder the session runs in. */
 export type CreateWorktreeResult =
@@ -372,6 +377,7 @@ export type UpdateStatus =
   | { kind: 'none' }
   | { kind: 'checking' }
   | { kind: 'up-to-date'; checkedAt: number }
+  | { kind: 'available'; version: string }
   | { kind: 'downloading'; version: string; percent: number }
   | { kind: 'ready'; version: string }
   /** The only newer version is still being built: it has no files yet. */
@@ -508,6 +514,13 @@ export interface ChangesPublishState {
   commitRevision?: string
   origin?: string
   github?: string
+  /** Anything uncommitted, staged or not, untracked files included. */
+  dirty: boolean
+  /** Commits on this branch that origin does not have, and commits origin has that it does not. */
+  ahead: number
+  behind: number
+  /** The branch is the one origin takes new work on (its default branch). */
+  isDefault: boolean
 }
 export interface PullRequestDraft { login: string; base: string; title: string; body: string }
 /** A drafted commit message (`message`) or pull request text (`title`, `body`), for the person to edit. */
@@ -582,6 +595,8 @@ export interface OyakataApi {
   answerQuit(answer: boolean): void
   /** Checks for an update now. The result arrives through onUpdateStatus. */
   checkForUpdates(): void
+  downloadUpdate(): void
+  setUpdateMode(mode: UpdateMode): void
   /** Where updates come from: a folder on this computer, or GitHub Releases when null. */
   setUpdateFolder(folder: string | null): void
   /** Whether a downloaded update is installed when Oyakata quits. */
@@ -598,8 +613,8 @@ export interface OyakataApi {
   setOpenAtLogin(on: boolean): Promise<boolean | null>
   loadState(): Promise<unknown>
   rememberModel(vendor: VendorId, model: string): void
-  /** Whether the guide to a first session is shown: the first run with this data folder, until seen. */
-  firstRun(): Promise<boolean>
+  /** The first session guide and its suggested agent, or false once seen or on a later run. */
+  firstRun(): Promise<false | { agent?: VendorId }>
   /** The guide seen or put off: not shown again. */
   firstRunSeen(): Promise<void>
   /**
@@ -617,6 +632,8 @@ export interface OyakataApi {
   /** The tab of a window made for one is dragged (null: no more), so the other windows can take it. */
   tabDragged(tab: { sessionId: string; workbenchId: string } | null): void
   onTabDragged(listener: (tab: { sessionId: string; workbenchId: string } | null) => void): () => void
+  /** Settings… is picked in the menu at the top of the screen (macOS). */
+  onOpenSettings(listener: () => void): () => void
   /** This window closes: the tab it was made for goes back first (see core's tabWindow.ts). */
   onPutBack(listener: () => void): () => void
   /** The workbenches other windows show (each window shows one, and no two the same). */
@@ -782,8 +799,9 @@ export interface OyakataApi {
   listWorktrees(folder: string): Promise<WorktreeList | null>
   /** The worktree a folder is in, when it is one of a repository's other worktrees; else null. */
   worktreeOf(folder: string): Promise<SessionWorktree | null>
-  codexWorktreePlan(sessionId: string, target: string): Promise<CodexWorktreePlan | null>
-  moveCodexWorktree(sessionId: string, target: string, revision: string): Promise<CodexWorktreeResult>
+  workLocationPlan(sessionId: string, target: string): Promise<WorkLocationPlan | null>
+  changeWorkLocation(sessionId: string, target: string, revision: string): Promise<WorkLocationResult>
+  gitMissing(): Promise<boolean>
   /** What a folder has checked out now (see GitHead), or null outside git. */
   gitHead(folder: string): Promise<GitHead | null>
   /** Of these folders, the ones that are not there. */
@@ -802,6 +820,8 @@ export interface OyakataApi {
   commitStagedChanges(folder: string, revision: string, message: string): Promise<PublishResult>
   /** Push the checked-out branch to origin, if the checkout still matches the confirmed revision. */
   pushChangesBranch(folder: string, revision: string): Promise<PublishResult>
+  /** Bring origin's new commits on the checked-out branch in by a fast-forward only, if the checkout still matches the confirmed revision. */
+  pullChangesBranch(folder: string, revision: string): Promise<PublishResult>
   /** The account, base and default title a new pull request would use. */
   previewChangesPullRequest(folder: string, revision: string): Promise<PullRequestDraftResult>
   /** Create the pull request shown in the draft, for the pushed branch. */
@@ -890,6 +910,8 @@ export interface OyakataApi {
   /** A page of the app's browser asked to open a web page in a new window: it opens as a tab. */
   onBrowserOpen(cb: (url: string) => void): () => void
   onBrowserShortcut(cb: (guestId: number, action: BrowserShortcut) => void): () => void
+  /** A page of the app's browser began or stopped making sound. */
+  onBrowserAudible(cb: (guestId: number, audible: boolean) => void): () => void
   /** The keys chosen for shortcuts (settings.shortcutKeys), so a page of the browser answers to them too. */
   setBrowserShortcutKeys(choices: ShortcutKeyChoices | undefined): void
   /** Ctrl+Shift+T pressed inside a page: the app reopens the last closed page. */
@@ -950,6 +972,8 @@ export interface OyakataApi {
   /** A folder's files, relative to it. */
   composerFiles(cwd: string, sessionId?: string): Promise<string[]>
   findFileContents(folder: string, query: string): Promise<FileContentSearch>
+  /** Fresh file lookup. Only a confirmed absence blocks a start. */
+  agentMissing(vendor: VendorId, command: string, refresh?: boolean): Promise<boolean>
   /**
    * Installed and signed in? Cached until `force`; the model lists and default
    * settings are read again each time. `cwd` adds that folder's own settings. `light`: for a list
@@ -973,7 +997,7 @@ export interface OyakataApi {
    * commands; `force` asks again now instead of using a recent reading.
    * `accounts`: the folders of the agents' accounts beside the usual ones, asked too.
    */
-  readUsage(commands: Partial<Record<VendorId, string>>, force?: boolean, refreshAgy?: boolean, accounts?: Partial<Record<VendorId, string[]>>): Promise<VendorUsage[]>
+  readUsage(commands: Partial<Record<VendorId, string>>, force?: boolean, refreshAgy?: boolean, accounts?: Partial<Record<VendorId, string[]>>, hidden?: readonly VendorId[]): Promise<VendorUsage[]>
   /** New usage readings (a Claude Code session replied, or Codex was read). */
   onUsage(listener: (list: VendorUsage[]) => void): () => void
   /** Lets the window frame and native controls follow the Theme setting. */
@@ -1100,6 +1124,8 @@ export interface OyakataApi {
   spawn(req: SpawnRequest): Promise<SpawnReply>
   /** Whether a session host left running when the app last went runs this session's terminal still. */
   adoptable(sessionId: string): Promise<boolean>
+  /** Whether the agent of this session has ended, its shell left open (known to the app, however long ago it ended). */
+  agentEnded(sessionId: string): Promise<boolean>
   /** The sessions the app has: a terminal a session host left running for any other ends. */
   keepOnlySessions(sessionIds: string[]): void
   write(sessionId: string, data: string): void
@@ -1155,7 +1181,7 @@ export interface OyakataApi {
   /** What a stream-mode session's output says beyond its conversation file (see claudeStreamSessions.ts). */
   onStreamEvent(listener: (sessionId: string, event: ClaudeStreamEvent) => void): () => void
   /** A session's status, as where its process runs keeps it, on each change. */
-  onAgentStatus(listener: (sessionId: string, status: SessionStatus, source: StatusSource) => void): () => void
+  onAgentStatus(listener: (sessionId: string, status: SessionStatus, source: StatusSource, awaitResult?: boolean) => void): () => void
   onAgentEvent(listener: (event: AgentEvent) => void): () => void
   /** What a subagent that started is doing, read from its record (see core's subagents). */
   onAgentChildDescribed(listener: (sessionId: string, agentId: string, description: string) => void): () => void

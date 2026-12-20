@@ -47,6 +47,7 @@ import {
   browserAddressOrSearch,
   matchingWebAddress,
   setBrowserPage,
+  setBrowserPageMuted,
   setBrowserPageProfile,
   rememberLocalBrowserPage,
   webTabId,
@@ -171,15 +172,16 @@ import {
   vendorAccounts,
   type VendorAccount,
 } from '@oyakata/core'
-import { formatFileQuote, insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
+import { formatChatQuote, formatFileQuote, insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
-import { CodexWorktreeDialog } from './codexWorktree'
+import { WorkLocationDialog } from './workLocation'
+import { startProblem } from './missingAgent'
 import { BotDialog, botsPausedByFailures, useBots, useBotWakes } from './bots'
 import { OPEN_CHIP_EVENT, setSkippingAllowed } from './agents'
 import { askAside } from './sideQuestion'
-import { useAppShortcuts } from './appMenu'
+import { hasOverlay, useAppShortcuts } from './appMenu'
 import { setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
 import { FileContentPalette, JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
@@ -314,7 +316,7 @@ export function App() {
   // The bots' conversations: what they start goes in the pane beside them (see addStartedSession).
   const botConversations = useRef<ReadonlySet<string>>(new Set())
   botConversations.current = botConversationIds(bots)
-  const [codexWorktreeSession, setCodexWorktreeSession] = useState<Session | null>(null)
+  const [workLocationSession, setWorkLocationSession] = useState<Session | null>(null)
   const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | 'contents' | 'activity' | 'resources' | 'turn' | null>(null)
   const [paletteQuery, setPaletteQuery] = useState('')
   const closePalette = () => { setPaletteQuery(''); setOverlay(null) }
@@ -437,6 +439,10 @@ export function App() {
   // The tab of another window, made for it, is dragged: it can be dropped here as one of this window's.
   useEffect(() => window.oyakata.onTabDragged((tab) =>
     setDrag((now) => (tab ? { sessionId: tab.sessionId, fromPaneId: null, fromWorkbenchId: tab.workbenchId } : now?.fromWorkbenchId ? null : now))), [])
+  // As with the shortcut, not while a dialog or palette is open: it has the keyboard.
+  useEffect(() => window.oyakata.onOpenSettings(() => {
+    if (!hasOverlay()) setShowSettings(true)
+  }), [])
   // This window, made for a tab, closes: the tab goes back where it was.
   useEffect(() => window.oyakata.onPutBack(() => update((s) => moveTabBack(s, s.activeWorkbenchId))), [update])
   // Remember each session's vendor conversation so the next launch resumes it.
@@ -697,7 +703,7 @@ export function App() {
   // The first time the app is opened (no work saved before), the new session page is opened, with
   // which agents are ready to use: a first session is one step away. Once; closing it puts it off.
   // (openNew is made below, once the state is there.)
-  const openNewRef = useRef<(() => void) | null>(null)
+  const openNewRef = useRef<((opts: { vendor?: VendorId }) => void) | null>(null)
   const firstRunAsked = useRef(false)
   const shown = !!state && !!activePane
   useEffect(() => {
@@ -708,10 +714,12 @@ export function App() {
     firstRunAsked.current = true
     void window.oyakata.firstRun().then((first) => {
       if (!first || stateRef.current?.sessions.length || !openNewRef.current) return
-      openNewRef.current()
+      const vendor = stateRef.current?.settings?.defaultVendor ? undefined : first.agent
+      if (vendor) update((s) => updateSettings(s, { defaultVendor: vendor }))
+      openNewRef.current({ vendor })
       void window.oyakata.firstRunSeen()
     })
-  }, [shown])
+  }, [shown, update])
 
   const archiveFinishedRef = useRef<(sessions: Session[]) => void>(() => {})
   useArchiveFinishedPullRequests({ enabled: archivesFinishedPullRequests(state?.settings), sessions: state?.sessions, pullRequestOf, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking, archive: (sessions) => archiveFinishedRef.current(sessions) })
@@ -884,6 +892,15 @@ export function App() {
       goTo(linkedChat.id, wb.id)
     }
   }
+  // Text selected in a terminal is quoted in the chat last used here, to be read over and sent.
+  const quoteTerminal = linkedChat
+    ? (selected: string) => {
+        const quote = formatChatQuote(selected)
+        if (!quote) return
+        addToChatDraft(linkedChat.id, quote)
+        goTo(linkedChat.id, wb.id)
+      }
+    : undefined
   // The right sidebar shows the folder of the pane in use: of a session started, and there.
   /** The session's folder a file is in (the innermost), to watch it while the file is open. */
   const folderOfFile = (path: string): string | null => {
@@ -1345,7 +1362,7 @@ export function App() {
     // Copies a chat-only conversation to a new tab, or continues a terminal session as a chat.
     onContinueIn: (session: Session, form: ContinueIn) => {
       if (form === 'change-worktree') {
-        setCodexWorktreeSession(session)
+        setWorkLocationSession(session)
         return
       }
       if (form === 'fork-chat') {
@@ -1420,9 +1437,11 @@ export function App() {
     jumpArrival,
     folderOfFile,
     referenceFile,
+    quoteTerminal,
     pagesById,
     recentLocalPages: wb.recentLocalPages,
     browserProfiles: state.settings?.browserProfiles,
+    onMutePage: (pageId: string, muted: boolean) => update((s) => setBrowserPageMuted(s, pageId, muted)),
     onBrowserProfile: (pageId: string, profile: string | undefined) => update((s) => setBrowserPageProfile(s, pageId, profile)),
     onVisitBrowserAddress: (address: string) => update((s) => rememberLocalBrowserPage(s, wb.id, address)),
     onNewBrowserTab: (paneId: string) => openPage('', false, paneId),
@@ -1644,6 +1663,8 @@ export function App() {
   const newBotConversation = async (id: string) => {
     const bot = bots.find((b) => b.id === id)
     if (!bot) return
+    const problem = await startProblem(stateRef.current?.settings, bot.vendor)
+    if (problem) return window.alert(problem)
     const last = stateRef.current?.sessions.find((s) => s.id === bot.homeSessionId && !s.archived)
     if (last && ['working', 'needs-approval'].includes(sessionStatus(last.id)) &&
         !confirm(t('{name} is in the middle of a turn. Start a new conversation anyway? This one stops and is put away.', { name: bot.name }))) return
@@ -1956,16 +1977,20 @@ export function App() {
                 'Use git status to check the operation and inspect the base, current, and incoming versions before editing.',
                 'Preserve unrelated changes. Leave the merge or rebase in progress and explain the proposed resolutions.',
                 'Conflicting files:', ...paths.map((path) => JSON.stringify(path))].join('\n')) : undefined}
+            onAskAgent={sideFolder && shownSession && shownSession.vendor !== 'shell' ? (message) => draftForAgent(shownSession, message) : undefined}
             reviewSessionId={sideFolder && shownSession && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
             draftSessionId={sideFolder && (shownSession?.vendor === 'claude' || shownSession?.vendor === 'codex') ? shownSession.id : undefined}
           />
         </ErrorBoundary>}
         <BrowserLayer pages={shownPages} openPages={state.browserPages} profiles={state.settings?.browserProfiles} cleanUserAgent={state.settings?.cleanBrowserUserAgent === true} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
       </div>
-      <UsageBar state={state} update={update} />
+      <UsageBar state={state} update={update} bots={bots} />
       <ImageViewer />
       <MediaViewer />
-      {codexWorktreeSession && <CodexWorktreeDialog session={codexWorktreeSession} onClose={() => setCodexWorktreeSession(null)} />}
+      {workLocationSession && <WorkLocationDialog session={workLocationSession} onClose={() => setWorkLocationSession(null)} onRestart={async (cwd) => {
+        const now = stateRef.current?.sessions.find((s) => s.id === workLocationSession.id)
+        if (now && !now.archived) await terminals.continueInChat({ ...now, cwd })
+      }} />}
       {(creatingBot || editingBot) && (
         <BotDialog key={editingBot?.id ?? 'new'} bot={editingBot ?? undefined} vendor={defaultVendor(state.settings)} commandFor={(vendor) => vendorCommand(state.settings, vendor)}
           onClose={() => {

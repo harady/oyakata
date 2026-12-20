@@ -18,6 +18,8 @@ import {
   keepsProcessorsFree,
   installsUpdatesOnQuit,
   updateChannelOf,
+  updateModeOf,
+  type UpdateMode,
   type UpdateChannel,
   archivesFinishedPullRequests,
   hidesDetachedWorktrees,
@@ -103,6 +105,7 @@ import type { AppInfo, MemorySnapshot, ProjectTools, UpdateStatus } from '../../
 import { t, tAt } from './i18n'
 import { McpServers } from './mcpServers'
 import { SettingRow, SwitchRow } from './settingRow'
+import { PlusIcon } from './badges'
 import { KeepAwakeSetting } from './keepAwake'
 import { PhoneGroup } from './mobileSettings'
 import { BrowserSiteDataDialog } from './browserSiteData'
@@ -158,6 +161,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'usage-data': ['Share usage counts', 'Privacy'],
     version: 'Version',
     'update-source': 'Update from',
+    'update-mode': ['Automatic updates', 'Download automatically', 'Notify only', 'Off'],
     'update-channel': 'Update channel',
     'install-update': [INSTALL_ON_QUIT.name, INSTALL_ON_QUIT.option],
   },
@@ -409,7 +413,8 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
       <SwitchRow {...settingTarget('editor-final-newline')} name={t('Insert final newline on save')}
         checked={props.settings?.editorFinalNewline === true}
         onChange={(on) => props.update((s) => updateSettings(s, { editorFinalNewline: on }))} />
-      <SettingRow {...settingTarget('usage-visibility')} name={t('Subscription usage')} nameId="usage-visibility-label">
+      <SettingRow {...settingTarget('usage-visibility')} name={t('Subscription usage')} nameId="usage-visibility-label"
+        note={t('Hiding an agent removes it from the bar. Oyakata may still check its usual account’s usage, to keep an active bot within its limit.')}>
         <div className="stepper" role="group" aria-labelledby="usage-visibility-label">
           {USAGE_VENDORS.map((vendor) => (
             <label className="check" key={vendor}>
@@ -434,7 +439,7 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
           ))}
         </div>
       </SettingRow>
-      <SwitchRow {...settingTarget('send-key')} name={t('Send messages with')} says={window.oyakata.platform === 'darwin' ? t('⌘+Enter (Enter adds a new line)') : t('Ctrl+Enter (Enter adds a new line)')}
+      <SwitchRow {...settingTarget('send-key')} name={t('Send messages with')} says={keysForPlatform(t('Ctrl+Enter (Enter adds a new line)'))}
         checked={sendsWithModifierEnter(props.settings)}
         onChange={(on) => props.update((s) => updateSettings(s, { sendWithModifierEnter: on }))} />
       <SettingRow {...settingTarget('notifications')} name={t('Notifications')}
@@ -564,7 +569,7 @@ function BrowserSettings({ settings, update }: { settings?: AppSettings; update:
     <section aria-label={t('Built-in browser')}>
       <h3 className="setting-group">{t('Built-in browser')}</h3>
       <SettingRow {...settingTarget('browser-links')} name={t('Open web links in')} htmlFor="browser-links"
-        note={t('Hold Shift to use the other browser when opening a link from chat or a terminal.')}>
+        note={keysForPlatform(t('To open a link in the other browser, Shift+click it in a chat, or Ctrl+Shift+click it in a terminal.'))}>
         <select id="browser-links" value={settings?.browserLinksInApp ? 'built-in' : 'system'}
           onChange={(e) => update((s) => updateSettings(s, { browserLinksInApp: e.target.value === 'built-in' }))}>
           <option value="system">{t('System browser')}</option>
@@ -637,7 +642,7 @@ function BrowserProfiles({ settings, update }: { settings?: AppSettings; update:
   )
 }
 
-function statusText(status: UpdateStatus, info: AppInfo | null, onQuit: boolean): string {
+function statusText(status: UpdateStatus, info: AppInfo | null, onQuit: boolean, mode: UpdateMode): string {
   switch (status.kind) {
     case 'none':
       return info?.isDevBuild ? t('Development builds do not update.') : ''
@@ -645,6 +650,8 @@ function statusText(status: UpdateStatus, info: AppInfo | null, onQuit: boolean)
       return t('Checking for updates…')
     case 'up-to-date':
       return t('Up to date.')
+    case 'available':
+      return t('Update {version} available.', { version: status.version })
     case 'downloading':
       return t('Downloading {version}… {percent}%', { version: status.version, percent: status.percent })
     case 'ready':
@@ -652,6 +659,7 @@ function statusText(status: UpdateStatus, info: AppInfo | null, onQuit: boolean)
         ? t('{version} is ready. It is installed when you restart or quit.', { version: status.version })
         : t('{version} is ready. It is installed when you restart.', { version: status.version })
     case 'preparing':
+      if (mode === 'off') return t('{version} is being prepared. Check again later.', { version: status.version })
       return t('{version} is being prepared. Oyakata checks again by itself.', { version: status.version })
     case 'failed':
       return t(status.message)
@@ -674,6 +682,11 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
     window.oyakata.setInstallUpdatesOnQuit(on)
   }
   const channel = updateChannelOf(props.settings)
+  const mode = updateModeOf(props.settings)
+  const setMode = (next: UpdateMode) => {
+    props.update((s) => updateSettings(s, { updateMode: next }))
+    window.oyakata.setUpdateMode(next)
+  }
   const setChannel = (next: UpdateChannel) => {
     props.update((s) => updateSettings(s, { updateChannel: next }))
     window.oyakata.setUpdateChannel(next)
@@ -691,9 +704,12 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
     <>
       <h3 className="setting-group" {...settingTarget('updates')}>{t('Updates')}</h3>
       <SettingRow {...settingTarget('version')} name={t('Version')}
-        state={<p className="hint setting-note update-status" role="status">{statusText(status, info, onQuit)}</p>}>
+        state={<p className="hint setting-note update-status" role="status">{statusText(status, info, onQuit, mode)}</p>}>
         <div className="update-row">
           <span className="update-version">{info?.version ?? ''}</span>
+          {status.kind === 'available' && (
+            <button className="primary" onClick={() => window.oyakata.downloadUpdate()}>{t('Download update')}</button>
+          )}
           {status.kind === 'ready' ? (
             <button className="primary" onClick={() => void terminals.agreeToRestartForUpdate().then((ok) => ok && window.oyakata.restartToUpdate())}>
               {t('Restart to update')}
@@ -706,6 +722,14 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
             )
           )}
         </div>
+      </SettingRow>
+      <SettingRow {...settingTarget('update-mode')} name={t('Automatic updates')} htmlFor="update-mode"
+        note={t('Notify only lets you choose when to download. Off stops automatic checks. You can still check manually.')}>
+        <select id="update-mode" value={mode} onChange={(e) => setMode(e.target.value as UpdateMode)}>
+          <option value="download">{t('Download automatically')}</option>
+          <option value="notify">{t('Notify only')}</option>
+          <option value="off">{t('Off')}</option>
+        </select>
       </SettingRow>
       {/* A build may come with its own folder (see updater.ts); it applies while none is chosen here. */}
       <SettingRow {...settingTarget('update-source')} name={t('Update from')}
@@ -1485,7 +1509,7 @@ function TerminalGroup(props: { settings: AppSettings | undefined; update: Updat
           />
           <span aria-hidden="true">px</span>
           <button aria-label={t('Larger')} title={t('Larger')} disabled={size >= TERMINAL_FONT_SIZE.max} onClick={() => setSize(size + 1)}>
-            ＋
+            <PlusIcon />
           </button>
           {size !== TERMINAL_FONT_SIZE.default && (
             <button className="link" onClick={() => setSize(TERMINAL_FONT_SIZE.default)}>
@@ -1588,7 +1612,7 @@ function TerminalLookSettings(props: { settings: AppSettings | undefined; update
           </button>
           <output aria-live="polite">{look.lineHeight.toFixed(1)}</output>
           <button aria-label={t('More')} title={t('More')} disabled={look.lineHeight >= TERMINAL_LINE_HEIGHT.max} onClick={() => setHeight(look.lineHeight + step)}>
-            ＋
+            <PlusIcon />
           </button>
           {look.lineHeight !== TERMINAL_LINE_HEIGHT.default && (
             <button className="link" onClick={() => setHeight(TERMINAL_LINE_HEIGHT.default)}>
@@ -1604,7 +1628,7 @@ function TerminalLookSettings(props: { settings: AppSettings | undefined; update
           </button>
           <output aria-live="polite">{look.padding}px</output>
           <button aria-label={t('More')} title={t('More')} disabled={look.padding >= TERMINAL_PADDING.max} onClick={() => setPadding(look.padding + TERMINAL_PADDING.step)}>
-            ＋
+            <PlusIcon />
           </button>
           {look.padding !== TERMINAL_PADDING.default && (
             <button className="link" onClick={() => setPadding(TERMINAL_PADDING.default)}>

@@ -14,6 +14,7 @@ import {
   localDayKey,
   nextLocalMidnight,
   quietItems,
+  staleUsage,
   startOfLocalDay,
   wakesAllowedToday,
   wakesToday,
@@ -46,6 +47,14 @@ test('what comes in waits ten minutes for more, then the end of the turn the bot
 test('once half of the day’s wakes are used, what comes in waits thirty minutes', () => {
   assert.deepEqual(botWakeDecision({ ...base, wakes: 14 }), { kind: 'now' })
   assert.deepEqual(botWakeDecision({ ...base, wakes: 15 }), { kind: 'gather', until: base.firstAt! + BOT_GATHER_SLOW_MS })
+})
+
+test('a failed refresh cannot make an old high Codex reading stop a bot', () => {
+  const old: VendorUsage = { ...usage(95), vendor: 'codex', readAt: NOON - 600_000 }
+  const failed = staleUsage(old, NOON, 'Offline')
+  assert.equal(failed.readAt, old.readAt)
+  assert.equal(botWakeDecision({ ...base, usage: failed }).kind, 'now')
+  assert.equal(botWakeDecision({ ...base, usage: { ...old, readAt: NOON } }).kind, 'stopped')
 })
 
 test('a bot does not wake by itself when paused, past its wakes for today or past its usage limit', () => {

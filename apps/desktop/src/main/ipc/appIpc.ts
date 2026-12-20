@@ -6,7 +6,7 @@ import { copyFile, mkdir, stat } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { freemem, homedir, totalmem } from 'node:os'
 import { basename, join } from 'node:path'
-import { acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId } from '@oyakata/core'
+import { acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
 import type { AgentEvent, AppInfo, SpawnReply, SpawnRequest } from '../../shared/api'
 import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
@@ -22,7 +22,7 @@ import { codexServerPermissions } from '../codexAppServerSessions'
 import { claudeAiTitle } from '../claudeAiTitle'
 import { currentClaudeNames } from '../claudeNames'
 import { cliAnswered } from '../cli'
-import { registerCodexHandoffIpc } from '../codexHandoff'
+import { registerWorkLocationIpc } from '../workLocation'
 import { currentCodexNames } from '../codexNames'
 import { discoveredCommands, findFileContents, folderFiles, imagePreview } from '../composerSources'
 import { acpCommandNames, acpCommands } from '../acpSessions'
@@ -32,6 +32,7 @@ import { editorById, editorPosition, editorUrl, installedEditors } from '../edit
 import { copyFileToClipboard } from '../fileClipboard'
 import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl } from '../files'
 import { firstRunSeen, isFirstRun } from '../firstRun'
+import { firstSessionAgent } from '../agentPresence'
 import { goOnTurn, readSystemRoom, startTurn } from '../goOnTurns'
 import { watchGrokConversation } from '../grokWatch'
 import { restartHostFromApp } from '../hostRestart'
@@ -39,7 +40,7 @@ import { registerHtmlPreview } from '../htmlPreview'
 import { registerMediaPreview } from '../mediaPreview'
 import { keepAwakeStatus, setKeepAwakeMode } from '../keepAwake'
 import { openAtLogin, setOpenAtLogin } from '../openAtLogin'
-import { type AppWindow, appWindows, closesToTray, ending, exitedSessions, hiddenWindow, isDevBuild, mobilePort, movingCodex, openWindows, phoneActs, phoneUnsentAt, ptys, send, sendStatePatch, starting, statuses, statusSources, stops, terminalWindows, ui, unconfirmedCodex, windowOf } from '../mainContext'
+import { type AppWindow, appWindows, closesToTray, ending, exitedSessions, hiddenWindow, isDevBuild, mobilePort, movingSessions, openWindows, phoneActs, phoneUnsentAt, ptys, send, sendStatePatch, starting, statuses, statusSources, stops, terminalWindows, ui, unconfirmedCodex, windowOf } from '../mainContext'
 import { mobileChanged } from '../mobile'
 import { openLocalPath, openUrl, revealPath } from '../outsideApp'
 import { scheduledDone, scheduledQueue } from '../pageActs'
@@ -54,14 +55,14 @@ import { finishFileSaves, HOST_END_WAIT_MS, hostState, quitAfterFileSaves, resta
 import { lookNow as lookAtScheduledTasks } from '../scheduledTasks'
 import { claudeMessageName, grokRecordSaid, userEnv } from '../sessionHooks'
 import { adoptable, foundTerminalPids, keepOnlySessions } from '../sessionHost'
-import { createSessionRuntime, killSession, sleepHiddenWorktree } from '../sessionRuntime'
+import { agentEndedHere, createSessionRuntime, killSession, sleepHiddenWorktree, stopSession } from '../sessionRuntime'
 import { findGitBash, hasWindowsWslShell } from '../shellLaunch'
 import { countAgentStart } from '../telemetry'
 import { setTrayWords } from '../tray'
 import { builtInUpdateFolder } from '../updater'
 import { readUsage } from '../usage'
 import { addViewer, chatsShownChanged, inFront, readWorkbench } from '../viewers'
-import { badge, copyToClipboard, foldLater, foldState, openWantedWindows, openWorkbenchWindow, pagesUp, pointerOutside, runMenuAction, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, tellTabDragged, trayWords } from '../windowManager'
+import { badge, copyToClipboard, foldLater, foldState, openWantedWindows, openWorkbenchWindow, pagesUp, pointerOutside, runMenuAction, setMenuBar, settingsOnLoad, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, tellTabDragged, trayWords } from '../windowManager'
 import { gitHead, missingFolders } from '../worktrees'
 import { accountFolder, registerAgentCheckIpc } from './agentCheckIpc'
 import { registerBrowserIpc } from './browserIpc'
@@ -185,7 +186,15 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('login:open', () => openAtLogin())
   ipcMain.handle('login:set-open', (_e, on: unknown) => setOpenAtLogin(on === true))
   // The guide to a first session: shown on the first run only, until seen (see firstRun.ts).
-  ipcMain.handle('first-run:get', () => isFirstRun(app.getPath('userData'), statePath()))
+  ipcMain.handle('first-run:get', async () => {
+    if (!isFirstRun(app.getPath('userData'), statePath())) return false
+    // The window may have opened before the login shell answered. Keep the guide available then.
+    const agent = await Promise.race([
+      firstSessionAgent(savedSettings()).catch(() => undefined),
+      new Promise<undefined>((resolve) => setTimeout(resolve, 250)),
+    ])
+    return { agent }
+  })
   ipcMain.handle('first-run:seen', () => firstRunSeen(app.getPath('userData')))
 
   // The app's state is the main process's: read from its file once, kept here, and given to each
@@ -309,7 +318,10 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.on('language:set', (_e, language: unknown) => {
     ui.language = language === 'ja' ? 'ja' : 'en'
     setTrayWords(trayWords())
+    setMenuBar()
   })
+  // Keys chosen for shortcuts, as a page sends them (see browser.ts): the settings may be saved a moment later.
+  ipcMain.on('browser:shortcut-keys', (_e, raw: unknown) => setMenuBar(validShortcutKeyChoices(raw) ?? {}))
   // The sessions whose agent is in the middle of a turn, written at once on every change, so
   // the list outlives a quit or a crash. The list found at start is what the window asks for.
   const workingFile = join(app.getPath('userData'), 'working-sessions.json')
@@ -350,6 +362,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     if (w) {
       showOnLoad.delete(w)
       pagesUp.add(w)
+      if (settingsOnLoad.delete(w)) w.win.webContents.send('settings:open')
     }
     const id = opened ?? foldState.clicked
     foldState.clicked = null
@@ -525,7 +538,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     typeof vendorSessionId === 'string' ? claudeMessageName(vendorSessionId) : null,
   )
 
-  ipcMain.handle('usage:read', (e, commands: unknown, force: unknown, refreshAgy: unknown, accounts: unknown) => {
+  ipcMain.handle('usage:read', (e, commands: unknown, force: unknown, refreshAgy: unknown, accounts: unknown, hidden: unknown) => {
     const clean: Partial<Record<VendorId, string>> = {}
     if (commands && typeof commands === 'object') {
       for (const [vendor, command] of Object.entries(commands)) {
@@ -540,7 +553,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
       }
     }
     const window = appWindows.get(e.sender.id)
-    return readUsage(clean, force === true, () => !!window && inFront(window.win), refreshAgy === true, folders)
+    return readUsage(clean, force === true, () => !!window && inFront(window.win), refreshAgy === true,
+      accounts === undefined ? undefined : folders, Array.isArray(hidden) ? hidden : [])
   })
 
   registerAgentCheckIpc(ipcMain)
@@ -548,10 +562,10 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('shell:git-bash-path', () => findGitBash())
 
   const { adoptSession, startTerminal, startStream, startCodexServer } = createSessionRuntime()
-  registerCodexHandoffIpc(ipcMain, { startCodexServer })
+  registerWorkLocationIpc(ipcMain, { startCodexServer })
 
   ipcMain.handle('pty:spawn', (e, req: SpawnRequest): SpawnReply | Promise<SpawnReply> => {
-    const moving = movingCodex.get(req.sessionId)
+    const moving = movingSessions.get(req.sessionId)
     if (moving) {
       addViewer(req.sessionId, e.sender.id, false)
       return moving.then(() => ptys.has(req.sessionId) && !unconfirmedCodex.has(req.sessionId) ? { ok: true, statusSource: 'hooks' } : { ok: false, error: 'The conversation is not running.' })
@@ -612,10 +626,11 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     countAgentStart(req.vendor, !!req.stream, req.freshStart, started)
     return started
   })
-  registerPtyIpc(ipcMain, { hiddenWindow, killSession, sleepHiddenWorktree })
+  registerPtyIpc(ipcMain, { hiddenWindow, killSession, stopSession, sleepHiddenWorktree })
   // Running already (in the session host since the app last ran, or started by another window):
   // taken up as it runs.
   ipcMain.handle('host:adoptable', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? ptys.has(sessionId) || starting.has(sessionId) || adoptable(sessionId) : false))
+  ipcMain.handle('host:agent-ended', (_e, sessionId: unknown) => typeof sessionId === 'string' && agentEndedHere(sessionId))
   // For a session's status: a shared hook the page matched to the session (Grok Build's names
   // none), and a permission prompt answered from the page.
   ipcMain.on('agent:status-hook', (_e, sessionId: unknown, event: unknown) => {

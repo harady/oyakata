@@ -125,7 +125,7 @@ A task runs later with nobody asking, so it never lets a session do more than it
 
 - A task added by a command keeps a permission mode no looser than that session's.
 - `--precheck`, and a task for a shell or for an agent with no permission mode, are accepted only from a session that never asks.
-- A session runs or resumes only a task that may do no more than it may.
+- A session runs, resumes, pauses or removes only a task that may do no more than it may. You can pause or remove any task on the Scheduled page.
 
 Adding and running tasks is limited like starting sessions: at most 3 a minute from one session, and 5 from all.
 
@@ -149,6 +149,7 @@ oyakata ask --agent codex "How does the sandbox work?"
 
 | Command | What it does |
 | --- | --- |
+| `oyakata file list [--json]` | Lists the file tabs in this session's workbench in pane and tab order. With `--json` each entry in the array has only `path`, `active` (selected in its pane) and `unsaved` (has unsaved edits). No file contents are returned. |
 | `oyakata open <file>` | Opens a file in the app as a tab beside this session. What is on screen does not change and the window is not brought forward. The file must exist. |
 | `oyakata file diff <file> [--staged] [--json]` | Prepares the file's unstaged (or staged) diff: it is shown unfolded when you open the Changes panel for this session. |
 | `oyakata file open-changed [--json]` | Opens the changed files as tabs, up to 20 at a time. |

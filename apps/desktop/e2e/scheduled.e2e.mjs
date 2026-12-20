@@ -89,7 +89,7 @@ writeFileSync(
 )
 writeFileSync(
   join(userData, 'state.json'),
-  JSON.stringify({ version: 2, chosenPermissions: true, sessions: [], workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: null } }], activeWorkbenchId: 'wb', settings: { commands: { claude: `node '${fakeClaude}'` } } }),
+  JSON.stringify({ version: 2, chosenPermissions: true, sessions: [], workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: null } }], activeWorkbenchId: 'wb', settings: { commands: { codex: 'oyakata-test-missing-codex', claude: `node '${fakeClaude}'` } } }),
 )
 const runs = () => JSON.parse(readFileSync(join(userData, 'scheduled-tasks.json'), 'utf8')).runs['sched-1'] ?? []
 const sessions = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions
@@ -350,6 +350,13 @@ try {
   await until(() => reuseRuns().at(-1)?.manual === true, 20_000)
   await new Promise((r) => setTimeout(r, 1500))
   check('and the next run goes on in that session, starting no other', reuseRuns().at(-1)?.sessionId === firstSession && sessions().length === reuseSessions, `${reuseSessions} ${sessions().length} ${JSON.stringify(reuseRuns().slice(-2))}`)
+
+  const refused = await page.evaluate(async (cwd) => {
+    await window.oyakata.saveScheduledTask({ id: 'sched-missing', name: 'Missing', enabled: false, schedule: { kind: 'manual' }, vendor: 'codex', cwd, prompt: 'test', createdAt: Date.now() })
+    return window.oyakata.runScheduledTaskNow('sched-missing')
+  }, work)
+  check('an unavailable CLI fails the run before a session is made', refused?.status === 'failed'
+    && refused.detail === 'Codex is not installed here.' && sessions().length === reuseSessions)
 
   // Closed to its icon, and its page folded: it still runs, from a page made again unseen. (On
   // Linux closing the window quits the app.)
