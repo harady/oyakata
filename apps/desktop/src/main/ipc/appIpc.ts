@@ -55,7 +55,7 @@ import { finishFileSaves, HOST_END_WAIT_MS, hostState, quitAfterFileSaves, resta
 import { lookNow as lookAtScheduledTasks } from '../scheduledTasks'
 import { claudeMessageName, grokRecordSaid, userEnv } from '../sessionHooks'
 import { adoptable, foundTerminalPids, keepOnlySessions } from '../sessionHost'
-import { createSessionRuntime, killSession, sleepHiddenWorktree } from '../sessionRuntime'
+import { agentEndedHere, createSessionRuntime, killSession, sleepHiddenWorktree } from '../sessionRuntime'
 import { findGitBash, hasWindowsWslShell } from '../shellLaunch'
 import { countAgentStart } from '../telemetry'
 import { setTrayWords } from '../tray'
@@ -626,6 +626,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   // Running already (in the session host since the app last ran, or started by another window):
   // taken up as it runs.
   ipcMain.handle('host:adoptable', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? ptys.has(sessionId) || starting.has(sessionId) || adoptable(sessionId) : false))
+  ipcMain.handle('host:agent-ended', (_e, sessionId: unknown) => typeof sessionId === 'string' && agentEndedHere(sessionId))
   // For a session's status: a shared hook the page matched to the session (Grok Build's names
   // none), and a permission prompt answered from the page.
   ipcMain.on('agent:status-hook', (_e, sessionId: unknown, event: unknown) => {
