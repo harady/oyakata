@@ -860,7 +860,7 @@ button.p-branch:hover { text-decoration: underline; }
 /* The chat reads its sizes from --chat-text and --chat-code (the Chat text size setting): prose, tool rows and tables at the text size; code and tool output at the code size; labels stay small. */
 .chat { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--panel); font-size: var(--chat-text, 13px); }
 /* Shown only while work runs: a small chip over the left of the composer, in the composer's column (see .composer > *), with no line across the pane. */
-.chat-tasks { flex: 0 0 auto; align-self: stretch; margin-left: max(16px, calc((100% - var(--chat-scrollbar, 0px) - 760px) / 2)); margin-right: max(calc(16px + var(--chat-scrollbar, 0px)), calc((100% + var(--chat-scrollbar, 0px) - 760px) / 2)); padding-top: 4px; }
+.chat-tasks { flex: 0 0 auto; align-self: stretch; margin-left: max(16px, calc((100% - var(--chat-scrollbar, 0px) - var(--chat-width, 760px)) / 2)); margin-right: max(calc(16px + var(--chat-scrollbar, 0px)), calc((100% + var(--chat-scrollbar, 0px) - var(--chat-width, 760px)) / 2)); padding-top: 4px; }
 .chat-command-previews { flex: 0 1 auto; max-height: min(160px, 24vh); overflow: auto; display: grid; gap: 4px; padding: 6px 12px 0; }
 .chat-command-preview { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
 .chat-command-preview .mini { flex: none; }
@@ -907,7 +907,7 @@ button.p-branch:hover { text-decoration: underline; }
 .chat-later { top: auto; bottom: 46px; }
 /* Its scrollbar held: no shorter than it was then (see keepHeight in chatWindow.ts). */
 .chat-list[style*='--held-height']::after { content: ''; position: absolute; top: calc(var(--held-height) - 1px); left: 0; width: 1px; height: 1px; }
-.chat-list > *, .chat-peek-rows > * { max-width: 760px; width: 100%; margin-left: auto; margin-right: auto; }
+.chat-list > *, .chat-peek-rows > * { max-width: var(--chat-width, 760px); width: 100%; margin-left: auto; margin-right: auto; }
 .chat-empty { color: var(--muted); text-align: center; margin-top: 24px; }
 .chat-user { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 /* A message Send now brought into the agent's turn. */
@@ -1073,7 +1073,7 @@ button.p-branch:hover { text-decoration: underline; }
 .chat-plan-feedback { color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-result { margin: 4px 0 4px 18px; max-height: 260px; overflow: auto; background: var(--off-soft); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--chat-code, 12px); white-space: pre-wrap; overflow-wrap: anywhere; }
 .composer { min-height: 0; padding: 0 calc(16px + var(--chat-scrollbar, 0px)) 2px 16px; display: flex; flex-direction: column; gap: 4px; }
-.composer > * { max-width: 760px; width: 100%; margin: 0 auto; }
+.composer > * { max-width: var(--chat-width, 760px); width: 100%; margin: 0 auto; }
 /* In a short pane the cards above the box give way and scroll, so the box and what is under it stay
    inside the pane. Waiting messages and the task list give way before what is asking for an answer.
    Not the composer itself: the lists that open above the box must not be clipped. */

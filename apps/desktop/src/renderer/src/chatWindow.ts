@@ -75,6 +75,12 @@ interface HeldView {
   before: number
 }
 
+/** The chat's column limit as the Chat width setting put it on the page (see appearance.ts); none at full width. */
+function columnLimit(): number | undefined {
+  const set = document.documentElement.style.getPropertyValue('--chat-width')
+  return set === '100%' ? Infinity : parseFloat(set) || undefined
+}
+
 /** A block's key on the page, which stays as other blocks come and go. */
 export function blockKey(block: { kind: string; id: string }): string {
   return `${block.kind}:${block.id}`
@@ -213,7 +219,7 @@ export function useChatWindow(props: {
   const measureRows = (el: HTMLElement) => {
     const width = el.clientWidth
     if (!width) return
-    if (passes.current.count <= SETTLING_PASSES && heights.setWidth(width)) setListWidth(widthStep(width))
+    if (passes.current.count <= SETTLING_PASSES && heights.setWidth(width, columnLimit())) setListWidth(widthStep(width))
     if (showEmpty) return
     for (let i = 0; i < onPage.length; i++) {
       const row = blockElement(i)
