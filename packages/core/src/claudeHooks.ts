@@ -167,10 +167,14 @@ const listOf = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
  * (`user`, as read). Claude Code takes only the last `--settings`, which is the app's: the user's
  * values are kept in it. The hooks of both run, their permission lists are joined, and where both
  * set a value (the status line, which runs the user's own; fast mode, as chosen) the app's holds.
+ * Settings that turn all hooks off would turn off the app's too: only the user's own are left out.
  */
-export function withUserClaudeSettings(user: unknown, ours: Record<string, unknown>): Record<string, unknown> {
-  if (!isPlainObject(user)) return ours
+export function withUserClaudeSettings(given: unknown, ours: Record<string, unknown>): Record<string, unknown> {
+  if (!isPlainObject(given)) return ours
+  const { disableAllHooks, ...rest } = given
+  const user = disableAllHooks === true ? { ...rest, hooks: undefined } : given
   const merged: Record<string, unknown> = { ...user, ...ours }
+  if (merged.hooks === undefined) delete merged.hooks
   if (isPlainObject(user.hooks) || isPlainObject(ours.hooks)) {
     const theirs = isPlainObject(user.hooks) ? user.hooks : {}
     const mine = isPlainObject(ours.hooks) ? ours.hooks : {}

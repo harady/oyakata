@@ -206,14 +206,15 @@ export function withAgentGuide(command: string, req: SpawnRequest): string {
 export const AGENT_VENDORS = { has: (id: string) => allVendors().some((v) => v.id === id && v.id !== 'shell') }
 
 /**
- * Adds status hooks to a vendor command and says where the status will come
- * from. Nothing is written to Claude Code's or Codex's config files:
- * - Claude Code: a settings file for this session, passed with `--settings`.
- * - Codex: `-c` overrides that point at a relay script for this session.
- * - Grok Build: none; its status is read from its record of the conversation (see grokWatch.ts).
- * Other vendors, and these two when their hooks cannot be set up, fall back
- * to activity-based status.
+ * Writes a session's settings file, readable by the user alone: it may hold what the user's own
+ * `--settings` gave (an `env` with a key, say).
  */
+function writeSettingsFile(file: string, settings: Record<string, unknown>): void {
+  writeFileSync(file, JSON.stringify(settings, null, 2), { encoding: 'utf8', mode: 0o600 })
+  // A file left by an earlier start keeps its mode: set again.
+  if (process.platform !== 'win32') chmodSync(file, 0o600)
+}
+
 /**
  * What a `--settings` in the user's Claude Code command gives: its text and value, or null. Claude
  * Code takes only the last `--settings`, the app's, so the app's file holds these too.
@@ -222,7 +223,10 @@ function commandClaudeSettings(req: SpawnRequest): { text: string; value: unknow
   if (req.vendor !== 'claude') return null
   const arg = claudeSettingsArg(commandWords(req.command))
   if (arg === undefined) return null
-  const text = arg.trim().startsWith('{') ? arg : readText(resolve(req.cwd, arg))
+  // A path from the home folder, as the shell would give it in a terminal (~/x.json, $HOME/x.json).
+  const home = /^(~|\$HOME|\$\{HOME\}|%USERPROFILE%)(?=[\\/])/
+  const path = home.test(arg) ? homedir() + arg.replace(home, '') : resolve(req.cwd, arg)
+  const text = arg.trim().startsWith('{') ? arg : readText(path)
   if (!text) return null
   try {
     return { text, value: JSON.parse(text) }
@@ -231,6 +235,15 @@ function commandClaudeSettings(req: SpawnRequest): { text: string; value: unknow
   }
 }
 
+/**
+ * Adds status hooks to a vendor command and says where the status will come
+ * from. Nothing is written to Claude Code's or Codex's config files:
+ * - Claude Code: a settings file for this session, passed with `--settings`.
+ * - Codex: `-c` overrides that point at a relay script for this session.
+ * - Grok Build: none; its status is read from its record of the conversation (see grokWatch.ts).
+ * Other vendors, and these two when their hooks cannot be set up, fall back
+ * to activity-based status.
+ */
 export function withStatusHooks(req: SpawnRequest): { command: string; statusSource: StatusSource; settingsFile?: string; mcpConfigFile?: string } {
   if (!req.command || !AGENT_VENDORS.has(req.vendor)) return { command: req.command, statusSource: 'none' }
   const fallback = { command: req.command, statusSource: 'activity' as const }
@@ -244,7 +257,7 @@ export function withStatusHooks(req: SpawnRequest): { command: string; statusSou
       const file = join(sessionHooksDir(req.sessionId), 'claude-settings.json')
       mkdirSync(dirname(file), { recursive: true })
       const own = { ...(req.fastMode !== undefined ? { fastMode: req.fastMode } : {}), ...(botPermissions ? { permissions: botPermissions } : {}) }
-      writeFileSync(file, JSON.stringify(withUserClaudeSettings(commandClaudeSettings(req)?.value, own), null, 2), 'utf8')
+      writeSettingsFile(file, withUserClaudeSettings(commandClaudeSettings(req)?.value, own))
       return { command: `${req.command} --settings ${quoteShellArg(file, process.platform)}`, statusSource: 'activity', settingsFile: file }
     }
     return fallback
@@ -268,7 +281,7 @@ export function withStatusHooks(req: SpawnRequest): { command: string; statusSou
     if (allow.length || botPermissions?.additionalDirectories.length) {
       settings.permissions = { allow, ...(botPermissions?.additionalDirectories.length ? { additionalDirectories: botPermissions.additionalDirectories } : {}) }
     }
-    writeFileSync(file, JSON.stringify(withUserClaudeSettings(own?.value, settings), null, 2), 'utf8')
+    writeSettingsFile(file, withUserClaudeSettings(own?.value, settings))
     claudeSessions.add(req.sessionId)
     let command = `${req.command} --settings ${quoteShellArg(file, process.platform)}`
     let mcpConfigFile: string | undefined

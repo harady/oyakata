@@ -36,6 +36,10 @@ test('a user’s own --settings is kept under the app’s, whose hooks and choic
   })
   // The app sets no permissions: the user's stand as they are.
   assert.deepEqual(withUserClaudeSettings({ permissions: { defaultMode: 'plan' } }, { hooks: {} }), { permissions: { defaultMode: 'plan' }, hooks: {} })
+  // All hooks turned off: the user's own are left out, the app's run.
+  assert.deepEqual(withUserClaudeSettings({ disableAllHooks: true, hooks: { Stop: [{ hooks: [] }] }, env: { A: '1' } }, { hooks: { Stop: [{ hooks: [{ type: 'http', url: 'x' }] }] } }),
+    { env: { A: '1' }, hooks: { Stop: [{ hooks: [{ type: 'http', url: 'x' }] }] } })
+  assert.deepEqual(withUserClaudeSettings({ disableAllHooks: true, hooks: { Stop: [] } }, { fastMode: true }), { fastMode: true })
   // Nothing readable: the app's alone.
   assert.deepEqual(withUserClaudeSettings(undefined, { fastMode: true }), { fastMode: true })
   assert.deepEqual(withUserClaudeSettings([1], { fastMode: true }), { fastMode: true })
