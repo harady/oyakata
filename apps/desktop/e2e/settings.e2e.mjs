@@ -405,6 +405,22 @@ try {
   check('settings saved without appearance options keep the default accent and spacing',
     (await accent.inputValue()) === '' && (await density.inputValue()) === '' &&
     (await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim())) === '#ededed')
+  const diffColors = modal.getByLabel('Diff colors')
+  /** The colors a count of added and removed lines is drawn in. */
+  const countColors = (window) => window.evaluate(() => {
+    const counts = document.createElement('span')
+    counts.className = 'line-counts'
+    counts.innerHTML = '<span class="added">+1</span><span class="removed">-1</span>'
+    document.body.appendChild(counts)
+    const colors = [...counts.children].map((c) => getComputedStyle(c).color).join(' / ')
+    counts.remove()
+    return colors
+  })
+  check('added is green and removed is red by default', (await diffColors.inputValue()) === '' &&
+    (await countColors(page)) === 'rgb(114, 199, 154) / rgb(242, 137, 127)', await countColors(page))
+  await diffColors.selectOption('blue-orange')
+  check('blue and orange, in the dark theme, at once and saved', await waitUntil(async () =>
+    saved().settings?.diffColors === 'blue-orange' && (await countColors(page)) === 'rgb(96, 165, 250) / rgb(251, 146, 60)'), await countColors(page))
   await accent.selectOption('blue')
   await density.selectOption('compact')
   await page.waitForFunction(() => document.documentElement.dataset.accent === 'blue' &&
@@ -522,6 +538,16 @@ try {
   const startIn = modal.getByLabel('Start sessions in')
   check('new sessions start in chat by default', (await startIn.inputValue()) === 'chat')
   await startIn.selectOption('terminal')
+  // One agent apart from the rest.
+  await modal.locator('.settings-nav').getByRole('button', { name: 'Agents' }).click()
+  const claudeView = modal.locator('[data-setting="agent-claude"]').getByLabel('Start sessions in')
+  check('each agent goes by the global setting at first', (await claudeView.inputValue()) === '')
+  await claudeView.selectOption('chat')
+  check('one agent’s own choice is saved', await waitUntil(() => saved().settings?.sessionViews?.claude === 'chat'))
+  await claudeView.selectOption('')
+  check('going back to the global setting is not saved', await waitUntil(() => !('sessionViews' in saved().settings)))
+  await claudeView.selectOption('chat')
+  await modal.locator('.settings-nav').getByRole('button', { name: 'New sessions' }).click()
   await modal.getByLabel('Agent', { exact: true }).selectOption('codex')
   const codexBox = modal.locator('.defaults-row:not(.project-defaults)', { hasText: 'Codex' })
   await codexBox.getByLabel('Model').fill('gpt-test-model')
@@ -547,6 +573,9 @@ try {
   check('and its default permissions', (await form.locator('.permission-chip').innerText()) === 'Read only')
   check('terminal becomes the primary start action', (await form.locator('button.start').innerText()).includes('Start in the terminal'))
   check('chat is still available for this session', (await form.locator('.new-foot .link-button:not(.new-bot)').innerText()).includes('Start chat'))
+  await form.getByRole('radio', { name: /^Claude/ }).click()
+  check('an agent with its own choice starts that way on the New session page', (await form.locator('button.start').innerText()).includes('Start chat'), await form.locator('button.start').innerText())
+  await form.getByRole('radio', { name: /^Codex/ }).click()
   await shot('settings-4-form-defaults.png')
   await form.getByRole('radio', { name: /^Claude/ }).click()
   check('another agent starts from its own defaults', (await form.locator('.model-chip').innerText()) === 'Default model')
@@ -636,6 +665,10 @@ try {
     await first.waitForFunction(() => document.documentElement.dataset.theme === 'light')
     check('the accent follows the light palette',
       (await first.getByRole('radio', { name: 'Light' }).evaluate((button) => getComputedStyle(button).backgroundColor)) === 'rgb(42, 93, 159)')
+    check('blue and orange survive a restart, darker in the light theme',
+      (await first.getByLabel('Diff colors').inputValue()) === 'blue-orange' && (await countColors(first)) === 'rgb(29, 78, 216) / rgb(166, 75, 6)', await countColors(first))
+    await first.getByLabel('Diff colors').selectOption({ label: 'Red & green' })
+    check('red and green again is not saved', await waitUntil(() => saved().settings && !('diffColors' in saved().settings), first))
     await first.getByLabel('Accent color').selectOption({ label: 'Default' })
     await first.getByLabel('Interface density').selectOption({ label: 'Standard' })
     check('restoring the appearance defaults clears both settings', await waitUntil(() =>

@@ -10,6 +10,7 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 | --- | --- | --- |
 | **Theme** | The look of the app: Match the system, Light or Dark. | Match the system |
 | **Accent color** | The app's accent color: Default, Blue or Purple. | Default |
+| **Diff colors** | The colors of added and removed lines, their counts and the marks on added and deleted files: Red & green, or Blue & orange for those who do not tell red from green apart. | Red & green |
 | **Interface density** | The spacing of the app: Standard or Compact spacing. | Standard |
 | **Language** | The language of the app's own words: Match the system, English or 日本語. Agents, terminals and conversations are never translated. | Match the system |
 | **Interface font** | The font of the app's own text. Empty uses the system font. | System font |
@@ -63,7 +64,7 @@ How new sessions start. Agents that only support a terminal always use it.
 | Setting | What it changes | Default |
 | --- | --- | --- |
 | **Agent** | The agent the New session page offers first. | Claude |
-| **Start sessions in** | Whether a new session opens as a Chat or in a Terminal. | Chat |
+| **Start sessions in** | Whether a new session opens as a Chat or in a Terminal. Under **Agents**, each agent with a chat view can have its own choice instead. | Chat |
 | **Each agent's Model, Effort and Permissions** | One block per agent (Claude, Codex, Grok Build, Antigravity): the model, the effort and the permission mode a new session starts with. Choose Default to leave each to the agent's own configuration. The choices are the ones the agent itself offers. The model, effort and permission mode you start a session with on the New session page are saved here for the agent's next new session (a change made in a running session is not); a permission mode remembered for the folder comes first, and turning the worktree on is remembered for the folder too. | Default |
 
 ### Worktrees
@@ -102,7 +103,7 @@ Shown for the projects that have a session. Pick the **Project**, then:
 | Setting | What it changes | Default |
 | --- | --- | --- |
 | **Create worktrees from** | The branch new worktrees of that repository start from. | Use the repository default |
-| **Sidebar badge** | A mark (Circle, Square or Diamond) and a color shown beside the project in the sidebar. | None |
+| **Sidebar badge** | A mark shown beside the project in the sidebar: a Circle, Square or Diamond of a color, or Letters (up to two letters on that color, or one emoji). | None |
 | **Default agent** | The agent a new session in that project starts with. | Use the general default |
 | **Model, Effort and Permissions** | For the project's default agent, what new sessions there start with. A field left at Default follows the general default. | General default |
 

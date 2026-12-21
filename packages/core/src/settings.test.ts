@@ -51,6 +51,8 @@ import {
   keepAwakeBlocker,
   parseEnvLines,
   setVendorEnv,
+  setVendorSessionView,
+  newSessionView,
   vendorEnv,
   type AppSettings,
   type AppState,
@@ -759,6 +761,14 @@ test('the worktree is remembered for the folder it was started in, and forgotten
   assert.deepEqual(parseState({ ...JSON.parse(JSON.stringify(state)), settings: { rememberedWorktrees: ['/a', 3, '', '/a', '/b'] } })!.settings?.rememberedWorktrees, ['/a', '/b'])
 })
 
+test('diff colors: blue and orange are kept, red and green are not saved', () => {
+  const set = updateSettings(createInitialState(), { diffColors: 'blue-orange' })
+  assert.equal(set.settings?.diffColors, 'blue-orange')
+  assert.equal(parseSettings(JSON.parse(JSON.stringify(set.settings))).diffColors, 'blue-orange')
+  assert.equal('diffColors' in (updateSettings(set, { diffColors: undefined }).settings ?? {}), false)
+  assert.equal(parseSettings({ diffColors: 'pink' }).diffColors, undefined)
+})
+
 test('the built-in browser’s default zoom is one of the steps, and 100% is not kept', () => {
   const initial = createInitialState()
   const state = updateSettings(initial, { browserDefaultZoom: 1.25 })
@@ -767,4 +777,25 @@ test('the built-in browser’s default zoom is one of the steps, and 100% is not
   for (const browserDefaultZoom of [1, 0, 6, 1.2, '1.25', null]) {
     assert.equal(parseSettings({ browserDefaultZoom }).browserDefaultZoom, undefined)
   }
+})
+
+test('a project mark in letters keeps two letters or one emoji, and needs something to show', () => {
+  const mark = (text: string) => parseSettings({ repositoryPreferences: [{ folder: '/app', badge: { shape: 'text', color: '#336699', text } }] }).repositoryPreferences?.[0]?.badge?.text
+  assert.equal(mark('  abc '), 'ab')
+  assert.equal(mark('親方'), '親方')
+  assert.equal(mark('👩‍💻 dev'), '👩‍💻')
+  assert.equal(mark('a🚀'), 'a')
+  assert.equal(mark('   '), undefined)
+})
+
+test('one agent can start its sessions otherwise than the rest, and going back is not saved', () => {
+  const all = updateSettings(createInitialState(), { defaultSessionView: 'terminal' })
+  const one = setVendorSessionView(all, 'claude', 'chat')
+  assert.equal(newSessionView(one.settings, 'claude'), 'chat')
+  assert.equal(newSessionView(one.settings, 'codex'), 'terminal')
+  assert.equal(newSessionView(one.settings, 'claude', 'terminal'), 'terminal')
+  assert.equal(newSessionView(one.settings, 'shell'), 'terminal')
+  assert.deepEqual(parseSettings(JSON.parse(JSON.stringify(one.settings))).sessionViews, { claude: 'chat' })
+  assert.equal('sessionViews' in (setVendorSessionView(one, 'claude', undefined).settings ?? {}), false)
+  assert.equal(parseSettings({ sessionViews: { nobody: 'chat', codex: 'pane' } }).sessionViews, undefined)
 })

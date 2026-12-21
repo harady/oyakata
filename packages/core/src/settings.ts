@@ -194,6 +194,8 @@ export interface AppSettings {
   theme?: ThemeSetting
   /** The interface's accent. Missing uses the theme's neutral accent. */
   accentColor?: 'blue' | 'purple'
+  /** The colors added and removed lines are drawn in; red and green when unset. */
+  diffColors?: 'blue-orange'
   /** More closely spaced navigation rows. Missing keeps the standard spacing. */
   interfaceDensity?: 'compact'
   /** Text size in the terminals, in pixels. */
@@ -263,6 +265,8 @@ export interface AppSettings {
   defaultVendor?: VendorId
   /** How new sessions start. Missing means chat where supported. */
   defaultSessionView?: 'terminal'
+  /** How one agent's new sessions start, where it was chosen apart from defaultSessionView. */
+  sessionViews?: Partial<Record<VendorId, SessionView>>
   /** Each agent's model, effort and permission mode for new sessions. */
   newSessionDefaults?: Partial<Record<VendorId, LaunchOptions>>
   /**
@@ -610,13 +614,23 @@ export function canStartAsChat(vendor: VendorId): boolean {
   return hasChatView(vendor) || acpAgentArgs(vendor) !== null
 }
 
-export function defaultSessionView(settings: AppSettings | undefined): SessionView {
-  return settings?.defaultSessionView ?? 'chat'
+export function defaultSessionView(settings: AppSettings | undefined, vendor?: VendorId): SessionView {
+  return (vendor && settings?.sessionViews?.[vendor]) ?? settings?.defaultSessionView ?? 'chat'
+}
+
+/** Chooses how one agent's new sessions start; nothing chosen goes by the setting for all. */
+export function setVendorSessionView(state: AppState, vendor: VendorId, view: SessionView | undefined): AppState {
+  const sessionViews = { ...state.settings?.sessionViews }
+  if (view) sessionViews[vendor] = view
+  else delete sessionViews[vendor]
+  const settings: AppSettings = { ...state.settings, sessionViews }
+  if (!Object.keys(sessionViews).length) delete settings.sessionViews
+  return { ...state, settings }
 }
 
 /** An explicit choice for this launch wins over the setting. */
 export function newSessionView(settings: AppSettings | undefined, vendor: VendorId, requested?: SessionView): SessionView {
-  return canStartAsChat(vendor) ? requested ?? defaultSessionView(settings) : 'terminal'
+  return canStartAsChat(vendor) ? requested ?? defaultSessionView(settings, vendor) : 'terminal'
 }
 
 /** The process type is saved with the session, so reopening it uses the same one. */
@@ -901,7 +915,7 @@ export function rememberStartedOptions(state: AppState, vendor: VendorId, launch
  */
 export function updateSettings(
   state: AppState,
-  patch: Partial<Pick<AppSettings, 'theme' | 'accentColor' | 'interfaceDensity' | 'terminalFontSize' | 'terminalScrollback' | 'defaultVendor' | 'updateFolder' | 'keepAwake'>> & {
+  patch: Partial<Pick<AppSettings, 'theme' | 'accentColor' | 'interfaceDensity' | 'diffColors' | 'terminalFontSize' | 'terminalScrollback' | 'defaultVendor' | 'updateFolder' | 'keepAwake'>> & {
     terminalFontFamily?: string
     terminalColorTheme?: TerminalColorTheme | 'match'
     appFontFamily?: string
@@ -972,6 +986,10 @@ export function updateSettings(
   if ('theme' in patch) {
     if (patch.theme && patch.theme !== 'system' && THEME_CHOICES.some((t) => t.id === patch.theme)) next.theme = patch.theme
     else delete next.theme
+  }
+  if ('diffColors' in patch) {
+    if (patch.diffColors === 'blue-orange') next.diffColors = 'blue-orange'
+    else delete next.diffColors
   }
   if ('accentColor' in patch) {
     const accent = cleanAccentColor(patch.accentColor)
@@ -1374,6 +1392,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.theme === 'light' || r.theme === 'dark') settings.theme = r.theme
   const accent = cleanAccentColor(r.accentColor)
   if (accent) settings.accentColor = accent
+  if (r.diffColors === 'blue-orange') settings.diffColors = 'blue-orange'
   if (r.interfaceDensity === 'compact') settings.interfaceDensity = 'compact'
   if (r.language === 'en' || r.language === 'ja') settings.language = r.language
   const size = cleanFontSize(r.terminalFontSize)
@@ -1408,6 +1427,10 @@ export function parseSettings(raw: unknown): AppSettings {
   if (isScrollbackChoice(r.terminalScrollback) && r.terminalScrollback !== DEFAULT_TERMINAL_SCROLLBACK) settings.terminalScrollback = r.terminalScrollback
   if (isVendorId(r.defaultVendor) && r.defaultVendor !== 'claude') settings.defaultVendor = r.defaultVendor
   if (r.defaultSessionView === 'terminal') settings.defaultSessionView = 'terminal'
+  if (r.sessionViews && typeof r.sessionViews === 'object') {
+    const views = Object.entries(r.sessionViews).filter(([vendor, view]) => isVendorId(vendor) && (view === 'chat' || view === 'terminal'))
+    if (views.length) settings.sessionViews = Object.fromEntries(views)
+  }
   const folder = cleanFolder(r.updateFolder)
   if (folder) settings.updateFolder = folder
   if (r.installUpdatesOnQuit === false) settings.installUpdatesOnQuit = false
