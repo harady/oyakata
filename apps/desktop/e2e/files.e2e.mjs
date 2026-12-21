@@ -371,15 +371,16 @@ try {
   await tools().click()
   await page.getByText('Show changes from HEAD', { exact: true }).click()
   check('returning to the editor keeps the file open', !await diff.isVisible() && await page.locator('.file-editor .view-lines').isVisible())
+  await page.reload()
+  await page.waitForSelector('.pane .xterm')
+  check('open or not is remembered', await side.waitFor({ timeout: 5000 }).then(() => true, () => false))
+  // Last: opening a file here leaves no terminal in view.
   const plainPane = page.locator('.pane').filter({ hasText: 'Plain' })
   await plainPane.click({ position: { x: 40, y: 80 } })
   await row('todo.txt').click()
   await plainPane.getByRole('button', { name: 'File editor options', exact: true }).click()
   await page.getByText('Show changes from HEAD', { exact: true }).click()
   check('outside git, it says the file cannot be compared', await until(page, async () => await plainPane.getByText('This file cannot be compared with HEAD.').count() === 1))
-  await page.reload()
-  await page.waitForSelector('.pane .xterm')
-  check('open or not is remembered', await side.waitFor({ timeout: 5000 }).then(() => true, () => false))
 } finally {
   await app.close().catch(() => {})
 }
