@@ -554,8 +554,10 @@ try {
     (await latestQuestion()).includes('"README.md"') && readFileSync(join(tree, 'README.md'), 'utf8').includes('Working copy line.'))
   await page.evaluate(() => { globalThis.oyakataTestSayNoTo = null })
   await discard('README.md').click()
+  // Git can briefly remove the file while restoring it. Wait for the refreshed unstaged list.
+  await unstaged.getByText('README.md', { exact: true }).waitFor({ state: 'detached' })
   check('discard restores the index version without touching the staged text',
-    await until(page, () => readFileSync(join(tree, 'README.md'), 'utf8').includes('Staged line.')) &&
+    readFileSync(join(tree, 'README.md'), 'utf8').includes('Staged line.') &&
     git(tree, 'show', ':README.md').includes('Staged line.'))
   writeFileSync(join(tree, 'discard[1].txt'), 'Confirmed deletion.\n')
   writeFileSync(join(tree, 'discard1.txt'), 'Keep this neighbor.\n')
@@ -683,13 +685,14 @@ try {
   const secondHunk = hunkDiff.getByRole('button', { name: 'Stage hunk from line 27' })
   check('the second hunk control still belongs to its original row', await secondHunk.evaluate((button) =>
     button.closest('.diff-line').textContent.includes('original line 27')))
-  const otherFile = join(tree, 'unrelated-context-refresh.txt')
-  await advancePageTime(page, 5_500)
+  const otherName = 'unrelated-context-refresh.txt'
+  const otherFile = join(tree, otherName)
   writeFileSync(otherFile, 'An unrelated edit.\n')
-  check('the changes list updates while unchanged lines are revealed', await until(page, async () => {
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-    return unstaged.getByText('unrelated-context-refresh.txt', { exact: true }).isVisible()
-  }))
+  // One focus refresh reads all changes first, then the unstaged list. Let both reads finish.
+  await advancePageTime(page, 5_500)
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  check('the changes list updates while unchanged lines are revealed',
+    await unstaged.getByText(otherName, { exact: true }).waitFor({ state: 'visible', timeout: 30_000 }).then(() => true, () => false))
   // Hunk actions appear only once this patch has finished reloading.
   await stageFirst.waitFor()
   check('rereading the same diff after an unrelated edit keeps the revealed lines',
