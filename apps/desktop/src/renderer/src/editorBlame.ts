@@ -27,7 +27,8 @@ export function showBlame(api: typeof Monaco, editor: Monaco.editor.IStandaloneC
     const at = editor.getPosition()?.lineNumber
     const from = at ? lines[at - 1]?.from : null
     // A line that is not as Git read it (not saved when it was asked) is said to be nobody's.
-    const by = from !== null && from !== undefined && rows?.[from]?.text === asked[from] ? rows[from]!.by : null
+    const row = from === null || from === undefined ? undefined : rows?.[from]
+    const by = row && row.text === asked[from!] ? row.by : null
     if (!at || !by) return note.clear()
     const column = model.getLineMaxColumn(at)
     const date = new Date(by.time * 1000).toLocaleDateString(currentLanguage())
