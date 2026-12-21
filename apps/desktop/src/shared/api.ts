@@ -77,6 +77,7 @@ export interface BrowserDownload {
 }
 
 export type BrowserDownloadAction = 'cancel' | 'open' | 'reveal' | 'dismiss'
+export type BrowserStorageType = 'cookies' | 'cache' | 'siteData'
 export type BrowserSiteDataResult = 'cleared' | 'site-changed' | 'failed'
 export type BrowserShortcut = 'find' | 'address' | 'new-tab' | 'annotate' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'area-next' | 'area-previous'
 
@@ -955,8 +956,8 @@ export interface OyakataApi {
   browserDownloads(guestId: number): Promise<BrowserDownload[]>
   onBrowserDownloads(cb: (guestId: number, rows: BrowserDownload[]) => void): () => void
   actOnBrowserDownload(guestId: number, id: string, action: BrowserDownloadAction): Promise<boolean>
-  /** Clears the cookies of the built-in browser session and of each of these profiles. */
-  clearBrowserCookies(profiles: string[]): Promise<BrowserSiteDataResult>
+  /** Electron can clear these data types only for all time, across browser profiles. */
+  clearBrowserStorage(range: 'all', types: BrowserStorageType[]): Promise<BrowserSiteDataResult>
   /** Removes all a browser profile kept (it was removed from the settings). */
   forgetBrowserProfile(profile: string): Promise<boolean>
   clearBrowserSiteData(guestId: number, origin: string, cookies: boolean): Promise<BrowserSiteDataResult>

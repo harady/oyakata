@@ -6,6 +6,7 @@ import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState }
 import {
   BROWSER_IDLE_HOURS,
   BROWSER_ZOOM_STEPS,
+  clearLocalHistory,
   DEFAULT_BROWSER_IDLE_HOURS,
   defaultVendor,
   defaultSessionView,
@@ -162,7 +163,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'browser-zoom': ['Default zoom', 'Built-in browser'],
     'browser-memory': ['Memory Saver', 'Built-in browser'],
     'browser-profiles': ['Browser profiles', 'Built-in browser'],
-    'browser-cookies': ['Clear browser cookies', 'Built-in browser'],
+    'browser-data': ['Clear browsing data', 'Built-in browser', 'Cookies', 'Cache', 'Site data', 'Browsing history'],
     'usage-visibility': ['Subscription usage', 'Status bar', ...USAGE_VENDORS.map((vendor) => vendorById(vendor).label)],
     notifications: 'Notifications',
     ...(window.oyakata.platform === 'win32' || window.oyakata.platform === 'darwin' ? { 'open-at-login': ['Open at login', 'Startup'] } : {}),
@@ -644,7 +645,7 @@ function MemorySettings() {
 }
 
 function BrowserSettings({ settings, update }: { settings?: AppSettings; update: Update }) {
-  const [confirmCookies, setConfirmCookies] = useState(false)
+  const [confirmData, setConfirmData] = useState(false)
   return (
     <section aria-label={t('Built-in browser')}>
       <h3 className="setting-group">{t('Built-in browser')}</h3>
@@ -690,10 +691,10 @@ function BrowserSettings({ settings, update }: { settings?: AppSettings; update:
         </select>
       </SettingRow>
       <BrowserProfiles settings={settings} update={update} />
-      <SettingRow {...settingTarget('browser-cookies')} name={t('Cookies')}>
-        <button type="button" className="mini" onClick={() => setConfirmCookies(true)}>{t('Clear browser cookies…')}</button>
+      <SettingRow {...settingTarget('browser-data')} name={t('Browsing data')}>
+        <button type="button" className="mini" onClick={() => setConfirmData(true)}>{t('Clear browsing data…')}</button>
       </SettingRow>
-      {confirmCookies && <BrowserSiteDataDialog profiles={(settings?.browserProfiles ?? []).map((p) => p.id)} onClose={() => setConfirmCookies(false)} />}
+      {confirmData && <BrowserSiteDataDialog onClearHistory={(range) => update((s) => clearLocalHistory(s, range))} onClose={() => setConfirmData(false)} />}
     </section>
   )
 }
