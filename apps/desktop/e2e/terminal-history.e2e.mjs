@@ -95,6 +95,9 @@ try {
     const at = text.lastIndexOf(MARK)
     return at >= 0 && text.indexOf('Restored output, saved', at) > at
   }), (await screen()).slice(-300))
+  // For a failure: what was kept, as written (temporary).
+  const keptText = JSON.parse(readFileSync(kept, 'utf8')).text
+  console.log('KEPT', JSON.stringify(keptText.slice(-900)))
   check('and a new shell starts below it', await until(async () => /Restored output, saved[^\n]*\n[\s\S]*[>$#]\s*$/.test(await screen())), (await screen()).slice(-300))
   check('it is drawn once', (await screen()).split('Restored output, saved').length === 2, (await screen()).slice(-300))
   check('what was kept for a session that is gone is removed', await until(() => !existsSync(join(historyDir, 's_gone.json'))))
