@@ -41,6 +41,7 @@ async function run(name, flags, settings, test, env = {}, session = {}) {
   const fake = join(userData, 'fake-claude.mjs')
   const starts = () => (existsSync(join(userData, 'fake-starts.log')) ? readFileSync(join(userData, 'fake-starts.log'), 'utf8').trim().replace(/\n/g, ' | ') : '')
   const pidFile = join(userData, 'fake.pid')
+  const replied = join(userData, 'fake-replied')
   // Claude Code's own settings start it without asking: what Oyakata reads from them is a guess.
   const config = join(userData, 'claude-config')
   mkdirSync(config, { recursive: true })
@@ -79,6 +80,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     } else if (m.type === 'user') {
       out({ type: 'system', subtype: 'init', session_id: 'fake', model: 'claude-sample', permissionMode: mode, slash_commands: [] })
       out({ type: 'result', subtype: 'success', is_error: false, session_id: 'fake' })
+      writeFileSync(${JSON.stringify(replied)}, mode)
     }
   }
 })
@@ -100,10 +102,11 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     const page = await app.firstWindow()
     const box = page.locator('.pane .composer-box textarea:visible')
     await box.waitFor()
-    await page.waitForTimeout(1500)
     const chip = page.locator('.pane .permission-chip:visible').first()
     const pid = () => (existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8')) : 0)
-    await test({ page, app, chip, box, pid, starts, userData })
+    // A label can match before the agent starts. Wait for its reply as well as the label.
+    const showsMode = (label) => until(async () => existsSync(replied) && (await chip.innerText()) === label)
+    await test({ page, app, chip, box, pid, starts, userData, showsMode })
   } finally {
     await closeApp(app)
   }
@@ -119,12 +122,12 @@ const until = async (fn, ms = 20_000) => {
 }
 
 // Started with its user settings left out: it asks, though those settings say it would not.
-await run('says', '--setting-sources project,local', {}, async ({ page, app, chip, box }) => {
+await run('says', '--setting-sources project,local', {}, async ({ app, chip, box, showsMode }) => {
   const before = await chip.innerText()
   await box.fill('hello')
   await box.press('Enter')
   check('a running chat shows the mode the agent says it runs in, not the one read from its settings',
-    await until(async () => (await chip.innerText()) === 'Ask permissions'), `${before} → ${await chip.innerText()}`)
+    await showsMode('Ask permissions'), `${before} → ${await chip.innerText()}`)
   await captureWindow(app, join(shotsDir, 'permission-chip-says.png'))
 })
 
@@ -143,11 +146,11 @@ await run('refused', '--dangerously-skip-permissions', { allowSkippingPermission
 // --settings holds, so theirs must be in the app's.
 const ownSettings = join(tempFolder('own-settings'), 'own.json')
 writeFileSync(ownSettings, JSON.stringify({ permissions: { defaultMode: 'acceptEdits' }, env: { OWN_SETTING: 'kept' } }))
-await run('own-settings', `--settings "${ownSettings}"`, {}, async ({ app, chip, box, userData }) => {
+await run('own-settings', `--settings "${ownSettings}"`, {}, async ({ app, chip, box, userData, showsMode }) => {
   await box.fill('hello')
   await box.press('Enter')
   check('a --settings in the command still holds: the chat runs in its default mode',
-    await until(async () => (await chip.innerText()) === 'Accept edits'), await chip.innerText())
+    await showsMode('Accept edits'), await chip.innerText())
   const passed = JSON.parse(readFileSync(join(userData, 'session-hooks', 's_chat', 'claude-settings.json'), 'utf8'))
   check('the settings passed keep its values and add the app’s hooks',
     passed.env?.OWN_SETTING === 'kept' && passed.permissions?.defaultMode === 'acceptEdits' && Array.isArray(passed.hooks?.Stop), JSON.stringify(Object.keys(passed)))
@@ -156,11 +159,11 @@ await run('own-settings', `--settings "${ownSettings}"`, {}, async ({ app, chip,
 
 // The command's own mode is Bypass, and the chat was set to ask before (a conversation taken up
 // again): the mode passed after the command holds, so it starts, and asks.
-await run('chosen', '--permission-mode bypassPermissions', { allowSkippingPermissions: false }, async ({ app, chip, box, pid, starts }) => {
+await run('chosen', '--permission-mode bypassPermissions', { allowSkippingPermissions: false }, async ({ app, chip, box, pid, starts, showsMode }) => {
   await box.fill('hello')
   await box.press('Enter')
   check('a chat set to ask, after a command that would not, starts and says it asks',
-    await until(async () => (await chip.innerText()) === 'Ask permissions' && pid() > 0), `${await chip.innerText()} ${starts()}`)
+    await showsMode('Ask permissions') && pid() > 0, `${await chip.innerText()} ${starts()}`)
   const chat = starts().split(' | ').find((line) => line.includes('--input-format')) ?? ''
   const modes = [...chat.matchAll(/--permission-mode (\S+)/g)].map((m) => m[1])
   check('its start passed the chosen mode last, and took up its conversation', modes.at(-1) === 'manual' && chat.includes('--resume 0b4d6f2e-6c1a-4e5b-9d3f-2a7c8e1f4b60'), chat)
