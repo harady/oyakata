@@ -405,6 +405,22 @@ try {
   check('settings saved without appearance options keep the default accent and spacing',
     (await accent.inputValue()) === '' && (await density.inputValue()) === '' &&
     (await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim())) === '#ededed')
+  const diffColors = modal.getByLabel('Diff colors')
+  /** The colors a count of added and removed lines is drawn in. */
+  const countColors = (window) => window.evaluate(() => {
+    const counts = document.createElement('span')
+    counts.className = 'line-counts'
+    counts.innerHTML = '<span class="added">+1</span><span class="removed">-1</span>'
+    document.body.appendChild(counts)
+    const colors = [...counts.children].map((c) => getComputedStyle(c).color).join(' / ')
+    counts.remove()
+    return colors
+  })
+  check('added is green and removed is red by default', (await diffColors.inputValue()) === '' &&
+    (await countColors(page)) === 'rgb(114, 199, 154) / rgb(242, 137, 127)', await countColors(page))
+  await diffColors.selectOption('blue-orange')
+  check('blue and orange, in the dark theme, at once and saved', await waitUntil(async () =>
+    saved().settings?.diffColors === 'blue-orange' && (await countColors(page)) === 'rgb(96, 165, 250) / rgb(251, 146, 60)'), await countColors(page))
   await accent.selectOption('blue')
   await density.selectOption('compact')
   await page.waitForFunction(() => document.documentElement.dataset.accent === 'blue' &&
@@ -636,6 +652,10 @@ try {
     await first.waitForFunction(() => document.documentElement.dataset.theme === 'light')
     check('the accent follows the light palette',
       (await first.getByRole('radio', { name: 'Light' }).evaluate((button) => getComputedStyle(button).backgroundColor)) === 'rgb(42, 93, 159)')
+    check('blue and orange survive a restart, darker in the light theme',
+      (await first.getByLabel('Diff colors').inputValue()) === 'blue-orange' && (await countColors(first)) === 'rgb(29, 78, 216) / rgb(180, 83, 9)', await countColors(first))
+    await first.getByLabel('Diff colors').selectOption({ label: 'Red & green' })
+    check('red and green again is not saved', await waitUntil(() => saved().settings && !('diffColors' in saved().settings), first))
     await first.getByLabel('Accent color').selectOption({ label: 'Default' })
     await first.getByLabel('Interface density').selectOption({ label: 'Standard' })
     check('restoring the appearance defaults clears both settings', await waitUntil(() =>

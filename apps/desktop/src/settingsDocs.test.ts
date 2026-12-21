@@ -65,6 +65,7 @@ test('each saved setting is in the document, or listed here as not on the settin
   const named: Record<string, string> = {
     theme: 'Theme',
     accentColor: 'Accent color',
+    diffColors: 'Diff colors',
     interfaceDensity: 'Interface density',
     language: 'Language',
     appFontFamily: 'Interface font',
