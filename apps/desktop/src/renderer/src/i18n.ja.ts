@@ -950,6 +950,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Show source': '原文を表示',
   'Toggle Markdown preview (Ctrl+Shift+M)': 'Markdown の原文とプレビューを切り替える（Ctrl+Shift+M）',
   'File editor options': 'ファイルエディターのオプション',
+  'Inline Git blame': 'Git blame を行内に表示',
   'Show changes from HEAD': 'HEAD との差分を表示',
   'Changes from HEAD': 'HEAD との差分',
   'This file cannot be compared with HEAD.': 'このファイルは HEAD と比べられません。',
