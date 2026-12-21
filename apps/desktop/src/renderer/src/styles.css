@@ -731,6 +731,7 @@ button.p-branch:hover { text-decoration: underline; }
 .agent-command { width: 260px; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); color: inherit; font-family: Consolas, monospace; }
 .agent-row .agent-note { margin: 2px 0 0; overflow-wrap: anywhere; }
 /* An agent's environment variables, under its command, folded away until some are set. */
+.agent-view { display: flex; width: fit-content; align-items: center; gap: 6px; margin: 4px 0 0; font-size: 12px; }
 .agent-env { margin: 4px 0 0; font-size: 12px; }
 .agent-env > summary { cursor: pointer; color: var(--muted); }
 .agent-env textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font-family: Consolas, monospace; font-size: 12px; resize: vertical; background: var(--panel); color: inherit; }
@@ -834,6 +835,11 @@ button.p-branch:hover { text-decoration: underline; }
 .document-table th, .document-table td { border: 1px solid var(--line); padding: 4px 8px; text-align: start; white-space: pre-wrap; vertical-align: top; }
 .document-table th button { border: 0; color: inherit; background: transparent; padding: 0; font: inherit; cursor: pointer; text-align: inherit; }
 .document-pages { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+/* A cell being changed: the field takes the cell's place, its border drawn over the cell's. */
+.document-table td.document-table-editing { padding: 0; }
+.document-table td:focus-visible { outline: 1px solid var(--focus); outline-offset: -1px; }
+.document-table-editing textarea { display: block; box-sizing: border-box; width: 100%; min-width: 120px; margin: 0; padding: 3px 7px; border: 1px solid var(--focus); background: var(--field); color: var(--ink); font: inherit; line-height: inherit; resize: vertical; }
+.document-table-missed { color: var(--warn); margin: 0 0 8px; }
 .file-preview img { max-width: 100%; }
 .file-preview pre { white-space: pre-wrap; }
 /* When the pane is too narrow for both, the text keeps its width and the contents go above it. */

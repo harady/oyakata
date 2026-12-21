@@ -65,7 +65,7 @@ How new sessions start. Agents that only support a terminal always use it.
 | Setting | What it changes | Default |
 | --- | --- | --- |
 | **Agent** | The agent the New session page offers first. | Claude |
-| **Start sessions in** | Whether a new session opens as a Chat or in a Terminal. | Chat |
+| **Start sessions in** | Whether a new session opens as a Chat or in a Terminal. Under **Agents**, each agent with a chat view can have its own choice instead. | Chat |
 | **Each agent's Model, Effort and Permissions** | One block per agent (Claude, Codex, Grok Build, Antigravity): the model, the effort and the permission mode a new session starts with. Choose Default to leave each to the agent's own configuration. The choices are the ones the agent itself offers. The model, effort and permission mode you start a session with on the New session page are saved here for the agent's next new session (a change made in a running session is not); a permission mode remembered for the folder comes first, and turning the worktree on is remembered for the folder too. | Default |
 
 ### Worktrees

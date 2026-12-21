@@ -41,6 +41,8 @@ import {
   setVendorCommand,
   agentShown,
   setAgentShown,
+  setVendorSessionView,
+  canStartAsChat,
   setVendorEnv,
   CHAT_TEXT_CHOICES,
   chatTextSize,
@@ -1361,6 +1363,25 @@ function ShownInList(props: { vendor: VendorId; settings: AppSettings | undefine
   )
 }
 
+/** Whether this agent's new sessions open as a chat or in a terminal, or go by the setting for all. */
+function AgentSessionView(props: { vendor: VendorId; settings: AppSettings | undefined; update: Update }) {
+  if (!canStartAsChat(props.vendor)) return null
+  return (
+    <label className="agent-view">
+      {t('Start sessions in')}
+      <select value={props.settings?.sessionViews?.[props.vendor] ?? ''}
+        onChange={(e) => {
+          const view = (e.currentTarget.value || undefined) as SessionView | undefined
+          props.update((s) => setVendorSessionView(s, props.vendor, view))
+        }}>
+        <option value="">{t('Use global setting')}</option>
+        <option value="chat">{t('Chat')}</option>
+        <option value="terminal">{t('Terminal')}</option>
+      </select>
+    </label>
+  )
+}
+
 /** The command an agent starts with: kept as it is typed, saved when the field is left. */
 function AgentCommandField(props: { vendor: VendorId; value: string; onChange: (value: string) => void; onSave: () => void }) {
   return (
@@ -1387,6 +1408,7 @@ function ExtraAgentRow(props: { vendor: VendorId; settings: AppSettings | undefi
         state={<p className="agent-note">{props.found === null ? t('Checking…') : props.found ? t('Found') : t('Not installed')}</p>}
         below={<>
           {props.found && <ShownInList vendor={vendor} settings={props.settings} update={props.update} />}
+          {props.found && <AgentSessionView vendor={vendor} settings={props.settings} update={props.update} />}
           <EnvField vendor={vendor} settings={props.settings} update={props.update} />
         </>}>
         <div className="update-row">
@@ -1511,6 +1533,7 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
             </p>
           )}
           <ShownInList vendor={vendor} settings={props.settings} update={props.update} />
+          <AgentSessionView vendor={vendor} settings={props.settings} update={props.update} />
           {hasAccounts(vendor) && <AccountRows vendor={vendor} settings={props.settings} update={props.update} />}
           <EnvField vendor={vendor} settings={props.settings} update={props.update} />
         </>}>

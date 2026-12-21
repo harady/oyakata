@@ -51,6 +51,8 @@ import {
   keepAwakeBlocker,
   parseEnvLines,
   setVendorEnv,
+  setVendorSessionView,
+  newSessionView,
   vendorEnv,
   type AppSettings,
   type AppState,
@@ -782,4 +784,16 @@ test('format on save is off until turned on, and off is not saved', () => {
   assert.equal(parseSettings(JSON.parse(JSON.stringify(on.settings))).editorFormatOnSave, true)
   assert.equal('editorFormatOnSave' in (updateSettings(on, { editorFormatOnSave: false }).settings ?? {}), false)
   assert.equal(parseSettings({ editorFormatOnSave: 'yes' }).editorFormatOnSave, undefined)
+})
+
+test('one agent can start its sessions otherwise than the rest, and going back is not saved', () => {
+  const all = updateSettings(createInitialState(), { defaultSessionView: 'terminal' })
+  const one = setVendorSessionView(all, 'claude', 'chat')
+  assert.equal(newSessionView(one.settings, 'claude'), 'chat')
+  assert.equal(newSessionView(one.settings, 'codex'), 'terminal')
+  assert.equal(newSessionView(one.settings, 'claude', 'terminal'), 'terminal')
+  assert.equal(newSessionView(one.settings, 'shell'), 'terminal')
+  assert.deepEqual(parseSettings(JSON.parse(JSON.stringify(one.settings))).sessionViews, { claude: 'chat' })
+  assert.equal('sessionViews' in (setVendorSessionView(one, 'claude', undefined).settings ?? {}), false)
+  assert.equal(parseSettings({ sessionViews: { nobody: 'chat', codex: 'pane' } }).sessionViews, undefined)
 })

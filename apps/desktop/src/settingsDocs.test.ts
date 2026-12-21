@@ -107,6 +107,7 @@ test('each saved setting is in the document, or listed here as not on the settin
     installUpdatesOnQuit: 'When you quit',
     defaultVendor: 'Agent',
     defaultSessionView: 'Start sessions in',
+    sessionViews: 'Start sessions in',
     newSessionDefaults: 'Each agent\'s Model, Effort and Permissions',
     worktreeFolder: 'Location',
     branchPrefix: 'Branch prefix',

@@ -469,7 +469,12 @@ export function FileEditor(props: {
     : problem === 'unreadable' ? t('This file cannot be read.') : t('Unsaved changes')
 
   return (
-    <div className="file-editor" ref={root} tabIndex={-1} data-markdown-editor={markdown && doc ? '' : undefined}>
+    <div className="file-editor" ref={root} tabIndex={-1} data-markdown-editor={markdown && doc ? '' : undefined} onKeyDown={(e) => {
+      // A preview has no editor of its own to take Ctrl+S: a cell changed in a table is saved here.
+      if (!preview || !doc || protectedFile || e.altKey || e.shiftKey || e.ctrlKey === e.metaKey || e.key.toLowerCase() !== 's') return
+      e.preventDefault()
+      void doc.save()
+    }}>
       {doc && props.tools && createPortal(
         <>
           {!protectedFile && (
@@ -547,7 +552,7 @@ export function FileEditor(props: {
       )}
       {preview && doc && (
         <Suspense fallback={<p className="changes-none">{t('Loading…')}</p>}>
-          <DocumentPreview model={doc.model} path={path} showOutline={outline} findRequest={findRequest} onCloseFind={() => setFindRequest(null)} onQuote={props.onReference ? (text) => props.onReference?.(0, 0, text) : undefined} />
+          <DocumentPreview model={doc.model} path={path} editable={!protectedFile} showOutline={outline} findRequest={findRequest} onCloseFind={() => setFindRequest(null)} onQuote={props.onReference ? (text) => props.onReference?.(0, 0, text) : undefined} />
         </Suspense>
       )}
       {showChanges && <EditorChanges path={path} folder={folder} />}
