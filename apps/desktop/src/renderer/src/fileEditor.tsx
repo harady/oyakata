@@ -105,9 +105,9 @@ function EditorChanges({ path, folder }: { path: string; folder: string | null }
     const stop = folder ? watchFolder(folder, () => void read()) : undefined
     return () => { active = false; stop?.() }
   }, [path, folder])
-  return <section className="file-editor-diff" aria-label={t('Changes on disk')}>
+  return <section className="file-editor-diff" aria-label={t('Changes from HEAD')}>
     {patch?.lines.length ? <DiffView lines={patch.lines} /> : <p className="changes-note" role="status">
-      {t(patch === undefined ? 'Loading…' : 'No text changes to display.')}
+      {t(patch === undefined ? 'Loading…' : patch === null ? 'This file cannot be compared with HEAD.' : 'No text changes to display.')}
     </p>}
   </section>
 }
@@ -435,7 +435,7 @@ export function FileEditor(props: {
                 setAutoSave(!automatic)
                 close()
               }} />
-              <MenuItem toggle label={t('Show changes on disk')} checked={showChanges} onPick={() => {
+              <MenuItem toggle label={t('Show changes from HEAD')} checked={showChanges} onPick={() => {
                 setPreview(false)
                 setFindRequest(null)
                 setShowChanges(!showChanges)
