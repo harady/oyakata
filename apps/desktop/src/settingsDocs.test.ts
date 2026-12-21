@@ -81,6 +81,7 @@ test('each saved setting is in the document, or listed here as not on the settin
     terminalPadding: 'Terminal padding',
     terminalCursor: 'Terminal cursor',
     terminalCursorBlink: 'Blink',
+    terminalBoldBright: 'Bold text in bright colors',
     terminalScrollback: 'Terminal scrollback',
     terminalClipboardWrites: 'Terminal clipboard',
     terminalYenBackslash: 'Japanese yen key',

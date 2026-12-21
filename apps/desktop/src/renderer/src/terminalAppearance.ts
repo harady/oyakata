@@ -37,9 +37,11 @@ export interface Appearance {
   padding: number
   cursor: 'block' | 'bar' | 'underline'
   cursorBlink: boolean
+  /** Bold text in the eight base colors is drawn in their bright ones. */
+  boldBright: boolean
 }
 
-let current: Appearance = { theme: 'light', forcedColors: false, fontSize: 13, scrollback: 5000, fontFamily: 'Cascadia Mono, Consolas, Menlo, monospace', lineHeight: 1, padding: 0, cursor: 'block', cursorBlink: true }
+let current: Appearance = { theme: 'light', forcedColors: false, fontSize: 13, scrollback: 5000, fontFamily: 'Cascadia Mono, Consolas, Menlo, monospace', lineHeight: 1, padding: 0, cursor: 'block', cursorBlink: true, boldBright: true }
 
 let theme: ITheme = TERMINAL_THEMES.light
 
@@ -76,6 +78,7 @@ export function applyAppearance(next: Appearance, fit: (d: Drawing) => void): vo
     d.term.options.lineHeight = next.lineHeight
     d.term.options.cursorStyle = next.cursor
     d.term.options.cursorBlink = next.cursorBlink
+    d.term.options.drawBoldTextInBrightColors = next.boldBright
     // Fewer lines drops the oldest beyond them; more keeps more from now on.
     if (d.term.options.scrollback !== next.scrollback) d.term.options.scrollback = next.scrollback
     // A parked terminal is fitted when it is shown again.

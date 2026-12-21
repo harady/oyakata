@@ -216,6 +216,8 @@ export interface AppSettings {
   terminalCursor?: 'bar' | 'underline'
   /** The terminals' cursor blinks unless turned off; only `false` is stored. */
   terminalCursorBlink?: false
+  /** Only kept when off: bold text in the eight base colors is drawn in their bright ones otherwise. */
+  terminalBoldBright?: false
   /** The file editor wraps long lines unless turned off (Alt+Z in it); only `false` is stored. */
   editorWordWrap?: false
   /** The editor can show a miniature outline beside its text, off by default. */
@@ -534,13 +536,14 @@ export function terminalScrollback(settings: AppSettings | undefined): number {
 }
 
 /** The terminals' fonts, line spacing, padding and cursor, as set or by default. */
-export function terminalLook(settings: AppSettings | undefined): { fontFamily: string; lineHeight: number; padding: number; cursor: TerminalCursor; cursorBlink: boolean } {
+export function terminalLook(settings: AppSettings | undefined): { fontFamily: string; lineHeight: number; padding: number; cursor: TerminalCursor; cursorBlink: boolean; boldBright: boolean } {
   return {
     fontFamily: cleanFontFamily(settings?.terminalFontFamily) ?? TERMINAL_FONT_FAMILY_DEFAULT,
     lineHeight: cleanLineHeight(settings?.terminalLineHeight) ?? TERMINAL_LINE_HEIGHT.default,
     padding: cleanTerminalPadding(settings?.terminalPadding) ?? TERMINAL_PADDING.default,
     cursor: settings?.terminalCursor === 'bar' || settings?.terminalCursor === 'underline' ? settings.terminalCursor : 'block',
     cursorBlink: settings?.terminalCursorBlink !== false,
+    boldBright: settings?.terminalBoldBright !== false,
   }
 }
 
@@ -907,6 +910,7 @@ export function updateSettings(
     terminalPadding?: number
     terminalCursor?: TerminalCursor
     terminalCursorBlink?: boolean
+    terminalBoldBright?: boolean
     editorWordWrap?: boolean
     editorMinimap?: boolean
     editorFinalNewline?: boolean
@@ -1028,6 +1032,10 @@ export function updateSettings(
     if (!(key in patch)) continue
     if (patch[key] === true) next[key] = true
     else delete next[key]
+  }
+  if ('terminalBoldBright' in patch) {
+    if (patch.terminalBoldBright === false) next.terminalBoldBright = false
+    else delete next.terminalBoldBright
   }
   if ('terminalCursorBlink' in patch) {
     if (patch.terminalCursorBlink === false) next.terminalCursorBlink = false
@@ -1391,6 +1399,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (padding !== undefined && padding !== TERMINAL_PADDING.default) settings.terminalPadding = padding
   if (r.terminalCursor === 'bar' || r.terminalCursor === 'underline') settings.terminalCursor = r.terminalCursor
   if (r.terminalCursorBlink === false) settings.terminalCursorBlink = false
+  if (r.terminalBoldBright === false) settings.terminalBoldBright = false
   if (r.editorWordWrap === false) settings.editorWordWrap = false
   if (r.editorMinimap === true) settings.editorMinimap = true
   if (r.editorFinalNewline === true) settings.editorFinalNewline = true

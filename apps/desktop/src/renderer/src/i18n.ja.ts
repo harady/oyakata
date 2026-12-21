@@ -1858,6 +1858,8 @@ export const ja: Readonly<Record<string, string>> = {
   Bar: 'バー',
   Underline: '下線',
   Blink: '点滅',
+  'Bold text in bright colors': '太字を明るい色で描画',
+  'Use brighter versions of the eight base ANSI colors for bold text.': '太字に 8 つの基本 ANSI カラーの明るい色を使います。',
   'Terminal scrollback': 'ターミナルの巻き戻し',
   'Each terminal keeps this many lines to scroll back to. More use more memory.': 'ターミナル 1 本ごとに、上へ戻って読める行数です。多いほどメモリを使います。',
   'Terminal clipboard': 'ターミナルのクリップボード',
