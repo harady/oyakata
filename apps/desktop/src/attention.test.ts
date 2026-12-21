@@ -53,6 +53,25 @@ test('a muted project is not notified of, in a worktree of it too', () => {
   assert.deepEqual(['muted', 'muted-tree', 'heard'].filter((id) => !attentionMarks().unread.includes(id)), [])
 })
 
+test('incomplete saved entries neither stop notifications nor mute what the sidebar shows as heard', () => {
+  const told: string[] = []
+  startAttention({
+    looking: () => false, changed: () => {}, language: () => 'en',
+    notify: (note) => told.push(note.sessionId), sound: () => told.push('sound'),
+  })
+  noteState({
+    sessions: [
+      { id: 'empty-tree', vendor: 'claude', cwd: '/code/loud', existingWorktree: {} },
+      { id: 'no-branch', vendor: 'claude', cwd: '/code/trees/quiet-a', worktree: { root: '/code/quiet', path: '/code/trees/quiet-a' } },
+      { id: 'muted', vendor: 'claude', cwd: '/code/quiet' },
+    ],
+    settings: { repositoryPreferences: [{}, null, { folder: '/code/quiet', muted: true }] },
+  })
+  for (const id of ['empty-tree', 'no-branch', 'muted']) noteStatus(id, 'working', 'needs-approval')
+  assert.deepEqual(told, ['empty-tree', 'no-branch'])
+  assert.deepEqual(['empty-tree', 'no-branch', 'muted'].filter((id) => !attentionMarks().unread.includes(id)), [])
+})
+
 test('announcements skip restored, automatic, visible and superseded turns', ({ mock }) => {
   mock.timers.enable({ apis: ['setTimeout'] })
   const batches: unknown[] = []

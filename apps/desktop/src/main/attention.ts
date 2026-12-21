@@ -9,7 +9,7 @@
 // as before: whatever writes it (the window, or this when no window does), they are written as
 // they are kept here (`withAttention`).
 
-import { attentionFrom, type CodexGoalChange, DelegatedTurns, notificationDelivery, projectMuted, vendorById, withAttentionMarks, type AppSettings, type AppState, type Attention, type AttentionMarks, type Session, type SessionStatus, type VendorId } from '@oyakata/core'
+import { attentionFrom, type CodexGoalChange, DelegatedTurns, notificationDelivery, parseRepositoryPreferences, projectMuted, savedWorktree, vendorById, withAttentionMarks, type AppSettings, type AppState, type Attention, type AttentionMarks, type Session, type SessionStatus, type VendorId } from '@oyakata/core'
 import { basename } from 'node:path'
 import type { SessionAnnouncement } from '../shared/api'
 
@@ -79,7 +79,9 @@ export function startAttention(h: NonNullable<typeof hooks>): void {
 export function noteState(state: unknown): void {
   const s = state as { sessions?: unknown; settings?: unknown } | null
   if (!s || !Array.isArray(s.sessions)) return
+  // This is read before the state is checked: the preferences looked into here are checked as parseState does.
   settings = s.settings && typeof s.settings === 'object' ? (s.settings as AppSettings) : undefined
+  if (settings) settings = { ...settings, repositoryPreferences: parseRepositoryPreferences(settings.repositoryPreferences) }
   const seen = new Set<string>()
   let changed = false
   for (const x of s.sessions as Record<string, unknown>[]) {
@@ -93,8 +95,7 @@ export function noteState(state: unknown): void {
       vendor,
       createdAt: typeof x.createdAt === 'number' ? x.createdAt : Date.now(),
       cwd: typeof x.cwd === 'string' ? x.cwd : '',
-      // As saved, a worktree that was there already is kept under another name (see savedState).
-      worktree: (x.worktree ?? x.existingWorktree ?? x.worktreeOnBranch) as Session['worktree'],
+      worktree: savedWorktree(x),
       archived: x.archived === true,
       draft: x.draft === true,
     })
