@@ -1,9 +1,9 @@
 import { app } from 'electron'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { acpAgentArgs, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, FOLDER_NOT_TRUSTED, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, type ClaudeStreamEvent } from '@oyakata/core'
+import { allowsSkippingPermissions, claudeWordsSkipPermissions, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, FOLDER_NOT_TRUSTED, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, type ClaudeStreamEvent } from '@oyakata/core'
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
 import { forgetApprovalAgent, pendingApprovals, releaseSession } from './approvals'
@@ -84,12 +84,30 @@ export function createSessionRuntime() {
     return { ok: true, statusSource }
   }
 
+  /**
+   * Claude Code whose command would start it in Bypass permissions, when Settings forbid that, is
+   * not started: its pane says why. The mode it reports once running is checked too (see App.tsx),
+   * for what its words cannot show (a script that adds the flag, say).
+   */
+  function startForbidden(req: SpawnRequest, cwd: string): boolean {
+    if (req.vendor !== 'claude' || allowsSkippingPermissions(savedSettings())) return false
+    const read = (value: string): unknown => {
+      try {
+        return JSON.parse(value.trim().startsWith('{') ? value : readFileSync(resolve(cwd, value), 'utf8'))
+      } catch {
+        return undefined
+      }
+    }
+    return claudeWordsSkipPermissions(commandWords(req.command), read)
+  }
+
   /** Starts a session's terminal (see sessionHost.ts). */
   async function startTerminal(req: SpawnRequest): Promise<SpawnReply> {
     // A session runs in its folder or not at all: never in another one (the home folder), where
     // its agent would work on other files. Its pane says why, and offers to choose the folder.
     if (!req.cwd || !existsSync(req.cwd)) return { ok: false, error: `The folder is not there: ${req.cwd}` }
     const cwd = req.cwd
+    if (startForbidden(req, cwd)) return { ok: false, error: SKIPPING_NOT_ALLOWED }
     // Its settings files are written once the old ones have been cleared away, with the addresses
     // of the hooks' endpoint (the session host's, or the app's own).
     await hookSetup.oldSettingsCleared
@@ -170,6 +188,7 @@ export function createSessionRuntime() {
     if (req.vendor === 'codex') return startCodexServer(req)
     if (acpAgentArgs(req.vendor)) return startAcp(req)
     if (req.vendor !== 'claude') return { ok: false, error: 'This agent does not run as a chat' }
+    if (startForbidden(req, req.cwd)) return { ok: false, error: SKIPPING_NOT_ALLOWED }
     // Run as `claude -p`, Claude Code asks nothing before the folder's hooks and MCP servers run.
     // So the folder is asked about first: it starts once Claude Code's own record (only read) or
     // the user here says it is trusted.

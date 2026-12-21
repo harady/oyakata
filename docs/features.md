@@ -41,6 +41,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Copies of a session keep its account. Scheduled tasks and sessions started from a phone use the default account.
 - Choose a model, effort and permission mode where supported. Oyakata offers those choices again the next time you start that agent.
 - Oyakata remembers your permission mode for each folder and agent. Plan mode and changes the agent makes itself do not override that preference.
+- When Settings do not allow skipping permissions, Claude Code is not started if its command would run it in Bypass permissions, and is stopped if it reports running in it anyway. The permission chip says why.
 - If Claude Code reports that your sign-in is about to expire, a banner shows the date and offers **Sign in**.
 - When an update is available for Claude Code, Codex or Antigravity, **Update** opens a terminal with the update command ready to run.
 

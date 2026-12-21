@@ -1507,6 +1507,12 @@ export function claudeTrustsFolder(claudeJson: string | undefined, folder: strin
 /** What a chat's start answers when the folder is not trusted yet (the page asks the user). */
 export const FOLDER_NOT_TRUSTED = 'The folder is not trusted yet'
 
+/**
+ * What a Claude Code start answers when its command (its flags, or a `--settings` it names) would
+ * start it in Bypass permissions while Settings forbid that (see claudeWordsSkipPermissions).
+ */
+export const SKIPPING_NOT_ALLOWED = 'Claude Code’s command starts it in Bypass permissions, which Settings do not allow. Check the command for Claude Code in Settings → Agents.'
+
 /** Marks a folder as trusted for chats here. */
 export function trustFolder(state: AppState, folder: string): AppState {
   const clean = cleanFolder(folder)

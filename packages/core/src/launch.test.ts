@@ -34,6 +34,8 @@ import {
   withinChosenPermission,
   vendorCommand,
   type Session,
+  claudeWordsSkipPermissions,
+  commandWords,
 } from './index.ts'
 
 const ID = '6f1e2d3c-4b5a-4987-8765-0123456789ab'
@@ -375,4 +377,26 @@ test('a Codex model lists the speed tiers it offers, and a chosen tier goes to C
   assert.deepEqual(launchOptionArgv('claude', { speed: 'priority' }), [])
   assert.equal(sameLaunchOptions({ speed: 'priority' }, {}), false)
   assert.equal(cleanLaunchOptions({ speed: 'a b' }), undefined)
+})
+
+test('a Claude Code command that starts it in Bypass permissions by its words is told apart', () => {
+  const bypass = { permissions: { defaultMode: 'bypassPermissions' } }
+  const files: Record<string, unknown> = { 'loose.json': bypass, 'strict.json': { permissions: { defaultMode: 'default' } } }
+  const read = (value: string): unknown => (value.startsWith('{') ? JSON.parse(value) : files[value])
+  const skips = (command: string) => claudeWordsSkipPermissions(commandWords(command), read)
+  assert.equal(skips('claude --dangerously-skip-permissions'), true)
+  // The flag wins over a mode passed beside it, in either order.
+  assert.equal(skips('claude --permission-mode default --dangerously-skip-permissions'), true)
+  assert.equal(skips('claude --permission-mode bypassPermissions'), true)
+  assert.equal(skips('claude --permission-mode=bypassPermissions'), true)
+  // A mode passed wins over --settings.
+  assert.equal(skips('claude --settings loose.json'), true)
+  assert.equal(skips(`claude --settings '${JSON.stringify(bypass)}'`), true)
+  assert.equal(skips('claude --settings loose.json --permission-mode default'), false)
+  assert.equal(skips('claude --settings strict.json'), false)
+  assert.equal(skips('claude --settings missing.json'), false)
+  assert.equal(skips('claude --model opus --permission-mode acceptEdits'), false)
+  // The flag that only lets a person switch to it later does not start it there.
+  assert.equal(skips('claude --allow-dangerously-skip-permissions'), false)
+  assert.equal(skips('claude'), false)
 })

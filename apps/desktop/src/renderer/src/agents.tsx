@@ -413,7 +413,7 @@ export function SessionOptionsChips(props: {
           className="permission-chip"
           label={stoppedSkipping ? t('Stopped: bypass permissions not allowed') : serverRunning || claudeSays ? activeLabel
             : permission ? t(permission.label) : (permissionDefault ?? t('Default permissions'))}
-          title={stoppedSkipping ? t('Claude Code started in Bypass permissions, which Settings do not allow, so it was stopped. Check the command for Claude Code in Settings.') : t('Permission mode')}
+          title={stoppedSkipping ? t('Claude Code would run in Bypass permissions, which Settings do not allow, so it was stopped. Check the command for Claude Code in Settings.') : t('Permission mode')}
           onOpen={reread}
           openRequest={request.which === 'permission' ? request.n : 0}
         >
