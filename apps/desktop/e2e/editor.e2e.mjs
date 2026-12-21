@@ -542,6 +542,7 @@ try {
     await page.keyboard.press(key)
     moves.push(`${key}=${await at()}`)
   }
+  await shot('editor-table-keyboard.png')
   check('the arrow keys, Tab and Shift+Tab move between cells', moves.join(' ') === 'ArrowRight=3:1 ArrowDown=4:1 Tab=5:0 Shift+Tab=4:1 ArrowLeft=4:0 ArrowUp=3:0', moves.join(' '))
   await page.keyboard.press('Enter')
   check('Enter opens the cell for a change', await until(page, async () => (await field.count()) === 1 && await field.inputValue() === 'row'))
