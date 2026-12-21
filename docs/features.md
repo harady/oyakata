@@ -198,6 +198,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - The pull request number shows its state. **Show pull request** opens the discussion, reviews, commits, checks and file diffs in Oyakata.
 - Request a review, close or reopen a pull request, or merge it using a method the repository allows. A manual merge stops if new commits arrived since you opened the pull request.
 - Where GitHub allows it, enable auto-merge while you wait for required reviews or checks. A clock shows that the merge is pending.
+- When a run of checks finishes, the chat shows one line with its result (passed, or failed with the checks that did); choosing it opens the pull request. It goes when you write your next message or a new run starts.
 - **Fix failing checks** puts the failures in your message box for review.
 - **Auto-fix** sends failing checks and new review comments to an idle chat agent. It turns off when you restart Oyakata.
 - Auto-fix accepts comments from owners, members, collaborators and bots, excluding your account.

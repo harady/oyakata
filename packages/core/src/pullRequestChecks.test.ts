@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { actionsJobOf, checksMark, failingChecks, fixChecksMessage, logTail, parsePullRequestChecks, parsePullRequests } from './index.ts'
+import { actionsJobOf, checksMark, ciResultAfter, failingChecks, fixChecksMessage, logTail, parsePullRequestChecks, parsePullRequests } from './index.ts'
 
 test('a pull request’s checks are read from gh, failing and running ones first', () => {
   const json = JSON.stringify([
@@ -74,4 +74,16 @@ test('the message asking the agent to fix the failing checks', () => {
 test('a pull request’s title is read with it', () => {
   const list = [{ headRefName: 'feature/a', number: 3, state: 'OPEN', isDraft: false, url: 'https://github.com/o/r/pull/3', updatedAt: '2026-01-01T00:00:00Z', title: 'Fix the\nloader' }]
   assert.deepEqual(parsePullRequests(JSON.stringify(list)), { 'feature/a': { number: 3, state: 'open', url: 'https://github.com/o/r/pull/3', title: 'Fix the loader' } })
+})
+
+test('a CI result is told when the checks that were running have all finished, and only then', () => {
+  const c = (state: 'pass' | 'fail' | 'pending' | 'cancelled' | 'skipped') => ({ name: state, state })
+  assert.equal(ciResultAfter([c('pending'), c('pass')], [c('pass'), c('skipped')]), 'pass')
+  assert.equal(ciResultAfter([c('pending')], [c('pass'), c('fail')]), 'fail')
+  assert.equal(ciResultAfter([c('pending')], [c('cancelled')]), 'fail')
+  // Still running, a first look, a result already known, or no checks.
+  assert.equal(ciResultAfter([c('pending')], [c('fail'), c('pending')]), null)
+  assert.equal(ciResultAfter(undefined, [c('pass')]), null)
+  assert.equal(ciResultAfter([c('pass')], [c('fail')]), null)
+  assert.equal(ciResultAfter([c('pending')], []), null)
 })

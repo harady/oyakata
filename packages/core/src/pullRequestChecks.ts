@@ -70,6 +70,15 @@ export function checksMark(checks: readonly PullRequestCheck[] | undefined): Che
   return 'pass'
 }
 
+/**
+ * The result CI has just reached: the checks were running at the last look and all are done now. Null while some run,
+ * when nothing was running before (a first look, a result already known) and when there are no checks.
+ */
+export function ciResultAfter(before: readonly PullRequestCheck[] | undefined, now: readonly PullRequestCheck[] | undefined): 'pass' | 'fail' | null {
+  if (!before?.some((c) => c.state === 'pending') || !now?.length || now.some((c) => c.state === 'pending')) return null
+  return failingChecks(now).length ? 'fail' : 'pass'
+}
+
 /** The checks to fix: those that failed or were cancelled. */
 export function failingChecks(checks: readonly PullRequestCheck[]): PullRequestCheck[] {
   return checks.filter((c) => c.state === 'fail' || c.state === 'cancelled')

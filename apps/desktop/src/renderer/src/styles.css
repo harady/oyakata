@@ -968,6 +968,9 @@ button.p-branch:hover { text-decoration: underline; }
 .row-images-more { font-size: 11px; color: var(--muted); padding: 0 2px; }
 /* A one-line note in the conversation (interrupted, allowed, a task reported back): one grey line at the left, as where it was compacted. Only the top and bottom margins are its own: the sides are the column's. */
 .chat-notice { color: var(--muted); margin-top: 0; margin-bottom: 0; }
+.chat-ci-link { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.chat-ci-link:hover { text-decoration: underline; }
+.chat-ci.failed .chat-ci-link { color: var(--ask); }
 /* Where the conversation was compacted: one grey line where the agent's words go. */
 .chat-compaction { color: var(--muted); margin-top: 0; margin-bottom: 0; }
 .chat-undo-clear { margin-left: 8px; font-size: inherit; text-decoration: underline; }

@@ -293,6 +293,32 @@ try {
   check('with its log too', (await box.first().inputValue()).includes('teh: did you mean the?'))
   await shot('pr-checks-2-chat.png')
 
+  // A run that finishes is said in the chat, once, and the line goes when a new run starts.
+  // The pull requests are looked at every two minutes: the window's clock is moved past that, and it comes back.
+  const lookAgain = async () => {
+    await advanceMainTime(app, 21_000)
+    await page.evaluate(() => {
+      const now = Date.now.bind(Date)
+      Date.now = () => now() + 130_000
+      window.dispatchEvent(new Event('focus'))
+    })
+  }
+  const checksBefore = readFileSync(checksFile, 'utf8')
+  const spelling = (bucket, state) => writeFileSync(checksFile, JSON.stringify({ ...JSON.parse(checksBefore), 8: [{ bucket, name: 'spelling', state, link: job(4), workflow: 'Docs' }] }))
+  const line = page.locator('.chat .chat-ci')
+  check('a result already there when first seen is not said', (await line.count()) === 0)
+  spelling('pending', 'IN_PROGRESS')
+  await lookAgain()
+  check('while it runs the chat says nothing', await until(page, async () => (await docsRow.locator('.s-checks').innerText().catch(() => '')) !== '✗') && (await line.count()) === 0)
+  spelling('fail', 'FAILURE')
+  await lookAgain()
+  check('a run that fails is said in the chat, with the check that failed', await until(page, async () => (await line.innerText().catch(() => '')) === 'CI failed on PR #8: spelling'), await line.innerText().catch(() => 'no line'))
+  await shot('pr-checks-ci-line.png')
+  spelling('pending', 'IN_PROGRESS')
+  await lookAgain()
+  check('and it goes when checks run again', await until(page, async () => (await line.count()) === 0))
+  writeFileSync(checksFile, checksBefore)
+
   // All passed since: the mark says so, read again with the pull requests.
   writeFileSync(checksFile, JSON.stringify({ 7: [{ bucket: 'pass', name: 'build', state: 'SUCCESS', link: buildJob, workflow: 'CI' }], 8: [] }))
   // A pull request's checks are read again no sooner than 20 seconds after they were.

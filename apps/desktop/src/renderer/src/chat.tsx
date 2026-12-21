@@ -30,6 +30,7 @@ import { chatTerminal, phoneCan } from './chatTerminal'
 import { onFirstMessage, unsentFirstMessage, waitingFirstMessage } from './firstMessages'
 import { currentLanguage, t } from './i18n'
 import { useSteerTimes } from './steers'
+import { useCiResult } from './ciResults'
 import { nextNoted, useCompacting, useCompactionAskedSince } from './compacting'
 import { ATTACH_EVENT, useAttachments, useFileDrop, type DraggedChatImage } from './attachments'
 import { useSessionAttachments } from './draftAttachments'
@@ -255,13 +256,15 @@ export function ChatView(props: {
   const showEmpty = (items.length === 0 || !loaded) && !streamingText.length && !begun.length
   const showWorking = busy || compacting || streaming.compactingSince !== undefined
   const compactionError = streaming.compactionError
+  // What the CI of this session's pull request has just come to, until the conversation moves on.
+  const ciResult = useCiResult(session.id, loaded ? items.findLast((i) => i.kind === 'user')?.id ?? '' : undefined)
   const allowed = !!streaming.allowed
   const { listRef, beforeRef, afterRef, peekRef, atEnd, followLatest, onScroll, onMouseDown, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow } = useChatWindow({
     session,
     blocks,
     conversation: { loaded, before, after, reading: readingFile, outline, landed },
     showEmpty,
-    below: [streamingText, begun, showWorking, compactionError, allowed],
+    below: [streamingText, begun, showWorking, compactionError, allowed, ciResult],
     searchMatch,
     matchShown,
   })
@@ -316,6 +319,15 @@ export function ChatView(props: {
       {streamingText.map((text, i) => <StreamingText key={`streaming:${i}`} text={text} />)}
       {/* Full access chosen as the turn ran: the app allowed what it asked from then on. */}
       {allowed && <p className="chat-notice">{t('Allowed, as full access was turned on')}</p>}
+      {ciResult && (
+        // The result of a CI run, in the words of the pull request's checks; its name opens the pull request.
+        <p className={`chat-notice chat-ci${ciResult.passed ? '' : ' failed'}`} role="status">
+          <button type="button" className="chat-ci-link" title={ciResult.url} onClick={() => window.open(ciResult.url)}>
+            {t(ciResult.passed ? 'CI passed on PR #{n}' : 'CI failed on PR #{n}', { n: ciResult.number })}
+          </button>
+          {ciResult.failed.length > 0 && <span className="chat-ci-failed">{': ' + ciResult.failed.slice(0, 3).join(', ') + (ciResult.failed.length > 3 ? '…' : '')}</span>}
+        </p>
+      )}
       {compactionError && (
         <p className="chat-empty" role="alert">{t('Could not compact the conversation: {error}', { error: t(compactionError) })}</p>
       )}
