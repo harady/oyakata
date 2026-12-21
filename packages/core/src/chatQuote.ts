@@ -46,3 +46,27 @@ export function appendChatQuote(draft: string, quote: string): string {
   if (!draft.trim()) return quote
   return `${draft.replace(/\s+$/, '')}\n\n${quote}`
 }
+
+/** How much of a message a reply quotes: enough to tell which one it is. */
+export const REPLY_EXCERPT_MAX = 500
+
+/**
+ * The words of a sent message that a reply to it quotes: what it quoted itself is left out (so
+ * replies do not nest), unless there is nothing else, and a long one ends in "\u2026".
+ */
+export function replyExcerpt(sent: string): string {
+  const text = sent.replace(/\r\n?/g, '\n')
+  const own = text.split('\n').filter((line) => !line.startsWith('>')).join('\n').trim()
+  const words = Array.from(own || text.trim())
+  if (words.length <= REPLY_EXCERPT_MAX) return words.join('')
+  return `${words.slice(0, REPLY_EXCERPT_MAX - 1).join('').trimEnd()}\u2026`
+}
+
+/**
+ * The message a reply sends: the quote, then what was typed. A command (`/...`, or `!...` for the
+ * shell) goes as typed, since it is only read at the start.
+ */
+export function withReply(excerpt: string, text: string): string {
+  if (!excerpt || /^\s*[/!]/.test(text)) return text
+  return `${formatChatQuote(excerpt)}${text}`
+}

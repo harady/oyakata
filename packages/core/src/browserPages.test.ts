@@ -9,6 +9,7 @@ import {
   pdfViewAddress,
   setBrowserPageView,
   matchingWebAddress,
+  clearLocalHistory,
   closeTab,
   createInitialState,
   fileAddress,
@@ -89,6 +90,41 @@ test('recent local pages keep only distinct loopback paths, newest first, per wo
   assert.deepEqual(afterRestart.workbenches[1]!.recentLocalPages, ['https://[::1]/another'])
   assert.equal(rememberLocalBrowserPage(state, first, 'https://example.com/localhost'), state)
   assert.equal(rememberLocalBrowserPage(state, 'missing', 'http://localhost/'), state)
+})
+
+test('history ranges use the last visit across workbenches, including the cutoff, after a restart', () => {
+  const hour = 3_600_000
+  const now = 1_800_000_000_000
+  let state = createInitialState()
+  const first = state.activeWorkbenchId
+  const base = 'http://localhost/'
+  state.workbenches[0]!.recentLocalPages = [base + 'undated']
+  for (const age of [169, 168, 24, 1]) {
+    state = rememberLocalBrowserPage(state, first, base + age, now - age * hour)
+  }
+  state = addWorkbench(state, 'Other')
+  state = rememberLocalBrowserPage(state, state.activeWorkbenchId, base, now - 200 * hour)
+  state = rememberLocalBrowserPage(state, state.activeWorkbenchId, base, now)
+  const restored = parseState(savedState(state))!
+  const recent = clearLocalHistory(restored, 'hour', now)
+  assert.equal(recent.workbenches[1]!.recentLocalPages, undefined)
+  assert.deepEqual(recent.workbenches[0]!.recentLocalPages, ['24', '168', '169', 'undated'].map((path) => base + path))
+  const day = clearLocalHistory(parseState(savedState(recent))!, 'day', now)
+  assert.deepEqual(day.workbenches[0]!.recentLocalPages, [base + '168', base + '169', base + 'undated'])
+  const week = clearLocalHistory(day, 'week', now)
+  assert.deepEqual(week.workbenches[0]!.recentLocalPages, [base + '169', base + 'undated'])
+  assert.deepEqual(week.workbenches[0]!.recentLocalPageTimes, [now - 169 * hour, 0])
+  const all = parseState(savedState(clearLocalHistory(week, 'all', now)))!
+  assert.ok(all.workbenches.every((w) => !w.recentLocalPages && !w.recentLocalPageTimes))
+})
+
+test('a partial list of dates cannot make an undated address eligible for removal', () => {
+  const state = createInitialState()
+  const pages = ['http://localhost/a', 'http://localhost/b']
+  state.workbenches[0]!.recentLocalPages = pages
+  state.workbenches[0]!.recentLocalPageTimes = [Date.now()]
+  const restored = parseState(savedState(state))!
+  assert.deepEqual(clearLocalHistory(restored, 'week').workbenches[0]!.recentLocalPages, pages)
 })
 
 test('restored history excludes credentials, queries, fragments and addresses outside loopback', () => {

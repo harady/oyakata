@@ -80,11 +80,12 @@ writeFileSync(
     sessions: [{ id: 's_1', vendor: 'claude', cwd: folder, title: 'Site work', createdAt: 1 }],
     workbenches: [
       { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_1' } },
-      { id: 'wb_other', name: 'Other', layout: { kind: 'pane', id: 'p_2', sessionId: 'web:other_page' } },
+      { id: 'wb_other', name: 'Other', layout: { kind: 'pane', id: 'p_2', sessionId: 'web:other_page' },
+        recentLocalPages: [home + 'undated'] },
     ],
     browserPages: [{ id: 'other_page', url: '' }],
     activeWorkbenchId: 'wb_main',
-    settings: { commands: { claude: `node '${stand}'` } },
+    settings: { commands: { claude: `node '${stand}'` }, browserProfiles: [{ id: 'extra', name: 'Example' }] },
   }),
 )
 
@@ -760,20 +761,71 @@ try {
     })
   }
 
-  const openCookies = settings.getByRole('button', { name: 'Clear browser cookies…' })
-  await app.evaluate(({ session }, url) => session.fromPartition('persist:oyakata-browser').cookies.set({ url, name: 'fixture', value: 'here-again' }), home)
-  const cookiesDialog = restored.getByRole('dialog', { name: 'Clear browser cookies', exact: true })
-  await openCookies.click()
-  await cookiesDialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  // Only the selected types and dates should be removed, even across browser profiles.
+  const openData = settings.getByRole('button', { name: 'Clear browsing data…' })
+  const dataDialog = restored.getByRole('dialog', { name: 'Clear browsing data', exact: true })
+  const confirmData = dataDialog.getByRole('button', { name: 'Clear browsing data', exact: true })
+  const choose = (name) => dataDialog.getByRole('checkbox', { name, exact: true })
+  const finishClear = async () => {
+    await confirmData.click()
+    await dataDialog.getByRole('status').getByText('Browsing data cleared.').waitFor()
+    await dataDialog.getByRole('button', { name: 'Close', exact: true }).click()
+  }
+  await app.evaluate(async ({ session }, url) => {
+    for (const partition of ['persist:oyakata-browser', 'persist:oyakata-browser-extra']) {
+      await session.fromPartition(partition).cookies.set({ url, name: 'fixture', value: 'here-again' })
+    }
+  }, home)
+  await openData.click()
+  check('clearing needs an explicit selection', await confirmData.isDisabled())
+  await choose('Cookies').check()
+  await shot('browser-clear-data.png')
+  await dataDialog.getByRole('button', { name: 'Cancel', exact: true }).click()
   check('cancelling the profile confirmation keeps the cookies', (await inPage(otherSite, 'document.cookie'))?.includes('fixture=there'))
-  await openCookies.click()
-  await cookiesDialog.getByRole('button', { name: 'Clear browser cookies', exact: true }).click()
-  await cookiesDialog.getByRole('status').getByText('Browser cookies cleared.').waitFor()
+  await openData.click()
+  await choose('Cookies').check()
+  await dataDialog.getByRole('combobox', { name: 'Time range' }).selectOption('hour')
+  check('a shorter range drops all-time selections and disables storage types', await confirmData.isDisabled() &&
+    !(await choose('Cookies').isChecked()) && await choose('Cookies').isDisabled() &&
+    await choose('Cached images and files').isDisabled() && await choose('Site data').isDisabled())
+  check('the main process refuses a time-limited cookie request', await restored.evaluate(() =>
+    window.oyakata.clearBrowserStorage('hour', ['cookies'])) === 'failed')
+  await choose('Browsing history').check()
+  await finishClear()
+  check('the last hour removes dated suggestions but keeps undated pages and cookies', await until(restored, () => {
+    const workbenches = saved().workbenches
+    return !workbenches.find((w) => w.id === 'wb_main').recentLocalPages &&
+      workbenches.find((w) => w.id === 'wb_other').recentLocalPages?.[0] === home + 'undated'
+  }) && (await inPage(otherSite, 'document.cookie'))?.includes('fixture=there'))
+
+  const fetchStyle = () => app.evaluate(async ({ session }, url) =>
+    (await session.fromPartition('persist:oyakata-browser-extra').fetch(url)).text(), home + 'cache.css')
+  await fetchStyle()
+  const beforeClear = stylesheetRequests.length
+  await fetchStyle()
+  check('the extra profile reuses its cached response', stylesheetRequests.length === beforeClear)
+  await openData.click()
+  await choose('Cached images and files').check()
+  await finishClear()
+  await fetchStyle()
+  check('clearing the HTTP cache refetches the resource and keeps cookies', stylesheetRequests.length > beforeClear &&
+    (await inPage(otherSite, 'document.cookie'))?.includes('fixture=there'))
+  await openData.click()
+  await choose('Cookies').check()
+  await finishClear()
   check('profile-wide clearing removes only the built-in browser cookies', await app.evaluate(async ({ session }, url) =>
     (await session.fromPartition('persist:oyakata-browser').cookies.get({})).length === 0 &&
+    (await session.fromPartition('persist:oyakata-browser-extra').cookies.get({})).length === 0 &&
     (await session.defaultSession.cookies.get({ url })).some((cookie) => cookie.value === 'separate-partition'), home) &&
     (await inPage(otherSite, "localStorage.getItem('fixture')")) === 'there')
-  await cookiesDialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await inPage(otherSite, "document.cookie = 'keep=yes; path=/'")
+  await openData.click()
+  await choose('Site data').check()
+  await choose('Browsing history').check()
+  await finishClear()
+  check('all time clears undated history and selected storage while keeping cookies', await until(restored, async () =>
+    saved().workbenches.every((w) => !w.recentLocalPages) &&
+    await inPage(otherSite, "localStorage.getItem('fixture') === null && document.cookie.includes('keep=yes')")))
   await settings.getByRole('button', { name: 'Close settings' }).click()
   await restored.locator('.tab', { hasText: 'Site work' }).click()
   await restored.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('Docs at'))

@@ -133,6 +133,7 @@ export * from './about.ts'
 export * from './draftText.ts'
 export * from './secretRequest.ts'
 export * from './browserCommand.ts'
+export * from './blame.ts'
 export * from './logLine.ts'
 export * from './diagnostics.ts'
 export * from './gitFailure.ts'
@@ -240,7 +241,7 @@ import { cleanName, cleanNote } from './names.ts'
 import { isScratchFolder } from './projects.ts'
 import { parseDiffNotes, type DiffNote } from './diffNotes.ts'
 import { isWorkbenchColor, nextWorkbenchColor, withWorkbenchColors, type WorkbenchColor } from './workbenchColors.ts'
-import { forgetClosedPages, parseBrowserPages, parseRecentLocalPages, type BrowserPage } from './browserPages.ts'
+import { forgetClosedPages, parseBrowserPages, parseLocalHistory, type BrowserPage } from './browserPages.ts'
 import { parsePageNotes, type PageNote } from './pageNotes.ts'
 export { newId } from './ids.ts'
 import { newId } from './ids.ts'
@@ -274,6 +275,8 @@ export interface Workbench {
   layout: LayoutNode
   /** Most recent loopback URLs opened from the address field, without query or fragment. */
   recentLocalPages?: string[]
+  /** Last visit in milliseconds for each address above. Zero means the date is unknown. */
+  recentLocalPageTimes?: number[]
   /**
    * Put to sleep: its sessions' processes are stopped (their conversations kept, to go on), and they
    * do not start when the app opens. Opening the workbench wakes it.
@@ -1055,9 +1058,8 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   })
   // Archived sessions are in no workbench (an older version that knew no archive may have put one back).
   const ids = new Set(sessions.filter((x) => !x.archived).map((x) => x.id))
-  const workbenches = withWorkbenchColors((s.workbenches as { id: string; name: string; layout: unknown; asleep?: unknown; usedAt?: unknown; recentLocalPages?: unknown; color?: unknown; focusedPaneId?: unknown; from?: unknown }[]).map((w): Workbench => {
+  const workbenches = withWorkbenchColors((s.workbenches as { id: string; name: string; layout: unknown; asleep?: unknown; usedAt?: unknown; recentLocalPages?: unknown; recentLocalPageTimes?: unknown; color?: unknown; focusedPaneId?: unknown; from?: unknown }[]).map((w): Workbench => {
     const layout = keepKnownSessions((s.version === 1 ? migrateGrid(w.layout) : usableLayout(w.layout)) ?? gridLayout(2, 1), ids)
-    const recentLocalPages = parseRecentLocalPages(w.recentLocalPages)
     return {
       id: w.id,
       name: w.name,
@@ -1065,7 +1067,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
       ...(w.asleep === true ? { asleep: true } : {}),
       ...(typeof w.usedAt === 'number' && Number.isFinite(w.usedAt) ? { usedAt: w.usedAt } : {}),
       ...(isWorkbenchColor(w.color) ? { color: w.color } : {}),
-      ...(recentLocalPages.length ? { recentLocalPages } : {}),
+      ...parseLocalHistory(w.recentLocalPages, w.recentLocalPageTimes),
       // Only while that pane is still there.
       ...(typeof w.focusedPaneId === 'string' && findPane(layout, w.focusedPaneId) ? { focusedPaneId: w.focusedPaneId } : {}),
       ...(parseTabOrigin(w.from) ? { from: parseTabOrigin(w.from) } : {}),

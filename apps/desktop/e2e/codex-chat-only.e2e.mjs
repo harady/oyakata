@@ -1100,6 +1100,29 @@ try {
     page.locator('.chat-list').getByText(immediate, { exact: true }).isVisible()))
   check('Enter neither queues a follow-up nor interrupts the turn', (await pending.count()) === 0 && !turnFor(immediate) && interrupts() === beforeShortcut)
   const queueButton = page.getByRole('button', { name: 'Queue', exact: true })
+  // A reply queued as a follow-up: what it answers is not changed until the queue has taken it,
+  // and goes with it although the box was written in meanwhile.
+  const sentOwn = page.locator('.chat-user', { hasText: immediate })
+  await sentOwn.hover()
+  await sentOwn.getByRole('button', { name: 'Reply', exact: true }).click()
+  await box.fill('queued as a reply')
+  await queueButton.evaluate((button, own) => {
+    const box = button.closest('.composer-box').querySelector('textarea')
+    button.click()
+    // Another message's Reply, pressed before the queue answers.
+    const other = [...document.querySelectorAll('.chat-user')].find((el) => !el.textContent.includes(own))
+    other?.querySelector('.chat-reply-button')?.click()
+    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set
+    setValue.call(box, 'typed meanwhile')
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+  }, immediate)
+  await pending.getByText('queued as a reply').waitFor()
+  check('a queued reply carries the quote of the message it answers', (await pending.innerText()).includes(`> ${immediate}`), await pending.innerText())
+  check('and the reply is done with, while what was typed meanwhile stays', await until(async () =>
+    (await page.getByRole('group', { name: 'Replying to your message' }).count()) === 0) && await box.inputValue() === 'typed meanwhile')
+  await pending.getByRole('button', { name: 'Delete' }).click()
+  await until(async () => (await pending.count()) === 0)
+  await box.fill('')
   const nextDraft = 'a draft written while queuing'
   await box.fill('first follow-up')
   // The queue reply cannot run in the renderer until this evaluation yields.

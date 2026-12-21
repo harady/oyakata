@@ -37,7 +37,7 @@ export function textWidth(text: string): { width: number; breaks: number } {
   return { width, breaks }
 }
 
-// What the chat's style draws (styles.css): messages up to 760 px wide, rows 10 px apart, a question
+// What the chat's style draws (styles.css): messages up to 760 px wide unless set wider, rows 10 px apart, a question
 // in a bubble up to 85% of that, text of about 7 px a character and 21 px a line.
 const MAX_WIDTH = 760
 const SIDES = 32
@@ -59,8 +59,8 @@ export interface ChatColumns {
   content: number
   bubble: number
 }
-export function chatColumns(listWidth: number): ChatColumns {
-  const content = Math.max(200, Math.min(MAX_WIDTH, listWidth - SIDES))
+export function chatColumns(listWidth: number, max = MAX_WIDTH): ChatColumns {
+  const content = Math.max(200, Math.min(max, listWidth - SIDES))
   return { content, bubble: content * 0.85 - 24 }
 }
 
@@ -84,8 +84,8 @@ export const LINE_HEIGHT = LINE_PX
  * Where each turn's estimated height starts, from the outline's first turn, for a chat `listWidth`
  * wide: one more than the turns, the last the height of them all.
  */
-export function turnTops(outline: ChatOutline, listWidth: number): Float64Array {
-  const columns = chatColumns(listWidth)
+export function turnTops(outline: ChatOutline, listWidth: number, max?: number): Float64Array {
+  const columns = chatColumns(listWidth, max)
   const n = outline.at.length
   const tops = new Float64Array(n + 1)
   for (let i = 0; i < n; i++) {

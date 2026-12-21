@@ -2,7 +2,7 @@
 // files). The state keeps each one's address and title, so a page is opened again where it was
 // after a restart, or when a window let go of comes back.
 
-import type { AppState } from './index.ts'
+import type { AppState, Workbench } from './index.ts'
 import { newId } from './ids.ts'
 import { panesOf, tabsOf, type LayoutNode } from './layout.ts'
 
@@ -60,24 +60,56 @@ function localHistoryAddress(raw: string): string | null {
 }
 
 /** Cleans a workbench's saved history and keeps its most recent distinct addresses. */
-export function parseRecentLocalPages(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return []
-  const pages = new Set<string>()
-  for (const entry of raw) {
+export function parseLocalHistory(raw: unknown, times: unknown): Pick<Workbench, 'recentLocalPages' | 'recentLocalPageTimes'> {
+  if (!Array.isArray(raw)) return {}
+  const pages = new Map<string, number>()
+  for (const [i, entry] of raw.entries()) {
     const address = typeof entry === 'string' ? localHistoryAddress(entry) : null
-    if (address) pages.add(address)
+    const time = Array.isArray(times) && times.length === raw.length ? times[i] : undefined
+    if (address && !pages.has(address)) pages.set(address, Number.isSafeInteger(time) && time > 0 ? time : 0)
     if (pages.size === RECENT_LOCAL_PAGES_MAX) break
   }
-  return [...pages]
+  if (!pages.size) return {}
+  const recentLocalPageTimes = [...pages.values()]
+  return { recentLocalPages: [...pages.keys()], ...(recentLocalPageTimes.some(Boolean) ? { recentLocalPageTimes } : {}) }
+}
+
+export function parseRecentLocalPages(raw: unknown): string[] {
+  return parseLocalHistory(raw, undefined).recentLocalPages ?? []
 }
 
 /** Remembers an address opened from a workbench's address field after it has loaded. */
-export function rememberLocalBrowserPage(state: AppState, workbenchId: string, address: string): AppState {
+export function rememberLocalBrowserPage(state: AppState, workbenchId: string, address: string, now = Date.now()): AppState {
   const page = localHistoryAddress(address)
   const workbench = state.workbenches.find((w) => w.id === workbenchId)
-  if (!page || !workbench || workbench.recentLocalPages?.[0] === page) return state
-  const recentLocalPages = [page, ...(workbench.recentLocalPages ?? []).filter((url) => url !== page)].slice(0, RECENT_LOCAL_PAGES_MAX)
-  return { ...state, workbenches: state.workbenches.map((w) => w === workbench ? { ...w, recentLocalPages } : w) }
+  if (!page || !workbench) return state
+  const previous = workbench.recentLocalPages ?? []
+  const recentLocalPages = [page, ...previous.filter((url) => url !== page)].slice(0, RECENT_LOCAL_PAGES_MAX)
+  const recentLocalPageTimes = recentLocalPages.map((url, i) => i === 0 ? now : workbench.recentLocalPageTimes?.[previous.indexOf(url)] ?? 0)
+  return { ...state, workbenches: state.workbenches.map((w) => w === workbench ? { ...w, recentLocalPages, recentLocalPageTimes } : w) }
+}
+
+export type BrowsingRange = 'hour' | 'day' | 'week' | 'all'
+
+/** Remove address suggestions across workbenches. Older entries with no date are kept until All time. */
+export function clearLocalHistory(state: AppState, range: BrowsingRange, now = Date.now()): AppState {
+  const since = range === 'all' ? 0 : now - ({ hour: 1, day: 24, week: 168 }[range] * 3_600_000)
+  const workbenches = state.workbenches.map((w) => {
+    const { recentLocalPages, recentLocalPageTimes, ...rest } = w
+    if (!recentLocalPages?.length) return w
+    if (range === 'all') return rest
+    const kept: string[] = []
+    const times: number[] = []
+    for (const [i, url] of recentLocalPages.entries()) {
+      const time = recentLocalPageTimes?.[i] ?? 0
+      if (time && time >= since && time <= now) continue
+      kept.push(url)
+      times.push(time)
+    }
+    if (kept.length === recentLocalPages.length) return w
+    return kept.length ? { ...rest, recentLocalPages: kept, recentLocalPageTimes: times } : rest
+  })
+  return { ...state, workbenches }
 }
 
 /**

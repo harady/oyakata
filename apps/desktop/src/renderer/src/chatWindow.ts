@@ -75,6 +75,12 @@ interface HeldView {
   before: number
 }
 
+/** The chat's column limit as the Chat width setting put it on the page (see appearance.ts); none at full width. */
+function columnLimit(): number | undefined {
+  const set = document.documentElement.style.getPropertyValue('--chat-width')
+  return set === '100%' ? Infinity : parseFloat(set) || undefined
+}
+
 /** A block's key on the page, which stays as other blocks come and go. */
 export function blockKey(block: { kind: string; id: string }): string {
   return `${block.kind}:${block.id}`
@@ -119,6 +125,8 @@ export function useChatWindow(props: {
   // Each row's height, measured once drawn (see chatHeights.ts), and the list's width they are for.
   const [heights] = useState(() => new RowHeights())
   const [listWidth, setListWidth] = useState(0)
+  /** The column's limit the estimates were made for (see columnLimit). */
+  const [column, setColumn] = useState<number>()
   // How many times the list was drawn in a row, each drawing asking for the next (see SETTLING_PASSES),
   // and what the last of them were: the row they started and ended at, the list's width and its scroll.
   const passes = useRef<{ count: number; last: string[] }>({ count: 0, last: [] })
@@ -194,7 +202,7 @@ export function useChatWindow(props: {
   }
   // The rows not drawn take the room they would: as measured when they were drawn, else estimated
   // (see chatHeights.ts). Worked out again as the rows drawn change, with those measured meanwhile.
-  const tops = useMemo(() => heights.tops(blocks, blockKey), [heights, blocks, listWidth, range, endRows])
+  const tops = useMemo(() => heights.tops(blocks, blockKey), [heights, blocks, listWidth, column, range, endRows])
   // The rows drawn: those in view and a few on each side (see fitWindow).
   const start = range ? Math.min(range.start, Math.max(0, blocks.length - 1)) : Math.max(0, blocks.length - (endRows ?? endRowsFor(tops, window.innerHeight * 2)))
   const end = range ? Math.max(start, Math.min(range.end, blocks.length)) : blocks.length
@@ -213,7 +221,10 @@ export function useChatWindow(props: {
   const measureRows = (el: HTMLElement) => {
     const width = el.clientWidth
     if (!width) return
-    if (passes.current.count <= SETTLING_PASSES && heights.setWidth(width)) setListWidth(widthStep(width))
+    if (passes.current.count <= SETTLING_PASSES && heights.setWidth(width, columnLimit())) {
+      setListWidth(widthStep(width))
+      setColumn(columnLimit())
+    }
     if (showEmpty) return
     for (let i = 0; i < onPage.length; i++) {
       const row = blockElement(i)
@@ -274,7 +285,7 @@ export function useChatWindow(props: {
   // shared/chatOutline.ts): the scrollbar is the whole conversation's. Estimated for the list's width.
   const unread = useMemo(() => {
     if (!outline || !listWidth || !loaded) return null
-    const tops = turnTops(outline, listWidth)
+    const tops = turnTops(outline, listWidth, column)
     const turns = outline.at.length
     // The turns before the items (the one they start in, too), and those from where they end.
     const first = before > 0 ? turnFrom(outline, before) : 0
@@ -284,7 +295,7 @@ export function useChatWindow(props: {
     // A conversation too long to lay out whole: its parts not read take less room, alike.
     const scale = Math.min(1, UNREAD_MAX_PX / Math.max(1, above + below))
     return { tops, first, last, above: above * scale, below: below * scale, scale }
-  }, [outline, listWidth, loaded, before, after])
+  }, [outline, listWidth, column, loaded, before, after])
   const unreadAbove = unread?.above ?? 0
   const unreadBelow = unread?.below ?? 0
   /**

@@ -6,6 +6,7 @@ import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState }
 import {
   BROWSER_IDLE_HOURS,
   BROWSER_ZOOM_STEPS,
+  clearLocalHistory,
   DEFAULT_BROWSER_IDLE_HOURS,
   defaultVendor,
   defaultSessionView,
@@ -27,6 +28,7 @@ import {
   archivesFinishedPullRequests,
   hidesDetachedWorktrees,
   notificationDelivery,
+  cleanBadgeText,
   NOTIFICATION_SOUNDS,
   newSessionDefaults,
   setNewSessionDefaults,
@@ -46,6 +48,8 @@ import {
   setVendorEnv,
   CHAT_TEXT_CHOICES,
   chatTextSize,
+  CHAT_WIDTH_CHOICES,
+  chatWidth,
   terminalFontSize,
   terminalClipboardWrites,
   terminalScrollback,
@@ -151,6 +155,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'editor-minimap': 'Editor minimap',
     'editor-final-newline': 'Insert final newline on save',
     'chat-text-size': 'Chat text size',
+    'chat-width': 'Chat width',
     'send-key': 'Send messages with',
     'browser-links': ['Open web links in', 'Built-in browser'],
     'terminal-url-click': 'Terminal URL clicks',
@@ -158,7 +163,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'browser-zoom': ['Default zoom', 'Built-in browser'],
     'browser-memory': ['Memory Saver', 'Built-in browser'],
     'browser-profiles': ['Browser profiles', 'Built-in browser'],
-    'browser-cookies': ['Clear browser cookies', 'Built-in browser'],
+    'browser-data': ['Clear browsing data', 'Built-in browser', 'Cookies', 'Cache', 'Site data', 'Browsing history'],
     'usage-visibility': ['Subscription usage', 'Status bar', ...USAGE_VENDORS.map((vendor) => vendorById(vendor).label)],
     notifications: 'Notifications',
     ...(window.oyakata.platform === 'win32' || window.oyakata.platform === 'darwin' ? { 'open-at-login': ['Open at login', 'Startup'] } : {}),
@@ -359,6 +364,7 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
   const theme = themeSetting(props.settings)
   const language = languageSetting(props.settings)
   const chatText = chatTextSize(props.settings)
+  const chatColumn = chatWidth(props.settings)
   const soundVolume = props.settings?.notificationVolume ?? 100
   const trySound = (volume: number) => window.oyakata.playNotificationSound(props.settings?.notificationSound ?? '', volume)
   return (
@@ -455,6 +461,21 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
               aria-checked={choice.id === chatText}
               className={choice.id === chatText ? 'on' : ''}
               onClick={() => props.update((s) => updateSettings(s, { chatTextSize: choice.id }))}
+            >
+              {t(choice.label)}
+            </button>
+          ))}
+        </div>
+      </SettingRow>
+      <SettingRow {...settingTarget('chat-width')} name={t('Chat width')} nameId="chat-width-label">
+        <div className="segmented" role="radiogroup" aria-labelledby="chat-width-label">
+          {CHAT_WIDTH_CHOICES.map((choice) => (
+            <button
+              key={choice.id}
+              role="radio"
+              aria-checked={choice.id === chatColumn}
+              className={choice.id === chatColumn ? 'on' : ''}
+              onClick={() => props.update((s) => updateSettings(s, { chatWidth: choice.id }))}
             >
               {t(choice.label)}
             </button>
@@ -624,7 +645,7 @@ function MemorySettings() {
 }
 
 function BrowserSettings({ settings, update }: { settings?: AppSettings; update: Update }) {
-  const [confirmCookies, setConfirmCookies] = useState(false)
+  const [confirmData, setConfirmData] = useState(false)
   return (
     <section aria-label={t('Built-in browser')}>
       <h3 className="setting-group">{t('Built-in browser')}</h3>
@@ -670,10 +691,10 @@ function BrowserSettings({ settings, update }: { settings?: AppSettings; update:
         </select>
       </SettingRow>
       <BrowserProfiles settings={settings} update={update} />
-      <SettingRow {...settingTarget('browser-cookies')} name={t('Cookies')}>
-        <button type="button" className="mini" onClick={() => setConfirmCookies(true)}>{t('Clear browser cookies…')}</button>
+      <SettingRow {...settingTarget('browser-data')} name={t('Browsing data')}>
+        <button type="button" className="mini" onClick={() => setConfirmData(true)}>{t('Clear browsing data…')}</button>
       </SettingRow>
-      {confirmCookies && <BrowserSiteDataDialog profiles={(settings?.browserProfiles ?? []).map((p) => p.id)} onClose={() => setConfirmCookies(false)} />}
+      {confirmData && <BrowserSiteDataDialog onClearHistory={(range) => update((s) => clearLocalHistory(s, range))} onClose={() => setConfirmData(false)} />}
     </section>
   )
 }
@@ -1003,12 +1024,16 @@ function RepositoryPreferencesSettings(props: { state: AppState; update: Update 
         <div className="stepper">
           <select id="sidebar-project-badge" value={badge?.shape ?? ''} onChange={(event) => {
             const shape = PROJECT_BADGES.find(({ id }) => id === event.currentTarget.value)?.id
-            const next = shape ? { shape, color: badge?.color ?? '#347ac6' } : undefined
+            // Letters start as the project's initial, so there is a mark to see at once.
+            const text = shape === 'text' ? badge?.text ?? cleanBadgeText(Array.from(folderName(folder))[0]?.toUpperCase()) ?? '?' : undefined
+            const next = shape ? { shape, color: badge?.color ?? '#347ac6', ...(text ? { text } : {}) } : undefined
             props.update((state) => setRepositoryPreference(state, folder, { badge: next }, platform))
           }}>
             <option value="">{t('None')}</option>
             {PROJECT_BADGES.map(({ id, label }) => <option key={id} value={id}>{t(label)}</option>)}
           </select>
+          {badge?.shape === 'text' && <BadgeText key={projectKey(folder, platform)} text={badge.text ?? ''}
+            onChange={(text) => props.update((state) => setRepositoryPreference(state, folder, { badge: { ...badge, text } }, platform))} />}
           {badge && <input type="color" aria-label={t('Sidebar badge color')} value={badge.color} onChange={(event) => {
             const color = event.currentTarget.value
             props.update((state) => setRepositoryPreference(state, folder, { badge: { ...badge, color } }, platform))
@@ -1017,6 +1042,19 @@ function RepositoryPreferencesSettings(props: { state: AppState; update: Update 
       </SettingRow>
     </>
   )
+}
+
+/** The letters or emoji of a project's mark. While emptied to type anew, the mark keeps what it had. */
+function BadgeText(props: { text: string; onChange: (text: string) => void }) {
+  const [typed, setTyped] = useState<string>()
+  return <input type="text" size={8} aria-label={t('Letters or emoji')} placeholder={t('1–2 letters')} value={typed ?? props.text}
+    onChange={(event) => {
+      const value = event.currentTarget.value
+      setTyped(value)
+      const text = cleanBadgeText(value)
+      if (text) props.onChange(text)
+    }}
+    onBlur={() => setTyped(undefined)} />
 }
 
 /**

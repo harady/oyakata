@@ -34,6 +34,9 @@ export function useWholeWhenOpen(open: boolean, toolIds: readonly string[] | nul
 /**
  * Taking a chat-only session back to before one of its messages, between turns.
  */
+/** Starts a reply to a message the user sent, in the chat's message box. */
+export const ReplyTo = createContext<{ sessionId: string; start: (sent: string) => void } | null>(null)
+
 export const Rewind = createContext<{
   vendor: 'claude' | 'codex'
   busy: boolean
