@@ -64,6 +64,8 @@ test('each saved setting is in the document, or listed here as not on the settin
   /** What is saved, and the name the document gives it. */
   const named: Record<string, string> = {
     theme: 'Theme',
+    notificationSound: 'Notification sound',
+    notificationVolume: 'Sound volume',
     accentColor: 'Accent color',
     interfaceDensity: 'Interface density',
     language: 'Language',
@@ -79,6 +81,7 @@ test('each saved setting is in the document, or listed here as not on the settin
     terminalPadding: 'Terminal padding',
     terminalCursor: 'Terminal cursor',
     terminalCursorBlink: 'Blink',
+    terminalBoldBright: 'Bold text in bright colors',
     terminalScrollback: 'Terminal scrollback',
     terminalClipboardWrites: 'Terminal clipboard',
     terminalYenBackslash: 'Japanese yen key',
@@ -92,6 +95,7 @@ test('each saved setting is in the document, or listed here as not on the settin
     browserLinksInApp: 'Open web links in',
     terminalUrlClick: 'Terminal URL clicks',
     cleanBrowserUserAgent: 'Browser user agent',
+    browserDefaultZoom: 'Default zoom',
     browserIdleHours: 'Memory Saver',
     browserProfiles: 'Browser profiles',
     browserProfile: 'Profile for new tabs',

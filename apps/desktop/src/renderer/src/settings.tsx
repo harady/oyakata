@@ -5,6 +5,7 @@
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from 'react'
 import {
   BROWSER_IDLE_HOURS,
+  BROWSER_ZOOM_STEPS,
   DEFAULT_BROWSER_IDLE_HOURS,
   defaultVendor,
   defaultSessionView,
@@ -26,6 +27,7 @@ import {
   archivesFinishedPullRequests,
   hidesDetachedWorktrees,
   notificationDelivery,
+  NOTIFICATION_SOUNDS,
   newSessionDefaults,
   setNewSessionDefaults,
   setShellCommand,
@@ -150,6 +152,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'browser-links': ['Open web links in', 'Built-in browser'],
     'terminal-url-click': 'Terminal URL clicks',
     'browser-user-agent': ['Browser user agent', 'Built-in browser'],
+    'browser-zoom': ['Default zoom', 'Built-in browser'],
     'browser-memory': ['Memory Saver', 'Built-in browser'],
     'browser-profiles': ['Browser profiles', 'Built-in browser'],
     'browser-cookies': ['Clear browser cookies', 'Built-in browser'],
@@ -200,6 +203,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'terminal-color-theme': 'Terminal color theme',
     'terminal-padding': 'Terminal padding',
     'terminal-cursor': 'Terminal cursor',
+    'terminal-bold-bright': 'Bold text in bright colors',
     'terminal-scrollback': 'Terminal scrollback',
     'terminal-clipboard': 'Terminal clipboard',
     ...(window.oyakata.platform === 'darwin' ? { 'terminal-yen-key': 'Japanese yen key' } : {}),
@@ -352,6 +356,8 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
   const theme = themeSetting(props.settings)
   const language = languageSetting(props.settings)
   const chatText = chatTextSize(props.settings)
+  const soundVolume = props.settings?.notificationVolume ?? 100
+  const trySound = (volume: number) => window.oyakata.playNotificationSound(props.settings?.notificationSound ?? '', volume)
   return (
     <>
       <h2>{t('General')}</h2>
@@ -467,6 +473,44 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
               </select>
             </label>
           ))}
+          <label className="check">
+            {t('Notification sound')}
+            <select
+              aria-label={t('Notification sound')}
+              value={props.settings?.notificationSound ?? ''}
+              onChange={(e) => {
+                const sound = e.target.value
+                props.update((s) => updateSettings(s, { notificationSound: sound }))
+                if (sound) window.oyakata.playNotificationSound(sound, soundVolume)
+              }}
+            >
+              <option value="">{t('System default')}</option>
+              {NOTIFICATION_SOUNDS.map((sound) => (
+                <option key={sound.id} value={sound.id}>{t(sound.label)}</option>
+              ))}
+            </select>
+          </label>
+          {props.settings?.notificationSound && (
+            <label className="check">
+              {t('Sound volume')}
+              <input
+                type="range"
+                min="0"
+                max="100"
+                step="5"
+                aria-label={t('Sound volume')}
+                value={soundVolume}
+                onChange={(e) => {
+                  const volume = Number(e.target.value)
+                  props.update((s) => updateSettings(s, { notificationVolume: volume }))
+                }}
+                onPointerUp={(e) => trySound(Number(e.currentTarget.value))}
+                onKeyUp={(e) => trySound(Number(e.currentTarget.value))}
+              />
+              <span aria-hidden="true">{soundVolume}%</span>
+              <button type="button" onClick={() => trySound(soundVolume)}>{t('Play sound')}</button>
+            </label>
+          )}
         </div>
       </SettingRow>
       <OpenAtLoginSetting />
@@ -594,6 +638,13 @@ function BrowserSettings({ settings, update }: { settings?: AppSettings; update:
           onChange={(e) => update((s) => updateSettings(s, { cleanBrowserUserAgent: e.target.value === 'chromium' }))}>
           <option value="native">{t('Native')}</option>
           <option value="chromium">Chromium</option>
+        </select>
+      </SettingRow>
+      <SettingRow {...settingTarget('browser-zoom')} name={t('Default zoom')} htmlFor="browser-zoom"
+        note={t('The zoom pages open at. A page you zoom keeps its own.')}>
+        <select id="browser-zoom" value={settings?.browserDefaultZoom ?? 1}
+          onChange={(e) => update((s) => updateSettings(s, { browserDefaultZoom: Number(e.target.value) }))}>
+          {BROWSER_ZOOM_STEPS.map(zoom => <option key={zoom} value={zoom}>{t('{percent}%', { percent: Math.round(zoom * 100) })}</option>)}
         </select>
       </SettingRow>
       <SettingRow {...settingTarget('browser-memory')} name={t('Memory Saver')} htmlFor="browser-memory"
@@ -1670,6 +1721,9 @@ function TerminalLookSettings(props: { settings: AppSettings | undefined; update
         </label>
         </div>
       </SettingRow>
+      <SwitchRow {...settingTarget('terminal-bold-bright')} name={t('Bold text in bright colors')} says={t('Use brighter versions of the eight base ANSI colors for bold text.')}
+        checked={look.boldBright}
+        onChange={(on) => props.update((s) => updateSettings(s, { terminalBoldBright: on }))} />
     </>
   )
 }

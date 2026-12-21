@@ -79,6 +79,14 @@ try {
   const before = await drawn()
   check('by default: the usual font, a block cursor', /Cascadia Mono/.test(before.font) && before.cursor === 'xterm-cursor-block', JSON.stringify(before))
 
+  // Bold red text, printed in two halves so that the command line itself does not match.
+  await page.locator('.pane .xterm').first().click()
+  await page.keyboard.type(`node -e "process.stdout.write('\\x1b[1;31mBOLD'+'PROBE\\x1b[0m\\n')"`)
+  await page.keyboard.press('Enter')
+  /** The classes the printed bold text is drawn with: xterm-fg-1 is red, xterm-fg-9 bright red. */
+  const boldClasses = () => page.evaluate(() => [...document.querySelectorAll('.pane .xterm-rows span')].find((s) => s.textContent.startsWith('BOLDPROBE'))?.className ?? '')
+  check('bold red text is drawn in bright red', await until(async () => /\bxterm-fg-9\b/.test(await boldClasses())), await boldClasses())
+
   const dialog = page.locator('.settings')
   const openTerminalSettings = async () => {
     await page.getByRole('button', { name: 'Settings' }).first().click()
@@ -97,6 +105,10 @@ try {
     saved().terminalPalettes?.['import:Color palette']?.brightGreen === '#a0d060' && !!saved().terminalPalettes?.['import:Key palette']))
   await dialog.getByRole('radio', { name: 'Underline' }).click()
   await dialog.getByRole('checkbox', { name: 'Blink' }).uncheck()
+  const boldBright = dialog.getByRole('checkbox', { name: 'Use brighter versions of the eight base ANSI colors for bold text.' })
+  check('bold text is drawn in bright colors by default', await boldBright.isChecked())
+  await boldBright.uncheck()
+  check('turned off, that is kept', await until(() => saved().terminalBoldBright === false), JSON.stringify(saved()))
   await page.keyboard.press('Escape')
   const yamlCursor = await drawn()
   check('a cursor color set in the file is used', yamlCursor.cursor === 'xterm-cursor-underline' && yamlCursor.cursorBorder === 'rgb(255, 170, 119)', JSON.stringify(yamlCursor))
@@ -116,6 +128,7 @@ try {
   await page.keyboard.press('Escape')
   await sleep(500)
   const after = await drawn()
+  check('bold text turned off from bright colors is drawn in its own, at once', await until(async () => /\bxterm-fg-1\b/.test(await boldClasses())), await boldClasses())
   check('the terminal takes the font at once', /Consolas/.test(after.font), after.font)
   check('and the cursor', after.cursor === 'xterm-cursor-bar', after.cursor)
   check('a theme without a cursor color uses the foreground for the bar', after.cursorShadow?.includes('rgb(23, 23, 23)'), after.cursorShadow)
@@ -127,11 +140,12 @@ try {
   await dialog.getByRole('button', { name: 'Remove theme' }).click()
   check('removing the active imported theme follows the app again', await until(() => !saved().terminalColorTheme && !saved().terminalPalettes))
   await dialog.getByRole('checkbox', { name: 'Blink' }).check()
+  await dialog.getByRole('checkbox', { name: 'Use brighter versions of the eight base ANSI colors for bold text.' }).check()
   await dialog.getByRole('radio', { name: 'Block' }).click()
   await dialog.getByRole('group', { name: 'Terminal line spacing' }).getByRole('button', { name: 'Reset' }).click()
   await dialog.getByRole('group', { name: 'Terminal padding' }).getByRole('button', { name: 'Reset' }).click()
   await dialog.locator('.setting', { has: page.getByRole('textbox', { name: 'Terminal font' }) }).getByRole('button', { name: 'Reset' }).click()
-  check('back to the defaults, nothing of them is kept', await until(() => !('terminalCursor' in saved()) && !('terminalLineHeight' in saved()) && !('terminalPadding' in saved()) && !('terminalFontFamily' in saved())), JSON.stringify(saved()))
+  check('back to the defaults, nothing of them is kept', await until(() => !('terminalCursor' in saved()) && !('terminalBoldBright' in saved()) && !('terminalLineHeight' in saved()) && !('terminalPadding' in saved()) && !('terminalFontFamily' in saved())), JSON.stringify(saved()))
 } finally {
   await app.close().catch(() => {})
   await sleep(1000)

@@ -218,6 +218,24 @@ export async function abortGitOperation(folder: unknown, kind: unknown, token: u
   return result.ok ? 'ok' : /required filter|external filter/i.test(result.err) ? 'filtered' : 'failed'
 }
 
+/** Carries the merge or rebase on once its conflicts are staged, as `--continue` does in a terminal. */
+export async function continueGitOperation(folder: unknown, kind: unknown, token: unknown): Promise<OperationResult> {
+  if (!folderOk(folder) || (kind !== 'merge' && kind !== 'rebase') || typeof token !== 'string') return 'failed'
+  const repo = await repoOf(folder)
+  if (!repo) return 'failed'
+  const filters = await disabledFilters(repo, true)
+  if (filters === 'failed') return filters
+  const found = await gitOperation(folder)
+  if (found?.kind !== kind || found.token !== token || found.conflicts.length) return 'stale'
+  // The configured hooks stay, as for a commit, and Git's own message is taken without an editor.
+  const result = await git(repo.top, [`--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...filters, kind, '--continue'],
+    120_000, undefined, { localObjectsOnly: true, env: { GIT_EDITOR: 'true' } })
+  if (result.ok) return 'ok'
+  // A rebase that stops at the next commit's conflicts has still gone on.
+  if ((await operationOf(repo))?.token !== token) return 'ok'
+  return /required filter|external filter/i.test(result.err) ? 'filtered' : 'failed'
+}
+
 type IndexDiffScope = 'staged' | 'unstaged'
 
 function indexDiffArgs(scope: IndexDiffScope, path: string): string[] {

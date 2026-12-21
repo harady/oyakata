@@ -268,6 +268,25 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       setIndexPending(false)
     }
   }
+  const carryOn = async (current: GitOperation) => {
+    if (indexPending) return
+    setIndexPending(true)
+    setOperationError(undefined)
+    try {
+      const result = await window.oyakata.continueGitOperation(folder, current.kind, current.token).catch(() => 'failed' as const)
+      if (result !== 'ok') {
+        const message = result === 'filtered' ? t('Use the terminal to continue because this repository has Git filters.')
+          : result === 'stale' ? t('The Git operation has changed. Review it and try again.')
+          : t('Git could not continue this operation.')
+        setOperationError({ folder, message })
+      }
+      // A rebase may have stopped again, at the next commit.
+      setGitState({ folder, operation: await window.oyakata.gitOperation(folder).catch(() => null) })
+      refreshChanges(folder)
+    } finally {
+      setIndexPending(false)
+    }
+  }
   const committed = !comparison ? changes : compared?.folder === folder && compared.comparison === comparison ? compared.changes : undefined
   const selected = requestedChange ?? selectedChange
   const selectedFile = selected?.folder === folder && selected.scope === scope ? selected.file : undefined
@@ -353,6 +372,9 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
               const message = props.onAskToResolve?.(operation.conflicts)
               setOperationError(message ? { folder, message } : undefined)
             }}>{t('Ask agent to resolve conflicts')}</button>}
+          {operation.conflicts.length === 0 && <button type="button" className="mini" disabled={indexPending} onClick={() => void carryOn(operation)}>
+            {t(operation.kind === 'merge' ? 'Continue merge' : 'Continue rebase')}
+          </button>}
           <button type="button" className="mini" disabled={indexPending} onClick={() => void abort(operation)}>
             {t(operation.kind === 'merge' ? 'Abort merge…' : 'Abort rebase…')}
           </button>

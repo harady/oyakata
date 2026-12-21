@@ -148,6 +148,7 @@ import {
   ui,
 } from './mainContext'
 import { inFront, workbenchShowsSession, chatsShownChanged, phoneChats } from './viewers'
+import { playChosenSound } from './notificationSound'
 import { createWindow, showNotification, showSessionWhenUp, showWindow } from './windowManager'
 import { registerQuitCleanup } from './quit'
 import {
@@ -729,6 +730,7 @@ app.whenReady().then(async () => {
     // Take the phone's snapshot after noteStatus has applied the new unread mark.
     push: (note) => queueMicrotask(() => mobilePush(note)),
     sound: () => {
+      if (playChosenSound()) return
       if (hiddenWindow) {
         const tested = globalThis as { oyakataTestNotificationSounds?: number }
         tested.oyakataTestNotificationSounds = (tested.oyakataTestNotificationSounds ?? 0) + 1
