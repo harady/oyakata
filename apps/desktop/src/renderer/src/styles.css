@@ -92,6 +92,12 @@
   color-scheme: dark;
 }
 
+/* Added and removed, in the changes, the diffs and their counts. Blue and orange for those who
+ * do not tell red from green apart. */
+:root { --diff-add: var(--done); --diff-del: var(--ask); }
+:root[data-diff-colors='blue-orange'] { --diff-add: #1d4ed8; --diff-del: #a64b06; }
+:root[data-theme='dark'][data-diff-colors='blue-orange'] { --diff-add: #60a5fa; --diff-del: #fb923c; }
+
 @media (forced-colors: none) {
   :root[data-accent='blue'] {
     --accent: var(--run);
@@ -380,8 +386,8 @@ button.p-branch:hover { text-decoration: underline; }
 .pane-main { flex: 1; min-height: 0; display: flex; }
 .pane-main > .pane-body, .pane-main > .chat { flex: 1; min-width: 0; }
 /* The changes of a session's branch (changes.tsx). */
-.changes-total .add, .changes-file .add { color: var(--done); }
-.changes-total .del, .changes-file .del { color: var(--ask); }
+.changes-total .add, .changes-file .add { color: var(--diff-add); }
+.changes-total .del, .changes-file .del { color: var(--diff-del); }
 .changes-total { margin: 0 0 8px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 /* The right sidebar: the files and the changes of the folder of the pane in use. */
 .right-side { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--side); }
@@ -422,8 +428,8 @@ button.p-branch:hover { text-decoration: underline; }
 .file-mark { flex-shrink: 0; font-size: 11px; font-weight: 700; }
 .file-link { flex-shrink: 0; padding: 0 4px; border-radius: 4px; background: var(--off-soft); color: var(--muted); font-size: 10px; }
 .file-row.mark-modified { color: var(--warn); }
-.file-row.mark-added, .file-row.mark-untracked { color: var(--done); }
-.file-row.mark-deleted { color: var(--ask); }
+.file-row.mark-added, .file-row.mark-untracked { color: var(--diff-add); }
+.file-row.mark-deleted { color: var(--diff-del); }
 .file-row.mark-deleted .file-name { text-decoration: line-through; }
 .file-row.mark-conflict { color: var(--ask); font-weight: 700; }
 .file-row.mark-ignored, .file-row.more { color: var(--muted); opacity: .7; }
@@ -619,8 +625,8 @@ button.p-branch:hover { text-decoration: underline; }
 .pr-file-row { display: flex; align-items: baseline; gap: 8px; width: 100%; border: 0; background: none; color: inherit; padding: 6px 0; text-align: left; cursor: pointer; }
 .pr-file-path { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .pr-file-status { color: var(--muted); font-size: 12px; }
-.pr-file-added { color: var(--done); font-variant-numeric: tabular-nums; }
-.pr-file-removed { color: var(--ask); font-variant-numeric: tabular-nums; }
+.pr-file-added { color: var(--diff-add); font-variant-numeric: tabular-nums; }
+.pr-file-removed { color: var(--diff-del); font-variant-numeric: tabular-nums; }
 .pr-files .diff-box { margin: 0 0 8px; }
 .pr-activity::backdrop { background: var(--backdrop); }
 .pr-land { width: min(440px, calc(100vw - 32px)); margin: 10vh auto 0; color: var(--ink); -webkit-app-region: no-drag; }
@@ -1637,8 +1643,8 @@ button.p-branch:hover { text-decoration: underline; }
 
 /* Changed lines: in tool rows, and the files a finished turn changed. */
 .line-counts { flex-shrink: 0; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 12px; }
-.line-counts .added { color: var(--done); }
-.line-counts .removed { color: var(--ask); }
+.line-counts .added { color: var(--diff-add); }
+.line-counts .removed { color: var(--diff-del); }
 .diff-box { margin: 4px 0 4px 18px; }
 .diff-tools { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-bottom: 2px; color: var(--muted); font-size: 11px; }
 .diff-tools .diff-count { margin-right: auto; }
@@ -1672,8 +1678,8 @@ button.p-branch:hover { text-decoration: underline; }
 .changes-tag.notes { background: var(--accent-soft); color: var(--ink); }
 .menu-sep { height: 1px; margin: 4px 6px; background: var(--line); }
 .diff.nowrap .diff-line { white-space: pre; overflow-wrap: normal; width: max-content; min-width: 100%; box-sizing: border-box; }
-.diff-line.add { background: color-mix(in srgb, var(--done) 14%, transparent); }
-.diff-line.del { background: color-mix(in srgb, var(--ask) 14%, transparent); }
+.diff-line.add { background: color-mix(in srgb, var(--diff-add) 14%, transparent); }
+.diff-line.del { background: color-mix(in srgb, var(--diff-del) 14%, transparent); }
 .diff-line.ctx { color: var(--muted); }
 .diff-line.gap { color: var(--muted); text-align: center; }
 .diff-line.current { box-shadow: inset 3px 0 0 var(--focus); }

@@ -67,6 +67,7 @@ test('each saved setting is in the document, or listed here as not on the settin
     notificationSound: 'Notification sound',
     notificationVolume: 'Sound volume',
     accentColor: 'Accent color',
+    diffColors: 'Diff colors',
     interfaceDensity: 'Interface density',
     language: 'Language',
     appFontFamily: 'Interface font',

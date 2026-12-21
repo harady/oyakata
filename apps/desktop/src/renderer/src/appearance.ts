@@ -42,6 +42,7 @@ export function useAppearance(settings: AppState['settings'] | undefined, loaded
   const appFont = cleanFontFamily(settings?.appFontFamily)
   const accent = settings?.accentColor
   const density = settings?.interfaceDensity
+  const diffColors = settings?.diffColors
   const terminalChoice = settings?.terminalColorTheme
   const terminalTheme = terminalChoice === 'light' || terminalChoice === 'dark' || terminalChoice === 'midnight' ? terminalChoice : theme
   const terminalPalette = terminalChoice ? settings?.terminalPalettes?.[terminalChoice] : undefined
@@ -51,7 +52,9 @@ export function useAppearance(settings: AppState['settings'] | undefined, loaded
     else delete root.dataset.accent
     if (density) root.dataset.density = density
     else delete root.dataset.density
-  }, [accent, density])
+    if (diffColors) root.dataset.diffColors = diffColors
+    else delete root.dataset.diffColors
+  }, [accent, density, diffColors])
   useEffect(() => {
     const root = document.documentElement.style
     if (appFont) root.setProperty('--app-font', `${appFont}, var(--default-app-font)`)

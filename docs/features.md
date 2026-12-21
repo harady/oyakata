@@ -187,6 +187,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 - Click the change count in a pane's header or press Ctrl+Shift+D. The Changes panel separates uncommitted edits from commits on the branch.
 - Expand a file to read its diff and mark it viewed to collapse it. A new change to that file clears the mark.
+- Added and removed lines are red and green, or blue and orange for those who do not tell red from green apart (**Diff colors** in Settings).
 - Leave notes on diff lines and send them together to the agent. You can also ask it to resolve a merge conflict.
 - When the conflicts of a merge or rebase are resolved and staged, **Continue** in Changes carries it on with Git's own commit message.
 - Stage, unstage or discard edits, then commit, push and open a pull request from Changes. The main button suggests the next step.

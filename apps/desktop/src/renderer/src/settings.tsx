@@ -141,6 +141,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
   general: {
     theme: 'Theme',
     'accent-color': 'Accent color',
+    'diff-colors': ['Diff colors', 'Red & green', 'Blue & orange'],
     'interface-density': ['Interface density', 'Compact spacing'],
     language: 'Language',
     'app-font': 'Interface font',
@@ -385,6 +386,16 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
           <option value="">{t('Default')}</option>
           <option value="blue">{t('Blue')}</option>
           <option value="purple">{t('Purple')}</option>
+        </select>
+      </SettingRow>
+      <SettingRow {...settingTarget('diff-colors')} name={t('Diff colors')} htmlFor="diff-colors">
+        <select id="diff-colors" value={props.settings?.diffColors ?? ''}
+          onChange={(e) => {
+            const diffColors = e.currentTarget.value === 'blue-orange' ? 'blue-orange' : undefined
+            props.update((s) => updateSettings(s, { diffColors }))
+          }}>
+          <option value="">{t('Red & green')}</option>
+          <option value="blue-orange">{t('Blue & orange')}</option>
         </select>
       </SettingRow>
       <SettingRow {...settingTarget('interface-density')} name={t('Interface density')} htmlFor="interface-density">

@@ -759,6 +759,14 @@ test('the worktree is remembered for the folder it was started in, and forgotten
   assert.deepEqual(parseState({ ...JSON.parse(JSON.stringify(state)), settings: { rememberedWorktrees: ['/a', 3, '', '/a', '/b'] } })!.settings?.rememberedWorktrees, ['/a', '/b'])
 })
 
+test('diff colors: blue and orange are kept, red and green are not saved', () => {
+  const set = updateSettings(createInitialState(), { diffColors: 'blue-orange' })
+  assert.equal(set.settings?.diffColors, 'blue-orange')
+  assert.equal(parseSettings(JSON.parse(JSON.stringify(set.settings))).diffColors, 'blue-orange')
+  assert.equal('diffColors' in (updateSettings(set, { diffColors: undefined }).settings ?? {}), false)
+  assert.equal(parseSettings({ diffColors: 'pink' }).diffColors, undefined)
+})
+
 test('the built-in browser’s default zoom is one of the steps, and 100% is not kept', () => {
   const initial = createInitialState()
   const state = updateSettings(initial, { browserDefaultZoom: 1.25 })
