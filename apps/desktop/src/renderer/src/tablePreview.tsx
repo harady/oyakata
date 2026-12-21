@@ -1,19 +1,47 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { csvParseRows, tsvParseRows } from 'd3-dsv'
 import { t } from './i18n'
 
 const cellOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
-export function TablePreview({ text, tabs }: { text: string; tabs: boolean }) {
+/** A cell being changed: its row in the file (0 is the header) and column, what it held, and the new value so far. */
+interface Draft { row: number; column: number; before: string; value: string }
+
+/**
+ * `onEditCell`: gives a cell a new value in the file; false when it could not (the cell changed
+ * meanwhile). Without it, cells cannot be changed.
+ */
+export function TablePreview({ text, tabs, onEditCell }: {
+  text: string
+  tabs: boolean
+  onEditCell?: (row: number, column: number, before: string, value: string) => boolean
+}) {
   const rows = useMemo(() => (tabs ? tsvParseRows : csvParseRows)(text), [text, tabs])
   const [page, setPage] = useState(0)
   const [order, setOrder] = useState<{ column: number; direction: 'ascending' | 'descending' }>()
+  // Kept with each row: where it is in the file, so a change made while sorted goes to that row.
   const body = useMemo(() => {
-    const data = rows.slice(1)
+    const data = rows.slice(1).map((cells, i) => ({ cells, row: i + 1 }))
     if (!order) return data
     const scale = order.direction === 'ascending' ? 1 : -1
-    return data.sort((a, b) => scale * cellOrder.compare(a[order.column] ?? '', b[order.column] ?? ''))
+    return data.sort((a, b) => scale * cellOrder.compare(a.cells[order.column] ?? '', b.cells[order.column] ?? ''))
   }, [rows, order])
+  const draft = useRef<Draft | null>(null)
+  const [editing, setEditing] = useState<Draft | null>(null)
+  const [missed, setMissed] = useState(false)
+  const begin = (row: number, column: number, before: string) => {
+    draft.current = { row, column, before, value: before }
+    setEditing(draft.current)
+    setMissed(false)
+  }
+  // Read from the ref: Enter and the blur that follows end the same change only once.
+  const finish = (keep: boolean) => {
+    const done = draft.current
+    draft.current = null
+    setEditing(null)
+    if (!done || !keep || done.value === done.before || !onEditCell) return
+    setMissed(!onEditCell(done.row, done.column, done.before, done.value))
+  }
   const sort = (column: number) => {
     if (order?.column !== column) setOrder({ column, direction: 'ascending' })
     else if (order.direction === 'ascending') setOrder({ column, direction: 'descending' })
@@ -27,7 +55,47 @@ export function TablePreview({ text, tabs }: { text: string; tabs: boolean }) {
   const lastPage = Math.max(0, Math.ceil((rows.length - 1) / perPage) - 1)
   const currentPage = Math.min(page, lastPage)
   const start = currentPage * perPage
+  const cell = (row: number, value: string, column: number) => {
+    if (editing?.row === row && editing.column === column) {
+      return <td key={column} className="document-table-editing" tabIndex={-1}>
+        <textarea
+          autoFocus
+          rows={Math.min(10, editing.value.split('\n').length)}
+          aria-label={t('Edit row {row}, column {column}', { row, column: column + 1 })}
+          value={editing.value}
+          onChange={(e) => {
+            draft.current = { ...editing, value: e.target.value }
+            setEditing(draft.current)
+          }}
+          onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
+          onBlur={() => finish(true)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return
+            const save = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's'
+            const keep = e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey
+            if (!save && !keep && e.key !== 'Escape') return
+            // Ctrl+S goes on to the editor around the preview, which saves once the change is in.
+            if (!save) {
+              e.preventDefault()
+              e.stopPropagation()
+            }
+            const td = e.currentTarget.closest('td')
+            finish(e.key !== 'Escape')
+            // Back to the cell, so the keys go on to work in the file (and F2 or Enter changes it again).
+            td?.focus()
+          }}
+        />
+      </td>
+    }
+    if (!onEditCell) return <td key={column}>{value}</td>
+    return <td key={column} tabIndex={-1} onDoubleClick={() => begin(row, column, value)} onKeyDown={(e) => {
+      if ((e.key !== 'Enter' && e.key !== 'F2') || e.target !== e.currentTarget || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
+      e.preventDefault()
+      begin(row, column, value)
+    }}>{value}</td>
+  }
   return <>
+    {missed && <p className="document-table-missed" role="status">{t('This cell changed in the file while you were editing it, so your edit was not made.')}</p>}
     {lastPage > 0 && <nav className="document-pages" aria-label={t('Table pages')}>
       <button className="mini" disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>{t('Previous page')}</button>
       <span>{t('Page {page} of {count}', { page: currentPage + 1, count: lastPage + 1 })}</span>
@@ -42,7 +110,7 @@ export function TablePreview({ text, tabs }: { text: string; tabs: boolean }) {
           </button>
         </th>
       })}</tr></thead>
-      <tbody>{body.slice(start, start + perPage).map((row, i) => <tr key={start + i}>{row.map((cell, j) => <td key={j}>{cell}</td>)}</tr>)}</tbody>
+      <tbody>{body.slice(start, start + perPage).map(({ cells, row }) => <tr key={row}>{cells.map((value, j) => cell(row, value, j))}</tr>)}</tbody>
     </table>
   </>
 }
