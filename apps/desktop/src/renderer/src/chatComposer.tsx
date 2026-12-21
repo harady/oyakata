@@ -47,6 +47,7 @@ import { PhotoButton, PickerList, PlusMenu, usePicker } from './composerPicker'
 import { draftFiles, sendWithAttachments } from './draftAttachments'
 import { useHalfPane } from './halfPane'
 import { t } from './i18n'
+import { noteAddedFolder } from './addedFolders'
 import { ADD_FOLDER_EVENT, type AddFolderRequest } from './paneLocation'
 import { dropPromptSuggestion, usePromptSuggestion } from './promptSuggestions'
 import { useAgentInfo } from './agents'
@@ -425,11 +426,19 @@ export function Composer(props: {
   const predicted = usePromptSuggestion(session.id)
   const suggestion = predicted && !text && running && status !== 'working' && !attachments.length ? predicted : ''
   const hasMessage = Boolean(text.trim()) || attachments.length > 0 || props.attachmentsLoading
-  const chooseWorkingFolder = running && session.vendor === 'claude' && !runsChatOnly(session) && !hasMessage
+  // A chat with no terminal takes the folder as it runs; a terminal is given the command, in an empty box.
+  const chatOnly = runsChatOnly(session)
+  const chooseWorkingFolder = running && session.vendor === 'claude' && (chatOnly ? !chatTerminal().remote : !hasMessage)
     ? async () => {
       const before = draftText(session.id)
       const folder = await window.oyakata.pickFolder().catch(() => null)
-      if (!folder || !ref.current || ref.current.disabled || draftText(session.id) !== before) return
+      if (!folder) return
+      if (chatOnly) {
+        if (await window.oyakata.streamAddDirectory(session.id, folder).catch(() => false)) noteAddedFolder(session.id, folder)
+        else window.alert(t('The folder could not be added.'))
+        return
+      }
+      if (!ref.current || ref.current.disabled || draftText(session.id) !== before) return
       if (isNetworkPath(folder) || folder !== folder.trimEnd() || /[\x00-\x1f\x7f]/.test(folder)) {
         window.alert(t('Choose a local folder with a path the command can read.'))
         return

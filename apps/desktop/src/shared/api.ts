@@ -578,6 +578,8 @@ export interface OyakataApi {
   mcpSwitch(folder: string, name: string, enabled: boolean): Promise<McpResult>
   /** Ask a running chat what fills its context without sending a message. */
   streamContext(sessionId: string): Promise<ClaudeContextBreakdown | null>
+  /** Lets a running Claude chat work in one more folder. False when it did not take. */
+  streamAddDirectory(sessionId: string, folder: string): Promise<boolean>
   /**
    * A running Claude chat's MCP servers as it has them now, after the change if one is asked for:
    * reconnect one, or turn one on or off. The answer is the chat's own.
