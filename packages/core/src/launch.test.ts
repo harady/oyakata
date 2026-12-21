@@ -395,6 +395,9 @@ test('a Claude Code command that starts it in Bypass permissions by its words is
   assert.equal(skips('claude --settings loose.json --permission-mode default'), false)
   assert.equal(skips('claude --settings strict.json'), false)
   assert.equal(skips('claude --settings missing.json'), false)
+  // The last --settings wins whole: one before it, Oyakata's own say, is not merged in.
+  assert.equal(skips('claude --settings loose.json --settings strict.json'), false)
+  assert.equal(skips('claude --settings strict.json --settings loose.json'), true)
   assert.equal(skips('claude --model opus --permission-mode acceptEdits'), false)
   // The flag that only lets a person switch to it later does not start it there.
   assert.equal(skips('claude --allow-dangerously-skip-permissions'), false)

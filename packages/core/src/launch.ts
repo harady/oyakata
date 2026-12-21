@@ -562,13 +562,14 @@ export function handOffPermission(fromVendor: VendorId, chosen: string | undefin
  * Whether Claude Code, started with these words (its command, split as commandWords splits it),
  * runs in Bypass permissions by them alone: the flag that skips asking, `--permission-mode
  * bypassPermissions`, or, with no mode passed, a `--settings` whose default mode is that one
- * (checked with 2.1.353: the flag wins over a mode, and a mode over `--settings`). `readSettings`
+ * (checked with 2.1.353: the flag wins over a mode, a mode over `--settings`, and the last
+ * `--settings` wins whole, so only it counts: pass the words Oyakata adds too). `readSettings`
  * gives what a `--settings` value holds: JSON written out, or a file's. Its own settings files are
  * not looked at here (see pinPermissionAwayFromSkipping).
  */
 export function claudeWordsSkipPermissions(words: readonly string[], readSettings: (value: string) => unknown): boolean {
   let mode: string | undefined
-  const settings: string[] = []
+  let settings: string | undefined
   for (let i = 0; i < words.length; i++) {
     const word = words[i]!
     if (word === '--dangerously-skip-permissions') return true
@@ -577,12 +578,11 @@ export function claudeWordsSkipPermissions(words: readonly string[], readSetting
     const value = inline ?? words[++i]
     if (value === undefined) continue
     if (flag === '--permission-mode') mode = value
-    else settings.push(value)
+    else settings = value
   }
   if (mode !== undefined) return mode === 'bypassPermissions'
-  return settings.some((value) => {
-    const read = readSettings(value)
-    const permissions = typeof read === 'object' && read !== null ? (read as { permissions?: unknown }).permissions : undefined
-    return typeof permissions === 'object' && permissions !== null && (permissions as { defaultMode?: unknown }).defaultMode === 'bypassPermissions'
-  })
+  if (settings === undefined) return false
+  const read = readSettings(settings)
+  const permissions = typeof read === 'object' && read !== null ? (read as { permissions?: unknown }).permissions : undefined
+  return typeof permissions === 'object' && permissions !== null && (permissions as { defaultMode?: unknown }).defaultMode === 'bypassPermissions'
 }

@@ -89,7 +89,7 @@ export function createSessionRuntime() {
    * not started: its pane says why. The mode it reports once running is checked too (see App.tsx),
    * for what its words cannot show (a script that adds the flag, say).
    */
-  function startForbidden(req: SpawnRequest, cwd: string): boolean {
+  function startForbidden(req: SpawnRequest, words: readonly string[], cwd: string): boolean {
     if (req.vendor !== 'claude' || allowsSkippingPermissions(savedSettings())) return false
     const read = (value: string): unknown => {
       try {
@@ -98,7 +98,7 @@ export function createSessionRuntime() {
         return undefined
       }
     }
-    return claudeWordsSkipPermissions(commandWords(req.command), read)
+    return claudeWordsSkipPermissions(words, read)
   }
 
   /** Starts a session's terminal (see sessionHost.ts). */
@@ -107,12 +107,17 @@ export function createSessionRuntime() {
     // its agent would work on other files. Its pane says why, and offers to choose the folder.
     if (!req.cwd || !existsSync(req.cwd)) return { ok: false, error: `The folder is not there: ${req.cwd}` }
     const cwd = req.cwd
-    if (startForbidden(req, cwd)) return { ok: false, error: SKIPPING_NOT_ALLOWED }
     // Its settings files are written once the old ones have been cleared away, with the addresses
     // of the hooks' endpoint (the session host's, or the app's own).
     await hookSetup.oldSettingsCleared
     const { command: hooked, statusSource } = withStatusHooks(req)
     const command = withAgentGuide(hooked, req)
+    // Read with the settings file Oyakata adds: the last --settings is the one that holds.
+    if (startForbidden(req, commandWords(command), cwd)) {
+      removeHookSettings(req.sessionId)
+      claudeSessions.delete(req.sessionId)
+      return { ok: false, error: SKIPPING_NOT_ALLOWED }
+    }
     // The user's own variables for this agent, under the app's (its command, the terminal's).
     const env = { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)), ...terminalEnv(app.getVersion()) }
     const stopped = stops.get(req.sessionId) ?? 0
@@ -188,7 +193,6 @@ export function createSessionRuntime() {
     if (req.vendor === 'codex') return startCodexServer(req)
     if (acpAgentArgs(req.vendor)) return startAcp(req)
     if (req.vendor !== 'claude') return { ok: false, error: 'This agent does not run as a chat' }
-    if (startForbidden(req, req.cwd)) return { ok: false, error: SKIPPING_NOT_ALLOWED }
     // Run as `claude -p`, Claude Code asks nothing before the folder's hooks and MCP servers run.
     // So the folder is asked about first: it starts once Claude Code's own record (only read) or
     // the user here says it is trusted.
@@ -198,6 +202,12 @@ export function createSessionRuntime() {
     }
     const base = req.command.trim() || 'claude'
     const { statusSource, settingsFile, mcpConfigFile } = withStatusHooks({ ...req, command: base })
+    // Its settings file goes after the command's words (see claudeStreamArgs): the last holds.
+    if (startForbidden(req, [...commandWords(base), ...(settingsFile ? ['--settings', settingsFile] : [])], req.cwd)) {
+      removeHookSettings(req.sessionId)
+      claudeSessions.delete(req.sessionId)
+      return { ok: false, error: SKIPPING_NOT_ALLOWED }
+    }
     const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)) }
     const stopped = stops.get(req.sessionId) ?? 0
     try {
