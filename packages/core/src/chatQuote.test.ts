@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { appendChatQuote, formatChatQuote, formatFileQuote } from './index.ts'
+import { appendChatQuote, formatChatQuote, formatFileQuote, replyExcerpt, withReply } from './index.ts'
 
 test('a selection becomes a block quote followed by a blank line', () => {
   assert.equal(formatChatQuote('Run the tests first.'), '> Run the tests first.\n\n')
@@ -31,4 +31,20 @@ test('a quote from a file says where it came from', () => {
   // A selection ending at the start of the next line does not count that line.
   assert.equal(formatFileQuote('src/a.ts', 1, 3, 'a\nb\n'), '> @src/a.ts#L1-2\n> a\n> b\n\n')
   assert.equal(formatFileQuote('src/a.ts', 4, 6, '\nz\n\n'), '> @src/a.ts#L5\n> z\n\n')
+})
+
+test('a reply sends a quote of the message it answers, then what was typed', () => {
+  assert.equal(withReply('Run the tests.\nThen stop.', 'Why?'), '> Run the tests.\n> Then stop.\n\nWhy?')
+  assert.equal(withReply('', 'Why?'), 'Why?')
+  // A command is only read at the start, so it goes as typed.
+  assert.equal(withReply('a', '/clear'), '/clear')
+  assert.equal(withReply('a', '!ls'), '!ls')
+})
+
+test('a reply quotes the message\u2019s own words, up to a length', () => {
+  assert.equal(replyExcerpt('> earlier\n\nmine'), 'mine')
+  assert.equal(replyExcerpt('> only a quote'), '> only a quote')
+  const long = replyExcerpt('x'.repeat(600))
+  assert.equal(long.length, 500)
+  assert.ok(long.endsWith('\u2026'))
 })

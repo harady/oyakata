@@ -37,6 +37,26 @@ function readDrafts(): Record<string, string> {
   return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {}
 }
 
+// What a draft replies to (the quoted words), kept with it until it is sent or cancelled.
+const REPLIES_KEY = 'oyakata.chatDraftReplies'
+
+function readReplies(): Record<string, string> {
+  const parsed = loadJson(REPLIES_KEY)
+  return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {}
+}
+
+export function draftReply(sessionId: string): string {
+  const excerpt = readReplies()[sessionId]
+  return typeof excerpt === 'string' ? excerpt : ''
+}
+
+export function saveDraftReply(sessionId: string, excerpt: string): void {
+  const replies = readReplies()
+  if (excerpt) replies[sessionId] = excerpt
+  else delete replies[sessionId]
+  saveJson(REPLIES_KEY, replies)
+}
+
 export function draftText(sessionId: string): string {
   const text = readDrafts()[sessionId]
   return typeof text === 'string' ? text : ''

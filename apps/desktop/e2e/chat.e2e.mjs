@@ -676,6 +676,15 @@ try {
   }, 250)
   await sentQuestion.getByRole('button', { name: 'Copy message' }).click()
   check('copying a sent message copies its text', await soon(async () => (await copiedText()) === 'Which files are in the docs folder?'))
+  // Reply to a message of one's own: named over the box until it is sent or taken off.
+  await sentQuestion.hover()
+  await sentQuestion.getByRole('button', { name: 'Reply', exact: true }).click()
+  const replying = chat.getByRole('group', { name: 'Replying to your message' })
+  check('Reply names the message over the box', await soon(async () => (await replying.innerText()).includes('Which files are in the docs folder?')))
+  check('and puts the keyboard in the box, which keeps what it had', await chat.locator('.composer textarea').evaluate((el) => el === document.activeElement && !el.value.startsWith('>')))
+  await shot('chat-reply.png')
+  await replying.getByRole('button', { name: 'Cancel reply' }).click()
+  check('the reply can be taken off', await soon(async () => (await replying.count()) === 0))
   check('subagent lines are left out', !(await chat.innerText()).includes('a subagent prompt'))
   // The agent's task list sits above the message box while some of it is left.
   const tasks = chat.locator('.task-panel')
