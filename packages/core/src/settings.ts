@@ -265,6 +265,8 @@ export interface AppSettings {
   defaultVendor?: VendorId
   /** How new sessions start. Missing means chat where supported. */
   defaultSessionView?: 'terminal'
+  /** How one agent's new sessions start, where it was chosen apart from defaultSessionView. */
+  sessionViews?: Partial<Record<VendorId, SessionView>>
   /** Each agent's model, effort and permission mode for new sessions. */
   newSessionDefaults?: Partial<Record<VendorId, LaunchOptions>>
   /**
@@ -612,13 +614,23 @@ export function canStartAsChat(vendor: VendorId): boolean {
   return hasChatView(vendor) || acpAgentArgs(vendor) !== null
 }
 
-export function defaultSessionView(settings: AppSettings | undefined): SessionView {
-  return settings?.defaultSessionView ?? 'chat'
+export function defaultSessionView(settings: AppSettings | undefined, vendor?: VendorId): SessionView {
+  return (vendor && settings?.sessionViews?.[vendor]) ?? settings?.defaultSessionView ?? 'chat'
+}
+
+/** Chooses how one agent's new sessions start; nothing chosen goes by the setting for all. */
+export function setVendorSessionView(state: AppState, vendor: VendorId, view: SessionView | undefined): AppState {
+  const sessionViews = { ...state.settings?.sessionViews }
+  if (view) sessionViews[vendor] = view
+  else delete sessionViews[vendor]
+  const settings: AppSettings = { ...state.settings, sessionViews }
+  if (!Object.keys(sessionViews).length) delete settings.sessionViews
+  return { ...state, settings }
 }
 
 /** An explicit choice for this launch wins over the setting. */
 export function newSessionView(settings: AppSettings | undefined, vendor: VendorId, requested?: SessionView): SessionView {
-  return canStartAsChat(vendor) ? requested ?? defaultSessionView(settings) : 'terminal'
+  return canStartAsChat(vendor) ? requested ?? defaultSessionView(settings, vendor) : 'terminal'
 }
 
 /** The process type is saved with the session, so reopening it uses the same one. */
@@ -1415,6 +1427,10 @@ export function parseSettings(raw: unknown): AppSettings {
   if (isScrollbackChoice(r.terminalScrollback) && r.terminalScrollback !== DEFAULT_TERMINAL_SCROLLBACK) settings.terminalScrollback = r.terminalScrollback
   if (isVendorId(r.defaultVendor) && r.defaultVendor !== 'claude') settings.defaultVendor = r.defaultVendor
   if (r.defaultSessionView === 'terminal') settings.defaultSessionView = 'terminal'
+  if (r.sessionViews && typeof r.sessionViews === 'object') {
+    const views = Object.entries(r.sessionViews).filter(([vendor, view]) => isVendorId(vendor) && (view === 'chat' || view === 'terminal'))
+    if (views.length) settings.sessionViews = Object.fromEntries(views)
+  }
   const folder = cleanFolder(r.updateFolder)
   if (folder) settings.updateFolder = folder
   if (r.installUpdatesOnQuit === false) settings.installUpdatesOnQuit = false

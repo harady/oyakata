@@ -88,7 +88,7 @@ type PaneProps = {
   onAskAgent: (session: Session, message: string) => string | null
   onNewTabSearch: (paneId: string, mode: NewTabSearch, query: string) => void
   onNewShellDraft: (paneId: string) => void
-  defaultSessionView: SessionView
+  defaultSessionView: (vendor: VendorId) => SessionView
   defaultSessionAgent: VendorId
   worktreeAttempts: ReadonlyMap<string, DraftWorktreeAttempt>
   worktreeDraft?: { id: string; name: string }
