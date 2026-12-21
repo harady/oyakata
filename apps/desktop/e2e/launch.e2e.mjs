@@ -337,6 +337,8 @@ try {
   await page.locator('.options-menu').waitFor()
   await shot('launch-4-permission-menu.png')
   await page.locator('.options-menu').getByRole('menuitemradio', { name: /Plan mode/ }).click()
+  // Started again in it: the chip names it once the agent shows it.
+  await page.waitForFunction(() => document.querySelector('.pane-foot .permission-chip')?.innerText === 'Plan mode', null, { timeout: 15_000 }).catch(() => {})
   check('the permission chip shows the new mode', (await permChip.innerText()) === 'Plan mode', await permChip.innerText())
   await waitForLine('plan')
   lines = await termLines()
@@ -380,7 +382,8 @@ try {
   check('opening one menu closes the other', (await page.locator('.options-menu').count()) === 1)
   await page.keyboard.press('Escape')
   check('Escape closes the menu', (await page.locator('.options-menu').count()) === 0)
-  check('nothing changed', (await permChip.innerText()) === 'Plan mode')
+  await page.waitForFunction(() => document.querySelector('.pane-foot .permission-chip')?.innerText === 'Plan mode', null, { timeout: 15_000 }).catch(() => {})
+  check('nothing changed', (await permChip.innerText()) === 'Plan mode', await permChip.innerText())
   await shot('launch-5-after-change.png')
 
   // The sidebar groups sessions by project (folder); a project can be folded, and its ＋ starts a session there.

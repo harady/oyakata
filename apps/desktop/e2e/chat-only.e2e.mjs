@@ -669,7 +669,8 @@ try {
   await page.locator('.options-menu').getByRole('menuitemradio', { name: /Accept edits/ }).click()
   check('so does a permission mode', await until(() => controls().some((c) => c.subtype === 'set_permission_mode' && c.mode === 'acceptEdits')), JSON.stringify(controls()))
   check('it is not started again', launches().length === started, JSON.stringify(launches()))
-  check('the chips show the new options', (await page.locator('.pane .permission-chip').innerText()) === 'Accept edits' && /Sonnet/.test(await page.locator('.pane .model-chip').innerText()))
+  check('the chips show the new options', await until(async () => (await page.locator('.pane .permission-chip').innerText()) === 'Accept edits' && /Sonnet/.test(await page.locator('.pane .model-chip').innerText())),
+    `${await page.locator('.pane .permission-chip').innerText()} / ${await page.locator('.pane .model-chip').innerText()}`)
 
   // A reply from another model than the one asked for (Claude Code moves a request its safety checks
   // hold back): the chip names the model that answered, and the next reply from the first one names it again.
