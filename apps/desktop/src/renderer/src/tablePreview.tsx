@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { csvParseRows, tsvParseRows } from 'd3-dsv'
 import { t } from './i18n'
+import { cellAfterKey, type CellAt } from './tableMoves'
 
 const cellOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
@@ -53,6 +54,16 @@ export function TablePreview({ text, tabs, onEditCell }: {
     if (!done || !keep || done.value === done.before || !onEditCell) return
     setMissed(!onEditCell(done.row, done.column, done.shown, done.value))
   }
+  // The cell the keys work from: the one Tab comes to in the table, and where the arrows start.
+  const [active, setActive] = useState<CellAt>({ index: 0, column: 0 })
+  const table = useRef<HTMLTableElement>(null)
+  const focusActive = useRef(false)
+  // After a key moved it (perhaps to another page): to the cell once it is shown.
+  useLayoutEffect(() => {
+    if (!focusActive.current) return
+    focusActive.current = false
+    table.current?.querySelector<HTMLElement>(`td[data-at="${active.index}:${active.column}"]`)?.focus()
+  })
   const sort = (column: number) => {
     if (order?.column !== column) setOrder({ column, direction: 'ascending' })
     else if (order.direction === 'ascending') setOrder({ column, direction: 'descending' })
@@ -66,9 +77,25 @@ export function TablePreview({ text, tabs, onEditCell }: {
   const lastPage = Math.max(0, Math.ceil((rows.length - 1) / perPage) - 1)
   const currentPage = Math.min(page, lastPage)
   const start = currentPage * perPage
-  const cell = (row: number, value: string, column: number) => {
+  const shownRows = body.slice(start, start + perPage)
+  // The cell Tab comes to: the active one if it is on this page, or else the first.
+  const stop = active.index >= start && active.index < start + shownRows.length
+    ? { index: active.index, column: Math.min(active.column, body[active.index]!.cells.length - 1) }
+    : { index: start, column: 0 }
+  const go = (to: CellAt) => {
+    setActive(to)
+    setPage(Math.floor(to.index / perPage))
+    focusActive.current = true
+  }
+  const moveFrom = (at: CellAt, key: string, shift: boolean) => cellAfterKey((i) => body[i]!.cells.length, body.length, at, key, shift)
+  const cell = (index: number, row: number, value: string, column: number) => {
+    const place = {
+      'data-at': `${index}:${column}`,
+      tabIndex: stop.index === index && stop.column === column ? 0 : -1,
+      onFocus: () => setActive((now) => (now.index === index && now.column === column ? now : { index, column })),
+    }
     if (editing?.shown === text && editing.row === row && editing.column === column) {
-      return <td key={column} className="document-table-editing" tabIndex={-1}>
+      return <td key={column} className="document-table-editing" {...place}>
         <textarea
           autoFocus
           rows={Math.min(10, editing.value.split('\n').length)}
@@ -84,6 +111,17 @@ export function TablePreview({ text, tabs, onEditCell }: {
             if (e.nativeEvent.isComposing || e.keyCode === 229) return
             const save = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's'
             const keep = e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey
+            // Tab keeps the change and goes on to the next cell (Shift+Tab, the one before), as in a spreadsheet.
+            if (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+              e.preventDefault()
+              e.stopPropagation()
+              const td = e.currentTarget.closest('td')
+              finish(true)
+              const to = moveFrom({ index, column }, 'Tab', e.shiftKey)
+              if (to && to !== 'leave') go(to)
+              else td?.focus()
+              return
+            }
             if (!save && !keep && e.key !== 'Escape') return
             // Ctrl+S goes on to the editor around the preview, which saves once the change is in.
             if (!save) {
@@ -98,11 +136,19 @@ export function TablePreview({ text, tabs, onEditCell }: {
         />
       </td>
     }
-    if (!onEditCell) return <td key={column}>{value}</td>
-    return <td key={column} tabIndex={-1} onDoubleClick={() => begin(row, column, value)} onKeyDown={(e) => {
-      if ((e.key !== 'Enter' && e.key !== 'F2') || e.target !== e.currentTarget || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
+    return <td key={column} {...place} onDoubleClick={onEditCell ? () => begin(row, column, value) : undefined} onKeyDown={(e) => {
+      if (e.target !== e.currentTarget || e.nativeEvent.isComposing || e.ctrlKey || e.metaKey || e.altKey) return
+      if (e.key === 'Enter' || e.key === 'F2') {
+        if (!onEditCell || e.shiftKey) return
+        e.preventDefault()
+        begin(row, column, value)
+        return
+      }
+      const to = moveFrom({ index, column }, e.key, e.shiftKey)
+      // Past either end, Tab goes on out of the table as usual.
+      if (!to || to === 'leave') return
       e.preventDefault()
-      begin(row, column, value)
+      go(to)
     }}>{value}</td>
   }
   return <>
@@ -112,7 +158,7 @@ export function TablePreview({ text, tabs, onEditCell }: {
       <span>{t('Page {page} of {count}', { page: currentPage + 1, count: lastPage + 1 })}</span>
       <button className="mini" disabled={currentPage === lastPage} onClick={() => setPage(currentPage + 1)}>{t('Next page')}</button>
     </nav>}
-    <table className="document-table">
+    <table className="document-table" ref={table} role="grid" aria-readonly={onEditCell ? undefined : true}>
       <thead><tr>{Array.from({ length: width }, (_, i) => {
         const direction = order?.column === i ? order.direction : undefined
         return <th scope="col" key={i} aria-sort={direction}>
@@ -121,7 +167,7 @@ export function TablePreview({ text, tabs, onEditCell }: {
           </button>
         </th>
       })}</tr></thead>
-      <tbody>{body.slice(start, start + perPage).map(({ cells, row }) => <tr key={row}>{cells.map((value, j) => cell(row, value, j))}</tr>)}</tbody>
+      <tbody>{shownRows.map(({ cells, row }, i) => <tr key={row}>{cells.map((value, j) => cell(start + i, row, value, j))}</tr>)}</tbody>
     </table>
   </>
 }

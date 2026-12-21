@@ -534,6 +534,32 @@ try {
   const afterChange = async () => ({ field: await field.count(), added: await cellAt(2, 0).textContent(), missed: await page.locator('.pane .document-table-missed').count(), bar: await bar.count(), same: disk(join(work, 'table.csv')) === meanwhile, written: await table.locator('td', { hasText: 'zero' }).count() })
   const notWritten = (s) => s.field === 0 && s.added === 'added' && s.missed === 1 && s.bar === 0 && s.same && s.written === 0
   check('the file changing under a cell being changed ends the change unwritten, and the preview says so', await until(page, async () => notWritten(await afterChange())), JSON.stringify(await afterChange()))
+  // The keyboard alone: the arrows and Tab move between cells, Enter or F2 changes one, Tab keeps it and moves on.
+  const at = () => page.evaluate(() => document.activeElement?.closest('td')?.dataset.at ?? null)
+  await cellAt(3, 0).click()
+  const moves = []
+  for (const key of ['ArrowRight', 'ArrowDown', 'Tab', 'Shift+Tab', 'ArrowLeft', 'ArrowUp']) {
+    await page.keyboard.press(key)
+    moves.push(`${key}=${await at()}`)
+  }
+  check('the arrow keys, Tab and Shift+Tab move between cells', moves.join(' ') === 'ArrowRight=3:1 ArrowDown=4:1 Tab=5:0 Shift+Tab=4:1 ArrowLeft=4:0 ArrowUp=3:0', moves.join(' '))
+  await page.keyboard.press('Enter')
+  check('Enter opens the cell for a change', await until(page, async () => (await field.count()) === 1 && await field.inputValue() === 'row'))
+  await page.keyboard.type('s')
+  await page.keyboard.press('Tab')
+  check('Tab keeps the change and goes on to the next cell', await until(page, async () => (await field.count()) === 0 && (await cellAt(3, 0).textContent()) === 'rows' && await at() === '3:1'))
+  await page.keyboard.press('F2')
+  const opened = await until(page, async () => (await field.count()) === 1 && await field.inputValue() === '1')
+  await page.keyboard.press('Escape')
+  check('F2 opens a cell, and Esc closes it on the cell unchanged', opened && await until(page, async () => (await field.count()) === 0 && await at() === '3:1' && (await cellAt(3, 1).textContent()) === '1'))
+  await page.keyboard.press(command('Control+S'))
+  check('and Ctrl+S saves the change made with the keyboard', await until(page, async () => lf(disk(join(work, 'table.csv'))).includes('\nrows,1\n') && (await bar.count()) === 0))
+  await cellAt(99, 1).click()
+  await page.keyboard.press('ArrowDown')
+  check('ArrowDown past the last row of a page turns to the next', await until(page, async () => await at() === '100:1' && (await page.locator('.pane .document-pages span').innerText()) === 'Page 2 of 2'))
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Tab')
+  check('Tab past the last cell leaves the table', await until(page, async () => await at() === null))
   await row('table.tsv').click()
   check('tab-separated fields preserve escaped quotes', await until(page, async () => await table.locator('td').last().textContent() === 'say "yes"'))
   await page.getByRole('button', { name: 'Show source', exact: true }).click()
