@@ -20,6 +20,14 @@ export function PinIcon() {
   </svg>
 }
 
+/** A crossed-out bell, on a project whose notifications are muted. */
+export function MutedIcon() {
+  return <svg className="s-pin" width="11" height="11" viewBox="0 0 16 16" role="img" aria-label={t('Notifications muted')}>
+    <title>{t('Notifications muted')}</title>
+    <path d="M8 1.5a4 4 0 0 1 4 4v3l1.5 2.5h-11L4 8.5v-3a4 4 0 0 1 4-4ZM6.5 13a1.5 1.5 0 0 0 3 0M2 2l12 12" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+}
+
 /** A window, for a workbench shown in another one. */
 export function WindowIcon(props: { className?: string; label: string }) {
   return (
