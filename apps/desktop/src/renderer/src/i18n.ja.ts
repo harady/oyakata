@@ -938,6 +938,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Page {page} of {count}': '{page} / {count} ページ',
   'Table pages': '表のページ',
   'Column {number}': '列 {number}',
+  'Edit row {row}, column {column}': '行 {row}、列 {column} を編集',
+  'The file changed while you were editing a cell, so your edit was not made.': 'セルの編集中にファイルが変わったため、編集は反映されませんでした。',
   'Cell output': 'セルの出力',
   'This cell could not be read.': 'このセルを読み込めませんでした。',
   'Open the source to inspect this output.': 'この出力は原文で確認できます。',

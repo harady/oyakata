@@ -6,6 +6,7 @@ import { splitFrontMatter } from '@oyakata/core'
 import { NotebookPreview } from './notebookPreview'
 import { DocumentFind } from './documentFind'
 import { TablePreview } from './tablePreview'
+import { cellEdit } from './tableCells'
 import { Diagram } from './diagram'
 import { t } from './i18n'
 import { openFile } from './files'
@@ -124,9 +125,23 @@ function useSelectionOffer(area: { current: HTMLElement | null }, enabled: boole
   return found
 }
 
-export default function DocumentPreview({ model, path, showOutline, findRequest, onCloseFind, onQuote }: {
+/** Gives a cell of the table in `model` a new value, as a step of its own to undo; false when the text is no longer `shown`. */
+function editTableCell(model: editor.ITextModel, delimiter: string, row: number, column: number, shown: string, value: string): boolean {
+  const change = cellEdit(model.getValue(), shown, delimiter, row, column, value)
+  if (!change) return false
+  const from = model.getPositionAt(change.start)
+  const to = model.getPositionAt(change.end)
+  model.pushStackElement()
+  model.pushEditOperations([], [{ range: { startLineNumber: from.lineNumber, startColumn: from.column, endLineNumber: to.lineNumber, endColumn: to.column }, text: change.text }], () => null)
+  model.pushStackElement()
+  return true
+}
+
+export default function DocumentPreview({ model, path, editable, showOutline, findRequest, onCloseFind, onQuote }: {
   model: editor.ITextModel
   path: string
+  /** Whether a table's cells may be changed (the file is not one shown to read only). */
+  editable: boolean
   showOutline: boolean
   findRequest: number | null
   onCloseFind: () => void
@@ -158,7 +173,9 @@ export default function DocumentPreview({ model, path, showOutline, findRequest,
   } else if (/\.(?:mmd|mermaid)$/i.test(path)) {
     content = <Diagram code={text} fallback={<pre>{text}</pre>} interactive />
   } else if (/\.[ct]sv$/i.test(path)) {
-    content = <TablePreview text={text} tabs={/\.tsv$/i.test(path)} />
+    const delimiter = /\.tsv$/i.test(path) ? '\t' : ','
+    content = <TablePreview text={text} tabs={delimiter === '\t'}
+      onEditCell={editable ? (row, column, shown, value) => editTableCell(model, delimiter, row, column, shown, value) : undefined} />
   } else {
     const { front, body: bodyText } = splitFrontMatter(text)
     content = (
