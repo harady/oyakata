@@ -786,6 +786,15 @@ test('format on save is off until turned on, and off is not saved', () => {
   assert.equal(parseSettings({ editorFormatOnSave: 'yes' }).editorFormatOnSave, undefined)
 })
 
+test('a project mark in letters keeps two letters or one emoji, and needs something to show', () => {
+  const mark = (text: string) => parseSettings({ repositoryPreferences: [{ folder: '/app', badge: { shape: 'text', color: '#336699', text } }] }).repositoryPreferences?.[0]?.badge?.text
+  assert.equal(mark('  abc '), 'ab')
+  assert.equal(mark('親方'), '親方')
+  assert.equal(mark('👩‍💻 dev'), '👩‍💻')
+  assert.equal(mark('a🚀'), 'a')
+  assert.equal(mark('   '), undefined)
+})
+
 test('one agent can start its sessions otherwise than the rest, and going back is not saved', () => {
   const all = updateSettings(createInitialState(), { defaultSessionView: 'terminal' })
   const one = setVendorSessionView(all, 'claude', 'chat')

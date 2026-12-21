@@ -75,6 +75,32 @@ try {
   await menuOf('gamma').getByRole('menuitem', { name: 'Unpin', exact: true }).click()
   check('Unpin puts it back in its place', await until(async () => (await headings()) === before), await headings())
 
+  // A project's mark can be letters or an emoji, without moving the name or the rows.
+  const settings = page.locator('.settings')
+  const chooseMark = async (act) => {
+    await page.getByRole('button', { name: 'Settings', exact: true }).first().click()
+    await settings.getByRole('searchbox', { name: 'Search settings' }).fill('Sidebar badge')
+    await settings.getByRole('button', { name: /Repository preferences/ }).click()
+    await settings.getByRole('combobox', { name: 'Project', exact: true }).selectOption({ label: 'gamma' })
+    await act()
+    await page.keyboard.press('Escape')
+  }
+  const mark = head('gamma').locator('.project-badge')
+  const places = async () => {
+    const name = await head('gamma').locator('.project-name').boundingBox()
+    const row = await head('gamma').boundingBox()
+    return `${name.x},${row.height}`
+  }
+  await chooseMark(() => settings.getByRole('combobox', { name: 'Sidebar badge' }).selectOption('square'))
+  const withShape = await places()
+  await chooseMark(() => settings.getByRole('combobox', { name: 'Sidebar badge' }).selectOption('text'))
+  check('a mark in letters starts as the project’s initial', await until(async () => (await mark.innerText()) === 'G'))
+  check('with the name and the row where a shape left them', (await places()) === withShape, `${await places()} / ${withShape}`)
+  await chooseMark(() => settings.getByRole('textbox', { name: 'Letters or emoji' }).fill('🚀 rocket'))
+  check('an emoji typed there is shown alone', await until(async () => (await mark.innerText()) === '🚀'), await mark.innerText())
+  check('in the same place', (await places()) === withShape, `${await places()} / ${withShape}`)
+  await chooseMark(() => settings.getByRole('combobox', { name: 'Sidebar badge' }).selectOption(''))
+
   await head('beta').click({ button: 'right' })
   await menuOf('beta').getByRole('menuitem', { name: 'Archive', exact: true }).click()
   check('an archived project leaves the list', await until(async () => !(await headings()).split(',').includes('beta')), await headings())
