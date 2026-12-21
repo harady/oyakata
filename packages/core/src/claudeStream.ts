@@ -109,7 +109,9 @@ export type ClaudeStreamEvent =
    */
   | { kind: 'context'; model?: string; usedTokens: number; compacted?: true }
   /** The answer to a request the app sent. The context request distinguishes the full window from the compaction threshold. */
-  | { kind: 'control-response'; requestId: string; ok: boolean; error?: string; fullWindow?: number; autoCompactWindow?: number; breakdown?: ClaudeContextBreakdown; mcpServers?: LiveMcpServer[] }
+  | { kind: 'control-response'; requestId: string; ok: boolean; error?: string; fullWindow?: number; autoCompactWindow?: number; breakdown?: ClaudeContextBreakdown; mcpServers?: LiveMcpServer[]
+      /** The permission mode it runs in, as its answer to the hello names it (checked with 2.1.353), as one of its permission choices. */
+      permissionMode?: string }
   /**
    * The skills and commands it takes (its bundled skills, the user's, its plugins', its MCP
    * servers'), from its answer to the hello (see claudeInitializeLine and claudeSessionCommands).
@@ -285,12 +287,14 @@ function controlResponse(r: unknown): ClaudeStreamEvent[] {
     const size = fullWindow ?? max
     const mcpServers = isRecord(r.response) && Array.isArray(r.response.mcpServers) ? claudeMcpServers(r.response.mcpServers) : undefined
     const breakdown = size && size > 0 ? contextBreakdown(r.response, size) : undefined
+    const permissionMode = isRecord(r.response) ? streamPermissionMode(r.response.current_permission_mode) : undefined
     const answered: ClaudeStreamEvent[] = [{
       kind: 'control-response', requestId, ok: true,
       ...(fullWindow || breakdown ? { fullWindow: size } : {}),
       ...(fullWindow && max && max > 0 ? { autoCompactWindow: max } : {}),
       ...(breakdown ? { breakdown } : {}),
       ...(mcpServers ? { mcpServers } : {}),
+      ...(permissionMode ? { permissionMode } : {}),
     }]
     if (isRecord(r.response) && Array.isArray(r.response.commands)) answered.push({ kind: 'commands', commands: claudeSessionCommands(r.response.commands) })
     return [...answered, ...open]
@@ -927,4 +931,9 @@ export const CHAT_IMAGE_MAX_BYTES = 10 * 1024 * 1024
 /** Whether a picture of this many bytes reaches the session as its path, not as the picture. */
 export function pictureGoesByPath(session: Pick<Session, 'vendor' | 'chatOnly'>, bytes: number): boolean {
   return bytes > CHAT_IMAGE_MAX_BYTES && runsChatOnly(session) && session.vendor !== 'codex'
+}
+
+/** A permission mode as the stream names it, as one of Claude Code's permission choices (`default` is Manual). */
+function streamPermissionMode(mode: unknown): string | undefined {
+  return typeof mode === 'string' && /^[A-Za-z]{1,40}$/.test(mode) ? claudePermissionFromHook(mode) : undefined
 }

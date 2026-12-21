@@ -30,7 +30,12 @@ writeFileSync(printArgs, `
 if (process.argv.length === 3 && process.argv[2] === '--version') {
   console.log('stand-in 1.2.3')
 } else {
-  console.log(process.argv.slice(2).join('\\r\\n'))
+  const args = process.argv.slice(2)
+  console.log(args.join('\\r\\n'))
+  // Under its input box, as Claude Code draws it, the mode it was told to start in.
+  const mode = args.includes('--dangerously-skip-permissions') ? 'bypassPermissions' : args[args.indexOf('--permission-mode') + 1]
+  const line = { acceptEdits: '⏵⏵ accept edits on', plan: '⏸ plan mode on', manual: '⏸ manual mode on', default: '⏸ manual mode on', auto: '⏵⏵ auto mode on', bypassPermissions: '⏵⏵ bypass permissions on' }[args.includes('--permission-mode') || mode === 'bypassPermissions' ? mode : '']
+  if (line) console.log('─'.repeat(20) + '\\r\\n> \\r\\n' + '─'.repeat(20) + '\\r\\n  ' + line)
   process.stdin.resume()
 }
 `)

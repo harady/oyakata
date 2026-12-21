@@ -205,6 +205,15 @@ test('reads the skills and commands it takes from its answer to the hello, leavi
   assert.match(claudeInitializeLine('hello-2'), /"subtype":"initialize"/)
 })
 
+test('the answer to the hello names the permission mode it runs in, whatever the app asked for', () => {
+  const hello = (mode: unknown) => parseClaudeStreamLine(JSON.stringify({ type: 'control_response',
+    response: { subtype: 'success', request_id: 'hello-3', response: { commands: [], current_permission_mode: mode } } }))[0]
+  assert.deepEqual(hello('bypassPermissions'), { kind: 'control-response', requestId: 'hello-3', ok: true, permissionMode: 'bypassPermissions' })
+  assert.equal((hello('default') as { permissionMode?: string }).permissionMode, 'manual')
+  assert.equal((hello('no such mode') as { permissionMode?: string }).permissionMode, undefined)
+  assert.equal((hello(undefined) as { permissionMode?: string }).permissionMode, undefined)
+})
+
 test('reads the end of a turn', () => {
   assert.deepEqual(one(RESULT_OK), {
     kind: 'turn-end',

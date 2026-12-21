@@ -250,6 +250,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Recent models': '最近',
   'Default permissions': 'デフォルトの権限',
   'Checking permissions…': '権限を確認中…',
+  'Stopped: bypass permissions not allowed': '停止：権限のバイパスは許可されていません',
+  'Claude Code started in Bypass permissions, which Settings do not allow, so it was stopped. Check the command for Claude Code in Settings.': 'Claude Code が「権限をバイパス」で始まりました。設定で許可されていないため、停止しました。設定の Claude Code の起動コマンドを確認してください。',
   'Custom permissions': 'カスタム権限',
   'Next turn: {mode}': '次のターン：{mode}',
   '{agent} is waiting for approval in this chat.': '{agent} がこのチャットで承認を待っています。',

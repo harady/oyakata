@@ -136,6 +136,9 @@ export function streamStarted(
           const mode = claudePermissionFromHook(event.permissionMode)
           if (mode) tellPermission(mode)
         }
+        // Its answer to the hello names the mode it runs in before anything is sent: its own
+        // settings and the flags of the command it was started with may differ from what was chosen.
+        if (event.kind === 'control-response' && event.permissionMode) tellPermission(event.permissionMode)
         const told = claudeStreamStatusLine(s.status, event)
         s.status = told.status
         if (told.payload) statusLine(told.payload)
