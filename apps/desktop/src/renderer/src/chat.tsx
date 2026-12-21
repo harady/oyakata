@@ -257,7 +257,7 @@ export function ChatView(props: {
   const showWorking = busy || compacting || streaming.compactingSince !== undefined
   const compactionError = streaming.compactionError
   // What the CI of this session's pull request has just come to, until the conversation moves on.
-  const ciResult = useCiResult(session.id, loaded ? items.findLast((i) => i.kind === 'user')?.id ?? '' : undefined)
+  const ciResult = useCiResult(session.id, session.vendorSessionId ?? '', loaded && after === null ? items : undefined)
   const allowed = !!streaming.allowed
   const { listRef, beforeRef, afterRef, peekRef, atEnd, followLatest, onScroll, onMouseDown, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow } = useChatWindow({
     session,
