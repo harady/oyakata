@@ -379,6 +379,7 @@ const api: OyakataApi = {
   addDocumentImage: (document, source) => ipcRenderer.invoke('files:add-image', document, source),
   readTextFile: (path) => ipcRenderer.invoke('files:read', path),
   fileEditorDiff: (path) => ipcRenderer.invoke('files:editor-diff', path),
+  fileEditorBlame: (path) => ipcRenderer.invoke('files:editor-blame', path),
   createFolderEntry: (folder, sub, name, directory) => ipcRenderer.invoke('files:create-entry', folder, sub, name, directory),
   renameFolderEntry: (folder, path, name) => ipcRenderer.invoke('files:rename-entry', folder, path, name),
   trashFolderEntry: (folder, path) => ipcRenderer.invoke('files:trash-entry', folder, path),

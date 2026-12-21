@@ -158,6 +158,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Double-click a cell in a CSV or TSV table preview to change it: Enter keeps the change and Esc drops it. Only that cell's text in the file changes, saved like any other edit.
 - Drop or paste an image into a Markdown file in the editor to save it beside the file and link it.
 - With **Format on save** turned on in Settings, Ctrl+S formats JSON, CSS, HTML, JavaScript and TypeScript files.
+- In a file tab's menu, turn on **Inline Git blame** to see who last changed the line you are on, when and in which commit.
 - Select text in the editor or a preview and choose **Add to chat** to quote it with its filename and line numbers. You can review it before sending.
 - Read PDFs and play local MP3, WAV, MP4 and WebM files in the app. A PDF opens again at the page, zoom and place where you left it, after a restart too.
 - Search and resume past Claude Code and Codex conversations across accounts in **History**.
