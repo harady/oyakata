@@ -1,6 +1,6 @@
 // The chat's message box: what is typed, sent, queued or steered in, with the files attached, the
 // command picker and the cards for what the agent asks.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type MutableRefObject } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type MutableRefObject } from 'react'
 import {
   acpForksChat,
   keysForPlatform,
@@ -36,6 +36,8 @@ import { useSecretRequest } from './secrets'
 import { BrowserAccessCard } from './browserAccessCard'
 import { useBrowserAccess } from './browserAccess'
 import { AttachmentList, type PendingAttachment } from './attachments'
+import { ChatLocation } from './chatContexts'
+import { openFile } from './files'
 import { ApprovalCard, PlanCard, QuestionCard, TaskPanel, TerminalModelChoice, useTerminalSelector } from './chatCards'
 import { CHAT_DRAFT_EVENT, draftCaret, draftText, isDraftQueueing, saveDraftText, setDraftCaret, setDraftQueueing, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
 import { CopyTextButton, MessageText } from './chatMarkdown'
@@ -1112,7 +1114,8 @@ export function Composer(props: {
       )}
       <div className="composer-box">
         <PickerList picker={picker} />
-        <AttachmentList attachments={attachments} onRemove={props.onRemoveAttachment} warning={pictureWarning} />
+        <AttachmentList attachments={attachments} onRemove={props.onRemoveAttachment} warning={pictureWarning}
+          onOpen={chatTerminal().remote ? undefined : (a) => openFile(a.path, location.folder, location.origin)} />
         {noImages && attachments.some((a) => a.image) && (
           <div className="composer-note ask" role="status">{t('{agent} does not take images. It gets their file paths instead.', { agent: label })}</div>
         )}

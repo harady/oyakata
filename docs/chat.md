@@ -30,6 +30,7 @@ You do not have to wait for a turn to finish. What happens to a message sent in 
 
 - Drop files or images anywhere on the chat, or paste them into the box. Choose **＋ › Add files or photos…** to pick them from a dialog.
 - Attached files wait in the box with your draft until you send. They are kept if you switch to another session and back.
+- Press an attached file to look at it before you send: a picture opens over the app, and a text file in the session's folder opens in an editor tab. Other files open as a file the chat names does. On the New session page, only pictures open.
 - Pasting 32 KB or more of text attaches it as a file (`pasted.txt`) instead of filling the box. Press **Ctrl+Shift+V** to paste it as ordinary text instead.
 - What will not reach the agent as it is says so as you attach it, before you send. In a Claude Code chat with no terminal, or with Grok Build, Antigravity or OpenCode, a picture over 10 MB goes as its file path, for the agent to open, not as the picture: its chip is outlined and a line under the box names it. A pasted file over 20 MB is not attached, and the box says so: save it as a file and attach that. In a terminal, and with Codex, a large picture is sent as it is, and the agent resizes it.
 

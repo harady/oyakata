@@ -1,6 +1,7 @@
 // End-to-end check of a message with an image sent from the chat to Claude Code in its terminal: the
 // words and Enter wait until Claude Code has taken the image in, however long it reads it, so the
-// image goes with its own message and not with the next one. Hidden like layout.e2e.mjs.
+// image goes with its own message and not with the next one. A press on what is attached opens it.
+// Hidden like layout.e2e.mjs.
 //
 // No real agent is started. The stand-in draws an input box as Claude Code does, and, as Claude Code
 // 2.1.346 does with a large image, shows a pasted image path as "[Image #N]" only some time after the
@@ -167,6 +168,21 @@ try {
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR4nGP4z8CAB+GTG8HSALfKY52fTcuYAAAAAElFTkSuQmCC'
   await attach('shot.png', png)
   check('the image is in the message box', await until(async () => (await attached()) > 0))
+
+  // A press on what is attached shows it: a picture in the image viewer, a text file in an editor tab.
+  await page.getByRole('button', { name: 'Open shot.png' }).click()
+  check('a press on an attached picture shows it', await until(async () => (await page.locator('.image-viewer-backdrop').count()) === 1))
+  await page.keyboard.press('Escape')
+  check('Escape closes it, and it stays attached', await until(async () => (await page.locator('.image-viewer-backdrop').count()) === 0) && (await attached()) === 1)
+  const notes = join(work, 'notes.txt')
+  writeFileSync(notes, 'Notes to read before sending\n')
+  await page.evaluate((path) => window.dispatchEvent(new CustomEvent('oyakata:attach-to-chat', { detail: { sessionId: 's_claude', paths: [path] } })), notes)
+  await page.getByRole('button', { name: 'Open notes.txt' }).click()
+  check('a press on an attached file opens it in an editor tab', await until(async () => (await page.getByText('Notes to read before sending').count()) > 0))
+  await page.locator('.pane .tab', { hasText: 'Images' }).click()
+  check('the chat still holds both', await until(async () => (await attached()) === 2), String(await attached()))
+  await page.getByRole('button', { name: 'Remove notes.txt' }).click()
+  check('a file is taken out again', await until(async () => (await attached()) === 1))
   await box.fill('What is in this picture?')
   await box.press('Enter')
   check('the message reaches Claude Code', await until(() => submitted().length > 0, 20_000), JSON.stringify(submitted()))

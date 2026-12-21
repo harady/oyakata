@@ -1462,6 +1462,7 @@ export const ja: Readonly<Record<string, string>> = {
   'This file will only be kept while the app is open.': 'このファイルは、アプリを開いている間だけ添付に残ります。',
   'Some draft attachments could not be saved or removed.': '一部の下書きの添付を保存または削除できませんでした。',
   'Remove {name}': '{name} を削除',
+  'Open {name}': '{name} を開く',
   'Path': '場所',
   'Sent as its path, not as the picture': '画像ではなく、ファイルの場所で送ります',
   'Drag into a message': '入力欄へドラッグ',
