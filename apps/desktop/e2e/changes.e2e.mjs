@@ -975,9 +975,9 @@ try {
   await page.getByRole('tab', { name: 'In the worktree' }).click()
   // The same change drawn as pages, before and after side by side.
   git(tree, 'add', 'preview.html')
-  git(tree, 'commit', '-q', '-m', 'page')
+  git(tree, 'commit', '-q', '-m', 'page', '--', 'preview.html')
   writeFileSync(join(tree, 'preview.html'), '<title>Page before</title><h1>Before</h1>\n')
-  git(tree, 'commit', '-q', '-am', 'titled page')
+  git(tree, 'commit', '-q', '-m', 'titled page', '--', 'preview.html')
   writeFileSync(join(tree, 'preview.html'), '<title>Page after</title><h1>After</h1>\n')
   const titles = () => app.evaluate(({ webContents }) =>
     webContents.getAllWebContents().filter((w) => w.getURL().startsWith('oyakata-preview:')).map((w) => w.getTitle()).sort().join(','))
