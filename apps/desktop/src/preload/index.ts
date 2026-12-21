@@ -376,6 +376,7 @@ const api: OyakataApi = {
     ipcRenderer.on('html-preview:changed', handler)
     return () => ipcRenderer.removeListener('html-preview:changed', handler)
   },
+  addDocumentImage: (document, source) => ipcRenderer.invoke('files:add-image', document, source),
   readTextFile: (path) => ipcRenderer.invoke('files:read', path),
   fileEditorDiff: (path) => ipcRenderer.invoke('files:editor-diff', path),
   createFolderEntry: (folder, sub, name, directory) => ipcRenderer.invoke('files:create-entry', folder, sub, name, directory),

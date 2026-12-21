@@ -86,6 +86,77 @@ export function requestMarkdownPreview(target: EventTarget | null, repeat: boole
   return true
 }
 
+/** The images of a drop or a paste, when there is nothing else in it. */
+function onlyImages(data: DataTransfer | null): File[] {
+  const files = Array.from(data?.files ?? [])
+  return files.length && files.every((file) => file.type.startsWith('image/')) ? files : []
+}
+
+/**
+ * Takes images dropped or pasted into a Markdown file: each is put beside the file and its link
+ * written where it was dropped, or at the selection. Everything else is left to the editor.
+ */
+function takeImages(api: MonacoApi, editor: Monaco.editor.IStandaloneCodeEditor, box: HTMLElement, path: string, failed: (failed: boolean) => void): () => void {
+  let live = true
+  const insert = async (files: File[], at: Monaco.IRange) => {
+    failed(false)
+    const model = editor.getModel()!
+    // The place follows what is typed while the images are saved.
+    const [mark] = model.deltaDecorations([], [{ range: at, options: { stickiness: api.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges } }])
+    const links: string[] = []
+    for (const file of files) {
+      const source = window.oyakata.pathForFile(file)
+      const link = await window.oyakata.addDocumentImage(path, source ? { path: source }
+        : { data: new Uint8Array(await file.arrayBuffer()), mime: file.type }).catch(() => null)
+      if (link === null) failed(true)
+      else links.push(`![](${link})`)
+    }
+    if (model.isDisposed()) return
+    const range = model.getDecorationRange(mark!)
+    model.deltaDecorations([mark!], [])
+    if (!live || !range || !links.length) return
+    editor.pushUndoStop()
+    editor.executeEdits('add-image', [{ range, text: links.join('\n'), forceMoveMarkers: true }])
+    editor.pushUndoStop()
+    editor.focus()
+  }
+  const over = (e: DragEvent) => {
+    const items = Array.from(e.dataTransfer?.items ?? [])
+    if (!items.length || !items.every((item) => item.kind === 'file' && item.type.startsWith('image/'))) return
+    e.preventDefault()
+    e.stopPropagation()
+    e.dataTransfer!.dropEffect = 'copy'
+  }
+  const drop = (e: DragEvent) => {
+    const files = onlyImages(e.dataTransfer)
+    if (!files.length) return
+    e.preventDefault()
+    e.stopPropagation()
+    const position = editor.getTargetAtClientPoint(e.clientX, e.clientY)?.position ?? editor.getPosition()
+    if (position) void insert(files, api.Range.fromPositions(position))
+  }
+  const paste = (e: ClipboardEvent) => {
+    // Text copied with a picture of it (from a document) is pasted as text.
+    if (e.clipboardData?.types.includes('text/plain')) return
+    const files = onlyImages(e.clipboardData)
+    const selection = editor.getSelection()
+    // Only into the text itself, not the editor's own find box.
+    if (!files.length || !selection || !editor.hasTextFocus()) return
+    e.preventDefault()
+    e.stopPropagation()
+    void insert(files, selection)
+  }
+  box.addEventListener('dragover', over, true)
+  box.addEventListener('drop', drop, true)
+  box.addEventListener('paste', paste, true)
+  return () => {
+    live = false
+    box.removeEventListener('dragover', over, true)
+    box.removeEventListener('drop', drop, true)
+    box.removeEventListener('paste', paste, true)
+  }
+}
+
 function EditorChanges({ path, folder }: { path: string; folder: string | null }) {
   const [patch, setPatch] = useState<ChangePatch | null>()
   useEffect(() => {
@@ -139,6 +210,7 @@ export function FileEditor(props: {
   const [state, setState] = useState<'loading' | 'ready' | 'binary' | 'large' | 'unreadable'>('loading')
   const [doc, setDoc] = useState<EditorDocument | null>(null)
   const [staleResult, setStaleResult] = useState(false)
+  const [imageFailed, setImageFailed] = useState(false)
   useLayoutEffect(() => {
     const element = root.current
     if (!element || !markdown || !doc) return
@@ -236,6 +308,7 @@ export function FileEditor(props: {
         open.delete(editor)
         editor.dispose()
       })
+      if (markdown && !protectedFile) cleanups.push(takeImages(api, editor, box.current!, path, setImageFailed))
       const referenceKey = editor.createContextKey<boolean>('canReferenceSavedSelection', false)
       const enabled = () => !!onReference.current && !file.dirty && !file.saving && !file.problem
       syncReference.current = () => referenceKey.set(enabled())
@@ -449,6 +522,9 @@ export function FileEditor(props: {
       )}
       {staleResult && <div className="file-editor-bar" role="alert">
         <span>{t('The result no longer matches this file. Search again.')}</span>
+      </div>}
+      {imageFailed && <div className="file-editor-bar" role="alert">
+        <span>{t('Failed to insert image.')}</span>
       </div>}
       {doc && protectedFile && (
         <div className="file-editor-bar" role="status">
