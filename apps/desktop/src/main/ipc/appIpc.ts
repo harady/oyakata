@@ -64,6 +64,7 @@ import { builtInUpdateFolder } from '../updater'
 import { readUsage } from '../usage'
 import { addViewer, chatsShownChanged, inFront, readWorkbench } from '../viewers'
 import { badge, copyToClipboard, foldLater, foldState, openWantedWindows, openWorkbenchWindow, pagesUp, pointerOutside, runMenuAction, setMenuBar, settingsOnLoad, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, tellTabDragged, trayWords } from '../windowManager'
+import { playSound } from '../notificationSound'
 import { gitHead, missingFolders } from '../worktrees'
 import { accountFolder, registerAgentCheckIpc } from './agentCheckIpc'
 import { registerBrowserIpc } from './browserIpc'
@@ -386,6 +387,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     if (typeof n.sessionId !== 'string' || typeof n.title !== 'string') return
     showNotification({ sessionId: n.sessionId, title: n.title, body: typeof n.body === 'string' ? n.body : '' })
   })
+  // A notification sound chosen or tried in the settings.
+  ipcMain.on('notify:sound', (_e, sound: unknown, volume: unknown) => playSound(sound, volume))
   // How many sessions are unread: a number on the taskbar button (Windows), the Dock (macOS) or the launcher.
   ipcMain.on('badge:set', (_e, count: unknown, overlay: unknown, description: unknown) => {
     const n = typeof count === 'number' && Number.isFinite(count) && count > 0 ? Math.min(Math.floor(count), 999) : 0

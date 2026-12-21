@@ -109,6 +109,18 @@ test('Memory Saver preserves Off and the chosen delay, with four hours as the de
   }
 })
 
+test('a notification sound and volume are kept only when they differ from the computer’s own', () => {
+  const chosen = updateSettings(createInitialState(), { notificationSound: 'ding', notificationVolume: 40 })
+  assert.equal(chosen.settings?.notificationSound, 'ding')
+  assert.equal(chosen.settings?.notificationVolume, 40)
+  const reloaded = parseSettings(JSON.parse(JSON.stringify(chosen.settings)))
+  assert.deepEqual([reloaded.notificationSound, reloaded.notificationVolume], ['ding', 40])
+  const back = updateSettings(chosen, { notificationSound: '', notificationVolume: 100 })
+  assert.equal(back.settings?.notificationSound, undefined)
+  assert.equal(back.settings?.notificationVolume, undefined)
+  assert.equal(parseSettings({ notificationSound: 'siren', notificationVolume: 400 }).notificationSound, undefined)
+})
+
 test('browser preferences remain opt-in and survive loading saved settings', () => {
   const original = parseSettings({ theme: 'dark' })
   assert.equal(original.browserLinksInApp, undefined)
@@ -745,4 +757,14 @@ test('the worktree is remembered for the folder it was started in, and forgotten
   assert.equal(worktreeRemembered(many.settings, '/w/f59'), true)
   assert.equal(parseState({ ...JSON.parse(JSON.stringify(state)), settings: {} })!.settings?.rememberedWorktrees, undefined)
   assert.deepEqual(parseState({ ...JSON.parse(JSON.stringify(state)), settings: { rememberedWorktrees: ['/a', 3, '', '/a', '/b'] } })!.settings?.rememberedWorktrees, ['/a', '/b'])
+})
+
+test('the built-in browser’s default zoom is one of the steps, and 100% is not kept', () => {
+  const initial = createInitialState()
+  const state = updateSettings(initial, { browserDefaultZoom: 1.25 })
+  assert.equal(parseSettings(state.settings).browserDefaultZoom, 1.25)
+  assert.equal(updateSettings(state, { browserDefaultZoom: 1 }).settings?.browserDefaultZoom, undefined)
+  for (const browserDefaultZoom of [1, 0, 6, 1.2, '1.25', null]) {
+    assert.equal(parseSettings({ browserDefaultZoom }).browserDefaultZoom, undefined)
+  }
 })

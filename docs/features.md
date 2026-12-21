@@ -132,6 +132,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Expand a session's subagents to see what each one did.
 - If an agent needs you or finishes while you're elsewhere, you get a notification and the session turns bold.
 - To quiet one project, right-click its heading and choose **Mute notifications**. Its sessions send no notification, sound or phone alert; they still turn bold and show in **Your turn**.
+- Under **Settings → General → Notifications**, choose the **Notification sound** and its volume, or keep your computer's own.
 
 ### Your turn
 
@@ -166,7 +167,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Click the speaker on a tab to mute just that tab.
 - [Memory Saver](settings.md#built-in-browser) frees memory from idle tabs after four hours out of view. Select a tab to reload its page at the same zoom and, where possible, scroll position.
 - Choose **Shrink wide pages to fit** for a page wider than its pane. Oyakata remembers the choice for that site.
-- Zoom a page on its own with Ctrl and `=`, `-` or `0`, or Ctrl and the mouse wheel; the address field shows the zoom while it is not 100% (click it to go back). Pages of one site shown side by side zoom together.
+- Zoom a page on its own with Ctrl and `=`, `-` or `0`, or Ctrl and the mouse wheel; the address field shows the zoom while it differs from the [default zoom](settings.md#built-in-browser) (click it to go back). Pages of one site shown side by side zoom together.
 - Add browser profiles in Settings to keep cookies and site data separate for different accounts. Choose a tab's profile from its **⋯** menu.
 - With your approval, a Claude Code chat can read a page, click buttons, fill fields and take screenshots. It leaves password fields alone and stops when you take over the tab.
 
@@ -186,6 +187,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Click the change count in a pane's header or press Ctrl+Shift+D. The Changes panel separates uncommitted edits from commits on the branch.
 - Expand a file to read its diff and mark it viewed to collapse it. A new change to that file clears the mark.
 - Leave notes on diff lines and send them together to the agent. You can also ask it to resolve a merge conflict.
+- When the conflicts of a merge or rebase are resolved and staged, **Continue** in Changes carries it on with Git's own commit message.
 - Stage, unstage or discard edits, then commit, push and open a pull request from Changes. The main button suggests the next step.
 - With no remotes, **Publish to GitHub** creates a repository under your signed-in GitHub CLI account and pushes the current branch. It defaults to private and keeps `origin` if you need to retry the push.
 - On a non-default branch, **Amend last commit** updates an unpublished commit with staged changes or a new message. Leave the message blank to keep the original.
