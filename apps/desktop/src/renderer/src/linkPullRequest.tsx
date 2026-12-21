@@ -38,13 +38,13 @@ export function LinkPullRequestDialog({ root, onLinked, onClose }: {
           dialog.current?.close()
           onLinked(reply.pullRequest)
         } else {
-          setError(reply.error)
+          setError(reply.number ? t(reply.error, { number: String(reply.number) }) : t(reply.error))
           setChecking(false)
         }
       },
       () => {
         if (!live.current) return
-        setError('The GitHub request failed.')
+        setError(t('The GitHub request failed.'))
         setChecking(false)
       },
     )
@@ -61,7 +61,7 @@ export function LinkPullRequestDialog({ root, onLinked, onClose }: {
       onChange={(event) => { setText(event.currentTarget.value); setError('') }}
       onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); link() } }}
     />
-    {error && <p role="alert">{t(error)}</p>}
+    {error && <p role="alert">{error}</p>}
     <footer>
       <button type="button" disabled={checking} onClick={close}>{t('Cancel')}</button>
       <button type="button" className="primary" disabled={checking || !text.trim()} onClick={link}>{t(checking ? 'Checking…' : 'Link')}</button>

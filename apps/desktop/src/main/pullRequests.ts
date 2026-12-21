@@ -136,11 +136,14 @@ export async function pullRequestsOf(roots: readonly unknown[], links?: unknown)
   return Object.fromEntries(wanted.flatMap((r) => (found.has(r) ? [[r, found.get(r)!]] : [])))
 }
 
+/** The answer when no such pull request is there: a text the window translates, with its `{number}`. */
+const NOT_IN_REPOSITORY = 'There is no pull request #{number} in this repository.'
+
 /**
  * A pull request a person names to tie to a session's branch: "#42", "42" or its page's address. The
  * pull request as found in the session's own repository, or why it cannot be tied.
  */
-export async function pullRequestToTie(root: unknown, text: unknown): Promise<{ ok: true; pullRequest: PullRequest } | { ok: false; error: string }> {
+export async function pullRequestToTie(root: unknown, text: unknown): Promise<{ ok: true; pullRequest: PullRequest } | { ok: false; error: string; number?: number }> {
   const asked = pullRequestAsked(text)
   if (typeof root !== 'string' || !isFullPath(root) || !asked) return { ok: false, error: 'Give a pull request as its number (#42) or the address of its page.' }
   const stand = process.env.OYAKATA_E2E_PULL_REQUESTS
@@ -149,10 +152,10 @@ export async function pullRequestToTie(root: unknown, text: unknown): Promise<{ 
     pr = parsePullRequestNumbers(readFileSync(stand, 'utf8'))[asked.number]
   } else {
     const result = await gh(root, ['pr', 'view', String(asked.number), '--json', PULL_REQUEST_FIELDS])
-    if (result.failed) return { ok: false, error: result.kind === 'failed' ? `There is no pull request #${asked.number} in this repository.` : GITHUB_READ_MESSAGES[result.kind] }
+    if (result.failed) return result.kind === 'failed' ? { ok: false, error: NOT_IN_REPOSITORY, number: asked.number } : { ok: false, error: GITHUB_READ_MESSAGES[result.kind] }
     pr = parsePullRequestNumbers(`[${result.out}]`)[asked.number]
   }
-  if (!pr) return { ok: false, error: `There is no pull request #${asked.number} in this repository.` }
+  if (!pr) return { ok: false, error: NOT_IN_REPOSITORY, number: asked.number }
   // An address names its repository: the same one the number was found in.
   if (asked.repo && !pr.url.toLowerCase().startsWith(`https://github.com/${asked.repo}/pull/`)) return { ok: false, error: 'That pull request is in another repository.' }
   return { ok: true, pullRequest: pr }
