@@ -170,7 +170,8 @@ try {
   check('the image is in the message box', await until(async () => (await attached()) > 0))
 
   // A press on what is attached shows it: a picture in the image viewer, a text file in an editor tab.
-  await page.getByRole('button', { name: 'Open shot.png' }).click()
+  // A pasted picture is saved first, under a name of its own.
+  await page.getByRole('button', { name: /^Open .*\.png$/ }).click()
   check('a press on an attached picture shows it', await until(async () => (await page.locator('.image-viewer-backdrop').count()) === 1))
   await page.keyboard.press('Escape')
   check('Escape closes it, and it stays attached', await until(async () => (await page.locator('.image-viewer-backdrop').count()) === 0) && (await attached()) === 1)

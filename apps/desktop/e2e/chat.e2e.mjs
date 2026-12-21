@@ -1989,7 +1989,7 @@ try {
   await dropImage('second.png')
   await page.waitForFunction(() => document.querySelectorAll('.composer-attachments .attachment').length === 2)
   await shot('chat-8-attachments.png')
-  await thumbs.nth(1).getByRole('button').click()
+  await thumbs.nth(1).getByRole('button', { name: /^Remove / }).click()
   check('× removes an attachment', await soon(async () => (await thumbs.count()) === 1))
   await box.fill('What is in this picture?')
   await box.press('Enter')
