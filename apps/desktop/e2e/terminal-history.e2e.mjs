@@ -104,6 +104,7 @@ try {
 }
 check('what the terminal printed was written as the app quit', existsSync(kept) && readFileSync(kept, 'utf8').includes(MARK), existsSync(kept) ? `${statSync(kept).size} bytes` : 'no file')
 check('readable by the user alone', process.platform === 'win32' || (statSync(kept).mode & 0o077) === 0, (statSync(kept).mode & 0o777).toString(8))
+console.log('KEPT1', JSON.stringify(JSON.parse(readFileSync(kept, 'utf8'))))
 // Kept for a session that is not there any more.
 writeFileSync(join(historyDir, 's_gone.json'), JSON.stringify({ text: 'old', savedAt: 1 }))
 
@@ -127,6 +128,7 @@ try {
   await restart(app, 'second run')
 }
 
+console.log('KEPT2', JSON.stringify(JSON.parse(readFileSync(kept, 'utf8'))))
 // Third run: what the second printed is there too, not lost behind the first one's full screen.
 app = await launch()
 try {
