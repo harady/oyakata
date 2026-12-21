@@ -1181,8 +1181,14 @@ export interface OyakataApi {
   adoptable(sessionId: string): Promise<boolean>
   /** Whether the agent of this session has ended, its shell left open (known to the app, however long ago it ended). */
   agentEnded(sessionId: string): Promise<boolean>
-  /** The sessions the app has: a terminal a session host left running for any other ends. */
+  /** The sessions the app has: a terminal a session host left running for any other ends, and what was kept of another's output goes. */
   keepOnlySessions(sessionIds: string[]): void
+  /**
+   * What a terminal session printed before the app, the session host or the computer was restarted,
+   * for its first new start in this run of the app (see terminalHistory.ts); null after that.
+   * `rows`: how many rows its terminal has.
+   */
+  terminalHistory(sessionId: string, rows: number): Promise<{ text: string; size?: TerminalSize; savedAt: number } | null>
   write(sessionId: string, data: string): void
   resize(sessionId: string, cols: number, rows: number): void
   /** Suspend this page's terminal output while keeping its session running. */

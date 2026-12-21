@@ -496,6 +496,7 @@ const api: OyakataApi = {
   adoptable: (sessionId) => ipcRenderer.invoke('host:adoptable', sessionId),
   agentEnded: (sessionId) => ipcRenderer.invoke('host:agent-ended', sessionId),
   keepOnlySessions: (sessionIds) => ipcRenderer.send('host:keep-only', sessionIds),
+  terminalHistory: (sessionId, rows) => ipcRenderer.invoke('terminal:history', sessionId, rows),
   write: (sessionId, data) => ipcRenderer.send('pty:write', sessionId, data),
   resize: (sessionId, cols, rows) => ipcRenderer.send('pty:resize', sessionId, cols, rows),
   releaseTerminalView: (sessionId) => ipcRenderer.send('pty:release-view', sessionId),
