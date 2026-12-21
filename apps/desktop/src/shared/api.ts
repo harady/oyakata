@@ -857,6 +857,7 @@ export interface OyakataApi {
   /** Discard a file's uncommitted changes. */
   discardChangeFile(folder: string, path: string, untracked: boolean): Promise<OperationResult>
   gitOperation(folder: string): Promise<GitOperation | null>
+  continueGitOperation(folder: string, kind: GitOperation['kind'], token: string): Promise<OperationResult>
   abortGitOperation(folder: string, kind: GitOperation['kind'], token: string): Promise<OperationResult>
   stageChangeFile(folder: string, stage: boolean, path: string, oldPath?: string): Promise<StageChangeResult>
   /** Stage one unstaged hunk, or unstage one staged hunk from the displayed revision. */

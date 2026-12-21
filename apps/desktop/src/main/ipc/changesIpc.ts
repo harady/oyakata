@@ -1,5 +1,5 @@
 import type { IpcMain } from 'electron'
-import { abortGitOperation, branchChanges, changeConflict, changeDiff, changeImages, comparisonBranches, comparisonCommits, discardChangeFile, gitOperation, stageChangeFile, stageDiffHunk } from '../changes'
+import { abortGitOperation, branchChanges, changeConflict, changeDiff, changeImages, comparisonBranches, comparisonCommits, continueGitOperation, discardChangeFile, gitOperation, stageChangeFile, stageDiffHunk } from '../changes'
 import { changesPublishState, commitStagedChanges, confirmHistoryChange, draftChangesText, githubRepositoryOf, previewChangesPullRequest, previewChangesRepository, publishChangesPullRequest, publishChangesRepository, pullChangesBranch, pushChangesBranch } from '../changePublish'
 
 export function registerChangesIpc(ipcMain: IpcMain): void {
@@ -20,6 +20,7 @@ export function registerChangesIpc(ipcMain: IpcMain): void {
   ipcMain.handle('changes:draft-text', (_e, folder, revision, kind, sessionId, base) => draftChangesText(folder, revision, kind, sessionId, base))
   ipcMain.handle('changes:discard', (_e, folder, path, untracked) => discardChangeFile(folder, path, untracked))
   ipcMain.handle('changes:operation', (_e, folder) => gitOperation(folder))
+  ipcMain.handle('changes:continue', (_e, folder, kind, token) => continueGitOperation(folder, kind, token))
   ipcMain.handle('changes:abort', (_e, folder, kind, token) => abortGitOperation(folder, kind, token))
   ipcMain.handle('changes:stage', (_e, folder, stage, path, oldPath) => stageChangeFile(folder, stage, path, oldPath))
   ipcMain.handle('changes:stage-hunk', (_e, folder, scope, path, revision, hunk) => stageDiffHunk(folder, scope, path, revision, hunk))
