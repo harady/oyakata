@@ -233,7 +233,7 @@ try {
   const pasted = () => /!\[\]\((pasted-[\d-]+\.png)\)/.exec(disk(notes))?.[1]
   check('a pasted image is saved beside the file and linked', await until(page, async () => !!pasted() && readFileSync(join(work, pasted())).length === 4), JSON.stringify(disk(notes)))
   await send('drop')
-  check('a dropped image is linked where it was dropped', await until(page, async () => disk(notes).split('\n')[0].split('![](pasted-').length === 2), JSON.stringify(disk(notes)))
+  check('a dropped image is linked where it was dropped', await until(page, async () => disk(notes).split('![](pasted-').length === 3 && disk(notes).startsWith('#![](pasted-')), JSON.stringify(disk(notes)))
   const picture = join(userData, 'a (1).png')
   writeFileSync(picture, 'one')
   const add = (document, path) => page.evaluate(([document, path]) => window.oyakata.addDocumentImage(document, { path }), [document, path])
