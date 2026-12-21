@@ -155,6 +155,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 - Press Ctrl+Shift+L to open the right sidebar for files, changes and conversation history. Ctrl+P finds a file and Ctrl+Shift+F searches project text.
 - Open files in editor tabs and preview Markdown, HTML, tables and notebooks. HTML previews refresh when the file changes.
+- Choose **Reply** under a message you sent to go on from it; your next message goes with it quoted. See [chat](chat.md).
 - Double-click a cell in a CSV or TSV table preview to change it: Enter keeps the change and Esc drops it. Only that cell's text in the file changes, saved like any other edit.
 - Drop or paste an image into a Markdown file in the editor to save it beside the file and link it.
 - In a file tab's menu, turn on **Inline Git blame** to see who last changed the line you are on, when and in which commit.

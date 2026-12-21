@@ -1395,6 +1395,21 @@ try {
   check('and Rewind to here waits for the chat to be idle', await page.locator('.chat-rewind-button').first().isDisabled())
   await page.locator('.composer .stop').click()
 
+  // Reply to a message of one's own: what goes to the agent quotes it over the words typed.
+  await until(async () => (await page.locator('.composer .stop').count()) === 0)
+  const answered = page.locator('.chat-user').last()
+  const answeredText = (await answered.locator('.chat-user-text').innerText()).trim()
+  await answered.hover()
+  await answered.getByRole('button', { name: 'Reply', exact: true }).click()
+  await box.fill('going on from that')
+  await box.press('Enter')
+  const repliedText = page.locator('.chat-user').last().locator('.chat-user-text')
+  check('a reply goes with the message it answers quoted', await until(async () => {
+    const sent = (await repliedText.innerText()).trim()
+    return sent.startsWith(`> ${answeredText.split('\n')[0]}`) && sent.endsWith('going on from that')
+  }), await repliedText.innerText())
+  check('and the line over the box goes with it', (await page.getByRole('group', { name: 'Replying to your message' }).count()) === 0 && (await box.inputValue()) === '')
+
   let previewRequests = 0
   previewServer = createServer((request, response) => {
     if (request.url === '/preview') previewRequests++

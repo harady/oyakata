@@ -2277,6 +2277,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Add reaction…': 'リアクションを追加…',
   'Add reaction': 'リアクションを追加',
   'Reply': '返信',
+  'Replying to your message': '自分のメッセージに返信中',
+  'Cancel reply': '返信をキャンセル',
   'Reaction': 'リアクション',
   'Send reply': '返信を送信',
   'Reply sent.': '返信を送りました。',

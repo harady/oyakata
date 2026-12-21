@@ -676,6 +676,15 @@ try {
   }, 250)
   await sentQuestion.getByRole('button', { name: 'Copy message' }).click()
   check('copying a sent message copies its text', await soon(async () => (await copiedText()) === 'Which files are in the docs folder?'))
+  // Reply to a message of one's own: named over the box until it is sent or taken off.
+  await sentQuestion.hover()
+  await sentQuestion.getByRole('button', { name: 'Reply', exact: true }).click()
+  const replying = chat.getByRole('group', { name: 'Replying to your message' })
+  check('Reply names the message over the box', await soon(async () => (await replying.innerText()).includes('Which files are in the docs folder?')))
+  check('and puts the keyboard in the box, which keeps what it had', await chat.locator('.composer textarea').evaluate((el) => el === document.activeElement && !el.value.startsWith('>')))
+  await shot('chat-reply.png')
+  await replying.getByRole('button', { name: 'Cancel reply' }).click()
+  check('the reply can be taken off', await soon(async () => (await replying.count()) === 0))
   check('subagent lines are left out', !(await chat.innerText()).includes('a subagent prompt'))
   // The agent's task list sits above the message box while some of it is left.
   const tasks = chat.locator('.task-panel')
@@ -1108,6 +1117,18 @@ try {
   await showAs('Terminal')
   await showAs('Chat')
   check('an unsent draft stays when the view changes', (await chat.getByRole('textbox').inputValue()) === 'a half-written thought')
+  // A reply kept with the draft is read from storage each time the box is shown: a tab moved to
+  // another window and back finds what was chosen or taken off there.
+  const replyLine = chat.getByRole('group', { name: 'Replying to your message' })
+  const keptElsewhere = async (excerpt) => {
+    await showAs('Terminal')
+    await page.evaluate(([id, words]) => localStorage.setItem('oyakata.chatDraftReplies', JSON.stringify(words ? { [id]: words } : {})), [saved().sessions[0].id, excerpt])
+    await showAs('Chat')
+  }
+  await keptElsewhere('chosen elsewhere')
+  check('a reply chosen in another window is there', await soon(async () => (await replyLine.innerText()).includes('chosen elsewhere')))
+  await keptElsewhere('')
+  check('and one taken off there is gone', await soon(async () => (await chat.getByRole('textbox').count()) === 1 && (await replyLine.count()) === 0))
 
   // Text selected in a reply can be added to the message box as a quote, after the draft.
   const addToChat = chat.locator('.quote-selection')

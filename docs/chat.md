@@ -38,7 +38,7 @@ You do not have to wait for a turn to finish. What happens to a message sent in 
 
 ## Reply to part of an answer
 
-Select text in the agent's reply and choose **Add to chat**. The selection is quoted in the box, so you can answer that part. Only the agent's replies can be quoted, not tool calls or your own messages. Text selected in a terminal can be quoted too (the same button beside the selection): it goes to the chat last used in the workbench, as plain quoted text, and nothing is offered where the workbench has no chat. A quote is cut at 20,000 characters.
+Select text in the agent's reply and choose **Add to chat**. The selection is quoted in the box, so you can answer that part. Only the agent's replies can be selected this way, not tool calls or your own messages. To go on from a message you sent, choose **Reply** under it: a line above the box names it (× takes it off), and the next message goes with its first 500 characters quoted. A command (`/` or `!`) goes as typed, and the reply waits for the message after it. Text selected in a terminal can be quoted too (the same button beside the selection): it goes to the chat last used in the workbench, as plain quoted text, and nothing is offered where the workbench has no chat. A quote is cut at 20,000 characters.
 
 Code blocks have a **Copy code** button. Replies and your own messages have a **Copy message** button.
 

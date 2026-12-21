@@ -37,6 +37,46 @@ function readDrafts(): Record<string, string> {
   return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {}
 }
 
+// What a draft replies to (the quoted words), kept with it until it is sent or cancelled.
+const REPLIES_KEY = 'oyakata.chatDraftReplies'
+
+function readReplies(): Record<string, string> {
+  const parsed = loadJson(REPLIES_KEY)
+  return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {}
+}
+
+// Replies the storage did not take (full or unavailable): kept for this window only. Otherwise
+// the storage is read each time, as another window may have changed it.
+const unsavedReplies = new Map<string, string>()
+// A message on its way: until it has gone or come back, what it replies to is not changed, so a
+// message that could not go comes back with its own quote.
+const sendingDrafts = new Set<string>()
+
+export function draftReply(sessionId: string): string {
+  const excerpt = unsavedReplies.get(sessionId) ?? readReplies()[sessionId]
+  return typeof excerpt === 'string' ? excerpt : ''
+}
+
+export function isReplyLocked(sessionId: string): boolean {
+  return sendingDrafts.has(sessionId) || queueingDrafts.has(sessionId)
+}
+
+export function setDraftSending(sessionId: string, sending: boolean): void {
+  if (sending) sendingDrafts.add(sessionId)
+  else sendingDrafts.delete(sessionId)
+  queueingListeners.tell()
+}
+
+export function saveDraftReply(sessionId: string, excerpt: string): void {
+  unsavedReplies.delete(sessionId)
+  const replies = readReplies()
+  if (excerpt) replies[sessionId] = excerpt
+  else delete replies[sessionId]
+  saveJson(REPLIES_KEY, replies)
+  if (draftReply(sessionId) !== excerpt) unsavedReplies.set(sessionId, excerpt)
+  queueingListeners.tell()
+}
+
 export function draftText(sessionId: string): string {
   const text = readDrafts()[sessionId]
   return typeof text === 'string' ? text : ''
