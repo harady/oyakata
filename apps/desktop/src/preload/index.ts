@@ -370,6 +370,8 @@ const api: OyakataApi = {
   copyIntoFolder: (folder, sub, sources) => ipcRenderer.invoke('files:copyIn', folder, sub, sources),
   folderStatus: (folder) => ipcRenderer.invoke('files:status', folder),
   documentImage: (document, ref) => ipcRenderer.invoke('files:document-image', document, ref),
+  openChangePreviews: (folder, group, path, oldPath, scope, comparison, known) =>
+    ipcRenderer.invoke('html-preview:open-change', folder, group, path, oldPath, scope, comparison, known),
   openHtmlPreview: (path) => ipcRenderer.invoke('html-preview:open', path),
   saveHtmlFigure: (document, title) => ipcRenderer.invoke('html-preview:save-figure', document, title),
   closeHtmlPreview: (token) => ipcRenderer.send('html-preview:close', token),

@@ -14,6 +14,7 @@ import type { OpenChangeRequest } from '@oyakata/core'
 import { turnDiffFiles, type TurnDiffOperation } from './turnDiffFiles'
 import { ChangesPublish } from './changesPublish'
 import { BranchSwitch } from './branchSwitch'
+import { HtmlComparison } from './htmlComparison'
 import { ChangesFindContext, ChangesFindScope } from './changesFind'
 import { withoutTrimChanges } from './diffWhitespace'
 import { createListeners } from './listeners'
@@ -708,6 +709,8 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   const { file, notes, indexAction, recorded, onOpenFile, onPreviewHtml } = props
   const image = recorded === undefined && /\.(png|jpe?g)$/i.test(file.path) && Boolean(file.binary || file.uncounted)
   const canOpen = !!onOpenFile
+  const html = recorded === undefined && /\.html?$/i.test(file.path)
+  const [asPages, setAsPages] = useState(false)
   const requested = 'cliPreviewOnly' in file
   const action = requested && file.cliPreviewOnly === true ? undefined : indexAction
   const [shown, setShown] = useState(requested)
@@ -883,7 +886,14 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
       </div>
       {shown && conflict?.file === file && <ConflictVersions versions={conflict.versions} />}
       {shown && image && <ImageComparison folder={props.folder} group={props.group} scope={props.scope} comparison={props.comparison} file={file} />}
-      {shown && !image &&
+      {shown && html && (
+        <div className="change-view-switch" role="group" aria-label={t('How to show the change')}>
+          <button type="button" className="mini" aria-pressed={!asPages} onClick={() => setAsPages(false)}>{t('Diff')}</button>
+          <button type="button" className="mini" aria-pressed={asPages} onClick={() => setAsPages(true)}>{t('Preview')}</button>
+        </div>
+      )}
+      {shown && html && asPages && <HtmlComparison folder={props.folder} group={props.group} scope={props.scope} comparison={props.comparison} file={file} />}
+      {shown && !image && !(html && asPages) &&
         (diff === undefined ? (
           <p className="changes-note">{t('Loading…')}</p>
         ) : diff && lines ? (

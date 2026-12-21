@@ -973,6 +973,25 @@ try {
     await page.getByRole('tab', { name: 'In the worktree' }).isVisible()))
   await page.getByRole('button', { name: 'Close tab Preview of preview.html' }).click()
   await page.getByRole('tab', { name: 'In the worktree' }).click()
+  // The same change drawn as pages, before and after side by side.
+  git(tree, 'add', 'preview.html')
+  git(tree, 'commit', '-q', '-m', 'page')
+  writeFileSync(join(tree, 'preview.html'), '<title>Page before</title><h1>Before</h1>\n')
+  git(tree, 'commit', '-q', '-am', 'titled page')
+  writeFileSync(join(tree, 'preview.html'), '<title>Page after</title><h1>After</h1>\n')
+  const titles = () => app.evaluate(({ webContents }) =>
+    webContents.getAllWebContents().filter((w) => w.getURL().startsWith('oyakata-preview:')).map((w) => w.getTitle()).sort().join(','))
+  check('the list picks up the changed page', await until(page, async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    return (await previewRow.locator('.changes-nums').textContent()).includes('−1')
+  }))
+  if (await previewRow.locator('.changes-file-row').getAttribute('aria-expanded') !== 'true') await previewRow.locator('.changes-file-row').click()
+  await previewRow.getByRole('button', { name: 'Preview', exact: true }).click()
+  check('a changed HTML file is drawn before and after side by side',
+    await until(page, async () => (await titles()) === 'Page after,Page before'), await titles())
+  await shot('changes-html-comparison.png', frame)
+  await previewRow.getByRole('button', { name: 'Diff', exact: true }).click()
+  check('and the lines come back', await until(page, async () => (await previewRow.locator('.diff-line').count()) > 0 && (await titles()) === ''))
   const changedFile = uncommitted.locator('.changes-file', { has: page.getByText('feature.ts', { exact: true }) })
   await changedFile.locator('.changes-file-row').click()
   await changedFile.getByRole('button', { name: 'Open file', exact: true }).click()
