@@ -234,15 +234,15 @@ try {
   check('a pasted image is saved beside the file and linked', await until(page, async () => !!pasted() && readFileSync(join(work, pasted())).length === 4), JSON.stringify(disk(notes)))
   await send('drop')
   check('a dropped image is linked where it was dropped', await until(page, async () => disk(notes).startsWith('![](pasted-')), JSON.stringify(disk(notes)))
-  const outside = join(userData, 'a (1).png')
-  writeFileSync(outside, 'one')
+  const picture = join(userData, 'a (1).png')
+  writeFileSync(picture, 'one')
   const add = (document, path) => page.evaluate(([document, path]) => window.oyakata.addDocumentImage(document, { path }), [document, path])
-  check('a file from elsewhere keeps its name, escaped for Markdown', await add(notes, outside) === 'a%20%281%29.png')
-  writeFileSync(outside, 'two')
-  check('a name already taken is not written over', await add(notes, outside) === 'a%20%281%29%20copy.png' &&
+  check('a file from elsewhere keeps its name, escaped for Markdown', await add(notes, picture) === 'a%20%281%29.png')
+  writeFileSync(picture, 'two')
+  check('a name already taken is not written over', await add(notes, picture) === 'a%20%281%29%20copy.png' &&
     disk(join(work, 'a (1).png')) === 'one' && disk(join(work, 'a (1) copy.png')) === 'two')
   check('an image already beside the file is linked where it is', await add(notes, join(work, 'a (1).png')) === 'a%20%281%29.png')
-  check('nothing is added beside a file that is not Markdown', await add(other, outside) === null)
+  check('nothing is added beside a file that is not Markdown', await add(other, picture) === null)
   writeFileSync(notes, '# Notes\n\nWritten by the agent.\n')
   await until(page, async () => (await editorText()).includes('Written by the agent.') && !(await editorText()).includes('pasted-'), 8000)
 
@@ -549,7 +549,7 @@ try {
 
   // Only a session's files are read or written.
   const outside = join(userData, 'outside.txt')
-  writeFileSync(outside, 'secret\n')
+  writeFileSync(picture, 'secret\n')
   const read = await page.evaluate((p) => window.oyakata.readTextFile(p), outside)
   check('a file outside the session’s folders is not read', 'error' in read && read.error === 'unreadable', JSON.stringify(read))
   const wrote = await page.evaluate((p) => window.oyakata.writeTextFile(p, 'x', null, false), outside)
