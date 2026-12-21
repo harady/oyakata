@@ -12,6 +12,17 @@ The installer is not code-signed yet, so Windows SmartScreen may say **Windows p
 2. Open the system's own monitor: on Windows, Task Manager with **Ctrl+Shift+Esc**; on Linux, your desktop's system monitor, or `top` in a terminal. Sort the processes by CPU or Memory. Check what stays busy while you wait and whether an agent, build, or browser tab is responsible.
 3. Close built-in browser tabs you have finished with. Closing a session tab leaves its agent running. When an agent is no longer needed, save any work and archive the session (right-click it in the sidebar, then **Archive**), which stops its process.
 
+## On Windows, free memory keeps shrinking but no program uses it
+
+This is not Oyakata's own memory, and **Measure memory usage** shows nothing large. Some graphics drivers for AMD processors with built-in graphics were reported by users to keep a reference to every program that has exited, so the memory is never given back. Oyakata and its agents start many short-lived programs, such as `git`, so such a driver may fill up sooner. This is the reports of other users, not a statement of AMD or of Oyakata, and you cannot fix it from inside the app.
+
+1. Open Task Manager, then **Details**, and add the **PID** column. A PID is reused once its program is gone, so it normally stays in the tens of thousands. PIDs in the hundreds of thousands, with an ordinary number of programs, suggest that exited programs are piling up.
+2. Optionally, open Microsoft's [RAMMap](https://learn.microsoft.com/en-us/sysinternals/downloads/rammap) and look at **Page Table** on the **Use Counts** tab. It is normally a few hundred MB.
+3. If both are large, update the graphics driver to the newest one from AMD's own site, not the computer maker's older package. A package from the computer's maker can be newer by date and still hold the old driver, so compare the version in Device Manager with AMD's.
+4. Restart, and do not only shut down. With **Fast startup** on, shutting down keeps the leaked memory.
+
+If it keeps happening after the update, quitting Oyakata completely does not return the memory, so please [prepare a problem report](#prepare-a-problem-report) with the driver version.
+
 ## An agent is not signed in
 
 On the **New session** page, an agent that is not signed in is marked **Not signed in**. When you pick it, a line under the list says what to do, for example **Run `codex login` in a terminal to sign in.** Settings → Agents shows the same state for each agent.
