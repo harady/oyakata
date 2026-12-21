@@ -13,6 +13,7 @@ import { shell, type IpcMain, type WebContents } from 'electron'
 import { copyName, insidePath, isNetworkPath, isPdfFile, isProtectedFile, runsWhenOpened, sortEntries, type CopiedIn, type FolderEntry, type FolderListing, type SavedFile, type TextFile } from '@oyakata/core'
 import { fileBlame } from './blame'
 import { changeDiff, folderOk, gitIn, repoOf, sessionFolderHolding, staysInsideFolder } from './changes'
+import { pastedImageExtension } from './attachments'
 import { isFullPath } from './pathChecks'
 import { readBoundedFile } from './readBoundedFile'
 import { isSameEntry } from './sameFile'
@@ -156,6 +157,9 @@ const TEXT_MAX = 5 * 1024 * 1024
 /** The largest relative image sent to a Markdown preview. */
 const DOCUMENT_IMAGE_MAX = 4 * 1024 * 1024
 const BOM = '﻿'
+/** The largest image put beside a Markdown file from a drop or a paste. */
+const ADDED_IMAGE_MAX = 20 * 1024 * 1024
+const ADDED_IMAGE_TYPES = /\.(?:png|jpe?g|gif|webp|svg)$/i
 
 /**
  * The real path of a file in a session's folder, the file itself a plain file there (through a
@@ -357,6 +361,46 @@ async function documentImage(document: unknown, ref: unknown): Promise<string | 
   return data === null ? null : 'data:image/' + type + ';base64,' + data.toString('base64')
 }
 
+/** A path as a Markdown link destination: spaces and brackets would end it. */
+const markdownDestination = (path: string) => path.split(sep)
+  .map((part) => encodeURIComponent(part).replace(/[()]/g, (c) => (c === '(' ? '%28' : '%29'))).join('/')
+
+/**
+ * Puts an image dropped or pasted into a Markdown file beside that file, and returns the link to it
+ * from there (null when it could not be). Nothing is written over: a name taken gets the name file
+ * managers give a copy. An image already under the file's folder is linked where it is.
+ */
+export async function addDocumentImage(document: unknown, source: unknown): Promise<string | null> {
+  const real = await fileInSession(document)
+  if (!real || !/\.(?:md|markdown|mdown|mkd)$/i.test(real) || !source || typeof source !== 'object') return null
+  const dir = dirname(real)
+  const { path, data, mime } = source as Record<string, unknown>
+  let name: string
+  if (isFullPath(path)) {
+    const found = await stat(path)
+    if (!found.isFile() || found.size > ADDED_IMAGE_MAX || !ADDED_IMAGE_TYPES.test(path)) return null
+    const inside = relative(dir, await realpath(path))
+    if (staysInsideFolder(inside)) return markdownDestination(inside)
+    name = basename(path)
+  } else {
+    const extension = pastedImageExtension(mime)
+    if (!extension || !(data instanceof Uint8Array) || !data.byteLength || data.byteLength > ADDED_IMAGE_MAX) return null
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-')
+    name = `pasted-${stamp}.${extension}`
+  }
+  for (let n = 0; n < 1000; n++) {
+    const target = join(dir, copyName(name, n))
+    try {
+      if (isFullPath(path)) await copyFile(path, target, constants.COPYFILE_EXCL)
+      else await writeFile(target, data as Uint8Array, { flag: 'wx' })
+      return markdownDestination(copyName(name, n))
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return null
+    }
+  }
+  return null
+}
+
 /** A local PDF in a session's folder, to open in the sandboxed browser. */
 export async function sessionPdfUrl(path: string | null): Promise<string | null> {
   if (!path || !isPdfFile(path)) return null
@@ -500,6 +544,7 @@ export async function copyIntoFolder(folder: unknown, sub: unknown, sources: unk
 export function registerFileIpc(ipcMain: IpcMain): void {
   ipcMain.handle('files:copyIn', (_e, folder: unknown, sub: unknown, sources: unknown) => copyIntoFolder(folder, sub, sources))
   ipcMain.handle('files:document-image', (_e, document: unknown, ref: unknown) => documentImage(document, ref).catch(() => null))
+  ipcMain.handle('files:add-image', (_e, document: unknown, source: unknown) => addDocumentImage(document, source).catch(() => null))
   ipcMain.handle('files:read', (_e, path: unknown) => readTextFile(path))
   ipcMain.handle('files:change-path', (_e, folder: unknown, path: unknown) => changeFilePath(folder, path))
   ipcMain.handle('files:editor-diff', (_e, path) => fileEditorDiff(path))
