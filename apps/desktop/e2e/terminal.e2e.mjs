@@ -58,7 +58,7 @@ const report = (model, name, effort, fast, used) =>
       context_window: { context_window_size: 200000, current_usage: { input_tokens: used, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }, used_percentage: Math.round(used / 2000) },
     }),
   }).catch(() => {})
-const MODES = { manual: '⏸ manual mode on', acceptEdits: '⏵⏵ accept edits on (shift+tab to cycle)', plan: '⏸ plan mode on (shift+tab to cycle)' }
+const MODES = { manual: '⏸ manual mode on', acceptEdits: '⏵⏵ accept edits on (shift+tab to cycle)', plan: '⏸ plan mode on (shift+tab to cycle)', unnamed: '? for shortcuts' }
 // As Claude Code draws it: the input box between two rules, then the status line, then the mode, last.
 const rule = '─'.repeat(40)
 const drawBox = (mode) => process.stdout.write([rule, '❯ ', rule, '  [Opus 5.5]', '  ' + MODES[mode]].join('\\r\\n') + '\\r\\n')
@@ -92,6 +92,8 @@ process.stdin.on('data', (d) => {
   if (said === 'switch') void report('claude-sonnet-5', 'Sonnet 5', 'high', true, 30000)
   // 'shift-tab' and 'plan-mode' stand for Shift+Tab: the next mode, drawn under the input box.
   if (said === 'shift-tab' || said === 'plan-mode') drawBox((mode = said === 'shift-tab' ? 'acceptEdits' : 'plan'))
+  // 'unnamed' stands for a version that names no mode in its default (Manual): only the hint.
+  if (said === 'unnamed') drawBox('unnamed')
   // A line of the conversation that holds a mode's words, above the box.
   if (said === 'quote') {
     process.stdout.write('+  ⏵⏵ bypass permissions on\\r\\n')
@@ -479,6 +481,11 @@ try {
   check('a stricter mode on the screen moves the chip at once', await until(page, async () => (await permissionChip.innerText()) === 'Plan mode'), await permissionChip.innerText())
   check('and starts so: nothing is noted', await until(page, async () => (await noted()) === ''), await noted())
   await shot('terminal-2-chips.png')
+  // A version that draws no mode line in its default shows only a hint there: that is Manual.
+  await page.keyboard.type('unnamed\r')
+  check('a footer naming no mode reads as Ask permissions, not Checking', await until(page, async () => (await permissionChip.innerText()) === 'Ask permissions'), await permissionChip.innerText())
+  await page.keyboard.type('plan-mode\r')
+  await until(page, async () => (await permissionChip.innerText()) === 'Plan mode' && (await noted()) === '')
 
   // Menus pick an item by its number, once the menu has the keyboard.
   const openByKey = async (key, label) => {

@@ -615,7 +615,9 @@ export function App() {
         const session = stateRef.current?.sessions.find((s) => s.id === id)
         // Claude Code says it runs without asking (its answer to the hello, its screen) while the
         // settings forbid that: the flags of the command it was started with, or settings Oyakata
-        // does not read, put it there. It is stopped before it can do anything, and the chip says why.
+        // does not read, put it there. It is stopped, and the chip says why: a chat before its first
+        // turn (the answer to the hello comes first); a terminal once its screen is first read, which
+        // waits for its output to go quiet, so a first prompt may already be under way.
         if (session?.vendor === 'claude' && info.permission === 'bypassPermissions' && !allowsSkippingPermissions(stateRef.current?.settings)) {
           if (!terminals.stoppedForSkipping(id)) {
             terminals.noteStoppedSkipping(id)
