@@ -39,7 +39,7 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 | **Default zoom** | The zoom pages open at, from 25% to 500%. A page you zoom keeps its own, and Ctrl and `0` brings it back to this. | 100% |
 | **Memory Saver** | Free memory after a tab has been out of view for 1, 2, 4, 8, 12 or 24 hours, or choose Off. Tabs stay loaded if they have edits, data in session storage (`sessionStorage`), audio or video playing or paused partway through, downloads, an agent, developer tools or back and forward history. | 4 hours |
 | **Browser profiles** | Extra profiles for the built-in browser, each with its own cookies and site data (to sign in to a site as two people). **Add profile** names one; **Remove** deletes it and what it kept. **Profile for new tabs** is the one new tabs, and the tabs agents open, use. A tab's profile can be changed from its **⋯** menu. With none added, the browser works as before. | No extra profiles |
-| **Cookies** | **Clear browser cookies…** removes the built-in browser's cookies and site data. | (A button; nothing is saved) |
+| **Browsing data** | **Clear browsing data…** lets you remove recent local page suggestions across workbenches by last visit (last hour, 24 hours, 7 days or all time). **All time** also includes undated suggestions and lets you select cookies, cached images and files, or site data across all built-in browser profiles. Clearing cookies or site data may sign you out. | All time, nothing selected |
 
 ### Updates
 
