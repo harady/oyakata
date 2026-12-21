@@ -10,6 +10,8 @@ import {
   claudePlanAnswerLine,
   claudeResumeAgainMs,
   claudeSideAnswer,
+  claudeAddDirectoriesLine,
+  claudeGetSettingsLine,
   claudeMcpReconnectLine,
   claudeMcpServers,
   claudeMcpStatusLine,
@@ -809,6 +811,20 @@ test('claudeStreamArgs adds the app\'s MCP servers file beside the user\'s own, 
   assert.equal(args[args.indexOf('--mcp-config') + 1], '/data/mcp.json')
   assert.ok(!args.includes('--strict-mcp-config'))
   assert.ok(!claudeStreamArgs({}).includes('--mcp-config'))
+})
+
+test('a folder is added through the stream, and the folders it has are read first', () => {
+  assert.deepEqual(JSON.parse(claudeGetSettingsLine('f1')).request, { subtype: 'get_settings' })
+  assert.deepEqual(JSON.parse(claudeAddDirectoriesLine('f2', ['/a', '/b'])).request,
+    { subtype: 'apply_flag_settings', settings: { permissions: { additionalDirectories: ['/a', '/b'] } } })
+  const read = (sources: unknown) => {
+    const answer = parseClaudeStreamLine(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'f1', response: { sources } } }))[0]
+    return answer?.kind === 'control-response' ? answer.flagDirectories : null
+  }
+  assert.deepEqual(read([{ source: 'userSettings', settings: { permissions: { additionalDirectories: ['/user'] } } }, { source: 'flagSettings', settings: { permissions: { additionalDirectories: ['/a', 7] } } }]), ['/a'])
+  assert.deepEqual(read([]), [])
+  // An answer that lists no sources says nothing of the folders.
+  assert.equal(read(undefined), undefined)
 })
 
 test('MCP servers are asked about and changed through the stream, and its answer is read', () => {

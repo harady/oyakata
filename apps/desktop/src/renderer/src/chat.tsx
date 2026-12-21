@@ -24,6 +24,7 @@ import {
   runsChatOnly,
   MOBILE_MAX_PHOTOS,
 } from '@oyakata/core'
+import { useAddedFolders, withAddedFolders } from './addedFolders'
 import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
 import { useFadeIn } from './streamingFade'
 import { chatTerminal, phoneCan } from './chatTerminal'
@@ -242,7 +243,11 @@ export function ChatView(props: {
   }, [busy])
   // The turns before the last one are worked out once, not on every line added (see shownConversation).
   const shownCache = useRef<ShownCache>({ items: [], shown: [] })
-  const blocks = useMemo(() => shownConversation(shownItems, busy, shownCache.current, sawWorking, view), [shownItems, busy, sawWorking, view])
+  const addedFolders = useAddedFolders(session.id)
+  const blocks = useMemo(
+    () => withAddedFolders(shownConversation(shownItems, busy, shownCache.current, sawWorking, view), addedFolders, session.clearedAt),
+    [shownItems, busy, sawWorking, view, addedFolders, session.clearedAt],
+  )
   const todos = useMemo(() => latestTodos(items), [items])
   const goal = useMemo(() => (session.vendor === 'claude' ? claudeGoal(items) : null), [items, session.vendor])
   const plan = useMemo(() => {

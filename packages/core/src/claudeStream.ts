@@ -109,7 +109,7 @@ export type ClaudeStreamEvent =
    */
   | { kind: 'context'; model?: string; usedTokens: number; compacted?: true }
   /** The answer to a request the app sent. The context request distinguishes the full window from the compaction threshold. */
-  | { kind: 'control-response'; requestId: string; ok: boolean; error?: string; fullWindow?: number; autoCompactWindow?: number; breakdown?: ClaudeContextBreakdown; mcpServers?: LiveMcpServer[] }
+  | { kind: 'control-response'; requestId: string; ok: boolean; error?: string; fullWindow?: number; autoCompactWindow?: number; breakdown?: ClaudeContextBreakdown; mcpServers?: LiveMcpServer[]; flagDirectories?: string[] }
   /**
    * The skills and commands it takes (its bundled skills, the user's, its plugins', its MCP
    * servers'), from its answer to the hello (see claudeInitializeLine and claudeSessionCommands).
@@ -285,12 +285,14 @@ function controlResponse(r: unknown): ClaudeStreamEvent[] {
     const size = fullWindow ?? max
     const mcpServers = isRecord(r.response) && Array.isArray(r.response.mcpServers) ? claudeMcpServers(r.response.mcpServers) : undefined
     const breakdown = size && size > 0 ? contextBreakdown(r.response, size) : undefined
+    const flagDirectories = isRecord(r.response) && Array.isArray(r.response.sources) ? flagSettingsDirectories(r.response.sources) : undefined
     const answered: ClaudeStreamEvent[] = [{
       kind: 'control-response', requestId, ok: true,
       ...(fullWindow || breakdown ? { fullWindow: size } : {}),
       ...(fullWindow && max && max > 0 ? { autoCompactWindow: max } : {}),
       ...(breakdown ? { breakdown } : {}),
       ...(mcpServers ? { mcpServers } : {}),
+      ...(flagDirectories ? { flagDirectories } : {}),
     }]
     if (isRecord(r.response) && Array.isArray(r.response.commands)) answered.push({ kind: 'commands', commands: claudeSessionCommands(r.response.commands) })
     return [...answered, ...open]
@@ -597,6 +599,24 @@ export const claudeSetPermissionModeLine = (requestId: string, mode: string): st
 export const claudeMcpStatusLine = (requestId: string): string => controlLine(requestId, { subtype: 'mcp_status' })
 export const claudeMcpReconnectLine = (requestId: string, serverName: string): string => controlLine(requestId, { subtype: 'mcp_reconnect', serverName })
 export const claudeMcpToggleLine = (requestId: string, serverName: string, enabled: boolean): string => controlLine(requestId, { subtype: 'mcp_toggle', serverName, enabled })
+/** The settings it runs with, each source apart. */
+export const claudeGetSettingsLine = (requestId: string): string => controlLine(requestId, { subtype: 'get_settings' })
+/**
+ * Lets a running session work in more folders (there is no `/add-dir` in the stream mode). It holds
+ * until the process ends, and the whole `permissions` of an earlier call is replaced, so every
+ * folder is named each time (see `flagDirectories`).
+ */
+export const claudeAddDirectoriesLine = (requestId: string, directories: string[]): string =>
+  controlLine(requestId, { subtype: 'apply_flag_settings', settings: { permissions: { additionalDirectories: directories } } })
+
+/** The folders the flag settings (those it was started with, and those added since) let it work in. */
+function flagSettingsDirectories(sources: unknown[]): string[] {
+  const flags = sources.find((s) => isRecord(s) && s.source === 'flagSettings')
+  const settings = isRecord(flags) && isRecord(flags.settings) ? flags.settings : undefined
+  const list = settings && isRecord(settings.permissions) ? settings.permissions.additionalDirectories : undefined
+  return Array.isArray(list) ? list.filter((d): d is string => typeof d === 'string') : []
+}
+
 export const claudeSetModelLine = (requestId: string, model: string): string => controlLine(requestId, { subtype: 'set_model', model })
 
 const controlAnswer = (requestId: string, response: Record<string, unknown>): string =>

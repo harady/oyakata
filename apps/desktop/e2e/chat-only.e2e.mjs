@@ -210,6 +210,17 @@ if (args.includes('--no-session-persistence')) {
         out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { commands, models: [] } } })
         continue
       }
+      // Its settings, asked before a folder is added, and the change that adds it.
+      if (m.type === 'control_request' && m.request.subtype === 'get_settings') {
+        const sources = [{ source: 'flagSettings', settings: { permissions: { additionalDirectories: [${JSON.stringify(join(userData, 'from-the-start'))}] } } }]
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { effective: {}, sources } } })
+        continue
+      }
+      if (m.type === 'control_request' && m.request.subtype === 'apply_flag_settings') {
+        appendFileSync(${JSON.stringify(join(userData, 'controls.log'))}, JSON.stringify(m.request) + '\\n')
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } })
+        continue
+      }
       // Its MCP servers: asked how they stand, connected again, turned on or off.
       if (m.type === 'control_request' && /^mcp_/.test(m.request.subtype)) {
         appendFileSync(${JSON.stringify(join(userData, 'controls.log'))}, JSON.stringify(m.request) + '\\n')
@@ -670,6 +681,19 @@ try {
   check('so does a permission mode', await until(() => controls().some((c) => c.subtype === 'set_permission_mode' && c.mode === 'acceptEdits')), JSON.stringify(controls()))
   check('it is not started again', launches().length === started, JSON.stringify(launches()))
   check('the chips show the new options', (await page.locator('.pane .permission-chip').innerText()) === 'Accept edits' && /Sonnet/.test(await page.locator('.pane .model-chip').innerText()))
+
+  // A folder is added to it as it runs: named with those it was started with, and said in the chat.
+  const added = join(userData, 'another folder')
+  await app.evaluate(({ dialog }, folder) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] })
+  }, added)
+  await page.locator('.pane .plus-button').click()
+  await page.getByRole('menuitem', { name: 'Add working folder…' }).click()
+  const folders = () => controls().find((c) => c.subtype === 'apply_flag_settings')?.settings.permissions.additionalDirectories
+  check('a folder picked from ＋ is added as it runs, keeping those it had',
+    await until(() => JSON.stringify(folders()) === JSON.stringify([join(userData, 'from-the-start'), added])), JSON.stringify(controls()))
+  check('the chat says which folder was added', await until(async () => (await page.locator('.pane .chat-notice', { hasText: added }).count()) === 1))
+  check('nothing is written in the message box, and it is not started again', (await box.inputValue()) === '' && launches().length === started)
 
   // A reply from another model than the one asked for (Claude Code moves a request its safety checks
   // hold back): the chip names the model that answered, and the next reply from the first one names it again.
