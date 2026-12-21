@@ -157,8 +157,8 @@ Update it when you finish a part, change course, or are stuck waiting.
     oyakata session rename --session "<name or ID>" "<new name>"
 
 The first renames this session, the second another one; the name shows on its tab and in the
-list of sessions. Neither takes a name another session has, and a session that may do more than
-you is not renamed. \`oyakata workbench rename "<new name>"\` renames the workbench that shows this session.
+list of sessions. Neither takes a name another session has. If this session runs commands without
+asking, it cannot rename a session that may do more than it may. \`oyakata workbench rename "<new name>"\` renames the workbench that shows this session.
 
 ## List or show files
 

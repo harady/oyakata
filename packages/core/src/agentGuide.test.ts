@@ -20,6 +20,8 @@ test('oyakata guide prints the guide, and help points to it', () => {
   for (const command of ['session list', 'session send --to', 'session read', 'session watch', 'session new --agent', 'oyakata ask --agent', 'session note', 'session rename "', 'session rename --session']) {
     assert.ok(guide.message.includes(command), command)
   }
+  // Renaming one that may do more is refused only to a session that runs commands without asking.
+  assert.match(guide.message, /## Rename a session\n[\s\S]*?If this session runs commands without\s+asking, it cannot rename a session that may do more/)
   // Running one task on several agents: each in a worktree of its own, reporting back.
   assert.match(guide.message, /## Run one task on several agents\n[\s\S]*--agent codex --worktree new [^\n]*--report\n/)
   const agents = `<${SESSION_NEW_AGENTS.join('|')}>`
