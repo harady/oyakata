@@ -38,16 +38,19 @@ const alive = (pid) => {
 async function run(name, flags, settings, test, env = {}) {
   const userData = tempFolder(name)
   const fake = join(userData, 'fake-claude.mjs')
+  const starts = () => (existsSync(join(userData, 'fake-starts.log')) ? readFileSync(join(userData, 'fake-starts.log'), 'utf8').trim().replace(/\n/g, ' | ') : '')
   const pidFile = join(userData, 'fake.pid')
   // Claude Code's own settings start it without asking: what Oyakata reads from them is a guess.
   const config = join(userData, 'claude-config')
   mkdirSync(config, { recursive: true })
   writeFileSync(join(config, 'settings.json'), JSON.stringify({ permissions: { defaultMode: 'bypassPermissions' } }))
-  writeFileSync(fake, `import { writeFileSync } from 'node:fs'
+  writeFileSync(fake, `import { appendFileSync, writeFileSync } from 'node:fs'
 const args = process.argv.slice(2)
 if (args.includes('--version')) { console.log('2.1.353 (Claude Code)'); process.exit(0) }
 if (args[0] === 'auth') { console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' })); process.exit(0) }
-writeFileSync(${JSON.stringify(pidFile)}, String(process.pid))
+// Its starts are noted; the pid only as a chat (the app asks other things of the command too).
+appendFileSync(${JSON.stringify(join(userData, 'fake-starts.log'))}, args.join(' ') + '\\n')
+if (args.includes('--input-format')) writeFileSync(${JSON.stringify(pidFile)}, String(process.pid))
 // As Claude Code 2.1.353 does: the flag that skips asking wins over any mode, and settings
 // left out by --setting-sources do not count.
 const mode = process.env.FAKE_CLAUDE_MODE ? process.env.FAKE_CLAUDE_MODE
@@ -92,7 +95,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     await page.waitForTimeout(1500)
     const chip = page.locator('.pane .permission-chip:visible').first()
     const pid = () => (existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8')) : 0)
-    await test({ page, app, chip, box, pid })
+    await test({ page, app, chip, box, pid, starts })
   } finally {
     await closeApp(app)
   }
@@ -118,11 +121,11 @@ await run('says', '--setting-sources project,local', {}, async ({ page, app, chi
 })
 
 // Settings do not allow running without asking, and the command's flags would start it that way.
-await run('refused', '--dangerously-skip-permissions', { allowSkippingPermissions: false }, async ({ page, app, chip, box, pid }) => {
+await run('refused', '--dangerously-skip-permissions', { allowSkippingPermissions: false }, async ({ page, app, chip, box, pid, starts }) => {
   // A chat starts as it opens: refused there, its box is closed to typing.
   check('a chat whose command would run without asking, against the settings, is not started and its chip says why',
     await until(async () => (await chip.innerText()) === 'Stopped: bypass permissions not allowed'), await chip.innerText())
-  check('its command never ran, and nothing can be sent', pid() === 0 && (await box.isDisabled()), String(pid()))
+  check('its command never ran, and nothing can be sent', pid() === 0 && (await box.isDisabled()), starts())
   check('the chat says which command to check', await until(async () => (await page.getByText('Check the command for Claude Code in Settings → Agents').count()) > 0))
   check('the chip explains it', /Settings do not allow/.test((await chip.getAttribute('title')) ?? ''))
   await captureWindow(app, join(shotsDir, 'permission-chip-refused.png'))
