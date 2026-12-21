@@ -148,6 +148,7 @@ Where a relay is set up on this computer (a `relay.json` in the app's data folde
 | **Terminal line spacing** | The height of a terminal line as a multiple of its text, from 1.0 to 2.0 in steps of 0.1. | 1.0 |
 | **Terminal padding** | The space around a terminal's text, from 0 to 24 px in steps of 4. | 0 px |
 | **Terminal cursor** | The shape of the terminal cursor (Block, Bar or Underline), and whether it blinks (**Blink**). | Block, blinking |
+| **Bold text in bright colors** | Use brighter versions of the eight base ANSI colors for bold text. | On |
 | **Terminal scrollback** | How many lines each terminal keeps to scroll back to: 5,000, 10,000, 25,000 or 50,000. More lines use more memory. | 5,000 lines |
 | **Terminal clipboard** | Lets programs in a terminal copy to the clipboard (OSC 52). Editors, tmux and agents copy this way. They can never read the clipboard. | On |
 | **Japanese yen key** | macOS only. Sends a backslash when the yen key is pressed in a terminal. | Off |

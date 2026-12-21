@@ -200,6 +200,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'terminal-color-theme': 'Terminal color theme',
     'terminal-padding': 'Terminal padding',
     'terminal-cursor': 'Terminal cursor',
+    'terminal-bold-bright': 'Bold text in bright colors',
     'terminal-scrollback': 'Terminal scrollback',
     'terminal-clipboard': 'Terminal clipboard',
     ...(window.oyakata.platform === 'darwin' ? { 'terminal-yen-key': 'Japanese yen key' } : {}),
@@ -1670,6 +1671,9 @@ function TerminalLookSettings(props: { settings: AppSettings | undefined; update
         </label>
         </div>
       </SettingRow>
+      <SwitchRow {...settingTarget('terminal-bold-bright')} name={t('Bold text in bright colors')} says={t('Use brighter versions of the eight base ANSI colors for bold text.')}
+        checked={look.boldBright}
+        onChange={(on) => props.update((s) => updateSettings(s, { terminalBoldBright: on }))} />
     </>
   )
 }
