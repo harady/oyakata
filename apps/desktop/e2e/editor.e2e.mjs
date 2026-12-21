@@ -502,10 +502,11 @@ try {
   await field.fill('zero')
   const meanwhile = disk(join(work, 'table.csv')).replace('Name,Value\r\n', 'Name,Value\r\nadded,0\r\n')
   writeFileSync(join(work, 'table.csv'), meanwhile)
-  await until(page, async () => (await cellAt(1, 0).textContent()) === 'added')
+  const refreshed = await until(page, async () => (await cellAt(1, 0).textContent()) === 'added')
   await field.press('Enter')
-  check('a change made while the file changed is not written, and the preview says so', await until(page, async () =>
-    (await page.locator('.pane .document-table-missed').count()) === 1 && (await bar.count()) === 0) && disk(join(work, 'table.csv')) === meanwhile && (await cellAt(1, 1).textContent()) === '0')
+  const afterChange = async () => ({ refreshed, missed: await page.locator('.pane .document-table-missed').count(), bar: await bar.count(), same: disk(join(work, 'table.csv')) === meanwhile, cell: await cellAt(1, 1).textContent() })
+  const notWritten = (s) => s.refreshed && s.missed === 1 && s.bar === 0 && s.same && s.cell === '0'
+  check('a change made while the file changed is not written, and the preview says so', await until(page, async () => notWritten(await afterChange())), JSON.stringify(await afterChange()))
   await row('table.tsv').click()
   check('tab-separated fields preserve escaped quotes', await until(page, async () => await table.locator('td').last().textContent() === 'say "yes"'))
   await page.getByRole('button', { name: 'Show source', exact: true }).click()
