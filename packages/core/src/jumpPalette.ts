@@ -11,6 +11,8 @@ export interface JumpItem {
   session: Session
   status: SessionStatus
   pullRequestNumber?: number
+  /** Its pull request's title, when GitHub gave one. */
+  pullRequestTitle?: string
   /** The workbench showing it, or null when no workbench does. */
   workbenchId: string | null
   workbenchName: string | null
@@ -36,14 +38,15 @@ function folderName(path: string): string {
  * The palette's rows. Nothing typed: sessions by urgency,
  * then by last activity, leaving out the one being looked at unless it
  * needs the user or is done. Something typed: every session whose title,
- * agent, folder, project or branch has it, title matches first, then by last activity.
+ * agent, folder, project, branch or pull request (its number or title) has it, title matches
+ * first, then by last activity.
  */
 export function jumpItems(
   state: AppState,
   statusOf: (sessionId: string) => SessionStatus,
   query: string,
   currentSessionId: string | null,
-  pullRequestNumberOf?: (session: Session) => number | undefined,
+  pullRequestOf?: (session: Session) => { number: number; title?: string } | undefined,
 ): JumpItem[] {
   const where = new Map<string, { id: string; name: string }>()
   // The active workbench first, so a session shown in several is reached where the user is.
@@ -53,7 +56,8 @@ export function jumpItems(
     .filter((s) => !s.draft && !s.archived)
     .map((session) => {
       const wb = where.get(session.id)
-      return { session, status: statusOf(session.id), workbenchId: wb?.id ?? null, workbenchName: wb?.name ?? null, pullRequestNumber: pullRequestNumberOf?.(session) }
+      const pr = pullRequestOf?.(session)
+      return { session, status: statusOf(session.id), workbenchId: wb?.id ?? null, workbenchName: wb?.name ?? null, pullRequestNumber: pr?.number, pullRequestTitle: pr?.title }
     })
   const recent = (a: JumpItem, b: JumpItem) => (b.session.lastActiveAt ?? b.session.createdAt) - (a.session.lastActiveAt ?? a.session.createdAt)
   const q = query.trim().toLowerCase()
@@ -71,6 +75,8 @@ export function jumpItems(
     if (folderName(i.session.cwd).toLowerCase().includes(q) ||
       folderName(projectFolder(i.session)).toLowerCase().includes(q) ||
       i.session.worktree?.branch.toLowerCase().includes(q)) return 1
+    // Its pull request: the number without # (exactly, as with #), or words of its title.
+    if (String(i.pullRequestNumber) === q || i.pullRequestTitle?.toLowerCase().includes(q)) return 1
     return -1
   }
   return items

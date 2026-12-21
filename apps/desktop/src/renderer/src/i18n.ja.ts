@@ -782,7 +782,7 @@ export const ja: Readonly<Record<string, string>> = {
   'It could not be marked as read.': '既読にできませんでした。',
   'Needs attention': '要対応',
   'Jump to a session…': 'セッションへ移動…',
-  'Search sessions by title, agent, project or branch': 'タイトル・エージェント・プロジェクト・ブランチでセッションを検索',
+  'Search sessions by title, agent, project, branch or pull request': 'タイトル・エージェント・プロジェクト・ブランチ・プルリクエストでセッションを検索',
   'Create worktree {name}': 'ワークツリー {name} を作成',
   'Recent sessions': '最近のセッション',
   'Agent activity': 'エージェントのアクティビティ',

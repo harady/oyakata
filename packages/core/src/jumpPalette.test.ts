@@ -41,6 +41,22 @@ test('typing finds sessions by title, agent or folder; title matches first', () 
 
 test('an exact pull request number finds its session without matching longer numbers', () => {
   const pullNumbers: Record<string, number> = { a: 42, b: 420, e: 42 }
-  const items = jumpItems(state, statusOf, ' #42 ', null, (item) => pullNumbers[item.id])
+  const items = jumpItems(state, statusOf, ' #42 ', null, (item) => pullNumbers[item.id] ? { number: pullNumbers[item.id]! } : undefined)
   assert.deepEqual(items.map((i) => [i.session.id, i.pullRequestNumber]), [['a', 42]])
+})
+
+test('a pull request is also found by its number without # and by words of its title, after title matches', () => {
+  const pulls: Record<string, { number: number; title?: string }> = {
+    a: { number: 42, title: 'Retry the token refresh' },
+    b: { number: 7 },
+    c: { number: 420, title: 'Docs for the API' },
+  }
+  const pullRequestOf = (item: Session) => pulls[item.id]
+  assert.deepEqual(jumpItems(state, statusOf, '42', null, pullRequestOf).map((i) => i.session.id), ['a'])
+  assert.deepEqual(jumpItems(state, statusOf, 'token refresh', null, pullRequestOf).map((i) => [i.session.id, i.pullRequestTitle]),
+    [['a', 'Retry the token refresh']])
+  // A session titled with the words comes before one whose pull request has them.
+  assert.deepEqual(jumpItems(state, statusOf, 'docs', null, pullRequestOf).map((i) => i.session.id), ['b', 'c'])
+  // Drafts stay out, whatever their pull request.
+  assert.ok(!jumpItems(state, statusOf, 'draft', null, () => ({ number: 1, title: 'Draft' })).some((i) => i.session.id === 'e'))
 })
