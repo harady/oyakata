@@ -4,15 +4,15 @@
 
 import { app } from 'electron'
 import { mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
-import { rename, writeFile } from 'node:fs/promises'
+import { rename, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { isPlainSessionId, terminalHistoryText, terminalScrollback } from '@oyakata/core'
+import { isPlainSessionId, parseState, TERMINAL_MODES_RESET, terminalHistoryText, terminalScrollback } from '@oyakata/core'
 import type { TerminalSize } from '../shared/api'
 import { OutputTail } from '../shared/hostProtocol'
-import { savedSettings, sessionById } from './appState'
+import { appState, savedSettings, sessionById } from './appState'
 import { terminalSizes } from './mainContext'
 
-/** How often what changed is written (ms). */
+/** How often what changed is written, and what is kept for sessions that are gone removed (ms). */
 const SAVE_EVERY_MS = 60_000
 
 /** What a terminal printed, kept from a new start (see takeTerminalHistory). */
@@ -26,6 +26,8 @@ export interface TerminalHistory {
 interface Kept {
   tail: OutputTail
   changed: boolean
+  /** Being written now, off the main path: written again as the app quits. */
+  writing?: boolean
 }
 
 const kept = new Map<string, Kept>()
@@ -33,6 +35,8 @@ const kept = new Map<string, Kept>()
 const asked = new Set<string>()
 let timer: ReturnType<typeof setInterval> | undefined
 let saving = false
+/** Written for the last time (the app quits): a write still under way is not put in place after it. */
+let closed = false
 
 const folder = (): string => join(app.getPath('userData'), 'terminal-history')
 const fileOf = (sessionId: string): string => join(folder(), `${sessionId}.json`)
@@ -44,14 +48,17 @@ export function noteTerminalOutput(sessionId: string, data: string, again: boole
   if (!k || again) kept.set(sessionId, (k = { tail: new OutputTail(), changed: true }))
   k.tail.add(data)
   k.changed = true
-  timer ??= setInterval(() => void saveChanged(), SAVE_EVERY_MS)
-  timer.unref?.()
+  if (!timer && !closed) {
+    timer = setInterval(() => void saveChanged(), SAVE_EVERY_MS)
+    timer.unref?.()
+  }
 }
 
 /**
  * What a terminal printed before this run of the app, for its first start in this run that is not
  * a taking up of one still running: null after that, or when nothing was kept. What it printed from
- * then on is kept after it.
+ * then on is kept after it, past the same reset of the modes the page draws (so a full-screen
+ * program's screen left up does not swallow it at the next restart).
  */
 export function takeTerminalHistory(sessionId: unknown): TerminalHistory | null {
   if (!isPlainSessionId(sessionId) || !sessionById(sessionId) || asked.has(sessionId) || kept.has(sessionId)) return null
@@ -65,36 +72,58 @@ export function takeTerminalHistory(sessionId: unknown): TerminalHistory | null 
   if (typeof saved?.text !== 'string' || !saved.text) return null
   const tail = new OutputTail()
   tail.add(saved.text)
+  tail.add(TERMINAL_MODES_RESET)
   kept.set(sessionId, { tail, changed: false })
   const size = saved.size && Number.isInteger(saved.size.cols) && Number.isInteger(saved.size.rows) ? { cols: saved.size.cols, rows: saved.size.rows } : undefined
   return { text: saved.text, ...(size ? { size } : {}), savedAt: Number(saved.savedAt) || 0 }
 }
 
-/** What is written for a session, or null when it is gone (its file is then removed). */
-function toWrite(sessionId: string, k: Kept): string | null {
-  if (!sessionById(sessionId)) return null
+/** What is written for a session. */
+function toWrite(sessionId: string, k: Kept): string {
   const size = terminalSizes.get(sessionId)
   const text = terminalHistoryText(k.tail.again(), terminalScrollback(savedSettings()))
   return JSON.stringify({ text, ...(size ? { size } : {}), savedAt: Date.now() } satisfies TerminalHistory)
 }
 
+/**
+ * Removes what was kept for sessions that are gone, in memory and on disk: the files may hold what
+ * a terminal printed (a key, say), so none outlives its session for long.
+ */
+function dropGone(): void {
+  // A state that could not be read names no session: nothing is taken for gone then.
+  const sessions = parseState(appState())?.sessions
+  if (!sessions) return
+  const there = new Set(sessions.map((s) => s.id))
+  for (const sessionId of kept.keys()) if (!there.has(sessionId)) forget(sessionId)
+  let names: string[]
+  try {
+    names = readdirSync(folder())
+  } catch {
+    return
+  }
+  for (const name of names) if (!there.has(name.split('.')[0]!)) removeFile(join(folder(), name))
+}
+
 /** Writes what changed since it was last written, one file at a time, off the main path. */
 async function saveChanged(): Promise<void> {
-  if (saving) return
+  if (saving || closed) return
   saving = true
   try {
+    dropGone()
     for (const [sessionId, k] of kept) {
-      if (!k.changed) continue
+      if (!k.changed || closed) continue
       k.changed = false
-      const json = toWrite(sessionId, k)
-      if (json === null) {
-        forget(sessionId)
-        continue
-      }
-      mkdirSync(folder(), { recursive: true, mode: 0o700 })
+      k.writing = true
       const part = `${fileOf(sessionId)}.tmp`
-      await writeFile(part, json, { encoding: 'utf8', mode: 0o600 })
-      await rename(part, fileOf(sessionId))
+      try {
+        mkdirSync(folder(), { recursive: true, mode: 0o700 })
+        await writeFile(part, toWrite(sessionId, k), { encoding: 'utf8', mode: 0o600 })
+        // Quitting meanwhile wrote it anew: this one, older, is not put in place.
+        if (closed || kept.get(sessionId) !== k) await unlink(part).catch(() => {})
+        else await rename(part, fileOf(sessionId))
+      } finally {
+        k.writing = false
+      }
     }
   } catch (err) {
     console.warn('Oyakata could not keep what a terminal printed:', err)
@@ -103,22 +132,23 @@ async function saveChanged(): Promise<void> {
   }
 }
 
-/** Writes all that changed at once, as the app quits. */
+/** Writes all that changed (and all being written) at once, as the app quits. */
 export function saveTerminalHistoryNow(): void {
+  closed = true
   if (timer) clearInterval(timer)
   timer = undefined
+  try {
+    dropGone()
+  } catch {
+    // Nothing to read.
+  }
   for (const [sessionId, k] of kept) {
-    if (!k.changed) continue
+    if (!k.changed && !k.writing) continue
     k.changed = false
     try {
-      const json = toWrite(sessionId, k)
-      if (json === null) {
-        forget(sessionId)
-        continue
-      }
       mkdirSync(folder(), { recursive: true, mode: 0o700 })
-      const part = `${fileOf(sessionId)}.tmp`
-      writeFileSync(part, json, { encoding: 'utf8', mode: 0o600 })
+      const part = `${fileOf(sessionId)}.quit.tmp`
+      writeFileSync(part, toWrite(sessionId, k), { encoding: 'utf8', mode: 0o600 })
       renameSync(part, fileOf(sessionId))
     } catch (err) {
       console.warn('Oyakata could not keep what a terminal printed:', err)
@@ -126,19 +156,24 @@ export function saveTerminalHistoryNow(): void {
   }
 }
 
+function removeFile(file: string): void {
+  try {
+    unlinkSync(file)
+  } catch {
+    // Gone already, or held: tried again later.
+  }
+}
+
 /** Forgets what a session printed, on disk too (the session was removed). */
 function forget(sessionId: string): void {
   kept.delete(sessionId)
-  try {
-    unlinkSync(fileOf(sessionId))
-  } catch {
-    // Never written.
-  }
+  removeFile(fileOf(sessionId))
 }
 
 /** Removes what was kept for sessions that are gone: `ids` are the sessions there are. */
 export function keepTerminalHistoryOf(ids: readonly string[]): void {
   const wanted = new Set(ids)
+  for (const sessionId of kept.keys()) if (!wanted.has(sessionId)) kept.delete(sessionId)
   let names: string[]
   try {
     names = readdirSync(folder())
@@ -146,12 +181,7 @@ export function keepTerminalHistoryOf(ids: readonly string[]): void {
     return
   }
   for (const name of names) {
-    const id = name.replace(/\.json(\.tmp)?$/, '')
-    if (wanted.has(id) && name.endsWith('.json')) continue
-    try {
-      unlinkSync(join(folder(), name))
-    } catch {
-      // Gone already, or held: tried again at the next start.
-    }
+    const id = name.split('.')[0]!
+    if (!wanted.has(id) || name !== `${id}.json`) removeFile(join(folder(), name))
   }
 }

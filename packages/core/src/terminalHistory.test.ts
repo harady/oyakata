@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isPlainSessionId, terminalHistoryEnd, terminalHistoryText } from './index.ts'
+import { isPlainSessionId, TERMINAL_MODES_RESET, terminalHistoryEnd, terminalHistoryText } from './index.ts'
 
 test('what a terminal printed is kept to as many lines as it scrolls back', () => {
   assert.equal(terminalHistoryText('a\nb\nc\n', 2), 'c\n')
@@ -22,6 +22,7 @@ test('only an ID of the app’s names a file', () => {
 
 test('what follows the kept output leaves a full-screen program’s screen and says what is above', () => {
   const end = terminalHistoryEnd('restored')
-  assert.ok(end.includes('\x1b[?1049l') && end.includes('\x1b[?25h'))
+  assert.ok(end.startsWith(TERMINAL_MODES_RESET))
+  for (const mode of ['\x1b[?1049l', '\x1b[!p', '\x1b[?1l', '\x1b[r', '\x1b[?1004l', '\x1b[?25h']) assert.ok(end.includes(mode), JSON.stringify(mode))
   assert.ok(end.endsWith('\x1b[90m[restored]\x1b[0m\r\n'))
 })

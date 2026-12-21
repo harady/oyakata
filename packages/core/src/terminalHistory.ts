@@ -21,10 +21,15 @@ export function isPlainSessionId(id: unknown): id is string {
 }
 
 /**
- * What is written into a terminal after its output from before a restart, before its new start:
- * the screen and the modes that output may have left on are put back (the other screen of a
- * full-screen program, mouse reporting, a hidden cursor, colors), then a dim line says what is above.
+ * What puts back the screen and the modes a terminal's output may have left on: the other screen of
+ * a full-screen program, then a soft reset (colors, a hidden cursor, application cursor keys, a
+ * scroll region), mouse and focus reporting, and bracketed paste. Written after the output kept
+ * from before a restart, on the page and in what is kept after it.
  */
+export const TERMINAL_MODES_RESET =
+  '\x1b[?1049l\x1b[!p\x1b[0m\x1b[?1l\x1b[r\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[?25h\r\n'
+
+/** What is drawn after the output kept from before a restart: the modes put back, then a dim line saying what is above. */
 export function terminalHistoryEnd(label: string): string {
-  return '\x1b[0m\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?25h\r\n' + `\x1b[90m[${label}]\x1b[0m\r\n`
+  return TERMINAL_MODES_RESET + `\x1b[90m[${label}]\x1b[0m\r\n`
 }

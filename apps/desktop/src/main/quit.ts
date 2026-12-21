@@ -284,7 +284,7 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     if (hostState.left) {
       // The host's endpoint stays with it: the Grok relay's note of it too.
       writeStateNow()
-    saveTerminalHistoryNow()
+      saveTerminalHistoryNow()
       stopTray()
       ptys.clear()
       leaveAll()
