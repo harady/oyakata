@@ -1,8 +1,8 @@
 // The notification sounds the person can choose in place of the computer's own. They are made
-// here from plain tones (no sound files), and played by a window that is never shown: the app's
-// own pages are let go some time after their window is closed to the icon.
+// here from plain tones (no sound files), and played by a page of their own that no window shows:
+// the app's pages are let go some time after their window is closed to the icon.
 
-import { BrowserWindow } from 'electron'
+import { WebContentsView } from 'electron'
 import { isNotificationSound, type NotificationSound } from '@oyakata/core'
 import { appState } from './appState'
 import { hiddenWindow } from './mainContext'
@@ -15,7 +15,7 @@ const TONES: Record<NotificationSound, [hz: number, at: number, length: number, 
   bong: [[220, 0, 0.8, 'triangle'], [330, 0, 0.5, 'sine']],
 }
 
-/** Run in the window: resolves once the last tone has ended. */
+/** Run in that page: resolves once the last tone has ended. */
 const PLAY = `(tones, volume) => new Promise((done) => {
   const context = new AudioContext()
   const master = context.createGain()
@@ -39,30 +39,31 @@ const PLAY = `(tones, volume) => new Promise((done) => {
   setTimeout(() => void context.close().then(() => done(true)), end * 1000 + 100)
 })`
 
-/** How long the window is kept after its last sound, for the next one. */
+/** How long the page is kept after its last sound, for the next one. */
 const KEPT_MS = 5000
 
-let player: { window: BrowserWindow; ready: Promise<void> } | null = null
+// A view that is put in no window: it is not counted among the app's windows.
+let player: { view: WebContentsView; ready: Promise<void> } | null = null
 let letGo: ReturnType<typeof setTimeout> | undefined
 
 async function play(sound: NotificationSound, volume: number): Promise<void> {
   clearTimeout(letGo)
-  if (!player || player.window.isDestroyed()) {
-    const window = new BrowserWindow({ show: false, focusable: false, skipTaskbar: true, webPreferences: { backgroundThrottling: false } })
+  if (!player || player.view.webContents.isDestroyed()) {
+    const view = new WebContentsView({ webPreferences: { backgroundThrottling: false } })
     // A test run plays it without a sound.
-    if (hiddenWindow) window.webContents.setAudioMuted(true)
-    player = { window, ready: window.loadURL('about:blank') }
+    if (hiddenWindow) view.webContents.setAudioMuted(true)
+    player = { view, ready: view.webContents.loadURL('about:blank') }
   }
-  const { window, ready } = player
+  const { view, ready } = player
   await ready
-  await window.webContents.executeJavaScript(`(${PLAY})(${JSON.stringify(TONES[sound])}, ${volume / 100})`, true)
+  await view.webContents.executeJavaScript(`(${PLAY})(${JSON.stringify(TONES[sound])}, ${volume / 100})`, true)
   if (hiddenWindow) {
     const tested = globalThis as { oyakataTestPlayedSounds?: unknown[] }
     tested.oyakataTestPlayedSounds = [...(tested.oyakataTestPlayedSounds ?? []), { sound, volume }]
   }
   letGo = setTimeout(() => {
-    if (player?.window === window) player = null
-    if (!window.isDestroyed()) window.destroy()
+    if (player?.view === view) player = null
+    if (!view.webContents.isDestroyed()) view.webContents.close()
   }, KEPT_MS)
 }
 
