@@ -279,6 +279,8 @@ try {
   await search.press('Enter')
   check('picking a branch switches back', await until(page, async () => (await branchName.textContent()).includes('feature/changes')) && onBranch() === 'feature/changes')
   git(tree, 'branch', '-q', '-D', 'panel-topic')
+  // The list is read again after the switch: the checks below count what it says without the edit above.
+  await until(page, async () => (await chip.textContent()).replace(/\s+/g, ' ').includes('+6 −1'))
 
   check('the line explains its counts without adding another control', (await chip.getAttribute('title')).includes('Source and other files: +6 −1'))
 
