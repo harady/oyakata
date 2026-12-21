@@ -13,6 +13,7 @@ import { RequestedChangeContext } from './requestedChange'
 import type { OpenChangeRequest } from '@oyakata/core'
 import { turnDiffFiles, type TurnDiffOperation } from './turnDiffFiles'
 import { ChangesPublish } from './changesPublish'
+import { BranchSwitch } from './branchSwitch'
 import { ChangesFindContext, ChangesFindScope } from './changesFind'
 import { withoutTrimChanges } from './diffWhitespace'
 import { createListeners } from './listeners'
@@ -130,7 +131,7 @@ function ChangesTotal(props: { folder: string }) {
 }
 
 /** A folder's changes in two groups, each file opening its diff in place. */
-export function ChangesView(props: { folder: string; busy: boolean; notes?: ChangesNotes; reviewSessionId?: string; draftSessionId?: string; onAskToResolve?: (paths: string[]) => string | null; onAskAgent?: (message: string) => string | null; onOpenFile: (path: string, keep: boolean) => void; onPreviewHtml: (path: string) => void }) {
+export function ChangesView(props: { folder: string; busy: boolean; notes?: ChangesNotes; reviewSessionId?: string; draftSessionId?: string; onAskToResolve?: (paths: string[]) => string | null; onAskAgent?: (message: string) => string | null; workingFolders: () => readonly string[]; onOpenFile: (path: string, keep: boolean) => void; onPreviewHtml: (path: string) => void }) {
   const sending = useRef(false)
   const [scope, setScope] = useState<UncommittedScope>('all')
   const [selectedChange, setSelectedChange] = useState<OpenChangeRequest>()
@@ -361,6 +362,8 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       )}
       {reviewSessionId ? comparePicker : null}
       {lastTurn ? <LastTurnChanges key={reviewSessionId + ':' + folder} sessionId={reviewSessionId} folder={folder} busy={props.busy} /> : <>
+        <BranchSwitch key={'branch:' + folder} folder={folder} busy={props.busy} working={props.workingFolders}
+          onSwitched={() => { refreshChanges(folder); requestOptions() }} />
         <ChangesTotal folder={folder} />
         {(branches.length > 0 || commits.length > 0 || all.uncommitted.length > 0) && <ChangesPublish key={folder}
           folder={folder} draftSessionId={props.draftSessionId} refresh={all} onAskAgent={props.onAskAgent} disabled={indexPending} onChanged={() => { refreshChanges(folder); requestOptions() }} />}
