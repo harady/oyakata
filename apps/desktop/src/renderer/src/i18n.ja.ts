@@ -127,7 +127,6 @@ export const ja: Readonly<Record<string, string>> = {
   'Pull request number or address': 'プルリクエストの番号またはアドレス',
   '#42 or the address of its page': '#42、またはページのアドレス',
   'Give a pull request as its number (#42) or the address of its page.': 'プルリクエストは、番号（#42）かページのアドレスで指定してください。',
-  'Link': '結ぶ',
   'Reopen pull request…': 'プルリクエストを開き直す…',
   'Close pull request #{number}? The branch will be kept.': 'プルリクエスト #{number} を閉じますか？ ブランチは残ります。',
   'Reopen pull request #{number}?': 'プルリクエスト #{number} を開き直しますか？',
