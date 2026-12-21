@@ -111,6 +111,8 @@ export function RightSidebar(props: {
   onAskToResolve?: (paths: string[]) => string | null
   /** Puts a message for the shown session's agent in its box; the reason when it could not. */
   onAskAgent?: (message: string) => string | null
+  /** The folders of the agents at work, asked before the branch is switched under one. */
+  workingFolders: () => readonly string[]
   reviewSessionId?: string
   /** The session whose agent can write a draft of a commit message or a pull request's text. */
   draftSessionId?: string
@@ -145,6 +147,7 @@ export function RightSidebar(props: {
           <FileTree key={folder} folder={folder} onOpen={props.onOpenFile} />
         ) : (
           <ChangesView folder={folder} busy={props.busy} notes={props.notes} reviewSessionId={props.reviewSessionId} draftSessionId={props.draftSessionId} onAskToResolve={props.onAskToResolve} onAskAgent={props.onAskAgent}
+            workingFolders={props.workingFolders}
             onOpenFile={props.onOpenFile} onPreviewHtml={props.onPreviewHtml} />
         )}
       </div>

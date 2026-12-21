@@ -1,11 +1,13 @@
 import type { IpcMain } from 'electron'
 import { abortGitOperation, branchChanges, changeConflict, changeDiff, changeImages, comparisonBranches, comparisonCommits, continueGitOperation, discardChangeFile, gitOperation, stageChangeFile, stageDiffHunk } from '../changes'
-import { changesPublishState, commitStagedChanges, confirmHistoryChange, draftChangesText, githubRepositoryOf, previewChangesPullRequest, previewChangesRepository, publishChangesPullRequest, publishChangesRepository, pullChangesBranch, pushChangesBranch } from '../changePublish'
+import { changesPublishState, checkoutBranches, switchBranch, commitStagedChanges, confirmHistoryChange, draftChangesText, githubRepositoryOf, previewChangesPullRequest, previewChangesRepository, publishChangesPullRequest, publishChangesRepository, pullChangesBranch, pushChangesBranch } from '../changePublish'
 
 export function registerChangesIpc(ipcMain: IpcMain): void {
   // What a session's folder has changed (see changes.ts). Only read.
   ipcMain.handle('changes:list', (_e, folder, scope, comparison) => branchChanges(folder, scope, comparison))
   ipcMain.handle('changes:branches', (_e, folder) => comparisonBranches(folder))
+  ipcMain.handle('changes:checkout-branches', (_e, folder) => checkoutBranches(folder))
+  ipcMain.handle('changes:switch', (_e, folder, name, create, working, confirmed) => switchBranch(folder, name, create, working, confirmed))
   ipcMain.handle('changes:commits', (_e, folder) => comparisonCommits(folder))
   ipcMain.handle('changes:publish-state', (_e, folder, dialog) => changesPublishState(folder, dialog))
   ipcMain.handle('changes:confirm-history', (_e, folder, change, message) => confirmHistoryChange(folder, change, message))

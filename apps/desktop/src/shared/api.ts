@@ -535,6 +535,11 @@ export type RepositoryDraftResult = { ok: true; draft: RepositoryDraft } | { ok:
 /** A drafted commit message (`message`) or pull request text (`title`, `body`), for the person to edit. */
 export type ChangesTextDraftResult = { ok: true; message?: string; title?: string; body?: string } | { ok: false; error: string }
 export type PullRequestDraftResult = { ok: true; draft: PullRequestDraft } | { ok: false; error: string }
+/** `inUse`: held by another worktree of the repository. `remote`: only a remote has it yet. */
+export interface CheckoutBranches { current: string | undefined; local: string[]; remote: string[]; inUse: string[] }
+/** `detail` is what git said. The error `agents-at-work` asks for a confirmation. */
+export type SwitchBranchResult = { ok: true } | { ok: false; error: string; detail?: string }
+
 /** `detail` is Git's own lines about a failure, shown under the app's sentence. */
 export type PublishResult = { ok: true; url?: string } | { ok: false; error: string; detail?: string; repositoryCreated?: true | 'unknown' }
 
@@ -833,6 +838,10 @@ export interface OyakataApi {
   branchChanges(folder: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<BranchChanges>
   /** Local branches of the session's repository available for comparison. */
   comparisonBranches(folder: string): Promise<string[]>
+  /** The branches the session's checkout can be switched to. */
+  checkoutBranches(folder: string): Promise<CheckoutBranches | null>
+  /** Switches the checkout to a branch, or creates it; `working` are the folders of agents at work. */
+  switchBranch(folder: string, name: string, create: boolean, working: readonly string[], confirmed: boolean): Promise<SwitchBranchResult>
   /** The recent commits reachable from the checked-out commit. */
   comparisonCommits(folder: string): Promise<ComparisonCommit[]>
   /** The branch, staged files and origin of a checkout, with the revisions its actions must match. */

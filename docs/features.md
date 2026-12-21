@@ -186,6 +186,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 ### Review and publish changes
 
 - Click the change count in a pane's header or press Ctrl+Shift+D. The Changes panel separates uncommitted edits from commits on the branch.
+- The branch name at the top of the Changes panel opens a searchable list to switch branches or create one. Git's refusal is shown as it is, nothing is stashed, and you are asked first while an agent is working in that folder.
 - Expand a file to read its diff and mark it viewed to collapse it. A new change to that file clears the mark.
 - Added and removed lines are red and green, or blue and orange for those who do not tell red from green apart (**Diff colors** in Settings).
 - Leave notes on diff lines and send them together to the agent. You can also ask it to resolve a merge conflict.

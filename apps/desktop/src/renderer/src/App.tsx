@@ -1988,6 +1988,9 @@ export function App() {
           <RightSidebar
             folder={sideFolder}
             busy={sideBusy}
+            workingFolders={() => (stateRef.current?.sessions ?? [])
+              .filter((s) => s.vendor !== 'shell' && !s.archived && ['working', 'background', 'needs-approval'].includes(sessionStatus(s.id)))
+              .map((s) => s.cwd)}
             onOpenFile={openFileTab}
             onPreviewHtml={previewHtmlBeside}
             history={historyProps}

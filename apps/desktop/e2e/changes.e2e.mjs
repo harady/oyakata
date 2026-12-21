@@ -245,6 +245,39 @@ try {
   // feature.ts +3 (committed), README.md +1 −1 and notes.md +2 (not committed).
   check('in lines added and removed over both groups, with how many files', (await chip.textContent()).replace(/\s+/g, ' ').trim() === `${linked ? 4 : 3} files +6 −1`, await chip.textContent())
   check('and how many files, for the pointer and a screen reader', (await chip.getAttribute('aria-label')) === `${linked ? 4 : 3} files changed: 6 lines added, 1 removed`, await chip.getAttribute('aria-label'))
+  // The branch at the top of the panel switches the checkout, and makes a branch by name.
+  const branchName = frame.locator('.changes-branch button')
+  const branchMenu = page.getByRole('menu', { name: 'Switch branch' })
+  const search = branchMenu.getByRole('textbox')
+  const onBranch = () => git(tree, 'symbolic-ref', '--short', 'HEAD')
+  check('the Changes panel names the branch', (await branchName.textContent()).includes('feature/changes'))
+  await branchName.click()
+  const elsewhere = branchMenu.locator('.menu-item', { hasText: 'outside/topic' })
+  await elsewhere.waitFor()
+  check('a branch checked out in another worktree cannot be picked', (await elsewhere.getAttribute('aria-disabled')) === 'true')
+  await shot('changes-branch-menu.png')
+  await search.fill('panel-topic')
+  await branchMenu.getByRole('menuitemradio', { name: 'Create and switch to "panel-topic"' }).click()
+  check('a typed name makes the branch and switches to it, keeping the uncommitted changes',
+    await until(page, async () => (await branchName.textContent()).includes('panel-topic')) && onBranch() === 'panel-topic' &&
+    git(tree, 'status', '--porcelain').includes('README.md'))
+  // review-base differs in feature.ts, so an edit of it makes git refuse.
+  const feature = readFileSync(join(tree, 'feature.ts'), 'utf8')
+  appendFileSync(join(tree, 'feature.ts'), 'export const d = 4\n')
+  await branchName.click()
+  await search.fill('review-base')
+  await search.press('Enter')
+  const refused = frame.locator('.changes-publish-error pre')
+  check('what git refuses is shown in its words, and nothing changes',
+    await until(page, async () => (await refused.count()) === 1 && (await refused.textContent()).includes('feature.ts')) && onBranch() === 'panel-topic' &&
+    readFileSync(join(tree, 'feature.ts'), 'utf8').includes('export const d') && !git(tree, 'stash', 'list'))
+  writeFileSync(join(tree, 'feature.ts'), feature)
+  await branchName.click()
+  await search.fill('feature/changes')
+  await search.press('Enter')
+  check('picking a branch switches back', await until(page, async () => (await branchName.textContent()).includes('feature/changes')) && onBranch() === 'feature/changes')
+  git(tree, 'branch', '-q', '-D', 'panel-topic')
+
   check('the line explains its counts without adding another control', (await chip.getAttribute('title')).includes('Source and other files: +6 −1'))
 
   check('Ctrl+Shift+D opened the changes in the right sidebar', await frame.waitFor({ timeout: 5000 }).then(() => true, () => false))

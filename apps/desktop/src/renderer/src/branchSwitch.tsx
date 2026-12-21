@@ -1,0 +1,126 @@
+// The branch checked out in the folder, at the top of its Changes panel: press it to switch to
+// another, or to create one by name.
+
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { BranchIcon } from './agentMark'
+import { MenuItem, MenuList, menuKeys } from './agents'
+import { headDetail, headLabel, useGitHead } from './gitHead'
+import { t } from './i18n'
+import { useInWindow, useMenuDismiss } from './popup'
+import type { CheckoutBranches, SwitchBranchResult } from '../../shared/api'
+
+export function BranchSwitch(props: {
+  folder: string
+  busy: boolean
+  /** The folders of the agents at work now. */
+  working: () => readonly string[]
+  onSwitched: () => void
+}) {
+  const { folder, busy } = props
+  const { head, readHead } = useGitHead(folder, busy)
+  const [from, setFrom] = useState<HTMLElement | null>(null)
+  const [pending, setPending] = useState(false)
+  const [failure, setFailure] = useState<{ folder: string; error: string; detail?: string }>()
+  const close = useCallback(() => setFrom(null), [])
+  useEffect(close, [folder, close])
+  if (!head) return null
+
+  const pick = async (name: string, create: boolean) => {
+    close()
+    setFailure(undefined)
+    setPending(true)
+    const ask = (confirmed: boolean): Promise<SwitchBranchResult> =>
+      window.oyakata.switchBranch(folder, name, create, props.working(), confirmed)
+        .catch(() => ({ ok: false, error: 'The Git operation failed.' }))
+    try {
+      let result = await ask(false)
+      if (!result.ok && result.error === 'agents-at-work') {
+        if (!confirm([t('An agent is working in this folder. Switch the branch anyway?'), name].join('\n\n'))) return
+        result = await ask(true)
+      }
+      if (!result.ok) setFailure({ folder, error: result.error, detail: result.detail })
+      await readHead()
+      props.onSwitched()
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <>
+      <div className="changes-branch">
+        <button type="button" className="changes-branch-name" title={headDetail(head)} aria-haspopup="menu" aria-expanded={!!from} disabled={pending}
+          onClick={(e) => setFrom(from ? null : e.currentTarget)}>
+          <BranchIcon size={11} /><span className="loc-name">{headLabel(head)}</span><span aria-hidden="true">▾</span>
+        </button>
+      </div>
+      {failure?.folder === folder && <div className="changes-publish-error" role="alert">
+        <p>{t(failure.error)}</p>
+        {failure.detail && <pre>{failure.detail}</pre>}
+      </div>}
+      {from && <BranchMenu folder={folder} from={from} onClose={close} onPick={(name, create) => void pick(name, create)} />}
+    </>
+  )
+}
+
+function BranchMenu(props: { folder: string; from: HTMLElement; onClose: () => void; onPick: (name: string, create: boolean) => void }) {
+  const { from, onClose } = props
+  const ref = useRef<HTMLDivElement>(null)
+  const list = useRef<HTMLDivElement>(null)
+  const at = from.getBoundingClientRect()
+  const place = useInWindow(ref, at.left, at.bottom + 4)
+  // A press on the button that opened it is left to the button, whose click closes it.
+  const inside = useRef<HTMLElement>({ contains: (node: Node) => Boolean(ref.current?.contains(node) || from.contains(node)) } as HTMLElement)
+  useMenuDismiss(inside, onClose, from)
+  const [found, setFound] = useState<CheckoutBranches | null>()
+  const [query, setQuery] = useState('')
+  const input = useRef<HTMLInputElement>(null)
+  useLayoutEffect(() => input.current?.focus(), [])
+  useEffect(() => {
+    let live = true
+    void window.oyakata.checkoutBranches(props.folder).then((found) => live && setFound(found), () => live && setFound(null))
+    return () => {
+      live = false
+    }
+  }, [props.folder])
+
+  const typed = query.trim()
+  const names = found ? [...found.local, ...found.remote] : []
+  const shown = names.filter((n) => n.toLowerCase().includes(typed.toLowerCase()))
+  const used = (name: string) => found?.inUse.includes(name) === true
+  const creates = !!found && !!typed && !names.includes(typed)
+  const choose = (name: string) => (name === found?.current ? onClose() : props.onPick(name, false))
+  return (
+    <div ref={ref} className="options-menu tab-menu loc-menu with-search" role="menu" aria-label={t('Switch branch')}
+      style={place} onKeyDown={(e) => menuKeys(e.nativeEvent)}>
+      <MenuList>
+        <input ref={input} className="menu-search" type="text" spellCheck={false}
+          placeholder={t('Search or create a branch…')} aria-label={t('Search or create a branch…')}
+          value={query} onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+            if (e.key === 'ArrowDown') {
+              e.preventDefault()
+              list.current?.querySelector<HTMLElement>('.menu-item')?.focus()
+            } else if (e.key === 'Enter') {
+              e.preventDefault()
+              // A name typed in full is that branch; one no branch has in its name is made.
+              const match = names.includes(typed) ? typed : shown.find((n) => !used(n))
+              if (match && !used(match)) choose(match)
+              else if (creates && !shown.length) props.onPick(typed, true)
+            }
+          }} />
+        <div ref={list} className="menu-scroll">
+          {shown.map((name) => (
+            <MenuItem key={name} label={name} checked={name === found?.current} unavailable={used(name)}
+              detail={used(name) ? t('Checked out in another worktree') : found?.remote.includes(name) ? t('Remote branch') : undefined}
+              onPick={() => choose(name)} />
+          ))}
+          {creates && <MenuItem label={t('Create and switch to "{name}"', { name: typed })} onPick={() => props.onPick(typed, true)} />}
+          {found === null && <p className="menu-note">{t('No Git repository found.')}</p>}
+          {found && !shown.length && !creates && <p className="menu-note">{t('No matching branches')}</p>}
+        </div>
+      </MenuList>
+    </div>
+  )
+}

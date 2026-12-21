@@ -3,11 +3,11 @@ import { lstat } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
 import { draftPrompt, gitFailureLines, parseCommitDraft, parsePullRequestDraft, type DraftKind } from '@oyakata/core'
 import { folderOk, gitIn, repoOf, type Repo } from './changes'
-import { git, repositoryRoot } from './worktrees'
+import { git, repositoryRoot, sameFolder } from './worktrees'
 import { createGitHubPullRequest, createGitHubRepository, prepareGitHubPullRequest, repositoryOwner } from './pullRequests'
 import { sessionById } from './appState'
 import { askAgentOnce, DRAFT_AGENTS, isDraftAgent } from './draftAgent'
-import type { ChangesPublishState, ChangesTextDraftResult, HistoryChange, PublishResult, PullRequestDraft, PullRequestDraftResult, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
+import type { ChangesPublishState, ChangesTextDraftResult, CheckoutBranches, SwitchBranchResult, HistoryChange, PublishResult, PullRequestDraft, PullRequestDraftResult, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
 
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const active = new Set<string>()
@@ -324,6 +324,54 @@ export function pullChangesBranch(folder: unknown, revision: unknown): Promise<P
     if (/would be overwritten|local changes|untracked working tree/i.test(text)) return failed('Your uncommitted changes clash with the new commits. Nothing was changed: commit or set them aside first.')
     const detail = gitFailureLines(text)
     return { ...failed('Git could not bring in the new commits.'), ...(detail ? { detail } : {}) }
+  })
+}
+
+// ---- Switching the checkout's branch ------------------------------------------------------------
+
+/** The local branches, newest first, then those only a remote has yet, and those another worktree holds. */
+export async function checkoutBranches(folder: unknown): Promise<CheckoutBranches | null> {
+  const repo = folderOk(folder) ? await repoOf(folder) : null
+  if (!repo) return null
+  const [refs, head, trees] = await Promise.all([
+    gitIn(repo, ['for-each-ref', '--sort=-committerdate', '--format=%(refname)', 'refs/heads', 'refs/remotes']),
+    headOf(repo),
+    gitIn(repo, ['worktree', 'list', '--porcelain']),
+  ])
+  if (!refs.ok) return null
+  const names = refs.out.split(/\r?\n/).filter(Boolean)
+  const local = names.filter((ref) => ref.startsWith('refs/heads/')).map((ref) => ref.slice(11))
+  // `git switch name` makes the local branch for a remote one, tracking it.
+  const remote = [...new Set(names.flatMap((ref) => {
+    const name = /^refs\/remotes\/[^/]+\/(.+)$/.exec(ref)?.[1]
+    return name && name !== 'HEAD' && !local.includes(name) ? [name] : []
+  }))]
+  const current = head?.branch
+  const inUse = trees.out.split(/\r?\n/)
+    .flatMap((line) => (line.startsWith('branch refs/heads/') ? [line.slice(18)] : []))
+    .filter((name) => name !== current)
+  return { current, local, remote, inUse }
+}
+
+/**
+ * Switches the checkout to a branch, or makes one from where it stands and switches to it. Git
+ * decides: what it refuses is given back in its own words, and nothing is stashed or forced. While
+ * an agent works in this checkout (`working`: the folders of the agents at work), it is done only
+ * once that was confirmed.
+ */
+export async function switchBranch(folder: unknown, name: unknown, create: unknown, working: unknown, confirmed: unknown): Promise<SwitchBranchResult> {
+  if (typeof name !== 'string' || !name || name.length > 1024 || name.startsWith('-') || name.includes('\0') || typeof create !== 'boolean') {
+    return failed('That is not a branch name.')
+  }
+  const folders = Array.isArray(working) ? working.filter(folderOk) : []
+  return inCheckout(folder, async (repo): Promise<SwitchBranchResult> => {
+    if (confirmed !== true) {
+      const theirs = await Promise.all(folders.map(repoOf))
+      if (theirs.some((other) => other && sameFolder(other.gitDir, repo.gitDir))) return { ok: false, error: 'agents-at-work' }
+    }
+    const done = await writeGit(repo, ['switch', '--no-overwrite-ignore', ...(create ? ['--create', name] : [name])])
+    if (done.ok) return { ok: true }
+    return { ...failed('Git could not switch the branch.'), detail: done.err.trim() }
   })
 }
 
