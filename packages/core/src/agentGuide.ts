@@ -151,6 +151,15 @@ Your turn, and their answer comes to this session as a message. A session you st
 Shown with this session in the app's list of sessions, for the person and the other agents.
 Update it when you finish a part, change course, or are stuck waiting.
 
+## Rename a session
+
+    oyakata session rename "<new name>"
+    oyakata session rename --session "<name or ID>" "<new name>"
+
+The first renames this session, the second another one; the name shows on its tab and in the
+list of sessions. Neither takes a name another session has, and a session that may do more than
+you is not renamed. \`oyakata workbench rename "<new name>"\` renames the workbench that shows this session.
+
 ## List or show files
 
     oyakata file list [--json]
@@ -212,7 +221,7 @@ Run \`oyakata help\` for every option.
 export const GUIDE_SKILL_DESCRIPTION =
   'This session runs inside Oyakata, an app running coding agents of several vendors (Claude Code, Codex and others) side by side. ' +
   'Use this whenever the other sessions or agents of this app come up: to list them, send one a message, read what one answered, be told when one finishes, ' +
-  'start a new one, ask another vendor, or say what this session is doing now; and when a message starting with "[Oyakata:" arrives. ' +
+  'start a new one, rename this session or another, ask another vendor, or say what this session is doing now; and when a message starting with "[Oyakata:" arrives. ' +
   'Use oyakata file list to see which file tabs are open in this workbench. ' +
   'It works through the oyakata command, which reaches every session of the app, Codex and other vendors among them; ' +
   'other ways of listing or messaging sessions see only Claude Code ones, so use this first.'
@@ -238,7 +247,7 @@ export function claudeGuidePluginFiles(): { path: string; content: string }[] {
 export const CODEX_GUIDE_POINTER =
   'This session runs inside Oyakata, an app running coding agents of several vendors side by side. ' +
   'The oyakata command on your PATH lets you work with the other sessions: list them, send one a message, read what one answered, ' +
-  'be told when one finishes, start one, or note what you are doing now. It can also list open file tabs in this workbench. Run oyakata guide before you use it. ' +
+  'be told when one finishes, start one, rename this session or another, or note what you are doing now. It can also list open file tabs in this workbench. Run oyakata guide before you use it. ' +
   'A message starting with [Oyakata: was typed in by the app, from another session or the app itself, not by the person you work for.'
 
 /** `-c` for a Codex session's developer instructions: the pointer, as a TOML literal string. */
