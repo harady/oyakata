@@ -218,6 +218,34 @@ try {
   writeFileSync(notes, '# Notes\n\nWritten by the agent.\n')
   check('a file changed on disk, with nothing typed, is read again', await until(page, async () => (await editorText()).includes('Written by the agent.'), 8000), await editorText().catch(() => ''))
 
+  // An image dropped or pasted into a Markdown file is put beside it and linked from there.
+  const send = (type) => page.evaluate((type) => {
+    const box = document.querySelector('.pane .file-editor-box')
+    const data = new DataTransfer()
+    data.items.add(new File([new Uint8Array([137, 80, 78, 71])], 'shot one.png', { type: 'image/png' }))
+    const area = box.querySelector('.view-lines').getBoundingClientRect()
+    const target = type === 'paste' ? document.activeElement : box.querySelector('.view-lines')
+    target.dispatchEvent(type === 'paste' ? new ClipboardEvent(type, { clipboardData: data, bubbles: true, cancelable: true })
+      : new DragEvent(type, { dataTransfer: data, clientX: area.left + 5, clientY: area.top + 5, bubbles: true, cancelable: true }))
+  }, type)
+  await page.locator('.pane .file-editor .view-line').first().click()
+  await send('paste')
+  const pasted = () => /!\[\]\((pasted-[\d-]+\.png)\)/.exec(disk(notes))?.[1]
+  check('a pasted image is saved beside the file and linked', await until(page, async () => !!pasted() && readFileSync(join(work, pasted())).length === 4), JSON.stringify(disk(notes)))
+  await send('drop')
+  check('a dropped image is linked where it was dropped', await until(page, async () => disk(notes).split('![](pasted-').length === 3 && disk(notes).startsWith('#![](pasted-')), JSON.stringify(disk(notes)))
+  const picture = join(userData, 'a (1).png')
+  writeFileSync(picture, 'one')
+  const add = (document, path) => page.evaluate(([document, path]) => window.oyakata.addDocumentImage(document, { path }), [document, path])
+  check('a file from elsewhere keeps its name, escaped for Markdown', await add(notes, picture) === 'a%20%281%29.png')
+  writeFileSync(picture, 'two')
+  check('a name already taken is not written over', await add(notes, picture) === 'a%20%281%29%20copy.png' &&
+    disk(join(work, 'a (1).png')) === 'one' && disk(join(work, 'a (1) copy.png')) === 'two')
+  check('an image already beside the file is linked where it is', await add(notes, join(work, 'a (1).png')) === 'a%20%281%29.png')
+  check('nothing is added beside a file that is not Markdown', await add(other, picture) === null)
+  writeFileSync(notes, '# Notes\n\nWritten by the agent.\n')
+  await until(page, async () => (await editorText()).includes('Written by the agent.') && !(await editorText()).includes('pasted-'), 8000)
+
   // An agent writing the file the moment the editor has saved it: its text is not taken for the
   // editor's own, nor written over by the next save.
   // Age the previous notification past GAP_MS in files.ts between edits. The watcher

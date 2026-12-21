@@ -131,6 +131,8 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Check the tab or sidebar to see who is working, needs approval or is waiting for you. When an agent reports no status, Oyakata [estimates it from terminal activity](how-agents-run.md).
 - Expand a session's subagents to see what each one did.
 - If an agent needs you or finishes while you're elsewhere, you get a notification and the session turns bold.
+- To quiet one project, right-click its heading and choose **Mute notifications**. Its sessions send no notification, sound or phone alert; they still turn bold and show in **Your turn**.
+- Under **Settings → General → Notifications**, choose the **Notification sound** and its volume, or keep your computer's own.
 
 ### Your turn
 
@@ -153,6 +155,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Press Ctrl+Shift+L to open the right sidebar for files, changes and conversation history. Ctrl+P finds a file and Ctrl+Shift+F searches project text.
 - Open files in editor tabs and preview Markdown, HTML, tables and notebooks. HTML previews refresh when the file changes.
 - Double-click a cell in a CSV or TSV table preview to change it: Enter keeps the change and Esc drops it. Only that cell's text in the file changes, saved like any other edit.
+- Drop or paste an image into a Markdown file in the editor to save it beside the file and link it.
 - Select text in the editor or a preview and choose **Add to chat** to quote it with its filename and line numbers. You can review it before sending.
 - Read PDFs and play local MP3, WAV, MP4 and WebM files in the app. A PDF opens again at the page, zoom and place where you left it, after a restart too.
 - Search and resume past Claude Code and Codex conversations across accounts in **History**.
@@ -166,7 +169,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Click the speaker on a tab to mute just that tab.
 - [Memory Saver](settings.md#built-in-browser) frees memory from idle tabs after four hours out of view. Select a tab to reload its page at the same zoom and, where possible, scroll position.
 - Choose **Shrink wide pages to fit** for a page wider than its pane. Oyakata remembers the choice for that site.
-- Zoom a page on its own with Ctrl and `=`, `-` or `0`, or Ctrl and the mouse wheel; the address field shows the zoom while it is not 100% (click it to go back). Pages of one site shown side by side zoom together.
+- Zoom a page on its own with Ctrl and `=`, `-` or `0`, or Ctrl and the mouse wheel; the address field shows the zoom while it differs from the [default zoom](settings.md#built-in-browser) (click it to go back). Pages of one site shown side by side zoom together.
 - Add browser profiles in Settings to keep cookies and site data separate for different accounts. Choose a tab's profile from its **⋯** menu.
 - With your approval, a Claude Code chat can read a page, click buttons, fill fields and take screenshots. It leaves password fields alone and stops when you take over the tab.
 
@@ -185,7 +188,9 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 - Click the change count in a pane's header or press Ctrl+Shift+D. The Changes panel separates uncommitted edits from commits on the branch.
 - Expand a file to read its diff and mark it viewed to collapse it. A new change to that file clears the mark.
+- Added and removed lines are red and green, or blue and orange for those who do not tell red from green apart (**Diff colors** in Settings).
 - Leave notes on diff lines and send them together to the agent. You can also ask it to resolve a merge conflict.
+- When the conflicts of a merge or rebase are resolved and staged, **Continue** in Changes carries it on with Git's own commit message.
 - Stage, unstage or discard edits, then commit, push and open a pull request from Changes. The main button suggests the next step.
 - With no remotes, **Publish to GitHub** creates a repository under your signed-in GitHub CLI account and pushes the current branch. It defaults to private and keeps `origin` if you need to retry the push.
 - On a non-default branch, **Amend last commit** updates an unpublished commit with staged changes or a new message. Leave the message blank to keep the original.
@@ -281,7 +286,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 ### Preferences and help
 
 - Search [Settings](settings.md) to change the theme, accent color, fonts, notifications or defaults for new sessions. Choose English or Japanese under **General → Language**.
-- In **Terminal**, customize the cursor, colors, scrollback and clipboard access.
+- In **Terminal**, customize the cursor, colors, scrollback and clipboard access, and whether bold text is drawn in bright colors.
 - Under **Agents → Project tools**, check, add, remove or sign in to Claude Code's MCP servers for a folder. Checking starts the servers.
 - Oyakata uses the system proxy for update checks, usage counts, the usage bar and the in-app browser.
 - On Windows, you can override the system proxy with `HTTPS_PROXY`, `HTTP_PROXY` or `ALL_PROXY`, in that order. Use `NO_PROXY` to list hosts to bypass.

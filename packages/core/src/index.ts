@@ -928,6 +928,16 @@ function usableLayout(raw: unknown): LayoutNode | null {
   return new Set(ids).size === ids.length && panesOf(layout).length > 0 ? layout : null
 }
 
+/** A saved session's worktree, under whichever key it was written (see savedState); undefined unless it is whole. */
+export function savedWorktree(saved: { worktree?: unknown; existingWorktree?: unknown; worktreeOnBranch?: unknown }): SessionWorktree | undefined {
+  const { worktree, existingWorktree, worktreeOnBranch } = saved
+  return (
+    cleanWorktree(worktree) ??
+    cleanWorktree(existingWorktree && typeof existingWorktree === 'object' ? { ...existingWorktree, existing: true } : undefined) ??
+    cleanWorktree(worktreeOnBranch && typeof worktreeOnBranch === 'object' ? { ...worktreeOnBranch, keepsBranch: true } : undefined)
+  )
+}
+
 /**
  * The state as it is written to disk. A session's worktree that was there already (never to be
  * deleted with it) goes under `existingWorktree`, a key versions before it do not read: under
@@ -992,10 +1002,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
       if (useWorktree === true) out.useWorktree = true
     }
     // A worktree there already is saved under a key of its own (see savedState).
-    const cleanTree =
-      cleanWorktree(worktree) ??
-      cleanWorktree(existingWorktree && typeof existingWorktree === 'object' ? { ...existingWorktree, existing: true } : undefined) ??
-      cleanWorktree(worktreeOnBranch && typeof worktreeOnBranch === 'object' ? { ...worktreeOnBranch, keepsBranch: true } : undefined)
+    const cleanTree = savedWorktree({ worktree, existingWorktree, worktreeOnBranch })
     if (cleanTree) out.worktree = cleanTree
     // Flags are kept only as they are written: true.
     if (askedByAgent === true) out.askedByAgent = true

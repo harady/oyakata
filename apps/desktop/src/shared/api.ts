@@ -857,6 +857,7 @@ export interface OyakataApi {
   /** Discard a file's uncommitted changes. */
   discardChangeFile(folder: string, path: string, untracked: boolean): Promise<OperationResult>
   gitOperation(folder: string): Promise<GitOperation | null>
+  continueGitOperation(folder: string, kind: GitOperation['kind'], token: string): Promise<OperationResult>
   abortGitOperation(folder: string, kind: GitOperation['kind'], token: string): Promise<OperationResult>
   stageChangeFile(folder: string, stage: boolean, path: string, oldPath?: string): Promise<StageChangeResult>
   /** Stage one unstaged hunk, or unstage one staged hunk from the displayed revision. */
@@ -879,6 +880,8 @@ export interface OyakataApi {
   /** Fires (after writes settle) when the file behind an open preview changed on disk. */
   onHtmlPreviewChanged(listener: (token: string) => void): () => void
   /** A file of a session's folder as text to edit (see TextFile). */
+  /** Puts a dropped or pasted image beside a Markdown file; the link to it from there, or null. */
+  addDocumentImage(document: string, source: { path: string } | { data: Uint8Array; mime: string }): Promise<string | null>
   readTextFile(path: string): Promise<TextFile>
   /** Resolve a diff path to a file that still exists in this session's working folder. */
   changeFilePath(folder: string, path: string): Promise<string | null>
@@ -1226,6 +1229,8 @@ export interface OyakataApi {
   onVendorSession(listener: (sessionId: string, vendorSessionId: string) => void): () => void
   /** Shows the computer's notification for a session (it finished, or needs the user). */
   notify(note: { sessionId: string; title: string; body: string }): void
+  /** Plays one of the app's notification sounds at a volume in percent, to try it. */
+  playNotificationSound(sound: string, volume: number): void
   /** Puts the number of unread sessions on the taskbar button (`overlay` is its picture, a PNG data URL, for Windows). 0 takes it off. */
   setBadge(count: number, overlay: string | null, description: string): void
   /** A notification was clicked: the window is in front; show its session. */

@@ -9,7 +9,7 @@
 // as before: whatever writes it (the window, or this when no window does), they are written as
 // they are kept here (`withAttention`).
 
-import { attentionFrom, type CodexGoalChange, DelegatedTurns, notificationDelivery, vendorById, withAttentionMarks, type AppSettings, type AppState, type Attention, type AttentionMarks, type SessionStatus, type VendorId } from '@oyakata/core'
+import { attentionFrom, type CodexGoalChange, DelegatedTurns, notificationDelivery, parseRepositoryPreferences, projectMuted, savedWorktree, vendorById, withAttentionMarks, type AppSettings, type AppState, type Attention, type AttentionMarks, type Session, type SessionStatus, type VendorId } from '@oyakata/core'
 import { basename } from 'node:path'
 import type { SessionAnnouncement } from '../shared/api'
 
@@ -19,6 +19,8 @@ interface SessionFacts {
   vendor: VendorId
   createdAt: number
   cwd: string
+  /** The worktree it is in, which belongs to its repository's project. */
+  worktree: Session['worktree']
   archived: boolean
   draft: boolean
 }
@@ -77,7 +79,9 @@ export function startAttention(h: NonNullable<typeof hooks>): void {
 export function noteState(state: unknown): void {
   const s = state as { sessions?: unknown; settings?: unknown } | null
   if (!s || !Array.isArray(s.sessions)) return
+  // This is read before the state is checked: the preferences looked into here are checked as parseState does.
   settings = s.settings && typeof s.settings === 'object' ? (s.settings as AppSettings) : undefined
+  if (settings) settings = { ...settings, repositoryPreferences: parseRepositoryPreferences(settings.repositoryPreferences) }
   const seen = new Set<string>()
   let changed = false
   for (const x of s.sessions as Record<string, unknown>[]) {
@@ -91,6 +95,7 @@ export function noteState(state: unknown): void {
       vendor,
       createdAt: typeof x.createdAt === 'number' ? x.createdAt : Date.now(),
       cwd: typeof x.cwd === 'string' ? x.cwd : '',
+      worktree: savedWorktree(x),
       archived: x.archived === true,
       draft: x.draft === true,
     })
@@ -226,7 +231,7 @@ export function noteStatus(sessionId: string, before: SessionStatus, after: Sess
 
 function notifyOf(sessionId: string, session: SessionFacts, reason: Attention): void {
   const delivery = notificationDelivery(settings, reason)
-  if (!hooks || delivery === 'unread') return
+  if (!hooks || delivery === 'unread' || projectMuted(settings, session, process.platform)) return
   const now = Date.now()
   if (now - (lastNotified.get(sessionId) ?? 0) < NOTIFY_AGAIN_AFTER_MS) return
   lastNotified.set(sessionId, now)
