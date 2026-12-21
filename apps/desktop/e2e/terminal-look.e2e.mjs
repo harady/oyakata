@@ -79,6 +79,14 @@ try {
   const before = await drawn()
   check('by default: the usual font, a block cursor', /Cascadia Mono/.test(before.font) && before.cursor === 'xterm-cursor-block', JSON.stringify(before))
 
+  // Bold red text, printed in two halves so that the command line itself does not match.
+  await page.locator('.pane .xterm').first().click()
+  await page.keyboard.type(`node -e "process.stdout.write('\\x1b[1;31mBOLD'+'PROBE\\x1b[0m\\n')"`)
+  await page.keyboard.press('Enter')
+  /** The classes the printed bold text is drawn with: xterm-fg-1 is red, xterm-fg-9 bright red. */
+  const boldClasses = () => page.evaluate(() => [...document.querySelectorAll('.pane .xterm-rows span')].find((s) => s.textContent.startsWith('BOLDPROBE'))?.className ?? '')
+  check('bold red text is drawn in bright red', await until(async () => /\bxterm-fg-9\b/.test(await boldClasses())), await boldClasses())
+
   const dialog = page.locator('.settings')
   const openTerminalSettings = async () => {
     await page.getByRole('button', { name: 'Settings' }).first().click()
@@ -120,6 +128,7 @@ try {
   await page.keyboard.press('Escape')
   await sleep(500)
   const after = await drawn()
+  check('bold text turned off from bright colors is drawn in its own, at once', await until(async () => /\bxterm-fg-1\b/.test(await boldClasses())), await boldClasses())
   check('the terminal takes the font at once', /Consolas/.test(after.font), after.font)
   check('and the cursor', after.cursor === 'xterm-cursor-bar', after.cursor)
   check('a theme without a cursor color uses the foreground for the bar', after.cursorShadow?.includes('rgb(23, 23, 23)'), after.cursorShadow)
