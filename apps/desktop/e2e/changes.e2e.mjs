@@ -100,6 +100,9 @@ try {
 const local = join(userData, 'local')
 mkdirSync(local)
 git(local, 'init', '-q', '-b', 'main')
+// The app's own commits (continuing a merge) need an identity where the machine has none.
+git(local, 'config', 'user.name', 'Test')
+git(local, 'config', 'user.email', 'test@example.com')
 writeFileSync(join(local, 'a.txt'), 'a\n')
 git(local, 'add', 'a.txt')
 git(local, 'commit', '-q', '-m', 'first')
@@ -807,6 +810,29 @@ try {
     await until(page, async () => !await abortMerge.count()) &&
     git(localTree, 'ls-files', '--unmerged') === '' &&
     readFileSync(join(localTree, 'a.txt'), 'utf8').replace(/\r\n/g, '\n') === 'current text\n' && existsSync(join(localTree, nested)))
+  // Resolved and staged, a merge goes on from the panel with Git's own message.
+  try { git(localTree, 'merge', '--no-edit', 'main') } catch (error) {
+    if (error.status !== 1) throw error
+  }
+  const look = async () => {
+    await advancePageTime(page, 5_500)
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  }
+  await look()
+  await abortMerge.waitFor()
+  const continueMerge = frame.getByRole('button', { name: 'Continue merge' })
+  check('a merge with conflicts offers no continue', !await continueMerge.count())
+  const held = await page.evaluate((folder) => window.oyakata.gitOperation(folder), localTree)
+  check('a merge with conflicts cannot be continued', await page.evaluate(([folder, token]) =>
+    window.oyakata.continueGitOperation(folder, 'merge', token), [localTree, held.token]) === 'stale')
+  writeFileSync(join(localTree, 'a.txt'), 'resolved text\n')
+  git(localTree, 'add', 'a.txt')
+  await look()
+  await continueMerge.click()
+  check('continue merge commits the resolution',
+    await until(page, async () => !await abortMerge.count()) &&
+    git(localTree, 'log', '-1', '--format=%s').startsWith('Merge ') && git(localTree, 'rev-list', '--parents', '-1', 'HEAD').split(' ').length === 3)
+  git(localTree, 'reset', '-q', '--hard', 'HEAD^1')
   try { git(localTree, 'rebase', 'main') } catch (error) {
     if (error.status !== 1) throw error
   }
