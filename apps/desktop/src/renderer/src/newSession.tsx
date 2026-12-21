@@ -60,7 +60,8 @@ export function NewSessionPage(props: {
   worktreeDraft?: { name: string }
   session: Session
   attempt?: DraftWorktreeAttempt
-  defaultView: SessionView
+  /** How the settings have an agent start. */
+  defaultView: (vendor: VendorId) => SessionView
   defaultAgent: VendorId
   /** Folders of earlier sessions, most recent first. */
   folders: string[]
@@ -115,7 +116,7 @@ export function NewSessionPage(props: {
   const ref = useRef<HTMLTextAreaElement>(null)
   const label = vendorById(session.vendor).label
   const chat = canStartAsChat(session.vendor)
-  const primaryView = newSessionView(undefined, session.vendor, props.defaultView)
+  const primaryView = newSessionView(undefined, session.vendor, props.defaultView(session.vendor))
   const alternateView = primaryView === 'chat' ? 'terminal' : 'chat'
   const viewLabel = (view: SessionView) => view === 'chat' ? t('Start chat') : t('Start in the terminal')
   const shell = session.vendor === 'shell'

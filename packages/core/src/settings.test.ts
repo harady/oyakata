@@ -51,6 +51,8 @@ import {
   keepAwakeBlocker,
   parseEnvLines,
   setVendorEnv,
+  setVendorSessionView,
+  newSessionView,
   vendorEnv,
   type AppSettings,
   type AppState,
@@ -775,4 +777,16 @@ test('the built-in browser’s default zoom is one of the steps, and 100% is not
   for (const browserDefaultZoom of [1, 0, 6, 1.2, '1.25', null]) {
     assert.equal(parseSettings({ browserDefaultZoom }).browserDefaultZoom, undefined)
   }
+})
+
+test('one agent can start its sessions otherwise than the rest, and going back is not saved', () => {
+  const all = updateSettings(createInitialState(), { defaultSessionView: 'terminal' })
+  const one = setVendorSessionView(all, 'claude', 'chat')
+  assert.equal(newSessionView(one.settings, 'claude'), 'chat')
+  assert.equal(newSessionView(one.settings, 'codex'), 'terminal')
+  assert.equal(newSessionView(one.settings, 'claude', 'terminal'), 'terminal')
+  assert.equal(newSessionView(one.settings, 'shell'), 'terminal')
+  assert.deepEqual(parseSettings(JSON.parse(JSON.stringify(one.settings))).sessionViews, { claude: 'chat' })
+  assert.equal('sessionViews' in (setVendorSessionView(one, 'claude', undefined).settings ?? {}), false)
+  assert.equal(parseSettings({ sessionViews: { nobody: 'chat', codex: 'pane' } }).sessionViews, undefined)
 })
