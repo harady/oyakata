@@ -236,9 +236,15 @@ try {
   check('Windows draws the window buttons itself: the page draws none', process.platform !== 'win32' || (await page.locator('.window-buttons').count()) === 0)
   const modelChip = page.locator('.pane-foot .model-chip')
   const permChip = page.locator('.pane-foot .permission-chip')
+  // The terminal reports its mode independently of the model, on first start and after a restart.
+  const checkMode = async (name, mode) => {
+    await page.waitForFunction((expected) => document.querySelector('.pane-foot .permission-chip')?.innerText === expected, mode, { timeout: 15_000 }).catch(() => {})
+    const shown = await permChip.innerText()
+    check(name, shown === mode, shown)
+  }
   await page.waitForFunction(() => document.querySelector('.pane-foot .model-chip')?.textContent === 'Opus 5.5 · high', null, { timeout: 30_000 }).catch(() => {})
   check('the model chip shows the model and effort', (await modelChip.innerText()) === 'Opus 5.5 · high', await modelChip.innerText())
-  check('the permission chip shows the mode', (await permChip.innerText()) === 'Accept edits', await permChip.innerText())
+  await checkMode('the permission chip shows the mode', 'Accept edits')
   const chipBox = await permChip.boundingBox()
   const modelBox = await modelChip.boundingBox()
   const paneBox = await page.locator('.pane').boundingBox()
@@ -338,8 +344,7 @@ try {
   await shot('launch-4-permission-menu.png')
   await page.locator('.options-menu').getByRole('menuitemradio', { name: /Plan mode/ }).click()
   // Started again in it: the chip names it once the agent shows it.
-  await page.waitForFunction(() => document.querySelector('.pane-foot .permission-chip')?.innerText === 'Plan mode', null, { timeout: 15_000 }).catch(() => {})
-  check('the permission chip shows the new mode', (await permChip.innerText()) === 'Plan mode', await permChip.innerText())
+  await checkMode('the permission chip shows the new mode', 'Plan mode')
   await waitForLine('plan')
   lines = await termLines()
   check('the restart passes --permission-mode plan', lines[lines.indexOf('--permission-mode') + 1] === 'plan')
@@ -382,8 +387,7 @@ try {
   check('opening one menu closes the other', (await page.locator('.options-menu').count()) === 1)
   await page.keyboard.press('Escape')
   check('Escape closes the menu', (await page.locator('.options-menu').count()) === 0)
-  await page.waitForFunction(() => document.querySelector('.pane-foot .permission-chip')?.innerText === 'Plan mode', null, { timeout: 15_000 }).catch(() => {})
-  check('nothing changed', (await permChip.innerText()) === 'Plan mode', await permChip.innerText())
+  await checkMode('nothing changed', 'Plan mode')
   await shot('launch-5-after-change.png')
 
   // The sidebar groups sessions by project (folder); a project can be folded, and its ＋ starts a session there.

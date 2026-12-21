@@ -9,7 +9,7 @@
 // Runs hidden like layout.e2e.mjs. Stand-ins for Claude Code tell their turns through the app's real
 // hooks and their size through its real status line; "resting long" is seconds here
 // (OYAKATA_IDLE_COMPACT_MS), not the 55 minutes it is. Where nothing is to happen, it waits twice
-// as long as the same thing took where it did happen, on this computer and in this run.
+// as long as the first compaction took to start, or twice the idle threshold if that check failed.
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
@@ -191,9 +191,15 @@ try {
   cue('s_other', 'turn, size 400000, compacts-idle')
   const begun = Date.now()
   cue('s_big', 'size 300000, turn')
-  check('a large conversation resting long is compacted, with /compact alone', await until(() => entered('s_big').includes('/compact'), RESTED_LONG_MS + 15_000), JSON.stringify(entered('s_big')))
-  const longEnough = 2 * (Date.now() - begun)
-  check('the compaction ends', await until(() => pastes('s_big').includes('#over'), 25_000))
+  const started = await until(() => entered('s_big').includes('/compact'), RESTED_LONG_MS + 15_000)
+  check('a large conversation resting long is compacted, with /compact alone', started, JSON.stringify(entered('s_big')))
+  // Keep a failed start from multiplying its timeout across the remaining checks.
+  const longEnough = 2 * (started ? Date.now() - begun : RESTED_LONG_MS)
+  check('the compaction ends', started && (await until(() => pastes('s_big').includes('#over'), 25_000)))
+
+  // Watch the subagent during the same quiet interval. The stand-in records every command.
+  await until(async () => rests('Sub'), 20_000)
+  cue('s_sub', 'size 300000, subagent, turn')
   await sleep(longEnough)
   check('a small one is not', !entered('s_small').length, JSON.stringify(entered('s_small')))
   check('not again: it is small now', entered('s_big').length === 1, JSON.stringify(entered('s_big')))
@@ -201,9 +207,7 @@ try {
 
   // Not in the middle of a subagent's work: a large conversation at rest whose subagent still works
   // is left; once that ends, it is compacted.
-  await until(async () => rests('Sub'), 20_000)
-  cue('s_sub', 'size 300000, subagent, turn')
-  check('a subagent at work: not compacted', !(await until(() => entered('s_sub').includes('/compact'), longEnough + RESTED_LONG_MS)), JSON.stringify(entered('s_sub')))
+  check('a subagent at work: not compacted', !(await until(() => entered('s_sub').includes('/compact'), RESTED_LONG_MS)), JSON.stringify(entered('s_sub')))
   cue('s_sub', 'subagent-stop')
   check('once it ends, it is compacted', await until(() => entered('s_sub').includes('/compact'), RESTED_LONG_MS + 15_000), JSON.stringify(entered('s_sub')))
 
@@ -213,8 +217,9 @@ try {
   await until(async () => rests('Bg'), 20_000)
   cue('s_bg', 'size 300000, background')
   check('working in the background is shown so', await until(async () => /background/i.test((await statusOf('Bg')) ?? ''), 10_000), String(await statusOf('Bg')))
-  check('and resting long, it is compacted', await until(() => entered('s_bg').includes('/compact'), RESTED_LONG_MS + 15_000), JSON.stringify(entered('s_bg')))
-  check('the compaction ends', await until(() => pastes('s_bg').includes('#over'), 25_000))
+  const bgStarted = await until(() => entered('s_bg').includes('/compact'), RESTED_LONG_MS + 15_000)
+  check('and resting long, it is compacted', bgStarted, JSON.stringify(entered('s_bg')))
+  check('the compaction ends', bgStarted && (await until(() => pastes('s_bg').includes('#over'), 25_000)))
   const toBg = await as('s_small', 'session', 'send', '--to', 'Bg', '--message', 'after the background compaction')
   check('a message after it goes in', toBg.ok && (await until(() => entered('s_bg').some((p) => p.includes('after the background compaction')), 10_000)), JSON.stringify([toBg, entered('s_bg').map((p) => p.slice(0, 40))]))
   await sleep(2 * RESTED_LONG_MS)
