@@ -883,6 +883,8 @@ export interface OyakataApi {
   /** Resolve a diff path to a file that still exists in this session's working folder. */
   changeFilePath(folder: string, path: string): Promise<string | null>
   fileEditorDiff(path: string): Promise<ChangePatch | null>
+  /** Who last changed each line of a file; null where it is not said (outside Git, too large, filtered). */
+  fileEditorBlame(path: string): Promise<import('@oyakata/core').BlameRow[] | null>
   createFolderEntry(folder: string, sub: string, name: string, directory: boolean): Promise<CreateFolderEntryReply>
   /** Gives the entry at `path` (from the folder's top, with `/`) another name in its folder; never over one there. */
   renameFolderEntry(folder: string, path: string, name: string): Promise<RenameFolderEntryReply>

@@ -11,6 +11,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { pathToFileURL } from 'node:url'
 import { shell, type IpcMain, type WebContents } from 'electron'
 import { copyName, insidePath, isNetworkPath, isPdfFile, isProtectedFile, runsWhenOpened, sortEntries, type CopiedIn, type FolderEntry, type FolderListing, type SavedFile, type TextFile } from '@oyakata/core'
+import { fileBlame } from './blame'
 import { changeDiff, folderOk, gitIn, repoOf, sessionFolderHolding, staysInsideFolder } from './changes'
 import { isFullPath } from './pathChecks'
 import { readBoundedFile } from './readBoundedFile'
@@ -189,6 +190,14 @@ async function fileEditorDiff(path: unknown) {
   if (!folder || !await fileInSession(path, folder)) return null
   const repo = await repoOf(folder)
   return repo ? changeDiff(folder, 'uncommitted', relative(repo.top, path).split(sep).join('/')) : null
+}
+
+async function fileEditorBlame(path: unknown) {
+  if (typeof path !== 'string') return null
+  const folder = sessionFolderHolding(path)
+  if (!folder || !await fileInSession(path, folder)) return null
+  const repo = await repoOf(folder)
+  return repo ? fileBlame(folder, relative(repo.top, path).split(sep).join('/')) : null
 }
 
 /** The real location must stay inside the session, including all directory links on the way. */
@@ -494,6 +503,7 @@ export function registerFileIpc(ipcMain: IpcMain): void {
   ipcMain.handle('files:read', (_e, path: unknown) => readTextFile(path))
   ipcMain.handle('files:change-path', (_e, folder: unknown, path: unknown) => changeFilePath(folder, path))
   ipcMain.handle('files:editor-diff', (_e, path) => fileEditorDiff(path))
+  ipcMain.handle('files:editor-blame', (_e, path) => fileEditorBlame(path))
   ipcMain.handle('files:create-entry', (_e, folder, sub, name, directory) => createFolderEntry(folder, sub, name, directory))
   ipcMain.handle('files:rename-entry', (_e, folder, path, name) => renameFolderEntry(folder, path, name))
   ipcMain.handle('files:trash-entry', (_e, folder, path) => trashFolderEntry(folder, path))

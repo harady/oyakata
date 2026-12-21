@@ -939,6 +939,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Toggle Markdown preview (Ctrl+Shift+M)': 'Markdown の原文とプレビューを切り替える（Ctrl+Shift+M）',
   'File editor options': 'ファイルエディターのオプション',
   'Show changes on disk': '保存済みの差分を表示',
+  'Inline Git blame': 'Git blame を行内に表示',
   'Changes on disk': '保存済みの差分',
   'No text changes to display.': '表示できるテキストの差分はありません。',
   'Editor minimap': 'エディターのミニマップ',

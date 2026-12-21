@@ -819,6 +819,8 @@ button.p-branch:hover { text-decoration: underline; }
 .file-editor-box { flex: 1; min-height: 0; }
 .file-editor-box.hidden { display: none; }
 .file-editor-diff { flex: 1; overflow: auto; padding: 6px; }
+/* Who last changed the cursor's line, after it. */
+.editor-blame { color: var(--muted); opacity: .75; font-style: italic; }
 .file-preview { flex: 1; min-height: 0; overflow: auto; padding: 12px 18px; color: var(--ink); overflow-wrap: anywhere; }
 .document-image { display: inline-block; min-width: 1px; min-height: 1px; }
 .notebook-cell { padding: 10px 0; border-bottom: 1px solid var(--line); }

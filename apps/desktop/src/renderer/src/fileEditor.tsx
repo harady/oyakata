@@ -3,6 +3,7 @@ import type { FileLinkPosition } from '@oyakata/core'
 import { createPortal } from 'react-dom'
 import { keysForPlatform, isProtectedFile, pressesShortcut } from '@oyakata/core'
 import { ChipMenu, MenuItem } from './agents'
+import { inlineBlame, setInlineBlame, showBlame } from './editorBlame'
 import { autoSave, EditorDocument, setAutoSave } from './editorDocument'
 import type * as Monaco from 'monaco-editor/editor/editor.api'
 import type { FileContentMatch } from '../../shared/api'
@@ -135,6 +136,7 @@ export function FileEditor(props: {
   const [outline, setOutline] = useState(true)
   const [findRequest, setFindRequest] = useState<number | null>(null)
   const [showChanges, setShowChanges] = useState(false)
+  const [blame, setBlame] = useState(inlineBlame)
   const box = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'binary' | 'large' | 'unreadable'>('loading')
   const [doc, setDoc] = useState<EditorDocument | null>(null)
@@ -194,6 +196,14 @@ export function FileEditor(props: {
     })()
     return () => { live = false; cancelAnimationFrame(frame) }
   }, [jump, complete, state, doc])
+  useEffect(() => {
+    const editor = activeEditor.current
+    if (!blame || !doc || !editor) return
+    let stop = () => {}
+    let live = true
+    void loadMonaco().then((api) => { if (live) stop = showBlame(api, editor, path) })
+    return () => { live = false; stop() }
+  }, [blame, doc, path])
   const [dirty, setDirty] = useState(false)
   // How the file's lines end (as it was read: the editor keeps them as they are, and saves them so).
   const [crlf, setCrlf] = useState(false)
@@ -433,6 +443,11 @@ export function FileEditor(props: {
               )}
               <MenuItem toggle label={t('Auto save')} checked={automatic} onPick={() => {
                 setAutoSave(!automatic)
+                close()
+              }} />
+              <MenuItem toggle label={t('Inline Git blame')} checked={blame} onPick={() => {
+                setInlineBlame(!blame)
+                setBlame(!blame)
                 close()
               }} />
               <MenuItem toggle label={t('Show changes on disk')} checked={showChanges} onPick={() => {
