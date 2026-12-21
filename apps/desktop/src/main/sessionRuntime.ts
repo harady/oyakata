@@ -31,6 +31,7 @@ import { AGENT_VENDORS, codexGuidePointer, hookSetup, lastContext, lastStatusLin
 import { quitState } from './quit'
 import { shellFor, withoutShell } from './shellLaunch'
 import { recordCodexRateLimits } from './usage'
+import { noteTerminalOutput } from './terminalHistory'
 import { terminalOutput } from './viewers'
 import { sameFolder, worktreeForSetup } from './worktrees'
 
@@ -431,6 +432,7 @@ export function createSessionRuntime() {
             markTails.delete(req.sessionId)
           } else markTails.set(req.sessionId, read.tail)
         }
+        noteTerminalOutput(req.sessionId, data, again)
         terminalOutput(req.sessionId, data, again, size)
       })
       p.onStatus((status) => {

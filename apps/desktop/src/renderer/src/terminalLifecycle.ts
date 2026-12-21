@@ -9,6 +9,7 @@ import {
   folderTrustedHere,
   FOLDER_NOT_TRUSTED,
   SKIPPING_NOT_ALLOWED,
+  terminalHistoryEnd,
   windowsShellCommand,
   conversationIdFromHook,
   claudeStreamPlan,
@@ -230,6 +231,22 @@ export function ensure(session: Session): Entry {
   return entry
 }
 
+/**
+ * What a terminal printed before the app, the session host or the computer was restarted, drawn
+ * above its new start once in this run (see the main process's terminalHistory.ts). It is drawn at
+ * the size it was printed at, and what the terminal would answer in it goes nowhere.
+ */
+async function restoreHistory(id: string, d: Drawing): Promise<void> {
+  const history = await window.oyakata.terminalHistory(id).catch(() => null)
+  if (!history) return
+  d.replaying = true
+  if (history.size && (d.term.cols !== history.size.cols || d.term.rows !== history.size.rows)) d.term.resize(history.size.cols, history.size.rows)
+  const label = t('Restored output, saved {time}', { time: new Date(history.savedAt).toLocaleString() })
+  await new Promise<void>((done) => d.term.write(history.text + terminalHistoryEnd(label), done))
+  d.replaying = false
+  safeFit(d)
+}
+
 export async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   e.starting = true
   e.stream = runsChatOnly(session)
@@ -279,6 +296,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     await startStream(session, e)
     return
   }
+  await restoreHistory(session.id, d)
   const plan = planLaunch(session, crypto.randomUUID(), {
     sessions: sessionsSource(),
     command: vendorCommand(settingsSource(), session.vendor),

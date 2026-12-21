@@ -22,6 +22,7 @@ import { leaveSessionHost, sessionHostRunning, stopSessionHostAndWait } from './
 import { keepMailForNextStart } from './sessionMail'
 import { stopBotWakes } from './botWakes'
 import { stopLookArounds } from './lookAround'
+import { saveTerminalHistoryNow } from './terminalHistory'
 import { stopTray } from './tray'
 import { stopUpdater } from './updater'
 import { showWindow } from './windowManager'
@@ -283,6 +284,7 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     if (hostState.left) {
       // The host's endpoint stays with it: the Grok relay's note of it too.
       writeStateNow()
+    saveTerminalHistoryNow()
       stopTray()
       ptys.clear()
       leaveAll()
@@ -301,6 +303,7 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     // files held by it. Quitting goes on once it has ended (or after a few seconds).
     if (sessionHostRunning()) return waitFor(stopSessionHostAndWait(HOST_END_WAIT_MS))
     writeStateNow()
+    saveTerminalHistoryNow()
     stopTray()
     for (const p of ptys.values()) p.kill()
     ptys.clear()

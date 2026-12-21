@@ -55,6 +55,7 @@ import { finishFileSaves, HOST_END_WAIT_MS, hostState, quitAfterFileSaves, resta
 import { lookNow as lookAtScheduledTasks } from '../scheduledTasks'
 import { claudeMessageName, grokRecordSaid, userEnv } from '../sessionHooks'
 import { adoptable, foundTerminalPids, keepOnlySessions } from '../sessionHost'
+import { keepTerminalHistoryOf, takeTerminalHistory } from '../terminalHistory'
 import { mailNotStartedAgain } from '../sessionMail'
 import { agentEndedHere, createSessionRuntime, killSession, sleepHiddenWorktree, stopSession } from '../sessionRuntime'
 import { findGitBash, hasWindowsWslShell } from '../shellLaunch'
@@ -650,8 +651,11 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     if (typeof sessionId === 'string' && !pendingApprovals().some((r) => r.sessionId === sessionId)) ptys.get(sessionId)?.approvalAnswered()
   })
   ipcMain.on('host:keep-only', (_e, ids: unknown) => {
-    if (Array.isArray(ids) && ids.every((id) => typeof id === 'string')) void keepOnlySessions(ids)
+    if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) return
+    void keepOnlySessions(ids)
+    keepTerminalHistoryOf(ids)
   })
+  ipcMain.handle('terminal:history', (_e, sessionId: unknown) => takeTerminalHistory(sessionId))
 
   ipcMain.on('cli:reply', (_e, id: unknown, reply: unknown) => cliAnswered(id, reply))
   ipcMain.handle('claude:names', () => currentClaudeNames())
