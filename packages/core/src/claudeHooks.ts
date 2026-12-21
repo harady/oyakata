@@ -4,7 +4,9 @@
 // and passes it with `claude --settings <file>`. The file only adds HTTP hooks
 // that post each event to a local endpoint in the app. The user's own
 // settings files are never modified, and settings given with `--settings`
-// are merged with them, so the user's own hooks keep working.
+// are merged with them, so the user's own hooks keep working. A `--settings`
+// in the user's command is not merged with it (the last one holds whole), so
+// its contents are laid under the app's (see withUserClaudeSettings).
 
 import type { AgentHookEvent } from './status.ts'
 
@@ -141,4 +143,48 @@ export function sessionEnv(env: Record<string, string | undefined>): Record<stri
     if (value !== undefined && !PARENT_SESSION_VARS.has(key)) out[key] = value
   }
   return out
+}
+
+/**
+ * The value of the last `--settings` among a Claude Code command's words (its own settings: a
+ * file, or JSON written out), or undefined. Only the last holds (checked with 2.1.353).
+ */
+export function claudeSettingsArg(words: readonly string[]): string | undefined {
+  let value: string | undefined
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i]!
+    if (word === '--settings' && i + 1 < words.length) value = words[++i]
+    else if (word.startsWith('--settings=')) value = word.slice('--settings='.length)
+  }
+  return value
+}
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const listOf = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
+
+/**
+ * The app's settings for a session laid over the ones a `--settings` of the user's command gives
+ * (`user`, as read). Claude Code takes only the last `--settings`, which is the app's: the user's
+ * values are kept in it. The hooks of both run, their permission lists are joined, and where both
+ * set a value (the status line, which runs the user's own; fast mode, as chosen) the app's holds.
+ */
+export function withUserClaudeSettings(user: unknown, ours: Record<string, unknown>): Record<string, unknown> {
+  if (!isPlainObject(user)) return ours
+  const merged: Record<string, unknown> = { ...user, ...ours }
+  if (isPlainObject(user.hooks) || isPlainObject(ours.hooks)) {
+    const theirs = isPlainObject(user.hooks) ? user.hooks : {}
+    const mine = isPlainObject(ours.hooks) ? ours.hooks : {}
+    const hooks: Record<string, unknown> = {}
+    for (const name of new Set([...Object.keys(theirs), ...Object.keys(mine)])) hooks[name] = [...listOf(theirs[name]), ...listOf(mine[name])]
+    merged.hooks = hooks
+  }
+  if (isPlainObject(user.permissions) && isPlainObject(ours.permissions)) {
+    const permissions: Record<string, unknown> = { ...user.permissions, ...ours.permissions }
+    for (const key of ['allow', 'additionalDirectories']) {
+      const joined = [...listOf(user.permissions[key]), ...listOf(ours.permissions[key])]
+      if (joined.length) permissions[key] = [...new Set(joined)]
+    }
+    merged.permissions = permissions
+  }
+  return merged
 }
