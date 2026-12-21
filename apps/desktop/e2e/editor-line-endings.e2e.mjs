@@ -23,6 +23,10 @@ const windows = join(work, 'windows.txt')
 const unix = join(work, 'unix.txt')
 writeFileSync(windows, 'one\r\ntwo\r\n')
 writeFileSync(unix, 'one\ntwo\n')
+const json = join(work, 'data.json')
+const script = join(work, 'code.ts')
+writeFileSync(json, '{"a":1,"b":[2]}\n')
+writeFileSync(script, 'const a={b:1}\n')
 
 writeFileSync(
   join(userData, 'state.json'),
@@ -98,6 +102,22 @@ try {
     readFileSync(unix, 'utf8') === 'one\r\ntwo\r\nthree\r\nfour more\r\n'), JSON.stringify(readFileSync(unix, 'utf8')))
   check('the open buffer has the same final newline as disk', await until(page, async () =>
     await page.locator('.pane .file-editor .view-lines .view-line').count() === 5))
+
+  // Format on save: a save asked for formats the file, auto save leaves the text as typed.
+  await page.getByRole('button', { name: 'Settings' }).first().click()
+  await settings.getByRole('checkbox', { name: 'Format on save' }).check()
+  await settings.getByRole('button', { name: 'Close settings' }).click()
+  await row('data.json').dblclick()
+  await page.locator('.pane .file-editor .view-lines').filter({ hasText: '"a"' }).click()
+  await page.keyboard.press(command('Control+End'))
+  await page.keyboard.type(' ')
+  check('auto save leaves the text as it is', await until(page, async () => readFileSync(json, 'utf8') === '{"a":1,"b":[2]}\n '), JSON.stringify(readFileSync(json, 'utf8')))
+  await page.keyboard.press(command('Control+S'))
+  check('saved by hand, JSON is formatted, even after auto save', await until(page, async () => /^\{\n +"a": 1,\n +"b": \[/.test(readFileSync(json, 'utf8'))), JSON.stringify(readFileSync(json, 'utf8')))
+  await row('code.ts').dblclick()
+  await page.locator('.pane .file-editor .view-lines').filter({ hasText: 'const' }).click()
+  await page.keyboard.press(command('Control+S'))
+  check('and TypeScript', await until(page, async () => readFileSync(script, 'utf8') === 'const a = { b: 1 }\n'), JSON.stringify(readFileSync(script, 'utf8')))
 } finally {
   await app.close().catch(() => {})
 }

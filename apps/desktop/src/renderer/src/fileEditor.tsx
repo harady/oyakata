@@ -429,7 +429,7 @@ export function FileEditor(props: {
       sync()
       setDoc(file)
       setState('ready')
-      editor.addCommand(api.KeyMod.CtrlCmd | api.KeyCode.KeyS, () => file.save())
+      editor.addCommand(api.KeyMod.CtrlCmd | api.KeyCode.KeyS, () => void file.saveByHand())
       editor.addCommand(api.KeyMod.Alt | api.KeyCode.KeyZ, () => toggleWrap())
       // Go to line and Reference selection answer to the keys chosen in the shortcut sheet, so the
       // editor reads the key presses itself instead of binding fixed keys.
@@ -534,7 +534,7 @@ export function FileEditor(props: {
       {doc && (problem || (!automatic && dirty)) && (
         <div className="file-editor-bar" role={problem ? 'alert' : 'status'}>
           <span>{message}</span>
-          <button className="mini" onClick={() => doc.save(conflict)}>
+          <button className="mini" onClick={() => void doc.saveByHand(conflict)}>
             {conflict ? t('Keep my edits (overwrite)') : t('Save')}
           </button>
           <button className="mini" onClick={() => doc.refresh(true)}>

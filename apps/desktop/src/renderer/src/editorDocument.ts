@@ -1,8 +1,9 @@
 // A file has one buffer and one queue of disk operations, even when several panes show it.
 // Only an unsaved buffer is kept when the last editor goes away.
 import type * as Monaco from 'monaco-editor/editor/editor.api'
-import type { TextFile } from '@oyakata/core'
+import { isProtectedFile, type TextFile } from '@oyakata/core'
 import type { FileContentMatch } from '../../shared/api'
+import { formattingChanges } from './editorFormat'
 import { loadItem, saveItem } from './storage'
 
 type Contents = Extract<TextFile, { text: string }>
@@ -16,6 +17,14 @@ let finalNewline = false
 export function setEditorFinalNewline(enabled: boolean): void {
   finalNewline = enabled
 }
+let formatOnSave = false
+
+export function setEditorFormatOnSave(enabled: boolean): void {
+  formatOnSave = enabled
+}
+
+/** A formatter that does not answer keeps a save waiting no longer than this. */
+const FORMAT_WAIT = 5000
 
 function applyAutoSave() {
   automatic = loadItem(preference) !== 'off'
@@ -101,7 +110,7 @@ export class EditorDocument {
 
   private lineEnds: typeof Monaco.editor.EndOfLineSequence
 
-  constructor(api: typeof Monaco, private path: string, read: Contents) {
+  constructor(private api: typeof Monaco, private path: string, read: Contents) {
     this.lineEnds = api.editor.EndOfLineSequence
     this.known = read.text
     this.bom = read.bom === true
@@ -164,6 +173,30 @@ export class EditorDocument {
   modeChanged() {
     this.schedule()
     this.notify()
+  }
+
+  /** A save that was asked for (the key or the button): formatted first where the settings say. */
+  async saveByHand(overwrite = false) {
+    if (formatOnSave && !isProtectedFile(this.path) && (overwrite || this.problem !== 'changed')) await this.format()
+    if (!this.model.isDisposed()) this.save(overwrite)
+  }
+
+  /** Text typed while the formatter is at work is left as typed. */
+  private async format() {
+    const version = this.model.getVersionId()
+    const changes = await Promise.race([
+      formattingChanges(this.api, this.model, this.path),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), FORMAT_WAIT)),
+    ]).catch(() => null)
+    if (!changes?.length || this.model.isDisposed() || this.model.getVersionId() !== version) return
+    const edits = changes.map(({ start, end, text }) => {
+      const from = this.model.getPositionAt(start)
+      const to = this.model.getPositionAt(end)
+      return { range: { startLineNumber: from.lineNumber, startColumn: from.column, endLineNumber: to.lineNumber, endColumn: to.column }, text }
+    })
+    this.model.pushStackElement()
+    this.model.pushEditOperations([], edits, () => null)
+    this.model.pushStackElement()
   }
 
   save(overwrite = false) {

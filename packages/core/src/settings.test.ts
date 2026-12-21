@@ -776,3 +776,10 @@ test('the built-in browser’s default zoom is one of the steps, and 100% is not
     assert.equal(parseSettings({ browserDefaultZoom }).browserDefaultZoom, undefined)
   }
 })
+
+test('format on save is off until turned on, and off is not saved', () => {
+  const on = updateSettings(createInitialState(), { editorFormatOnSave: true })
+  assert.equal(parseSettings(JSON.parse(JSON.stringify(on.settings))).editorFormatOnSave, true)
+  assert.equal('editorFormatOnSave' in (updateSettings(on, { editorFormatOnSave: false }).settings ?? {}), false)
+  assert.equal(parseSettings({ editorFormatOnSave: 'yes' }).editorFormatOnSave, undefined)
+})

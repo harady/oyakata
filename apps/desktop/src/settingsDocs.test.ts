@@ -74,6 +74,7 @@ test('each saved setting is in the document, or listed here as not on the settin
     editorFontFamily: 'Editor font',
     editorMinimap: 'Editor minimap',
     editorFinalNewline: 'Insert final newline on save',
+    editorFormatOnSave: 'Format on save',
     terminalFontSize: 'Terminal text size',
     terminalColorTheme: 'Terminal color theme',
     terminalPalettes: 'Import theme',

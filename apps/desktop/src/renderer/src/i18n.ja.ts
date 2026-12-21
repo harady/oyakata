@@ -954,6 +954,8 @@ export const ja: Readonly<Record<string, string>> = {
   'No text changes to display.': '表示できるテキストの差分はありません。',
   'Editor minimap': 'エディターのミニマップ',
   'Insert final newline on save': '保存時に末尾の改行を補う',
+  'Format on save': '保存時にフォーマット',
+  'For JSON, CSS, HTML, JavaScript and TypeScript, with the editor’s own formatters. It formats when you press Ctrl+S or Save; auto save leaves the text as it is.': 'JSON、CSS、HTML、JavaScript、TypeScript を、エディター内蔵のフォーマッターで整えます。Ctrl+S または「保存」を押したときに実行し、自動保存では変えません。',
   'New file…': '新規ファイル…',
   'New folder…': '新規フォルダー…',
   'New file': '新規ファイル',
