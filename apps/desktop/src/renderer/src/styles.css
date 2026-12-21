@@ -227,7 +227,7 @@ button { cursor: pointer; }
 .project-badge.circle { border-radius: 50%; }
 .project-badge.diamond { transform: rotate(45deg); }
 /* Wider than a shape, with the same center and the same room taken, so the name stays where it was. */
-.project-badge.text { flex-basis: 16px; height: 14px; margin: 0 -2px; overflow: hidden; border-radius: 3px; font-size: 9px; font-weight: 700; line-height: 14px; text-align: center; white-space: nowrap; }
+.project-badge.text { flex-basis: 16px; height: 14px; margin: 0 -2px; overflow: hidden; border-radius: 3px; font-size: 8px; font-weight: 700; line-height: 14px; text-align: center; white-space: nowrap; }
 .project-badge.emoji { font-size: 11px; }
 @media (forced-colors: active) { .project-badge { outline: 1px solid ButtonText; } }
 .project-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
