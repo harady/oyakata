@@ -45,6 +45,8 @@ const KEPT_MS = 5000
 // A view that is put in no window: it is not counted among the app's windows.
 let player: { view: WebContentsView; ready: Promise<void> } | null = null
 let letGo: ReturnType<typeof setTimeout> | undefined
+/** Sounds still being played: the page is let go only when there is none. */
+let playing = 0
 
 async function play(sound: NotificationSound, volume: number): Promise<void> {
   clearTimeout(letGo)
@@ -55,16 +57,24 @@ async function play(sound: NotificationSound, volume: number): Promise<void> {
     player = { view, ready: view.webContents.loadURL('about:blank') }
   }
   const { view, ready } = player
-  await ready
-  await view.webContents.executeJavaScript(`(${PLAY})(${JSON.stringify(TONES[sound])}, ${volume / 100})`, true)
-  if (hiddenWindow) {
-    const tested = globalThis as { oyakataTestPlayedSounds?: unknown[] }
-    tested.oyakataTestPlayedSounds = [...(tested.oyakataTestPlayedSounds ?? []), { sound, volume }]
+  playing++
+  try {
+    await ready
+    await view.webContents.executeJavaScript(`(${PLAY})(${JSON.stringify(TONES[sound])}, ${volume / 100})`, true)
+    if (hiddenWindow) {
+      const tested = globalThis as { oyakataTestPlayedSounds?: unknown[] }
+      tested.oyakataTestPlayedSounds = [...(tested.oyakataTestPlayedSounds ?? []), { sound, volume }]
+    }
+  } finally {
+    playing--
+    clearTimeout(letGo)
+    if (!playing) {
+      letGo = setTimeout(() => {
+        if (player?.view === view) player = null
+        if (!view.webContents.isDestroyed()) view.webContents.close()
+      }, KEPT_MS)
+    }
   }
-  letGo = setTimeout(() => {
-    if (player?.view === view) player = null
-    if (!view.webContents.isDestroyed()) view.webContents.close()
-  }, KEPT_MS)
 }
 
 /** Plays a sound at a volume in percent, to try it in the settings or for a notification. */
