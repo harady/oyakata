@@ -26,6 +26,7 @@ import {
   archivesFinishedPullRequests,
   hidesDetachedWorktrees,
   notificationDelivery,
+  NOTIFICATION_SOUNDS,
   newSessionDefaults,
   setNewSessionDefaults,
   setShellCommand,
@@ -352,6 +353,8 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
   const theme = themeSetting(props.settings)
   const language = languageSetting(props.settings)
   const chatText = chatTextSize(props.settings)
+  const soundVolume = props.settings?.notificationVolume ?? 100
+  const trySound = (volume: number) => window.oyakata.playNotificationSound(props.settings?.notificationSound ?? '', volume)
   return (
     <>
       <h2>{t('General')}</h2>
@@ -467,6 +470,44 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
               </select>
             </label>
           ))}
+          <label className="check">
+            {t('Notification sound')}
+            <select
+              aria-label={t('Notification sound')}
+              value={props.settings?.notificationSound ?? ''}
+              onChange={(e) => {
+                const sound = e.target.value
+                props.update((s) => updateSettings(s, { notificationSound: sound }))
+                if (sound) window.oyakata.playNotificationSound(sound, soundVolume)
+              }}
+            >
+              <option value="">{t('System default')}</option>
+              {NOTIFICATION_SOUNDS.map((sound) => (
+                <option key={sound.id} value={sound.id}>{t(sound.label)}</option>
+              ))}
+            </select>
+          </label>
+          {props.settings?.notificationSound && (
+            <label className="check">
+              {t('Sound volume')}
+              <input
+                type="range"
+                min="0"
+                max="100"
+                step="5"
+                aria-label={t('Sound volume')}
+                value={soundVolume}
+                onChange={(e) => {
+                  const volume = Number(e.target.value)
+                  props.update((s) => updateSettings(s, { notificationVolume: volume }))
+                }}
+                onPointerUp={(e) => trySound(Number(e.currentTarget.value))}
+                onKeyUp={(e) => trySound(Number(e.currentTarget.value))}
+              />
+              <span aria-hidden="true">{soundVolume}%</span>
+              <button type="button" onClick={() => trySound(soundVolume)}>{t('Play sound')}</button>
+            </label>
+          )}
         </div>
       </SettingRow>
       <OpenAtLoginSetting />

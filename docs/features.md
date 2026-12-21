@@ -131,6 +131,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Check the tab or sidebar to see who is working, needs approval or is waiting for you. When an agent reports no status, Oyakata [estimates it from terminal activity](how-agents-run.md).
 - Expand a session's subagents to see what each one did.
 - If an agent needs you or finishes while you're elsewhere, you get a notification and the session turns bold.
+- Under **Settings → General → Notifications**, choose the **Notification sound** and its volume, or keep your computer's own.
 
 ### Your turn
 

@@ -339,6 +339,10 @@ export interface AppSettings {
   notifyFinished?: false | 'sound'
   /** When an agent needs the user: absent means the OS notification, false means the unread mark only. */
   notifyNeedsYou?: false | 'sound'
+  /** The sound of a notification. Missing means the computer's own. */
+  notificationSound?: NotificationSound
+  /** How loud that sound is, in percent. Missing means full. The computer's own is not changed. */
+  notificationVolume?: number
   /** Keys chosen for shortcuts in place of the ones the list gives. Missing means none were changed. */
   shortcutKeys?: ShortcutKeyChoices
   /** Serve the phone's page (see mobile.ts). Missing means no: it is opened only when asked. */
@@ -354,6 +358,25 @@ export interface AppSettings {
 export function notificationDelivery(settings: AppSettings | undefined, reason: 'finished' | 'needs-you'): 'system' | 'sound' | 'unread' {
   const choice = reason === 'finished' ? settings?.notifyFinished : settings?.notifyNeedsYou
   return choice === false ? 'unread' : choice === 'sound' ? 'sound' : 'system'
+}
+
+/** The sounds Oyakata makes itself (see the desktop app's notificationSound.ts). */
+export const NOTIFICATION_SOUNDS = [
+  { id: 'two-tone', label: 'Two tone' },
+  { id: 'ding', label: 'Ding' },
+  { id: 'blip', label: 'Blip' },
+  { id: 'bong', label: 'Bong' },
+] as const
+
+export type NotificationSound = (typeof NOTIFICATION_SOUNDS)[number]['id']
+
+export function isNotificationSound(value: unknown): value is NotificationSound {
+  return NOTIFICATION_SOUNDS.some((sound) => sound.id === value)
+}
+
+/** A volume in percent; anything else, and full, is left out. */
+function cleanNotificationVolume(value: unknown): number | undefined {
+  return typeof value === 'number' && value >= 0 && value < 100 ? Math.round(value) : undefined
 }
 
 export type UpdateChannel = 'stable' | 'latest'
@@ -908,6 +931,9 @@ export function updateSettings(
     /** A profile of the list for new tabs; empty or missing means the built-in one. */
     browserProfile?: string
     notifyNeedsYou?: boolean | 'sound'
+    /** A name not on the list means the computer's own sound. */
+    notificationSound?: string
+    notificationVolume?: number
     mobile?: boolean
     mobileRelay?: boolean
     language?: LanguageSetting
@@ -1051,6 +1077,15 @@ export function updateSettings(
     const choice = patch[key]
     if (choice === false || choice === 'sound') next[key] = choice
     else delete next[key]
+  }
+  if ('notificationSound' in patch) {
+    if (isNotificationSound(patch.notificationSound)) next.notificationSound = patch.notificationSound
+    else delete next.notificationSound
+  }
+  if ('notificationVolume' in patch) {
+    const volume = cleanNotificationVolume(patch.notificationVolume)
+    if (volume === undefined) delete next.notificationVolume
+    else next.notificationVolume = volume
   }
   if ('terminalClipboardWrites' in patch) {
     if (patch.terminalClipboardWrites === false) next.terminalClipboardWrites = false
@@ -1377,6 +1412,9 @@ export function parseSettings(raw: unknown): AppSettings {
   if (repositoryPreferences) settings.repositoryPreferences = repositoryPreferences
   if (isKeepAwakeMode(r.keepAwake) && r.keepAwake !== DEFAULT_KEEP_AWAKE) settings.keepAwake = r.keepAwake
   if (r.notifyFinished === false || r.notifyFinished === 'sound') settings.notifyFinished = r.notifyFinished
+  if (isNotificationSound(r.notificationSound)) settings.notificationSound = r.notificationSound
+  const notificationVolume = cleanNotificationVolume(r.notificationVolume)
+  if (notificationVolume !== undefined) settings.notificationVolume = notificationVolume
   if (r.terminalClipboardWrites === false) settings.terminalClipboardWrites = false
   if (r.terminalYenBackslash === true) settings.terminalYenBackslash = true
   if (r.sendWithModifierEnter === true) settings.sendWithModifierEnter = true
