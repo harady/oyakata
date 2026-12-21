@@ -92,6 +92,12 @@
   color-scheme: dark;
 }
 
+/* Added and removed, in the changes, the diffs and their counts. Blue and orange for those who
+ * do not tell red from green apart. */
+:root { --diff-add: var(--done); --diff-del: var(--ask); }
+:root[data-diff-colors='blue-orange'] { --diff-add: #1d4ed8; --diff-del: #a64b06; }
+:root[data-theme='dark'][data-diff-colors='blue-orange'] { --diff-add: #60a5fa; --diff-del: #fb923c; }
+
 @media (forced-colors: none) {
   :root[data-accent='blue'] {
     --accent: var(--run);
@@ -117,6 +123,15 @@ button { cursor: pointer; }
 
 .loading { padding: 24px; color: var(--muted); }
 .app { display: flex; flex-direction: column; height: 100%; }
+.session-announcements {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  pointer-events: none;
+}
 .archive-undo { position: fixed; inset-inline-end: 16px; bottom: 16px; z-index: 6; display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 32px); padding: 6px 8px 6px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px var(--shadow); font-size: 12px; }
 .archive-undo [role="status"] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -211,6 +226,9 @@ button { cursor: pointer; }
 .project-badge { order: -1; flex: 0 0 8px; height: 8px; margin: 0 2px; }
 .project-badge.circle { border-radius: 50%; }
 .project-badge.diamond { transform: rotate(45deg); }
+/* Wider than a shape, with the same center and the same room taken, so the name stays where it was. */
+.project-badge.text { flex-basis: 16px; height: 14px; margin: 0 -2px; overflow: hidden; border-radius: 3px; font-size: 8px; font-weight: 700; line-height: 14px; text-align: center; white-space: nowrap; }
+.project-badge.emoji { font-size: 11px; }
 @media (forced-colors: active) { .project-badge { outline: 1px solid ButtonText; } }
 .project-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .project-name.unread { color: var(--ink); font-weight: 750; }
@@ -371,8 +389,12 @@ button.p-branch:hover { text-decoration: underline; }
 .pane-main { flex: 1; min-height: 0; display: flex; }
 .pane-main > .pane-body, .pane-main > .chat { flex: 1; min-width: 0; }
 /* The changes of a session's branch (changes.tsx). */
-.changes-total .add, .changes-file .add { color: var(--done); }
-.changes-total .del, .changes-file .del { color: var(--ask); }
+.changes-total .add, .changes-file .add { color: var(--diff-add); }
+.changes-total .del, .changes-file .del { color: var(--diff-del); }
+.changes-branch { display: flex; margin: 0 0 6px; min-width: 0; }
+.changes-branch button { display: flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 12px; padding: 1px 4px; margin: 0 -4px; border-radius: 5px; cursor: pointer; }
+.changes-branch button:hover, .changes-branch button[aria-expanded='true'] { background: var(--off-soft); color: var(--ink); }
+.changes-branch span.loc-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .changes-total { margin: 0 0 8px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 /* The right sidebar: the files and the changes of the folder of the pane in use. */
 .right-side { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--side); }
@@ -413,8 +435,8 @@ button.p-branch:hover { text-decoration: underline; }
 .file-mark { flex-shrink: 0; font-size: 11px; font-weight: 700; }
 .file-link { flex-shrink: 0; padding: 0 4px; border-radius: 4px; background: var(--off-soft); color: var(--muted); font-size: 10px; }
 .file-row.mark-modified { color: var(--warn); }
-.file-row.mark-added, .file-row.mark-untracked { color: var(--done); }
-.file-row.mark-deleted { color: var(--ask); }
+.file-row.mark-added, .file-row.mark-untracked { color: var(--diff-add); }
+.file-row.mark-deleted { color: var(--diff-del); }
 .file-row.mark-deleted .file-name { text-decoration: line-through; }
 .file-row.mark-conflict { color: var(--ask); font-weight: 700; }
 .file-row.mark-ignored, .file-row.more { color: var(--muted); opacity: .7; }
@@ -610,8 +632,8 @@ button.p-branch:hover { text-decoration: underline; }
 .pr-file-row { display: flex; align-items: baseline; gap: 8px; width: 100%; border: 0; background: none; color: inherit; padding: 6px 0; text-align: left; cursor: pointer; }
 .pr-file-path { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .pr-file-status { color: var(--muted); font-size: 12px; }
-.pr-file-added { color: var(--done); font-variant-numeric: tabular-nums; }
-.pr-file-removed { color: var(--ask); font-variant-numeric: tabular-nums; }
+.pr-file-added { color: var(--diff-add); font-variant-numeric: tabular-nums; }
+.pr-file-removed { color: var(--diff-del); font-variant-numeric: tabular-nums; }
 .pr-files .diff-box { margin: 0 0 8px; }
 .pr-activity::backdrop { background: var(--backdrop); }
 .pr-land { width: min(440px, calc(100vw - 32px)); margin: 10vh auto 0; color: var(--ink); -webkit-app-region: no-drag; }
@@ -702,6 +724,11 @@ button.p-branch:hover { text-decoration: underline; }
 .browser-site-data::backdrop { background: var(--backdrop); }
 .browser-site-origin { overflow-wrap: anywhere; }
 .browser-site-cookies { display: flex; align-items: center; gap: 6px; }
+.browser-data-options { display: grid; gap: 10px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.browser-data-options label { display: flex; align-items: center; gap: 8px; }
+.browser-data-options label:first-child { justify-content: space-between; margin-bottom: 4px; }
+.browser-data-options label:has(input:disabled), .browser-data-options small { color: var(--muted); }
+.browser-data-options small { line-height: 1.5; }
 .browser-site-data footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .browser-page-size { width: min(360px, calc(100vw - 32px)); color: var(--ink); }
 .browser-page-size::backdrop { background: var(--backdrop); }
@@ -716,6 +743,7 @@ button.p-branch:hover { text-decoration: underline; }
 .agent-command { width: 260px; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); color: inherit; font-family: Consolas, monospace; }
 .agent-row .agent-note { margin: 2px 0 0; overflow-wrap: anywhere; }
 /* An agent's environment variables, under its command, folded away until some are set. */
+.agent-view { display: flex; width: fit-content; align-items: center; gap: 6px; margin: 4px 0 0; font-size: 12px; }
 .agent-env { margin: 4px 0 0; font-size: 12px; }
 .agent-env > summary { cursor: pointer; color: var(--muted); }
 .agent-env textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font-family: Consolas, monospace; font-size: 12px; resize: vertical; background: var(--panel); color: inherit; }
@@ -810,6 +838,8 @@ button.p-branch:hover { text-decoration: underline; }
 .file-editor-box { flex: 1; min-height: 0; }
 .file-editor-box.hidden { display: none; }
 .file-editor-diff { flex: 1; overflow: auto; padding: 6px; }
+/* Who last changed the cursor's line, after it. */
+.editor-blame { color: var(--muted); opacity: .75; font-style: italic; }
 .file-preview { flex: 1; min-height: 0; overflow: auto; padding: 12px 18px; color: var(--ink); overflow-wrap: anywhere; }
 .document-image { display: inline-block; min-width: 1px; min-height: 1px; }
 .notebook-cell { padding: 10px 0; border-bottom: 1px solid var(--line); }
@@ -819,6 +849,11 @@ button.p-branch:hover { text-decoration: underline; }
 .document-table th, .document-table td { border: 1px solid var(--line); padding: 4px 8px; text-align: start; white-space: pre-wrap; vertical-align: top; }
 .document-table th button { border: 0; color: inherit; background: transparent; padding: 0; font: inherit; cursor: pointer; text-align: inherit; }
 .document-pages { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+/* A cell being changed: the field takes the cell's place, its border drawn over the cell's. */
+.document-table td.document-table-editing { padding: 0; }
+.document-table td:focus-visible { outline: 1px solid var(--focus); outline-offset: -1px; }
+.document-table-editing textarea { display: block; box-sizing: border-box; width: 100%; min-width: 120px; margin: 0; padding: 3px 7px; border: 1px solid var(--focus); background: var(--field); color: var(--ink); font: inherit; line-height: inherit; resize: vertical; }
+.document-table-missed { color: var(--warn); margin: 0 0 8px; }
 .file-preview img { max-width: 100%; }
 .file-preview pre { white-space: pre-wrap; }
 /* When the pane is too narrow for both, the text keeps its width and the contents go above it. */
@@ -845,7 +880,7 @@ button.p-branch:hover { text-decoration: underline; }
 /* The chat reads its sizes from --chat-text and --chat-code (the Chat text size setting): prose, tool rows and tables at the text size; code and tool output at the code size; labels stay small. */
 .chat { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--panel); font-size: var(--chat-text, 13px); }
 /* Shown only while work runs: a small chip over the left of the composer, in the composer's column (see .composer > *), with no line across the pane. */
-.chat-tasks { flex: 0 0 auto; align-self: stretch; margin-left: max(16px, calc((100% - var(--chat-scrollbar, 0px) - 760px) / 2)); margin-right: max(calc(16px + var(--chat-scrollbar, 0px)), calc((100% + var(--chat-scrollbar, 0px) - 760px) / 2)); padding-top: 4px; }
+.chat-tasks { flex: 0 0 auto; align-self: stretch; margin-left: max(16px, calc((100% - var(--chat-scrollbar, 0px) - var(--chat-width, 760px)) / 2)); margin-right: max(calc(16px + var(--chat-scrollbar, 0px)), calc((100% + var(--chat-scrollbar, 0px) - var(--chat-width, 760px)) / 2)); padding-top: 4px; }
 .chat-command-previews { flex: 0 1 auto; max-height: min(160px, 24vh); overflow: auto; display: grid; gap: 4px; padding: 6px 12px 0; }
 .chat-command-preview { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
 .chat-command-preview .mini { flex: none; }
@@ -866,6 +901,7 @@ button.p-branch:hover { text-decoration: underline; }
 /* The pane gives the list its size. Changes in its scrolling rows stay inside it. */
 /* Its background, the same as what is behind it, lets the browser move what is drawn as it scrolls.
    Without one, all of what is in view is drawn again at every step, to keep its text sharp. */
+.chat-list:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .chat-list { --chat-row-gap: 10px; position: relative; background: inherit; flex: 1; min-height: 0; contain: strict; overflow-y: auto; overflow-anchor: none; padding: 12px 16px 12px; display: flex; flex-direction: column; gap: var(--chat-row-gap); }
 /* The room of rows not drawn or not read yet: faint lines of text, so that scrolled there faster
    than the rows are drawn, the view is not blank. */
@@ -891,7 +927,7 @@ button.p-branch:hover { text-decoration: underline; }
 .chat-later { top: auto; bottom: 46px; }
 /* Its scrollbar held: no shorter than it was then (see keepHeight in chatWindow.ts). */
 .chat-list[style*='--held-height']::after { content: ''; position: absolute; top: calc(var(--held-height) - 1px); left: 0; width: 1px; height: 1px; }
-.chat-list > *, .chat-peek-rows > * { max-width: 760px; width: 100%; margin-left: auto; margin-right: auto; }
+.chat-list > *, .chat-peek-rows > * { max-width: var(--chat-width, 760px); width: 100%; margin-left: auto; margin-right: auto; }
 .chat-empty { color: var(--muted); text-align: center; margin-top: 24px; }
 .chat-user { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 /* A message Send now brought into the agent's turn. */
@@ -921,6 +957,8 @@ button.p-branch:hover { text-decoration: underline; }
 .chat-user:hover .chat-rewind-button, .chat-rewind.open .chat-rewind-button, .chat-rewind-button:focus-visible { opacity: 1; }
 .chat-rewind-button:hover:not(:disabled) { background: var(--off-soft); color: var(--ink); }
 .chat-rewind-button:disabled { cursor: default; }
+/* No pointer to bring it up on a touch screen: Reply shows. */
+@media (hover: none) { .chat-reply-button { opacity: 1; } }
 /* Leave room for Jump to the latest when the editor opens near the bottom. */
 .chat-edit { scroll-margin-block-end: 48px; box-sizing: border-box; width: min(560px, 100%); padding: 10px 12px; background: var(--side); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; }
 .chat-edit-label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 8px; }
@@ -958,6 +996,9 @@ button.p-branch:hover { text-decoration: underline; }
 .row-images-more { font-size: 11px; color: var(--muted); padding: 0 2px; }
 /* A one-line note in the conversation (interrupted, allowed, a task reported back): one grey line at the left, as where it was compacted. Only the top and bottom margins are its own: the sides are the column's. */
 .chat-notice { color: var(--muted); margin-top: 0; margin-bottom: 0; }
+.chat-ci-link { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.chat-ci-link:hover { text-decoration: underline; }
+.chat-ci.failed .chat-ci-link { color: var(--ask); }
 /* Where the conversation was compacted: one grey line where the agent's words go. */
 .chat-compaction { color: var(--muted); margin-top: 0; margin-bottom: 0; }
 .chat-undo-clear { margin-left: 8px; font-size: inherit; text-decoration: underline; }
@@ -1054,7 +1095,7 @@ button.p-branch:hover { text-decoration: underline; }
 .chat-plan-feedback { color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-result { margin: 4px 0 4px 18px; max-height: 260px; overflow: auto; background: var(--off-soft); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--chat-code, 12px); white-space: pre-wrap; overflow-wrap: anywhere; }
 .composer { min-height: 0; padding: 0 calc(16px + var(--chat-scrollbar, 0px)) 2px 16px; display: flex; flex-direction: column; gap: 4px; }
-.composer > * { max-width: 760px; width: 100%; margin: 0 auto; }
+.composer > * { max-width: var(--chat-width, 760px); width: 100%; margin: 0 auto; }
 /* In a short pane the cards above the box give way and scroll, so the box and what is under it stay
    inside the pane. Waiting messages and the task list give way before what is asking for an answer.
    Not the composer itself: the lists that open above the box must not be clipped. */
@@ -1065,6 +1106,9 @@ button.p-branch:hover { text-decoration: underline; }
 .composer > .approval > * { flex-shrink: 0; }
 .composer > .approval > :is(.approval-detail, .plan-text) { flex-shrink: 1; min-height: 3em; }
 .composer-note { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); padding: 3px 8px; border-radius: 6px; background: var(--off-soft); }
+.composer-reply { flex-basis: 100%; min-width: 0; }
+.composer-reply-words { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.composer-reply button { border: none; background: none; color: inherit; cursor: pointer; padding: 0 2px; font-size: 14px; }
 .composer-note.ask { background: var(--ask-soft); color: var(--ask); font-weight: 700; }
 .composer-note.work { background: var(--work-soft); color: var(--work); }
 .composer-stopped { flex-direction: column; align-items: stretch; gap: 4px; }
@@ -1074,6 +1118,7 @@ button.p-branch:hover { text-decoration: underline; }
 .composer-error { margin: 0; max-height: 120px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* A permission prompt answered from the chat. */
 .approval { border: 1px solid var(--ask); border-left-width: 4px; border-radius: 8px; background: var(--panel); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.prompt-source { flex: none; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font-size: var(--chat-text, 13px); font-weight: 600; }
 .approval-head { display: flex; align-items: baseline; gap: 6px; font-size: var(--chat-text, 13px); }
 .approval-mark { flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--ask); color: var(--on-accent); font-weight: 800; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
 .approval-summary { color: var(--muted); }
@@ -1395,6 +1440,14 @@ button.p-branch:hover { text-decoration: underline; }
 .pick-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .pick-item[aria-checked='true'] { background: var(--accent-soft); }
 .pick-item.more { color: var(--muted); border-top: 1px solid var(--line); border-radius: 0 0 6px 6px; margin-top: 2px; }
+.clone-form { display: flex; flex-direction: column; gap: 5px; padding: 6px 4px 2px; border-top: 1px solid var(--line); }
+.clone-form .pick-filter { margin-bottom: 0; }
+.clone-place { display: flex; gap: 6px; }
+.clone-place .pick-filter { flex: 1 1 auto; min-width: 0; }
+.clone-place button, .clone-actions button:not(.primary) { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 6px 12px; color: inherit; font: inherit; }
+.clone-actions { display: flex; gap: 6px; }
+.clone-form .hint { overflow-wrap: anywhere; white-space: pre-wrap; }
+.clone-problem, .clone-error { color: var(--warn); }
 .pick-item.agent.missing .pi-label { color: var(--muted); }
 /* What to do next for the agent chosen, under the list. */
 .agent-next { margin: 8px 4px 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
@@ -1482,6 +1535,9 @@ button.p-branch:hover { text-decoration: underline; }
 .attachment.thumb img { width: 100%; height: 100%; object-fit: cover; }
 .attachment.pill { max-width: 220px; border-radius: 999px; padding: 2px 24px 2px 10px; font-size: 12px; }
 .attachment.warn { border-color: var(--ask); }
+.attachment-open { display: flex; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.attachment.thumb .attachment-open { width: 100%; height: 100%; }
+.attachment-open:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: inherit; }
 /* An image of the chat, sent by its path: its picture, marked. */
 .attachment-named { position: absolute; left: 0; right: 0; bottom: 0; padding: 1px 0; background: rgba(0, 0, 0, .6); color: #fff; font-size: 10px; line-height: 13px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 /* An image of the chat dragged over the message box, which takes it. */
@@ -1612,8 +1668,8 @@ button.p-branch:hover { text-decoration: underline; }
 
 /* Changed lines: in tool rows, and the files a finished turn changed. */
 .line-counts { flex-shrink: 0; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 12px; }
-.line-counts .added { color: var(--done); }
-.line-counts .removed { color: var(--ask); }
+.line-counts .added { color: var(--diff-add); }
+.line-counts .removed { color: var(--diff-del); }
 .diff-box { margin: 4px 0 4px 18px; }
 .diff-tools { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-bottom: 2px; color: var(--muted); font-size: 11px; }
 .diff-tools .diff-count { margin-right: auto; }
@@ -1647,8 +1703,8 @@ button.p-branch:hover { text-decoration: underline; }
 .changes-tag.notes { background: var(--accent-soft); color: var(--ink); }
 .menu-sep { height: 1px; margin: 4px 6px; background: var(--line); }
 .diff.nowrap .diff-line { white-space: pre; overflow-wrap: normal; width: max-content; min-width: 100%; box-sizing: border-box; }
-.diff-line.add { background: color-mix(in srgb, var(--done) 14%, transparent); }
-.diff-line.del { background: color-mix(in srgb, var(--ask) 14%, transparent); }
+.diff-line.add { background: color-mix(in srgb, var(--diff-add) 14%, transparent); }
+.diff-line.del { background: color-mix(in srgb, var(--diff-del) 14%, transparent); }
 .diff-line.ctx { color: var(--muted); }
 .diff-line.gap { color: var(--muted); text-align: center; }
 .diff-line.current { box-shadow: inset 3px 0 0 var(--focus); }
@@ -1886,6 +1942,13 @@ button.check-name:hover { text-decoration: underline; }
 .change-images figure { flex: 1; min-width: 0; margin: 0; }
 .change-images figcaption { color: var(--muted); font-size: 11px; margin-bottom: 4px; }
 .change-images img { display: block; max-width: 100%; max-height: 240px; object-fit: contain; }
+.change-view-switch { display: flex; gap: 4px; padding: 6px 8px 0; }
+.change-view-switch button[aria-pressed='true'] { background: var(--off-soft); color: var(--ink); }
+.change-pages { display: flex; gap: 8px; padding: 8px; }
+.change-pages figure { display: flex; flex-direction: column; flex: 1; min-width: 0; margin: 0; }
+.change-pages figcaption { color: var(--muted); font-size: 11px; margin-bottom: 4px; }
+.change-page { display: flex; height: 360px; border: 1px solid var(--line); background: #fff; }
+.change-page webview { flex: 1; min-width: 0; }
 .change-image-tools { display: flex; align-items: center; gap: 8px; padding: 8px 8px 0; }
 .change-image-tools input { min-width: 0; flex: 1; }
 .change-image-layers { display: grid; margin: 8px; height: 240px; }

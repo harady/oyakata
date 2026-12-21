@@ -10,6 +10,8 @@ import {
   claudePlanAnswerLine,
   claudeResumeAgainMs,
   claudeSideAnswer,
+  claudeAddDirectoriesLine,
+  claudeGetSettingsLine,
   claudeMcpReconnectLine,
   claudeMcpServers,
   claudeMcpStatusLine,
@@ -203,6 +205,15 @@ test('reads the skills and commands it takes from its answer to the hello, leavi
   assert.deepEqual(parseClaudeStreamLine(INTERRUPT_OK), [{ kind: 'control-response', requestId: 'int-1', ok: true }])
   assert.deepEqual(claudeSessionCommands([]), [])
   assert.match(claudeInitializeLine('hello-2'), /"subtype":"initialize"/)
+})
+
+test('the answer to the hello names the permission mode it runs in, whatever the app asked for', () => {
+  const hello = (mode: unknown) => parseClaudeStreamLine(JSON.stringify({ type: 'control_response',
+    response: { subtype: 'success', request_id: 'hello-3', response: { commands: [], current_permission_mode: mode } } }))[0]
+  assert.deepEqual(hello('bypassPermissions'), { kind: 'control-response', requestId: 'hello-3', ok: true, permissionMode: 'bypassPermissions' })
+  assert.equal((hello('default') as { permissionMode?: string }).permissionMode, 'manual')
+  assert.equal((hello('no such mode') as { permissionMode?: string }).permissionMode, undefined)
+  assert.equal((hello(undefined) as { permissionMode?: string }).permissionMode, undefined)
 })
 
 test('reads the end of a turn', () => {
@@ -593,7 +604,7 @@ test('what the stream asks becomes the chat’s approval, and its answer goes ba
   assert.equal(q.canExplainDenial, undefined)
   assert.equal(p.canExplainDenial, undefined)
   const declined = claudeStreamAnswerLine(bash, b, { behavior: 'deny', reason: '  Show a diff first.  ' })
-  assert.deepEqual(JSON.parse(declined).response.response, { behavior: 'deny', message: 'Show a diff first.' })
+  assert.deepEqual(JSON.parse(declined).response.response, { behavior: 'deny', message: 'The user declined this in Oyakata and said: Show a diff first.' })
   assert.deepEqual(JSON.parse(claudeStreamAnswerLine(bash, b, { behavior: 'allow' })).response.response, { behavior: 'allow', updatedInput: bash.input })
   // No answer (the app went, the turn ended) declines, so the agent does not wait.
   // It says that nobody answered, never that the user declined: only the user's own No says so.
@@ -809,6 +820,20 @@ test('claudeStreamArgs adds the app\'s MCP servers file beside the user\'s own, 
   assert.equal(args[args.indexOf('--mcp-config') + 1], '/data/mcp.json')
   assert.ok(!args.includes('--strict-mcp-config'))
   assert.ok(!claudeStreamArgs({}).includes('--mcp-config'))
+})
+
+test('a folder is added through the stream, and the folders it has are read first', () => {
+  assert.deepEqual(JSON.parse(claudeGetSettingsLine('f1')).request, { subtype: 'get_settings' })
+  assert.deepEqual(JSON.parse(claudeAddDirectoriesLine('f2', ['/a', '/b'])).request,
+    { subtype: 'apply_flag_settings', settings: { permissions: { additionalDirectories: ['/a', '/b'] } } })
+  const read = (sources: unknown) => {
+    const answer = parseClaudeStreamLine(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'f1', response: { sources } } }))[0]
+    return answer?.kind === 'control-response' ? answer.flagDirectories : null
+  }
+  assert.deepEqual(read([{ source: 'userSettings', settings: { permissions: { additionalDirectories: ['/user'] } } }, { source: 'flagSettings', settings: { permissions: { additionalDirectories: ['/a', 7] } } }]), ['/a'])
+  assert.deepEqual(read([]), [])
+  // An answer that lists no sources says nothing of the folders.
+  assert.equal(read(undefined), undefined)
 })
 
 test('MCP servers are asked about and changed through the stream, and its answer is read', () => {

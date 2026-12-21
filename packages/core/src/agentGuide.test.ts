@@ -17,8 +17,15 @@ test('oyakata guide prints the guide, and help points to it', () => {
   const guide = parseCliArgs(['guide'])
   assert.ok('ok' in guide && guide.ok)
   assert.match(guide.message, /^# Working with other sessions in Oyakata\n/)
-  for (const command of ['session list', 'session send --to', 'session read', 'session watch', 'session new --agent', 'oyakata ask --agent', 'session note']) {
+  for (const command of ['session list', 'session send --to', 'session read', 'session watch', 'session new --agent', 'oyakata ask --agent', 'session note', 'session rename "', 'session rename --session']) {
     assert.ok(guide.message.includes(command), command)
+  }
+  // Renaming one that may do more is refused only to a session that runs commands without asking.
+  assert.match(guide.message, /## Rename a session\n[\s\S]*?If this session runs commands without\s+asking, it cannot rename a session that may do more/)
+  // Moving one that may do more is refused only to a session that runs commands without asking, too.
+  assert.match(guide.message, /## Set sessions out on a workbench\n[\s\S]*?If this session runs commands without\s+asking, it cannot move a session that may do more/)
+  for (const line of ['commands without asking, not one that may do more than it may)', 'session runs commands without asking, not one that may do more than']) {
+    assert.ok(CLI_HELP.includes(line), line)
   }
   // Running one task on several agents: each in a worktree of its own, reporting back.
   assert.match(guide.message, /## Run one task on several agents\n[\s\S]*--agent codex --worktree new [^\n]*--report\n/)
@@ -42,6 +49,7 @@ test('the Claude Code plugin: a manifest named oyakata and one skill, its descri
   const description = JSON.parse(/^description: (.*)$/m.exec(front[1]!)![1]!)
   assert.equal(description, GUIDE_SKILL_DESCRIPTION)
   assert.match(description, /oyakata file list/)
+  assert.match(description, /rename this session or another/)
   // Claude Code cuts a skill's description in its listing at 1,536 characters.
   assert.ok(GUIDE_SKILL_DESCRIPTION.length < 1536, String(GUIDE_SKILL_DESCRIPTION.length))
   assert.ok(skill.endsWith(OYAKATA_GUIDE))
@@ -52,6 +60,7 @@ test('the Codex pointer goes through a TOML literal string and a shell as it is'
   assert.match(CODEX_GUIDE_POINTER, /^[\x20-\x7e]+$/)
   assert.doesNotMatch(CODEX_GUIDE_POINTER, /['"\\`$]/)
   assert.match(CODEX_GUIDE_POINTER, /Run oyakata guide before you use it\./)
+  assert.match(CODEX_GUIDE_POINTER, /rename this session or another/)
   assert.equal(codexGuideConfig(), `developer_instructions='${CODEX_GUIDE_POINTER}'`)
   // Kept short: it is in every turn of the conversation.
   assert.ok(CODEX_GUIDE_POINTER.length < 600, String(CODEX_GUIDE_POINTER.length))

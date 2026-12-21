@@ -11,7 +11,9 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { pathToFileURL } from 'node:url'
 import { shell, type IpcMain, type WebContents } from 'electron'
 import { copyName, insidePath, isNetworkPath, isPdfFile, isProtectedFile, runsWhenOpened, sortEntries, type CopiedIn, type FolderEntry, type FolderListing, type SavedFile, type TextFile } from '@oyakata/core'
+import { fileBlame } from './blame'
 import { changeDiff, folderOk, gitIn, repoOf, sessionFolderHolding, staysInsideFolder } from './changes'
+import { pastedImageExtension } from './attachments'
 import { isFullPath } from './pathChecks'
 import { readBoundedFile } from './readBoundedFile'
 import { isSameEntry } from './sameFile'
@@ -155,6 +157,9 @@ const TEXT_MAX = 5 * 1024 * 1024
 /** The largest relative image sent to a Markdown preview. */
 const DOCUMENT_IMAGE_MAX = 4 * 1024 * 1024
 const BOM = '﻿'
+/** The largest image put beside a Markdown file from a drop or a paste. */
+const ADDED_IMAGE_MAX = 20 * 1024 * 1024
+const ADDED_IMAGE_TYPES = /\.(?:png|jpe?g|gif|webp|svg)$/i
 
 /**
  * The real path of a file in a session's folder, the file itself a plain file there (through a
@@ -189,6 +194,14 @@ async function fileEditorDiff(path: unknown) {
   if (!folder || !await fileInSession(path, folder)) return null
   const repo = await repoOf(folder)
   return repo ? changeDiff(folder, 'uncommitted', relative(repo.top, path).split(sep).join('/')) : null
+}
+
+async function fileEditorBlame(path: unknown) {
+  if (typeof path !== 'string') return null
+  const folder = sessionFolderHolding(path)
+  if (!folder || !await fileInSession(path, folder)) return null
+  const repo = await repoOf(folder)
+  return repo ? fileBlame(folder, relative(repo.top, path).split(sep).join('/')) : null
 }
 
 /** The real location must stay inside the session, including all directory links on the way. */
@@ -348,6 +361,46 @@ async function documentImage(document: unknown, ref: unknown): Promise<string | 
   return data === null ? null : 'data:image/' + type + ';base64,' + data.toString('base64')
 }
 
+/** A path as a Markdown link destination: spaces and brackets would end it. */
+const markdownDestination = (path: string) => path.split(sep)
+  .map((part) => encodeURIComponent(part).replace(/[()]/g, (c) => (c === '(' ? '%28' : '%29'))).join('/')
+
+/**
+ * Puts an image dropped or pasted into a Markdown file beside that file, and returns the link to it
+ * from there (null when it could not be). Nothing is written over: a name taken gets the name file
+ * managers give a copy. An image already under the file's folder is linked where it is.
+ */
+export async function addDocumentImage(document: unknown, source: unknown): Promise<string | null> {
+  const real = await fileInSession(document)
+  if (!real || !/\.(?:md|markdown|mdown|mkd)$/i.test(real) || !source || typeof source !== 'object') return null
+  const dir = dirname(real)
+  const { path, data, mime } = source as Record<string, unknown>
+  let name: string
+  if (isFullPath(path)) {
+    const found = await stat(path)
+    if (!found.isFile() || found.size > ADDED_IMAGE_MAX || !ADDED_IMAGE_TYPES.test(path)) return null
+    const inside = relative(dir, await realpath(path))
+    if (staysInsideFolder(inside)) return markdownDestination(inside)
+    name = basename(path)
+  } else {
+    const extension = pastedImageExtension(mime)
+    if (!extension || !(data instanceof Uint8Array) || !data.byteLength || data.byteLength > ADDED_IMAGE_MAX) return null
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-')
+    name = `pasted-${stamp}.${extension}`
+  }
+  for (let n = 0; n < 1000; n++) {
+    const target = join(dir, copyName(name, n))
+    try {
+      if (isFullPath(path)) await copyFile(path, target, constants.COPYFILE_EXCL)
+      else await writeFile(target, data as Uint8Array, { flag: 'wx' })
+      return markdownDestination(copyName(name, n))
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return null
+    }
+  }
+  return null
+}
+
 /** A local PDF in a session's folder, to open in the sandboxed browser. */
 export async function sessionPdfUrl(path: string | null): Promise<string | null> {
   if (!path || !isPdfFile(path)) return null
@@ -491,9 +544,11 @@ export async function copyIntoFolder(folder: unknown, sub: unknown, sources: unk
 export function registerFileIpc(ipcMain: IpcMain): void {
   ipcMain.handle('files:copyIn', (_e, folder: unknown, sub: unknown, sources: unknown) => copyIntoFolder(folder, sub, sources))
   ipcMain.handle('files:document-image', (_e, document: unknown, ref: unknown) => documentImage(document, ref).catch(() => null))
+  ipcMain.handle('files:add-image', (_e, document: unknown, source: unknown) => addDocumentImage(document, source).catch(() => null))
   ipcMain.handle('files:read', (_e, path: unknown) => readTextFile(path))
   ipcMain.handle('files:change-path', (_e, folder: unknown, path: unknown) => changeFilePath(folder, path))
   ipcMain.handle('files:editor-diff', (_e, path) => fileEditorDiff(path))
+  ipcMain.handle('files:editor-blame', (_e, path) => fileEditorBlame(path))
   ipcMain.handle('files:create-entry', (_e, folder, sub, name, directory) => createFolderEntry(folder, sub, name, directory))
   ipcMain.handle('files:rename-entry', (_e, folder, path, name) => renameFolderEntry(folder, path, name))
   ipcMain.handle('files:trash-entry', (_e, folder, path) => trashFolderEntry(folder, path))

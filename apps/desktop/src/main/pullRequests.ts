@@ -6,7 +6,7 @@
 // (now, or by GitHub's auto-merge once checks and reviews allow), and ask people to review it.
 
 import { execFileHidden } from '../shared/hiddenChild'
-import { appendFileSync, readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import {
   actionsJobOf,
   failingChecks,
@@ -22,6 +22,7 @@ import {
   parsePullRequestChecks,
   parsePullRequestCommits,
   parsePullRequestFiles,
+  parsePullRequestNumbers,
   parsePullRequests,
   parsePullRequestView,
   parseProjectPullRequests,
@@ -43,7 +44,7 @@ import {
 } from '@oyakata/core'
 import { isFullPath, isLocalPath } from './pathChecks'
 import { repositoryRoot, SAFE_GIT_ENV } from './worktrees'
-import { GITHUB_REACTIONS, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestMergeView, type PullRequestPartsReply, type PullRequestReviewers, type ProjectPullRequestsReply, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type ReviewCommentWrite } from '../shared/api'
+import { GITHUB_REACTIONS, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestMergeView, type PullRequestPartsReply, type PullRequestReviewers, type ProjectPullRequestsReply, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type RepositoryDraft, type ReviewCommentWrite } from '../shared/api'
 
 /** After a failed lookup (no gh, signed out, offline, rate limited), the repository is left alone this long. */
 const RETRY_AFTER_MS = 10 * 60_000
@@ -52,6 +53,10 @@ const RATE_LIMIT_PAUSE_MS = 60_000
 let rateLimitedUntil = 0
 
 const found = new Map<string, Record<string, PullRequest>>()
+/** The pull request a person tied to a session's branch by hand: repository → branch → number (see pullRequestsOf). */
+const tied = new Map<string, Map<string, number>>()
+/** What each repository's lookup last used of `tied`: a change of it is looked up again at once. */
+const tiedSeen = new Map<string, string>()
 const failedAt = new Map<string, number>()
 const looking = new Map<string, Promise<void>>()
 const changing = new Set<string>()
@@ -65,13 +70,33 @@ async function listOf(root: string): Promise<string> {
   return result.out
 }
 
+/** One pull request by its number, when it is not among the latest hundred: asked of GitHub on its own. */
+async function pullRequestByNumber(root: string, number: number): Promise<PullRequest | undefined> {
+  // The checks drive a stand-in list: a number not in it is not there.
+  if (process.env.OYAKATA_E2E_PULL_REQUESTS) return undefined
+  const result = await gh(root, ['pr', 'view', String(number), '--json', PULL_REQUEST_FIELDS])
+  return result.failed ? undefined : parsePullRequestNumbers(`[${result.out}]`)[number]
+}
+
 function look(root: string): Promise<void> {
   if (changing.has(root)) return Promise.resolve()
   const running = looking.get(root)
   if (running) return running
+  const wanted = tied.get(root)
+  tiedSeen.set(root, tiedKey(root))
   const p = listOf(root)
-    .then((json) => {
-      found.set(root, parsePullRequests(json))
+    .then(async (json) => {
+      const byBranch = parsePullRequests(json)
+      // A branch whose pull request a person named gets that one, whatever branch it comes from: every
+      // action on it (merge, close, review) is then done on that pull request.
+      if (wanted?.size) {
+        const byNumber = parsePullRequestNumbers(json)
+        for (const [branch, number] of wanted) {
+          const pr = byNumber[number] ?? (await pullRequestByNumber(root, number))
+          if (pr) byBranch[branch] = pr
+        }
+      }
+      found.set(root, byBranch)
       failedAt.delete(root)
     })
     .catch(() => {
@@ -82,13 +107,58 @@ function look(root: string): Promise<void> {
   return p
 }
 
-/** Each repository's pull requests by branch, looked up again now (but not too often after a failure). */
-export async function pullRequestsOf(roots: readonly unknown[]): Promise<Record<string, Record<string, PullRequest>>> {
+const tiedKey = (root: string) => JSON.stringify([...(tied.get(root) ?? [])].sort())
+
+/**
+ * Each repository's pull requests by branch, looked up again now (but not too often after a failure).
+ * `links`: the pull requests people tied to branches by hand (all of them, as the window holds them;
+ * left as they were when not given). A pull request tied is shown for its branch instead of the one
+ * GitHub finds by the branch's name.
+ */
+export async function pullRequestsOf(roots: readonly unknown[], links?: unknown): Promise<Record<string, Record<string, PullRequest>>> {
   const wanted = [...new Set(roots.filter(isFullPath))].slice(0, 50)
+  if (Array.isArray(links)) {
+    for (const root of wanted) tied.delete(root)
+    for (const link of links.slice(0, 500)) {
+      const { root, branch, number } = (link ?? {}) as { root?: unknown; branch?: unknown; number?: unknown }
+      if (typeof root !== 'string' || typeof branch !== 'string' || !wanted.includes(root) || !branch) continue
+      if (typeof number !== 'number' || !Number.isInteger(number) || number < 1 || number >= 10_000_000) continue
+      tied.set(root, (tied.get(root) ?? new Map<string, number>()).set(branch, number))
+    }
+  }
   if (Date.now() >= rateLimitedUntil) {
+    // One whose ties changed is looked up again at once, even after a failure; first after a lookup under way.
+    const changed = wanted.filter((r) => tiedSeen.has(r) && tiedSeen.get(r) !== tiedKey(r))
+    await Promise.all(changed.map((r) => looking.get(r)))
+    changed.forEach((r) => failedAt.delete(r))
     await Promise.all(wanted.filter((r) => Date.now() - (failedAt.get(r) ?? 0) >= RETRY_AFTER_MS).map(look))
   }
   return Object.fromEntries(wanted.flatMap((r) => (found.has(r) ? [[r, found.get(r)!]] : [])))
+}
+
+/** The answer when no such pull request is there: a text the window translates, with its `{number}`. */
+const NOT_IN_REPOSITORY = 'There is no pull request #{number} in this repository.'
+
+/**
+ * A pull request a person names to tie to a session's branch: "#42", "42" or its page's address. The
+ * pull request as found in the session's own repository, or why it cannot be tied.
+ */
+export async function pullRequestToTie(root: unknown, text: unknown): Promise<{ ok: true; pullRequest: PullRequest } | { ok: false; error: string; number?: number }> {
+  const asked = pullRequestAsked(text)
+  if (typeof root !== 'string' || !isFullPath(root) || !asked) return { ok: false, error: 'Give a pull request as its number (#42) or the address of its page.' }
+  const stand = process.env.OYAKATA_E2E_PULL_REQUESTS
+  let pr: PullRequest | undefined
+  if (stand) {
+    pr = parsePullRequestNumbers(readFileSync(stand, 'utf8'))[asked.number]
+  } else {
+    const result = await gh(root, ['pr', 'view', String(asked.number), '--json', PULL_REQUEST_FIELDS])
+    if (result.failed) return result.kind === 'failed' ? { ok: false, error: NOT_IN_REPOSITORY, number: asked.number } : { ok: false, error: GITHUB_READ_MESSAGES[result.kind] }
+    pr = parsePullRequestNumbers(`[${result.out}]`)[asked.number]
+  }
+  if (!pr) return { ok: false, error: NOT_IN_REPOSITORY, number: asked.number }
+  // An address names its repository: the same one the number was found in.
+  if (asked.repo && !pr.url.toLowerCase().startsWith(`https://github.com/${asked.repo}/pull/`)) return { ok: false, error: 'That pull request is in another repository.' }
+  return { ok: true, pullRequest: pr }
 }
 
 /**
@@ -410,6 +480,81 @@ async function githubCredential(root: string): Promise<string | null> {
 
 type PullRequestTargetResult = { ok: true; login: string; base: string } | { ok: false; error: string }
 const publishProblem = (error: string) => ({ ok: false as const, error })
+
+// Only the signed-in user's namespace. Never send a credential to the renderer or put it in a URL.
+const repositoryFixturePath = () => process.env.OYAKATA_HIDDEN === '1' ? process.env.OYAKATA_E2E_CREATE_REPOSITORY : undefined
+type RepositoryFixture = { login: string; remote: string; error?: GitHubReadError; reply?: 'lost' | 'mismatch' | 'hold' }
+
+export async function repositoryOwner(root: string, token?: string): Promise<{ ok: true; login: string } | { ok: false; error: string }> {
+  try {
+    const path = repositoryFixturePath()
+    let login: string
+    if (path) {
+      const fixture: RepositoryFixture = JSON.parse(readFileSync(path, 'utf8'))
+      if (fixture.error) return publishProblem(GITHUB_READ_MESSAGES[fixture.error])
+      login = fixture.login
+    } else {
+      const account = await gh(root, ['api', '--hostname', 'github.com', 'user', '--jq', '.login'], 64 * 1024, false, { token })
+      if (account.failed) return publishProblem(GITHUB_READ_MESSAGES[account.kind])
+      login = account.out.trim()
+    }
+    return isGitHubLogin(login) ? { ok: true, login } : publishProblem(GITHUB_READ_MESSAGES.failed)
+  } catch {
+    return publishProblem(GITHUB_READ_MESSAGES.failed)
+  }
+}
+
+export async function createGitHubRepository(root: string, draft: RepositoryDraft, stillCurrent: () => Promise<boolean>): Promise<
+  { ok: true; url: string; remote: string } | Extract<PublishResult, { ok: false }>
+> {
+  const fullName = `${draft.login}/${draft.name}`
+  const url = `https://github.com/${fullName}`
+  const uncertain = (error: string) => ({ ...publishProblem(error), repositoryCreated: 'unknown' as const, detail: url })
+  const lost = 'GitHub may have created the repository. Nothing was pushed. Check this address on GitHub before trying again.'
+  let requested = false
+  try {
+    const path = repositoryFixturePath()
+    const token = path ? undefined : await githubCredential(root) ?? undefined
+    if (!path && !token) return publishProblem(GITHUB_READ_MESSAGES.authentication)
+    const owner = await repositoryOwner(root, token)
+    if (!owner.ok) return owner
+    if (owner.login !== draft.login) return publishProblem('The GitHub account changed. Reopen this action and try again.')
+    const protocol = path ? null : await gh(root, ['config', 'get', 'git_protocol', '--host', 'github.com'], 1024)
+    let remote = protocol?.out.trim() === 'ssh' ? `git@github.com:${fullName}.git` : url + '.git'
+    if (!await stillCurrent()) return publishProblem('The branch or its changes changed. Review the current state and try again.')
+    const input = { name: draft.name, private: draft.private }
+    // A lost response to this POST does not mean that nothing was created.
+    requested = true
+    let created: { full_name?: unknown; private?: unknown }
+    if (path) {
+      const fixture: RepositoryFixture = JSON.parse(readFileSync(path, 'utf8'))
+      appendFileSync(path + '.writes', JSON.stringify({ login: owner.login, ...input }) + '\n')
+      if (fixture.reply === 'hold') {
+        const until = Date.now() + 10_000
+        while (!existsSync(path + '.ready') && Date.now() < until) await new Promise((done) => setTimeout(done, 50))
+        if (!existsSync(path + '.ready')) return uncertain(lost)
+      }
+      if (fixture.reply === 'lost') return uncertain(lost)
+      created = { full_name: fullName, private: fixture.reply === 'mismatch' ? !input.private : input.private }
+      remote = fixture.remote
+    } else {
+      const sent = await gh(root, ['api', '--hostname', 'github.com', '--method', 'POST', 'user/repos', '--input', '-'],
+        1024 * 1024, false, { token, input: JSON.stringify(input) })
+      if (sent.failed) {
+        if (/HTTP 422/.test(sent.err)) return publishProblem('GitHub could not create the repository. Check the name and whether it is already taken.')
+        if (/HTTP (400|401|403|404|429)\b/.test(sent.err)) return publishProblem(GITHUB_READ_MESSAGES[sent.kind])
+        return uncertain(lost)
+      }
+      created = JSON.parse(sent.out)
+    }
+    if (created.full_name !== fullName || created.private !== draft.private) {
+      return uncertain('GitHub returned different repository details. The repository may exist. Nothing was pushed. Check the owner, name and visibility on GitHub before trying again.')
+    }
+    return { ok: true, url, remote }
+  } catch {
+    return requested ? uncertain(lost) : publishProblem(GITHUB_READ_MESSAGES.failed)
+  }
+}
 
 async function pullRequestTarget(root: string, repo: string, branch: string, head: string, fixture: CreateFixture | undefined, token?: string): Promise<PullRequestTargetResult> {
   let login: string

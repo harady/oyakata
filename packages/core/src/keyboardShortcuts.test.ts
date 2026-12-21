@@ -67,6 +67,10 @@ test('each shortcut is matched by its keys', () => {
   assert.equal(matchShortcut(press('/', 'Slash')), 'shortcuts')
   assert.equal(matchShortcut(press('F12', 'F12', { ctrlKey: false })), 'devTools')
   assert.equal(matchShortcut(press('F11', 'F11', { ctrlKey: false })), 'fullScreen')
+  assert.equal(matchShortcut(press('F6', 'F6', { ctrlKey: false })), 'nextArea')
+  assert.equal(matchShortcut(press('F6', 'F6', { ctrlKey: false, shiftKey: true })), 'previousArea')
+  assert.equal(matchShortcut(press('F6', 'F6', { ctrlKey: true })), null)
+  assert.equal(matchShortcut(press('F6', 'F6', { ctrlKey: false, altKey: true })), null)
   // Plain typing and other modifiers are left alone.
   assert.equal(matchShortcut(press('n', 'KeyN', { ctrlKey: false })), null)
   assert.equal(matchShortcut(press('n', 'KeyN', { altKey: true })), null)
@@ -287,4 +291,17 @@ test('shortcuts that the editor and the page handle where the key is pressed fol
   assert.equal(pressesShortcut(press('l', 'KeyL', { ctrlKey: false, metaKey: true }), 'goToLine', undefined, true), true)
   // The three can be chosen, and taken keys are refused.
   assert.equal(validShortcutKeyChoices({ copyPageUrl: 'Ctrl+Alt+U', referenceSelection: 'Ctrl+Alt+U' })?.referenceSelection, undefined)
+})
+
+test('the list names each key once, for this computer: none writes the Mac key beside the Ctrl one', () => {
+  for (const shortcut of SHORTCUTS) {
+    assert.ok(!/\bCmd\+/.test(shortcut.keys), `${shortcut.label}: ${shortcut.keys}`)
+  }
+  // Written once, it reads as this computer's keys: Command on a Mac, Ctrl elsewhere.
+  for (const id of ['goToLine', 'copyPageUrl', 'annotateBrowser']) {
+    const keys = SHORTCUTS.find((s) => s.id === id)!.keys
+    assert.ok(!keys.includes(' / '), keys)
+    assert.ok(keysForPlatform(keys, true).includes('⌘'))
+    assert.equal(keysForPlatform(keys, false), keys)
+  }
 })

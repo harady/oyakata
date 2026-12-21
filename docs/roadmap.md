@@ -48,4 +48,4 @@ By system first, then by agent. If you hit one that is not here, see [Troublesho
 
 - Status only covers sessions the app started. Running `claude` or `codex` by hand inside a Shell session reports nothing.
 - "Done" is not cleared when you look at the session, only its unread mark. It stays until the next prompt.
-- If a stored conversation was deleted on the vendor side, resuming it fails in the terminal. Use **New conversation**.
+- If an agent other than Claude Code or Codex has deleted a stored conversation, resuming it fails in the terminal. Use **New conversation in this session**.

@@ -451,6 +451,8 @@ export function codexServerStarted(
               break
             }
             const approval = codexServerApproval(`codex-${randomBytes(8).toString('hex')}`, sessionId, ask)
+            const name = ask.threadId && s.tasks.subagentName(ask.threadId)
+            if (name) approval.subagent = name
             if (approvalIds.has(ask.rpcId)) break
             approvalIds.set(ask.rpcId, approval.id)
             holdStreamApproval(approval, (answer) => {

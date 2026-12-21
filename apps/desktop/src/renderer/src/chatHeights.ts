@@ -23,6 +23,7 @@ export function widthStep(listWidth: number): number {
 /** A chat's rows' heights, by their key: measured at the list's width (in steps), else estimated. */
 export class RowHeights {
   private width = 0
+  private max: number | undefined
   private columns: ChatColumns = chatColumns(0)
   private readonly measured = new Map<string, number>()
   /** Estimates kept with each row (the rows the conversation had keep the same object as it grows). */
@@ -30,12 +31,13 @@ export class RowHeights {
   /** The rows `tops` was last worked out for, and how many of them, from the first, still take what they took then. */
   private last: { blocks: readonly ChatShown[]; tops: Float64Array; sound: number } | null = null
 
-  /** The width the heights are for (see widthStep); true when it changed, and so did they. */
-  setWidth(listWidth: number): boolean {
+  /** The width the heights are for (see widthStep), and the column's limit; true when either changed, and so did they. */
+  setWidth(listWidth: number, max?: number): boolean {
     const width = widthStep(listWidth)
-    if (width === this.width) return false
+    if (width === this.width && max === this.max) return false
     this.width = width
-    this.columns = chatColumns(width)
+    this.max = max
+    this.columns = chatColumns(width, max)
     // Rows wrap anew at another width: those on the page are measured again as they are laid out.
     this.measured.clear()
     this.estimates = new WeakMap()

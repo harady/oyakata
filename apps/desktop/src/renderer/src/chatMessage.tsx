@@ -1,9 +1,10 @@
 // One message of a chat's conversation: what the user sent (with what was pasted, and the offer to
 // rewind to it), what the agent answered, and what a command printed.
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { chatInput, parseHandoff, parseSessionMail, type ChatItem, type Session } from '@oyakata/core'
-import { ChatFindTarget, Rewind, SentNow, UndoClear, type RewindRequest } from './chatContexts'
+import { ChatFindTarget, ReplyTo, Rewind, SentNow, UndoClear, type RewindRequest } from './chatContexts'
 import { compactNumber } from './chatFormat'
+import { isReplyLocked, subscribeQueueing } from './chatDraft'
 import { CopyTextButton, MessageText } from './chatMarkdown'
 import { chatTerminal } from './chatTerminal'
 import { ChatImage, LineCounts, ThinkingRow, ToolRow } from './chatToolRows'
@@ -81,6 +82,8 @@ function EditMessage(props: {
 /** A sent message and its actions, replaced by a text box while editing. */
 function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; children: ReactNode }) {
   const rewind = useContext(Rewind)
+  const replyTo = useContext(ReplyTo)
+  const replyLocked = useSyncExternalStore(subscribeQueueing, () => !!replyTo && isReplyLocked(replyTo.sessionId))
   const [open, setOpen] = useState(false)
   const pencil = useRef<HTMLButtonElement>(null)
   const [editing, setEditing] = useState(() => !!rewind?.edits.has(props.item.id))
@@ -99,18 +102,26 @@ function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; childre
     }
   }, [busy, doing])
   const copyable = !!item.text && !chatTerminal().remote
+  const text = item.parts ? item.parts.map((p) => p.text).join('\n') : item.text
+  const canReply = !!replyTo && !!text.trim()
   const bubble = (actions?: ReactNode) => (
     <>
       {props.children}
-      {copyable || item.at !== undefined ? <div className="chat-user-actions">
+      {canReply || copyable || item.at !== undefined ? <div className="chat-user-actions">
         {item.at !== undefined && <SentTime at={item.at} />}
         {actions}
+        {canReply && (
+          <button type="button" className="chat-rewind-button chat-reply-button" disabled={replyLocked} title={t('Reply')} aria-label={t('Reply')} onClick={() => replyTo.start(text)}>
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M6 3 2 7l4 4M2 7h7a5 5 0 0 1 5 5v1" />
+            </svg>
+          </button>
+        )}
         {copyable && <CopyTextButton label="Copy message" read={() => item.text} />}
       </div> : actions}
     </>
   )
   if (!rewind || point === undefined) return bubble()
-  const text = item.parts ? item.parts.map((p) => p.text).join('\n') : item.text
   const close = () => {
     rewind.edits.delete(item.id)
     setOpen(false)

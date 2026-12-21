@@ -47,6 +47,7 @@ import {
   browserAddressOrSearch,
   matchingWebAddress,
   setBrowserPage,
+  setBrowserPageView,
   setBrowserPageMuted,
   setBrowserPageProfile,
   rememberLocalBrowserPage,
@@ -175,6 +176,7 @@ import {
 import { formatChatQuote, formatFileQuote, insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
+import { moveFocusArea } from './focusAreas'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
 import { WorkLocationDialog } from './workLocation'
 import { startProblem } from './missingAgent'
@@ -186,6 +188,7 @@ import { setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
 import { FileContentPalette, JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { YourTurn } from './yourTurn'
+import { SessionAnnouncements } from './sessionAnnouncements'
 import { itemsOf, useItemAsks, useItems, useItemsDone } from './items'
 import { ConversationVisits } from './conversationVisits'
 import { BrowserLayer, guestIdOf } from './browser'
@@ -206,7 +209,8 @@ import { ImageViewer } from './imageViewer'
 import { MediaViewer } from './mediaViewer'
 import { RequestedChangeContext } from './requestedChange'
 import { RightSidebar, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
-import { hasFileEdits, setEditorFinalNewline } from './editorDocument'
+import { hasFileEdits, setEditorFinalNewline, setEditorFormatter } from './editorDocument'
+import { formattingChanges } from './editorFormat'
 import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
 import type { DraftWorktreeAttempt } from './newSession'
 import { useAppearance } from './appearance'
@@ -228,6 +232,7 @@ import { useCliRequests } from './appHooks/useCliRequests'
 import { useAgentNames } from './appHooks/useAgentNames'
 import { useStateSync } from './appHooks/useStateSync'
 import { useAutoFix } from './autoFix'
+import { useCiResultWatch } from './ciResults'
 import { createSessionRemoval } from './appHooks/sessionRemoval'
 import { createDraftStart } from './appHooks/draftStart'
 import { createRewind } from './appHooks/rewind'
@@ -474,10 +479,12 @@ export function App() {
   const editorWrap = editorWordWrap(state?.settings)
   const editorMinimap = state?.settings?.editorMinimap === true
   const editorFinalNewline = state?.settings?.editorFinalNewline === true
+  const editorFormatOnSave = state?.settings?.editorFormatOnSave === true
   useEffect(() => {
     setEditorLook({ fontFamily: editorFont, wordWrap: editorWrap, minimap: editorMinimap }, () => update((s) => updateSettings(s, { editorWordWrap: !editorWordWrap(s.settings) })))
   }, [editorFont, editorWrap, editorMinimap, update])
   useEffect(() => { setEditorFinalNewline(editorFinalNewline) }, [editorFinalNewline])
+  useEffect(() => { setEditorFormatter(editorFormatOnSave ? formattingChanges : null) }, [editorFormatOnSave])
   useEffect(() => {
     document.documentElement.style.setProperty('--editor-font', editorFont)
   }, [editorFont])
@@ -611,6 +618,18 @@ export function App() {
       terminals.onInfo((id, info, before) => {
         if (!info) return
         const session = stateRef.current?.sessions.find((s) => s.id === id)
+        // Claude Code says it runs without asking (its answer to the hello, its screen) while the
+        // settings forbid that: the flags of the command it was started with, or settings Oyakata
+        // does not read, put it there. It is stopped, and the chip says why: a chat before its first
+        // turn (the answer to the hello comes first); a terminal once its screen is first read, which
+        // waits for its output to go quiet, so a first prompt may already be under way.
+        if (session?.vendor === 'claude' && info.permission === 'bypassPermissions' && !allowsSkippingPermissions(stateRef.current?.settings)) {
+          if (!terminals.stoppedForSkipping(id)) {
+            terminals.noteStoppedSkipping(id)
+            window.oyakata.kill(id)
+          }
+          return
+        }
         // With Default chosen, the agent saying its own default mode leaves it Default.
         // A Codex chat can already have a permission selected for its next turn. Its rollout
         // describes the earlier turn and must not overwrite that choice.
@@ -725,6 +744,7 @@ export function App() {
   useArchiveFinishedPullRequests({ enabled: archivesFinishedPullRequests(state?.settings), sessions: state?.sessions, pullRequestOf, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking, archive: (sessions) => archiveFinishedRef.current(sessions) })
   // Auto-fix: the sessions it is on for (kept until the app closes, not saved: a person turns it on again).
   const [autoFixIds, setAutoFixIds] = useState<ReadonlySet<string>>(new Set())
+  useCiResultWatch(state?.sessions, pullRequestOf, checksOf)
   useAutoFix({
     on: autoFixIds, sessions: state?.sessions, pullRequestOf, checksOf, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking,
     send: async (s, text) => {
@@ -1165,7 +1185,7 @@ export function App() {
       setOverlay(mode)
     },
     onNewShellDraft: (paneId: string) => openNew({ paneId, vendor: 'shell' }),
-    defaultSessionView: defaultSessionView(state.settings),
+    defaultSessionView: (vendor: VendorId) => defaultSessionView(state.settings, vendor),
     worktreeAttempts,
     worktreeDraft,
     defaultSessionAgent: defaultVendor(state.settings),
@@ -1784,6 +1804,8 @@ export function App() {
     removeHoveredWorkbench: (id?: string) => {
       if (id) removeWorkbenchWithConfirmation(id)
     },
+    nextArea: () => void moveFocusArea(1),
+    previousArea: () => void moveFocusArea(-1),
     shortcuts: () => setOverlay('shortcuts'),
     settings: () => setShowSettings(true),
     clearUnread: window.oyakata.clearUnread,
@@ -1848,6 +1870,7 @@ export function App() {
 
   const view = (
     <div className={`app ${drag ? 'dragging' : ''} own-title-bar ${window.oyakata.platform === 'darwin' ? 'mac' : window.oyakata.platform === 'linux' ? 'linux' : ''}`}>
+      <SessionAnnouncements />
       {wb.color && <div className="window-band" data-color={wb.color} aria-hidden="true" />}
       <TopBar
         state={state}
@@ -1968,6 +1991,9 @@ export function App() {
           <RightSidebar
             folder={sideFolder}
             busy={sideBusy}
+            workingFolders={() => (stateRef.current?.sessions ?? [])
+              .filter((s) => s.vendor !== 'shell' && !s.archived && ['working', 'background', 'needs-approval'].includes(sessionStatus(s.id)))
+              .map((s) => s.cwd)}
             onOpenFile={openFileTab}
             onPreviewHtml={previewHtmlBeside}
             history={historyProps}
@@ -1982,7 +2008,7 @@ export function App() {
             draftSessionId={sideFolder && (shownSession?.vendor === 'claude' || shownSession?.vendor === 'codex') ? shownSession.id : undefined}
           />
         </ErrorBoundary>}
-        <BrowserLayer pages={shownPages} openPages={state.browserPages} profiles={state.settings?.browserProfiles} cleanUserAgent={state.settings?.cleanBrowserUserAgent === true} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
+        <BrowserLayer pages={shownPages} openPages={state.browserPages} idleHours={state.settings?.browserIdleHours} profiles={state.settings?.browserProfiles} defaultZoom={state.settings?.browserDefaultZoom} cleanUserAgent={state.settings?.cleanBrowserUserAgent === true} onChange={(id, { pdfView, ...change }) => update((s) => { const next = setBrowserPage(s, id, change); return pdfView ? setBrowserPageView(next, id, pdfView) : next })} />
       </div>
       <UsageBar state={state} update={update} bots={bots} />
       <ImageViewer />
@@ -2089,7 +2115,7 @@ export function App() {
           activityOnly={overlay === 'activity'}
           turns={turnCount}
           onYourTurn={() => setOverlay('turn')}
-          pullRequestNumberOf={(session) => pullRequestOf(session)?.number}
+          pullRequestOf={pullRequestOf}
           openTabs={panesOf(wb.layout).flatMap((pane) => tabsOf(pane).flatMap((id) => {
             const file = isFileTab(id) ? fileTabPath(id) : isHtmlPreviewTab(id) ? htmlPreviewPath(id) : null
             if (file) return [{ id, paneId: pane.id, title: file.split(/[\\/]/).pop() || file, detail: file }]

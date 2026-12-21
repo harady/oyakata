@@ -6,7 +6,7 @@ on:
       version:
         description: Published version to install
         required: true
-        default: '0.1.22'
+        default: '0.1.23'
       runner:
         description: Test machine image
         type: choice
@@ -29,7 +29,7 @@ jobs:
     runs-on: ${{ inputs.runner || 'windows-latest' }}
     timeout-minutes: 12
     env:
-      VERSION: ${{ inputs.version || '0.1.22' }}
+      VERSION: ${{ inputs.version || '0.1.23' }}
       SUFFIX: ${{ inputs.arch == 'arm64' && '-arm64' || '' }}
       OYAKATA_HIDDEN: '1'
       OYAKATA_LANGUAGE: en
@@ -113,5 +113,9 @@ jobs:
           gh release download "v$env:VERSION" --repo harady/oyakata --pattern "Oyakata-Setup-$env:VERSION.exe" --output "$root/setup.exe"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "CHECK_ROOT=$root" >> $env:GITHUB_ENV
+      # After updating itself the app is started through the Windows shell, which does not pass the job's
+      # environment on. A variable of the user reaches it, so the test machine is not counted as a user.
+      - name: Turn usage counts off for every program of this user
+        run: "[Environment]::SetEnvironmentVariable('DO_NOT_TRACK', '1', 'User')"
       - name: Update with a session running, then uninstall as it runs
         run: node --experimental-strip-types apps/desktop/e2e/windows-removed.mjs

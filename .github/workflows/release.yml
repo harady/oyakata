@@ -428,3 +428,4 @@ jobs:
             apps/desktop/dist/*.rpm
             apps/desktop/dist/*.yml
           if-no-files-found: error
+          retention-days: 7

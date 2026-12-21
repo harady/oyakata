@@ -178,6 +178,7 @@ export function makeDrawing(session: Session, e: Entry): Drawing {
     lineHeight: look.lineHeight,
     cursorStyle: look.cursor,
     cursorBlink: look.cursorBlink,
+    drawBoldTextInBrightColors: look.boldBright,
     scrollback: look.scrollback,
     theme: terminalTheme(),
     minimumContrastRatio: look.forcedColors ? 7 : 1,

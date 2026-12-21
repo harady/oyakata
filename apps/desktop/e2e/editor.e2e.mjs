@@ -218,6 +218,34 @@ try {
   writeFileSync(notes, '# Notes\n\nWritten by the agent.\n')
   check('a file changed on disk, with nothing typed, is read again', await until(page, async () => (await editorText()).includes('Written by the agent.'), 8000), await editorText().catch(() => ''))
 
+  // An image dropped or pasted into a Markdown file is put beside it and linked from there.
+  const send = (type) => page.evaluate((type) => {
+    const box = document.querySelector('.pane .file-editor-box')
+    const data = new DataTransfer()
+    data.items.add(new File([new Uint8Array([137, 80, 78, 71])], 'shot one.png', { type: 'image/png' }))
+    const area = box.querySelector('.view-lines').getBoundingClientRect()
+    const target = type === 'paste' ? document.activeElement : box.querySelector('.view-lines')
+    target.dispatchEvent(type === 'paste' ? new ClipboardEvent(type, { clipboardData: data, bubbles: true, cancelable: true })
+      : new DragEvent(type, { dataTransfer: data, clientX: area.left + 5, clientY: area.top + 5, bubbles: true, cancelable: true }))
+  }, type)
+  await page.locator('.pane .file-editor .view-line').first().click()
+  await send('paste')
+  const pasted = () => /!\[\]\((pasted-[\d-]+\.png)\)/.exec(disk(notes))?.[1]
+  check('a pasted image is saved beside the file and linked', await until(page, async () => !!pasted() && readFileSync(join(work, pasted())).length === 4), JSON.stringify(disk(notes)))
+  await send('drop')
+  check('a dropped image is linked where it was dropped', await until(page, async () => disk(notes).split('![](pasted-').length === 3 && disk(notes).startsWith('#![](pasted-')), JSON.stringify(disk(notes)))
+  const picture = join(userData, 'a (1).png')
+  writeFileSync(picture, 'one')
+  const add = (document, path) => page.evaluate(([document, path]) => window.oyakata.addDocumentImage(document, { path }), [document, path])
+  check('a file from elsewhere keeps its name, escaped for Markdown', await add(notes, picture) === 'a%20%281%29.png')
+  writeFileSync(picture, 'two')
+  check('a name already taken is not written over', await add(notes, picture) === 'a%20%281%29%20copy.png' &&
+    disk(join(work, 'a (1).png')) === 'one' && disk(join(work, 'a (1) copy.png')) === 'two')
+  check('an image already beside the file is linked where it is', await add(notes, join(work, 'a (1).png')) === 'a%20%281%29.png')
+  check('nothing is added beside a file that is not Markdown', await add(other, picture) === null)
+  writeFileSync(notes, '# Notes\n\nWritten by the agent.\n')
+  await until(page, async () => (await editorText()).includes('Written by the agent.') && !(await editorText()).includes('pasted-'), 8000)
+
   // An agent writing the file the moment the editor has saved it: its text is not taken for the
   // editor's own, nor written over by the next save.
   // Age the previous notification past GAP_MS in files.ts between edits. The watcher
@@ -470,6 +498,97 @@ try {
   await valueColumn.click()
   check('clearing row order brings the original view back and leaves the file untouched',
     (await table.locator('tbody tr').first().locator('td').first().textContent()) === 'two, parts' && disk(join(work, 'table.csv')) === unsorted)
+  // A cell is changed in place, and only that cell's text in the file (auto save is off here).
+  const cellAt = (r, c) => table.locator('tbody tr').nth(r).locator('td').nth(c)
+  const field = table.locator('textarea')
+  const lf = (text) => text.replace(/\r\n/g, '\n')
+  await cellAt(5, 1).dblclick()
+  await field.fill('four, more')
+  await field.press('Escape')
+  check('Esc drops a change to a cell', await until(page, async () => (await field.count()) === 0 && (await cellAt(5, 1).textContent()) === '4' && (await bar.count()) === 0))
+  await cellAt(5, 1).dblclick()
+  await field.fill('four, more')
+  await shot('editor-table-cell-edit.png')
+  await field.press('Enter')
+  check('Enter puts the change in the table, unsaved', await until(page, async () => (await cellAt(5, 1).textContent()) === 'four, more' && (await bar.innerText()).includes('Unsaved changes')) && disk(join(work, 'table.csv')) === unsorted)
+  await page.keyboard.press(command('Control+S'))
+  const changed = lf(unsorted).replace('\nrow,4\n', '\nrow,"four, more"\n')
+  check('Ctrl+S saves it, the value quoted and the rest of the file as it was', await until(page, async () => (await bar.count()) === 0 && lf(disk(join(work, 'table.csv'))) === changed), JSON.stringify(disk(join(work, 'table.csv')).slice(0, 80)))
+  // Sorted, a change goes to the row it was made in.
+  await valueColumn.click()
+  await valueColumn.click()
+  const last = table.locator('td').filter({ hasText: /^99$/ })
+  check('sorted, the last row is near the top', (await table.locator('th[aria-sort="descending"]').count()) === 1 && await last.evaluate((td) => td.parentElement.rowIndex) < 5)
+  await last.dblclick()
+  await field.fill('ninety-nine')
+  await field.press('Enter')
+  await page.keyboard.press(command('Control+S'))
+  check('a change made while sorted goes to its own row', await until(page, async () => lf(disk(join(work, 'table.csv'))) === changed.replace('\nrow,99', '\nrow,ninety-nine')))
+  await valueColumn.click()
+  // The file changes while a cell is being changed: a row added just above, with the same value in
+  // the same column, takes the place of the row being changed. The change ends unwritten.
+  await cellAt(2, 1).dblclick()
+  await field.fill('zero')
+  const meanwhile = disk(join(work, 'table.csv')).replace('\r\nrow,1\r\n', '\r\nadded,1\r\nrow,1\r\n')
+  writeFileSync(join(work, 'table.csv'), meanwhile)
+  const afterChange = async () => ({ field: await field.count(), added: await cellAt(2, 0).textContent(), missed: await page.locator('.pane .document-table-missed').count(), bar: await bar.count(), same: disk(join(work, 'table.csv')) === meanwhile, written: await table.locator('td', { hasText: 'zero' }).count() })
+  const notWritten = (s) => s.field === 0 && s.added === 'added' && s.missed === 1 && s.bar === 0 && s.same && s.written === 0
+  check('the file changing under a cell being changed ends the change unwritten, and the preview says so', await until(page, async () => notWritten(await afterChange())), JSON.stringify(await afterChange()))
+  // The keyboard alone: the arrows and Tab move between cells, Enter or F2 changes one, Tab keeps it and moves on.
+  const focusName = () => page.evaluate(() => { const el = document.activeElement; return el ? `${el.tagName.toLowerCase()}.${[...el.classList].join('.')}[${(el.textContent ?? '').trim().slice(0, 20)}]${el.closest('.document-table') ? ' in-table' : ''}${el.closest('.file-editor') ? ' in-editor' : ''}` : 'none' })
+  // A cell is named by its row in the file and its column.
+  const at = () => page.evaluate(() => document.activeElement?.closest('td')?.dataset.at ?? null)
+  await cellAt(3, 0).click()
+  const moves = []
+  for (const key of ['ArrowRight', 'ArrowDown', 'Tab', 'Shift+Tab', 'ArrowLeft', 'ArrowUp']) {
+    await page.keyboard.press(key)
+    moves.push(`${key}=${await at()}`)
+  }
+  await shot('editor-table-keyboard.png')
+  check('the arrow keys, Tab and Shift+Tab move between cells', moves.join(' ') === 'ArrowRight=4:1 ArrowDown=5:1 Tab=6:0 Shift+Tab=5:1 ArrowLeft=5:0 ArrowUp=4:0', moves.join(' '))
+  await page.keyboard.press('Enter')
+  check('Enter opens the cell for a change', await until(page, async () => (await field.count()) === 1 && await field.inputValue() === 'row'))
+  await page.keyboard.type('s')
+  await page.keyboard.press('Tab')
+  check('Tab keeps the change and goes on to the next cell', await until(page, async () => (await field.count()) === 0 && (await cellAt(3, 0).textContent()) === 'rows' && await at() === '4:1'))
+  await page.keyboard.press('F2')
+  const opened = await until(page, async () => (await field.count()) === 1 && await field.inputValue() === '1')
+  await page.keyboard.press('Escape')
+  check('F2 opens a cell, and Esc closes it on the cell unchanged', opened && await until(page, async () => (await field.count()) === 0 && await at() === '4:1' && (await cellAt(3, 1).textContent()) === '1'))
+  await page.keyboard.press(command('Control+S'))
+  check('and Ctrl+S saves the change made with the keyboard', await until(page, async () => lf(disk(join(work, 'table.csv'))).includes('\nrows,1\n') && (await bar.count()) === 0))
+  await cellAt(99, 1).click()
+  await page.keyboard.press('ArrowDown')
+  check('ArrowDown past the last row of a page turns to the next', await until(page, async () => await at() === '101:1' && (await page.locator('.pane .document-pages span').innerText()) === 'Page 2 of 2'))
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Tab')
+  check('Tab past the last cell leaves the table', await until(page, async () => await at() === null), await focusName())
+  // Sorted, a change to the sort key moves its row: Tab goes on to the next cell of that row, where it is now.
+  writeFileSync(join(work, 'table.csv'), 'Name,Value\r\na,1\r\nb,2\r\n')
+  // Waited for by its cells: the last page of the table before shows two rows as well.
+  const anew = async () => (await table.locator('tbody tr').count()) === 2 && (await cellAt(0, 0).textContent()) === 'a' &&
+    (await cellAt(1, 0).textContent()) === 'b' && (await page.locator('.pane .document-pages').count()) === 0
+  check('the table written anew is shown', await until(page, anew, 20000))
+  const nameColumn = table.getByRole('button', { name: 'Name', exact: true })
+  await nameColumn.click()
+  await cellAt(0, 0).dblclick()
+  await field.fill('z')
+  await page.keyboard.press('Tab')
+  check('after a change that sorts its row elsewhere, Tab goes to the next cell of that row', await until(page, async () =>
+    await at() === '1:1' && (await page.evaluate(() => document.activeElement?.textContent)) === '1' && (await cellAt(1, 0).textContent()) === 'z'), String(await at()))
+  // While a cell is being changed, one Tab past the last cell, or Shift+Tab before the first, keeps the change and leaves the table.
+  await cellAt(1, 1).dblclick()
+  await field.fill('one')
+  await page.keyboard.press('Tab')
+  check('one Tab from the last cell being changed keeps it and leaves the table', await until(page, async () => (await field.count()) === 0 && await at() === null && (await cellAt(1, 1).textContent()) === 'one'), await focusName())
+  await cellAt(0, 0).dblclick()
+  await field.fill('a')
+  await page.keyboard.press('Shift+Tab')
+  check('and one Shift+Tab from the first does so backwards', await until(page, async () =>
+    (await field.count()) === 0 && await at() === null && (await cellAt(0, 0).textContent()) === 'a' && (await page.evaluate(() => !!document.activeElement?.closest('.document-table thead')))), await focusName())
+  await page.keyboard.press(command('Control+S'))
+  // Sorting never changes the order of the rows in the file.
+  check('and those changes save', await until(page, async () => lf(disk(join(work, 'table.csv'))) === 'Name,Value\nz,one\na,2\n'), JSON.stringify(disk(join(work, 'table.csv'))))
   await row('table.tsv').click()
   check('tab-separated fields preserve escaped quotes', await until(page, async () => await table.locator('td').last().textContent() === 'say "yes"'))
   await page.getByRole('button', { name: 'Show source', exact: true }).click()

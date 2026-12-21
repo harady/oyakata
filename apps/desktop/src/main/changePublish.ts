@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto'
 import { lstat } from 'node:fs/promises'
-import { isAbsolute, join } from 'node:path'
+import { basename, isAbsolute, join } from 'node:path'
 import { draftPrompt, gitFailureLines, parseCommitDraft, parsePullRequestDraft, type DraftKind } from '@oyakata/core'
 import { folderOk, gitIn, repoOf, type Repo } from './changes'
-import { git } from './worktrees'
-import { createGitHubPullRequest, prepareGitHubPullRequest } from './pullRequests'
+import { git, repositoryRoot, sameFolder } from './worktrees'
+import { createGitHubPullRequest, createGitHubRepository, prepareGitHubPullRequest, repositoryOwner } from './pullRequests'
 import { sessionById } from './appState'
 import { askAgentOnce, DRAFT_AGENTS, isDraftAgent } from './draftAgent'
-import type { ChangesPublishState, ChangesTextDraftResult, PublishResult, PullRequestDraft, PullRequestDraftResult } from '../shared/api'
+import type { ChangesPublishState, ChangesTextDraftResult, CheckoutBranches, SwitchBranchResult, HistoryChange, PublishResult, PullRequestDraft, PullRequestDraftResult, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
 
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const active = new Set<string>()
@@ -15,8 +15,8 @@ const failed = (error: string): { ok: false; error: string } => ({ ok: false, er
 const stale = () => failed('The branch or its changes changed. Review the current state and try again.')
 const hash = (...fields: (string | null)[]) => createHash('sha256').update(JSON.stringify(fields)).digest('hex')
 
-function writeGit(repo: Repo, args: string[], input?: string) {
-  return git(repo.top, [`--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...args], 120_000, input, { optional: true })
+function writeGit(repo: Repo, args: string[], input?: string, timeout = 120_000) {
+  return git(repo.top, [`--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...args], timeout, input, { optional: true })
 }
 
 async function headOf(repo: Repo): Promise<{ branch: string; oid: string } | null> {
@@ -94,7 +94,78 @@ async function snapshot(repo: Repo) {
   return { head, index, origin, occupied, revision }
 }
 
-export async function changesPublishState(folder: unknown): Promise<ChangesPublishState | null> {
+type Snapshot = NonNullable<Awaited<ReturnType<typeof snapshot>>>
+
+/** A fork alone could mean someone else pushed. Require this branch's own log to show the
+ * remote tip being replaced by an amend or rebase, followed only by further local work. */
+async function rewroteTip(repo: Repo, head: Snapshot['head'], expected: string): Promise<boolean> {
+  const log = await gitIn(repo, ['reflog', 'show', '-n', '101', '--format=%H%x00%gs', `refs/heads/${head.branch}`, '--'])
+  if (!log.ok) return false
+  const rows = log.out.trimEnd().split('\n')
+  if (!rows[0]?.startsWith(head.oid + '\0')) return false
+  for (let i = 0; i + 1 < rows.length; i++) {
+    const action = rows[i]!.split('\0')[1] ?? ''
+    const rewrite = /^(commit \(amend\)|rebase(?: -i)? \(finish\)):/.test(action)
+    if (rows[i + 1]!.startsWith(expected + '\0')) return rewrite
+    if (!rewrite && !action.startsWith('commit:')) return false
+  }
+  return false
+}
+
+/** Only an explicitly opened dialog asks for a rewrite. Never run this on panel refresh. */
+async function historyOf(repo: Repo, state: Snapshot, action: 'commit' | 'push'): Promise<HistoryChange | undefined> {
+  const { head, origin, index, revision } = state
+  if (!head.oid || state.occupied || !index || /^(main|master|HEAD)$/i.test(head.branch)) return
+  const base = await gitIn(repo, ['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'])
+  const tracking = `refs/remotes/origin/${head.branch}`
+  if (base.ok && base.out.trimEnd().toLowerCase() === tracking.toLowerCase()) return
+  if (action === 'commit') {
+    const [remotes, published, shallow, initial, log, fetch] = await Promise.all([
+      gitIn(repo, ['remote']),
+      gitIn(repo, ['for-each-ref', '--count=1', `--contains=${head.oid}`, '--format=%(refname)', 'refs/remotes/']),
+      gitIn(repo, ['rev-parse', '--is-shallow-repository']),
+      gitIn(repo, ['config', '--get', 'init.defaultBranch']),
+      gitIn(repo, ['reflog', 'show', '-1', '--format=%H%x00%gs%x00%an%x00%s', `refs/heads/${head.branch}`, '--']),
+      gitIn(repo, ['config', '--get-all', 'remote.origin.fetch']),
+    ])
+    if (!remotes.ok || initial.out.trim() === head.branch || !published.ok || published.out.trim() ||
+        !shallow.ok || shallow.out.trim() !== 'false') return
+    // A fork's pull request can be fetched directly into a local branch, with no tracking ref.
+    const [oid, entry, author, subject] = log.out.trimEnd().split('\0')
+    const committedHere = /^(?:commit(?: \((?:initial|amend|merge)\))?:|merge .+: Merge made by )/.test(entry ?? '')
+    if (!log.ok || oid !== head.oid || !committedHere) return
+    if (remotes.out.trim()) {
+      // A single-branch clone can push a new branch without recording it. Accept only a
+      // known mapping for this branch, without exclusions or ambiguous destinations.
+      const mapping = fetch.out.trimEnd().replace(/^\+/, '')
+      if (!origin || origin.fetchRaw !== origin.raw || !base.ok || !fetch.ok ||
+          (mapping !== 'refs/heads/*:refs/remotes/origin/*' && mapping !== `refs/heads/${head.branch}:${tracking}`)) return
+    }
+    return { kind: 'amend', head: head.oid, revision: hash('amend', revision, index.fingerprint),
+      author: author?.slice(0, 80) ?? '', subject: subject?.slice(0, 160) ?? '' }
+  }
+  if (!origin || origin.fetchRaw !== origin.raw) return
+  const tip = await gitIn(repo, ['show-ref', '--verify', '--hash', tracking])
+  const expected = tip.out.trim()
+  if (!tip.ok || !OID.test(expected) || expected === head.oid) return
+  const counts = await gitIn(repo, ['rev-list', '--left-right', '--count', `${expected}...${head.oid}`, '--'])
+  const [replaced, ahead] = counts.out.trim().split(/\s+/).map(Number)
+  if (!counts.ok || !replaced || !ahead || !await rewroteTip(repo, head, expected)) return
+  // The default can change on the server independently of origin/HEAD. Never guess its name.
+  const refs = await writeGit(repo, ['-c', 'protocol.ext.allow=never', 'ls-remote', '--symref', '--', 'origin', 'HEAD', `refs/heads/${head.branch}`], undefined, 10_000)
+  const currentDefault = /^ref: refs\/heads\/(.+)\tHEAD$/m.exec(refs.out)?.[1]
+  if (!refs.ok || !currentDefault || currentDefault.toLowerCase() === head.branch.toLowerCase() ||
+      !refs.out.split(/\r?\n/).includes(`${expected}\trefs/heads/${head.branch}`)) return
+  return { kind: 'lease', head: head.oid, expected, replaced, revision: hash('lease', revision, expected) }
+}
+
+// A missing or unreadable origin is not enough. Another remote may already be in use.
+async function noRemotes(repo: Repo): Promise<boolean> {
+  const listed = await gitIn(repo, ['remote'])
+  return listed.ok && !listed.out.trim()
+}
+
+export async function changesPublishState(folder: unknown, dialog?: unknown): Promise<ChangesPublishState | null> {
   const repo = folderOk(folder) ? await repoOf(folder) : null
   const state = repo && await snapshot(repo)
   if (!state) return null
@@ -104,7 +175,10 @@ export async function changesPublishState(folder: unknown): Promise<ChangesPubli
     branch: head.branch,
     revision,
     staged: index?.files ?? [],
+    noRemotes: !origin && await noRemotes(repo),
     commitRevision: !occupied && index?.files.length ? hash(revision, index.fingerprint) : undefined,
+    history: dialog === 'commit' || (dialog === 'push' && where.ahead && where.behind)
+      ? await historyOf(repo, state, dialog) : undefined,
     origin: head.oid ? origin?.display : undefined,
     github: head.oid ? origin?.github : undefined,
     ...where,
@@ -158,13 +232,41 @@ export function commitStagedChanges(folder: unknown, revision: unknown, message:
   return inCheckout(folder, async (repo): Promise<PublishResult> => {
     const state = await snapshot(repo)
     if (!state || state.occupied || !state.index?.files.length || hash(state.revision, state.index.fingerprint) !== revision) return stale()
-    // Git holds the index lock during the commit and runs the configured hooks. No paths are
-    // passed, so working-tree edits are not added to the reviewed staged changes.
-    const result = await writeGit(repo, ['commit', '--file=-', '--cleanup=verbatim'], message.trim() + '\n')
-    if (result.ok) return { ok: true }
-    // A hook may write its reason to either stream, and a long one is read from its end.
-    const detail = gitFailureLines(`${result.out}\n${result.err}`, 30)
-    return detail ? { ...failed('Git could not create the commit. A Git hook may have refused it.'), detail } : failed('Git could not create the commit.')
+    return commitIndex(repo, message, false)
+  })
+}
+
+async function commitIndex(repo: Repo, message: string, amend: boolean): Promise<PublishResult> {
+  // Keep the configured hooks and pass no paths, so unstaged edits stay outside the commit.
+  const args = ['commit', ...(amend ? ['--amend'] : [])]
+  const result = message.trim()
+    ? await writeGit(repo, [...args, '--file=-', '--cleanup=verbatim'], message.trim() + '\n')
+    : await writeGit(repo, [...args, '--no-edit'])
+  if (result.ok) return { ok: true }
+  // A hook may write its reason to either stream, and a long one is read from its end.
+  const detail = gitFailureLines(`${result.out}\n${result.err}`, 30)
+  return detail ? { ...failed('Git could not create the commit. A Git hook may have refused it.'), detail } : failed('Git could not create the commit.')
+}
+
+export function confirmHistoryChange(folder: unknown, change: unknown, message: unknown): Promise<PublishResult> {
+  if (!change || typeof change !== 'object' || typeof message !== 'string' || message.includes('\0') || message.length > 16000) {
+    return Promise.resolve(stale())
+  }
+  const reviewed = change as Partial<HistoryChange>
+  return inCheckout(folder, async (repo): Promise<PublishResult> => {
+    const state = await snapshot(repo)
+    if (!state || state.head.oid !== reviewed.head || (reviewed.kind !== 'amend' && reviewed.kind !== 'lease')) return stale()
+    const checked = await historyOf(repo, state, reviewed.kind === 'amend' ? 'commit' : 'push')
+    if (!checked || checked.revision !== reviewed.revision) return stale()
+    // Recheck the checkout after any slow Git reads. The lease below stays pinned to the original tip.
+    const now = await snapshot(repo)
+    if (!now || now.occupied || now.revision !== state.revision) return stale()
+    if (checked.kind === 'amend') {
+      if (!now.index || now.index.fingerprint !== state.index?.fingerprint || (!message.trim() && !now.index.files.length)) return stale()
+      return commitIndex(repo, message, true)
+    }
+    if (reviewed.kind !== 'lease' || reviewed.expected !== checked.expected) return stale()
+    return pushTip(repo, now.head, reviewed.expected)
   })
 }
 
@@ -172,16 +274,23 @@ export function pushChangesBranch(folder: unknown, revision: unknown): Promise<P
   return inCheckout(folder, async (repo): Promise<PublishResult> => {
     const state = await snapshot(repo)
     if (!state?.origin || !state.head.oid || state.revision !== revision) return stale()
-    // Push the confirmed commit to one explicit ref. Let Git apply the origin URL mapping once
-    // and retain its normal remote-tracking behavior, without mirror pushes or extra tags.
-    const result = await writeGit(repo, ['-c', 'protocol.ext.allow=never', '-c', 'remote.origin.mirror=false',
-      'push', '--no-force', '--no-follow-tags', '--recurse-submodules=no', '--', 'origin', `${state.head.oid}:refs/heads/${state.head.branch}`])
-    if (result.ok) return { ok: true }
-    if (/non-fast-forward|fetch first|stale info/i.test(result.err)) return failed('Origin has different commits. Integrate them before pushing.')
-    // A local hook may give its reason on standard output.
-    const detail = gitFailureLines(`${result.out}\n${result.err}`)
-    return { ...failed('Git could not push the branch to origin. Check the connection, permissions, and Git hooks.'), ...(detail ? { detail } : {}) }
+    return pushTip(repo, state.head)
   })
+}
+
+/** Push the confirmed commit to one explicit ref, without mirror pushes or extra tags. */
+async function pushTip(repo: Repo, head: Snapshot['head'], expected?: string): Promise<PublishResult> {
+  const ref = `refs/heads/${head.branch}`
+  const mode = expected ? `--force-with-lease=${ref}:${expected}` : '--no-force'
+  const result = await writeGit(repo, ['-c', 'protocol.ext.allow=never', '-c', 'remote.origin.mirror=false',
+    'push', mode, '--no-follow-tags', '--recurse-submodules=no', '--', 'origin', `${head.oid}:${ref}`])
+  if (result.ok) return { ok: true }
+  if (/\[rejected\].*\((non-fast-forward|fetch first|stale info)\)/i.test(result.err)) {
+    return expected ? stale() : failed('Origin has different commits. Integrate them before pushing.')
+  }
+  // A local hook may give its reason on standard output.
+  const detail = gitFailureLines(`${result.out}\n${result.err}`)
+  return { ...failed('Git could not push the branch to origin. Check the connection, permissions, and Git hooks.'), ...(detail ? { detail } : {}) }
 }
 
 async function fetchOrigin(repo: Repo, branch: string): Promise<PublishResult> {
@@ -215,6 +324,112 @@ export function pullChangesBranch(folder: unknown, revision: unknown): Promise<P
     if (/would be overwritten|local changes|untracked working tree/i.test(text)) return failed('Your uncommitted changes clash with the new commits. Nothing was changed: commit or set them aside first.')
     const detail = gitFailureLines(text)
     return { ...failed('Git could not bring in the new commits.'), ...(detail ? { detail } : {}) }
+  })
+}
+
+// ---- Switching the checkout's branch ------------------------------------------------------------
+
+/** The local branches, newest first, then those only a remote has yet, and those another worktree holds. */
+export async function checkoutBranches(folder: unknown): Promise<CheckoutBranches | null> {
+  const repo = folderOk(folder) ? await repoOf(folder) : null
+  if (!repo) return null
+  const [refs, head, trees] = await Promise.all([
+    gitIn(repo, ['for-each-ref', '--sort=-committerdate', '--format=%(refname)', 'refs/heads', 'refs/remotes']),
+    headOf(repo),
+    gitIn(repo, ['worktree', 'list', '--porcelain']),
+  ])
+  if (!refs.ok) return null
+  const names = refs.out.split(/\r?\n/).filter(Boolean)
+  const local = names.filter((ref) => ref.startsWith('refs/heads/')).map((ref) => ref.slice(11))
+  // `git switch name` makes the local branch for a remote one, tracking it.
+  const remote = [...new Set(names.flatMap((ref) => {
+    const name = /^refs\/remotes\/[^/]+\/(.+)$/.exec(ref)?.[1]
+    return name && name !== 'HEAD' && !local.includes(name) ? [name] : []
+  }))]
+  const current = head?.branch
+  const inUse = trees.out.split(/\r?\n/)
+    .flatMap((line) => (line.startsWith('branch refs/heads/') ? [line.slice(18)] : []))
+    .filter((name) => name !== current)
+  return { current, local, remote, inUse }
+}
+
+/**
+ * Switches the checkout to a branch, or makes one from where it stands and switches to it. Git
+ * decides: what it refuses is given back in its own words, and nothing is stashed or forced. While
+ * an agent works in this checkout (`working`: the folders of the agents at work), it is done only
+ * once that was confirmed.
+ */
+export async function switchBranch(folder: unknown, name: unknown, create: unknown, working: unknown, confirmed: unknown): Promise<SwitchBranchResult> {
+  if (typeof name !== 'string' || !name || name.length > 1024 || name.startsWith('-') || name.includes('\0') || typeof create !== 'boolean') {
+    return failed('That is not a branch name.')
+  }
+  const folders = Array.isArray(working) ? working.filter(folderOk) : []
+  return inCheckout(folder, async (repo): Promise<SwitchBranchResult> => {
+    if (confirmed !== true) {
+      const theirs = await Promise.all(folders.map(repoOf))
+      if (theirs.some((other) => other && sameFolder(other.gitDir, repo.gitDir))) return { ok: false, error: 'agents-at-work' }
+    }
+    const done = await writeGit(repo, ['switch', '--no-overwrite-ignore', ...(create ? ['--create', name] : [name])])
+    if (done.ok) return { ok: true }
+    return { ...failed('Git could not switch the branch.'), detail: done.err.trim() }
+  })
+}
+
+export function previewChangesRepository(folder: unknown, revision: unknown): Promise<RepositoryDraftResult> {
+  return inCheckout(folder, async (repo): Promise<RepositoryDraftResult> => {
+    const state = await snapshot(repo)
+    if (!state || state.revision !== revision || state.occupied || !await noRemotes(repo)) return stale()
+    if (!state.head.oid) return failed('Create a commit before publishing this repository.')
+    const owner = await repositoryOwner(repo.top)
+    if (!owner.ok) return owner
+    const root = await repositoryRoot(repo.top) ?? repo.top
+    const name = basename(root).replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 100).replace(/(?:\.git)+$/i, '')
+    return { ok: true, draft: { login: owner.login, name: /[a-zA-Z0-9_]/.test(name) ? name : 'repository', private: true } }
+  })
+}
+
+export function publishChangesRepository(folder: unknown, revision: unknown, draft: unknown): Promise<PublishResult> {
+  const input = draft as Partial<RepositoryDraft> | null
+  if (!input || typeof input.login !== 'string' || typeof input.private !== 'boolean') return Promise.resolve(stale())
+  if (typeof input.name !== 'string' || !/^[a-zA-Z0-9._-]{1,100}$/.test(input.name) || /^\.+$|\.git$/i.test(input.name)) {
+    return Promise.resolve(failed('Choose a repository name with letters, numbers, dots, hyphens or underscores.'))
+  }
+  const reviewed = { login: input.login, name: input.name, private: input.private }
+  return inCheckout(folder, async (repo): Promise<PublishResult> => {
+    const reviewedState = async () => {
+      const state = await snapshot(repo)
+      return state?.head.oid && !state.occupied && state.revision === revision && await noRemotes(repo) ? state : null
+    }
+    const before = await reviewedState()
+    if (!before) return stale()
+    const created = await createGitHubRepository(repo.top, reviewed, async () => !!await reviewedState())
+    if (!created.ok) return created
+    // Never replace an existing remote, delete a created repository, or retry creation to retry a push.
+    const stopped: PublishResult = { ...failed('The repository was created on GitHub. Check the branch and origin before pushing.'),
+      detail: created.url, repositoryCreated: true }
+    // HEAD may have moved during the request. Connect the new remote anyway so the user
+    // can review the new tip in Push. Never take over a remote added in the meantime.
+    if (!await noRemotes(repo)) return stopped
+    const added = await writeGit(repo, ['remote', 'add', 'origin', created.remote])
+    if (!added.ok) return stopped
+    const now = await snapshot(repo)
+    // InsteadOf may switch between HTTPS and SSH. Check the complete destination of both
+    // operations, accepting only the same repository on github.com.
+    const fullName = `${reviewed.login}/${reviewed.name}`.toLowerCase()
+    const matches = (address: string | null) => {
+      if (address === created.remote) return true
+      const path = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com(?::22)?\/)(.+)$/i.exec(address ?? '')?.[1]
+      return path?.replace(/\.git$/i, '').toLowerCase() === fullName
+    }
+    if (!now?.origin || !matches(now.origin.raw) || !matches(now.origin.fetchRaw)) return stopped
+    if (now.occupied || now.head.branch !== before.head.branch || now.head.oid !== before.head.oid) {
+      return { ...failed('The repository was created and origin was set. The branch changed. Review it in Push before sending anything.'),
+        detail: created.url, repositoryCreated: true }
+    }
+    const pushed = await pushTip(repo, now.head)
+    if (!pushed.ok) return { ...failed('The repository was created and origin was set. Close this dialog and use Push to try again.'),
+      detail: pushed.detail ?? pushed.error, repositoryCreated: true }
+    return { ok: true, url: created.url }
   })
 }
 

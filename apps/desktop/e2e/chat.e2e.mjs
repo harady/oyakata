@@ -676,6 +676,15 @@ try {
   }, 250)
   await sentQuestion.getByRole('button', { name: 'Copy message' }).click()
   check('copying a sent message copies its text', await soon(async () => (await copiedText()) === 'Which files are in the docs folder?'))
+  // Reply to a message of one's own: named over the box until it is sent or taken off.
+  await sentQuestion.hover()
+  await sentQuestion.getByRole('button', { name: 'Reply', exact: true }).click()
+  const replying = chat.getByRole('group', { name: 'Replying to your message' })
+  check('Reply names the message over the box', await soon(async () => (await replying.innerText()).includes('Which files are in the docs folder?')))
+  check('and puts the keyboard in the box, which keeps what it had', await chat.locator('.composer textarea').evaluate((el) => el === document.activeElement && !el.value.startsWith('>')))
+  await shot('chat-reply.png')
+  await replying.getByRole('button', { name: 'Cancel reply' }).click()
+  check('the reply can be taken off', await soon(async () => (await replying.count()) === 0))
   check('subagent lines are left out', !(await chat.innerText()).includes('a subagent prompt'))
   // The agent's task list sits above the message box while some of it is left.
   const tasks = chat.locator('.task-panel')
@@ -1077,6 +1086,24 @@ try {
     return e.notes > 0 && e.rows.length > 2 && e.rows.every((r) => Math.abs(Number(r.split(':').pop()) - column) <= 1)
   }, 5_000), JSON.stringify(await edges()))
   await shot('chat-wide-column.png')
+  // The Chat width setting widens that column, rows and input box together.
+  const chooseWidth = async (name) => {
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByRole('radiogroup', { name: 'Chat width' }).getByRole('radio', { name, exact: true }).click()
+    await page.keyboard.press('Escape')
+  }
+  const boxWidth = () => chat.locator('.composer-box').evaluate((el) => Math.round(el.getBoundingClientRect().width))
+  const oneColumn = async (wanted) => soon(async () => {
+    const e = await edges()
+    return wanted(await boxWidth()) && e.rows.length > 2 && e.rows.every((r) => Math.abs(Number(r.split(':').pop()) - e.composer) <= 1)
+  }, 5_000)
+  check('the column is 760px wide by default', await oneColumn((w) => w === 760), String(await boxWidth()))
+  await chooseWidth('Wide')
+  check('Wide widens the rows and the input box together', await oneColumn((w) => w === 960), `${await boxWidth()} ${JSON.stringify(await edges())}`)
+  await chooseWidth('Full')
+  check('Full gives them the whole pane', await oneColumn((w) => w > 960), `${await boxWidth()} ${JSON.stringify(await edges())}`)
+  await shot('chat-full-width.png')
+  await chooseWidth('Standard')
   // In a narrow pane too.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(720, 900))
   check('and in a narrow window', await soon(async () => {
@@ -1090,6 +1117,18 @@ try {
   await showAs('Terminal')
   await showAs('Chat')
   check('an unsent draft stays when the view changes', (await chat.getByRole('textbox').inputValue()) === 'a half-written thought')
+  // A reply kept with the draft is read from storage each time the box is shown: a tab moved to
+  // another window and back finds what was chosen or taken off there.
+  const replyLine = chat.getByRole('group', { name: 'Replying to your message' })
+  const keptElsewhere = async (excerpt) => {
+    await showAs('Terminal')
+    await page.evaluate(([id, words]) => localStorage.setItem('oyakata.chatDraftReplies', JSON.stringify(words ? { [id]: words } : {})), [saved().sessions[0].id, excerpt])
+    await showAs('Chat')
+  }
+  await keptElsewhere('chosen elsewhere')
+  check('a reply chosen in another window is there', await soon(async () => (await replyLine.innerText()).includes('chosen elsewhere')))
+  await keptElsewhere('')
+  check('and one taken off there is gone', await soon(async () => (await chat.getByRole('textbox').count()) === 1 && (await replyLine.count()) === 0))
 
   // Text selected in a reply can be added to the message box as a quote, after the draft.
   const addToChat = chat.locator('.quote-selection')
@@ -1799,7 +1838,7 @@ try {
   await card.getByRole('button', { name: 'Decline with reason' }).click()
   await card.getByRole('textbox', { name: 'What should change?' }).fill('Use an existing file.')
   await card.getByRole('button', { name: 'Decline with reason' }).click()
-  await chat.getByText('Decision for review.md: deny — Use an existing file.').waitFor({ timeout: 10_000 })
+  await chat.getByText('Decision for review.md: deny — The user declined this in Oyakata and said: Use an existing file.').waitFor({ timeout: 10_000 })
   check('the permission hook receives the reason in the denial', (await card.count()) === 0)
 
   // Answered in the terminal instead: the chat lets go of the question.
@@ -1989,7 +2028,7 @@ try {
   await dropImage('second.png')
   await page.waitForFunction(() => document.querySelectorAll('.composer-attachments .attachment').length === 2)
   await shot('chat-8-attachments.png')
-  await thumbs.nth(1).getByRole('button').click()
+  await thumbs.nth(1).getByRole('button', { name: /^Remove / }).click()
   check('× removes an attachment', await soon(async () => (await thumbs.count()) === 1))
   await box.fill('What is in this picture?')
   await box.press('Enter')
@@ -2028,7 +2067,7 @@ try {
   await takeBack.getByRole('button', { name: 'Cancel queued message' }).click()
   check('a queued message with a picture taken back puts its words and picture back in the box',
     await soon(async () => (await box.inputValue()) === 'Take me back' && (await thumbs.count()) === 1 && (await takeBack.count()) === 0))
-  await thumbs.first().getByRole('button').click()
+  await thumbs.first().getByRole('button', { name: /^Remove / }).click()
   await box.fill('')
   await page.waitForTimeout(1_000)
   check('nothing queued is handed over while the turn goes on', (await chat.getByText(/^Took in mid-turn:/).count()) === tookInBefore)
@@ -2073,14 +2112,14 @@ try {
   const proseSize = () => chat.locator('.md p').last().evaluate((el) => getComputedStyle(el).fontSize)
   check('chat text is 13px by default', (await proseSize()) === '13px', await proseSize())
   await page.getByRole('button', { name: 'Settings' }).click()
-  await page.getByRole('radio', { name: 'Large' }).click()
+  await page.getByRole('radiogroup', { name: 'Chat text size' }).getByRole('radio', { name: 'Large' }).click()
   await page.keyboard.press('Escape')
   check('Large makes the chat text larger', (await proseSize()) === '14px', await proseSize())
   check('and spaces its lines more widely', (await chat.locator('.md').last().evaluate((el) => getComputedStyle(el).lineHeight)) === '23.8px')
   check('the message box grows with the larger text instead of scrolling', await box.evaluate((el) => el.scrollHeight <= el.clientHeight + 1))
   await shot('chat-9-large.png')
   await page.getByRole('button', { name: 'Settings' }).click()
-  await page.getByRole('radio', { name: 'Standard' }).click()
+  await page.getByRole('radiogroup', { name: 'Chat text size' }).getByRole('radio', { name: 'Standard' }).click()
   await page.keyboard.press('Escape')
 
   // A diagram in a reply is drawn; one that cannot be drawn shows as its code.
@@ -2322,7 +2361,7 @@ try {
     .then(() => true, () => false)
   check('on the New session page, a dropped and a pasted image show as small pictures', bothShown)
   await shot('chat-23-new-session-attachments.png')
-  await draftThumbs.nth(1).getByRole('button').click()
+  await draftThumbs.nth(1).getByRole('button', { name: /^Remove / }).click()
   check('× takes one out', await soon(async () => (await draftThumbs.count()) === 1))
   await draft.getByRole('textbox').fill('Look at this')
   const startedAt = Date.now()

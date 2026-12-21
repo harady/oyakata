@@ -16,13 +16,20 @@ interface DownloadEntry {
 interface DownloadShelf {
   owner: WebContents
   entries: Map<string, DownloadEntry>
+  unlisted: number
 }
 
 // Only browser guests registered by their window can send downloads to its shelf.
 const shelves = new WeakMap<WebContents, DownloadShelf>()
 
+// Keep the shelf too: its completed entries belong to the guest.
+export function hasBrowserDownloads(guest: WebContents): boolean {
+  const shelf = shelves.get(guest)
+  return !shelf || shelf.entries.size > 0 || shelf.unlisted > 0
+}
+
 export function registerBrowserDownloadPage(guest: WebContents, owner: WebContents): void {
-  shelves.set(guest, { owner, entries: new Map() })
+  shelves.set(guest, { owner, entries: new Map(), unlisted: 0 })
 }
 
 function rowsOf(shelf: DownloadShelf): BrowserDownload[] {
@@ -46,7 +53,13 @@ async function mayOpenDownload(path: string): Promise<boolean> {
 export function observeBrowserDownloads(browser: Session): void {
   browser.on('will-download', (event, item, guest) => {
     const shelf = guest && shelves.get(guest)
-    if (event.defaultPrevented || !shelf || !item.hasUserGesture()) return
+    if (event.defaultPrevented || !shelf) return
+    if (!item.hasUserGesture()) {
+      // A site-initiated transfer still needs its guest, even without a row in the shelf.
+      shelf.unlisted++
+      item.once('done', () => { shelf.unlisted-- })
+      return
+    }
     const id = randomUUID()
     const read = (status: BrowserDownload['status']): BrowserDownload => ({
       id,

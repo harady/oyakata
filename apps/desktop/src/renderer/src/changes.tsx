@@ -13,6 +13,8 @@ import { RequestedChangeContext } from './requestedChange'
 import type { OpenChangeRequest } from '@oyakata/core'
 import { turnDiffFiles, type TurnDiffOperation } from './turnDiffFiles'
 import { ChangesPublish } from './changesPublish'
+import { BranchSwitch } from './branchSwitch'
+import { HtmlComparison } from './htmlComparison'
 import { ChangesFindContext, ChangesFindScope } from './changesFind'
 import { withoutTrimChanges } from './diffWhitespace'
 import { createListeners } from './listeners'
@@ -130,7 +132,7 @@ function ChangesTotal(props: { folder: string }) {
 }
 
 /** A folder's changes in two groups, each file opening its diff in place. */
-export function ChangesView(props: { folder: string; busy: boolean; notes?: ChangesNotes; reviewSessionId?: string; draftSessionId?: string; onAskToResolve?: (paths: string[]) => string | null; onAskAgent?: (message: string) => string | null; onOpenFile: (path: string, keep: boolean) => void; onPreviewHtml: (path: string) => void }) {
+export function ChangesView(props: { folder: string; busy: boolean; notes?: ChangesNotes; reviewSessionId?: string; draftSessionId?: string; onAskToResolve?: (paths: string[]) => string | null; onAskAgent?: (message: string) => string | null; workingFolders: () => readonly string[]; onOpenFile: (path: string, keep: boolean) => void; onPreviewHtml: (path: string) => void }) {
   const sending = useRef(false)
   const [scope, setScope] = useState<UncommittedScope>('all')
   const [selectedChange, setSelectedChange] = useState<OpenChangeRequest>()
@@ -268,6 +270,25 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       setIndexPending(false)
     }
   }
+  const carryOn = async (current: GitOperation) => {
+    if (indexPending) return
+    setIndexPending(true)
+    setOperationError(undefined)
+    try {
+      const result = await window.oyakata.continueGitOperation(folder, current.kind, current.token).catch(() => 'failed' as const)
+      if (result !== 'ok') {
+        const message = result === 'filtered' ? t('Use the terminal to continue because this repository has Git filters.')
+          : result === 'stale' ? t('The Git operation has changed. Review it and try again.')
+          : t('Git could not continue this operation.')
+        setOperationError({ folder, message })
+      }
+      // A rebase may have stopped again, at the next commit.
+      setGitState({ folder, operation: await window.oyakata.gitOperation(folder).catch(() => null) })
+      refreshChanges(folder)
+    } finally {
+      setIndexPending(false)
+    }
+  }
   const committed = !comparison ? changes : compared?.folder === folder && compared.comparison === comparison ? compared.changes : undefined
   const selected = requestedChange ?? selectedChange
   const selectedFile = selected?.folder === folder && selected.scope === scope ? selected.file : undefined
@@ -342,6 +363,8 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       )}
       {reviewSessionId ? comparePicker : null}
       {lastTurn ? <LastTurnChanges key={reviewSessionId + ':' + folder} sessionId={reviewSessionId} folder={folder} busy={props.busy} /> : <>
+        <BranchSwitch key={'branch:' + folder} folder={folder} busy={props.busy} working={props.workingFolders}
+          onSwitched={() => { refreshChanges(folder); requestOptions() }} />
         <ChangesTotal folder={folder} />
         {(branches.length > 0 || commits.length > 0 || all.uncommitted.length > 0) && <ChangesPublish key={folder}
           folder={folder} draftSessionId={props.draftSessionId} refresh={all} onAskAgent={props.onAskAgent} disabled={indexPending} onChanged={() => { refreshChanges(folder); requestOptions() }} />}
@@ -353,6 +376,9 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
               const message = props.onAskToResolve?.(operation.conflicts)
               setOperationError(message ? { folder, message } : undefined)
             }}>{t('Ask agent to resolve conflicts')}</button>}
+          {operation.conflicts.length === 0 && <button type="button" className="mini" disabled={indexPending} onClick={() => void carryOn(operation)}>
+            {t(operation.kind === 'merge' ? 'Continue merge' : 'Continue rebase')}
+          </button>}
           <button type="button" className="mini" disabled={indexPending} onClick={() => void abort(operation)}>
             {t(operation.kind === 'merge' ? 'Abort merge…' : 'Abort rebase…')}
           </button>
@@ -683,6 +709,8 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   const { file, notes, indexAction, recorded, onOpenFile, onPreviewHtml } = props
   const image = recorded === undefined && /\.(png|jpe?g)$/i.test(file.path) && Boolean(file.binary || file.uncounted)
   const canOpen = !!onOpenFile
+  const html = recorded === undefined && /\.html?$/i.test(file.path)
+  const [asPages, setAsPages] = useState(false)
   const requested = 'cliPreviewOnly' in file
   const action = requested && file.cliPreviewOnly === true ? undefined : indexAction
   const [shown, setShown] = useState(requested)
@@ -858,7 +886,14 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
       </div>
       {shown && conflict?.file === file && <ConflictVersions versions={conflict.versions} />}
       {shown && image && <ImageComparison folder={props.folder} group={props.group} scope={props.scope} comparison={props.comparison} file={file} />}
-      {shown && !image &&
+      {shown && html && (
+        <div className="change-view-switch" role="group" aria-label={t('How to show the change')}>
+          <button type="button" className="mini" aria-pressed={!asPages} onClick={() => setAsPages(false)}>{t('Diff')}</button>
+          <button type="button" className="mini" aria-pressed={asPages} onClick={() => setAsPages(true)}>{t('Preview')}</button>
+        </div>
+      )}
+      {shown && html && asPages && <HtmlComparison folder={props.folder} group={props.group} scope={props.scope} comparison={props.comparison} file={file} />}
+      {shown && !image && !(html && asPages) &&
         (diff === undefined ? (
           <p className="changes-note">{t('Loading…')}</p>
         ) : diff && lines ? (

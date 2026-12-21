@@ -4,7 +4,7 @@
 
 import { matchShortcutWith, type ShortcutId, type ShortcutKeyChoices } from '@oyakata/core'
 
-export type BrowserKey = 'copy-url' | 'reopen' | 'annotate' | 'find' | 'address' | 'new-tab'
+export type BrowserKey = 'copy-url' | 'reopen' | 'annotate' | 'find' | 'address' | 'new-tab' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'area-next' | 'area-previous'
 
 /** The parts of an Electron key press that matter here. */
 export interface BrowserInput {
@@ -25,6 +25,8 @@ const CHOSEN: Partial<Record<ShortcutId, BrowserKey>> = {
   findInTerminal: 'find',
   newTerminalTab: 'new-tab',
   copyPageUrl: 'copy-url',
+  nextArea: 'area-next',
+  previousArea: 'area-previous',
 }
 
 /**
@@ -41,10 +43,19 @@ export function browserKeyFor(input: BrowserInput, choices: ShortcutKeyChoices |
     const asked = id && choices[id] ? CHOSEN[id] : undefined
     if (asked) return asked
   }
+  // F6 and Shift+F6 take the keyboard out of the page, on to the next area of the window.
+  if (input.key === 'F6' && !input.control && !input.alt && !input.meta) {
+    const id = input.shift ? 'previousArea' : 'nextArea'
+    return choices?.[id] ? null : CHOSEN[id] ?? null
+  }
   const primary = platform === 'darwin' ? input.meta && !input.control : input.control && !input.meta
   if (!primary || input.alt) return null
   const key = input.key.toLowerCase()
   const moved = (id: ShortcutId) => Boolean(choices?.[id])
+  // The page's own zoom (Ctrl with =, + , - or 0; the shifted + and _ of a keyboard that needs Shift for them).
+  if (key === '=' || key === '+') return 'zoom-in'
+  if (key === '-' || key === '_') return 'zoom-out'
+  if (key === '0' && !input.shift) return 'zoom-reset'
   if (input.shift) {
     if (key === 'c') return moved('copyPageUrl') ? null : 'copy-url'
     if (key === 't') return moved('reopenClosedPage') ? null : 'reopen'

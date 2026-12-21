@@ -83,6 +83,8 @@ export type ShortcutId =
   | 'goToLine'
   | 'referenceSelection'
   | 'copyPageUrl'
+  | 'nextArea'
+  | 'previousArea'
 
 export type ShortcutGroup = 'Sessions and tabs' | 'Panes' | 'Chat' | 'Window'
 
@@ -121,10 +123,10 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'closePane', keys: 'Ctrl+Shift+W', label: 'Close pane', group: 'Panes' },
   { id: 'evenPanes', keys: 'Ctrl+Shift+B', label: 'Make the panes the same size', group: 'Panes' },
   { id: 'terminalPane', keys: 'Ctrl+`', label: 'Switch to the terminal or back', group: 'Panes' },
-  { id: 'goToLine', local: true, keys: 'Ctrl+L / Cmd+L', label: 'Go to line in the editor', group: 'Panes' },
+  { id: 'goToLine', local: true, keys: 'Ctrl+L', label: 'Go to line in the editor', group: 'Panes' },
   { id: 'referenceSelection', local: true, keys: 'Alt+K', label: 'Reference selection in chat', group: 'Panes' },
-  { id: 'copyPageUrl', local: true, keys: 'Ctrl+Shift+C / Shift+Cmd+C', label: 'Copy page URL (browser)', group: 'Panes' },
-  { id: 'annotateBrowser', keys: 'Ctrl+Shift+S / Shift+Cmd+S', label: 'Pick a part of the page (browser)', group: 'Panes' },
+  { id: 'copyPageUrl', local: true, keys: 'Ctrl+Shift+C', label: 'Copy page URL (browser)', group: 'Panes' },
+  { id: 'annotateBrowser', keys: 'Ctrl+Shift+S', label: 'Pick a part of the page (browser)', group: 'Panes' },
   { id: 'findInTerminal', keys: 'Ctrl+F', label: 'Find in the pane', group: 'Panes' },
   { id: 'findFileContents', keys: 'Ctrl+Shift+F', label: 'Find text in project files', group: 'Panes' },
   { id: 'sideBar', keys: 'Ctrl+Shift+L', label: 'Show or hide the files, changes and history', group: 'Panes' },
@@ -159,6 +161,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'zoomIn', keys: 'Ctrl+=', label: 'Zoom in', group: 'Window' },
   { id: 'zoomOut', keys: 'Ctrl+-', label: 'Zoom out', group: 'Window' },
   { id: 'resetZoom', keys: 'Ctrl+0', label: 'Actual size', group: 'Window' },
+  { id: 'nextArea', keys: 'F6', label: 'Next area: sidebar, conversation, message box, side panel', group: 'Window' },
+  { id: 'previousArea', keys: 'Shift+F6', label: 'Previous area', group: 'Window' },
   { id: 'fullScreen', keys: 'F11', label: 'Full screen', group: 'Window' },
   { id: 'devTools', keys: 'F12', label: 'Developer tools', group: 'Window' },
 ]
@@ -299,6 +303,7 @@ export function matchShortcut(press: KeyPress, mac: boolean = isMac()): Shortcut
   }
   if (!ctrl) {
     if (shift && e.key === 'Escape') return 'clearUnread'
+    if (e.key === 'F6') return shift ? 'previousArea' : 'nextArea'
     if (e.key === 'F11' && !shift) return 'fullScreen'
     if (e.key === 'F12' && !shift) return 'devTools'
     return null

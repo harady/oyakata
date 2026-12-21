@@ -1,9 +1,10 @@
 // A file has one buffer and one queue of disk operations, even when several panes show it.
 // Only an unsaved buffer is kept when the last editor goes away.
 import type * as Monaco from 'monaco-editor/editor/editor.api'
-import type { TextFile } from '@oyakata/core'
+import { isProtectedFile, type TextFile } from '@oyakata/core'
 import type { FileContentMatch } from '../../shared/api'
-import { loadItem, saveItem } from './storage'
+import { formatterFor, type TextChange } from './formatEdits.ts'
+import { loadItem, saveItem } from './storage.ts'
 
 type Contents = Extract<TextFile, { text: string }>
 type Problem = 'changed' | 'failed' | 'unreadable' | null
@@ -16,6 +17,16 @@ let finalNewline = false
 export function setEditorFinalNewline(enabled: boolean): void {
   finalNewline = enabled
 }
+type Format = (api: typeof Monaco, model: Monaco.editor.ITextModel, path: string) => Promise<TextChange[] | null>
+/** What formats a file that is saved by hand, when that is turned on. */
+let format: Format | null = null
+
+export function setEditorFormatter(next: Format | null): void {
+  format = next
+}
+
+/** A formatter that does not answer keeps a save waiting no longer than this. */
+const FORMAT_WAIT = 5000
 
 function applyAutoSave() {
   automatic = loadItem(preference) !== 'off'
@@ -74,6 +85,11 @@ export class EditorDocument {
   private version = 0
   private timer?: ReturnType<typeof setTimeout>
   private queue = Promise.resolve()
+  /** Saves asked for by hand that are being formatted or written, and the text of the latest. */
+  private byHand = 0
+  private byHandVersion = 0
+  /** How often the text on disk has replaced what is here. */
+  private taken = 0
   private listeners = new Set<() => void>()
 
   static find(path: string) {
@@ -101,7 +117,13 @@ export class EditorDocument {
 
   private lineEnds: typeof Monaco.editor.EndOfLineSequence
 
-  constructor(api: typeof Monaco, private path: string, read: Contents) {
+  private path: string
+
+  private api: typeof Monaco
+
+  constructor(api: typeof Monaco, path: string, read: Contents) {
+    this.api = api
+    this.path = path
     this.lineEnds = api.editor.EndOfLineSequence
     this.known = read.text
     this.bom = read.bom === true
@@ -166,35 +188,113 @@ export class EditorDocument {
     this.notify()
   }
 
+  /**
+   * A save that was asked for (the key or the button): formatted first where the settings say.
+   * It saves the text as it was when asked, and counts as a save from then on, so that closing
+   * waits for it. What is typed while the formatter works stays unsaved.
+   */
+  saveByHand(overwrite = false) {
+    const formatter = format
+    if (!formatter || !formatterFor(this.path) || isProtectedFile(this.path) || (this.problem === 'changed' && !overwrite)) return this.save(overwrite)
+    const pressed = this.model.getVersionId()
+    if (this.byHand && this.byHandVersion === pressed) return
+    clearTimeout(this.timer)
+    this.addFinalNewline()
+    const version = this.model.getVersionId()
+    const typed = { text: this.model.getValue(), at: this.model.getAlternativeVersionId() }
+    this.byHand++
+    this.byHandVersion = version
+    const taken = this.taken
+    this.enqueue(async () => {
+      try {
+        const changes = await this.changesFrom(formatter)
+        // The disk's text was taken in since the press: what was asked to be saved is gone, and
+        // writing it would put the old text back over the outside change.
+        if (this.taken !== taken) {
+          this.schedule()
+          return
+        }
+        let saving = typed
+        if (this.model.getVersionId() === version) {
+          if (changes?.length) this.apply(changes)
+          saving = { text: this.model.getValue(), at: this.model.getAlternativeVersionId() }
+        }
+        await this.write(saving.text, saving.at, overwrite)
+      } finally {
+        this.byHand--
+      }
+    })
+  }
+
+  private async changesFrom(formatter: Format): Promise<TextChange[] | null> {
+    let waiting: ReturnType<typeof setTimeout> | undefined
+    try {
+      return await Promise.race([
+        formatter(this.api, this.model, this.path),
+        new Promise<null>((resolve) => { waiting = setTimeout(() => resolve(null), FORMAT_WAIT) }),
+      ])
+    } catch {
+      return null
+    } finally {
+      clearTimeout(waiting)
+    }
+  }
+
+  private apply(changes: TextChange[]) {
+    const edits = changes.map(({ start, end, text }) => {
+      const from = this.model.getPositionAt(start)
+      const to = this.model.getPositionAt(end)
+      return { range: { startLineNumber: from.lineNumber, startColumn: from.column, endLineNumber: to.lineNumber, endColumn: to.column }, text }
+    })
+    this.model.pushStackElement()
+    this.model.pushEditOperations([], edits, () => null)
+    this.model.pushStackElement()
+  }
+
+  private addFinalNewline() {
+    const text = this.model.getValue()
+    if (!finalNewline || !text || text.endsWith('\n')) return
+    const line = this.model.getLineCount()
+    const column = this.model.getLineMaxColumn(line)
+    this.model.pushStackElement()
+    this.model.pushEditOperations([], [{
+      range: { startLineNumber: line, startColumn: column, endLineNumber: line, endColumn: column },
+      text: this.model.getEOL(),
+    }], () => null)
+    this.model.pushStackElement()
+  }
+
   save(overwrite = false) {
     clearTimeout(this.timer)
-    if (!this.dirty || (this.problem === 'changed' && !overwrite)) return
-    let text = this.model.getValue()
-    if (finalNewline && text && !text.endsWith('\n')) {
-      const line = this.model.getLineCount()
-      const column = this.model.getLineMaxColumn(line)
-      this.model.pushStackElement()
-      this.model.pushEditOperations([], [{
-        range: { startLineNumber: line, startColumn: column, endLineNumber: line, endColumn: column },
-        text: this.model.getEOL(),
-      }], () => null)
-      this.model.pushStackElement()
-      clearTimeout(this.timer)
-      text = this.model.getValue()
+    // A save by hand is on its way; it sees to what is left when it is done.
+    if (this.byHand || !this.dirty || (this.problem === 'changed' && !overwrite)) return
+    this.addFinalNewline()
+    clearTimeout(this.timer)
+    const text = this.model.getValue()
+    const at = this.model.getAlternativeVersionId()
+    this.enqueue(async () => {
+      if (this.dirty) await this.write(text, at, overwrite)
+    })
+  }
+
+  private async write(text: string, at: number, overwrite: boolean) {
+    if (this.problem === 'changed' && !overwrite) return
+    // Nothing to write: a save by hand of a file that was saved and needed no formatting.
+    if (!this.dirty && !overwrite && text === this.known) return
+    const result = await window.oyakata.writeTextFile(this.path, text, overwrite ? null : this.known, this.bom)
+    if ('error' in result) {
+      this.problem = result.error
+      return
     }
-    const savedVersion = this.model.getAlternativeVersionId()
-    const save = this.queue.then(async () => {
-      if (!this.dirty || (this.problem === 'changed' && !overwrite)) return
-      const result = await window.oyakata.writeTextFile(this.path, text, overwrite ? null : this.known, this.bom)
-      if ('error' in result) this.problem = result.error
-      else {
-        this.known = text
-        this.problem = null
-        this.savedVersion = savedVersion
-        this.dirty = this.model.getAlternativeVersionId() !== savedVersion
-        if (this.dirty) this.schedule()
-      }
-    }).catch(() => { this.problem = 'failed' })
+    this.known = text
+    this.problem = null
+    this.savedVersion = at
+    this.dirty = this.model.getAlternativeVersionId() !== at
+    if (this.dirty) this.schedule()
+  }
+
+  private enqueue(work: () => Promise<void>) {
+    const save = this.queue.then(work).catch(() => { this.problem = 'failed' })
     this.saving = save
     this.queue = save.then(() => {
       if (this.saving === save) this.saving = undefined
@@ -240,6 +340,7 @@ export class EditorDocument {
         const lf = (read.text.match(/\n/g) ?? []).length - crlf
         if (crlf + lf > 0) this.model.setEOL(crlf > lf ? this.lineEnds.CRLF : this.lineEnds.LF)
         this.known = read.text
+        this.taken++
         this.savedVersion = this.model.getAlternativeVersionId()
         this.bom = read.bom === true
         this.dirty = false

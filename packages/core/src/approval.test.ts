@@ -40,7 +40,7 @@ test('the reply allows, allows with a suggestion, declines, or leaves the prompt
     })
   }
   assert.deepEqual(decision(permissionReply(r, { behavior: 'deny', reason: '  Read first.\nUse "notes".  ' })), {
-    behavior: 'deny', message: 'Read first.\nUse "notes".',
+    behavior: 'deny', message: 'The user declined this in Oyakata and said: Read first.\nUse "notes".',
   })
   assert.equal(permissionReply(r, null), '{}')
 })

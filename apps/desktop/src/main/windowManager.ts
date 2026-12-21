@@ -14,6 +14,7 @@ import { unwatchChatsOf } from './chatWatch'
 import { agentVersionLines, saveDiagnosticBundle } from './diagnostics'
 import { appPage } from './ipcGuard'
 import { type AppWindow, appWindows, baseWindowTitle, closesToTray, hiddenWindow, leadWindow, openWindows, phoneActs, productName, ptys, say, send, statuses, terminalWindows, ui, viewers } from './mainContext'
+import { playChosenSound } from './notificationSound'
 import { macMenuBar } from './macMenuBar'
 import { openLocalPath, openUrl } from './outsideApp'
 import { askToQuit, confirmDiscardFileEdits, finishFileSaves, forgetQuitQuestion, quitNow, quitState } from './quit'
@@ -490,6 +491,8 @@ export function settleWindows(): void {
 
 /** The computer's notification for a session. Clicking it shows the window and the session. A test run keeps them in the app instead. */
 export function showNotification(note: AttentionNote): void {
+  // A chosen sound is made by the app, and the computer's notification says nothing then.
+  const silent = playChosenSound()
   const sessionId = note.sessionId
   const title = note.title.slice(0, 200)
   const body = note.body.slice(0, 400)
@@ -499,7 +502,7 @@ export function showNotification(note: AttentionNote): void {
     return
   }
   if (!Notification.isSupported()) return
-  const notification = new Notification({ title, body })
+  const notification = new Notification({ title, body, silent })
   // Kept, or it may be collected before it is clicked. A notification that left the screen is in
   // the notification center and can still be clicked there, so the last few are all kept.
   shownNotifications.add(notification)

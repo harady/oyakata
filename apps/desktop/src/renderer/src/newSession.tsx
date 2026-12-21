@@ -11,6 +11,7 @@ import {
   keysForPlatform,
   commandKey,
   folderKey,
+  parentFolder,
   type SetupStep,
   folderName,
   isScratchFolder,
@@ -36,7 +37,9 @@ import {
 } from '@oyakata/core'
 import { ChipMenu, MenuItem, MenuList, SessionOptionsChips, useAgentCheck, useAgentUpdate } from './agents'
 import { AgentMark, BranchIcon } from './agentMark'
-import { AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
+import { openFile } from './files'
+import { AttachmentList, namedImage, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
+import { CloneFromUrl } from './cloneFromUrl'
 import { useHalfPane } from './halfPane'
 import { useMissingGitHint } from './gitHead'
 import { t } from './i18n'
@@ -57,7 +60,8 @@ export function NewSessionPage(props: {
   worktreeDraft?: { name: string }
   session: Session
   attempt?: DraftWorktreeAttempt
-  defaultView: SessionView
+  /** How the settings have an agent start. */
+  defaultView: (vendor: VendorId) => SessionView
   defaultAgent: VendorId
   /** Folders of earlier sessions, most recent first. */
   folders: string[]
@@ -112,7 +116,7 @@ export function NewSessionPage(props: {
   const ref = useRef<HTMLTextAreaElement>(null)
   const label = vendorById(session.vendor).label
   const chat = canStartAsChat(session.vendor)
-  const primaryView = newSessionView(undefined, session.vendor, props.defaultView)
+  const primaryView = newSessionView(undefined, session.vendor, props.defaultView(session.vendor))
   const alternateView = primaryView === 'chat' ? 'terminal' : 'chat'
   const viewLabel = (view: SessionView) => view === 'chat' ? t('Start chat') : t('Start in the terminal')
   const shell = session.vendor === 'shell'
@@ -124,6 +128,7 @@ export function NewSessionPage(props: {
   const folderReady = !!session.cwd && !carriedScratch
   const ready = folderReady && !missing
   const [folderQuery, setFolderQuery] = useState('')
+  const [cloning, setCloning] = useState(false)
   const asSearchText = (path: string) => path.replace(/\\/g, '/').toLowerCase()
   const folderNeedle = asSearchText(folderQuery.trim())
   // Files for the agent to start with. A plain shell takes none (a pasted path would run as a
@@ -381,6 +386,22 @@ export function NewSessionPage(props: {
                   <span className="pi-label">{t('Choose a folder…')}</span>
                 </span>
               </button>
+              <button className="pick-item more" aria-expanded={cloning} onClick={() => setCloning((open) => !open)}>
+                <span className="pi-text">
+                  <span className="pi-label">{t('Clone from URL…')}</span>
+                </span>
+              </button>
+              {cloning && (
+                <CloneFromUrl
+                  startIn={parentFolder(folders[0])}
+                  onClose={() => setCloning(false)}
+                  onDone={(folder) => {
+                    setCloning(false)
+                    props.onPickFolder(folder)
+                    setFolderQuery('')
+                  }}
+                />
+              )}
             </div>
           </section>
         </div>
@@ -405,7 +426,8 @@ export function NewSessionPage(props: {
           </div>
         )}
         <div className="composer-box">
-          <AttachmentList attachments={files} onRemove={remove} />
+          {/* Only pictures open here: a tab for a file would take this page's place, and what is typed with it. */}
+          <AttachmentList attachments={files} onRemove={remove} onOpen={(a) => openFile(a.path)} canOpen={(a) => a.image || namedImage(a)} />
           <textarea
             ref={ref}
             rows={2}

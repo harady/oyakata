@@ -83,7 +83,8 @@ process.stdin.on('data', (d) => {
       line({ type: 'user', message: { role: 'user', content: text } })
       const write = /^write (\\S+)$/.exec(text)
       if (write) {
-        const res = await post('PermissionRequest', { tool_name: 'Write', tool_input: { file_path: write[1], content: 'hello' } })
+        const child = { agent_id: 'notes-helper', agent_type: 'Notes helper' }
+        const res = await post('PermissionRequest', { tool_name: 'Write', tool_input: { file_path: write[1], content: 'hello' }, ...child })
         const reply = res ? await res.text() : ''
         const d = reply ? JSON.parse(reply).hookSpecificOutput?.decision : undefined
         say('Decision for ' + write[1] + ': ' + (d ? d.behavior : 'none') + (d?.message ? ' — ' + d.message : ''))
@@ -446,6 +447,7 @@ try {
   await phoneBox.press('Enter')
   const card = phone.locator('.phone-chat .approval')
   check('a permission prompt shows on the phone', await card.waitFor({ timeout: 20_000 }).then(() => true, () => false))
+  check('the phone names the agent asking', await until(async () => (await card.locator('.prompt-source').allTextContents()).join() === 'Notes helper'))
   {
     const png = await app.evaluate(async ({ BrowserWindow }) => {
       const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
@@ -465,7 +467,7 @@ try {
   await card.getByRole('textbox', { name: 'What should change?' }).fill('Read the file first.')
   await explainDenial.click()
   check('a denial on the phone includes its reason', await until(async () =>
-    (await chat.innerText()).includes('Decision for review.txt: deny — Read the file first.'), 20_000))
+    (await chat.innerText()).includes('Decision for review.txt: deny — The user declined this in Oyakata and said: Read the file first.'), 20_000))
   await phone.goBack().catch(() => {})
   check('back goes to the list', await until(async () => (await phone.locator('.phone-sessions').count()) === 1))
 
@@ -649,6 +651,7 @@ try {
   await phone.evaluate(() => (location.hash = 'session=s_build'))
   const asked = turns.locator('.approval')
   check('a note tapped for it stays on the list, open with its request', await until(async () => (await asked.count()) === 1) && (await phone.locator('.phone-chat').count()) === 0)
+  check('Your turn on the phone names the same agent', await until(async () => (await asked.locator('.prompt-source').allTextContents()).join() === 'Notes helper'))
   {
     const png = await app.evaluate(async ({ BrowserWindow }) => {
       const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)

@@ -5,7 +5,11 @@ import {
   browserAddress,
   browserAddressOrSearch,
   matchLocalBrowserPages,
+  parsePdfView,
+  pdfViewAddress,
+  setBrowserPageView,
   matchingWebAddress,
+  clearLocalHistory,
   closeTab,
   createInitialState,
   fileAddress,
@@ -88,6 +92,41 @@ test('recent local pages keep only distinct loopback paths, newest first, per wo
   assert.equal(rememberLocalBrowserPage(state, 'missing', 'http://localhost/'), state)
 })
 
+test('history ranges use the last visit across workbenches, including the cutoff, after a restart', () => {
+  const hour = 3_600_000
+  const now = 1_800_000_000_000
+  let state = createInitialState()
+  const first = state.activeWorkbenchId
+  const base = 'http://localhost/'
+  state.workbenches[0]!.recentLocalPages = [base + 'undated']
+  for (const age of [169, 168, 24, 1]) {
+    state = rememberLocalBrowserPage(state, first, base + age, now - age * hour)
+  }
+  state = addWorkbench(state, 'Other')
+  state = rememberLocalBrowserPage(state, state.activeWorkbenchId, base, now - 200 * hour)
+  state = rememberLocalBrowserPage(state, state.activeWorkbenchId, base, now)
+  const restored = parseState(savedState(state))!
+  const recent = clearLocalHistory(restored, 'hour', now)
+  assert.equal(recent.workbenches[1]!.recentLocalPages, undefined)
+  assert.deepEqual(recent.workbenches[0]!.recentLocalPages, ['24', '168', '169', 'undated'].map((path) => base + path))
+  const day = clearLocalHistory(parseState(savedState(recent))!, 'day', now)
+  assert.deepEqual(day.workbenches[0]!.recentLocalPages, [base + '168', base + '169', base + 'undated'])
+  const week = clearLocalHistory(day, 'week', now)
+  assert.deepEqual(week.workbenches[0]!.recentLocalPages, [base + '169', base + 'undated'])
+  assert.deepEqual(week.workbenches[0]!.recentLocalPageTimes, [now - 169 * hour, 0])
+  const all = parseState(savedState(clearLocalHistory(week, 'all', now)))!
+  assert.ok(all.workbenches.every((w) => !w.recentLocalPages && !w.recentLocalPageTimes))
+})
+
+test('a partial list of dates cannot make an undated address eligible for removal', () => {
+  const state = createInitialState()
+  const pages = ['http://localhost/a', 'http://localhost/b']
+  state.workbenches[0]!.recentLocalPages = pages
+  state.workbenches[0]!.recentLocalPageTimes = [Date.now()]
+  const restored = parseState(savedState(state))!
+  assert.deepEqual(clearLocalHistory(restored, 'week').workbenches[0]!.recentLocalPages, pages)
+})
+
 test('restored history excludes credentials, queries, fragments and addresses outside loopback', () => {
   assert.deepEqual(parseRecentLocalPages([
     null,
@@ -156,4 +195,41 @@ test('a page keeps the profile it was opened in, and can move to another', () =>
   const titled = setBrowserPage(s1, 'w1', { title: 'Hi' })
   assert.equal(titled.browserPages![0]!.profile, 'work1', 'a new title keeps the profile')
   assert.deepEqual(parseBrowserPages([{ id: 'w1', url: 'https://example.com', profile: 'work1' }, { id: 'w2', url: '', profile: '../x' }]).map((p) => p.profile), ['work1', undefined])
+})
+
+test('a local PDF keeps where it was read, and opens there again', () => {
+  const address = fileAddress('C:/docs/report.pdf')
+  const { state } = openBrowserPage(createInitialState(), address, 'w1')
+  const read = setBrowserPageView(state, 'w1', { page: 3, zoom: 150, x: 0, y: 42 })
+  assert.deepEqual(read.browserPages![0]!.pdfView, { page: 3, zoom: 150, x: 0, y: 42 })
+  assert.equal(setBrowserPageView(read, 'w1', { page: 3, zoom: 150, x: 0, y: 42 }), read, 'the same place changes nothing')
+  assert.equal(setBrowserPageView(read, 'w1', { page: 0, zoom: 150, x: 0, y: 0 }).browserPages![0]!.pdfView, undefined, 'not a place: none kept')
+  assert.equal(setBrowserPageView(read, 'w1', undefined).browserPages![0]!.pdfView, undefined)
+  assert.equal(pdfViewAddress(address, read.browserPages![0]!.pdfView), `${address}#page=3&zoom=150,0,42`)
+  assert.equal(pdfViewAddress(`${address}#page=9`, read.browserPages![0]!.pdfView), `${address}#page=3&zoom=150,0,42`, 'its own place replaces an earlier one')
+  assert.equal(pdfViewAddress(`${address}#page=9`, undefined), `${address}#page=9`)
+  // The same document seen again keeps its place; another one does not.
+  assert.deepEqual(setBrowserPage(read, 'w1', { url: `${address}#page=3&zoom=150,0,42` }).browserPages![0]!.pdfView, { page: 3, zoom: 150, x: 0, y: 42 })
+  assert.equal(setBrowserPage(read, 'w1', { url: fileAddress('C:/docs/other.pdf') }).browserPages![0]!.pdfView, undefined)
+  assert.equal(setBrowserPage(read, 'w1', { title: 'Report' }).browserPages![0]!.pdfView?.page, 3)
+  // Only a local PDF has one.
+  const web = openBrowserPage(createInitialState(), 'https://example.com/a.pdf', 'w2').state
+  assert.equal(setBrowserPageView(web, 'w2', { page: 2, zoom: 100, x: 0, y: 0 }), web)
+  assert.equal(pdfViewAddress('https://example.com/a.pdf', { page: 2, zoom: 100, x: 0, y: 0 }), 'https://example.com/a.pdf')
+})
+
+test('a saved PDF place is cleaned, and left out when it is not a place', () => {
+  const address = fileAddress('C:/docs/report.pdf')
+  const parsed = parseBrowserPages([
+    { id: 'a', url: address, pdfView: { page: 2, zoom: 120.4, x: -5, y: 10.6 } },
+    { id: 'b', url: address, pdfView: { page: 'two', zoom: 100, x: 0, y: 0 } },
+    { id: 'c', url: 'https://example.com/a.pdf', pdfView: { page: 2, zoom: 100, x: 0, y: 0 } },
+    { id: 'd', url: address, pdfView: { page: 2, zoom: 1e9, x: 0, y: 0 } },
+  ])
+  assert.deepEqual(parsed[0]!.pdfView, { page: 2, zoom: 120, x: 0, y: 11 })
+  assert.equal(parsed[1]!.pdfView, undefined)
+  assert.equal(parsed[2]!.pdfView, undefined)
+  assert.equal(parsed[3]!.pdfView?.zoom, 1000)
+  assert.equal(parsePdfView(null), null)
+  assert.equal(parsePdfView({ page: 1.5, zoom: 100, x: 0, y: 0 }), null)
 })

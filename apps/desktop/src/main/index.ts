@@ -65,7 +65,7 @@ import { cleanAttachments } from './attachments'
 import { DraftAttachments } from './draftAttachments'
 import { actInWindow, ANSWER_START_MS, INTO_TURN_ACT_MS, phoneAct, startBotWork, startScheduledRun } from './pageActs'
 import { readOlderChat, readToolDetail, unwatchChat, watchChat } from './chatWatch'
-import { answerApproval, holdApproval, onApprovals, pendingApprovals, releaseSession, SETTLING_EVENTS } from './approvals'
+import { answerApproval, describeApprovalAgent, forgetApprovalAgent, holdApproval, noteApprovalAgent, onApprovals, pendingApprovals, releaseSession, SETTLING_EVENTS } from './approvals'
 import { holdSecret, secretFolderName, setupSecrets, sweepSecrets } from './secrets'
 import { browserCommand, requestTab, setupAgentBrowser, browserFolderName, sweepBrowserPictures } from './agentBrowser'
 import { startMadeWorktrees, worktreeOf } from './worktrees'
@@ -148,6 +148,7 @@ import {
   ui,
 } from './mainContext'
 import { inFront, workbenchShowsSession, chatsShownChanged, phoneChats } from './viewers'
+import { playChosenSound } from './notificationSound'
 import { createWindow, showNotification, showSessionWhenUp, showWindow } from './windowManager'
 import { registerQuitCleanup } from './quit'
 import {
@@ -315,6 +316,7 @@ function stopEndedSubagents(sessionId: string): void {
   if (!w?.running.size) return
   for (const agentId of w.ends.take()) {
     if (!w.running.delete(agentId)) continue
+    forgetApprovalAgent(sessionId, agentId)
     send('agent:event', { name: 'SubagentStop', sessionId, agentId } as AgentEvent)
   }
 }
@@ -332,7 +334,10 @@ async function describeSubagent(sessionId: string, agentId: string, transcriptPa
     try {
       if ((await stat(path)).size > 64 * 1024) return
       const description = subagentDescription(await readFile(path, 'utf8'))
-      if (description) return send('agent:child-described', sessionId, agentId, description)
+      if (description) {
+        describeApprovalAgent(sessionId, agentId, description)
+        return send('agent:child-described', sessionId, agentId, description)
+      }
     } catch {
       // Not written yet.
     }
@@ -500,8 +505,17 @@ app.whenReady().then(async () => {
       if (event.sessionId) ptys.get(event.sessionId)?.statusHook(event)
       if (event.sessionId && (event.name === 'Stop' || event.name === 'StopFailure')) streamStillAsks(event.sessionId)
       if (event.sessionId && !event.agentId) stopEndedSubagents(event.sessionId)
-      if (event.name === 'SubagentStop' && event.sessionId && event.agentId) watchedSubagents.get(event.sessionId)?.running.delete(event.agentId)
-      if (event.sessionId && event.name === 'SessionEnd') watchedSubagents.delete(event.sessionId)
+      if (event.sessionId && event.agentId && (event.name === 'SubagentStart' || (event.name === 'PermissionRequest' && event.agentType))) {
+        noteApprovalAgent(event.sessionId, event.agentId, event.agentType ?? '')
+      }
+      if (event.name === 'SubagentStop' && event.sessionId && event.agentId) {
+        watchedSubagents.get(event.sessionId)?.running.delete(event.agentId)
+        forgetApprovalAgent(event.sessionId, event.agentId)
+      }
+      if (event.sessionId && event.name === 'SessionEnd') {
+        watchedSubagents.delete(event.sessionId)
+        forgetApprovalAgent(event.sessionId)
+      }
       if (event.name === 'SubagentStart' && event.sessionId && event.agentId && event.transcriptPath) {
         noteSubagentStarted(event.sessionId, event.agentId, event.transcriptPath)
         noteSubagentRecord(event.sessionId, event.agentId, event.transcriptPath)
@@ -547,7 +561,8 @@ app.whenReady().then(async () => {
       // A terminal whose status is not told yet counts as idle: the window looks at its screen before
       // typing. One the session host left running, not taken up yet, runs as well: the window takes
       // it up to type in it.
-      status: (id) => (runsHere(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
+      // A Codex chat its move has stopped does not run till that is over, whatever its process says.
+      status: (id) => (runsHere(id) && !unconfirmedCodex.has(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
       agentEnded: agentEndedHere,
       exited: (id) => exitedSessions.has(id),
       type: (id, text) => actInWindow(id, { kind: 'mail', text }, PHONE_ACT_MS, (why) => mailNotTaken(id, why)),
@@ -704,9 +719,18 @@ app.whenReady().then(async () => {
       return (terminal !== undefined && inFront(terminal.win)) || openWindows().some((w) => workbenchShowsSession(w, id) && inFront(w.win))
     },
     notify: showNotification,
+    announce: (changes) => {
+      // Every workbench sees the same statuses. Only the foreground window should speak.
+      const front = openWindows().find(w => inFront(w.win))
+      if (!front) return
+      const visible = changes.filter(change => change.reason === 'needs-you' ||
+        !listBots().some(bot => bot.workSessionId === change.sessionId))
+      if (visible.length) front.win.webContents.send('attention:announce', visible)
+    },
     // Take the phone's snapshot after noteStatus has applied the new unread mark.
     push: (note) => queueMicrotask(() => mobilePush(note)),
     sound: () => {
+      if (playChosenSound()) return
       if (hiddenWindow) {
         const tested = globalThis as { oyakataTestNotificationSounds?: number }
         tested.oyakataTestNotificationSounds = (tested.oyakataTestNotificationSounds ?? 0) + 1

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { t } from './i18n'
 
 /** A name's longest shared beginning is shared with a neighbor in sorted order. */
@@ -74,12 +74,30 @@ export function PaneTabStrip({ ids, selected, renderTab, end }: {
     }
   }, [order, selected, overflow])
 
+  /**
+   * A press beside the box a tab is renamed in closes the box, which is wider than the name: the
+   * tabs after it would move from under the pointer before it is let go, and the click would miss.
+   * So the box's tab keeps its width till then.
+   */
+  const keepPlaces = (event: MouseEvent) => {
+    const renamed = rowRef.current!.querySelector('.tab-edit')?.closest<HTMLElement>('.tab-slot')
+    if (!renamed || renamed.contains(event.target as Node)) return
+    renamed.style.flex = `0 0 ${renamed.offsetWidth}px`
+    renamed.style.maxWidth = 'none'
+    const over = new AbortController()
+    const release = () => {
+      over.abort()
+      // The click comes right after this.
+      setTimeout(() => renamed.removeAttribute('style'), 0)
+    }
+    for (const type of ['mouseup', 'dragend', 'blur']) window.addEventListener(type, release, { signal: over.signal })
+  }
   const move = (direction: number) => {
     const row = rowRef.current!
     row.scrollBy({ left: direction * Math.max(88, row.clientWidth * 0.75) })
   }
   return (
-    <div className="pane-tabs">
+    <div className="pane-tabs" onMouseDownCapture={keepPlaces}>
       <button type="button" className="tab-scroll" hidden={!overflow} ref={previous} onClick={() => move(-1)}
         aria-label={t('Scroll tabs left')} title={t('Scroll tabs left')}>‹</button>
       <div className="tab-row" ref={rowRef} role="tablist" aria-label={t('Sessions in this pane')}>

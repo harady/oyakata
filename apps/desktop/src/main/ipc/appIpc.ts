@@ -6,7 +6,7 @@ import { copyFile, mkdir, stat } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { freemem, homedir, totalmem } from 'node:os'
 import { basename, join } from 'node:path'
-import { acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
+import { acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, FOLDER_NOT_TRUSTED, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
 import type { AgentEvent, AppInfo, SpawnReply, SpawnRequest } from '../../shared/api'
 import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
@@ -55,6 +55,8 @@ import { finishFileSaves, HOST_END_WAIT_MS, hostState, quitAfterFileSaves, resta
 import { lookNow as lookAtScheduledTasks } from '../scheduledTasks'
 import { claudeMessageName, grokRecordSaid, userEnv } from '../sessionHooks'
 import { adoptable, foundTerminalPids, keepOnlySessions } from '../sessionHost'
+import { keepTerminalHistoryOf, takeTerminalHistory } from '../terminalHistory'
+import { mailNotStartedAgain } from '../sessionMail'
 import { agentEndedHere, createSessionRuntime, killSession, sleepHiddenWorktree, stopSession } from '../sessionRuntime'
 import { findGitBash, hasWindowsWslShell } from '../shellLaunch'
 import { countAgentStart } from '../telemetry'
@@ -63,6 +65,7 @@ import { builtInUpdateFolder } from '../updater'
 import { readUsage } from '../usage'
 import { addViewer, chatsShownChanged, inFront, readWorkbench } from '../viewers'
 import { badge, copyToClipboard, foldLater, foldState, openWantedWindows, openWorkbenchWindow, pagesUp, pointerOutside, runMenuAction, setMenuBar, settingsOnLoad, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, tellTabDragged, trayWords } from '../windowManager'
+import { playSound } from '../notificationSound'
 import { gitHead, missingFolders } from '../worktrees'
 import { accountFolder, registerAgentCheckIpc } from './agentCheckIpc'
 import { registerBrowserIpc } from './browserIpc'
@@ -80,6 +83,7 @@ import { botSessionStarting } from '../bots'
 import { registerStreamIpc } from './streamIpc'
 import { registerUpdateIpc } from './updateIpc'
 import { registerWorktreeIpc } from './worktreeIpc'
+import { registerCloneIpc } from './cloneIpc'
 
 /** Oyakata's own: a question answered in a copy of the chat, over the box. */
 const BTW_COMMAND = { name: 'btw', description: 'Ask a side question without interrupting the chat', kind: 'command' as const }
@@ -384,6 +388,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     if (typeof n.sessionId !== 'string' || typeof n.title !== 'string') return
     showNotification({ sessionId: n.sessionId, title: n.title, body: typeof n.body === 'string' ? n.body : '' })
   })
+  // A notification sound chosen or tried in the settings.
+  ipcMain.on('notify:sound', (_e, sound: unknown, volume: unknown) => playSound(sound, volume))
   // How many sessions are unread: a number on the taskbar button (Windows), the Dock (macOS) or the launcher.
   ipcMain.on('badge:set', (_e, count: unknown, overlay: unknown, description: unknown) => {
     const n = typeof count === 'number' && Number.isFinite(count) && count > 0 ? Math.min(Math.floor(count), 999) : 0
@@ -457,6 +463,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   registerChangesIpc(ipcMain)
   registerPullRequestsIpc(ipcMain)
   registerWorktreeIpc(ipcMain)
+  registerCloneIpc(ipcMain)
   ipcMain.handle('preview:configurations', async (_event, folder: unknown) => {
     if (typeof folder !== 'string') return { entries: [] }
     try {
@@ -619,6 +626,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     void started.then((r) => {
       if (!r.ok && !ptys.has(req.sessionId) && (stops.get(req.sessionId) ?? 0) === stopsAt) {
         exitedSessions.add(req.sessionId)
+        // One waiting for its folder to be trusted starts once it is.
+        if (r.error !== FOLDER_NOT_TRUSTED) mailNotStartedAgain(req.sessionId)
         // Shown in its pane only: kept for when it is asked about later.
         console.warn(`${req.sessionId} (${req.vendor}${req.stream ? ', chat' : ''}${req.adopt ? ', taken up' : ''}) did not start: ${r.error ?? 'no reason given'}`)
       }
@@ -642,8 +651,11 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     if (typeof sessionId === 'string' && !pendingApprovals().some((r) => r.sessionId === sessionId)) ptys.get(sessionId)?.approvalAnswered()
   })
   ipcMain.on('host:keep-only', (_e, ids: unknown) => {
-    if (Array.isArray(ids) && ids.every((id) => typeof id === 'string')) void keepOnlySessions(ids)
+    if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) return
+    void keepOnlySessions(ids)
+    keepTerminalHistoryOf(ids)
   })
+  ipcMain.handle('terminal:history', (_e, sessionId: unknown, rows: unknown) => takeTerminalHistory(sessionId, rows))
 
   ipcMain.on('cli:reply', (_e, id: unknown, reply: unknown) => cliAnswered(id, reply))
   ipcMain.handle('claude:names', () => currentClaudeNames())

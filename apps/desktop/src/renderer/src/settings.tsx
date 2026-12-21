@@ -4,6 +4,10 @@
 
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from 'react'
 import {
+  BROWSER_IDLE_HOURS,
+  BROWSER_ZOOM_STEPS,
+  clearLocalHistory,
+  DEFAULT_BROWSER_IDLE_HOURS,
   defaultVendor,
   defaultSessionView,
   hasLaunchOptions,
@@ -24,6 +28,8 @@ import {
   archivesFinishedPullRequests,
   hidesDetachedWorktrees,
   notificationDelivery,
+  cleanBadgeText,
+  NOTIFICATION_SOUNDS,
   newSessionDefaults,
   setNewSessionDefaults,
   setShellCommand,
@@ -37,9 +43,13 @@ import {
   setVendorCommand,
   agentShown,
   setAgentShown,
+  setVendorSessionView,
+  canStartAsChat,
   setVendorEnv,
   CHAT_TEXT_CHOICES,
   chatTextSize,
+  CHAT_WIDTH_CHOICES,
+  chatWidth,
   terminalFontSize,
   terminalClipboardWrites,
   terminalScrollback,
@@ -137,19 +147,24 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
   general: {
     theme: 'Theme',
     'accent-color': 'Accent color',
+    'diff-colors': ['Diff colors', 'Red & green', 'Blue & orange'],
     'interface-density': ['Interface density', 'Compact spacing'],
     language: 'Language',
     'app-font': 'Interface font',
     'editor-font': 'Editor font',
     'editor-minimap': 'Editor minimap',
     'editor-final-newline': 'Insert final newline on save',
+    'editor-format-on-save': ['Format on save', 'JSON', 'CSS', 'HTML', 'JavaScript', 'TypeScript'],
     'chat-text-size': 'Chat text size',
+    'chat-width': 'Chat width',
     'send-key': 'Send messages with',
     'browser-links': ['Open web links in', 'Built-in browser'],
     'terminal-url-click': 'Terminal URL clicks',
     'browser-user-agent': ['Browser user agent', 'Built-in browser'],
+    'browser-zoom': ['Default zoom', 'Built-in browser'],
+    'browser-memory': ['Memory Saver', 'Built-in browser'],
     'browser-profiles': ['Browser profiles', 'Built-in browser'],
-    'browser-cookies': ['Clear browser cookies', 'Built-in browser'],
+    'browser-data': ['Clear browsing data', 'Built-in browser', 'Cookies', 'Cache', 'Site data', 'Browsing history'],
     'usage-visibility': ['Subscription usage', 'Status bar', ...USAGE_VENDORS.map((vendor) => vendorById(vendor).label)],
     notifications: 'Notifications',
     ...(window.oyakata.platform === 'win32' || window.oyakata.platform === 'darwin' ? { 'open-at-login': ['Open at login', 'Startup'] } : {}),
@@ -197,6 +212,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'terminal-color-theme': 'Terminal color theme',
     'terminal-padding': 'Terminal padding',
     'terminal-cursor': 'Terminal cursor',
+    'terminal-bold-bright': 'Bold text in bright colors',
     'terminal-scrollback': 'Terminal scrollback',
     'terminal-clipboard': 'Terminal clipboard',
     ...(window.oyakata.platform === 'darwin' ? { 'terminal-yen-key': 'Japanese yen key' } : {}),
@@ -349,6 +365,9 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
   const theme = themeSetting(props.settings)
   const language = languageSetting(props.settings)
   const chatText = chatTextSize(props.settings)
+  const chatColumn = chatWidth(props.settings)
+  const soundVolume = props.settings?.notificationVolume ?? 100
+  const trySound = (volume: number) => window.oyakata.playNotificationSound(props.settings?.notificationSound ?? '', volume)
   return (
     <>
       <h2>{t('General')}</h2>
@@ -376,6 +395,16 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
           <option value="">{t('Default')}</option>
           <option value="blue">{t('Blue')}</option>
           <option value="purple">{t('Purple')}</option>
+        </select>
+      </SettingRow>
+      <SettingRow {...settingTarget('diff-colors')} name={t('Diff colors')} htmlFor="diff-colors">
+        <select id="diff-colors" value={props.settings?.diffColors ?? ''}
+          onChange={(e) => {
+            const diffColors = e.currentTarget.value === 'blue-orange' ? 'blue-orange' : undefined
+            props.update((s) => updateSettings(s, { diffColors }))
+          }}>
+          <option value="">{t('Red & green')}</option>
+          <option value="blue-orange">{t('Blue & orange')}</option>
         </select>
       </SettingRow>
       <SettingRow {...settingTarget('interface-density')} name={t('Interface density')} htmlFor="interface-density">
@@ -413,6 +442,10 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
       <SwitchRow {...settingTarget('editor-final-newline')} name={t('Insert final newline on save')}
         checked={props.settings?.editorFinalNewline === true}
         onChange={(on) => props.update((s) => updateSettings(s, { editorFinalNewline: on }))} />
+      <SwitchRow {...settingTarget('editor-format-on-save')} name={t('Format on save')}
+        note={keysForPlatform(t('For JSON, CSS, HTML, JavaScript and TypeScript, with the editor’s own formatters. It formats when you press Ctrl+S or Save; auto save leaves the text as it is.'))}
+        checked={props.settings?.editorFormatOnSave === true}
+        onChange={(on) => props.update((s) => updateSettings(s, { editorFormatOnSave: on }))} />
       <SettingRow {...settingTarget('usage-visibility')} name={t('Subscription usage')} nameId="usage-visibility-label"
         note={t('Hiding an agent removes it from the bar. Oyakata may still check its usual account’s usage, to keep an active bot within its limit.')}>
         <div className="stepper" role="group" aria-labelledby="usage-visibility-label">
@@ -433,6 +466,21 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
               aria-checked={choice.id === chatText}
               className={choice.id === chatText ? 'on' : ''}
               onClick={() => props.update((s) => updateSettings(s, { chatTextSize: choice.id }))}
+            >
+              {t(choice.label)}
+            </button>
+          ))}
+        </div>
+      </SettingRow>
+      <SettingRow {...settingTarget('chat-width')} name={t('Chat width')} nameId="chat-width-label">
+        <div className="segmented" role="radiogroup" aria-labelledby="chat-width-label">
+          {CHAT_WIDTH_CHOICES.map((choice) => (
+            <button
+              key={choice.id}
+              role="radio"
+              aria-checked={choice.id === chatColumn}
+              className={choice.id === chatColumn ? 'on' : ''}
+              onClick={() => props.update((s) => updateSettings(s, { chatWidth: choice.id }))}
             >
               {t(choice.label)}
             </button>
@@ -464,6 +512,44 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
               </select>
             </label>
           ))}
+          <label className="check">
+            {t('Notification sound')}
+            <select
+              aria-label={t('Notification sound')}
+              value={props.settings?.notificationSound ?? ''}
+              onChange={(e) => {
+                const sound = e.target.value
+                props.update((s) => updateSettings(s, { notificationSound: sound }))
+                if (sound) window.oyakata.playNotificationSound(sound, soundVolume)
+              }}
+            >
+              <option value="">{t('System default')}</option>
+              {NOTIFICATION_SOUNDS.map((sound) => (
+                <option key={sound.id} value={sound.id}>{t(sound.label)}</option>
+              ))}
+            </select>
+          </label>
+          {props.settings?.notificationSound && (
+            <label className="check">
+              {t('Sound volume')}
+              <input
+                type="range"
+                min="0"
+                max="100"
+                step="5"
+                aria-label={t('Sound volume')}
+                value={soundVolume}
+                onChange={(e) => {
+                  const volume = Number(e.target.value)
+                  props.update((s) => updateSettings(s, { notificationVolume: volume }))
+                }}
+                onPointerUp={(e) => trySound(Number(e.currentTarget.value))}
+                onKeyUp={(e) => trySound(Number(e.currentTarget.value))}
+              />
+              <span aria-hidden="true">{soundVolume}%</span>
+              <button type="button" onClick={() => trySound(soundVolume)}>{t('Play sound')}</button>
+            </label>
+          )}
         </div>
       </SettingRow>
       <OpenAtLoginSetting />
@@ -564,7 +650,7 @@ function MemorySettings() {
 }
 
 function BrowserSettings({ settings, update }: { settings?: AppSettings; update: Update }) {
-  const [confirmCookies, setConfirmCookies] = useState(false)
+  const [confirmData, setConfirmData] = useState(false)
   return (
     <section aria-label={t('Built-in browser')}>
       <h3 className="setting-group">{t('Built-in browser')}</h3>
@@ -593,11 +679,27 @@ function BrowserSettings({ settings, update }: { settings?: AppSettings; update:
           <option value="chromium">Chromium</option>
         </select>
       </SettingRow>
-      <BrowserProfiles settings={settings} update={update} />
-      <SettingRow {...settingTarget('browser-cookies')} name={t('Cookies')}>
-        <button type="button" className="mini" onClick={() => setConfirmCookies(true)}>{t('Clear browser cookies…')}</button>
+      <SettingRow {...settingTarget('browser-zoom')} name={t('Default zoom')} htmlFor="browser-zoom"
+        note={t('The zoom pages open at. A page you zoom keeps its own.')}>
+        <select id="browser-zoom" value={settings?.browserDefaultZoom ?? 1}
+          onChange={(e) => update((s) => updateSettings(s, { browserDefaultZoom: Number(e.target.value) }))}>
+          {BROWSER_ZOOM_STEPS.map(zoom => <option key={zoom} value={zoom}>{t('{percent}%', { percent: Math.round(zoom * 100) })}</option>)}
+        </select>
       </SettingRow>
-      {confirmCookies && <BrowserSiteDataDialog profiles={(settings?.browserProfiles ?? []).map((p) => p.id)} onClose={() => setConfirmCookies(false)} />}
+      <SettingRow {...settingTarget('browser-memory')} name={t('Memory Saver')} htmlFor="browser-memory"
+        note={t('Free memory from inactive tabs after this much time. Pages reload when you return. Tabs with edits or playing media stay loaded.')}>
+        <select id="browser-memory" value={settings?.browserIdleHours ?? DEFAULT_BROWSER_IDLE_HOURS}
+          onChange={(e) => update((s) => updateSettings(s, { browserIdleHours: Number(e.target.value) }))}>
+          {BROWSER_IDLE_HOURS.map(hours => <option key={hours} value={hours}>
+            {hours === 0 ? t('Off') : hours === 1 ? t('1 hour') : t('{hours} hours', { hours })}
+          </option>)}
+        </select>
+      </SettingRow>
+      <BrowserProfiles settings={settings} update={update} />
+      <SettingRow {...settingTarget('browser-data')} name={t('Browsing data')}>
+        <button type="button" className="mini" onClick={() => setConfirmData(true)}>{t('Clear browsing data…')}</button>
+      </SettingRow>
+      {confirmData && <BrowserSiteDataDialog onClearHistory={(range) => update((s) => clearLocalHistory(s, range))} onClose={() => setConfirmData(false)} />}
     </section>
   )
 }
@@ -927,12 +1029,16 @@ function RepositoryPreferencesSettings(props: { state: AppState; update: Update 
         <div className="stepper">
           <select id="sidebar-project-badge" value={badge?.shape ?? ''} onChange={(event) => {
             const shape = PROJECT_BADGES.find(({ id }) => id === event.currentTarget.value)?.id
-            const next = shape ? { shape, color: badge?.color ?? '#347ac6' } : undefined
+            // Letters start as the project's initial, so there is a mark to see at once.
+            const text = shape === 'text' ? badge?.text ?? cleanBadgeText(Array.from(folderName(folder))[0]?.toUpperCase()) ?? '?' : undefined
+            const next = shape ? { shape, color: badge?.color ?? '#347ac6', ...(text ? { text } : {}) } : undefined
             props.update((state) => setRepositoryPreference(state, folder, { badge: next }, platform))
           }}>
             <option value="">{t('None')}</option>
             {PROJECT_BADGES.map(({ id, label }) => <option key={id} value={id}>{t(label)}</option>)}
           </select>
+          {badge?.shape === 'text' && <BadgeText key={projectKey(folder, platform)} text={badge.text ?? ''}
+            onChange={(text) => props.update((state) => setRepositoryPreference(state, folder, { badge: { ...badge, text } }, platform))} />}
           {badge && <input type="color" aria-label={t('Sidebar badge color')} value={badge.color} onChange={(event) => {
             const color = event.currentTarget.value
             props.update((state) => setRepositoryPreference(state, folder, { badge: { ...badge, color } }, platform))
@@ -941,6 +1047,19 @@ function RepositoryPreferencesSettings(props: { state: AppState; update: Update 
       </SettingRow>
     </>
   )
+}
+
+/** The letters or emoji of a project's mark. While emptied to type anew, the mark keeps what it had. */
+function BadgeText(props: { text: string; onChange: (text: string) => void }) {
+  const [typed, setTyped] = useState<string>()
+  return <input type="text" size={8} aria-label={t('Letters or emoji')} placeholder={t('1–2 letters')} value={typed ?? props.text}
+    onChange={(event) => {
+      const value = event.currentTarget.value
+      setTyped(value)
+      const text = cleanBadgeText(value)
+      if (text) props.onChange(text)
+    }}
+    onBlur={() => setTyped(undefined)} />
 }
 
 /**
@@ -1282,6 +1401,25 @@ function ShownInList(props: { vendor: VendorId; settings: AppSettings | undefine
   )
 }
 
+/** Whether this agent's new sessions open as a chat or in a terminal, or go by the setting for all. */
+function AgentSessionView(props: { vendor: VendorId; settings: AppSettings | undefined; update: Update }) {
+  if (!canStartAsChat(props.vendor)) return null
+  return (
+    <label className="agent-view">
+      {t('Start sessions in')}
+      <select value={props.settings?.sessionViews?.[props.vendor] ?? ''}
+        onChange={(e) => {
+          const view = (e.currentTarget.value || undefined) as SessionView | undefined
+          props.update((s) => setVendorSessionView(s, props.vendor, view))
+        }}>
+        <option value="">{t('Use global setting')}</option>
+        <option value="chat">{t('Chat')}</option>
+        <option value="terminal">{t('Terminal')}</option>
+      </select>
+    </label>
+  )
+}
+
 /** The command an agent starts with: kept as it is typed, saved when the field is left. */
 function AgentCommandField(props: { vendor: VendorId; value: string; onChange: (value: string) => void; onSave: () => void }) {
   return (
@@ -1308,6 +1446,7 @@ function ExtraAgentRow(props: { vendor: VendorId; settings: AppSettings | undefi
         state={<p className="agent-note">{props.found === null ? t('Checking…') : props.found ? t('Found') : t('Not installed')}</p>}
         below={<>
           {props.found && <ShownInList vendor={vendor} settings={props.settings} update={props.update} />}
+          {props.found && <AgentSessionView vendor={vendor} settings={props.settings} update={props.update} />}
           <EnvField vendor={vendor} settings={props.settings} update={props.update} />
         </>}>
         <div className="update-row">
@@ -1432,6 +1571,7 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
             </p>
           )}
           <ShownInList vendor={vendor} settings={props.settings} update={props.update} />
+          <AgentSessionView vendor={vendor} settings={props.settings} update={props.update} />
           {hasAccounts(vendor) && <AccountRows vendor={vendor} settings={props.settings} update={props.update} />}
           <EnvField vendor={vendor} settings={props.settings} update={props.update} />
         </>}>
@@ -1658,6 +1798,9 @@ function TerminalLookSettings(props: { settings: AppSettings | undefined; update
         </label>
         </div>
       </SettingRow>
+      <SwitchRow {...settingTarget('terminal-bold-bright')} name={t('Bold text in bright colors')} says={t('Use brighter versions of the eight base ANSI colors for bold text.')}
+        checked={look.boldBright}
+        onChange={(on) => props.update((s) => updateSettings(s, { terminalBoldBright: on }))} />
     </>
   )
 }

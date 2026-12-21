@@ -210,6 +210,17 @@ if (args.includes('--no-session-persistence')) {
         out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { commands, models: [] } } })
         continue
       }
+      // Its settings, asked before a folder is added, and the change that adds it.
+      if (m.type === 'control_request' && m.request.subtype === 'get_settings') {
+        const sources = [{ source: 'flagSettings', settings: { permissions: { additionalDirectories: [${JSON.stringify(join(userData, 'from-the-start'))}] } } }]
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { effective: {}, sources } } })
+        continue
+      }
+      if (m.type === 'control_request' && m.request.subtype === 'apply_flag_settings') {
+        appendFileSync(${JSON.stringify(join(userData, 'controls.log'))}, JSON.stringify(m.request) + '\\n')
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } })
+        continue
+      }
       // Its MCP servers: asked how they stand, connected again, turned on or off.
       if (m.type === 'control_request' && /^mcp_/.test(m.request.subtype)) {
         appendFileSync(${JSON.stringify(join(userData, 'controls.log'))}, JSON.stringify(m.request) + '\\n')
@@ -355,6 +366,7 @@ if (args.includes('--no-session-persistence')) {
         const rid = 'r' + ++n
         asked.set(rid, 'background')
         const input = { file_path: 'later.txt', content: 'hi' }
+        await hook('SubagentStart', { agent_id: 'agent-bg', agent_type: 'general-purpose' })
         await hook('PermissionRequest', { tool_name: 'Write', tool_input: input, agent_id: 'agent-bg', agent_type: 'general-purpose' })
         out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'Write', input, tool_use_id: 'toolu_' + rid, agent_id: 'agent-bg' } })
         await reply('It works in the background.')
@@ -366,7 +378,13 @@ if (args.includes('--no-session-persistence')) {
         const color = { question: 'Which color?', header: 'Color', options: [{ label: 'Red', description: 'r' }, { label: 'Blue', description: 'b' }], multiSelect: false }
         const sizes = { question: 'Which sizes?', header: 'Sizes', options: [{ label: 'Small' }, { label: 'Large' }, { label: 'Huge' }], multiSelect: true }
         const input = { questions: text === 'ask' ? [color] : [color, sizes] }
-        out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input, tool_use_id: 'toolu_' + rid, requires_user_interaction: true } })
+        const child = text === 'ask two' ? { agent_id: 'agent-colors' } : {}
+        if (child.agent_id) {
+          mkdirSync(join(dir, id, 'subagents'), { recursive: true })
+          appendFileSync(join(dir, id, 'subagents', 'agent-agent-colors.meta.json'), JSON.stringify({ description: 'Check theme settings' }))
+          await hook('SubagentStart', { ...child, agent_type: 'Explore' })
+        }
+        out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input, tool_use_id: 'toolu_' + rid, requires_user_interaction: true, ...child } })
       } else if (text === 'plan') {
         const rid = 'r' + ++n
         const input = { plan: '# The plan\\n1. Write hello.txt' }
@@ -375,7 +393,8 @@ if (args.includes('--no-session-persistence')) {
           { type: 'tool_use', id: 'older_' + rid, name: 'ExitPlanMode', input: { plan: 'Older plan' } },
           { type: 'tool_use', id: 'toolu_' + rid, name: 'ExitPlanMode', input },
         ] } })
-        out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'ExitPlanMode', input, tool_use_id: 'toolu_' + rid } })
+        await hook('SubagentStart', { agent_id: 'agent-plan', agent_type: 'Planner' })
+        out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'ExitPlanMode', input, tool_use_id: 'toolu_' + rid, agent_id: 'agent-plan' } })
       } else if (text === 'write' || text === 'review another edit') {
         // As Claude Code does in its stream mode, both its hook and the stream are asked. The hook
         // is asked first here, so what it was told is known (it must not hold the prompt).
@@ -661,7 +680,21 @@ try {
   await page.locator('.options-menu').getByRole('menuitemradio', { name: /Accept edits/ }).click()
   check('so does a permission mode', await until(() => controls().some((c) => c.subtype === 'set_permission_mode' && c.mode === 'acceptEdits')), JSON.stringify(controls()))
   check('it is not started again', launches().length === started, JSON.stringify(launches()))
-  check('the chips show the new options', (await page.locator('.pane .permission-chip').innerText()) === 'Accept edits' && /Sonnet/.test(await page.locator('.pane .model-chip').innerText()))
+  check('the chips show the new options', await until(async () => (await page.locator('.pane .permission-chip').innerText()) === 'Accept edits' && /Sonnet/.test(await page.locator('.pane .model-chip').innerText())),
+    `${await page.locator('.pane .permission-chip').innerText()} / ${await page.locator('.pane .model-chip').innerText()}`)
+
+  // A folder is added to it as it runs: named with those it was started with, and said in the chat.
+  const added = join(userData, 'another folder')
+  await app.evaluate(({ dialog }, folder) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] })
+  }, added)
+  await page.locator('.pane .plus-button').click()
+  await page.getByRole('menuitem', { name: 'Add working folder…' }).click()
+  const folders = () => controls().find((c) => c.subtype === 'apply_flag_settings')?.settings.permissions.additionalDirectories
+  check('a folder picked from ＋ is added as it runs, keeping those it had',
+    await until(() => JSON.stringify(folders()) === JSON.stringify([join(userData, 'from-the-start'), added])), JSON.stringify(controls()))
+  check('the chat says which folder was added', await until(async () => (await page.locator('.pane .chat-notice', { hasText: added }).count()) === 1))
+  check('nothing is written in the message box, and it is not started again', (await box.inputValue()) === '' && launches().length === started)
 
   // A reply from another model than the one asked for (Claude Code moves a request its safety checks
   // hold back): the chip names the model that answered, and the next reply from the first one names it again.
@@ -683,6 +716,7 @@ try {
   await box.press('Enter')
   const card = page.locator('.question-card')
   check('a question asked in the stream shows as a card', await until(async () => (await card.count()) === 1))
+  check('a parent question has no subagent line', await card.locator('.prompt-source').count() === 0)
   check('with no terminal to show', (await card.getByText('Show terminal').count()) === 0)
   check('its choices are numbered, with nothing to press after picking one', (await card.locator('.question-badge').allInnerTexts()).join(',') === '1,2' && (await card.getByRole('button', { name: 'Submit' }).count()) === 0)
   // Picked again at once (before the card goes on), a pick is taken back.
@@ -874,6 +908,7 @@ try {
   await box.fill('ask two')
   await box.press('Enter')
   check('of several questions, the first shows, saying where it is', await until(async () => (await card.count()) === 1 && (await card.locator('.question-steps').innerText()).includes('1 of 2')))
+  check('the question names its subagent and task', await until(async () => (await card.locator('.prompt-source').allTextContents()).join() === 'Explore · Check theme settings'))
   await card.getByRole('button', { name: /Red/ }).click()
   check('picking an answer goes on to the next', await until(async () => (await card.locator('.question-text').innerText()) === 'Which sizes?'))
   await card.getByRole('button', { name: /Small/ }).click()
@@ -932,17 +967,18 @@ try {
   const plan = page.locator('.plan-card')
   check('a plan asked in the stream shows with its choices', await until(async () => (await plan.getByRole('button', { name: 'Yes, and auto-accept edits' }).count()) === 1))
   check('the plan is shown', (await plan.innerText()).includes('Write hello.txt'))
+  check('the plan names its own subagent', await until(async () => (await plan.locator('.prompt-source').allTextContents()).join() === 'Planner'))
   await plan.getByRole('button', { name: 'Yes, and auto-accept edits' }).click()
   check('approving it goes back to the stream, in the mode chosen', await until(async () => (await page.locator('.chat-list').innerText()).includes('Plan approved (acceptEdits).')), (await page.locator('.chat-list').innerText()).slice(-400))
   check('the permission chip follows the mode the approval put it in', await until(async () => (await permissionChip.innerText()) === 'Accept edits'), await permissionChip.innerText())
   const chatSaved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_chat')
   check('its next start is still no looser than the one chosen', await until(() => chatSaved()?.launch?.permission === 'acceptEdits' && chatSaved()?.chosenPermission === 'manual'), JSON.stringify(chatSaved()))
-  // Default chosen: the agent then says its own default mode, which leaves the chip on Default.
+  // Default chosen: the chip names the mode the agent then says it runs in, and the choice stays Default.
   await permissionChip.click()
   await page.locator('.options-menu').getByRole('menuitemradio', { name: /^Default/ }).click()
   await until(() => controls().some((c) => c.subtype === 'set_permission_mode' && c.mode === 'default'))
   await page.waitForTimeout(1500)
-  check('Default picked on the chip stays Default', (await permissionChip.innerText()) === 'Default permissions', await permissionChip.innerText())
+  check('Default picked on the chip shows the mode the agent runs in', (await permissionChip.innerText()) === 'Ask permissions', await permissionChip.innerText())
   check('and leaves the mode to the agent’s settings at its next start', await until(() => chatSaved() && !chatSaved().launch?.permission && !chatSaved().chosenPermission), JSON.stringify(chatSaved()))
   const latestPlan = page.locator('.composer .task-panel').filter({ hasText: 'Latest plan' })
   await latestPlan.waitFor()
@@ -978,7 +1014,7 @@ try {
   check('taking back a queued message leaves the denial reason alone', (await reason.inputValue()) === 'Show the diff first.')
   await explain.click()
   check('the stream receives the denial reason with the decision', await until(async () =>
-    (await page.locator('.chat-list').innerText()).includes('Did not write it: Show the diff first. (the hook left it).')))
+    (await page.locator('.chat-list').innerText()).includes('Did not write it: The user declined this in Oyakata and said: Show the diff first. (the hook left it).')))
   await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
 
   // A subagent in the background asks: the session's turns end, and its question waits.
@@ -990,6 +1026,7 @@ try {
   const later = page.locator('.composer .approval').filter({ hasText: 'later.txt' })
   await page.waitForTimeout(1500)
   check('what a background agent asks stays when the turn ends', (await later.count()) === 1 && !(await backgroundText()).includes('was told'), (await backgroundText()).slice(-300))
+  check('the permission still names the background agent', (await later.locator('.prompt-source').allTextContents()).join() === 'general-purpose')
   check('and the session still needs the person', (await statusWord()) === 'Needs you', await statusWord())
   await later.getByRole('button', { name: 'Yes', exact: true }).click()
   check('allowing it then reaches the background agent', await until(async () => (await backgroundText()).includes('The background agent wrote it.')), (await backgroundText()).slice(-300))
@@ -1357,6 +1394,21 @@ try {
   check('a turn begun meanwhile closes the menu', await until(async () => (await rewindMenu.count()) === 0 && (await page.locator('.composer .stop').count()) === 1))
   check('and Rewind to here waits for the chat to be idle', await page.locator('.chat-rewind-button').first().isDisabled())
   await page.locator('.composer .stop').click()
+
+  // Reply to a message of one's own: what goes to the agent quotes it over the words typed.
+  await until(async () => (await page.locator('.composer .stop').count()) === 0)
+  const answered = page.locator('.chat-user').last()
+  const answeredText = (await answered.locator('.chat-user-text').innerText()).trim()
+  await answered.hover()
+  await answered.getByRole('button', { name: 'Reply', exact: true }).click()
+  await box.fill('going on from that')
+  await box.press('Enter')
+  const repliedText = page.locator('.chat-user').last().locator('.chat-user-text')
+  check('a reply goes with the message it answers quoted', await until(async () => {
+    const sent = (await repliedText.innerText()).trim()
+    return sent.startsWith(`> ${answeredText.split('\n')[0]}`) && sent.endsWith('going on from that')
+  }), await repliedText.innerText())
+  check('and the line over the box goes with it', (await page.getByRole('group', { name: 'Replying to your message' }).count()) === 0 && (await box.inputValue()) === '')
 
   let previewRequests = 0
   previewServer = createServer((request, response) => {

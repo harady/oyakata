@@ -25,6 +25,8 @@ import {
   atRest,
   botSendPermission,
   findSession,
+  findWorkbench,
+  newId,
   KEPT_MAIL_MAX_AGE_MS,
   keptMailFile,
   MAIL_NOT_NOW,
@@ -57,6 +59,7 @@ import {
   sessionWatchStoppedText,
   compactsAtRest,
   compactsBeforeMail,
+  restLeftMs,
   IDLE_COMPACT_AFTER_MS,
   IDLE_COMPACT_COMMAND,
   isBotId,
@@ -68,6 +71,7 @@ import {
   type Session,
   type SessionListRequest,
   type SessionRenameOtherRequest,
+  type WorkbenchWriteRequest,
   type SessionReadRequest,
   type SessionWatchRequest,
   type SessionSendRequest,
@@ -238,6 +242,12 @@ const waitsForStart = new Set<string>()
  * again, so nothing held for them is lost, and their watchers keep watching.
  */
 const restarting = new Set<string>()
+/**
+ * Sessions the app stopped only to start them again (moved to a worktree, rewound, restarted), till
+ * they run: nothing held for them is lost, what they watch is told them once they do, and their
+ * watchers keep watching.
+ */
+const startsAgain = new Set<string>()
 let expiry: ReturnType<typeof setTimeout> | undefined
 /** Sessions that refused a message in the middle of a turn: what waits for them goes once the turn is over. */
 const noSteer = new Set<string>()
@@ -423,7 +433,7 @@ function compactionLost(sessionId: string): void {
   if (c.toldHeld && c.from && c.from.id !== sessionId) tell(c.from.id, sessionCompactLostText(target))
 }
 
-export async function sessionsCommand(callerId: string, request: SessionListRequest | SessionRenameOtherRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | (SessionSendRequest & { message: string })): Promise<CliReply> {
+export async function sessionsCommand(callerId: string, request: SessionListRequest | SessionRenameOtherRequest | WorkbenchWriteRequest | SessionReadRequest | SessionWatchRequest | SessionCompactRequest | (SessionSendRequest & { message: string })): Promise<CliReply> {
   if (request.kind === 'session-list') return listSessions(callerId, request)
   const p = parts
   const state = p?.state()
@@ -449,6 +459,35 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
     return { ok: true, message: `Watching "${target.title}": this session is told the next time it finishes its turn or waits for a person` }
   }
   if (request.kind === 'session-compact') return compactCommand(callerId, request, p, state)
+  if (request.kind === 'workbench-write') {
+    // Checked here, which knows each agent's permissions; the window then makes the change (see cli.ts).
+    const asker = state.sessions.find((s) => s.id === callerId)
+    if (!asker) return { ok: false, message: 'oyakata: this session is no longer in the app' }
+    let workbench: string
+    if (request.action === 'add') {
+      const found = findWorkbench(state, request.to)
+      if ('error' in found) return { ok: false, message: found.error }
+      if (found.workbench.asleep) return { ok: false, message: `oyakata: the workbench "${found.workbench.name}" is asleep; wake it first` }
+      workbench = found.workbench.id
+    } else {
+      // A name is how a workbench is addressed: one already taken is not given again.
+      if (state.workbenches.some((w) => w.name.trim().toLowerCase() === request.name.toLowerCase())) return { ok: false, message: `oyakata: a workbench is named "${request.name}" already; give another name, or use workbench add` }
+      workbench = newId('wb')
+    }
+    const ids: string[] = []
+    for (const to of request.sessions) {
+      const named = findSession(state, to)
+      if ('error' in named) return { ok: false, message: named.error }
+      const target = named.session
+      if (target.id !== callerId) {
+        const [askerDefault, targetDefault] = await Promise.all([defaultPermission(asker.vendor, asker.cwd, asker.account?.folder), defaultPermission(target.vendor, target.cwd, target.account?.folder)])
+        const refusal = sessionSendPermission(asker, target, p.agentEnded(callerId) || p.status(callerId) === 'exited', { caller: askerDefault, target: targetDefault }, 'move')
+        if (refusal) return { ok: false, message: refusal }
+      }
+      if (!ids.includes(target.id)) ids.push(target.id)
+    }
+    return { ok: true, message: '', place: { kind: 'workbench-place', workbench, ...(request.action === 'new' ? { name: request.name } : {}), sessions: ids } }
+  }
   if (request.kind === 'session-rename-other') {
     // Checked here, which knows each agent's permissions; the window then makes the change (see cli.ts).
     const asker = state.sessions.find((s) => s.id === callerId)
@@ -575,7 +614,7 @@ async function deliver(sessionId: string): Promise<boolean> {
   if (!p || !queue?.length || typing.has(sessionId) || going || !ready) return false
   const status = p.status(sessionId)
   // Held across a restart for one not running again yet: it waits for it to start.
-  if (waitsForStart.has(sessionId) && (status === undefined || status === 'not-started')) return false
+  if ((waitsForStart.has(sessionId) || startsAgain.has(sessionId)) && (status === undefined || status === 'not-started')) return false
   if (status === undefined || status === 'not-started' || status === 'exited' || p.agentEnded(sessionId)) {
     lost(sessionId)
     return false
@@ -814,7 +853,10 @@ export function mailStatusChanged(sessionId: string, status: SessionStatus, turn
   else if (turnFailed) sendWaits.boundary(sessionId, 'oyakata: the receiving turn failed or was interrupted')
   else if (boundary === 'finished') sendWaits.boundary(sessionId)
   // Running again (or ended at once): what waited for it goes as usual.
-  if (status !== 'not-started' && waitsForStart.delete(sessionId)) expireLater()
+  if (status !== 'not-started') {
+    const waited = startsAgain.delete(sessionId)
+    if (waitsForStart.delete(sessionId) || waited) expireLater()
+  }
   // A turn over: the next may take a message mid-turn again.
   if (status !== 'working') {
     noSteer.delete(sessionId)
@@ -881,6 +923,14 @@ function restedLong(sessionId: string): void {
   const rest = resting.get(sessionId)
   const p = parts
   if (!rest || !p?.compactsIdle?.() || going) return
+  // A timer may wake a little before its time by the clock: it waits what is left, or this rest is never looked at again.
+  const left = restLeftMs(rest.since, Date.now(), RESTED_LONG_MS)
+  if (left > 0) {
+    clearTimeout(rest.timer)
+    rest.timer = setTimeout(() => restedLong(sessionId), left)
+    rest.timer.unref?.()
+    return
+  }
   // Never in the middle of a subagent's work: it is looked at again a little later.
   if (p.subagentsRunning?.(sessionId)) {
     clearTimeout(rest.timer)
@@ -920,17 +970,21 @@ function tell(to: string, text: string): void {
   const receiver = parts?.state()?.sessions.find((s) => s.id === to)
   const status = parts?.status(to)
   if (!receiver || receiver.vendor === 'shell' || going) return
-  if (!waitsForStart.has(to) && !restarting.has(to) && (status === undefined || status === 'exited' || parts?.agentEnded(to))) return
+  if (!waitsForStart.has(to) && !startsAgain.has(to) && !restarting.has(to) && (status === undefined || status === 'exited' || parts?.agentEnded(to))) return
   held.set(to, [...(held.get(to) ?? []), { id: newMailId(), text, at: Date.now(), order: heldOrder++ }])
   keep()
+  if (startsAgain.has(to)) expireLater()
   void deliver(to)
 }
 
-/** A session stopped (its process ended, or it was removed): what was held for it is not delivered. */
-export function mailSessionStopped(sessionId: string): void {
+/**
+ * A session stopped (its process ended, or it was removed): what was held for it is not delivered.
+ * With `again`, the app stopped it only to start it again: it waits for that (see startsAgain).
+ */
+export function mailSessionStopped(sessionId: string, again = false): void {
   // The app going stops them all (the session host left running, or ended): nothing is lost by it.
   if (going) return
-  sendWaits.stopped(sessionId)
+  sendWaits.stopped(sessionId, again)
   started.delete(sessionId)
   lastStatus.delete(sessionId)
   compactingNow.delete(sessionId)
@@ -943,10 +997,15 @@ export function mailSessionStopped(sessionId: string): void {
   letGo(sessionId)
   // Ended with the session host, to start again: it goes on watched, and what is held waits for it.
   // A compaction asked of it is not: it would go to a conversation started over.
-  if (restarting.has(sessionId)) {
+  if (restarting.has(sessionId) || again) {
     if (!typing.has(sessionId)) compactionLost(sessionId)
+    if (again) {
+      startsAgain.add(sessionId)
+      expireLater()
+    }
     return
   }
+  startsAgain.delete(sessionId)
   waitsForStart.delete(sessionId)
   // It will not finish a turn now: its watchers are told so and let go, and what it watched is let go.
   const watchers = watches.take(sessionId)
@@ -958,6 +1017,11 @@ export function mailSessionStopped(sessionId: string): void {
   }
   if (held.has(sessionId) && !typing.has(sessionId)) lost(sessionId)
   if (!typing.has(sessionId)) compactionLost(sessionId)
+}
+
+/** A session stopped only to start again did not start after all: it counts as stopped. */
+export function mailNotStartedAgain(sessionId: string): void {
+  if (startsAgain.has(sessionId)) mailSessionStopped(sessionId)
 }
 
 /** The session host is about to be restarted, ending these sessions, which start again (see restarting). */
@@ -1308,7 +1372,7 @@ function expireLater(): void {
   expiry = undefined
   if (going) return
   let first = Infinity
-  for (const id of waitsForStart) for (const m of held.get(id) ?? []) first = Math.min(first, m.at)
+  for (const id of [...waitsForStart, ...startsAgain]) for (const m of held.get(id) ?? []) first = Math.min(first, m.at)
   if (first === Infinity) return
   expiry = setTimeout(expire, Math.max(0, first + KEPT_MAIL_MAX_AGE_MS - Date.now()) + 1000)
 }
@@ -1318,7 +1382,7 @@ function expire(): void {
   expiry = undefined
   const now = Date.now()
   const sessions = parts?.state()?.sessions ?? []
-  for (const id of [...waitsForStart]) {
+  for (const id of new Set([...waitsForStart, ...startsAgain])) {
     const queue = held.get(id) ?? []
     const old = queue.filter((m) => now - m.at > KEPT_MAIL_MAX_AGE_MS)
     const young = queue.filter((m) => now - m.at <= KEPT_MAIL_MAX_AGE_MS)

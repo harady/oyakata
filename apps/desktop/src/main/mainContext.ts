@@ -14,7 +14,11 @@ export const ending = new Map<string, Promise<void>>()
 export const starting = new Map<string, Promise<SpawnReply>>()
 export const stops = new Map<string, number>()
 export const movingSessions = new Map<string, Promise<WorkLocationResult>>()
-/** A destination process cannot receive messages until the move is committed or reverted. */
+/**
+ * Codex chats a move has told to stop, till it is committed or reverted: their process (the old one,
+ * also when it does not end in time; the destination's) is given nothing, and what its status says
+ * is not told to other sessions.
+ */
 export const unconfirmedCodex = new Set<string>()
 /** Where each running session's status comes from, for a renderer that reconnects. */
 export const statusSources = new Map<string, StatusSource>()

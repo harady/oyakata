@@ -4,6 +4,24 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.23] - 2026-12-20
+
+### Added
+- A Claude Code chat can go on in another folder, as a Codex chat could: right-click its tab and choose **Change working location…** to move it to a worktree that is there already, or back. The conversation stays the same. Both folders must be on the same commit with no uncommitted changes.
+- **Settings → General → Built-in browser → Memory Saver** frees the memory of a browser tab that has been out of view for 4 hours, or the time you choose, or never. Selecting the tab loads its page again, at the same zoom. Tabs with something a reload would lose, such as edits or a video paused partway, stay loaded.
+- Each tab of the built-in browser has its own zoom: Ctrl (Command on macOS) with `=`, `-` or `0`, or Ctrl with the mouse wheel. The address field shows it while it is not 100%. Pages of one site shown side by side zoom together.
+- F6 and Shift+F6 move the keyboard round the sidebar, the conversation, its message box and the side panel. The keys can be changed in the shortcut sheet.
+- When a subagent asks for permission or an answer, its name, if known, is at the top of the card: in the chat, in **Your turn** and on the phone.
+- `oyakata workbench new` and `oyakata workbench add` let an agent make a workbench and show sessions on it. The workbench on screen does not change.
+
+### Changed
+- [Features](docs/features.md) starts with an overview and follows a first session; the [roadmap](docs/roadmap.md) is one page of what comes next and the known issues; [Troubleshooting](docs/troubleshooting.md) covers Linux too.
+
+### Fixed
+- Moving, restarting or rewinding a chat keeps the sessions it watches and the messages held for it. The sessions that watch it are no longer told that it stopped.
+- A message sent to a chat whose agent is being stopped is refused, instead of being accepted and never read.
+- While a tab is being renamed, one press on another tab opens it.
+
 ## [0.1.22] - 2026-12-20
 
 ### Added

@@ -68,7 +68,7 @@ Compacts a session's conversation, as `/compact` typed there would (Claude Code 
 
 ### `oyakata session rename <name>`
 
-Renames the session the command runs in. With `--session <name or ID>` it renames another one, but not one that may do more than this session. Neither form takes a name another session already has.
+Renames the session the command runs in. With `--session <name or ID>` it renames another one. Neither form takes a name another session already has. If this session runs commands without asking, it cannot rename a session that may do more than it may.
 
 ### `oyakata session note <text>`
 
@@ -83,6 +83,14 @@ Lists the workbenches and the sessions each one shows.
 ### `oyakata workbench rename <name>`
 
 Renames the workbench that shows this session (the one on screen, if it shows the session).
+
+### `oyakata workbench new --name <name> [--session <name or ID>]...`
+
+Makes a workbench with the sessions given, and prints its ID. The workbench on screen does not change, so the person is not moved away from what they are looking at. The name must not be one a workbench has already. Up to 12 sessions at once; a session may stay on its other workbenches too.
+
+### `oyakata workbench add <workbench> --session <name or ID> [--session ...]`
+
+Shows more sessions on a workbench, given by its name or ID, in an empty pane or one split off the largest. A session already there stays where it is. If this session runs commands without asking, neither command moves a session that may do more than it may (the same rule as `session rename --session`). Neither takes a session off a workbench or changes how panes are laid out.
 
 ## Scheduled tasks
 

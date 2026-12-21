@@ -25,15 +25,32 @@ export const PULL_REQUEST_FIELDS = 'headRefName,number,state,isDraft,url,updated
  * left out; a page that is not on the web (not https) is never kept.
  */
 export function parsePullRequests(json: string): Record<string, PullRequest> {
+  const best: Record<string, PullRequest & { updatedAt: number }> = {}
+  for (const { branch, pr } of readPullRequests(json)) {
+    const seen = best[branch]
+    const live = (s: PullRequestState) => s === 'open' || s === 'draft'
+    if (seen && (live(seen.state) !== live(pr.state) ? live(seen.state) : seen.updatedAt >= pr.updatedAt)) continue
+    best[branch] = pr
+  }
+  return Object.fromEntries(Object.entries(best).map(([branch, { updatedAt: _at, ...pr }]) => [branch, pr]))
+}
+
+/** Each pull request of that output by its number, whatever its branch (the one a person tied to a session by hand). */
+export function parsePullRequestNumbers(json: string): Record<number, PullRequest> {
+  return Object.fromEntries(readPullRequests(json).map(({ pr: { updatedAt: _at, ...pr } }) => [pr.number, pr]))
+}
+
+/** The pull requests in `gh pr list` output (or one `gh pr view` object, in a list), as far as each can be read. */
+function readPullRequests(json: string): { branch: string; pr: PullRequest & { updatedAt: number } }[] {
   let list: unknown
   try {
     list = JSON.parse(json)
   } catch {
-    return {}
+    return []
   }
-  if (!Array.isArray(list)) return {}
-  const best: Record<string, PullRequest & { updatedAt: number }> = {}
+  if (!Array.isArray(list)) return []
   const titleOf = (v: unknown) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 200) : '')
+  const read: { branch: string; pr: PullRequest & { updatedAt: number } }[] = []
   for (const item of list) {
     if (!item || typeof item !== 'object') continue
     const o = item as Record<string, unknown>
@@ -44,18 +61,15 @@ export function parsePullRequests(json: string): Record<string, PullRequest> {
     const state: PullRequestState | null = raw === 'OPEN' ? (o.isDraft === true ? 'draft' : 'open') : raw === 'MERGED' ? 'merged' : raw === 'CLOSED' ? 'closed' : null
     if (!branch || !url || !number || !state) continue
     const updatedAt = typeof o.updatedAt === 'string' ? Date.parse(o.updatedAt) || 0 : 0
-    const seen = best[branch]
-    const live = (s: PullRequestState) => s === 'open' || s === 'draft'
-    if (seen && (live(seen.state) !== live(state) ? live(seen.state) : seen.updatedAt >= updatedAt)) continue
     const title = titleOf(o.title)
     // Only an open one is still being reviewed; GitHub's REVIEW_REQUIRED (or no rule) says nothing yet.
     const decision = typeof o.reviewDecision === 'string' ? o.reviewDecision.toUpperCase() : ''
     const review = state === 'open' || state === 'draft' ? (decision === 'APPROVED' ? 'approved' : decision === 'CHANGES_REQUESTED' ? 'changes' : undefined) : undefined
     const asked = (o.autoMergeRequest as { mergeMethod?: unknown } | null | undefined)?.mergeMethod
     const autoMerge = state === 'open' || state === 'draft' ? mergeMethodOf(asked) : undefined
-    best[branch] = { number, state, url, updatedAt, ...(title ? { title } : {}), ...(review ? { review } : {}), ...(autoMerge ? { autoMerge } : {}) }
+    read.push({ branch, pr: { number, state, url, updatedAt, ...(title ? { title } : {}), ...(review ? { review } : {}), ...(autoMerge ? { autoMerge } : {}) } })
   }
-  return Object.fromEntries(Object.entries(best).map(([branch, { updatedAt: _at, ...pr }]) => [branch, pr]))
+  return read
 }
 
 /**

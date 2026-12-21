@@ -24,18 +24,20 @@ import {
   runsChatOnly,
   MOBILE_MAX_PHOTOS,
 } from '@oyakata/core'
+import { useAddedFolders, withAddedFolders } from './addedFolders'
 import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
 import { useFadeIn } from './streamingFade'
 import { chatTerminal, phoneCan } from './chatTerminal'
 import { onFirstMessage, unsentFirstMessage, waitingFirstMessage } from './firstMessages'
 import { currentLanguage, t } from './i18n'
 import { useSteerTimes } from './steers'
+import { useCiResult } from './ciResults'
 import { nextNoted, useCompacting, useCompactionAskedSince } from './compacting'
 import { ATTACH_EVENT, useAttachments, useFileDrop, type DraggedChatImage } from './attachments'
 import { useSessionAttachments } from './draftAttachments'
 import { ChatTasks } from './chatTasks'
 import { ChatFind, type ChatFindMatch, type ChatFindOutside } from './chatFind'
-import { ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWhole, Rewind, SentNow, UndoClear, type RewindRequest } from './chatContexts'
+import { ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWhole, ReplyTo, Rewind, SentNow, UndoClear, type RewindRequest } from './chatContexts'
 import { MessageText } from './chatMarkdown'
 import { QuoteOffer } from './chatQuote'
 import { askAside, hasSideQuestion } from './sideQuestion'
@@ -68,6 +70,7 @@ function StreamingText({ text }: { text: string }) {
 export function ChatView(props: {
   session: Session
   agentMissing?: boolean
+  conversationGone?: boolean
   workbenchId?: string
   paneId?: string
   status: SessionStatus
@@ -130,6 +133,8 @@ export function ChatView(props: {
   }, [session.id, session.vendor, vendorSessionId, before, after])
   // Text selected in a reply is offered to the message box as a quote (see QuoteOffer).
   const addQuote = useRef<((quote: string) => void) | null>(null)
+  const startReply = useRef<((sent: string) => void) | null>(null)
+  const replyTo = useMemo(() => ({ sessionId: session.id, start: (sent: string) => startReply.current?.(sent) }), [session.id])
   const quote = (text: string) => {
     window.getSelection()?.removeAllRanges()
     addQuote.current?.(formatChatQuote(text))
@@ -241,7 +246,11 @@ export function ChatView(props: {
   }, [busy])
   // The turns before the last one are worked out once, not on every line added (see shownConversation).
   const shownCache = useRef<ShownCache>({ items: [], shown: [] })
-  const blocks = useMemo(() => shownConversation(shownItems, busy, shownCache.current, sawWorking, view), [shownItems, busy, sawWorking, view])
+  const addedFolders = useAddedFolders(session.id)
+  const blocks = useMemo(
+    () => withAddedFolders(shownConversation(shownItems, busy, shownCache.current, sawWorking, view), addedFolders, session.clearedAt),
+    [shownItems, busy, sawWorking, view, addedFolders, session.clearedAt],
+  )
   const todos = useMemo(() => latestTodos(items), [items])
   const goal = useMemo(() => (session.vendor === 'claude' ? claudeGoal(items) : null), [items, session.vendor])
   const plan = useMemo(() => {
@@ -254,13 +263,15 @@ export function ChatView(props: {
   const showEmpty = (items.length === 0 || !loaded) && !streamingText.length && !begun.length
   const showWorking = busy || compacting || streaming.compactingSince !== undefined
   const compactionError = streaming.compactionError
+  // What the CI of this session's pull request has just come to, until the conversation moves on.
+  const ciResult = useCiResult(session.id, session.vendorSessionId ?? '', loaded && after === null ? items : undefined)
   const allowed = !!streaming.allowed
   const { listRef, beforeRef, afterRef, peekRef, atEnd, followLatest, onScroll, onMouseDown, start, end, onPage, spaceAbove, spaceBelow, unreadAbove, unreadBelow } = useChatWindow({
     session,
     blocks,
     conversation: { loaded, before, after, reading: readingFile, outline, landed },
     showEmpty,
-    below: [streamingText, begun, showWorking, compactionError, allowed],
+    below: [streamingText, begun, showWorking, compactionError, allowed, ciResult],
     searchMatch,
     matchShown,
   })
@@ -315,6 +326,15 @@ export function ChatView(props: {
       {streamingText.map((text, i) => <StreamingText key={`streaming:${i}`} text={text} />)}
       {/* Full access chosen as the turn ran: the app allowed what it asked from then on. */}
       {allowed && <p className="chat-notice">{t('Allowed, as full access was turned on')}</p>}
+      {ciResult && (
+        // The result of a CI run, in the words of the pull request's checks; its name opens the pull request.
+        <p className={`chat-notice chat-ci${ciResult.passed ? '' : ' failed'}`} role="status">
+          <button type="button" className="chat-ci-link" title={ciResult.url} onClick={() => window.open(ciResult.url)}>
+            {t(ciResult.passed ? 'CI passed on PR #{n}' : 'CI failed on PR #{n}', { n: ciResult.number })}
+          </button>
+          {ciResult.failed.length > 0 && <span className="chat-ci-failed">{': ' + ciResult.failed.slice(0, 3).join(', ') + (ciResult.failed.length > 3 ? '…' : '')}</span>}
+        </p>
+      )}
       {compactionError && (
         <p className="chat-empty" role="alert">{t('Could not compact the conversation: {error}', { error: t(compactionError) })}</p>
       )}
@@ -344,6 +364,7 @@ export function ChatView(props: {
     <UndoClear.Provider value={session.clearedAt && !rewindBusy && props.onUndoClear ? props.onUndoClear : null}>
     <FollowLatest.Provider value={followLatest}>
     <SenderOpener.Provider value={props.openSessionNamed ?? NO_SENDER}>
+    <ReplyTo.Provider value={replyTo}>
     <ChatFindTarget.Provider value={searchMatch?.itemId}>
     <div
       ref={chatRef}
@@ -379,7 +400,7 @@ export function ChatView(props: {
         {showEmpty ? (
           // The first message on its way: the agent is starting, not waiting to be written to.
           <p className={`chat-empty${loaded || firstWaiting ? '' : ' loading'}`}>
-            {firstWaiting ? t('Starting {agent}…', { agent: label }) : sent.length ? '' : loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : t('Loading the conversation…')}
+            {firstWaiting ? t('Starting {agent}…', { agent: label }) : sent.length || props.conversationGone ? '' : loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : t('Loading the conversation…')}
           </p>
         ) : (
           <>
@@ -413,6 +434,7 @@ export function ChatView(props: {
       {props.commandPreviews}
       <Composer
         agentMissing={props.agentMissing}
+        conversationGone={props.conversationGone}
         session={session}
         status={status}
         sent={waiting.filter((m) => !m.begun)}
@@ -437,9 +459,11 @@ export function ChatView(props: {
         attachmentsTooLarge={attachmentsTooLarge}
         onShowTerminal={showTerminal}
         addQuote={addQuote}
+        startReply={startReply}
       />
     </div>
     </ChatFindTarget.Provider>
+    </ReplyTo.Provider>
     </SenderOpener.Provider>
     </FollowLatest.Provider>
     </UndoClear.Provider>

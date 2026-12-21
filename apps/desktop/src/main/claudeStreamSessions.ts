@@ -33,6 +33,8 @@ import {
   claudeStreamAnswerMode,
   claudeStreamApproval,
   claudeStreamLiveChangeLines,
+  claudeAddDirectoriesLine,
+  claudeGetSettingsLine,
   claudeStreamStatusLine,
   claudeUserMessageLine,
   parseClaudeStreamLine,
@@ -136,6 +138,9 @@ export function streamStarted(
           const mode = claudePermissionFromHook(event.permissionMode)
           if (mode) tellPermission(mode)
         }
+        // Its answer to the hello names the mode it runs in before anything is sent: its own
+        // settings and the flags of the command it was started with may differ from what was chosen.
+        if (event.kind === 'control-response' && event.permissionMode) tellPermission(event.permissionMode)
         const told = claudeStreamStatusLine(s.status, event)
         s.status = told.status
         if (told.payload) statusLine(told.payload)
@@ -172,7 +177,7 @@ export function streamStarted(
             // "Yes, and auto-accept edits", or a plan approved in a mode: it runs in that one now.
             const mode = claudeStreamAnswerMode(event, request, answer)
             if (mode) tellPermission(mode)
-          })
+          }, event.agentId)
         }
       }
     }
@@ -276,6 +281,17 @@ export async function streamContext(sessionId: string): Promise<ClaudeContextBre
   if (!s) return null
   const reply = await askStream(s, 'context', claudeContextUsageLine, 10_000)
   return sessions.get(sessionId) === s ? reply?.breakdown ?? null : null
+}
+
+/** Lets it work in one more folder, as `/add-dir` does in a terminal. False when it did not take. */
+export async function streamAddDirectory(sessionId: string, folder: string): Promise<boolean> {
+  const s = sessions.get(sessionId)
+  if (!s) return false
+  const now = await askStream(s, 'folders', claudeGetSettingsLine, 10_000)
+  // Without its own list, naming this folder alone could drop those it already has.
+  if (!now?.flagDirectories || sessions.get(sessionId) !== s) return false
+  const all = [...new Set([...now.flagDirectories, folder])]
+  return (await askStream(s, 'folders', (id) => claudeAddDirectoriesLine(id, all), 10_000))?.ok === true
 }
 
 /** How long it may take to answer (asking how its servers stand connects to each one). */

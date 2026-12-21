@@ -133,6 +133,7 @@ export * from './about.ts'
 export * from './draftText.ts'
 export * from './secretRequest.ts'
 export * from './browserCommand.ts'
+export * from './blame.ts'
 export * from './logLine.ts'
 export * from './diagnostics.ts'
 export * from './gitFailure.ts'
@@ -145,6 +146,7 @@ export * from './autoModeBlock.ts'
 export * from './codexChat.ts'
 export * from './approval.ts'
 export * from './claudeHooks.ts'
+export * from './terminalHistory.ts'
 export * from './claudeStream.ts'
 export * from './mcpServers.ts'
 export * from './claudeTasks.ts'
@@ -158,11 +160,13 @@ export * from './codexHooks.ts'
 export * from './grokHooks.ts'
 export * from './grokEvents.ts'
 export * from './resume.ts'
+export * from './conversationGone.ts'
 export * from './vendorAbilities.ts'
 export * from './claudePeers.ts'
 export * from './branchChanges.ts'
 export * from './pullRequests.ts'
 export * from './pullRequestChecks.ts'
+export * from './ciResult.ts'
 export * from './projectPullRequests.ts'
 export * from './pullRequestAutoFix.ts'
 export * from './composerPicker.ts'
@@ -238,7 +242,7 @@ import { cleanName, cleanNote } from './names.ts'
 import { isScratchFolder } from './projects.ts'
 import { parseDiffNotes, type DiffNote } from './diffNotes.ts'
 import { isWorkbenchColor, nextWorkbenchColor, withWorkbenchColors, type WorkbenchColor } from './workbenchColors.ts'
-import { forgetClosedPages, parseBrowserPages, parseRecentLocalPages, type BrowserPage } from './browserPages.ts'
+import { forgetClosedPages, parseBrowserPages, parseLocalHistory, type BrowserPage } from './browserPages.ts'
 import { parsePageNotes, type PageNote } from './pageNotes.ts'
 export { newId } from './ids.ts'
 import { newId } from './ids.ts'
@@ -272,6 +276,8 @@ export interface Workbench {
   layout: LayoutNode
   /** Most recent loopback URLs opened from the address field, without query or fragment. */
   recentLocalPages?: string[]
+  /** Last visit in milliseconds for each address above. Zero means the date is unknown. */
+  recentLocalPageTimes?: number[]
   /**
    * Put to sleep: its sessions' processes are stopped (their conversations kept, to go on), and they
    * do not start when the app opens. Opening the workbench wakes it.
@@ -333,6 +339,12 @@ export function updateLayout(state: AppState, workbenchId: string, fn: (layout: 
 export function addWorkbench(state: AppState, name: string): AppState {
   const wb: Workbench = { id: newId('wb'), name: name.trim() || 'Workbench', layout: gridLayout(2, 1), color: nextWorkbenchColor(state.workbenches) }
   return setActiveWorkbench({ ...state, workbenches: [...state.workbenches, wb] }, wb.id)
+}
+
+/** Adds a workbench without showing it: the one on screen stays (a command's, not a person's, doing). */
+export function addWorkbenchApart(state: AppState, name: string, id = newId('wb')): AppState {
+  const wb: Workbench = { id, name: cleanName(name) || 'Workbench', layout: gridLayout(2, 1), color: nextWorkbenchColor(state.workbenches) }
+  return { ...state, workbenches: [...state.workbenches, wb] }
 }
 
 export function renameWorkbench(state: AppState, id: string, name: string): AppState {
@@ -817,6 +829,18 @@ export function applyClaudeTitle(state: AppState, id: string, raw: string): AppS
 }
 
 /** Sets what a session is doing now (`oyakata session note`), or takes it away (an empty note). */
+/** Ties a pull request (by number) to a session by hand, or with `null` lets its branch find one again. */
+export function setSessionPullRequest(state: AppState, id: string, number: number | null): AppState {
+  return {
+    ...state,
+    sessions: state.sessions.map((s) => {
+      if (s.id !== id || !s.worktree) return s
+      const { pullRequest: _old, ...tree } = s.worktree
+      return { ...s, worktree: number === null ? tree : { ...tree, pullRequest: number } }
+    }),
+  }
+}
+
 export function setSessionNote(state: AppState, id: string, note: string): AppState {
   const clean = cleanNote(note)
   return {
@@ -908,6 +932,16 @@ function usableLayout(raw: unknown): LayoutNode | null {
   return new Set(ids).size === ids.length && panesOf(layout).length > 0 ? layout : null
 }
 
+/** A saved session's worktree, under whichever key it was written (see savedState); undefined unless it is whole. */
+export function savedWorktree(saved: { worktree?: unknown; existingWorktree?: unknown; worktreeOnBranch?: unknown }): SessionWorktree | undefined {
+  const { worktree, existingWorktree, worktreeOnBranch } = saved
+  return (
+    cleanWorktree(worktree) ??
+    cleanWorktree(existingWorktree && typeof existingWorktree === 'object' ? { ...existingWorktree, existing: true } : undefined) ??
+    cleanWorktree(worktreeOnBranch && typeof worktreeOnBranch === 'object' ? { ...worktreeOnBranch, keepsBranch: true } : undefined)
+  )
+}
+
 /**
  * The state as it is written to disk. A session's worktree that was there already (never to be
  * deleted with it) goes under `existingWorktree`, a key versions before it do not read: under
@@ -972,10 +1006,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
       if (useWorktree === true) out.useWorktree = true
     }
     // A worktree there already is saved under a key of its own (see savedState).
-    const cleanTree =
-      cleanWorktree(worktree) ??
-      cleanWorktree(existingWorktree && typeof existingWorktree === 'object' ? { ...existingWorktree, existing: true } : undefined) ??
-      cleanWorktree(worktreeOnBranch && typeof worktreeOnBranch === 'object' ? { ...worktreeOnBranch, keepsBranch: true } : undefined)
+    const cleanTree = savedWorktree({ worktree, existingWorktree, worktreeOnBranch })
     if (cleanTree) out.worktree = cleanTree
     // Flags are kept only as they are written: true.
     if (askedByAgent === true) out.askedByAgent = true
@@ -1028,9 +1059,8 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   })
   // Archived sessions are in no workbench (an older version that knew no archive may have put one back).
   const ids = new Set(sessions.filter((x) => !x.archived).map((x) => x.id))
-  const workbenches = withWorkbenchColors((s.workbenches as { id: string; name: string; layout: unknown; asleep?: unknown; usedAt?: unknown; recentLocalPages?: unknown; color?: unknown; focusedPaneId?: unknown; from?: unknown }[]).map((w): Workbench => {
+  const workbenches = withWorkbenchColors((s.workbenches as { id: string; name: string; layout: unknown; asleep?: unknown; usedAt?: unknown; recentLocalPages?: unknown; recentLocalPageTimes?: unknown; color?: unknown; focusedPaneId?: unknown; from?: unknown }[]).map((w): Workbench => {
     const layout = keepKnownSessions((s.version === 1 ? migrateGrid(w.layout) : usableLayout(w.layout)) ?? gridLayout(2, 1), ids)
-    const recentLocalPages = parseRecentLocalPages(w.recentLocalPages)
     return {
       id: w.id,
       name: w.name,
@@ -1038,7 +1068,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
       ...(w.asleep === true ? { asleep: true } : {}),
       ...(typeof w.usedAt === 'number' && Number.isFinite(w.usedAt) ? { usedAt: w.usedAt } : {}),
       ...(isWorkbenchColor(w.color) ? { color: w.color } : {}),
-      ...(recentLocalPages.length ? { recentLocalPages } : {}),
+      ...parseLocalHistory(w.recentLocalPages, w.recentLocalPageTimes),
       // Only while that pane is still there.
       ...(typeof w.focusedPaneId === 'string' && findPane(layout, w.focusedPaneId) ? { focusedPaneId: w.focusedPaneId } : {}),
       ...(parseTabOrigin(w.from) ? { from: parseTabOrigin(w.from) } : {}),
@@ -1067,3 +1097,4 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A page whose tab is in no layout (closed by a version that knew no pages) is let go.
   return forgetClosedPages(state)
 }
+export * from './cloneAddress.ts'

@@ -81,7 +81,7 @@ Click **×** on a workbench's row, or right-click it and choose **Remove…**, t
 
 ## From a session's terminal
 
-An agent can list and rename workbenches with the `oyakata` command: see [`oyakata workbench`](cli.md#workbenches).
+An agent can list, rename and make workbenches, and show more sessions on one, with the `oyakata` command: see [`oyakata workbench`](cli.md#workbenches).
 
 ## See also
 

@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type { StatePatch, Item, AgentInfo, ApprovalRequest, SecretRequest, BrowserAccessRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
-import type { AgentEvent, BrowserDownload, BrowserShortcut, KeepAwakeStatus, OyakataApi, RelayStatus, StatusSource, TerminalSize, UpdateStatus } from '../shared/api'
+import type { AgentEvent, BrowserDownload, BrowserShortcut, KeepAwakeStatus, OyakataApi, RelayStatus, SessionAnnouncement, StatusSource, TerminalSize, UpdateStatus } from '../shared/api'
 
 const api: OyakataApi = {
   platform: process.platform,
@@ -18,6 +18,7 @@ const api: OyakataApi = {
   mcpLogout: (folder, name) => ipcRenderer.invoke('mcp:logout', folder, name),
   mcpSwitch: (folder, name, enabled) => ipcRenderer.invoke('mcp:switch', folder, name, enabled),
   streamContext: (sessionId) => ipcRenderer.invoke('stream:context', sessionId),
+  streamAddDirectory: (sessionId, folder) => ipcRenderer.invoke('stream:add-directory', sessionId, folder),
   streamMcp: (sessionId, op) => ipcRenderer.invoke('stream:mcp', sessionId, op),
   memorySnapshot: () => ipcRenderer.invoke('app:memory'),
   updateStatus: () => ipcRenderer.invoke('update:status'),
@@ -204,6 +205,13 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('pty:owns', handler)
   },
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
+  cloneRepository: (address, parent) => ipcRenderer.invoke('git:clone', address, parent),
+  cancelClone: () => ipcRenderer.invoke('git:clone-cancel'),
+  onCloneProgress: (listener) => {
+    const handler = (_e: IpcRendererEvent, progress: { step: string; percent: number | null }) => listener(progress)
+    ipcRenderer.on('git:clone-progress', handler)
+    return () => ipcRenderer.removeListener('git:clone-progress', handler)
+  },
   createScratchFolder: () => ipcRenderer.invoke('scratch:create'),
   agentMissing: (vendor, command, refresh) => ipcRenderer.invoke('agent:missing', vendor, command, refresh === true),
   checkAgent: (vendor, command, force, cwd, light, account) => ipcRenderer.invoke('agent:check', vendor, command, force === true, cwd, light === true, account),
@@ -237,6 +245,11 @@ const api: OyakataApi = {
     const handler = (_e: IpcRendererEvent, marks: AttentionMarks) => listener(marks)
     ipcRenderer.on('attention:changed', handler)
     return () => ipcRenderer.removeListener('attention:changed', handler)
+  },
+  onSessionAnnouncements: (listener) => {
+    const handler = (_e: IpcRendererEvent, changes: SessionAnnouncement[]) => listener(changes)
+    ipcRenderer.on('attention:announce', handler)
+    return () => ipcRenderer.removeListener('attention:announce', handler)
   },
   pathForFile: (file) => {
     try {
@@ -304,8 +317,10 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('browser:downloads-changed', listener)
   },
   actOnBrowserDownload: (guestId, id, action) => ipcRenderer.invoke('browser:download-action', guestId, id, action),
+  idleBrowserPosition: (guestId, url) => ipcRenderer.invoke('browser:idle-position', guestId, url),
+  pdfReadingPlace: (guestId) => ipcRenderer.invoke('browser:pdf-view', guestId),
   clearBrowserSiteData: (guestId, origin, cookies) => ipcRenderer.invoke('browser:clear-site-data', guestId, origin, cookies),
-  clearBrowserCookies: (profiles) => ipcRenderer.invoke('browser:clear-cookies', profiles),
+  clearBrowserStorage: (range, types) => ipcRenderer.invoke('browser:clear-storage', range, types),
   forgetBrowserProfile: (profile) => ipcRenderer.invoke('browser:forget-profile', profile),
   worktreePullRequest: (folder, text) => ipcRenderer.invoke('worktree:pull-request', folder, text),
   pastConversations: (limit, fresh, vendors) => ipcRenderer.invoke('history:list', limit, fresh, vendors),
@@ -313,6 +328,7 @@ const api: OyakataApi = {
   pastConversationDetails: (file, vendor) => ipcRenderer.invoke('history:details', file, vendor),
   deletePastConversation: (file, vendor) => ipcRenderer.invoke('history:delete', file, vendor),
   launchParent: (vendorSessionId) => ipcRenderer.invoke('history:launchParent', vendorSessionId),
+  conversationGone: (vendor, conversationId, command) => ipcRenderer.invoke('history:gone', vendor, conversationId, command),
   pastTranscript: (file, vendor) => ipcRenderer.invoke('history:transcript', file, vendor),
   agentChildTurns: (sessionId, agentId) => ipcRenderer.invoke('agent:child-turns', sessionId, agentId),
   worktreeState: (root, path, branch) => ipcRenderer.invoke('worktree:state', root, path, branch),
@@ -330,8 +346,13 @@ const api: OyakataApi = {
   missingFolders: (folders) => ipcRenderer.invoke('folder:missing', folders),
   branchChanges: (folder, scope, comparison) => ipcRenderer.invoke('changes:list', folder, scope, comparison),
   comparisonBranches: (folder) => ipcRenderer.invoke('changes:branches', folder),
+  checkoutBranches: (folder) => ipcRenderer.invoke('changes:checkout-branches', folder),
+  switchBranch: (folder, name, create, working, confirmed) => ipcRenderer.invoke('changes:switch', folder, name, create, working, confirmed),
   comparisonCommits: (folder) => ipcRenderer.invoke('changes:commits', folder),
-  changesPublishState: (folder) => ipcRenderer.invoke('changes:publish-state', folder),
+  changesPublishState: (folder, dialog) => ipcRenderer.invoke('changes:publish-state', folder, dialog),
+  confirmHistoryChange: (folder, change, message) => ipcRenderer.invoke('changes:confirm-history', folder, change, message),
+  previewChangesRepository: (folder, revision) => ipcRenderer.invoke('changes:preview-repository', folder, revision),
+  publishChangesRepository: (folder, revision, draft) => ipcRenderer.invoke('changes:publish-repository', folder, revision, draft),
   githubRepositoryOf: (folder) => ipcRenderer.invoke('changes:github-repository', folder),
   commitStagedChanges: (folder, revision, message) => ipcRenderer.invoke('changes:commit', folder, revision, message),
   pushChangesBranch: (folder, revision) => ipcRenderer.invoke('changes:push', folder, revision),
@@ -341,6 +362,7 @@ const api: OyakataApi = {
   draftChangesText: (folder, revision, kind, sessionId, base) => ipcRenderer.invoke('changes:draft-text', folder, revision, kind, sessionId, base),
   discardChangeFile: (folder, path, untracked) => ipcRenderer.invoke('changes:discard', folder, path, untracked),
   gitOperation: (folder) => ipcRenderer.invoke('changes:operation', folder),
+  continueGitOperation: (folder, kind, token) => ipcRenderer.invoke('changes:continue', folder, kind, token),
   abortGitOperation: (folder, kind, token) => ipcRenderer.invoke('changes:abort', folder, kind, token),
   stageChangeFile: (folder, stage, path, oldPath) => ipcRenderer.invoke('changes:stage', folder, stage, path, oldPath),
   stageDiffHunk: (folder, scope, path, revision, hunk) => ipcRenderer.invoke('changes:stage-hunk', folder, scope, path, revision, hunk),
@@ -348,6 +370,8 @@ const api: OyakataApi = {
   copyIntoFolder: (folder, sub, sources) => ipcRenderer.invoke('files:copyIn', folder, sub, sources),
   folderStatus: (folder) => ipcRenderer.invoke('files:status', folder),
   documentImage: (document, ref) => ipcRenderer.invoke('files:document-image', document, ref),
+  openChangePreviews: (folder, group, path, oldPath, scope, comparison, known) =>
+    ipcRenderer.invoke('html-preview:open-change', folder, group, path, oldPath, scope, comparison, known),
   openHtmlPreview: (path) => ipcRenderer.invoke('html-preview:open', path),
   saveHtmlFigure: (document, title) => ipcRenderer.invoke('html-preview:save-figure', document, title),
   closeHtmlPreview: (token) => ipcRenderer.send('html-preview:close', token),
@@ -356,8 +380,10 @@ const api: OyakataApi = {
     ipcRenderer.on('html-preview:changed', handler)
     return () => ipcRenderer.removeListener('html-preview:changed', handler)
   },
+  addDocumentImage: (document, source) => ipcRenderer.invoke('files:add-image', document, source),
   readTextFile: (path) => ipcRenderer.invoke('files:read', path),
   fileEditorDiff: (path) => ipcRenderer.invoke('files:editor-diff', path),
+  fileEditorBlame: (path) => ipcRenderer.invoke('files:editor-blame', path),
   createFolderEntry: (folder, sub, name, directory) => ipcRenderer.invoke('files:create-entry', folder, sub, name, directory),
   renameFolderEntry: (folder, path, name) => ipcRenderer.invoke('files:rename-entry', folder, path, name),
   trashFolderEntry: (folder, path) => ipcRenderer.invoke('files:trash-entry', folder, path),
@@ -374,7 +400,8 @@ const api: OyakataApi = {
   changeImages: (folder, group, path, oldPath, scope, comparison) => ipcRenderer.invoke('changes:images', folder, group, path, oldPath, scope, comparison),
   changeConflict: (folder, path) => ipcRenderer.invoke('changes:conflict', folder, path),
   changeDiff: (folder, group, path, oldPath, scope, comparison, context) => ipcRenderer.invoke('changes:diff', folder, group, path, oldPath, scope, comparison, context),
-  pullRequests: (roots) => ipcRenderer.invoke('pr:list', roots),
+  pullRequests: (roots, links) => ipcRenderer.invoke('pr:list', roots, links),
+  checkPullRequestToTie: (root, text) => ipcRenderer.invoke('pr:tie-check', root, text),
   pullRequestChecks: (items) => ipcRenderer.invoke('pr:checks', items),
   listPullRequestReviewComments: (root, number) => ipcRenderer.invoke('pr:review-comments', root, number),
   pullRequestReviewActor: (root, number) => ipcRenderer.invoke('pr:review-actor', root, number),
@@ -469,12 +496,13 @@ const api: OyakataApi = {
   adoptable: (sessionId) => ipcRenderer.invoke('host:adoptable', sessionId),
   agentEnded: (sessionId) => ipcRenderer.invoke('host:agent-ended', sessionId),
   keepOnlySessions: (sessionIds) => ipcRenderer.send('host:keep-only', sessionIds),
+  terminalHistory: (sessionId, rows) => ipcRenderer.invoke('terminal:history', sessionId, rows),
   write: (sessionId, data) => ipcRenderer.send('pty:write', sessionId, data),
   resize: (sessionId, cols, rows) => ipcRenderer.send('pty:resize', sessionId, cols, rows),
   releaseTerminalView: (sessionId) => ipcRenderer.send('pty:release-view', sessionId),
   restoreTerminalView: (sessionId) => ipcRenderer.send('pty:restore-view', sessionId),
-  kill: (sessionId) => ipcRenderer.send('pty:kill', sessionId),
-  stopProcess: (sessionId) => ipcRenderer.invoke('pty:stop', sessionId),
+  kill: (sessionId, again) => ipcRenderer.send('pty:kill', sessionId, again),
+  stopProcess: (sessionId, again) => ipcRenderer.invoke('pty:stop', sessionId, again),
   rewindClaudeFiles: (req) => ipcRenderer.invoke('claude:rewind-files', req),
   onData: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string, data: string, again: boolean, size?: TerminalSize) => listener(id, data, again, size)
@@ -551,6 +579,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('agent:child-described', handler)
   },
   notify: (note) => ipcRenderer.send('notify:show', note),
+  playNotificationSound: (sound, volume) => ipcRenderer.send('notify:sound', sound, volume),
   setBadge: (count, overlay, description) => ipcRenderer.send('badge:set', count, overlay, description),
   onFoldAsked: (listener) => {
     const handler = () => listener()

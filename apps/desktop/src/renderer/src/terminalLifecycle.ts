@@ -8,6 +8,9 @@ import {
   windowsShellPreset,
   folderTrustedHere,
   FOLDER_NOT_TRUSTED,
+  SKIPPING_NOT_ALLOWED,
+  terminalHistoryEnd,
+  terminalHistoryRoom,
   windowsShellCommand,
   conversationIdFromHook,
   claudeStreamPlan,
@@ -48,7 +51,7 @@ import { notStarted, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnE
 import { wasInterrupted, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
 import { FIRST_MESSAGE_TIMEOUT_MS, sendWhenReady } from './terminalFirstMessage'
 import { sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
-import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo } from './terminalStores'
+import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo, noteStoppedSkipping } from './terminalStores'
 import { clearHoveredFor } from './terminalLinks'
 import { replaying } from './terminalScreen'
 import { screenChanged, drawOutput, drawExit, followSize, safeFit, makeDrawing, openTerminal } from './terminalDrawing'
@@ -229,6 +232,28 @@ export function ensure(session: Session): Entry {
   return entry
 }
 
+/**
+ * What a terminal printed before the app, the session host or the computer was restarted, drawn
+ * above its new start once in this run (see the main process's terminalHistory.ts). It is drawn at
+ * the size it was printed at, and what the terminal would answer in it goes nowhere. Then it is moved
+ * up into the scrollback: a new start draws on an empty screen (a shell under Windows draws its
+ * whole screen from the top), with it just above.
+ */
+async function restoreHistory(id: string, d: Drawing): Promise<void> {
+  const { cols, rows } = d.term
+  const history = await window.oyakata.terminalHistory(id, rows).catch(() => null)
+  if (!history) return
+  d.replaying = true
+  if (history.size && (d.term.cols !== history.size.cols || d.term.rows !== history.size.rows)) d.term.resize(history.size.cols, history.size.rows)
+  const label = t('Restored output, saved {time}', { time: new Date(history.savedAt).toLocaleString() })
+  await new Promise<void>((done) => d.term.write(history.text + terminalHistoryEnd(label), done))
+  // Back at the size it starts at, before the screen is moved up.
+  if (d.term.cols !== cols || d.term.rows !== rows) d.term.resize(cols, rows)
+  await new Promise<void>((done) => d.term.write(terminalHistoryRoom(rows), done))
+  d.replaying = false
+  safeFit(d)
+}
+
 export async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   e.starting = true
   e.stream = runsChatOnly(session)
@@ -278,6 +303,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     await startStream(session, e)
     return
   }
+  await restoreHistory(session.id, d)
   const plan = planLaunch(session, crypto.randomUUID(), {
     sessions: sessionsSource(),
     command: vendorCommand(settingsSource(), session.vendor),
@@ -334,7 +360,9 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     if (res.previewUrl && e.status !== 'exited') preview?.onStarted(res.previewUrl)
   } else {
     if (res.error?.startsWith('The folder is not there')) refusedForFolder.add(session.id)
-    d.term.write(`\x1b[31m${t('Could not start: {error}', { error: res.error })}\x1b[0m\r\n`)
+    // Not started for the mode its command would start it in: its chip says so too.
+    if (res.error === SKIPPING_NOT_ALLOWED) noteStoppedSkipping(session.id)
+    d.term.write(`\x1b[31m${t('Could not start: {error}', { error: res.error === SKIPPING_NOT_ALLOWED ? t(SKIPPING_NOT_ALLOWED) : res.error })}\x1b[0m\r\n`)
     // What to do next. A folder that is not there has its own page, without Restart; a start that
     // was stopped or replaced needs nothing.
     if (!refusedForFolder.has(session.id) && !/^(Stopped before it started|Started again)/.test(res.error ?? '')) {
@@ -422,6 +450,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     return
   }
   untrusted.delete(session.id)
+  if (res.error === SKIPPING_NOT_ALLOWED) noteStoppedSkipping(session.id)
   e.exitError = res.error
   notStarted(session.id)
 }
@@ -903,7 +932,7 @@ export function restart(session: Session, options: { fresh?: boolean } = {}): vo
   forgetResumeAgain(session.id)
   const e = ensure(session)
   const d = openHiddenDrawing(session, e)
-  window.oyakata.kill(session.id)
+  window.oyakata.kill(session.id, !options.fresh)
   d.term.reset()
   screenChanged(session.id)
   const { vendorSessionId: _forgotten, forkOf: _source, ...withoutId } = session
@@ -958,7 +987,7 @@ const turnEndLooks = new Map<string, ReturnType<typeof setTimeout>>()
  */
 export async function continueInChat(session: Session): Promise<void> {
   const e = ensure(session)
-  await window.oyakata.stopProcess(session.id)
+  await window.oyakata.stopProcess(session.id, true)
   const d = openHiddenDrawing(session, e)
   d.term.reset()
   screenChanged(session.id)

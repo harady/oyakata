@@ -2,6 +2,101 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { attentionMarks, delegated, goalChanged, notePrompt, noteState, noteStatus, seen, startAttention, turnEndedAt } from './main/attention.ts'
 
+test('session announcements batch changes once, even with notifications off, and repeat for a new turn', ({ mock }) => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const batches: unknown[] = []
+  startAttention({
+    looking: () => false, announce: changes => batches.push(changes),
+    notify: () => assert.fail('notifications are off'), sound: () => assert.fail('sound is off'),
+    changed: () => {}, language: () => 'en',
+  })
+  noteState({
+    sessions: [{ id: 'report', title: 'Report', vendor: 'claude' }, { id: 'question', title: 'Question', vendor: 'codex' }],
+    settings: { notifyFinished: false, notifyNeedsYou: false },
+  })
+  notePrompt('report', 'composer')
+  noteStatus('report', 'working', 'waiting')
+  mock.timers.tick(150)
+  noteStatus('question', 'working', 'needs-approval')
+  noteStatus('question', 'needs-approval', 'needs-approval')
+  assert.deepEqual(batches, [])
+  mock.timers.tick(300)
+  const finished = { sessionId: 'report', title: 'Report', reason: 'finished' }
+  const question = { sessionId: 'question', title: 'Question', reason: 'needs-you' }
+  assert.deepEqual(batches, [[finished, question]])
+
+  noteStatus('question', 'needs-approval', 'needs-approval')
+  noteStatus('report', 'waiting', 'working')
+  notePrompt('report', 'composer')
+  noteStatus('report', 'working', 'quiet')
+  mock.timers.tick(1000)
+  assert.deepEqual(batches, [[finished, question], [finished]])
+})
+
+test('a muted project is not notified of, in a worktree of it too', () => {
+  const told: string[] = []
+  startAttention({
+    looking: () => false, changed: () => {}, language: () => 'en',
+    notify: (note) => told.push(note.sessionId), sound: () => told.push('sound'), push: (note) => told.push(`phone ${note.sessionId}`),
+  })
+  const tree = { root: '/code/quiet', path: '/code/trees/quiet-a', branch: 'a' }
+  noteState({
+    sessions: [
+      { id: 'muted', vendor: 'claude', cwd: '/code/quiet' },
+      { id: 'muted-tree', vendor: 'claude', cwd: tree.path, existingWorktree: tree },
+      { id: 'heard', vendor: 'claude', cwd: '/code/loud' },
+    ],
+    settings: { repositoryPreferences: [{ folder: '/code/quiet', muted: true }] },
+  })
+  for (const id of ['muted', 'muted-tree', 'heard']) noteStatus(id, 'working', 'needs-approval')
+  assert.deepEqual(told, ['phone heard', 'heard'])
+  assert.deepEqual(['muted', 'muted-tree', 'heard'].filter((id) => !attentionMarks().unread.includes(id)), [])
+})
+
+test('incomplete saved entries neither stop notifications nor mute what the sidebar shows as heard', () => {
+  const told: string[] = []
+  startAttention({
+    looking: () => false, changed: () => {}, language: () => 'en',
+    notify: (note) => told.push(note.sessionId), sound: () => told.push('sound'),
+  })
+  noteState({
+    sessions: [
+      { id: 'empty-tree', vendor: 'claude', cwd: '/code/loud', existingWorktree: {} },
+      { id: 'no-branch', vendor: 'claude', cwd: '/code/trees/quiet-a', worktree: { root: '/code/quiet', path: '/code/trees/quiet-a' } },
+      { id: 'muted', vendor: 'claude', cwd: '/code/quiet' },
+    ],
+    settings: { repositoryPreferences: [{}, null, { folder: '/code/quiet', muted: true }] },
+  })
+  for (const id of ['empty-tree', 'no-branch', 'muted']) noteStatus(id, 'working', 'needs-approval')
+  assert.deepEqual(told, ['empty-tree', 'no-branch'])
+  assert.deepEqual(['empty-tree', 'no-branch', 'muted'].filter((id) => !attentionMarks().unread.includes(id)), [])
+})
+
+test('announcements skip restored, automatic, visible and superseded turns', ({ mock }) => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const batches: unknown[] = []
+  let visible = 'shown'
+  startAttention({
+    looking: id => id === visible, announce: changes => batches.push(changes),
+    notify: () => {}, sound: () => {}, changed: () => {}, language: () => 'en',
+  })
+  const ids = ['restored', 'auto', 'shown', 'opened', 'read', 'resumed', 'changed', 'archived', 'draft', 'shell']
+  noteState({ sessions: ids.map(id => ({
+    id, title: id, archived: id === 'archived', draft: id === 'draft', vendor: id === 'shell' ? 'shell' : 'claude',
+  })) })
+  noteStatus('restored', 'not-started', 'needs-approval')
+  noteStatus('auto', 'working', 'waiting')
+  for (const id of ids.slice(2)) noteStatus(id, 'working', 'needs-approval')
+  visible = 'opened'
+  seen(['read'])
+  noteStatus('resumed', 'needs-approval', 'working')
+  noteStatus('changed', 'needs-approval', 'working')
+  notePrompt('changed', 'composer')
+  noteStatus('changed', 'working', 'waiting')
+  mock.timers.tick(1000)
+  assert.deepEqual(batches, [[{ sessionId: 'changed', title: 'changed', reason: 'finished' }]])
+})
+
 test('completion and approval requests use their chosen delivery and keep unread marks', () => {
   const systemNotifications: string[] = []
   let sounds = 0

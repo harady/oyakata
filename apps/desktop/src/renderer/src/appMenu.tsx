@@ -11,6 +11,8 @@ import { toggleSide } from './rightSidebar'
 import { requestChangesFind } from './changesFind'
 import { requestBrowserFind } from './browser'
 import { requestMarkdownPreview } from './fileEditor'
+import { moveFocusArea, trackAreaFocus } from './focusAreas'
+import { shellRunsFullScreen } from './terminalPool'
 import { WorktreeCleanup } from './worktreeCleanup'
 
 type Item = { label: string; keys?: string; run: () => void } | 'separator'
@@ -221,6 +223,7 @@ export function useAppShortcuts(actions: Partial<Record<ShortcutId, (key?: strin
   const ref = useRef(actions)
   ref.current = actions
   useEffect(() => {
+    trackAreaFocus()
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement && e.target.hasAttribute('data-shortcut-capture')) return
       const id = matchAppShortcut(e)
@@ -244,6 +247,8 @@ export function useAppShortcuts(actions: Partial<Record<ShortcutId, (key?: strin
         return
       }
       if (id === 'clearUnread' && e.target instanceof Element && e.target.closest('.xterm')) return
+      // A full-screen program in a shell (vim, say) may use F6 itself.
+      if ((id === 'nextArea' || id === 'previousArea') && shellRunsFullScreen(e.target)) return
       let key = e.key
       if (id === 'removeHoveredWorkbench') {
         if (e.target instanceof Element && e.target.closest('input, select, textarea:not(.xterm-helper-textarea), [contenteditable]:not([contenteditable=false])')) return

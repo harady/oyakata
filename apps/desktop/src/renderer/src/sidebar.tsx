@@ -13,6 +13,7 @@ import {
   folderName,
   listedSessions,
   setSessionPinned,
+  setSessionPullRequest,
   setSessionFolded,
   sessionsBehindMore,
   putBehindMore,
@@ -69,12 +70,13 @@ import { ChecksMark, PullRequestActivityDialog } from './checks'
 import { PullRequestMergeDialog, PullRequestReviewersDialog } from './pullRequestLand'
 import { GitHubIssuesDialog } from './githubIssues'
 import { ProjectPullRequestsDialog } from './projectPullRequests'
+import { LinkPullRequestDialog } from './linkPullRequest'
 import { useDetachedWorktreePaths } from './gitHead'
 import { ScheduledTaskLinks } from './scheduled'
 import { BotFace, botStopText, useBotWakes } from './bots'
 import { resetTimeText } from './usageLimit'
 import { SubagentDialog } from './subagentDialog'
-import { AttentionBadge, AttentionDot, ClockIcon, ListIcon, PinIcon, PlusIcon, PullRequestBadge, StatusBadge, WindowIcon } from './badges'
+import { AttentionBadge, AttentionDot, ClockIcon, ListIcon, MutedIcon, PinIcon, ProjectMark, PlusIcon, PullRequestBadge, StatusBadge, WindowIcon } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
 import { askToRemove, showsChat } from './appHelpers'
 import { DRAG_TYPE } from './appTypes'
@@ -363,6 +365,7 @@ function SidebarLists(props: {
   const [prActivity, setPrActivity] = useState<{ root: string; pr: PullRequest; from?: HTMLElement } | null>(null)
   const [issues, setIssues] = useState<{ folder: string; from?: HTMLElement } | null>(null)
   const [projectPulls, setProjectPulls] = useState<{ folder: string; from?: HTMLElement } | null>(null)
+  const [linkPull, setLinkPull] = useState<{ sessionId: string; root: string; from?: HTMLElement } | null>(null)
   const closePrActivity = useCallback(() => {
     setPrActivity(null)
     prActivity?.from?.focus()
@@ -474,6 +477,8 @@ function SidebarLists(props: {
   // The pinned projects first; the archived ones leave the list and are under Archived. One with a session
   // started since it was archived comes back, and is taken off the shelf below.
   const shelvable = (g: { key: string; label: string; detail?: string }) => g.label !== '' && !!g.detail && g.key !== NO_PROJECT_KEY
+  const muted = (g: { detail?: string }) => !!g.detail && repositoryPreference(props.state.settings, g.detail, window.oyakata.platform)?.muted === true
+  const toggleMuted = (g: { detail?: string }) => props.update((s) => setRepositoryPreference(s, g.detail!, { muted: muted(g) ? undefined : true }, window.oyakata.platform))
   // Whether a project comes back is judged on the whole project, whatever a filter hides: a session of it
   // that runs again (resumed under its old id) brings it back too.
   const comingBack = listView.groupBy === 'folder' && Object.keys(shelf.archived).length
@@ -1073,11 +1078,12 @@ function SidebarLists(props: {
                       >
                         <span className={`project-name${listView.groupBy === 'folder' && g.sessions.some((s) => s.worktree && s.unread) ? ' unread' : ''}`}>{heading}</span>
                         {shelf.pinned.includes(g.key) && shelvable(g) && <PinIcon />}
+                        {shelvable(g) && muted(g) && <MutedIcon />}
                         <span className="chevron" aria-hidden="true">
                           {folded ? '›' : '⌄'}
                         </span>
                         {folded && <AttentionDot sessions={g.sessions} statuses={props.statuses} />}
-                        {badge && <span className={`project-badge ${badge.shape}`} style={{ backgroundColor: badge.color }} aria-hidden="true" />}
+                        {badge && <ProjectMark badge={badge} />}
                       </button>
                       {listView.groupBy === 'folder' && g.detail && (
                         <button
@@ -1385,6 +1391,7 @@ function SidebarLists(props: {
           label={menuProject.label}
           actions={[
             { label: t(shelf.pinned.includes(menuProject.key) ? 'Unpin' : 'Pin to the top'), run: () => changeShelf((latest) => setProjectPinned(latest, menuProject.key, !shelf.pinned.includes(menuProject.key))) },
+            { label: t(muted(menuProject) ? 'Unmute notifications' : 'Mute notifications'), run: () => toggleMuted(menuProject) },
             { label: t('Archive'), run: () => archiveGroup(menuProject) },
           ]}
           onClose={closeProjectMenu}
@@ -1437,6 +1444,9 @@ function SidebarLists(props: {
           autoFix={showsChat(menuSession) ? { on: props.autoFixOn(menuSession), toggle: () => props.onToggleAutoFix(menuSession) } : undefined}
           onGitHubIssues={() => setIssues({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onProjectPullRequests={() => setProjectPulls({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
+          // Only a session that knows its branch has a pull request to tie.
+          onLinkPullRequest={!menuSession.archived && menuSession.worktree?.branch ? () => setLinkPull({ sessionId: menuSession.id, root: menuSession.worktree!.root, from: rowMenu.keyboardFrom ?? rowMenu.from }) : undefined}
+          onUnlinkPullRequest={menuSession.worktree?.pullRequest ? () => props.update((st) => setSessionPullRequest(st, menuSession.id, null)) : undefined}
           onRename={() => setRenaming(menuSession.id)}
           onTakeOut={nestedParents.has(menuSession.id) ? () => props.update((st) => setSessionsParent(st, [menuSession.id], '')) : undefined}
           onToggleRead={() => window.oyakata.setUnread(menuSession.id, !menuSession.unread)}
@@ -1470,6 +1480,16 @@ function SidebarLists(props: {
         onClose={() => {
           setProjectPulls(null)
           projectPulls.from?.focus()
+        }} />}
+      {linkPull && <LinkPullRequestDialog root={linkPull.root}
+        onLinked={(pr) => {
+          props.update((st) => setSessionPullRequest(st, linkPull.sessionId, pr.number))
+          setLinkPull(null)
+          linkPull.from?.focus()
+        }}
+        onClose={() => {
+          setLinkPull(null)
+          linkPull.from?.focus()
         }} />}
       {issues && <GitHubIssuesDialog folder={issues.folder} onClose={() => {
         setIssues(null)

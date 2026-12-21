@@ -557,3 +557,32 @@ export function handOffPermission(fromVendor: VendorId, chosen: string | undefin
   const within = levels.filter((p) => p.level <= level).sort((a, b) => b.level - a.level)
   return (within[0] ?? levels.sort((a, b) => a.level - b.level)[0])?.id
 }
+
+/**
+ * Whether Claude Code, started with these words (its command, split as commandWords splits it),
+ * runs in Bypass permissions by them alone: the flag that skips asking, `--permission-mode
+ * bypassPermissions`, or, with no mode passed, a `--settings` whose default mode is that one
+ * (checked with 2.1.353: the flag wins over a mode, a mode over `--settings`, the last mode wins,
+ * and the last `--settings` wins whole: pass the words as it starts, with those Oyakata adds). `readSettings`
+ * gives what a `--settings` value holds: JSON written out, or a file's. Its own settings files are
+ * not looked at here (see pinPermissionAwayFromSkipping).
+ */
+export function claudeWordsSkipPermissions(words: readonly string[], readSettings: (value: string) => unknown): boolean {
+  let mode: string | undefined
+  let settings: string | undefined
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i]!
+    if (word === '--dangerously-skip-permissions') return true
+    const [flag, inline] = word.startsWith('--') && word.includes('=') ? [word.slice(0, word.indexOf('=')), word.slice(word.indexOf('=') + 1)] : [word, undefined]
+    if (flag !== '--permission-mode' && flag !== '--settings') continue
+    const value = inline ?? words[++i]
+    if (value === undefined) continue
+    if (flag === '--permission-mode') mode = value
+    else settings = value
+  }
+  if (mode !== undefined) return mode === 'bypassPermissions'
+  if (settings === undefined) return false
+  const read = readSettings(settings)
+  const permissions = typeof read === 'object' && read !== null ? (read as { permissions?: unknown }).permissions : undefined
+  return typeof permissions === 'object' && permissions !== null && (permissions as { defaultMode?: unknown }).defaultMode === 'bypassPermissions'
+}

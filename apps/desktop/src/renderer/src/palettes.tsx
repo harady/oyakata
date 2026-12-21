@@ -426,7 +426,7 @@ export function JumpPalette(props: {
   /** How many sessions wait for the person, and the way to answer them in turn. */
   turns?: number
   onYourTurn?: () => void
-  pullRequestNumberOf?: (session: Session) => number | undefined
+  pullRequestOf?: (session: Session) => { number: number; title?: string } | undefined
   openTabs?: readonly { id: string; paneId: string; title: string; detail: string }[]
   onOpenTab?: (paneId: string, id: string) => void
   onJump: (item: JumpItem) => void
@@ -460,7 +460,7 @@ export function JumpPalette(props: {
     return { projects, projectByCwd }
   }, [platform, props.state.sessions])
   // The list of recent sessions is fixed while the palette is open, so rows do not move under the cursor.
-  const recent = useMemo(() => jumpItems(props.state, props.statusOf, '', props.currentSessionId, props.pullRequestNumberOf), [])
+  const recent = useMemo(() => jumpItems(props.state, props.statusOf, '', props.currentSessionId, props.pullRequestOf), [])
   const typed = query.trim() !== ''
   const activity = !!props.activityOnly
   const searchWorktrees = typed && !activity && !/^#\d+$/.test(query.trim())
@@ -478,9 +478,9 @@ export function JumpPalette(props: {
   const matchesProject = (key: string) => selected.length === 0 || selected.includes(key)
   const matchesSession = (item: JumpItem) => matchesProject(projectKey(projectFolder(item.session), platform)) &&
     (!activity || (item.session.vendor !== 'shell' && (item.session.unread || item.status === 'needs-approval' || item.status === 'waiting' || item.status === 'working' || item.status === 'background')))
-  const recentMatches = (activity ? jumpItems(props.state, props.statusOf, '', null, props.pullRequestNumberOf) : recent).filter(matchesSession)
+  const recentMatches = (activity ? jumpItems(props.state, props.statusOf, '', null, props.pullRequestOf) : recent).filter(matchesSession)
   const items = typed
-    ? jumpItems(props.state, props.statusOf, query, props.currentSessionId, props.pullRequestNumberOf).filter(matchesSession)
+    ? jumpItems(props.state, props.statusOf, query, props.currentSessionId, props.pullRequestOf).filter(matchesSession)
     : showMore ? recentMatches : recentMatches.slice(0, RECENT_JUMPS)
   const recentTrees: JumpItem[] = []
   if (!typed && !activity) {
@@ -636,7 +636,7 @@ export function JumpPalette(props: {
         ref={input}
         autoFocus
         value={query}
-        placeholder={t(activity ? 'Filter active and unread conversations' : 'Search sessions by title, agent, project or branch')}
+        placeholder={t(activity ? 'Filter active and unread conversations' : 'Search sessions by title, agent, project, branch or pull request')}
         aria-label={t(activity ? 'Filter active and unread conversations' : 'Jump to a session')}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={onKeyDown}
@@ -689,7 +689,9 @@ export function JumpPalette(props: {
               {[
                 activity && t(STATUS_LABEL[item.status]),
                 activity && item.session.unread && t('Unread'),
-                item.pullRequestNumber && `#${item.pullRequestNumber}`,
+                // Found by its pull request's title: the title says why the row is here.
+                item.pullRequestNumber && (typed && !item.session.title.toLowerCase().includes(needle) &&
+                  item.pullRequestTitle?.toLowerCase().includes(needle) ? `#${item.pullRequestNumber} ${item.pullRequestTitle}` : `#${item.pullRequestNumber}`),
                 vendorById(item.session.vendor).label,
                 folderName(projectFolder(item.session)),
                 item.session.worktree?.branch,

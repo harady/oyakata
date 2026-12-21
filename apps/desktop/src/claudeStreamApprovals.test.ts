@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { answerApproval, leaveAll, onApprovals, pendingApprovals } from './main/approvals.ts'
+import { answerApproval, describeApprovalAgent, forgetApprovalAgent, leaveAll, noteApprovalAgent, onApprovals, pendingApprovals } from './main/approvals.ts'
 import { streamEnded, streamStarted } from './main/claudeStreamSessions.ts'
 import type { Terminal } from './main/sessionHost.ts'
 
@@ -32,6 +32,33 @@ function chat(id: string) {
 }
 
 const HOURS = 60 * 60_000
+
+test('late names update only the matching pending card, without changing its ID or order', () => {
+  const c = chat('labels')
+  const other = chat('other')
+  const shown: string[] = []
+  onApprovals({ request: (r) => shown.push(r.followingApprovals?.[0]?.subagent ?? ''), cleared: () => {} })
+  c.ask('parent')
+  c.ask('child', 'Write', {}, 'same-id')
+  other.ask('other-child', 'Write', {}, 'same-id')
+  const parent = c.open()[0]!
+  const child = parent.followingApprovals![0]!
+  assert.equal(child.subagent, undefined)
+  noteApprovalAgent('labels', 'same-id', 'Explore')
+  describeApprovalAgent('labels', 'same-id', 'Check settings')
+  assert.equal(shown.at(-1), 'Explore · Check settings')
+  assert.equal(c.open()[0]!.subagent, undefined)
+  assert.equal(other.open()[0]!.subagent, undefined)
+  assert.equal(answerApproval(parent.id, { behavior: 'allow' }), true)
+  assert.equal(c.open()[0]!.id, child.id)
+  assert.equal(c.open()[0]!.subagent, 'Explore · Check settings')
+  assert.equal(answerApproval(child.id, { behavior: 'deny' }), true)
+  forgetApprovalAgent('labels', 'same-id')
+  c.ask('unknown', 'Write', {}, 'same-id')
+  assert.equal(c.open()[0]!.subagent, undefined)
+  c.end()
+  other.end()
+})
 
 test('a tool, a question and a plan asked in the stream wait for the person, however long', ({ mock }) => {
   mock.timers.enable({ apis: ['setTimeout'] })

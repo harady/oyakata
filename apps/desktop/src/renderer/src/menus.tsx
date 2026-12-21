@@ -219,6 +219,9 @@ export function SessionRowMenu(props: {
   onGitHubIssues: () => void
   /** Opens the list of the open pull requests of the session's project. */
   onProjectPullRequests: () => void
+  /** Opens the dialog to tie a pull request to the session by hand, and (when one is tied) takes it away again. */
+  onLinkPullRequest?: () => void
+  onUnlinkPullRequest?: () => void
   onSplit: () => void
   onRename: () => void
   onToggleRead: () => void
@@ -285,6 +288,12 @@ export function SessionRowMenu(props: {
             />}
           </>
         )}
+        {props.onLinkPullRequest && <MenuItem label={t('Link a pull request…')} onPick={pick(props.onLinkPullRequest)} />}
+        {props.onUnlinkPullRequest && <MenuItem
+          label={t('Use the pull request of its branch')}
+          detail={t('Now #{number}, linked by hand', { number: String(worktree?.pullRequest ?? '') })}
+          onPick={pick(props.onUnlinkPullRequest)}
+        />}
         {!session.archived && <MenuItem label={t('Pull requests…')} onPick={pick(props.onProjectPullRequests)} />}
         {!session.archived && <MenuItem label={t('GitHub issues…')} onPick={pick(props.onGitHubIssues)} />}
         <MenuItem
