@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { csvParseRows, tsvParseRows } from 'd3-dsv'
 import { t } from './i18n'
-import { cellAfterKey, type CellAt } from './tableMoves'
+import { cellAfterKey } from './tableMoves'
 
 const cellOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
@@ -54,15 +55,28 @@ export function TablePreview({ text, tabs, onEditCell }: {
     if (!done || !keep || done.value === done.before || !onEditCell) return
     setMissed(!onEditCell(done.row, done.column, done.shown, done.value))
   }
-  // The cell the keys work from: the one Tab comes to in the table, and where the arrows start.
-  const [active, setActive] = useState<CellAt>({ index: 0, column: 0 })
+  const width = rows.reduce((max, row) => Math.max(max, row.length), 0)
+  const perPage = Math.max(1, Math.min(100, Math.floor(2000 / Math.max(1, width))))
+  const lastPage = Math.max(0, Math.ceil((rows.length - 1) / perPage) - 1)
+  const currentPage = Math.min(page, lastPage)
+  // The cell the keys work from, by its row in the file and its column (so it is the same cell
+  // after the rows are sorted again): the one Tab comes to in the table, and where the arrows start.
+  const [active, setActive] = useState<{ row: number; column: number } | null>(null)
   const table = useRef<HTMLTableElement>(null)
   const focusActive = useRef(false)
-  // After a key moved it (perhaps to another page): to the cell once it is shown.
+  // After a key moved it: to the cell where it is shown now, turning the page first if need be.
   useLayoutEffect(() => {
-    if (!focusActive.current) return
+    if (!focusActive.current || !active) return
+    const index = body.findIndex((r) => r.row === active.row)
+    if (index < 0) {
+      focusActive.current = false
+      return
+    }
+    const want = Math.floor(index / perPage)
+    if (want !== currentPage) return setPage(want)
     focusActive.current = false
-    table.current?.querySelector<HTMLElement>(`td[data-at="${active.index}:${active.column}"]`)?.focus()
+    const column = Math.min(active.column, body[index]!.cells.length - 1)
+    table.current?.querySelector<HTMLElement>(`td[data-at="${active.row}:${column}"]`)?.focus()
   })
   const sort = (column: number) => {
     if (order?.column !== column) setOrder({ column, direction: 'ascending' })
@@ -71,28 +85,28 @@ export function TablePreview({ text, tabs, onEditCell }: {
     setPage(0)
   }
   if (!rows.length) return <p>{t('This table is empty.')}</p>
-  const width = rows.reduce((max, row) => Math.max(max, row.length), 0)
   if (width > 256) return <p>{t('This table is too wide to preview. Open the source to read it.')}</p>
-  const perPage = Math.max(1, Math.min(100, Math.floor(2000 / width)))
-  const lastPage = Math.max(0, Math.ceil((rows.length - 1) / perPage) - 1)
-  const currentPage = Math.min(page, lastPage)
   const start = currentPage * perPage
   const shownRows = body.slice(start, start + perPage)
   // The cell Tab comes to: the active one if it is on this page, or else the first.
-  const stop = active.index >= start && active.index < start + shownRows.length
-    ? { index: active.index, column: Math.min(active.column, body[active.index]!.cells.length - 1) }
-    : { index: start, column: 0 }
-  const go = (to: CellAt) => {
+  const activeIndex = active ? body.findIndex((r) => r.row === active.row) : -1
+  const stop = active && activeIndex >= start && activeIndex < start + shownRows.length
+    ? { row: active.row, column: Math.min(active.column, body[activeIndex]!.cells.length - 1) }
+    : { row: shownRows[0]?.row, column: 0 }
+  const go = (to: { row: number; column: number }) => {
     setActive(to)
-    setPage(Math.floor(to.index / perPage))
     focusActive.current = true
   }
-  const moveFrom = (at: CellAt, key: string, shift: boolean) => cellAfterKey((i) => body[i]!.cells.length, body.length, at, key, shift)
+  // Where a key goes from a cell shown at `index`, as the rows are shown now: by its row in the file.
+  const moveFrom = (index: number, column: number, key: string, shift: boolean) => {
+    const to = cellAfterKey((i) => body[i]!.cells.length, body.length, { index, column }, key, shift)
+    return to && to !== 'leave' ? { row: body[to.index]!.row, column: to.column } : to
+  }
   const cell = (index: number, row: number, value: string, column: number) => {
     const place = {
-      'data-at': `${index}:${column}`,
-      tabIndex: stop.index === index && stop.column === column ? 0 : -1,
-      onFocus: () => setActive((now) => (now.index === index && now.column === column ? now : { index, column })),
+      'data-at': `${row}:${column}`,
+      tabIndex: stop.row === row && stop.column === column ? 0 : -1,
+      onFocus: () => setActive((now) => (now?.row === row && now.column === column ? now : { row, column })),
     }
     if (editing?.shown === text && editing.row === row && editing.column === column) {
       return <td key={column} className="document-table-editing" {...place}>
@@ -111,15 +125,22 @@ export function TablePreview({ text, tabs, onEditCell }: {
             if (e.nativeEvent.isComposing || e.keyCode === 229) return
             const save = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's'
             const keep = e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey
-            // Tab keeps the change and goes on to the next cell (Shift+Tab, the one before), as in a spreadsheet.
+            // Tab keeps the change and goes on to the next cell (Shift+Tab, the one before), as in a
+            // spreadsheet: the one next to it as the rows were shown, wherever sorting puts it now.
             if (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey) {
-              e.preventDefault()
               e.stopPropagation()
+              const to = moveFrom(index, column, 'Tab', e.shiftKey)
+              if (to && to !== 'leave') {
+                e.preventDefault()
+                finish(true)
+                go(to)
+                return
+              }
+              // Past either end: the field goes at once and the cell has the focus, so this Tab
+              // goes on out of the table from the cell, as it does when no cell is being changed.
               const td = e.currentTarget.closest('td')
-              finish(true)
-              const to = moveFrom({ index, column }, 'Tab', e.shiftKey)
-              if (to && to !== 'leave') go(to)
-              else td?.focus()
+              flushSync(() => finish(true))
+              td?.focus()
               return
             }
             if (!save && !keep && e.key !== 'Escape') return
@@ -128,10 +149,10 @@ export function TablePreview({ text, tabs, onEditCell }: {
               e.preventDefault()
               e.stopPropagation()
             }
-            const td = e.currentTarget.closest('td')
             finish(e.key !== 'Escape')
-            // Back to the cell, so the keys go on to work in the file (and F2 or Enter changes it again).
-            td?.focus()
+            // Back to the cell, wherever sorting puts it now, so the keys go on to work in the file
+            // (and F2 or Enter changes it again).
+            go({ row, column })
           }}
         />
       </td>
@@ -144,7 +165,7 @@ export function TablePreview({ text, tabs, onEditCell }: {
         begin(row, column, value)
         return
       }
-      const to = moveFrom({ index, column }, e.key, e.shiftKey)
+      const to = moveFrom(index, column, e.key, e.shiftKey)
       // Past either end, Tab goes on out of the table as usual.
       if (!to || to === 'leave') return
       e.preventDefault()

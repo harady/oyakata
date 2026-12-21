@@ -535,6 +535,7 @@ try {
   const notWritten = (s) => s.field === 0 && s.added === 'added' && s.missed === 1 && s.bar === 0 && s.same && s.written === 0
   check('the file changing under a cell being changed ends the change unwritten, and the preview says so', await until(page, async () => notWritten(await afterChange())), JSON.stringify(await afterChange()))
   // The keyboard alone: the arrows and Tab move between cells, Enter or F2 changes one, Tab keeps it and moves on.
+  // A cell is named by its row in the file and its column.
   const at = () => page.evaluate(() => document.activeElement?.closest('td')?.dataset.at ?? null)
   await cellAt(3, 0).click()
   const moves = []
@@ -543,24 +544,47 @@ try {
     moves.push(`${key}=${await at()}`)
   }
   await shot('editor-table-keyboard.png')
-  check('the arrow keys, Tab and Shift+Tab move between cells', moves.join(' ') === 'ArrowRight=3:1 ArrowDown=4:1 Tab=5:0 Shift+Tab=4:1 ArrowLeft=4:0 ArrowUp=3:0', moves.join(' '))
+  check('the arrow keys, Tab and Shift+Tab move between cells', moves.join(' ') === 'ArrowRight=4:1 ArrowDown=5:1 Tab=6:0 Shift+Tab=5:1 ArrowLeft=5:0 ArrowUp=4:0', moves.join(' '))
   await page.keyboard.press('Enter')
   check('Enter opens the cell for a change', await until(page, async () => (await field.count()) === 1 && await field.inputValue() === 'row'))
   await page.keyboard.type('s')
   await page.keyboard.press('Tab')
-  check('Tab keeps the change and goes on to the next cell', await until(page, async () => (await field.count()) === 0 && (await cellAt(3, 0).textContent()) === 'rows' && await at() === '3:1'))
+  check('Tab keeps the change and goes on to the next cell', await until(page, async () => (await field.count()) === 0 && (await cellAt(3, 0).textContent()) === 'rows' && await at() === '4:1'))
   await page.keyboard.press('F2')
   const opened = await until(page, async () => (await field.count()) === 1 && await field.inputValue() === '1')
   await page.keyboard.press('Escape')
-  check('F2 opens a cell, and Esc closes it on the cell unchanged', opened && await until(page, async () => (await field.count()) === 0 && await at() === '3:1' && (await cellAt(3, 1).textContent()) === '1'))
+  check('F2 opens a cell, and Esc closes it on the cell unchanged', opened && await until(page, async () => (await field.count()) === 0 && await at() === '4:1' && (await cellAt(3, 1).textContent()) === '1'))
   await page.keyboard.press(command('Control+S'))
   check('and Ctrl+S saves the change made with the keyboard', await until(page, async () => lf(disk(join(work, 'table.csv'))).includes('\nrows,1\n') && (await bar.count()) === 0))
   await cellAt(99, 1).click()
   await page.keyboard.press('ArrowDown')
-  check('ArrowDown past the last row of a page turns to the next', await until(page, async () => await at() === '100:1' && (await page.locator('.pane .document-pages span').innerText()) === 'Page 2 of 2'))
+  check('ArrowDown past the last row of a page turns to the next', await until(page, async () => await at() === '101:1' && (await page.locator('.pane .document-pages span').innerText()) === 'Page 2 of 2'))
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Tab')
   check('Tab past the last cell leaves the table', await until(page, async () => await at() === null))
+  // Sorted, a change to the sort key moves its row: Tab goes on to the next cell of that row, where it is now.
+  writeFileSync(join(work, 'table.csv'), 'Name,Value\r\na,1\r\nb,2\r\n')
+  await until(page, async () => (await table.locator('tbody tr').count()) === 2)
+  const nameColumn = table.getByRole('button', { name: 'Name', exact: true })
+  await nameColumn.click()
+  await cellAt(0, 0).dblclick()
+  await field.fill('z')
+  await page.keyboard.press('Tab')
+  check('after a change that sorts its row elsewhere, Tab goes to the next cell of that row', await until(page, async () =>
+    await at() === '1:1' && (await page.evaluate(() => document.activeElement?.textContent)) === '1' && (await cellAt(1, 0).textContent()) === 'z'), String(await at()))
+  // While a cell is being changed, one Tab past the last cell, or Shift+Tab before the first, keeps the change and leaves the table.
+  await cellAt(1, 1).dblclick()
+  await field.fill('one')
+  await page.keyboard.press('Tab')
+  check('one Tab from the last cell being changed keeps it and leaves the table', await until(page, async () => (await field.count()) === 0 && await at() === null && (await cellAt(1, 1).textContent()) === 'one'))
+  await cellAt(0, 0).dblclick()
+  await field.fill('a')
+  await page.keyboard.press('Shift+Tab')
+  check('and one Shift+Tab from the first does so backwards', await until(page, async () =>
+    (await field.count()) === 0 && await at() === null && (await cellAt(0, 0).textContent()) === 'a' && (await page.evaluate(() => !!document.activeElement?.closest('.document-table thead')))))
+  await page.keyboard.press(command('Control+S'))
+  // Sorting never changes the order of the rows in the file.
+  check('and those changes save', await until(page, async () => lf(disk(join(work, 'table.csv'))) === 'Name,Value\nz,one\na,2\n'), JSON.stringify(disk(join(work, 'table.csv'))))
   await row('table.tsv').click()
   check('tab-separated fields preserve escaped quotes', await until(page, async () => await table.locator('td').last().textContent() === 'say "yes"'))
   await page.getByRole('button', { name: 'Show source', exact: true }).click()
