@@ -24,6 +24,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - On the **New session** page, choose an agent and a folder. To start another session, click **＋** on a pane's tab bar or press Ctrl+N.
 - **Install** and **Sign in** open a terminal with the agent's own command ready for you to run. [Supported agents](agents.md) lists the options for each agent.
 - If Oyakata finds just one of Claude Code, Codex, Grok Build and Antigravity on first launch, it selects that agent. Change the default in **Settings → New sessions**.
+- Choose whether sessions start as a chat or in a terminal, for all agents in **Settings → New sessions** or for each one in **Settings → Agents**.
 - Start a chat with Claude Code, Codex, Grok Build, Antigravity or OpenCode. You can also run these and other installed agents in a terminal.
 - With OpenCode 1.19.6, use the terminal or update to 2.6.1 or later for chat.
 - Type a first message, optionally with images or files attached, or start with an empty conversation.
@@ -154,7 +155,10 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 - Press Ctrl+Shift+L to open the right sidebar for files, changes and conversation history. Ctrl+P finds a file and Ctrl+Shift+F searches project text.
 - Open files in editor tabs and preview Markdown, HTML, tables and notebooks. HTML previews refresh when the file changes.
+- Choose **Reply** under a message you sent to go on from it; your next message goes with it quoted. See [chat](chat.md).
+- Double-click a cell in a CSV or TSV table preview to change it: Enter keeps the change and Esc drops it. Only that cell's text in the file changes, saved like any other edit.
 - Drop or paste an image into a Markdown file in the editor to save it beside the file and link it.
+- In a file tab's menu, turn on **Inline Git blame** to see who last changed the line you are on, when and in which commit.
 - Select text in the editor or a preview and choose **Add to chat** to quote it with its filename and line numbers. You can review it before sending.
 - Read PDFs and play local MP3, WAV, MP4 and WebM files in the app. A PDF opens again at the page, zoom and place where you left it, after a restart too.
 - Search and resume past Claude Code and Codex conversations across accounts in **History**.
@@ -170,6 +174,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Choose **Shrink wide pages to fit** for a page wider than its pane. Oyakata remembers the choice for that site.
 - Zoom a page on its own with Ctrl and `=`, `-` or `0`, or Ctrl and the mouse wheel; the address field shows the zoom while it differs from the [default zoom](settings.md#built-in-browser) (click it to go back). Pages of one site shown side by side zoom together.
 - Add browser profiles in Settings to keep cookies and site data separate for different accounts. Choose a tab's profile from its **⋯** menu.
+- In [Settings](settings.md#built-in-browser), clear recent local pages by time range or choose **All time** to clear cookies, cache or site data across browser profiles.
 - With your approval, a Claude Code chat can read a page, click buttons, fill fields and take screenshots. It leaves password fields alone and stops when you take over the tab.
 
 ## Git and GitHub

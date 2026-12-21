@@ -99,6 +99,8 @@ test('estimated heights: where each turn starts, and which turn a height or a pl
   assert.ok(tops[3]! - tops[2]! < tops[1]! - tops[0]!)
   // Narrower, the long question takes more lines.
   assert.ok(turnTops(outline, 400)[3]! > tops[3]!)
+  // With a wider column allowed, the same list takes less.
+  assert.ok(turnTops(outline, 2000, Infinity)[3]! < turnTops(outline, 2000)[3]!)
   for (let i = 0; i < 3; i++) {
     assert.equal(turnFrom(outline, outline.at[i]!), i)
     assert.equal(turnFrom(outline, outline.at[i]! + 1), i + 1)

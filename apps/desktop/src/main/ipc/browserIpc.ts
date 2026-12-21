@@ -1,6 +1,7 @@
 import { app, type IpcMain } from 'electron'
 import { saveAttachment } from '../attachments'
-import { clearBrowserCookies, clearBrowserSiteData, forgetBrowserProfile, picturePart } from '../browser'
+import { savedSettings } from '../appState'
+import { clearBrowserStorage, clearBrowserSiteData, forgetBrowserProfile, picturePart } from '../browser'
 import { agentUsesGuest, tabOpened } from '../agentBrowser'
 import { idleBrowserPosition } from '../browserMemory'
 import { pdfReadingPlace } from '../pdfView'
@@ -26,6 +27,7 @@ export function registerBrowserIpc(ipcMain: IpcMain): void {
   ipcMain.handle('browser:download-action', (e, guestId: unknown, id: unknown, action: unknown) => actOnBrowserDownload(e.sender, guestId, id, action))
   ipcMain.handle('browser:clear-site-data', (e, guestId: unknown, origin: unknown, cookies: unknown) => clearBrowserSiteData(e.sender, guestId, origin, cookies))
   // Only the app's page reaches it, as every handler (see ipcGuard.ts).
-  ipcMain.handle('browser:clear-cookies', (_e, profiles: unknown) => clearBrowserCookies(profiles))
+  ipcMain.handle('browser:clear-storage', (_e, range: unknown, types: unknown) =>
+    clearBrowserStorage(range, types, (savedSettings().browserProfiles ?? []).map((profile) => profile.id)))
   ipcMain.handle('browser:forget-profile', (_e, profile: unknown) => forgetBrowserProfile(profile))
 }

@@ -134,6 +134,9 @@ async function clearSiteCookies(cookies: Cookies, origin: string): Promise<void>
   }
 }
 
+const siteStorage: NonNullable<Electron.ClearStorageDataOptions['storages']> =
+  ['localstorage', 'indexdb', 'filesystem', 'serviceworkers', 'cachestorage']
+
 /** Clear only the site that the owner of this tab saw in the confirmation. */
 export async function clearBrowserSiteData(owner: WebContents, guestId: unknown, origin: unknown, cookies: unknown): Promise<BrowserSiteDataResult> {
   if (typeof guestId !== 'number' || !Number.isSafeInteger(guestId) || typeof origin !== 'string' || typeof cookies !== 'boolean') return 'site-changed'
@@ -142,7 +145,7 @@ export async function clearBrowserSiteData(owner: WebContents, guestId: unknown,
   if (browserOrigin(page.getURL()) !== origin) return 'site-changed'
   const profile = page.session
   try {
-    await profile.clearStorageData({ origin, storages: ['localstorage', 'indexdb', 'filesystem', 'serviceworkers', 'cachestorage'] })
+    await profile.clearStorageData({ origin, storages: siteStorage })
     if (cookies) await clearSiteCookies(profile.cookies, origin)
     return 'cleared'
   } catch {
@@ -150,12 +153,17 @@ export async function clearBrowserSiteData(owner: WebContents, guestId: unknown,
   }
 }
 
-/** Clears cookies across the built-in browser's sessions: the built-in one and each profile named. */
-export async function clearBrowserCookies(profiles: unknown): Promise<BrowserSiteDataResult> {
-  const ids = Array.isArray(profiles) ? profiles.filter((p): p is string => typeof p === 'string') : []
+/** Never widen a time-limited request to all time, even if it reaches this handler. */
+export async function clearBrowserStorage(range: unknown, types: unknown, ids: string[]): Promise<BrowserSiteDataResult> {
+  if (range !== 'all' || !Array.isArray(types) || !types.length ||
+    !types.every((type) => type === 'cookies' || type === 'cache' || type === 'siteData')) return 'failed'
+  const storages = types.includes('siteData') ? [...siteStorage] : []
+  if (types.includes('cookies')) storages.push('cookies')
   try {
     for (const partition of new Set([BROWSER_PARTITION, ...ids.map(browserPartition)])) {
-      await session.fromPartition(partition).clearStorageData({ storages: ['cookies'] })
+      const profile = session.fromPartition(partition)
+      if (storages.length) await profile.clearStorageData({ storages })
+      if (types.includes('cache')) await profile.clearCache()
     }
     return 'cleared'
   } catch {

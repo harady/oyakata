@@ -19,6 +19,7 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 | **Insert final newline on save** | Adds a line end at the end of a file when saving, if it has none. | Off |
 | **Subscription usage** | Hiding an agent stops usage checks for its accounts, except for the usual account while an active bot needs it for its wake limit. Show the agent again to refresh. Click the bar and choose **Used** (% used) or **Left** (% left). | All shown, Used |
 | **Chat text size** | The size of the text in the chat view: Standard or Large. | Standard |
+| **Chat width** | How wide the chat's messages and message box grow in a large window: Standard, Wide, or Full. | Standard |
 | **Send messages with** | Turn on to send a message with Ctrl+Enter (Cmd+Enter on macOS) and use Enter for a new line. Applies to the message box, the new session page and side chats. While on, Ctrl+Alt+Enter does what Ctrl+Enter does otherwise (the other way to send while an agent works, or the other view on the new session page). | Off: Enter sends, Shift+Enter adds a new line |
 | **Notifications** | What happens **when an agent finishes** and **when an agent needs you**, each one: System notification, Sound only, or Unread mark only. Nothing is sent for the session you are viewing while Oyakata is in front. | System notification, for both |
 | **Notification sound** | The sound of a notification: your computer's own, Two tone, Ding, Blip or Bong. With one of the last four, the system notification is silent, so only that sound is heard. | System default |
@@ -39,7 +40,7 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 | **Default zoom** | The zoom pages open at, from 25% to 500%. A page you zoom keeps its own, and Ctrl and `0` brings it back to this. | 100% |
 | **Memory Saver** | Free memory after a tab has been out of view for 1, 2, 4, 8, 12 or 24 hours, or choose Off. Tabs stay loaded if they have edits, data in session storage (`sessionStorage`), audio or video playing or paused partway through, downloads, an agent, developer tools or back and forward history. | 4 hours |
 | **Browser profiles** | Extra profiles for the built-in browser, each with its own cookies and site data (to sign in to a site as two people). **Add profile** names one; **Remove** deletes it and what it kept. **Profile for new tabs** is the one new tabs, and the tabs agents open, use. A tab's profile can be changed from its **⋯** menu. With none added, the browser works as before. | No extra profiles |
-| **Cookies** | **Clear browser cookies…** removes the built-in browser's cookies and site data. | (A button; nothing is saved) |
+| **Browsing data** | **Clear browsing data…** lets you remove recent local page suggestions across workbenches by last visit (last hour, 24 hours, 7 days or all time). **All time** also includes undated suggestions and lets you select cookies, cached images and files, or site data across all built-in browser profiles. Clearing cookies or site data may sign you out. | All time, nothing selected |
 
 ### Updates
 
@@ -64,7 +65,7 @@ How new sessions start. Agents that only support a terminal always use it.
 | Setting | What it changes | Default |
 | --- | --- | --- |
 | **Agent** | The agent the New session page offers first. | Claude |
-| **Start sessions in** | Whether a new session opens as a Chat or in a Terminal. | Chat |
+| **Start sessions in** | Whether a new session opens as a Chat or in a Terminal. Under **Agents**, each agent with a chat view can have its own choice instead. | Chat |
 | **Each agent's Model, Effort and Permissions** | One block per agent (Claude, Codex, Grok Build, Antigravity): the model, the effort and the permission mode a new session starts with. Choose Default to leave each to the agent's own configuration. The choices are the ones the agent itself offers. The model, effort and permission mode you start a session with on the New session page are saved here for the agent's next new session (a change made in a running session is not); a permission mode remembered for the folder comes first, and turning the worktree on is remembered for the folder too. | Default |
 
 ### Worktrees
@@ -103,7 +104,7 @@ Shown for the projects that have a session. Pick the **Project**, then:
 | Setting | What it changes | Default |
 | --- | --- | --- |
 | **Create worktrees from** | The branch new worktrees of that repository start from. | Use the repository default |
-| **Sidebar badge** | A mark (Circle, Square or Diamond) and a color shown beside the project in the sidebar. | None |
+| **Sidebar badge** | A mark shown beside the project in the sidebar: a Circle, Square or Diamond of a color, or Letters (up to two letters on that color, or one emoji). | None |
 | **Default agent** | The agent a new session in that project starts with. | Use the general default |
 | **Model, Effort and Permissions** | For the project's default agent, what new sessions there start with. A field left at Default follows the general default. | General default |
 

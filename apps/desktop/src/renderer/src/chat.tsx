@@ -37,7 +37,7 @@ import { ATTACH_EVENT, useAttachments, useFileDrop, type DraggedChatImage } from
 import { useSessionAttachments } from './draftAttachments'
 import { ChatTasks } from './chatTasks'
 import { ChatFind, type ChatFindMatch, type ChatFindOutside } from './chatFind'
-import { ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWhole, Rewind, SentNow, UndoClear, type RewindRequest } from './chatContexts'
+import { ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWhole, ReplyTo, Rewind, SentNow, UndoClear, type RewindRequest } from './chatContexts'
 import { MessageText } from './chatMarkdown'
 import { QuoteOffer } from './chatQuote'
 import { askAside, hasSideQuestion } from './sideQuestion'
@@ -133,6 +133,8 @@ export function ChatView(props: {
   }, [session.id, session.vendor, vendorSessionId, before, after])
   // Text selected in a reply is offered to the message box as a quote (see QuoteOffer).
   const addQuote = useRef<((quote: string) => void) | null>(null)
+  const startReply = useRef<((sent: string) => void) | null>(null)
+  const replyTo = useMemo(() => ({ sessionId: session.id, start: (sent: string) => startReply.current?.(sent) }), [session.id])
   const quote = (text: string) => {
     window.getSelection()?.removeAllRanges()
     addQuote.current?.(formatChatQuote(text))
@@ -362,6 +364,7 @@ export function ChatView(props: {
     <UndoClear.Provider value={session.clearedAt && !rewindBusy && props.onUndoClear ? props.onUndoClear : null}>
     <FollowLatest.Provider value={followLatest}>
     <SenderOpener.Provider value={props.openSessionNamed ?? NO_SENDER}>
+    <ReplyTo.Provider value={replyTo}>
     <ChatFindTarget.Provider value={searchMatch?.itemId}>
     <div
       ref={chatRef}
@@ -456,9 +459,11 @@ export function ChatView(props: {
         attachmentsTooLarge={attachmentsTooLarge}
         onShowTerminal={showTerminal}
         addQuote={addQuote}
+        startReply={startReply}
       />
     </div>
     </ChatFindTarget.Provider>
+    </ReplyTo.Provider>
     </SenderOpener.Provider>
     </FollowLatest.Provider>
     </UndoClear.Provider>

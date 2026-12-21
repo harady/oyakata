@@ -3,6 +3,7 @@ import type { FileLinkPosition } from '@oyakata/core'
 import { createPortal } from 'react-dom'
 import { keysForPlatform, isProtectedFile, pressesShortcut } from '@oyakata/core'
 import { ChipMenu, MenuItem } from './agents'
+import { inlineBlame, setInlineBlame, showBlame } from './editorBlame'
 import { autoSave, EditorDocument, setAutoSave } from './editorDocument'
 import type * as Monaco from 'monaco-editor/editor/editor.api'
 import type { FileContentMatch } from '../../shared/api'
@@ -206,6 +207,7 @@ export function FileEditor(props: {
   const [outline, setOutline] = useState(true)
   const [findRequest, setFindRequest] = useState<number | null>(null)
   const [showChanges, setShowChanges] = useState(false)
+  const [blame, setBlame] = useState(inlineBlame)
   const box = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'binary' | 'large' | 'unreadable'>('loading')
   const [doc, setDoc] = useState<EditorDocument | null>(null)
@@ -266,6 +268,14 @@ export function FileEditor(props: {
     })()
     return () => { live = false; cancelAnimationFrame(frame) }
   }, [jump, complete, state, doc])
+  useEffect(() => {
+    const editor = activeEditor.current
+    if (!blame || !doc || !editor) return
+    let stop = () => {}
+    let live = true
+    void loadMonaco().then((api) => { if (live) stop = showBlame(api, editor, path) })
+    return () => { live = false; stop() }
+  }, [blame, doc, path])
   const [dirty, setDirty] = useState(false)
   // How the file's lines end (as it was read: the editor keeps them as they are, and saves them so).
   const [crlf, setCrlf] = useState(false)
@@ -469,7 +479,12 @@ export function FileEditor(props: {
     : problem === 'unreadable' ? t('This file cannot be read.') : t('Unsaved changes')
 
   return (
-    <div className="file-editor" ref={root} tabIndex={-1} data-markdown-editor={markdown && doc ? '' : undefined}>
+    <div className="file-editor" ref={root} tabIndex={-1} data-markdown-editor={markdown && doc ? '' : undefined} onKeyDown={(e) => {
+      // A preview has no editor of its own to take Ctrl+S: a cell changed in a table is saved here.
+      if (!preview || !doc || protectedFile || e.altKey || e.shiftKey || e.ctrlKey === e.metaKey || e.key.toLowerCase() !== 's') return
+      e.preventDefault()
+      void doc.save()
+    }}>
       {doc && props.tools && createPortal(
         <>
           {!protectedFile && (
@@ -506,6 +521,11 @@ export function FileEditor(props: {
               )}
               <MenuItem toggle label={t('Auto save')} checked={automatic} onPick={() => {
                 setAutoSave(!automatic)
+                close()
+              }} />
+              <MenuItem toggle label={t('Inline Git blame')} checked={blame} onPick={() => {
+                setInlineBlame(!blame)
+                setBlame(!blame)
                 close()
               }} />
               <MenuItem toggle label={t('Show changes from HEAD')} checked={showChanges} onPick={() => {
@@ -547,7 +567,7 @@ export function FileEditor(props: {
       )}
       {preview && doc && (
         <Suspense fallback={<p className="changes-none">{t('Loading…')}</p>}>
-          <DocumentPreview model={doc.model} path={path} showOutline={outline} findRequest={findRequest} onCloseFind={() => setFindRequest(null)} onQuote={props.onReference ? (text) => props.onReference?.(0, 0, text) : undefined} />
+          <DocumentPreview model={doc.model} path={path} editable={!protectedFile} showOutline={outline} findRequest={findRequest} onCloseFind={() => setFindRequest(null)} onQuote={props.onReference ? (text) => props.onReference?.(0, 0, text) : undefined} />
         </Suspense>
       )}
       {showChanges && <EditorChanges path={path} folder={folder} />}

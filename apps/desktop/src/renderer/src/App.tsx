@@ -1182,7 +1182,7 @@ export function App() {
       setOverlay(mode)
     },
     onNewShellDraft: (paneId: string) => openNew({ paneId, vendor: 'shell' }),
-    defaultSessionView: defaultSessionView(state.settings),
+    defaultSessionView: (vendor: VendorId) => defaultSessionView(state.settings, vendor),
     worktreeAttempts,
     worktreeDraft,
     defaultSessionAgent: defaultVendor(state.settings),

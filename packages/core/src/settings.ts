@@ -96,6 +96,18 @@ export const CHAT_TEXT_CHOICES: readonly { id: ChatTextSize; label: string }[] =
   { id: 'large', label: 'Large' },
 ]
 
+/**
+ * How wide the chat's column (messages, the composer and its cards) may grow. Standard keeps lines
+ * short enough to read; the others are for a large window. In pixels; undefined is all there is.
+ */
+export type ChatWidth = 'standard' | 'wide' | 'full'
+export const CHAT_WIDTHS: Readonly<Record<ChatWidth, number | undefined>> = { standard: 760, wide: 960, full: undefined }
+export const CHAT_WIDTH_CHOICES: readonly { id: ChatWidth; label: string }[] = [
+  { id: 'standard', label: 'Standard' },
+  { id: 'wide', label: 'Wide' },
+  { id: 'full', label: 'Full' },
+]
+
 /** The language of the app's own words. Agents and terminals are not translated. */
 export type Language = 'en' | 'ja'
 export type LanguageSetting = 'system' | Language
@@ -259,12 +271,16 @@ export interface AppSettings {
   browserProfile?: string
   /** Text size in the chat view. Missing means standard; only `large` is stored. */
   chatTextSize?: 'large'
+  /** How wide the chat's column grows. Missing means standard. */
+  chatWidth?: 'wide' | 'full'
   /** The app's language. Missing means the system's language (Japanese for Japanese, English otherwise). */
   language?: Language
   /** The agent the new session form starts with. */
   defaultVendor?: VendorId
   /** How new sessions start. Missing means chat where supported. */
   defaultSessionView?: 'terminal'
+  /** How one agent's new sessions start, where it was chosen apart from defaultSessionView. */
+  sessionViews?: Partial<Record<VendorId, SessionView>>
   /** Each agent's model, effort and permission mode for new sessions. */
   newSessionDefaults?: Partial<Record<VendorId, LaunchOptions>>
   /**
@@ -517,6 +533,10 @@ export function resolvedLanguage(settings: AppSettings | undefined, systemLangua
   return systemLanguage.toLowerCase().startsWith('ja') ? 'ja' : 'en'
 }
 
+export function chatWidth(settings: AppSettings | undefined): ChatWidth {
+  return settings?.chatWidth ?? 'standard'
+}
+
 export function chatTextSize(settings: AppSettings | undefined): ChatTextSize {
   return settings?.chatTextSize === 'large' ? 'large' : 'standard'
 }
@@ -612,13 +632,23 @@ export function canStartAsChat(vendor: VendorId): boolean {
   return hasChatView(vendor) || acpAgentArgs(vendor) !== null
 }
 
-export function defaultSessionView(settings: AppSettings | undefined): SessionView {
-  return settings?.defaultSessionView ?? 'chat'
+export function defaultSessionView(settings: AppSettings | undefined, vendor?: VendorId): SessionView {
+  return (vendor && settings?.sessionViews?.[vendor]) ?? settings?.defaultSessionView ?? 'chat'
+}
+
+/** Chooses how one agent's new sessions start; nothing chosen goes by the setting for all. */
+export function setVendorSessionView(state: AppState, vendor: VendorId, view: SessionView | undefined): AppState {
+  const sessionViews = { ...state.settings?.sessionViews }
+  if (view) sessionViews[vendor] = view
+  else delete sessionViews[vendor]
+  const settings: AppSettings = { ...state.settings, sessionViews }
+  if (!Object.keys(sessionViews).length) delete settings.sessionViews
+  return { ...state, settings }
 }
 
 /** An explicit choice for this launch wins over the setting. */
 export function newSessionView(settings: AppSettings | undefined, vendor: VendorId, requested?: SessionView): SessionView {
-  return canStartAsChat(vendor) ? requested ?? defaultSessionView(settings) : 'terminal'
+  return canStartAsChat(vendor) ? requested ?? defaultSessionView(settings, vendor) : 'terminal'
 }
 
 /** The process type is saved with the session, so reopening it uses the same one. */
@@ -954,6 +984,7 @@ export function updateSettings(
     mobileRelay?: boolean
     language?: LanguageSetting
     chatTextSize?: ChatTextSize
+    chatWidth?: ChatWidth
     defaultSessionView?: SessionView
   },
 ): AppState {
@@ -962,6 +993,10 @@ export function updateSettings(
     const palette = cleanTerminalColorTheme(patch.terminalColorTheme, next.terminalPalettes)
     if (palette) next.terminalColorTheme = palette
     else delete next.terminalColorTheme
+  }
+  if ('chatWidth' in patch) {
+    if (patch.chatWidth === 'wide' || patch.chatWidth === 'full') next.chatWidth = patch.chatWidth
+    else delete next.chatWidth
   }
   if ('chatTextSize' in patch) {
     if (patch.chatTextSize === 'large') next.chatTextSize = 'large'
@@ -1386,6 +1421,7 @@ export function parseSettings(raw: unknown): AppSettings {
   const size = cleanFontSize(r.terminalFontSize)
   if (size !== undefined && size !== TERMINAL_FONT_SIZE.default) settings.terminalFontSize = size
   if (r.chatTextSize === 'large') settings.chatTextSize = 'large'
+  if (r.chatWidth === 'wide' || r.chatWidth === 'full') settings.chatWidth = r.chatWidth
   if (Array.isArray(r.hiddenAgents)) {
     const hidden = [...new Set(r.hiddenAgents.filter((v): v is VendorId => isVendorId(v) && v !== 'shell'))]
     if (hidden.length) settings.hiddenAgents = hidden
@@ -1415,6 +1451,10 @@ export function parseSettings(raw: unknown): AppSettings {
   if (isScrollbackChoice(r.terminalScrollback) && r.terminalScrollback !== DEFAULT_TERMINAL_SCROLLBACK) settings.terminalScrollback = r.terminalScrollback
   if (isVendorId(r.defaultVendor) && r.defaultVendor !== 'claude') settings.defaultVendor = r.defaultVendor
   if (r.defaultSessionView === 'terminal') settings.defaultSessionView = 'terminal'
+  if (r.sessionViews && typeof r.sessionViews === 'object') {
+    const views = Object.entries(r.sessionViews).filter(([vendor, view]) => isVendorId(vendor) && (view === 'chat' || view === 'terminal'))
+    if (views.length) settings.sessionViews = Object.fromEntries(views)
+  }
   const folder = cleanFolder(r.updateFolder)
   if (folder) settings.updateFolder = folder
   if (r.installUpdatesOnQuit === false) settings.installUpdatesOnQuit = false
