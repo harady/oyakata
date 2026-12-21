@@ -125,9 +125,9 @@ function useSelectionOffer(area: { current: HTMLElement | null }, enabled: boole
   return found
 }
 
-/** Gives a cell of the table in `model` a new value, as a step of its own to undo; false when the cell changed meanwhile. */
-function editTableCell(model: editor.ITextModel, delimiter: string, row: number, column: number, before: string, value: string): boolean {
-  const change = cellEdit(model.getValue(), delimiter, row, column, before, value)
+/** Gives a cell of the table in `model` a new value, as a step of its own to undo; false when the text is no longer `shown`. */
+function editTableCell(model: editor.ITextModel, delimiter: string, row: number, column: number, shown: string, value: string): boolean {
+  const change = cellEdit(model.getValue(), shown, delimiter, row, column, value)
   if (!change) return false
   const from = model.getPositionAt(change.start)
   const to = model.getPositionAt(change.end)
@@ -175,7 +175,7 @@ export default function DocumentPreview({ model, path, editable, showOutline, fi
   } else if (/\.[ct]sv$/i.test(path)) {
     const delimiter = /\.tsv$/i.test(path) ? '\t' : ','
     content = <TablePreview text={text} tabs={delimiter === '\t'}
-      onEditCell={editable ? (row, column, before, value) => editTableCell(model, delimiter, row, column, before, value) : undefined} />
+      onEditCell={editable ? (row, column, shown, value) => editTableCell(model, delimiter, row, column, shown, value) : undefined} />
   } else {
     const { front, body: bodyText } = splitFrontMatter(text)
     content = (

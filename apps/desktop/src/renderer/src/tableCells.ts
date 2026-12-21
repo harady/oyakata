@@ -84,14 +84,17 @@ export function cellText(value: string, delimiter: string, quoted: boolean): str
 }
 
 /**
- * The change that gives a cell a new value: the part of the text to replace, and what with. Null
- * when the cell is not there or no longer holds `before` (the text changed since it was shown), or
- * when the text would not read back as the same table with the new value in that cell.
+ * The change that gives a cell a new value: the part of the text to replace, and what with. `shown`
+ * is the text as it was when the cell began to be changed. Null when the text is no longer that
+ * (a row added above would put another row at the same place, and the same value may well be in
+ * it), when the cell is not there, or when the text would not read back as the same table with the
+ * new value in that cell.
  */
-export function cellEdit(text: string, delimiter: string, row: number, column: number, before: string, value: string): { start: number; end: number; text: string } | null {
+export function cellEdit(text: string, shown: string, delimiter: string, row: number, column: number, value: string): { start: number; end: number; text: string } | null {
+  if (text !== shown) return null
   const rows = tableCells(text, delimiter)
   const cell = rows[row]?.[column]
-  if (!cell || cell.value !== before) return null
+  if (!cell) return null
   // An empty row of one cell in quotes, or as the last line it would be no row at all.
   const edit = { start: cell.start, end: cell.end, text: cellText(value, delimiter, cell.quoted || (rows[row]!.length === 1 && !value)) }
   const after = tableCells(text.slice(0, edit.start) + edit.text + text.slice(edit.end), delimiter)

@@ -4,17 +4,20 @@ import { t } from './i18n'
 
 const cellOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
-/** A cell being changed: its row in the file (0 is the header) and column, what it held, and the new value so far. */
-interface Draft { row: number; column: number; before: string; value: string }
+/**
+ * A cell being changed: its row in the file (0 is the header) and column, what it held, the new
+ * value so far, and the whole text as it was when the change began.
+ */
+interface Draft { row: number; column: number; before: string; value: string; shown: string }
 
 /**
- * `onEditCell`: gives a cell a new value in the file; false when it could not (the cell changed
- * meanwhile). Without it, cells cannot be changed.
+ * `onEditCell`: gives a cell a new value in the file, if the text is still `shown`; false when it
+ * could not (the file changed meanwhile). Without it, cells cannot be changed.
  */
 export function TablePreview({ text, tabs, onEditCell }: {
   text: string
   tabs: boolean
-  onEditCell?: (row: number, column: number, before: string, value: string) => boolean
+  onEditCell?: (row: number, column: number, shown: string, value: string) => boolean
 }) {
   const rows = useMemo(() => (tabs ? tsvParseRows : csvParseRows)(text), [text, tabs])
   const [page, setPage] = useState(0)
@@ -30,7 +33,7 @@ export function TablePreview({ text, tabs, onEditCell }: {
   const [editing, setEditing] = useState<Draft | null>(null)
   const [missed, setMissed] = useState(false)
   const begin = (row: number, column: number, before: string) => {
-    draft.current = { row, column, before, value: before }
+    draft.current = { row, column, before, value: before, shown: text }
     setEditing(draft.current)
     setMissed(false)
   }
@@ -40,7 +43,7 @@ export function TablePreview({ text, tabs, onEditCell }: {
     draft.current = null
     setEditing(null)
     if (!done || !keep || done.value === done.before || !onEditCell) return
-    setMissed(!onEditCell(done.row, done.column, done.before, done.value))
+    setMissed(!onEditCell(done.row, done.column, done.shown, done.value))
   }
   const sort = (column: number) => {
     if (order?.column !== column) setOrder({ column, direction: 'ascending' })
@@ -95,7 +98,7 @@ export function TablePreview({ text, tabs, onEditCell }: {
     }}>{value}</td>
   }
   return <>
-    {missed && <p className="document-table-missed" role="status">{t('This cell changed in the file while you were editing it, so your edit was not made.')}</p>}
+    {missed && <p className="document-table-missed" role="status">{t('The file changed while you were editing a cell, so your edit was not made.')}</p>}
     {lastPage > 0 && <nav className="document-pages" aria-label={t('Table pages')}>
       <button className="mini" disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>{t('Previous page')}</button>
       <span>{t('Page {page} of {count}', { page: currentPage + 1, count: lastPage + 1 })}</span>

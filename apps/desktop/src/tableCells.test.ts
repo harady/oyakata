@@ -34,31 +34,39 @@ test('cells are read as the table preview reads them, each with where its text i
 
 test('a cell is given its new text alone, and the rest of the file stays as it was', () => {
   const text = '\ufeffname,note\r\n1,"one, two"\r\n2,plain\r\n'
-  assert.equal(apply(text, cellEdit(text, ',', 2, 1, 'plain', 'changed')!), '\ufeffname,note\r\n1,"one, two"\r\n2,changed\r\n')
+  assert.equal(apply(text, cellEdit(text, text, ',', 2, 1, 'changed')!), '\ufeffname,note\r\n1,"one, two"\r\n2,changed\r\n')
   // A cell in quotes stays in quotes, its quotes doubled.
-  assert.equal(apply(text, cellEdit(text, ',', 1, 1, 'one, two', 'say "hi"')!), '\ufeffname,note\r\n1,"say ""hi"""\r\n2,plain\r\n')
+  assert.equal(apply(text, cellEdit(text, text, ',', 1, 1, 'say "hi"')!), '\ufeffname,note\r\n1,"say ""hi"""\r\n2,plain\r\n')
   // One that was not gets quotes only when its new value needs them.
-  assert.equal(apply(text, cellEdit(text, ',', 2, 1, 'plain', 'a, b')!), '\ufeffname,note\r\n1,"one, two"\r\n2,"a, b"\r\n')
-  assert.equal(apply(text, cellEdit(text, ',', 2, 1, 'plain', 'two\nlines')!), '\ufeffname,note\r\n1,"one, two"\r\n2,"two\nlines"\r\n')
+  assert.equal(apply(text, cellEdit(text, text, ',', 2, 1, 'a, b')!), '\ufeffname,note\r\n1,"one, two"\r\n2,"a, b"\r\n')
+  assert.equal(apply(text, cellEdit(text, text, ',', 2, 1, 'two\nlines')!), '\ufeffname,note\r\n1,"one, two"\r\n2,"two\nlines"\r\n')
   // No final newline: none is added.
-  assert.equal(apply('a,b\n1,2', cellEdit('a,b\n1,2', ',', 1, 0, '1', '10')!), 'a,b\n10,2')
+  assert.equal(apply('a,b\n1,2', cellEdit('a,b\n1,2', 'a,b\n1,2', ',', 1, 0, '10')!), 'a,b\n10,2')
   // A tab needs quotes in a TSV file, a comma does not.
-  assert.equal(apply('a\tb\n1\t2\n', cellEdit('a\tb\n1\t2\n', '\t', 1, 1, '2', 'x\ty')!), 'a\tb\n1\t"x\ty"\n')
+  assert.equal(apply('a\tb\n1\t2\n', cellEdit('a\tb\n1\t2\n', 'a\tb\n1\t2\n', '\t', 1, 1, 'x\ty')!), 'a\tb\n1\t"x\ty"\n')
   assert.equal(cellText('x,y', '\t', false), 'x,y')
 })
 
 test('an empty row of one cell is kept as a row', () => {
   const text = 'name\nfirst\nlast'
-  const edited = apply(text, cellEdit(text, ',', 2, 0, 'last', '')!)
+  const edited = apply(text, cellEdit(text, text, ',', 2, 0, '')!)
   assert.equal(edited, 'name\nfirst\n""')
   assert.deepEqual(csvParseRows(edited), [['name'], ['first'], ['']])
 })
 
-test('no change when the cell is gone or holds something else now', () => {
+test('no change when the cell is not there', () => {
   const text = 'a,b\n1,2\n'
-  assert.equal(cellEdit(text, ',', 1, 1, 'was', 'new'), null)
-  assert.equal(cellEdit(text, ',', 5, 0, '1', 'new'), null)
-  assert.equal(cellEdit(text, ',', 1, 2, '', 'new'), null)
+  assert.equal(cellEdit(text, text, ',', 5, 0, 'new'), null)
+  assert.equal(cellEdit(text, text, ',', 1, 2, 'new'), null)
+})
+
+test('no change when the file changed while the cell was being changed', () => {
+  // A row added above puts another row at the same place, and an empty cell is there too.
+  const shown = 'id,done\n1,\n2,\n'
+  assert.equal(apply(shown, cellEdit(shown, shown, ',', 1, 1, 'yes')!), 'id,done\n1,yes\n2,\n')
+  assert.equal(cellEdit('id,done\n0,\n1,\n2,\n', shown, ',', 1, 1, 'yes'), null)
+  // So does any other change, even one far from the cell.
+  assert.equal(cellEdit(shown + '3,\n', shown, ',', 1, 1, 'yes'), null)
 })
 
 test('any value in any cell reads back in its place, the table otherwise the same', () => {
@@ -71,9 +79,8 @@ test('any value in any cell reads back in its place, the table otherwise the sam
       if (!rows.length) continue
       const row = n % rows.length
       const column = n % rows[row]!.length
-      const before = rows[row]![column]!.value
       const value = news[n]!
-      const edit = cellEdit(text, delimiter, row, column, before, value)
+      const edit = cellEdit(text, text, delimiter, row, column, value)
       assert.ok(edit, JSON.stringify({ text, delimiter, row, column, value }))
       const after = values(apply(text, edit), delimiter)
       const expected = rows.map((cells) => cells.map((cell) => cell.value))
