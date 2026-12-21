@@ -2094,7 +2094,7 @@ export function App() {
           activityOnly={overlay === 'activity'}
           turns={turnCount}
           onYourTurn={() => setOverlay('turn')}
-          pullRequestNumberOf={(session) => pullRequestOf(session)?.number}
+          pullRequestOf={pullRequestOf}
           openTabs={panesOf(wb.layout).flatMap((pane) => tabsOf(pane).flatMap((id) => {
             const file = isFileTab(id) ? fileTabPath(id) : isHtmlPreviewTab(id) ? htmlPreviewPath(id) : null
             if (file) return [{ id, paneId: pane.id, title: file.split(/[\\/]/).pop() || file, detail: file }]

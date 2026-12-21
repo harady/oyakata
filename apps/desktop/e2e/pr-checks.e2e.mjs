@@ -208,6 +208,19 @@ try {
   check('in words for the pointer and a screen reader', (await mark.getAttribute('aria-label')) === 'Checks of pull request #7: 1 failed, 1 running, 1 passed', await mark.getAttribute('aria-label'))
   check('running ones show as running, when none fails', true)
 
+  // The jump palette finds a session by its pull request: the title's words, or the number without #.
+  const jumpBox = page.getByRole('textbox', { name: 'Jump to a session' })
+  await page.keyboard.press(command('Control+J'))
+  await jumpBox.fill('fix the')
+  const found = page.getByRole('option', { name: /Loader work/ })
+  check('the jump palette finds a session by words of its pull request title, and says why',
+    await until(page, async () => (await found.count()) === 1 && (await found.innerText()).includes('#7 Fix the loader')),
+    await page.locator('.jump-palette').innerText())
+  await shot('pr-checks-jump-title.png')
+  await jumpBox.fill('7')
+  check('and by the number without #', await until(page, async () => (await found.count()) === 1))
+  await page.keyboard.press('Escape')
+
   const copied = () => app.evaluate(() => globalThis.oyakataTestClipboard)
   const sessionMenu = page.getByRole('menu', { name: 'Session' })
   await row.click({ button: 'right' })
