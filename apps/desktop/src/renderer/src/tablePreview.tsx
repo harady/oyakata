@@ -136,11 +136,15 @@ export function TablePreview({ text, tabs, onEditCell }: {
                 go(to)
                 return
               }
-              // Past either end: the field goes at once and the cell has the focus, so this Tab
-              // goes on out of the table from the cell, as it does when no cell is being changed.
+              // Past either end: the change is kept and the field goes at once. Past the last cell,
+              // the cell takes the focus and this Tab goes on out of the table from there, as it does
+              // when no cell is being changed. Before the first, the focus goes to what comes just
+              // before it, the last column's heading.
               const td = e.currentTarget.closest('td')
               flushSync(() => finish(true))
-              td?.focus()
+              if (!e.shiftKey) return void td?.focus()
+              e.preventDefault()
+              table.current?.querySelector<HTMLElement>('thead th:last-child button')?.focus()
               return
             }
             if (!save && !keep && e.key !== 'Escape') return
