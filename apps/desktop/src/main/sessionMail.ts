@@ -59,6 +59,7 @@ import {
   sessionWatchStoppedText,
   compactsAtRest,
   compactsBeforeMail,
+  restLeftMs,
   IDLE_COMPACT_AFTER_MS,
   IDLE_COMPACT_COMMAND,
   isBotId,
@@ -922,6 +923,14 @@ function restedLong(sessionId: string): void {
   const rest = resting.get(sessionId)
   const p = parts
   if (!rest || !p?.compactsIdle?.() || going) return
+  // A timer may wake a little before its time by the clock: it waits what is left, or this rest is never looked at again.
+  const left = restLeftMs(rest.since, Date.now(), RESTED_LONG_MS)
+  if (left > 0) {
+    clearTimeout(rest.timer)
+    rest.timer = setTimeout(() => restedLong(sessionId), left)
+    rest.timer.unref?.()
+    return
+  }
   // Never in the middle of a subagent's work: it is looked at again a little later.
   if (p.subagentsRunning?.(sessionId)) {
     clearTimeout(rest.timer)
