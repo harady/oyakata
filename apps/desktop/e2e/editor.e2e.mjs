@@ -498,16 +498,14 @@ try {
   check('a change made while sorted goes to its own row', await until(page, async () => lf(disk(join(work, 'table.csv'))) === changed.replace('\nrow,99', '\nrow,ninety-nine')))
   await valueColumn.click()
   // The file changes while a cell is being changed: a row added just above, with the same value in
-  // the same column, takes the place of the row being changed. Nothing is written.
+  // the same column, takes the place of the row being changed. The change ends unwritten.
   await cellAt(2, 1).dblclick()
   await field.fill('zero')
   const meanwhile = disk(join(work, 'table.csv')).replace('\r\nrow,1\r\n', '\r\nadded,1\r\nrow,1\r\n')
   writeFileSync(join(work, 'table.csv'), meanwhile)
-  const refreshed = await until(page, async () => (await cellAt(2, 0).textContent()) === 'added' && (await cellAt(2, 1).textContent()) === '1')
-  await field.press('Enter')
-  const afterChange = async () => ({ refreshed, missed: await page.locator('.pane .document-table-missed').count(), bar: await bar.count(), same: disk(join(work, 'table.csv')) === meanwhile, written: await table.locator('td', { hasText: 'zero' }).count() })
-  const notWritten = (s) => s.refreshed && s.missed === 1 && s.bar === 0 && s.same && s.written === 0
-  check('a change made while the file changed is not written, and the preview says so', await until(page, async () => notWritten(await afterChange())), JSON.stringify(await afterChange()))
+  const afterChange = async () => ({ field: await field.count(), added: await cellAt(2, 0).textContent(), missed: await page.locator('.pane .document-table-missed').count(), bar: await bar.count(), same: disk(join(work, 'table.csv')) === meanwhile, written: await table.locator('td', { hasText: 'zero' }).count() })
+  const notWritten = (s) => s.field === 0 && s.added === 'added' && s.missed === 1 && s.bar === 0 && s.same && s.written === 0
+  check('the file changing under a cell being changed ends the change unwritten, and the preview says so', await until(page, async () => notWritten(await afterChange())), JSON.stringify(await afterChange()))
   await row('table.tsv').click()
   check('tab-separated fields preserve escaped quotes', await until(page, async () => await table.locator('td').last().textContent() === 'say "yes"'))
   await page.getByRole('button', { name: 'Show source', exact: true }).click()

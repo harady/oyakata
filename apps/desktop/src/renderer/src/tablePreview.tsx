@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { csvParseRows, tsvParseRows } from 'd3-dsv'
 import { t } from './i18n'
 
@@ -32,6 +32,14 @@ export function TablePreview({ text, tabs, onEditCell }: {
   const draft = useRef<Draft | null>(null)
   const [editing, setEditing] = useState<Draft | null>(null)
   const [missed, setMissed] = useState(false)
+  // The file changed under a cell being changed (another program wrote it): the change can no
+  // longer be written, so it ends at once, rather than stay open over what is now another row.
+  useEffect(() => {
+    if (!draft.current || draft.current.shown === text) return
+    draft.current = null
+    setEditing(null)
+    setMissed(true)
+  }, [text])
   const begin = (row: number, column: number, before: string) => {
     draft.current = { row, column, before, value: before, shown: text }
     setEditing(draft.current)
@@ -59,7 +67,7 @@ export function TablePreview({ text, tabs, onEditCell }: {
   const currentPage = Math.min(page, lastPage)
   const start = currentPage * perPage
   const cell = (row: number, value: string, column: number) => {
-    if (editing?.row === row && editing.column === column) {
+    if (editing?.shown === text && editing.row === row && editing.column === column) {
       return <td key={column} className="document-table-editing" tabIndex={-1}>
         <textarea
           autoFocus
