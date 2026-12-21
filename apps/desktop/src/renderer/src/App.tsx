@@ -47,6 +47,7 @@ import {
   browserAddressOrSearch,
   matchingWebAddress,
   setBrowserPage,
+  setBrowserPageView,
   setBrowserPageMuted,
   setBrowserPageProfile,
   rememberLocalBrowserPage,
@@ -1987,7 +1988,7 @@ export function App() {
             draftSessionId={sideFolder && (shownSession?.vendor === 'claude' || shownSession?.vendor === 'codex') ? shownSession.id : undefined}
           />
         </ErrorBoundary>}
-        <BrowserLayer pages={shownPages} openPages={state.browserPages} idleHours={state.settings?.browserIdleHours} profiles={state.settings?.browserProfiles} cleanUserAgent={state.settings?.cleanBrowserUserAgent === true} onChange={(id, change) => update((s) => setBrowserPage(s, id, change))} />
+        <BrowserLayer pages={shownPages} openPages={state.browserPages} idleHours={state.settings?.browserIdleHours} profiles={state.settings?.browserProfiles} cleanUserAgent={state.settings?.cleanBrowserUserAgent === true} onChange={(id, { pdfView, ...change }) => update((s) => { const next = setBrowserPage(s, id, change); return pdfView ? setBrowserPageView(next, id, pdfView) : next })} />
       </div>
       <UsageBar state={state} update={update} bots={bots} />
       <ImageViewer />

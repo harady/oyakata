@@ -941,6 +941,8 @@ export interface OyakataApi {
   /** Ctrl+Shift+T pressed inside a page: the app reopens the last closed page. */
   onBrowserReopen(cb: () => void): () => void
   idleBrowserPosition(guestId: number, url: string): Promise<import('./browserMemory').BrowserPosition | null>
+  /** Where the PDF in a page of the browser is being read (page, zoom, offset), or null when it cannot say. */
+  pdfReadingPlace(guestId: number): Promise<import('@oyakata/core').PdfView | null>
   browserDownloads(guestId: number): Promise<BrowserDownload[]>
   onBrowserDownloads(cb: (guestId: number, rows: BrowserDownload[]) => void): () => void
   actOnBrowserDownload(guestId: number, id: string, action: BrowserDownloadAction): Promise<boolean>

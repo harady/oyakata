@@ -8,7 +8,7 @@
 // may do is kept apart from the app by the main process (main/browser.ts).
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
-import { browserAddressOrSearch, DEFAULT_BROWSER_IDLE_HOURS, isPdfFile, matchLocalBrowserPages, type BrowserPage, type BrowserProfile } from '@oyakata/core'
+import { browserAddressOrSearch, DEFAULT_BROWSER_IDLE_HOURS, isLocalPdfAddress, isPdfFile, matchLocalBrowserPages, pdfViewAddress, type BrowserPage, type BrowserProfile, type PdfView } from '@oyakata/core'
 import { browserOrigin } from '../../shared/browserOrigin'
 import { browserIdleDelay, type BrowserPosition } from '../../shared/browserMemory'
 import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
@@ -350,7 +350,7 @@ export function profileOf(page: BrowserPage, profiles: readonly BrowserProfile[]
  * Every page of the window, each laid over its place when its tab is shown, hidden (and kept)
  * when not. `onChange` is told where a page went and its title, to keep with the state.
  */
-export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?: readonly BrowserPage[]; idleHours?: number; profiles?: readonly BrowserProfile[]; cleanUserAgent: boolean; onChange: (pageId: string, change: { url?: string; title?: string }) => void }) {
+export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?: readonly BrowserPage[]; idleHours?: number; profiles?: readonly BrowserProfile[]; cleanUserAgent: boolean; onChange: (pageId: string, change: PageChange) => void }) {
   const [rects, setRects] = useState<Map<string, Rect>>(new Map())
   const measure = useCallback(() => {
     const next = new Map<string, Rect>()
@@ -404,7 +404,10 @@ function same(a: Map<string, Rect>, b: Map<string, Rect>): boolean {
   return true
 }
 
-type FrameProps = { page: BrowserPage; partition: string; rect: Rect | null; cleanUserAgent: boolean; onChange: (pageId: string, change: { url?: string; title?: string }) => void }
+/** What a page tells the state: where it went, its title, and where a local PDF in it is being read. */
+export type PageChange = { url?: string; title?: string; pdfView?: PdfView }
+
+type FrameProps = { page: BrowserPage; partition: string; rect: Rect | null; cleanUserAgent: boolean; onChange: (pageId: string, change: PageChange) => void }
 
 /** Keep the tab, its title and its own zoom when letting go of just the guest. */
 function PageFrame(props: FrameProps & { idleHours: number }) {
@@ -541,7 +544,8 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
       if (views.get(id) !== view || view.getURL() !== page.url || pendingAddressLoads.has(id)) return
       void view.executeJavaScript(`window.scrollTo({left:${position.x},top:${position.y},behavior:'instant'})`).catch(() => {})
     }, { once: true })
-    view.src = page.url || 'about:blank'
+    // A local PDF opens where it was read (its zoom and place), as the reader's open parameters say.
+    view.src = pdfViewAddress(page.url, page.pdfView) || 'about:blank'
     navs.set(id, { ...NO_NAV, url: page.url, title: page.title ?? '' })
     box.appendChild(view)
     views.set(id, view)
@@ -603,6 +607,27 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
     // Another page of the site already shown has the engine's zoom changed under it: it follows this page's.
     followZoom(page.id, own)
   }, [page.id, shown, nav.url, nav.loading])
+  // The reader of a local PDF shows no place in the page's address: ask it while the page is shown, and as it is
+  // hidden, and keep the answer with the page, so that the PDF opens again where it was (after a restart too).
+  const pdfAddress = isLocalPdfAddress(page.url) ? page.url.split('#', 1)[0] : null
+  useEffect(() => {
+    if (!pdfAddress || !shown) return
+    const read = async () => {
+      const view = views.get(page.id)
+      if (!view || !ready.has(page.id)) return
+      try {
+        const place = await window.oyakata.pdfReadingPlace(view.getWebContentsId())
+        if (place && views.get(page.id) === view) onChange.current(page.id, { pdfView: place })
+      } catch {
+        // A reader that is not there (yet) says nothing.
+      }
+    }
+    const timer = setInterval(() => void read(), 2000)
+    return () => {
+      clearInterval(timer)
+      void read()
+    }
+  }, [page.id, pdfAddress, shown])
   const r = props.rect
   const lastRect = useRef<Rect | null>(null)
   if (r) lastRect.current = r

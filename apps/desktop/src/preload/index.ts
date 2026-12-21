@@ -317,6 +317,7 @@ const api: OyakataApi = {
   },
   actOnBrowserDownload: (guestId, id, action) => ipcRenderer.invoke('browser:download-action', guestId, id, action),
   idleBrowserPosition: (guestId, url) => ipcRenderer.invoke('browser:idle-position', guestId, url),
+  pdfReadingPlace: (guestId) => ipcRenderer.invoke('browser:pdf-view', guestId),
   clearBrowserSiteData: (guestId, origin, cookies) => ipcRenderer.invoke('browser:clear-site-data', guestId, origin, cookies),
   clearBrowserCookies: (profiles) => ipcRenderer.invoke('browser:clear-cookies', profiles),
   forgetBrowserProfile: (profile) => ipcRenderer.invoke('browser:forget-profile', profile),

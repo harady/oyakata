@@ -15,6 +15,19 @@ export interface BrowserPage {
   profile?: string
   /** Its sound is off (the user muted its tab). */
   muted?: boolean
+  /** Where the reader of a local PDF was (see PdfView). */
+  pdfView?: PdfView
+}
+
+/**
+ * Where a PDF was read: its page (from 1), its zoom as a percentage, and how far the page's top-left corner is out
+ * of the view, in the page's own units at 100% (never negative). Kept with the page, so the PDF opens there again.
+ */
+export interface PdfView {
+  page: number
+  zoom: number
+  x: number
+  y: number
 }
 
 const WEB_TAB = 'web:'
@@ -132,6 +145,40 @@ export function fileAddress(path: string): string {
 
 export const isPdfFile = (path: string): boolean => /\.pdf$/i.test(path)
 
+/** A local PDF's address (a page of the browser that is one). */
+export const isLocalPdfAddress = (address: string): boolean => /^file:/i.test(address) && isPdfFile(address.split('#', 1)[0] ?? '')
+
+const PDF_PAGE_MAX = 100_000
+const PDF_ZOOM_MIN = 10
+const PDF_ZOOM_MAX = 1000
+const PDF_OFFSET_MAX = 1_000_000
+
+/** A PDF's reading place as the reader reports it or saved state has it, or null when it is not one. */
+export function parsePdfView(raw: unknown): PdfView | null {
+  if (!raw || typeof raw !== 'object') return null
+  const v = raw as Record<string, unknown>
+  const num = (x: unknown): number | null => (typeof x === 'number' && Number.isFinite(x) ? x : null)
+  const page = num(v.page)
+  const zoom = num(v.zoom)
+  const x = num(v.x)
+  const y = num(v.y)
+  if (page === null || zoom === null || x === null || y === null) return null
+  if (!Number.isInteger(page) || page < 1 || page > PDF_PAGE_MAX) return null
+  return {
+    page,
+    zoom: Math.min(PDF_ZOOM_MAX, Math.max(PDF_ZOOM_MIN, Math.round(zoom))),
+    x: Math.min(PDF_OFFSET_MAX, Math.max(0, Math.round(x))),
+    y: Math.min(PDF_OFFSET_MAX, Math.max(0, Math.round(y))),
+  }
+}
+
+/** The address to load a local PDF at, where it was read (the reader's own open parameters), or the address as it is. */
+export function pdfViewAddress(address: string, view: PdfView | undefined): string {
+  const place = view && isLocalPdfAddress(address) ? parsePdfView(view) : null
+  if (!place) return address
+  return `${address.split('#', 1)[0]}#page=${place.page}&zoom=${place.zoom},${place.x},${place.y}`
+}
+
 /** Opens a page (`url` may be empty: a new page to type an address in). Its tab is the caller's to place. */
 export function openBrowserPage(state: AppState, url: string, id: string = newId('w'), profile?: string): { state: AppState; page: BrowserPage } {
   const page: BrowserPage = { id, url: browserAddress(url) ?? '', ...(profile ? { profile } : {}) }
@@ -149,8 +196,10 @@ export function setBrowserPage(state: AppState, id: string, change: { url?: stri
   const title = change.title !== undefined ? change.title.slice(0, 300) : was.title
   if (url === was.url && title === was.title) return state
   const next = [...pages]
-  const { title: _old, ...rest } = was
-  next[at] = { ...rest, id, url, ...(title ? { title } : {}) }
+  const { title: _old, pdfView, ...rest } = was
+  // Another document has no place of the one before.
+  const same = url.split('#', 1)[0] === was.url.split('#', 1)[0]
+  next[at] = { ...rest, id, url, ...(title ? { title } : {}), ...(pdfView && same ? { pdfView } : {}) }
   return { ...state, browserPages: next }
 }
 
@@ -162,6 +211,21 @@ export function setBrowserPageProfile(state: AppState, id: string, profile: stri
   const { profile: _was, ...rest } = pages[at]!
   const next = [...pages]
   next[at] = profile ? { ...rest, profile } : rest
+  return { ...state, browserPages: next }
+}
+
+/** A local PDF's reading place changed (undefined: none to keep). */
+export function setBrowserPageView(state: AppState, id: string, view: PdfView | undefined): AppState {
+  const pages = state.browserPages ?? []
+  const at = pages.findIndex((p) => p.id === id)
+  if (at < 0) return state
+  const was = pages[at]!
+  const place = view && isLocalPdfAddress(was.url) ? parsePdfView(view) : null
+  const old = was.pdfView
+  if (place ? old && old.page === place.page && old.zoom === place.zoom && old.x === place.x && old.y === place.y : !old) return state
+  const { pdfView: _was, ...rest } = was
+  const next = [...pages]
+  next[at] = place ? { ...rest, pdfView: place } : rest
   return { ...state, browserPages: next }
 }
 
@@ -200,7 +264,8 @@ export function parseBrowserPages(raw: unknown): BrowserPage[] {
     const url = typeof p.url === 'string' ? (browserAddress(p.url) ?? '') : ''
     const title = typeof p.title === 'string' ? p.title.slice(0, 300) : ''
     const profile = typeof p.profile === 'string' && /^[a-z0-9]{3,12}$/.test(p.profile) ? p.profile : ''
-    out.push({ id, url, ...(title ? { title } : {}), ...(profile ? { profile } : {}), ...(p.muted === true ? { muted: true } : {}) })
+    const pdfView = isLocalPdfAddress(url) ? parsePdfView(p.pdfView) : null
+    out.push({ id, url, ...(title ? { title } : {}), ...(profile ? { profile } : {}), ...(p.muted === true ? { muted: true } : {}), ...(pdfView ? { pdfView } : {}) })
   }
   return out.slice(-BROWSER_PAGES_MAX)
 }
