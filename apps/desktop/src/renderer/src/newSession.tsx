@@ -37,7 +37,8 @@ import {
 } from '@oyakata/core'
 import { ChipMenu, MenuItem, MenuList, SessionOptionsChips, useAgentCheck, useAgentUpdate } from './agents'
 import { AgentMark, BranchIcon } from './agentMark'
-import { AttachmentList, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
+import { openFile } from './files'
+import { AttachmentList, namedImage, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { CloneFromUrl } from './cloneFromUrl'
 import { useHalfPane } from './halfPane'
 import { useMissingGitHint } from './gitHead'
@@ -424,7 +425,8 @@ export function NewSessionPage(props: {
           </div>
         )}
         <div className="composer-box">
-          <AttachmentList attachments={files} onRemove={remove} />
+          {/* Only pictures open here: a tab for a file would take this page's place, and what is typed with it. */}
+          <AttachmentList attachments={files} onRemove={remove} onOpen={(a) => openFile(a.path)} canOpen={(a) => a.image || namedImage(a)} />
           <textarea
             ref={ref}
             rows={2}
