@@ -1003,10 +1003,12 @@ try {
   git(tree, 'add', 'old', 'new')
   git(tree, 'commit', '-q', '-m', 'styled page', '--', 'old', 'new')
   git(tree, 'mv', 'old/page.html', 'new/page.html')
-  const colors = () => app.evaluate(async ({ webContents }) => {
-    const pages = webContents.getAllWebContents().filter((w) => w.getURL().startsWith('oyakata-preview:'))
-    const found = await Promise.all(pages.map(async (w) =>
-      new URL(w.getURL()).pathname + ' ' + await w.executeJavaScript('getComputedStyle(document.body).color')))
+  // The pages run no script, so what each draws on is asked for as the page would ask for it.
+  const colors = () => app.evaluate(async ({ webContents, session }) => {
+    const viewer = session.fromPartition('oyakata-html-preview')
+    const pages = webContents.getAllWebContents().map((w) => w.getURL()).filter((url) => url.startsWith('oyakata-preview:'))
+    const found = await Promise.all(pages.map(async (url) =>
+      new URL(url).pathname + ' ' + (await (await viewer.fetch(new URL('style.css', url).href)).text()).trim()))
     return found.sort().join('; ')
   })
   const moved = uncommitted.locator('.changes-file', { has: page.getByText('page.html', { exact: true }) })
@@ -1017,7 +1019,8 @@ try {
   await moved.locator('.changes-file-row').click()
   await moved.getByRole('button', { name: 'Preview', exact: true }).click()
   check('each side of a moved page uses the styles of its own folder',
-    await until(page, async () => (await colors()) === '/new/page.html rgb(4, 5, 6); /old/page.html rgb(1, 2, 3)'), await colors())
+    await until(page, async () => (await colors()) === '/new/page.html body { color: rgb(4, 5, 6) }; /old/page.html body { color: rgb(1, 2, 3) }'), await colors())
+  await shot('changes-html-moved.png', frame)
   await moved.getByRole('button', { name: 'Diff', exact: true }).click()
   // Before the first commit there is no page before, which is not one that could not be read.
   git(nestedRepo, 'checkout', '-q', '--orphan', 'unborn')
