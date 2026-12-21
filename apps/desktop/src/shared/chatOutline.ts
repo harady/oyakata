@@ -84,8 +84,8 @@ export const LINE_HEIGHT = LINE_PX
  * Where each turn's estimated height starts, from the outline's first turn, for a chat `listWidth`
  * wide: one more than the turns, the last the height of them all.
  */
-export function turnTops(outline: ChatOutline, listWidth: number): Float64Array {
-  const columns = chatColumns(listWidth)
+export function turnTops(outline: ChatOutline, listWidth: number, max?: number): Float64Array {
+  const columns = chatColumns(listWidth, max)
   const n = outline.at.length
   const tops = new Float64Array(n + 1)
   for (let i = 0; i < n; i++) {
