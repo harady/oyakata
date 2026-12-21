@@ -565,7 +565,10 @@ try {
   check('Tab past the last cell leaves the table', await until(page, async () => await at() === null), await focusName())
   // Sorted, a change to the sort key moves its row: Tab goes on to the next cell of that row, where it is now.
   writeFileSync(join(work, 'table.csv'), 'Name,Value\r\na,1\r\nb,2\r\n')
-  check('the table written anew is shown', await until(page, async () => (await table.locator('tbody tr').count()) === 2, 20000))
+  // Waited for by its cells: the last page of the table before shows two rows as well.
+  const anew = async () => (await table.locator('tbody tr').count()) === 2 && (await cellAt(0, 0).textContent()) === 'a' &&
+    (await cellAt(1, 0).textContent()) === 'b' && (await page.locator('.pane .document-pages').count()) === 0
+  check('the table written anew is shown', await until(page, anew, 20000))
   const nameColumn = table.getByRole('button', { name: 'Name', exact: true })
   await nameColumn.click()
   await cellAt(0, 0).dblclick()
