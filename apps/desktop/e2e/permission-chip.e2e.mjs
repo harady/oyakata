@@ -119,11 +119,10 @@ await run('says', '--setting-sources project,local', {}, async ({ page, app, chi
 
 // Settings do not allow running without asking, and the command's flags would start it that way.
 await run('refused', '--dangerously-skip-permissions', { allowSkippingPermissions: false }, async ({ page, app, chip, box, pid }) => {
-  await box.fill('hello')
-  await box.press('Enter')
+  // A chat starts as it opens: refused there, its box is closed to typing.
   check('a chat whose command would run without asking, against the settings, is not started and its chip says why',
     await until(async () => (await chip.innerText()) === 'Stopped: bypass permissions not allowed'), await chip.innerText())
-  check('its command never ran', pid() === 0, String(pid()))
+  check('its command never ran, and nothing can be sent', pid() === 0 && (await box.isDisabled()), String(pid()))
   check('the chat says which command to check', await until(async () => (await page.getByText('Check the command for Claude Code in Settings → Agents').count()) > 0))
   check('the chip explains it', /Settings do not allow/.test((await chip.getAttribute('title')) ?? ''))
   await captureWindow(app, join(shotsDir, 'permission-chip-refused.png'))
