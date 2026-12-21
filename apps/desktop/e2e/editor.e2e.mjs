@@ -480,6 +480,7 @@ try {
   check('Esc drops a change to a cell', await until(page, async () => (await field.count()) === 0 && (await cellAt(5, 1).textContent()) === '4' && (await bar.count()) === 0))
   await cellAt(5, 1).dblclick()
   await field.fill('four, more')
+  await shot('editor-table-cell-edit.png')
   await field.press('Enter')
   check('Enter puts the change in the table, unsaved', await until(page, async () => (await cellAt(5, 1).textContent()) === 'four, more' && (await bar.innerText()).includes('Unsaved changes')) && disk(join(work, 'table.csv')) === unsorted)
   await page.keyboard.press(command('Control+S'))
