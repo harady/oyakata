@@ -60,6 +60,9 @@ await wait(15000)
 const after = version()
 assert.equal(idOf('oyakata-host.exe'), host, 'The session host did not go on')
 assert.equal(idOf('PING.EXE'), program, 'The program in the shell did not go on')
+// The updated app is started by the installer through the Windows shell, so it does not inherit this
+// job's environment. The counts file is written as soon as collection starts: a test must not be counted.
+assert(!existsSync(join(data, 'telemetry-counts.json')), 'The updated app collects usage counts')
 console.log(`Updated from ${before} to ${after}; the shell and the program in it went on`)
 
 assert.equal(run(join(installed, 'Uninstall Oyakata.exe'), ['/S']), 0, 'Uninstaller failed')
