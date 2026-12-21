@@ -88,6 +88,8 @@ export class EditorDocument {
   /** Saves asked for by hand that are being formatted or written, and the text of the latest. */
   private byHand = 0
   private byHandVersion = 0
+  /** How often the text on disk has replaced what is here. */
+  private taken = 0
   private listeners = new Set<() => void>()
 
   static find(path: string) {
@@ -202,9 +204,16 @@ export class EditorDocument {
     const typed = { text: this.model.getValue(), at: this.model.getAlternativeVersionId() }
     this.byHand++
     this.byHandVersion = version
+    const taken = this.taken
     this.enqueue(async () => {
       try {
         const changes = await this.changesFrom(formatter)
+        // The disk's text was taken in since the press: what was asked to be saved is gone, and
+        // writing it would put the old text back over the outside change.
+        if (this.taken !== taken) {
+          this.schedule()
+          return
+        }
         let saving = typed
         if (this.model.getVersionId() === version) {
           if (changes?.length) this.apply(changes)
@@ -331,6 +340,7 @@ export class EditorDocument {
         const lf = (read.text.match(/\n/g) ?? []).length - crlf
         if (crlf + lf > 0) this.model.setEOL(crlf > lf ? this.lineEnds.CRLF : this.lineEnds.LF)
         this.known = read.text
+        this.taken++
         this.savedVersion = this.model.getAlternativeVersionId()
         this.bom = read.bom === true
         this.dirty = false

@@ -9,6 +9,7 @@ Object.assign(globalThis, {
     addEventListener: () => {},
     oyakata: {
       setFileEdits: () => {},
+      readTextFile: async (path: string) => ({ text: disk.get(path) }),
       writeTextFile: async (path: string, text: string) => {
         disk.set(path, text)
         return {}
@@ -33,6 +34,8 @@ function model(text: string) {
     getValue: () => value,
     getVersionId: () => version,
     getAlternativeVersionId: () => version,
+    getFullModelRange: () => ({ startColumn: 1, endColumn: value.length + 1 }),
+    setEOL: () => {},
     getPositionAt: (offset: number) => ({ lineNumber: 1, column: offset + 1 }),
     pushStackElement: () => {},
     pushEditOperations: (_: unknown, edits: { range: { startColumn: number; endColumn: number }; text: string }[]) => {
@@ -102,4 +105,16 @@ test('a file being formatted counts as being saved, so closing waits for it', as
   assert.equal(disk.get('/w/three.ts'), 'a = 2')
   assert.equal(needsFileChoice('/w/three.ts'), false)
   assert.equal(pendingFileSaves(['/w/three.ts']), undefined)
+})
+
+test('an outside change taken in while the formatter works is not written over', async () => {
+  const f = open('/w/four.ts')
+  disk.set('/w/four.ts', 'a=9')
+  // The folder's watcher reads the file, and the save is asked for before the text arrives.
+  f.document.refresh()
+  f.document.saveByHand()
+  await f.saved()
+  assert.equal(disk.get('/w/four.ts'), 'a=9')
+  assert.equal(f.value(), 'a=9')
+  assert.equal(f.document.dirty, false)
 })
