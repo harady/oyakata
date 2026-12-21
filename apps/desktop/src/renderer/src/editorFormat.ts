@@ -2,7 +2,7 @@
 // worker, asked for its formatting alone: none of the language services is registered, so no
 // suggestions, markers or hovers come with it. A worker is read only when a file needs it.
 import type * as Monaco from 'monaco-editor/editor/editor.api'
-import { formatterFor, narrowChanges, type Formatter, type TextChange } from './formatEdits'
+import { formatterFor, narrowChanges, type Formatter, type TextChange } from './formatEdits.ts'
 
 interface LspEdit {
   range: { start: { line: number; character: number }; end: { line: number; character: number } }
