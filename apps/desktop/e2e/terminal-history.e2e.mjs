@@ -63,25 +63,35 @@ const restart = async (app, label) => {
 }
 
 /**
- * All the terminal holds, its scrollback too, as it shows it: scrolled through from the top with the
- * wheel (to the page only), then back at the bottom. Views that overlap are joined as they come.
+ * All the terminal holds, its scrollback too, as it shows it: scrolled to the top with the wheel (to
+ * the page only; each turn moves a few lines), read down a few lines at a time, then back at the
+ * bottom. Views that overlap are joined as they come.
  */
 const wholeTerminal = async (page) => {
-  const term = page.locator('.pane .xterm').first()
   const rows = page.locator('.pane .xterm-rows').first()
-  await term.hover()
-  await page.mouse.wheel(0, -1_000_000)
-  await new Promise((r) => setTimeout(r, 300))
-  const views = []
-  for (let i = 0; i < 40; i++) {
-    const view = await rows.innerText()
-    if (views.at(-1) === view) break
-    views.push(view)
-    await page.mouse.wheel(0, 400)
-    await new Promise((r) => setTimeout(r, 150))
+  const settle = () => new Promise((r) => setTimeout(r, 120))
+  const scrollUntilStill = async (deltaY) => {
+    let last = null
+    for (let i = 0; i < 200; i++) {
+      await page.mouse.wheel(0, deltaY)
+      await settle()
+      const view = await rows.innerText()
+      if (view === last) return
+      last = view
+    }
   }
-  await page.mouse.wheel(0, 1_000_000)
-  return { top: views[0] ?? '', all: views.join('\n') }
+  await page.locator('.pane .xterm').first().hover()
+  await scrollUntilStill(-300)
+  const views = [await rows.innerText()]
+  for (let i = 0; i < 200; i++) {
+    await page.mouse.wheel(0, 300)
+    await settle()
+    const view = await rows.innerText()
+    if (view === views.at(-1)) break
+    views.push(view)
+  }
+  await scrollUntilStill(300)
+  return { top: views[0], all: views.join('\n') }
 }
 const LABEL = 'Restored output, saved'
 
@@ -104,7 +114,6 @@ try {
 }
 check('what the terminal printed was written as the app quit', existsSync(kept) && readFileSync(kept, 'utf8').includes(MARK), existsSync(kept) ? `${statSync(kept).size} bytes` : 'no file')
 check('readable by the user alone', process.platform === 'win32' || (statSync(kept).mode & 0o077) === 0, (statSync(kept).mode & 0o777).toString(8))
-console.log('KEPT1', JSON.stringify(JSON.parse(readFileSync(kept, 'utf8'))))
 // Kept for a session that is not there any more.
 writeFileSync(join(historyDir, 's_gone.json'), JSON.stringify({ text: 'old', savedAt: 1 }))
 
@@ -128,7 +137,6 @@ try {
   await restart(app, 'second run')
 }
 
-console.log('KEPT2', JSON.stringify(JSON.parse(readFileSync(kept, 'utf8'))))
 // Third run: what the second printed is there too, not lost behind the first one's full screen.
 app = await launch()
 try {
