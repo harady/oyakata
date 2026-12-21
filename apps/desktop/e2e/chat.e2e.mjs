@@ -1077,6 +1077,24 @@ try {
     return e.notes > 0 && e.rows.length > 2 && e.rows.every((r) => Math.abs(Number(r.split(':').pop()) - column) <= 1)
   }, 5_000), JSON.stringify(await edges()))
   await shot('chat-wide-column.png')
+  // The Chat width setting widens that column, rows and input box together.
+  const chooseWidth = async (name) => {
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByRole('radiogroup', { name: 'Chat width' }).getByRole('radio', { name, exact: true }).click()
+    await page.keyboard.press('Escape')
+  }
+  const boxWidth = () => chat.locator('.composer-box').evaluate((el) => Math.round(el.getBoundingClientRect().width))
+  const oneColumn = async (wanted) => soon(async () => {
+    const e = await edges()
+    return wanted(await boxWidth()) && e.rows.length > 2 && e.rows.every((r) => Math.abs(Number(r.split(':').pop()) - e.composer) <= 1)
+  }, 5_000)
+  check('the column is 760px wide by default', await oneColumn((w) => w === 760), String(await boxWidth()))
+  await chooseWidth('Wide')
+  check('Wide widens the rows and the input box together', await oneColumn((w) => w === 960), `${await boxWidth()} ${JSON.stringify(await edges())}`)
+  await chooseWidth('Full')
+  check('Full gives them the whole pane', await oneColumn((w) => w > 960), `${await boxWidth()} ${JSON.stringify(await edges())}`)
+  await shot('chat-full-width.png')
+  await chooseWidth('Standard')
   // In a narrow pane too.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(720, 900))
   check('and in a narrow window', await soon(async () => {
@@ -2073,14 +2091,14 @@ try {
   const proseSize = () => chat.locator('.md p').last().evaluate((el) => getComputedStyle(el).fontSize)
   check('chat text is 13px by default', (await proseSize()) === '13px', await proseSize())
   await page.getByRole('button', { name: 'Settings' }).click()
-  await page.getByRole('radio', { name: 'Large' }).click()
+  await page.getByRole('radiogroup', { name: 'Chat text size' }).getByRole('radio', { name: 'Large' }).click()
   await page.keyboard.press('Escape')
   check('Large makes the chat text larger', (await proseSize()) === '14px', await proseSize())
   check('and spaces its lines more widely', (await chat.locator('.md').last().evaluate((el) => getComputedStyle(el).lineHeight)) === '23.8px')
   check('the message box grows with the larger text instead of scrolling', await box.evaluate((el) => el.scrollHeight <= el.clientHeight + 1))
   await shot('chat-9-large.png')
   await page.getByRole('button', { name: 'Settings' }).click()
-  await page.getByRole('radio', { name: 'Standard' }).click()
+  await page.getByRole('radiogroup', { name: 'Chat text size' }).getByRole('radio', { name: 'Standard' }).click()
   await page.keyboard.press('Escape')
 
   // A diagram in a reply is drawn; one that cannot be drawn shows as its code.

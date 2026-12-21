@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react'
 import {
   CHAT_TEXT_SIZES,
   chatTextSize,
+  CHAT_WIDTHS,
+  chatWidth,
   cleanFontFamily,
   resolvedTheme,
   terminalFontSize,
@@ -78,4 +80,8 @@ export function useAppearance(settings: AppState['settings'] | undefined, loaded
     root.setProperty('--chat-code', `${chat.code}px`)
     root.setProperty('--chat-leading', String(chat.leading))
   }, [chat.text, chat.code, chat.leading])
+  const column = CHAT_WIDTHS[chatWidth(settings)]
+  useEffect(() => {
+    document.documentElement.style.setProperty('--chat-width', column === undefined ? '100%' : `${column}px`)
+  }, [column])
 }

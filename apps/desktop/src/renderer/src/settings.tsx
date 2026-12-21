@@ -47,6 +47,8 @@ import {
   setVendorEnv,
   CHAT_TEXT_CHOICES,
   chatTextSize,
+  CHAT_WIDTH_CHOICES,
+  chatWidth,
   terminalFontSize,
   terminalClipboardWrites,
   terminalScrollback,
@@ -152,6 +154,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'editor-minimap': 'Editor minimap',
     'editor-final-newline': 'Insert final newline on save',
     'chat-text-size': 'Chat text size',
+    'chat-width': 'Chat width',
     'send-key': 'Send messages with',
     'browser-links': ['Open web links in', 'Built-in browser'],
     'terminal-url-click': 'Terminal URL clicks',
@@ -360,6 +363,7 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
   const theme = themeSetting(props.settings)
   const language = languageSetting(props.settings)
   const chatText = chatTextSize(props.settings)
+  const chatColumn = chatWidth(props.settings)
   const soundVolume = props.settings?.notificationVolume ?? 100
   const trySound = (volume: number) => window.oyakata.playNotificationSound(props.settings?.notificationSound ?? '', volume)
   return (
@@ -456,6 +460,21 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
               aria-checked={choice.id === chatText}
               className={choice.id === chatText ? 'on' : ''}
               onClick={() => props.update((s) => updateSettings(s, { chatTextSize: choice.id }))}
+            >
+              {t(choice.label)}
+            </button>
+          ))}
+        </div>
+      </SettingRow>
+      <SettingRow {...settingTarget('chat-width')} name={t('Chat width')} nameId="chat-width-label">
+        <div className="segmented" role="radiogroup" aria-labelledby="chat-width-label">
+          {CHAT_WIDTH_CHOICES.map((choice) => (
+            <button
+              key={choice.id}
+              role="radio"
+              aria-checked={choice.id === chatColumn}
+              className={choice.id === chatColumn ? 'on' : ''}
+              onClick={() => props.update((s) => updateSettings(s, { chatWidth: choice.id }))}
             >
               {t(choice.label)}
             </button>
