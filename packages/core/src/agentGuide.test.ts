@@ -22,6 +22,11 @@ test('oyakata guide prints the guide, and help points to it', () => {
   }
   // Renaming one that may do more is refused only to a session that runs commands without asking.
   assert.match(guide.message, /## Rename a session\n[\s\S]*?If this session runs commands without\s+asking, it cannot rename a session that may do more/)
+  // Moving one that may do more is refused only to a session that runs commands without asking, too.
+  assert.match(guide.message, /## Set sessions out on a workbench\n[\s\S]*?If this session runs commands without\s+asking, it cannot move a session that may do more/)
+  for (const line of ['commands without asking, not one that may do more than it may)', 'session runs commands without asking, not one that may do more than']) {
+    assert.ok(CLI_HELP.includes(line), line)
+  }
   // Running one task on several agents: each in a worktree of its own, reporting back.
   assert.match(guide.message, /## Run one task on several agents\n[\s\S]*--agent codex --worktree new [^\n]*--report\n/)
   const agents = `<${SESSION_NEW_AGENTS.join('|')}>`
