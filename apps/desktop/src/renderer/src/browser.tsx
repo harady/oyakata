@@ -617,7 +617,10 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
       if (!view || !ready.has(page.id)) return
       try {
         const place = await window.oyakata.pdfReadingPlace(view.getWebContentsId())
-        if (place && views.get(page.id) === view) onChange.current(page.id, { pdfView: place })
+        // The page may have gone on to another document while the reader answered: that place is not the new one's.
+        if (place && views.get(page.id) === view && view.getURL().split('#', 1)[0] === pdfAddress) {
+          onChange.current(page.id, { pdfView: place })
+        }
       } catch {
         // A reader that is not there (yet) says nothing.
       }
