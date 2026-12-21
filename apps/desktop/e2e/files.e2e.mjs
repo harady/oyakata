@@ -369,8 +369,17 @@ try {
   const blamed = page.locator('.file-editor .editor-blame')
   check('the line the cursor is on says who changed it, when and in which commit',
     await until(page, async () => /Test, .+ • first/.test((await blamed.allTextContents()).join('').replace(/\u00a0/g, ' '))), (await blamed.allTextContents()).join(''))
+  await shot('files-blame.png')
   await page.locator('.file-editor .view-line').nth(1).click()
   check('a line not committed yet says nothing', await until(page, async () => await blamed.count() === 0))
+  // Enter at the end of a committed line: the new one is nobody's, and the line keeps its author.
+  await page.locator('.file-editor .view-line').first().click()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Enter')
+  check('a line just written says nothing', await until(page, async () => await blamed.count() === 0))
+  await page.keyboard.press('ArrowUp')
+  check('and the line above it keeps its author', await until(page, async () => await blamed.count() > 0))
+  await page.keyboard.press('Control+z')
   await tools().click()
   await page.getByText('Show changes from HEAD', { exact: true }).click()
   const diff = page.getByRole('region', { name: 'Changes from HEAD' })

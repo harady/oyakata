@@ -44,18 +44,28 @@ export interface LineEdit {
   text: string
 }
 
-/**
- * Keeps each line's author on its line as the text is edited: a line written or changed has none,
- * and the lines after it move with it. `length` says how long a line was before the edit.
- */
-export function shiftBlame(lines: (BlamedLine | null)[], edit: LineEdit): void {
-  const { startLineNumber: first, startColumn, endLineNumber: last, endColumn } = edit.range
-  const added = edit.text.split('\n')
-  const made: (BlamedLine | null)[] = Array.from({ length: added.length }, () => null)
-  // Whole lines put in before or after a line leave that line as it was.
-  if (first === last && startColumn === endColumn && added.length > 1) {
-    if (startColumn === 1 && added.at(-1) === '') made[made.length - 1] = lines[first - 1] ?? null
-    else if (added[0]!.replace(/\r$/, '') === '' && endColumn === Number.MAX_SAFE_INTEGER) made[0] = lines[first - 1] ?? null
-  }
-  lines.splice(first - 1, last - first + 1, ...made)
+/** A line of the text being edited: which line it was when it was opened (null once written or changed), and how long it is. */
+export interface TrackedLine {
+  from: number | null
+  length: number
+}
+
+export const trackLines = (lines: readonly string[]): TrackedLine[] => lines.map((l, from) => ({ from, length: l.length }))
+
+/** The lines after an edit: one left whole keeps where it came from, wherever it moved. */
+export function shiftLines(lines: readonly TrackedLine[], edit: LineEdit): TrackedLine[] {
+  const { startLineNumber, startColumn, endLineNumber, endColumn } = edit.range
+  const first = lines[startLineNumber - 1]!
+  const last = lines[endLineNumber - 1]!
+  const added = edit.text.split(/\r\n|\r|\n/)
+  // What stays of the first line before the edit, and of the last one after it.
+  const before = startColumn - 1
+  const after = last.length - (endColumn - 1)
+  const made: TrackedLine[] = added.map((text, i) => ({ from: null, length: text.length + (i === 0 ? before : 0) + (i === added.length - 1 ? after : 0) }))
+  const head = added[0] === '' && before === first.length && (added.length > 1 || after === 0)
+  if (head) made[0]!.from = first.from
+  const tail = added.at(-1) === '' && endColumn === 1 && (added.length > 1 || before === 0)
+  if (tail && !(head && first === last)) made[made.length - 1]!.from = last.from
+  // Joined, not spliced in: a long paste is more lines than a call takes arguments.
+  return lines.slice(0, startLineNumber - 1).concat(made, lines.slice(endLineNumber))
 }
