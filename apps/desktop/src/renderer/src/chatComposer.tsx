@@ -423,6 +423,7 @@ export function Composer(props: {
   const choosing = selector !== false
 
   const attachments = props.attachments
+  const chatAt = useContext(ChatLocation)
   // What Claude Code predicts is sent next: shown faintly in the empty box, taken with Tab or →.
   const predicted = usePromptSuggestion(session.id)
   const suggestion = predicted && !text && running && status !== 'working' && !attachments.length ? predicted : ''
@@ -1115,7 +1116,7 @@ export function Composer(props: {
       <div className="composer-box">
         <PickerList picker={picker} />
         <AttachmentList attachments={attachments} onRemove={props.onRemoveAttachment} warning={pictureWarning}
-          onOpen={chatTerminal().remote ? undefined : (a) => openFile(a.path, location.folder, location.origin)} />
+          onOpen={chatTerminal().remote ? undefined : (a) => openFile(a.path, chatAt.folder, chatAt.origin)} />
         {noImages && attachments.some((a) => a.image) && (
           <div className="composer-note ask" role="status">{t('{agent} does not take images. It gets their file paths instead.', { agent: label })}</div>
         )}

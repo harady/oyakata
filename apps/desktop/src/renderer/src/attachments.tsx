@@ -208,11 +208,12 @@ export function AttachmentList(props: {
   /** Which of the files `onOpen` takes: all of them unless said. */
   canOpen?: (a: PendingAttachment) => boolean
 }) {
-  const [problem, setProblem] = useState('')
+  // Why a file could not be opened, shown only while that file is still in the box.
+  const [problem, setProblem] = useState<{ id: number; text: string } | null>(null)
   if (!props.attachments.length) return null
   const open = (a: PendingAttachment) => {
-    setProblem('')
-    void props.onOpen!(a).then((why) => setProblem(why ? `${a.name}: ${t(why)}` : ''))
+    setProblem(null)
+    void props.onOpen!(a).then((why) => setProblem(why ? { id: a.id, text: `${a.name}: ${t(why)}` } : null))
   }
   return (
     <>
@@ -236,7 +237,7 @@ export function AttachmentList(props: {
         )
       })}
     </ul>
-    {problem && <div className="composer-note ask" role="status">{problem}</div>}
+    {problem && props.attachments.some((a) => a.id === problem.id) && <div className="composer-note ask" role="status">{problem.text}</div>}
     </>
   )
 }

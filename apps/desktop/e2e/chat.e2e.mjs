@@ -2028,7 +2028,7 @@ try {
   await takeBack.getByRole('button', { name: 'Cancel queued message' }).click()
   check('a queued message with a picture taken back puts its words and picture back in the box',
     await soon(async () => (await box.inputValue()) === 'Take me back' && (await thumbs.count()) === 1 && (await takeBack.count()) === 0))
-  await thumbs.first().getByRole('button').click()
+  await thumbs.first().getByRole('button', { name: /^Remove / }).click()
   await box.fill('')
   await page.waitForTimeout(1_000)
   check('nothing queued is handed over while the turn goes on', (await chat.getByText(/^Took in mid-turn:/).count()) === tookInBefore)
@@ -2322,7 +2322,7 @@ try {
     .then(() => true, () => false)
   check('on the New session page, a dropped and a pasted image show as small pictures', bothShown)
   await shot('chat-23-new-session-attachments.png')
-  await draftThumbs.nth(1).getByRole('button').click()
+  await draftThumbs.nth(1).getByRole('button', { name: /^Remove / }).click()
   check('× takes one out', await soon(async () => (await draftThumbs.count()) === 1))
   await draft.getByRole('textbox').fill('Look at this')
   const startedAt = Date.now()
