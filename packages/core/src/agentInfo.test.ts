@@ -38,7 +38,10 @@ test('the permission mode is read off the line under Claude Code’s input box',
   assert.equal(claudePermissionOnScreen(screen('  ⏵⏵ bypass permissions on (shift+tab to cycle)')), 'bypassPermissions')
   assert.equal(claudePermissionOnScreen(screen('  ⏵⏵ auto mode on (shift+tab to cycle)')), 'auto')
   assert.equal(claudePermissionOnScreen(screen('  ⏸ manual mode on')), 'manual')
-  assert.equal(claudePermissionOnScreen(screen('  ? for shortcuts')), null)
+  // Versions that name no mode in their default (Manual) show only the hint there.
+  assert.equal(claudePermissionOnScreen(screen('  ? for shortcuts')), 'manual')
+  // A notice in its place (just after starting) names none: the last mode read stands.
+  assert.equal(claudePermissionOnScreen(screen('  • 14 new features · /changelog · ↓ to see all')), null)
   // Words in the conversation, above the input box, do not count; nor do they on a line that only holds them.
   assert.equal(claudePermissionOnScreen(['⏸ plan mode on', ...Array(10).fill('text'), '? for shortcuts']), null)
   assert.equal(claudePermissionOnScreen(['+ ⏵⏵ bypass permissions on', rule, '❯ ', rule, '  ⏸ manual mode on']), 'manual')

@@ -680,7 +680,8 @@ try {
   await page.locator('.options-menu').getByRole('menuitemradio', { name: /Accept edits/ }).click()
   check('so does a permission mode', await until(() => controls().some((c) => c.subtype === 'set_permission_mode' && c.mode === 'acceptEdits')), JSON.stringify(controls()))
   check('it is not started again', launches().length === started, JSON.stringify(launches()))
-  check('the chips show the new options', (await page.locator('.pane .permission-chip').innerText()) === 'Accept edits' && /Sonnet/.test(await page.locator('.pane .model-chip').innerText()))
+  check('the chips show the new options', await until(async () => (await page.locator('.pane .permission-chip').innerText()) === 'Accept edits' && /Sonnet/.test(await page.locator('.pane .model-chip').innerText())),
+    `${await page.locator('.pane .permission-chip').innerText()} / ${await page.locator('.pane .model-chip').innerText()}`)
 
   // A folder is added to it as it runs: named with those it was started with, and said in the chat.
   const added = join(userData, 'another folder')
@@ -972,12 +973,12 @@ try {
   check('the permission chip follows the mode the approval put it in', await until(async () => (await permissionChip.innerText()) === 'Accept edits'), await permissionChip.innerText())
   const chatSaved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_chat')
   check('its next start is still no looser than the one chosen', await until(() => chatSaved()?.launch?.permission === 'acceptEdits' && chatSaved()?.chosenPermission === 'manual'), JSON.stringify(chatSaved()))
-  // Default chosen: the agent then says its own default mode, which leaves the chip on Default.
+  // Default chosen: the chip names the mode the agent then says it runs in, and the choice stays Default.
   await permissionChip.click()
   await page.locator('.options-menu').getByRole('menuitemradio', { name: /^Default/ }).click()
   await until(() => controls().some((c) => c.subtype === 'set_permission_mode' && c.mode === 'default'))
   await page.waitForTimeout(1500)
-  check('Default picked on the chip stays Default', (await permissionChip.innerText()) === 'Default permissions', await permissionChip.innerText())
+  check('Default picked on the chip shows the mode the agent runs in', (await permissionChip.innerText()) === 'Ask permissions', await permissionChip.innerText())
   check('and leaves the mode to the agent’s settings at its next start', await until(() => chatSaved() && !chatSaved().launch?.permission && !chatSaved().chosenPermission), JSON.stringify(chatSaved()))
   const latestPlan = page.locator('.composer .task-panel').filter({ hasText: 'Latest plan' })
   await latestPlan.waitFor()

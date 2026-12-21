@@ -54,7 +54,26 @@ export function mergeInfo(id: string, next: AgentInfo): void {
 
 /** A new process, or the session gone: what it said about itself is forgotten. */
 export function clearInfo(sessionId: string): void {
+  stoppedSkipping.delete(sessionId)
   if (infos.has(sessionId)) setInfo(sessionId, undefined)
+}
+
+/**
+ * Sessions stopped because their agent said it runs in the mode that never asks while the settings
+ * forbid it (see AppSettings.allowSkippingPermissions). Forgotten when the session starts again.
+ */
+const stoppedSkipping = new Set<string>()
+
+export function noteStoppedSkipping(sessionId: string): void {
+  if (stoppedSkipping.has(sessionId)) return
+  stoppedSkipping.add(sessionId)
+  // A copy, so that what shows it draws again.
+  const info = infos.get(sessionId)
+  for (const l of infoListeners) l(sessionId, { ...info }, info)
+}
+
+export function stoppedForSkipping(sessionId: string): boolean {
+  return stoppedSkipping.has(sessionId)
 }
 
 export function infoOf(sessionId: string): AgentInfo | undefined {

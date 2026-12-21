@@ -28,7 +28,7 @@ import { bottomLines, replaying, screenLines } from './terminalScreen'
 import { safeFit } from './terminalDrawing'
 
 // What other files use of these lives with their owners now; the pool stays the one place they import from.
-export { childrenOf, childrenVersion, onChildren, infoOf, onInfo } from './terminalStores'
+export { childrenOf, childrenVersion, onChildren, infoOf, onInfo, noteStoppedSkipping, stoppedForSkipping } from './terminalStores'
 export { LINK_MENU_EVENT, PREVIEW_HTML_LINK_EVENT, type TerminalLink, openWebLink, openTerminalLink } from './terminalLinks'
 export { clearSearch, onSearchResults, type FindOptions } from './terminalFind'
 export { screenLines } from './terminalScreen'

@@ -370,6 +370,11 @@ export function SessionOptionsChips(props: {
   const activeLabel = activeMode ? t(activeMode.label) : active === 'custom' ? t('Custom permissions') : t('Checking permissions…')
   const queuedPermission = info?.codexNextPermission === undefined ? snapshot?.codexNextPermission : info.codexNextPermission
   const pendingMode = serverRunning && permissionChoices(session.vendor).find((p) => p.id === queuedPermission && p.id !== active)
+  // Claude Code, once running, names the mode it runs in (its answer to the hello, its screen): the
+  // chip shows that, not what was chosen or read from its settings, which its own settings or the
+  // flags of its command can override. Until it has said, the chip says it is checking.
+  const claudeSays = session.vendor === 'claude' && running && !session.draft
+  const stoppedSkipping = session.vendor === 'claude' && terminals.stoppedForSkipping(session.id)
   // The chip shows the mode the agent runs in; its next start is never looser than chosen. On the
   // New session page the chips show what is chosen, and it starts with that (see startDraft).
   const next = session.draft ? launch : startLaunchOptions(session)
@@ -406,8 +411,9 @@ export function SessionOptionsChips(props: {
       {permissions.length > 0 && (
         <ChipMenu
           className="permission-chip"
-          label={serverRunning ? activeLabel : permission ? t(permission.label) : (permissionDefault ?? t('Default permissions'))}
-          title={t('Permission mode')}
+          label={stoppedSkipping ? t('Stopped: bypass permissions not allowed') : serverRunning || claudeSays ? activeLabel
+            : permission ? t(permission.label) : (permissionDefault ?? t('Default permissions'))}
+          title={stoppedSkipping ? t('Claude Code started in Bypass permissions, which Settings do not allow, so it was stopped. Check the command for Claude Code in Settings.') : t('Permission mode')}
           onOpen={reread}
           openRequest={request.which === 'permission' ? request.n : 0}
         >
