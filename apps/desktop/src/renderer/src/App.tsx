@@ -209,7 +209,8 @@ import { ImageViewer } from './imageViewer'
 import { MediaViewer } from './mediaViewer'
 import { RequestedChangeContext } from './requestedChange'
 import { RightSidebar, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
-import { hasFileEdits, setEditorFinalNewline } from './editorDocument'
+import { hasFileEdits, setEditorFinalNewline, setEditorFormatter } from './editorDocument'
+import { formattingChanges } from './editorFormat'
 import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
 import type { DraftWorktreeAttempt } from './newSession'
 import { useAppearance } from './appearance'
@@ -478,10 +479,12 @@ export function App() {
   const editorWrap = editorWordWrap(state?.settings)
   const editorMinimap = state?.settings?.editorMinimap === true
   const editorFinalNewline = state?.settings?.editorFinalNewline === true
+  const editorFormatOnSave = state?.settings?.editorFormatOnSave === true
   useEffect(() => {
     setEditorLook({ fontFamily: editorFont, wordWrap: editorWrap, minimap: editorMinimap }, () => update((s) => updateSettings(s, { editorWordWrap: !editorWordWrap(s.settings) })))
   }, [editorFont, editorWrap, editorMinimap, update])
   useEffect(() => { setEditorFinalNewline(editorFinalNewline) }, [editorFinalNewline])
+  useEffect(() => { setEditorFormatter(editorFormatOnSave ? formattingChanges : null) }, [editorFormatOnSave])
   useEffect(() => {
     document.documentElement.style.setProperty('--editor-font', editorFont)
   }, [editorFont])

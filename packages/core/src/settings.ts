@@ -238,6 +238,8 @@ export interface AppSettings {
   editorMinimap?: true
   /** Add a final newline when saving a nonempty text file, off by default. */
   editorFinalNewline?: true
+  /** Only kept when on: a file saved by hand is formatted first, with the editor's own formatters. */
+  editorFormatOnSave?: true
   /** An agent may be set to run without asking (the loosest mode) unless turned off; only `false` is stored. */
   allowSkippingPermissions?: false
   /** Managed status hooks are enabled by default for new agent terminals. */
@@ -946,6 +948,7 @@ export function updateSettings(
     editorWordWrap?: boolean
     editorMinimap?: boolean
     editorFinalNewline?: boolean
+    editorFormatOnSave?: boolean
     allowSkippingPermissions?: boolean
     agentStatusHooks?: boolean
     installUpdatesOnQuit?: boolean
@@ -1069,7 +1072,7 @@ export function updateSettings(
     if (patch.editorWordWrap === false) next.editorWordWrap = false
     else delete next.editorWordWrap
   }
-  for (const key of ['editorMinimap', 'editorFinalNewline'] as const) {
+  for (const key of ['editorMinimap', 'editorFinalNewline', 'editorFormatOnSave'] as const) {
     if (!(key in patch)) continue
     if (patch[key] === true) next[key] = true
     else delete next[key]
@@ -1446,6 +1449,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.editorWordWrap === false) settings.editorWordWrap = false
   if (r.editorMinimap === true) settings.editorMinimap = true
   if (r.editorFinalNewline === true) settings.editorFinalNewline = true
+  if (r.editorFormatOnSave === true) settings.editorFormatOnSave = true
   if (r.allowSkippingPermissions === false) settings.allowSkippingPermissions = false
   if (r.agentStatusHooks === false) settings.agentStatusHooks = false
   if (isScrollbackChoice(r.terminalScrollback) && r.terminalScrollback !== DEFAULT_TERMINAL_SCROLLBACK) settings.terminalScrollback = r.terminalScrollback

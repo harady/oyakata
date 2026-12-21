@@ -154,6 +154,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'editor-font': 'Editor font',
     'editor-minimap': 'Editor minimap',
     'editor-final-newline': 'Insert final newline on save',
+    'editor-format-on-save': ['Format on save', 'JSON', 'CSS', 'HTML', 'JavaScript', 'TypeScript'],
     'chat-text-size': 'Chat text size',
     'chat-width': 'Chat width',
     'send-key': 'Send messages with',
@@ -441,6 +442,10 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
       <SwitchRow {...settingTarget('editor-final-newline')} name={t('Insert final newline on save')}
         checked={props.settings?.editorFinalNewline === true}
         onChange={(on) => props.update((s) => updateSettings(s, { editorFinalNewline: on }))} />
+      <SwitchRow {...settingTarget('editor-format-on-save')} name={t('Format on save')}
+        note={keysForPlatform(t('For JSON, CSS, HTML, JavaScript and TypeScript, with the editor’s own formatters. It formats when you press Ctrl+S or Save; auto save leaves the text as it is.'))}
+        checked={props.settings?.editorFormatOnSave === true}
+        onChange={(on) => props.update((s) => updateSettings(s, { editorFormatOnSave: on }))} />
       <SettingRow {...settingTarget('usage-visibility')} name={t('Subscription usage')} nameId="usage-visibility-label"
         note={t('Hiding an agent removes it from the bar. Oyakata may still check its usual account’s usage, to keep an active bot within its limit.')}>
         <div className="stepper" role="group" aria-labelledby="usage-visibility-label">
