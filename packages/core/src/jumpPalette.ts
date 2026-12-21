@@ -76,7 +76,7 @@ export function jumpItems(
       folderName(projectFolder(i.session)).toLowerCase().includes(q) ||
       i.session.worktree?.branch.toLowerCase().includes(q)) return 1
     // Its pull request: the number without # (exactly, as with #), or words of its title.
-    if (String(i.pullRequestNumber) === q || i.pullRequestTitle?.toLowerCase().includes(q)) return 1
+    if ((i.pullRequestNumber !== undefined && String(i.pullRequestNumber) === q) || i.pullRequestTitle?.toLowerCase().includes(q)) return 1
     return -1
   }
   return items

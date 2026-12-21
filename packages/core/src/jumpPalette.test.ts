@@ -59,4 +59,6 @@ test('a pull request is also found by its number without # and by words of its t
   assert.deepEqual(jumpItems(state, statusOf, 'docs', null, pullRequestOf).map((i) => i.session.id), ['b', 'c'])
   // Drafts stay out, whatever their pull request.
   assert.ok(!jumpItems(state, statusOf, 'draft', null, () => ({ number: 1, title: 'Draft' })).some((i) => i.session.id === 'e'))
+  // A session with no pull request is not found by the word for a missing number.
+  assert.deepEqual(jumpItems(state, statusOf, 'undefined', null, pullRequestOf), [])
 })
