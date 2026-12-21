@@ -250,6 +250,9 @@ try {
   const branchMenu = page.getByRole('menu', { name: 'Switch branch' })
   const search = branchMenu.getByRole('textbox')
   const onBranch = () => git(tree, 'symbolic-ref', '--short', 'HEAD')
+  // The pane's own label, below it, is read again too, without the window losing focus.
+  const paneNames = async (name) => until(page, async () =>
+    (await page.locator('.pane .loc-branch').textContent()).trim() === name && (await branchName.textContent()).includes(name), 5000)
   check('the Changes panel names the branch', (await branchName.textContent()).includes('feature/changes'))
   await branchName.click()
   const heldElsewhere = branchMenu.locator('.menu-item', { hasText: 'outside/topic' })
@@ -261,6 +264,7 @@ try {
   check('a typed name makes the branch and switches to it, keeping the uncommitted changes',
     await until(page, async () => (await branchName.textContent()).includes('panel-topic')) && onBranch() === 'panel-topic' &&
     git(tree, 'status', '--porcelain').includes('README.md'))
+  check('the pane under it names the new branch at once', await paneNames('panel-topic'))
   // review-base differs in feature.ts, so an edit of it makes git refuse.
   const feature = readFileSync(join(tree, 'feature.ts'), 'utf8')
   appendFileSync(join(tree, 'feature.ts'), 'export const d = 4\n')
@@ -278,6 +282,7 @@ try {
   await branchMenu.getByRole('menuitemradio', { name: 'feature/changes', exact: true }).waitFor()
   await search.press('Enter')
   check('picking a branch switches back', await until(page, async () => (await branchName.textContent()).includes('feature/changes')) && onBranch() === 'feature/changes')
+  check('and the branch switched back to', await paneNames('feature/changes'))
   git(tree, 'branch', '-q', '-D', 'panel-topic')
 
   check('the line explains its counts without adding another control', (await chip.getAttribute('title')).includes('Source and other files: +6 −1'))

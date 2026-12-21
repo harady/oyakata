@@ -19,6 +19,9 @@ export function useMissingGitHint(check: boolean): string | undefined {
   return check && missing ? t('Git was not found. Install Git, then quit Oyakata completely and open it again.') : undefined
 }
 
+/** Said when the app itself changed what is checked out, so every place naming it reads again. */
+export const HEAD_CHANGED_EVENT = 'oyakata:git-head-changed'
+
 export function useGitHead(folder: string | undefined, busy: boolean) {
   const [current, setCurrent] = useState<{ folder: string; head: GitHead | null }>()
   const latestRead = useRef(0)
@@ -50,9 +53,13 @@ export function useGitHead(folder: string | undefined, busy: boolean) {
       lastBack = now
       if (!twice) void readHead()
     }
+    // Not for this folder alone: a pane in a subfolder shows the same checkout.
+    const changed = () => void readHead()
+    window.addEventListener(HEAD_CHANGED_EVENT, changed)
     window.addEventListener('focus', back)
     document.addEventListener('visibilitychange', back)
     return () => {
+      window.removeEventListener(HEAD_CHANGED_EVENT, changed)
       latestRead.current++
       window.removeEventListener('focus', back)
       document.removeEventListener('visibilitychange', back)

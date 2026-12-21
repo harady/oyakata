@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { BranchIcon } from './agentMark'
 import { MenuItem, MenuList, menuKeys } from './agents'
-import { headDetail, headLabel, useGitHead } from './gitHead'
+import { HEAD_CHANGED_EVENT, headDetail, headLabel, useGitHead } from './gitHead'
 import { t } from './i18n'
 import { useInWindow, useMenuDismiss } from './popup'
 import type { CheckoutBranches, SwitchBranchResult } from '../../shared/api'
@@ -17,7 +17,7 @@ export function BranchSwitch(props: {
   onSwitched: () => void
 }) {
   const { folder, busy } = props
-  const { head, readHead } = useGitHead(folder, busy)
+  const { head } = useGitHead(folder, busy)
   const [from, setFrom] = useState<HTMLElement | null>(null)
   const [pending, setPending] = useState(false)
   const [failure, setFailure] = useState<{ folder: string; error: string; detail?: string }>()
@@ -39,7 +39,7 @@ export function BranchSwitch(props: {
         result = await ask(true)
       }
       if (!result.ok) setFailure({ folder, error: result.error, detail: result.detail })
-      await readHead()
+      window.dispatchEvent(new Event(HEAD_CHANGED_EVENT))
       props.onSwitched()
     } finally {
       setPending(false)
