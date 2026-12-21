@@ -193,6 +193,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Find pull requests': 'プルリクエストを検索',
   'On #{number}': '#{number} の上',
   'Checks passed': 'チェック成功',
+  'CI passed on PR #{n}': 'CI 成功: PR #{n}',
+  'CI failed on PR #{n}': 'CI 失敗: PR #{n}',
   'Checks failed': 'チェック失敗',
   'Checks running': 'チェック実行中',
   'No matching pull requests.': '一致するプルリクエストはありません。',
