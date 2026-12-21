@@ -578,6 +578,8 @@ export interface OyakataApi {
   mcpSwitch(folder: string, name: string, enabled: boolean): Promise<McpResult>
   /** Ask a running chat what fills its context without sending a message. */
   streamContext(sessionId: string): Promise<ClaudeContextBreakdown | null>
+  /** Lets a running Claude chat work in one more folder. False when it did not take. */
+  streamAddDirectory(sessionId: string, folder: string): Promise<boolean>
   /**
    * A running Claude chat's MCP servers as it has them now, after the change if one is asked for:
    * reconnect one, or turn one on or off. The answer is the chat's own.
@@ -897,7 +899,7 @@ export interface OyakataApi {
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
   pullRequests(roots: string[], links?: { root: string; branch: string; number: number }[]): Promise<Record<string, Record<string, PullRequest>>>
   /** A pull request a person typed to tie to a session's branch (a number or its page's address), as found in that repository. */
-  checkPullRequestToTie(root: string, text: string): Promise<{ ok: true; pullRequest: PullRequest } | { ok: false; error: string }>
+  checkPullRequestToTie(root: string, text: string): Promise<{ ok: true; pullRequest: PullRequest } | { ok: false; error: string; number?: number }>
   /** The checks (CI) of some pull requests (each its repository and number), by `<root>\n<number>`. */
   pullRequestChecks(items: { root: string; number: number }[]): Promise<Record<string, PullRequestCheck[]>>
   listPullRequestReviewComments(root: string, number: number): Promise<{ ok: true; comments: PullRequestReviewComment[] } | { ok: false; error: string }>
@@ -943,6 +945,8 @@ export interface OyakataApi {
   /** Ctrl+Shift+T pressed inside a page: the app reopens the last closed page. */
   onBrowserReopen(cb: () => void): () => void
   idleBrowserPosition(guestId: number, url: string): Promise<import('./browserMemory').BrowserPosition | null>
+  /** Where the PDF in a page of the browser is being read (page, zoom, offset), or null when it cannot say. */
+  pdfReadingPlace(guestId: number): Promise<import('@oyakata/core').PdfView | null>
   browserDownloads(guestId: number): Promise<BrowserDownload[]>
   onBrowserDownloads(cb: (guestId: number, rows: BrowserDownload[]) => void): () => void
   actOnBrowserDownload(guestId: number, id: string, action: BrowserDownloadAction): Promise<boolean>

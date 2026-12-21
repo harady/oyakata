@@ -63,6 +63,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Use `/goal` in a Claude Code or Codex chat to keep the agent working toward a goal across turns. Edit or clear the goal above the message box, or pause and resume it in Codex.
 - Use the controls at the bottom of the pane to change the model, effort or permission mode. For Codex models with speed options, choose one under **Speed**.
 - Codex's **∞ persistent** effort can keep it working for hours and use a large share of your allowance.
+- In a Claude Code chat without a terminal, choose **＋ → Add working folder…** to let it work in another folder. The folder stays added until the session's agent is restarted.
 - The context ring shows how much of the context window is in use. In Claude Code and Codex you can also compact the conversation from its menu.
 - Open the ring in a Claude Code chat without a terminal to see what takes up space. In a Claude Code terminal, **See what fills it** runs `/context`.
 - In a Grok Build chat, choose Plan mode to have the agent propose changes without making them.
@@ -151,7 +152,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Press Ctrl+Shift+L to open the right sidebar for files, changes and conversation history. Ctrl+P finds a file and Ctrl+Shift+F searches project text.
 - Open files in editor tabs and preview Markdown, HTML, tables and notebooks. HTML previews refresh when the file changes.
 - Select text in the editor or a preview and choose **Add to chat** to quote it with its filename and line numbers. You can review it before sending.
-- Read PDFs and play local MP3, WAV, MP4 and WebM files in the app.
+- Read PDFs and play local MP3, WAV, MP4 and WebM files in the app. A PDF opens again at the page, zoom and place where you left it, after a restart too.
 - Search and resume past Claude Code and Codex conversations across accounts in **History**.
 - You can remove a conversation that no session holds. Claude Code conversations go to the Trash, while Codex conversations are deleted permanently.
 

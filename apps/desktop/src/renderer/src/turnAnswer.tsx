@@ -1,13 +1,18 @@
 // The open session of "Your turn": how its last answer ends, and the way to answer it, with the
-// chat's own cards for an approval, a question or a plan. The computer's box (yourTurn.tsx) and the
-// phone's page (mobile/main.tsx) both show it; each says how a reply gets to the agent.
+// chat's own cards for an approval, a question, a plan, a secret or a browser tab. The computer's box
+// (yourTurn.tsx) and the phone's page (mobile/main.tsx) both show it; each says how a reply gets to
+// the agent. (A secret and a browser tab are answered on the computer alone: the phone hears of neither.)
 
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import { keysForPlatform, vendorById, type SessionStatus, type VendorId } from '@oyakata/core'
 import * as approvals from './approvals'
+import { useBrowserAccess } from './browserAccess'
+import { BrowserAccessCard } from './browserAccessCard'
 import { ApprovalCard, PlanCard, QuestionCard } from './chatCards'
 import { chatTerminal } from './chatTerminal'
 import { t } from './i18n'
+import { SecretCard } from './secretCard'
+import { useSecretRequest } from './secrets'
 import { useSendWithModifierEnter } from './sendKeyChoice'
 
 /** The lines of the last answer shown: enough to see what is asked, not the whole of it. */
@@ -46,6 +51,8 @@ export function TurnAnswer(props: {
   const approval = approvals.useApproval(session.id, status === 'needs-approval')
   // The box shows this session's questions as its chat does, so those that wait for a chat come here.
   approvals.useChatShown(session.id)
+  const secretRequest = useSecretRequest(session.id)
+  const browserAccess = useBrowserAccess(session.id)
   const label = vendorById(session.vendor).label
 
   const write = (text: string) => {
@@ -89,6 +96,8 @@ export function TurnAnswer(props: {
   return (
     <div className="turn-answer">
       {last && <pre className="turn-last">{endOf(last)}</pre>}
+      {secretRequest && <SecretCard key={secretRequest.id} request={secretRequest} label={label} />}
+      {browserAccess && <BrowserAccessCard key={browserAccess.id} request={browserAccess} label={label} />}
       {approval?.questions?.length ? (
         <QuestionCard key={approval.id} sessionId={session.id} questions={approval.questions} label={label}
           subagent={approval.subagent}
@@ -99,11 +108,13 @@ export function TurnAnswer(props: {
           streamApproval={approval.viaStream ? approval : undefined} onShowTerminal={props.onShowTerminal} />
       ) : approval && !approval.answerInTerminal ? (
         <ApprovalCard key={approval.id} request={approval} label={label} onShowTerminal={props.onShowTerminal} />
-      ) : status === 'needs-approval' ? (
+      ) : secretRequest || browserAccess ? null : status === 'needs-approval' ? (
         <p className="turn-note" role="status">
           {chatTerminal().remote
             ? t('{agent} is asking for your approval. Answer it on the computer.', { agent: label })
-            : t('{agent} is asking for your approval. Answer it in the terminal.', { agent: label })}
+            : props.onShowTerminal
+              ? t('{agent} is asking for your approval. Answer it in the terminal.', { agent: label })
+              : t('{agent} is asking for your approval. Answer it in the chat.', { agent: label })}
         </p>
       ) : (
         <div className="turn-write">

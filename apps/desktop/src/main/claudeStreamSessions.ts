@@ -33,6 +33,8 @@ import {
   claudeStreamAnswerMode,
   claudeStreamApproval,
   claudeStreamLiveChangeLines,
+  claudeAddDirectoriesLine,
+  claudeGetSettingsLine,
   claudeStreamStatusLine,
   claudeUserMessageLine,
   parseClaudeStreamLine,
@@ -279,6 +281,17 @@ export async function streamContext(sessionId: string): Promise<ClaudeContextBre
   if (!s) return null
   const reply = await askStream(s, 'context', claudeContextUsageLine, 10_000)
   return sessions.get(sessionId) === s ? reply?.breakdown ?? null : null
+}
+
+/** Lets it work in one more folder, as `/add-dir` does in a terminal. False when it did not take. */
+export async function streamAddDirectory(sessionId: string, folder: string): Promise<boolean> {
+  const s = sessions.get(sessionId)
+  if (!s) return false
+  const now = await askStream(s, 'folders', claudeGetSettingsLine, 10_000)
+  // Without its own list, naming this folder alone could drop those it already has.
+  if (!now?.flagDirectories || sessions.get(sessionId) !== s) return false
+  const all = [...new Set([...now.flagDirectories, folder])]
+  return (await askStream(s, 'folders', (id) => claudeAddDirectoriesLine(id, all), 10_000))?.ok === true
 }
 
 /** How long it may take to answer (asking how its servers stand connects to each one). */

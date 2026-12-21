@@ -144,8 +144,14 @@ try {
 
   const opened = call('open', address)
   check('the card comes again', await until(async () => card.isVisible(), 20000))
-  await card.getByRole('button', { name: 'Allow in this chat' }).click()
+  // "Your turn" shows the same card, and it is allowed from there.
+  await page.locator('.sidebar .side-turn').click()
+  const box = page.getByRole('dialog', { name: 'Your turn' })
+  check('"Your turn" shows the card, not a note to answer in a terminal',
+    await until(async () => (await box.locator('.secret-card').isVisible()) && !(await box.innerText()).includes('terminal'), 10000))
+  await box.locator('.secret-card').getByRole('button', { name: 'Allow in this chat' }).click()
   const open = await opened
+  await page.keyboard.press('Escape')
   check('the page opens in a tab', open.ok === true && open.message.includes(address), JSON.stringify(open))
   check('a tab of the browser shows', await until(async () => (await page.locator('webview').count()) > 0, 10000))
 
