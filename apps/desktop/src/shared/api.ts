@@ -879,6 +879,8 @@ export interface OyakataApi {
   /** Fires (after writes settle) when the file behind an open preview changed on disk. */
   onHtmlPreviewChanged(listener: (token: string) => void): () => void
   /** A file of a session's folder as text to edit (see TextFile). */
+  /** Puts a dropped or pasted image beside a Markdown file; the link to it from there, or null. */
+  addDocumentImage(document: string, source: { path: string } | { data: Uint8Array; mime: string }): Promise<string | null>
   readTextFile(path: string): Promise<TextFile>
   /** Resolve a diff path to a file that still exists in this session's working folder. */
   changeFilePath(folder: string, path: string): Promise<string | null>
