@@ -104,11 +104,12 @@ async function grantChangePreviews(owner: WebContents, folder: unknown, group: u
   scope: unknown, comparison: unknown, known: unknown): Promise<ChangePreviews | 'unchanged' | null> {
   const sides = await changeSides(folder, group, path, oldPath, scope, comparison, htmlPath, MAX_BYTES)
   if (!sides || owner.isDestroyed()) return null
-  const revision = createHash('sha256').update(JSON.stringify([sides.before, sides.after])).digest('hex')
+  const revision = createHash('sha256').update(JSON.stringify([sides.oldName, sides.name, sides.before, sides.after])).digest('hex')
   if (revision === known) return 'unchanged'
-  const page = (data: string | null): ChangePreviewSide => data === null || data === 'unavailable' ? data
-    : grant(owner, sides.name, () => ({ folder: sides.folder, document: '', held: { name: sides.name, data: Buffer.from(data, 'base64') }, stop: () => {} }))
-  return { revision, before: page(sides.before), after: page(sides.after) }
+  // Each under the name it had, so a moved page finds its styles and pictures where it was.
+  const page = (name: string, data: string | null): ChangePreviewSide => data === null || data === 'unavailable' ? data
+    : grant(owner, name, () => ({ folder: sides.folder, document: '', held: { name, data: Buffer.from(data, 'base64') }, stop: () => {} }))
+  return { revision, before: page(sides.oldName, sides.before), after: page(sides.name, sides.after) }
 }
 
 const pageResponse = (data: Uint8Array<ArrayBuffer>, type: string) => new Response(data, { headers: {

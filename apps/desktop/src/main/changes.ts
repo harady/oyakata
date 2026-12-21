@@ -638,9 +638,17 @@ async function workingSide(repo: Repo, folder: string, path: string, max: number
   }
 }
 
-/** Both sides of one file's change, and where the file is from the session's folder. */
+/** Whether HEAD names a branch with no commit on it yet: nothing was there before, which is not a failed read. */
+async function unborn(repo: Repo): Promise<boolean> {
+  const head = await gitIn(repo, ['symbolic-ref', '--quiet', 'HEAD'])
+  if (!head.ok) return false
+  const found = await gitIn(repo, ['for-each-ref', '--format=%(refname)', head.out.trim()])
+  return found.ok && !found.out.trim() && !found.err.trim()
+}
+
+/** Both sides of one file's change, and where each is from the session's folder. */
 export async function changeSides(folder: unknown, group: unknown, path: unknown, oldPath: unknown, scope: unknown, comparison: unknown,
-  wanted: (path: unknown) => path is string, max: number): Promise<{ folder: string; name: string; before: string | null; after: string | null } | null> {
+  wanted: (path: unknown) => path is string, max: number): Promise<{ folder: string; oldName: string; name: string; before: string | null; after: string | null } | null> {
   if (!folderOk(folder) || !wanted(path) || (oldPath !== undefined && !wanted(oldPath))) return null
   if (group !== 'committed' && group !== 'uncommitted') return null
   const repo = await repoOf(folder)
@@ -648,16 +656,17 @@ export async function changeSides(folder: unknown, group: unknown, path: unknown
   if (!repo || ![fromPath, path].every((p) => insidePath(toSlash(relative(folder, join(repo.top, p)))))) return null
   const range = group === 'committed' ? await committedRange(repo, comparison) : null
   if (group === 'committed' && !range) return null
-  const from = range ? range.before : 'HEAD'
   const staged = group === 'uncommitted' && scope === 'staged'
   const unstaged = group === 'uncommitted' && scope === 'unstaged'
+  const from = range ? range.before : !unstaged && await unborn(repo) ? null : 'HEAD'
   const [before, after] = await Promise.all([
     unstaged ? indexSide(repo, fromPath, max) : from === null ? null : revisionSide(repo, from, fromPath, max),
     range ? revisionSide(repo, range.after, path, max)
       : staged ? indexSide(repo, path, max)
       : workingSide(repo, folder, path, max),
   ])
-  return { folder, name: toSlash(relative(folder, join(repo.top, path))), before, after }
+  const named = (p: string) => toSlash(relative(folder, join(repo.top, p)))
+  return { folder, oldName: named(fromPath), name: named(path), before, after }
 }
 
 export async function changeImages(folder: unknown, group: unknown, path: unknown, oldPath: unknown, scope?: unknown, comparison?: unknown): Promise<ImageChange | null> {
