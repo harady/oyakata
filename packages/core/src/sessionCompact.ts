@@ -128,6 +128,15 @@ export const SEND_COMPACT_PERCENT = 20
 /** What is typed into a Claude Code session compacted at rest by the app. */
 export const IDLE_COMPACT_COMMAND = '/compact'
 
+/**
+ * How much longer to wait before a session resting since `since` has rested `restMs`, at `now`.
+ * A timer can wake a millisecond before the clock says its time is up, and the clock can be set back:
+ * what is left is waited again, never more than `restMs`.
+ */
+export function restLeftMs(since: number, now: number, restMs: number): number {
+  return Math.min(restMs, Math.max(0, restMs - (now - since)))
+}
+
 /** Whether a session at rest this long is to be compacted now: Claude Code's, large enough. */
 export function compactsAtRest(vendor: VendorId, context: ContextUsage | undefined, restingMs: number): boolean {
   return vendor === 'claude' && restingMs >= IDLE_COMPACT_AFTER_MS && (context?.used ?? 0) > IDLE_COMPACT_TOKENS

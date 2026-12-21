@@ -8,6 +8,7 @@ import {
   IDLE_COMPACT_TOKENS,
   SEND_COMPACT_PERCENT,
   compactsAtRest,
+  restLeftMs,
   compactsBeforeMail,
   parseCliArgs,
   parseSessionCompact,
@@ -108,4 +109,11 @@ test('session send reads --compact', () => {
   assert.deepEqual(parseCliArgs(['session', 'send', '--to', 'Docs', '--file', 'a.md', '--compact']), { kind: 'session-send', to: 'Docs', file: 'a.md', compact: true })
   assert.equal((parseCliArgs(['session', 'send', '--compact', '--compact', '--to', 'Docs', 'x']) as { ok?: boolean }).ok, false)
   assert.match(CLI_HELP, /--compact/)
+})
+
+test('a timer that wakes before the rest is over waits what is left', () => {
+  assert.equal(restLeftMs(1_000, 1_000 + 60_000, 60_000), 0)
+  assert.equal(restLeftMs(1_000, 1_000 + 70_000, 60_000), 0)
+  assert.equal(restLeftMs(1_000, 1_000 + 59_999, 60_000), 1, 'woke a millisecond early')
+  assert.equal(restLeftMs(1_000, 500, 60_000), 60_000, 'the clock was set back')
 })
