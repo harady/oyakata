@@ -653,7 +653,7 @@ try {
     check('the accent follows the light palette',
       (await first.getByRole('radio', { name: 'Light' }).evaluate((button) => getComputedStyle(button).backgroundColor)) === 'rgb(42, 93, 159)')
     check('blue and orange survive a restart, darker in the light theme',
-      (await first.getByLabel('Diff colors').inputValue()) === 'blue-orange' && (await countColors(first)) === 'rgb(29, 78, 216) / rgb(180, 83, 9)', await countColors(first))
+      (await first.getByLabel('Diff colors').inputValue()) === 'blue-orange' && (await countColors(first)) === 'rgb(29, 78, 216) / rgb(166, 75, 6)', await countColors(first))
     await first.getByLabel('Diff colors').selectOption({ label: 'Red & green' })
     check('red and green again is not saved', await waitUntil(() => saved().settings && !('diffColors' in saved().settings), first))
     await first.getByLabel('Accent color').selectOption({ label: 'Default' })

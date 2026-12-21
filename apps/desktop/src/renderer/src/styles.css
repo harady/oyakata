@@ -95,7 +95,7 @@
 /* Added and removed, in the changes, the diffs and their counts. Blue and orange for those who
  * do not tell red from green apart. */
 :root { --diff-add: var(--done); --diff-del: var(--ask); }
-:root[data-diff-colors='blue-orange'] { --diff-add: #1d4ed8; --diff-del: #b45309; }
+:root[data-diff-colors='blue-orange'] { --diff-add: #1d4ed8; --diff-del: #a64b06; }
 :root[data-theme='dark'][data-diff-colors='blue-orange'] { --diff-add: #60a5fa; --diff-del: #fb923c; }
 
 @media (forced-colors: none) {
