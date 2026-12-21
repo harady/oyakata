@@ -88,6 +88,7 @@ test('each saved setting is in the document, or listed here as not on the settin
     terminalClipboardWrites: 'Terminal clipboard',
     terminalYenBackslash: 'Japanese yen key',
     chatTextSize: 'Chat text size',
+    chatWidth: 'Chat width',
     sendWithModifierEnter: 'Send messages with',
     notifyFinished: 'when an agent finishes',
     notifyNeedsYou: 'when an agent needs you',
