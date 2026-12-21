@@ -1364,6 +1364,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Loading earlier messages…': '以前のメッセージを読み込み中…',
   'Loading later messages…': '後のメッセージを読み込んでいます…',
   '{agent} is asking for your approval. Answer it in the terminal.': '{agent} が承認を求めています。ターミナルで答えてください。',
+  '{agent} is asking for your approval. Answer it in the chat.': '{agent} が承認を求めています。チャットで答えてください。',
   '{agent} is asking for your approval. Answer it on the computer.': '{agent} が承認を求めています。PC で答えてください。',
   'Waiting for a choice in the terminal. Messages are not sent until you answer there.': 'ターミナルでの選択を待っています。そちらで答えるまで、メッセージは送りません。',
   'Send anyway': 'このまま送信',
