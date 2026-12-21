@@ -1168,8 +1168,9 @@ export interface OyakataApi {
   /**
    * What a terminal session printed before the app, the session host or the computer was restarted,
    * for its first new start in this run of the app (see terminalHistory.ts); null after that.
+   * `rows`: how many rows its terminal has.
    */
-  terminalHistory(sessionId: string): Promise<{ text: string; size?: TerminalSize; savedAt: number } | null>
+  terminalHistory(sessionId: string, rows: number): Promise<{ text: string; size?: TerminalSize; savedAt: number } | null>
   write(sessionId: string, data: string): void
   resize(sessionId: string, cols: number, rows: number): void
   /** Suspend this page's terminal output while keeping its session running. */

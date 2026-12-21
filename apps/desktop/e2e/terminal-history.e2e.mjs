@@ -62,6 +62,29 @@ const restart = async (app, label) => {
   return until(() => !pid || !alive(pid), 15_000)
 }
 
+/**
+ * All the terminal holds, its scrollback too, as it shows it: scrolled through from the top with the
+ * wheel (to the page only), then back at the bottom. Views that overlap are joined as they come.
+ */
+const wholeTerminal = async (page) => {
+  const term = page.locator('.pane .xterm').first()
+  const rows = page.locator('.pane .xterm-rows').first()
+  await term.hover()
+  await page.mouse.wheel(0, -1_000_000)
+  await new Promise((r) => setTimeout(r, 300))
+  const views = []
+  for (let i = 0; i < 40; i++) {
+    const view = await rows.innerText()
+    if (views.at(-1) === view) break
+    views.push(view)
+    await page.mouse.wheel(0, 400)
+    await new Promise((r) => setTimeout(r, 150))
+  }
+  await page.mouse.wheel(0, 1_000_000)
+  return { top: views[0] ?? '', all: views.join('\n') }
+}
+const LABEL = 'Restored output, saved'
+
 const launch = () => electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
 
 // First run: the shell prints a line, and the app quits.
@@ -90,16 +113,12 @@ try {
   const page = await app.firstWindow({ timeout: 20_000 })
   const screen = () => page.locator('.pane .xterm-rows').first().innerText()
   await page.locator('.pane .xterm').first().waitFor({ timeout: 20_000 })
-  check('what it printed before is drawn again, with a line saying so', await until(async () => {
-    const text = await screen()
-    const at = text.lastIndexOf(MARK)
-    return at >= 0 && text.indexOf('Restored output, saved', at) > at
-  }), (await screen()).slice(-300))
-  // For a failure: what was kept, as written (temporary).
-  const keptText = JSON.parse(readFileSync(kept, 'utf8')).text
-  console.log('KEPT', JSON.stringify(keptText.slice(-900)))
-  check('and a new shell starts below it', await until(async () => /Restored output, saved[^\n]*\n[\s\S]*[>$#]\s*$/.test(await screen())), (await screen()).slice(-300))
-  check('it is drawn once', (await screen()).split('Restored output, saved').length === 2, (await screen()).slice(-300))
+  // The new shell draws its screen; what was kept is above it, in the scrollback.
+  check('a new shell starts, on a screen of its own', await until(async () => /[>$#]\s*$/.test(await screen()) && !(await screen()).includes(LABEL)), (await screen()).slice(-300))
+  const { top } = await wholeTerminal(page)
+  const at = top.lastIndexOf(MARK)
+  check('what it printed before is above it, with a line saying so', at >= 0 && top.indexOf(LABEL, at) > at, top.slice(-400))
+  check('drawn once', top.split(LABEL).length === 2, top.slice(-400))
   check('what was kept for a session that is gone is removed', await until(() => !existsSync(join(historyDir, 's_gone.json'))))
   await page.locator('.pane .xterm').first().click()
   await page.keyboard.type(`echo ${MARK2}\r`)
@@ -114,11 +133,10 @@ try {
   const page = await app.firstWindow({ timeout: 20_000 })
   const screen = () => page.locator('.pane .xterm-rows').first().innerText()
   await page.locator('.pane .xterm').first().waitFor({ timeout: 20_000 })
-  check('after a second restart, what the run in between printed is drawn again', await until(async () => {
-    const text = await screen()
-    const at = text.lastIndexOf(MARK2)
-    return at >= 0 && text.indexOf('Restored output, saved', at) > at
-  }), (await screen()).slice(-400))
+  check('a new shell starts again', await until(async () => /[>$#]\s*$/.test(await screen()) && !(await screen()).includes(LABEL)), (await screen()).slice(-300))
+  const { all } = await wholeTerminal(page)
+  const at = all.lastIndexOf(MARK2)
+  check('after a second restart, what the run in between printed is above it too', all.includes(MARK) && at >= 0 && all.indexOf(LABEL, at) > at, all.slice(-600))
 } finally {
   await closeApp(app, 'third run')
 }

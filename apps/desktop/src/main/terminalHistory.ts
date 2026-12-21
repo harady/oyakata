@@ -6,7 +6,7 @@ import { app } from 'electron'
 import { mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { rename, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { isPlainSessionId, parseState, TERMINAL_MODES_RESET, terminalHistoryText, terminalScrollback } from '@oyakata/core'
+import { isPlainSessionId, parseState, TERMINAL_MODES_RESET, terminalHistoryRoom, terminalHistoryText, terminalScrollback } from '@oyakata/core'
 import type { TerminalSize } from '../shared/api'
 import { OutputTail } from '../shared/hostProtocol'
 import { appState, savedSettings, sessionById } from './appState'
@@ -57,10 +57,12 @@ export function noteTerminalOutput(sessionId: string, data: string, again: boole
 /**
  * What a terminal printed before this run of the app, for its first start in this run that is not
  * a taking up of one still running: null after that, or when nothing was kept. What it printed from
- * then on is kept after it, past the same reset of the modes the page draws (so a full-screen
- * program's screen left up does not swallow it at the next restart).
+ * then on is kept after it, past what the page draws between (see restoreHistory): the modes put
+ * back (so a full-screen program's screen left up does not swallow it at the next restart), and the
+ * screen moved up (so what the new start draws over its screen is not drawn over what was kept).
+ * `rows`: how many rows the page's terminal has.
  */
-export function takeTerminalHistory(sessionId: unknown): TerminalHistory | null {
+export function takeTerminalHistory(sessionId: unknown, rows: unknown): TerminalHistory | null {
   if (!isPlainSessionId(sessionId) || !sessionById(sessionId) || asked.has(sessionId) || kept.has(sessionId)) return null
   asked.add(sessionId)
   let saved: TerminalHistory
@@ -72,7 +74,7 @@ export function takeTerminalHistory(sessionId: unknown): TerminalHistory | null 
   if (typeof saved?.text !== 'string' || !saved.text) return null
   const tail = new OutputTail()
   tail.add(saved.text)
-  tail.add(TERMINAL_MODES_RESET)
+  tail.add(TERMINAL_MODES_RESET + terminalHistoryRoom(typeof rows === 'number' && Number.isInteger(rows) ? rows : 50))
   kept.set(sessionId, { tail, changed: false })
   const size = saved.size && Number.isInteger(saved.size.cols) && Number.isInteger(saved.size.rows) ? { cols: saved.size.cols, rows: saved.size.rows } : undefined
   return { text: saved.text, ...(size ? { size } : {}), savedAt: Number(saved.savedAt) || 0 }

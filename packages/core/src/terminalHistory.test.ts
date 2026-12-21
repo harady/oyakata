@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isPlainSessionId, TERMINAL_MODES_RESET, terminalHistoryEnd, terminalHistoryText } from './index.ts'
+import { isPlainSessionId, TERMINAL_MODES_RESET, terminalHistoryEnd, terminalHistoryRoom, terminalHistoryText } from './index.ts'
 
 test('what a terminal printed is kept to as many lines as it scrolls back', () => {
   assert.equal(terminalHistoryText('a\nb\nc\n', 2), 'c\n')
@@ -11,6 +11,11 @@ test('what a terminal printed is kept to as many lines as it scrolls back', () =
   const kept = terminalHistoryText(many, 5_000)
   assert.equal(kept.split('\n').length, 5_000)
   assert.ok(kept.startsWith('line 7000\r'))
+})
+
+test('what was kept is moved up into the scrollback, the new start drawn on an empty screen', () => {
+  assert.equal(terminalHistoryRoom(3), '\r\n\n\n\x1b[H')
+  assert.equal(terminalHistoryRoom(0), '\r\n\x1b[H')
 })
 
 test('only an ID of the app’s names a file', () => {

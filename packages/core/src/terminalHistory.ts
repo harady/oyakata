@@ -30,6 +30,15 @@ export function isPlainSessionId(id: unknown): id is string {
 export const TERMINAL_MODES_RESET =
   '\x1b[?1049l\x1b[!p\x1b[0m\x1b[?1l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[?25h\r\n'
 
+/**
+ * What moves all a terminal of `rows` rows shows up into its scrollback, leaving the cursor at the top
+ * of an empty screen: a new start draws there (a shell under Windows draws its whole screen from the
+ * top, over what is on it), with what was kept just above.
+ */
+export function terminalHistoryRoom(rows: number): string {
+  return '\r' + '\n'.repeat(Math.max(1, Math.min(rows, 1000))) + '\x1b[H'
+}
+
 /** What is drawn after the output kept from before a restart: the modes put back, then a dim line saying what is above. */
 export function terminalHistoryEnd(label: string): string {
   return TERMINAL_MODES_RESET + `\x1b[90m[${label}]\x1b[0m\r\n`

@@ -655,7 +655,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     void keepOnlySessions(ids)
     keepTerminalHistoryOf(ids)
   })
-  ipcMain.handle('terminal:history', (_e, sessionId: unknown) => takeTerminalHistory(sessionId))
+  ipcMain.handle('terminal:history', (_e, sessionId: unknown, rows: unknown) => takeTerminalHistory(sessionId, rows))
 
   ipcMain.on('cli:reply', (_e, id: unknown, reply: unknown) => cliAnswered(id, reply))
   ipcMain.handle('claude:names', () => currentClaudeNames())
