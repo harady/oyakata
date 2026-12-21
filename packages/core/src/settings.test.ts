@@ -776,3 +776,12 @@ test('the built-in browser’s default zoom is one of the steps, and 100% is not
     assert.equal(parseSettings({ browserDefaultZoom }).browserDefaultZoom, undefined)
   }
 })
+
+test('a project mark in letters keeps two letters or one emoji, and needs something to show', () => {
+  const mark = (text: string) => parseSettings({ repositoryPreferences: [{ folder: '/app', badge: { shape: 'text', color: '#336699', text } }] }).repositoryPreferences?.[0]?.badge?.text
+  assert.equal(mark('  abc '), 'ab')
+  assert.equal(mark('親方'), '親方')
+  assert.equal(mark('👩‍💻 dev'), '👩‍💻')
+  assert.equal(mark('a🚀'), 'a')
+  assert.equal(mark('   '), undefined)
+})

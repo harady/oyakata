@@ -103,7 +103,7 @@ Shown for the projects that have a session. Pick the **Project**, then:
 | Setting | What it changes | Default |
 | --- | --- | --- |
 | **Create worktrees from** | The branch new worktrees of that repository start from. | Use the repository default |
-| **Sidebar badge** | A mark (Circle, Square or Diamond) and a color shown beside the project in the sidebar. | None |
+| **Sidebar badge** | A mark shown beside the project in the sidebar: a Circle, Square or Diamond of a color, or Letters (up to two letters on that color, or one emoji). | None |
 | **Default agent** | The agent a new session in that project starts with. | Use the general default |
 | **Model, Effort and Permissions** | For the project's default agent, what new sessions there start with. A field left at Default follows the general default. | General default |
 

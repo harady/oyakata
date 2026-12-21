@@ -76,7 +76,7 @@ import { ScheduledTaskLinks } from './scheduled'
 import { BotFace, botStopText, useBotWakes } from './bots'
 import { resetTimeText } from './usageLimit'
 import { SubagentDialog } from './subagentDialog'
-import { AttentionBadge, AttentionDot, ClockIcon, ListIcon, MutedIcon, PinIcon, PlusIcon, PullRequestBadge, StatusBadge, WindowIcon } from './badges'
+import { AttentionBadge, AttentionDot, ClockIcon, ListIcon, MutedIcon, PinIcon, ProjectMark, PlusIcon, PullRequestBadge, StatusBadge, WindowIcon } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
 import { askToRemove, showsChat } from './appHelpers'
 import { DRAG_TYPE } from './appTypes'
@@ -1083,7 +1083,7 @@ function SidebarLists(props: {
                           {folded ? '›' : '⌄'}
                         </span>
                         {folded && <AttentionDot sessions={g.sessions} statuses={props.statuses} />}
-                        {badge && <span className={`project-badge ${badge.shape}`} style={{ backgroundColor: badge.color }} aria-hidden="true" />}
+                        {badge && <ProjectMark badge={badge} />}
                       </button>
                       {listView.groupBy === 'folder' && g.detail && (
                         <button

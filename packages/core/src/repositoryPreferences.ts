@@ -10,19 +10,35 @@ export const PROJECT_BADGES = [
   { id: 'circle', label: 'Circle' },
   { id: 'square', label: 'Square' },
   { id: 'diamond', label: 'Diamond' },
+  { id: 'text', label: 'Letters' },
 ] as const
 
 export interface RepositoryPreference {
   folder: string
   base?: string
   mergeMethod?: MergeMethod
-  badge?: { shape: (typeof PROJECT_BADGES)[number]['id']; color: string }
+  /** `text` is only with the shape `text`: up to two letters, or one emoji. */
+  badge?: { shape: (typeof PROJECT_BADGES)[number]['id']; color: string; text?: string }
   /** The agent a new session here starts with; missing means the general default. */
   agent?: VendorId
   /** Model, effort and permission mode for new sessions here, by agent; a missing one follows the general default. */
   launch?: Partial<Record<VendorId, LaunchOptions>>
   /** Its sessions send no notification, sound or phone alert; their unread marks stay. */
   muted?: true
+}
+
+/** What a mark written in letters shows: the first two characters, or the emoji it starts with. */
+export function cleanBadgeText(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  const typed = raw.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, '').trim().slice(0, 64)
+  const [first, second] = [...new Intl.Segmenter().segment(typed)].map((part) => part.segment)
+  if (!first) return undefined
+  return isEmojiText(first) || !second || isEmojiText(second) ? first : (first + second).trim()
+}
+
+/** Whether a mark's text is an emoji, which has its own colors. */
+export function isEmojiText(text: string): boolean {
+  return /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3]/u.test(text)
 }
 
 function cleanProjectLaunch(raw: unknown): RepositoryPreference['launch'] {
@@ -40,10 +56,11 @@ function cleanPreference(raw: unknown): RepositoryPreference | undefined {
   const r = raw as Record<string, unknown>
   if (typeof r.folder !== 'string' || !r.folder || r.folder.length > 1024 || /[\0\r\n]/.test(r.folder)) return undefined
   const base = cleanStartingPoint(r.base)
-  const appearance = r.badge as { shape?: unknown; color?: unknown } | undefined
+  const appearance = r.badge as { shape?: unknown; color?: unknown; text?: unknown } | undefined
   const shape = PROJECT_BADGES.find(({ id }) => id === appearance?.shape)?.id
   const color = typeof appearance?.color === 'string' && /^#[0-9a-f]{6}$/i.test(appearance.color) ? appearance.color : undefined
-  const badge = shape && color ? { shape, color } : undefined
+  const text = shape === 'text' ? cleanBadgeText(appearance?.text) : undefined
+  const badge = shape && color && (shape !== 'text' || text) ? { shape, color, ...(text ? { text } : {}) } : undefined
   const mergeMethod = mergeMethodOf(r.mergeMethod)
   const agent = typeof r.agent === 'string' && /^[\w.-]{1,64}$/.test(r.agent) ? (r.agent as VendorId) : undefined
   const launch = cleanProjectLaunch(r.launch)

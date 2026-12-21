@@ -27,6 +27,7 @@ import {
   archivesFinishedPullRequests,
   hidesDetachedWorktrees,
   notificationDelivery,
+  cleanBadgeText,
   NOTIFICATION_SOUNDS,
   newSessionDefaults,
   setNewSessionDefaults,
@@ -1001,12 +1002,16 @@ function RepositoryPreferencesSettings(props: { state: AppState; update: Update 
         <div className="stepper">
           <select id="sidebar-project-badge" value={badge?.shape ?? ''} onChange={(event) => {
             const shape = PROJECT_BADGES.find(({ id }) => id === event.currentTarget.value)?.id
-            const next = shape ? { shape, color: badge?.color ?? '#347ac6' } : undefined
+            // Letters start as the project's initial, so there is a mark to see at once.
+            const text = shape === 'text' ? badge?.text ?? cleanBadgeText(Array.from(folderName(folder))[0]?.toUpperCase()) ?? '?' : undefined
+            const next = shape ? { shape, color: badge?.color ?? '#347ac6', ...(text ? { text } : {}) } : undefined
             props.update((state) => setRepositoryPreference(state, folder, { badge: next }, platform))
           }}>
             <option value="">{t('None')}</option>
             {PROJECT_BADGES.map(({ id, label }) => <option key={id} value={id}>{t(label)}</option>)}
           </select>
+          {badge?.shape === 'text' && <BadgeText key={projectKey(folder, platform)} text={badge.text ?? ''}
+            onChange={(text) => props.update((state) => setRepositoryPreference(state, folder, { badge: { ...badge, text } }, platform))} />}
           {badge && <input type="color" aria-label={t('Sidebar badge color')} value={badge.color} onChange={(event) => {
             const color = event.currentTarget.value
             props.update((state) => setRepositoryPreference(state, folder, { badge: { ...badge, color } }, platform))
@@ -1015,6 +1020,19 @@ function RepositoryPreferencesSettings(props: { state: AppState; update: Update 
       </SettingRow>
     </>
   )
+}
+
+/** The letters or emoji of a project's mark. While emptied to type anew, the mark keeps what it had. */
+function BadgeText(props: { text: string; onChange: (text: string) => void }) {
+  const [typed, setTyped] = useState<string>()
+  return <input type="text" size={8} aria-label={t('Letters or emoji')} placeholder={t('1–2 letters')} value={typed ?? props.text}
+    onChange={(event) => {
+      const value = event.currentTarget.value
+      setTyped(value)
+      const text = cleanBadgeText(value)
+      if (text) props.onChange(text)
+    }}
+    onBlur={() => setTyped(undefined)} />
 }
 
 /**

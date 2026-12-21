@@ -1,4 +1,4 @@
-import { STATUS_LABEL, STATUS_SHORT_LABEL, type PullRequest, type Session, type SessionStatus } from '@oyakata/core'
+import { isEmojiText, STATUS_LABEL, STATUS_SHORT_LABEL, type PullRequest, type RepositoryPreference, type Session, type SessionStatus } from '@oyakata/core'
 import * as terminals from './terminalPool'
 import { STATUS_ICON } from './agentMark'
 import { t } from './i18n'
@@ -26,6 +26,17 @@ export function MutedIcon() {
     <title>{t('Notifications muted')}</title>
     <path d="M8 1.5a4 4 0 0 1 4 4v3l1.5 2.5h-11L4 8.5v-3a4 4 0 0 1 4-4ZM6.5 13a1.5 1.5 0 0 0 3 0M2 2l12 12" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
+}
+
+/** A project's chosen mark, before its name: a shape of its color, or letters or an emoji. */
+export function ProjectMark({ badge }: { badge: NonNullable<RepositoryPreference['badge']> }) {
+  if (badge.shape !== 'text') return <span className={`project-badge ${badge.shape}`} style={{ backgroundColor: badge.color }} aria-hidden="true" />
+  const text = badge.text ?? ''
+  // An emoji keeps its own colors. Letters are on the chosen color, dark or light as it needs.
+  const emoji = isEmojiText(text)
+  const [red, green, blue] = [1, 3, 5].map((at) => parseInt(badge.color.slice(at, at + 2), 16))
+  const style = emoji ? undefined : { backgroundColor: badge.color, color: red! * 0.299 + green! * 0.587 + blue! * 0.114 > 140 ? '#000' : '#fff' }
+  return <span className={`project-badge text${emoji ? ' emoji' : ''}`} style={style} aria-hidden="true">{text}</span>
 }
 
 /** A window, for a workbench shown in another one. */
