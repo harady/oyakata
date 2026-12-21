@@ -549,7 +549,7 @@ try {
 
   // Only a session's files are read or written.
   const outside = join(userData, 'outside.txt')
-  writeFileSync(picture, 'secret\n')
+  writeFileSync(outside, 'secret\n')
   const read = await page.evaluate((p) => window.oyakata.readTextFile(p), outside)
   check('a file outside the session’s folders is not read', 'error' in read && read.error === 'unreadable', JSON.stringify(read))
   const wrote = await page.evaluate((p) => window.oyakata.writeTextFile(p, 'x', null, false), outside)
