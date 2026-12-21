@@ -749,6 +749,13 @@ export const ja: Readonly<Record<string, string>> = {
   'When an agent needs you': 'エージェントが返事を待っているとき',
   'System notification': 'システム通知',
   'Sound only': '音だけ',
+  'Notification sound': '通知音',
+  'Two tone': 'ツートーン',
+  Ding: 'ディン',
+  Blip: 'ブリップ',
+  Bong: 'ボン',
+  'Sound volume': '音量',
+  'Play sound': '音を鳴らす',
   'Unread mark only': '未読の印だけ',
   'Not sent for the session you are viewing while Oyakata is in the foreground. Unread sessions are shown in bold and counted on the taskbar.':
     'Oyakata を前に出して見ているセッションは通知しません。未読のセッションは太字になり、タスクバーにその数が出ます。',

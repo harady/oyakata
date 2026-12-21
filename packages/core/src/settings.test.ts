@@ -109,6 +109,18 @@ test('Memory Saver preserves Off and the chosen delay, with four hours as the de
   }
 })
 
+test('a notification sound and volume are kept only when they differ from the computer’s own', () => {
+  const chosen = updateSettings(createInitialState(), { notificationSound: 'ding', notificationVolume: 40 })
+  assert.equal(chosen.settings?.notificationSound, 'ding')
+  assert.equal(chosen.settings?.notificationVolume, 40)
+  const reloaded = parseSettings(JSON.parse(JSON.stringify(chosen.settings)))
+  assert.deepEqual([reloaded.notificationSound, reloaded.notificationVolume], ['ding', 40])
+  const back = updateSettings(chosen, { notificationSound: '', notificationVolume: 100 })
+  assert.equal(back.settings?.notificationSound, undefined)
+  assert.equal(back.settings?.notificationVolume, undefined)
+  assert.equal(parseSettings({ notificationSound: 'siren', notificationVolume: 400 }).notificationSound, undefined)
+})
+
 test('browser preferences remain opt-in and survive loading saved settings', () => {
   const original = parseSettings({ theme: 'dark' })
   assert.equal(original.browserLinksInApp, undefined)
