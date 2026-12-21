@@ -749,6 +749,13 @@ export const ja: Readonly<Record<string, string>> = {
   'When an agent needs you': 'エージェントが返事を待っているとき',
   'System notification': 'システム通知',
   'Sound only': '音だけ',
+  'Notification sound': '通知音',
+  'Two tone': 'ツートーン',
+  Ding: 'ディン',
+  Blip: 'ブリップ',
+  Bong: 'ボン',
+  'Sound volume': '音量',
+  'Play sound': '音を鳴らす',
   'Unread mark only': '未読の印だけ',
   'Not sent for the session you are viewing while Oyakata is in the foreground. Unread sessions are shown in bold and counted on the taskbar.':
     'Oyakata を前に出して見ているセッションは通知しません。未読のセッションは太字になり、タスクバーにその数が出ます。',
@@ -1239,6 +1246,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Open web links in': 'ウェブリンクの開き先',
   'To open a link in the other browser, Shift+click it in a chat, or Ctrl+Shift+click it in a terminal.': 'リンクをもう一方のブラウザーで開くには、チャットでは Shift+クリック、ターミナルでは Ctrl+Shift+クリックします。',
   'Browser user agent': 'ブラウザーのユーザーエージェント',
+  'Default zoom': '既定の拡大率',
+  'The zoom pages open at. A page you zoom keeps its own.': 'ページを開くときの拡大率です。拡大率を変えたページは、その値を保ちます。',
   'Memory Saver': 'メモリセーバー',
   'Free memory from inactive tabs after this much time. Pages reload when you return. Tabs with edits or playing media stay loaded.':
     '表示していないタブのメモリを指定した時間が経つと解放し、タブに戻るとページを読み込み直します。入力中や再生中のタブはそのまま残します。',
