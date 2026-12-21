@@ -423,6 +423,25 @@ try {
   await until(win, async () => await zoomChip(110).isVisible())
   await keyInPage(cached, '0')
   check('Ctrl+0 returns to 100%', await until(win, async () => !await cachedPane.getByRole('button', { name: /^Reset zoom/ }).isVisible() && (await inPage(cached, 'window.innerWidth')) === paneWidth))
+  // The default zoom in Settings is where pages start; a page's own zoom still holds over it.
+  const chooseDefaultZoom = async (value) => {
+    await win.keyboard.press(command('Control+,'))
+    const dialog = win.getByRole('dialog', { name: 'Settings', exact: true })
+    await dialog.getByRole('searchbox', { name: 'Search settings' }).fill('default zoom')
+    await dialog.getByRole('button', { name: /Default zoom.*General/ }).click()
+    await dialog.getByRole('combobox', { name: 'Default zoom' }).selectOption(value)
+    await dialog.getByRole('button', { name: 'Close settings' }).click()
+  }
+  const noChip = async () => !await cachedPane.getByRole('button', { name: /^Reset zoom/ }).isVisible()
+  const atZoom = async (zoom) => Math.abs((await inPage(cached, 'window.innerWidth')) - paneWidth / zoom) < 3
+  await chooseDefaultZoom('1.25')
+  check('pages take the default zoom, with no zoom shown', await until(win, async () => await atZoom(1.25) && await noChip()), String(await inPage(cached, 'window.innerWidth')))
+  await keyInPage(cached, '=')
+  check('a step from the default is the page’s own zoom', await until(win, async () => await zoomChip(150).isVisible() && await atZoom(1.5)))
+  await keyInPage(cached, '0')
+  check('Ctrl+0 returns to the default zoom', await until(win, async () => await atZoom(1.25) && await noChip()))
+  await chooseDefaultZoom('1')
+  check('back at a 100% default the page is at its own size', await until(win, async () => await atZoom(1) && await noChip()))
   // The engine keeps the zoom by host name, so pages of one host on different ports share it, and the address fields say so.
   const otherServer = createServer((_req, res) => { res.setHeader('content-type', 'text/html'); res.end(page('Other port page', '<p>other</p>')) })
   await new Promise((done) => otherServer.listen(0, '127.0.0.1', done))

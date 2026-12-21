@@ -8,7 +8,7 @@
 // may do is kept apart from the app by the main process (main/browser.ts).
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
-import { browserAddressOrSearch, DEFAULT_BROWSER_IDLE_HOURS, isLocalPdfAddress, isPdfFile, matchLocalBrowserPages, pdfViewAddress, type BrowserPage, type BrowserProfile, type PdfView } from '@oyakata/core'
+import { BROWSER_ZOOM_STEPS, browserAddressOrSearch, DEFAULT_BROWSER_IDLE_HOURS, isLocalPdfAddress, isPdfFile, matchLocalBrowserPages, pdfViewAddress, type BrowserPage, type BrowserProfile, type PdfView } from '@oyakata/core'
 import { browserOrigin } from '../../shared/browserOrigin'
 import { browserIdleDelay, type BrowserPosition } from '../../shared/browserMemory'
 import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
@@ -144,19 +144,33 @@ function setShrinks(origin: string, on: boolean): void {
   shrinkListeners.tell()
 }
 
-/** The zooms a page steps through (Ctrl with =, - and 0, and Ctrl with the wheel). Each page keeps its own. */
-const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5]
+// Pages step through BROWSER_ZOOM_STEPS (Ctrl with =, - and 0, and Ctrl with the wheel). Each keeps its own zoom
+// once it differs from the one pages start at (a setting).
+let defaultZoom = 1
 const userZooms = new Map<string, number>()
 // What a page was shrunk to by "Shrink wide pages to fit" (the zoom it has is this times its own zoom).
 const fitFactors = new Map<string, number>()
 const zoomListeners = createListeners()
 
+function ownZoom(pageId: string): number {
+  return userZooms.get(pageId) ?? defaultZoom
+}
+
+function keepZoom(pageId: string, zoom: number): void {
+  if (zoom === defaultZoom) userZooms.delete(pageId)
+  else userZooms.set(pageId, zoom)
+}
+
 function useUserZoom(pageId: string): number {
-  return useSyncExternalStore(zoomListeners.subscribe, () => userZooms.get(pageId) ?? 1)
+  return useSyncExternalStore(zoomListeners.subscribe, () => ownZoom(pageId))
+}
+
+function useDefaultZoom(): number {
+  return useSyncExternalStore(zoomListeners.subscribe, () => defaultZoom)
 }
 
 function zoomOf(pageId: string): number {
-  return (fitFactors.get(pageId) ?? 1) * (userZooms.get(pageId) ?? 1)
+  return (fitFactors.get(pageId) ?? 1) * ownZoom(pageId)
 }
 
 /**
@@ -178,23 +192,21 @@ function followZoom(pageId: string, zoom: number): void {
   if (host === null) return
   for (const [id, view] of views) {
     if (id === pageId || !ready.has(id) || zoomHost(id) !== host || view.getAttribute('partition') !== partition || !shownPageView(id)) continue
-    if (zoom === 1) userZooms.delete(id)
-    else userZooms.set(id, zoom)
+    keepZoom(id, zoom)
     fitFactors.delete(id)
   }
   zoomListeners.tell()
 }
 
-/** Steps this page's own zoom (null: back to 100%). */
+/** Steps this page's own zoom (null: back to the zoom pages start at). */
 function stepPageZoom(pageId: string, step: 1 | -1 | null): void {
   const view = views.get(pageId)
   if (!view || !ready.has(pageId)) return
-  const now = userZooms.get(pageId) ?? 1
-  let next = 1
-  if (step === 1) next = ZOOM_STEPS.find((z) => z > now + 0.004) ?? 5
-  else if (step === -1) next = [...ZOOM_STEPS].reverse().find((z) => z < now - 0.004) ?? 0.25
-  if (next === 1) userZooms.delete(pageId)
-  else userZooms.set(pageId, next)
+  const now = ownZoom(pageId)
+  let next = defaultZoom
+  if (step === 1) next = BROWSER_ZOOM_STEPS.find((z) => z > now + 0.004) ?? 5
+  else if (step === -1) next = [...BROWSER_ZOOM_STEPS].reverse().find((z) => z < now - 0.004) ?? 0.25
+  keepZoom(pageId, next)
   const origin = browserOrigin(navs.get(pageId)?.url ?? '')
   followZoom(pageId, next)
   zoomListeners.tell()
@@ -223,7 +235,7 @@ async function fitPageWidth(view: WebviewElement, on: boolean, pageId: string): 
     view.setZoomFactor(1)
     if (!on) {
       fitFactors.delete(pageId)
-      view.setZoomFactor(userZooms.get(pageId) ?? 1)
+      view.setZoomFactor(ownZoom(pageId))
       return
     }
     // Measured once the page is at its own size again, so that it lays itself out as it does unshrunk.
@@ -350,7 +362,7 @@ export function profileOf(page: BrowserPage, profiles: readonly BrowserProfile[]
  * Every page of the window, each laid over its place when its tab is shown, hidden (and kept)
  * when not. `onChange` is told where a page went and its title, to keep with the state.
  */
-export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?: readonly BrowserPage[]; idleHours?: number; profiles?: readonly BrowserProfile[]; cleanUserAgent: boolean; onChange: (pageId: string, change: PageChange) => void }) {
+export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?: readonly BrowserPage[]; idleHours?: number; profiles?: readonly BrowserProfile[]; defaultZoom?: number; cleanUserAgent: boolean; onChange: (pageId: string, change: PageChange) => void }) {
   const [rects, setRects] = useState<Map<string, Rect>>(new Map())
   const measure = useCallback(() => {
     const next = new Map<string, Rect>()
@@ -360,6 +372,12 @@ export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?:
     }
     setRects((was) => (same(was, next) ? was : next))
   }, [])
+  // Set before the pages' own effects run, which put each page to its zoom.
+  const startZoom = props.defaultZoom ?? 1
+  useLayoutEffect(() => {
+    defaultZoom = startZoom
+    zoomListeners.tell()
+  }, [startZoom])
   useLayoutEffect(() => {
     measure()
     const stop = slotListeners.subscribe(measure)
@@ -389,7 +407,7 @@ export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?:
   return (
     <div className="web-layer">
       {props.pages.map((p) => (
-        <PageFrame key={p.id} page={p} idleHours={props.idleHours ?? DEFAULT_BROWSER_IDLE_HOURS} partition={browserPartition(profileOf(p, props.profiles))} rect={rects.get(p.id) ?? null} cleanUserAgent={props.cleanUserAgent} onChange={props.onChange} />
+        <PageFrame key={p.id} page={p} idleHours={props.idleHours ?? DEFAULT_BROWSER_IDLE_HOURS} partition={browserPartition(profileOf(p, props.profiles))} rect={rects.get(p.id) ?? null} defaultZoom={startZoom} cleanUserAgent={props.cleanUserAgent} onChange={props.onChange} />
       ))}
     </div>
   )
@@ -407,7 +425,7 @@ function same(a: Map<string, Rect>, b: Map<string, Rect>): boolean {
 /** What a page tells the state: where it went, its title, and where a local PDF in it is being read. */
 export type PageChange = { url?: string; title?: string; pdfView?: PdfView }
 
-type FrameProps = { page: BrowserPage; partition: string; rect: Rect | null; cleanUserAgent: boolean; onChange: (pageId: string, change: PageChange) => void }
+type FrameProps = { page: BrowserPage; partition: string; rect: Rect | null; defaultZoom: number; cleanUserAgent: boolean; onChange: (pageId: string, change: PageChange) => void }
 
 /** Keep the tab, its title and its own zoom when letting go of just the guest. */
 function PageFrame(props: FrameProps & { idleHours: number }) {
@@ -595,18 +613,18 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
       clearTimeout(timer)
       watch.disconnect()
     }
-  }, [page.id, shrink, nav.url, nav.loading])
+  }, [page.id, shrink, nav.url, nav.loading, props.defaultZoom])
   // The browser keeps one zoom per site, shared by its pages: a page is put back to its own zoom when it is
   // shown and as it loads, so that zooming another page of the site does not leave it zoomed.
   const shown = props.rect !== null
   useEffect(() => {
     const view = views.get(page.id)
     if (!shown || !view || !ready.has(page.id) || nav.loading || shrinkRef.current || shrunk.current) return
-    const own = userZooms.get(page.id) ?? 1
+    const own = ownZoom(page.id)
     view.setZoomFactor(own)
     // Another page of the site already shown has the engine's zoom changed under it: it follows this page's.
     followZoom(page.id, own)
-  }, [page.id, shown, nav.url, nav.loading])
+  }, [page.id, shown, nav.url, nav.loading, props.defaultZoom])
   // The reader of a local PDF shows no place in the page's address: ask it while the page is shown, and as it is
   // hidden, and keep the answer with the page, so that the PDF opens again where it was (after a restart too).
   const pdfAddress = isLocalPdfAddress(page.url) ? page.url.split('#', 1)[0] : null
@@ -857,6 +875,7 @@ export function BrowserBar(props: {
   const viewport = useViewportSize(props.pageId)
   const shrinks = useShrinks(origin)
   const pageZoom = useUserZoom(props.pageId)
+  const startZoom = useDefaultZoom()
   const url = nav.url && nav.url !== 'about:blank' ? nav.url : ''
   const [typed, setTyped] = useState<string | null>(null)
   const [refused, setRefused] = useState(false)
@@ -1028,7 +1047,7 @@ export function BrowserBar(props: {
                 : t('{width} × {height} px', { width: viewport.width, height: viewport.height })}
             </button>
           )}
-          {pageZoom !== 1 && (
+          {pageZoom !== startZoom && (
             <button
               type="button"
               className="web-viewport-chip"

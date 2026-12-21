@@ -1239,6 +1239,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Open web links in': 'ウェブリンクの開き先',
   'To open a link in the other browser, Shift+click it in a chat, or Ctrl+Shift+click it in a terminal.': 'リンクをもう一方のブラウザーで開くには、チャットでは Shift+クリック、ターミナルでは Ctrl+Shift+クリックします。',
   'Browser user agent': 'ブラウザーのユーザーエージェント',
+  'Default zoom': '既定の拡大率',
+  'The zoom pages open at. A page you zoom keeps its own.': 'ページを開くときの拡大率です。拡大率を変えたページは、その値を保ちます。',
   'Memory Saver': 'メモリセーバー',
   'Free memory from inactive tabs after this much time. Pages reload when you return. Tabs with edits or playing media stay loaded.':
     '表示していないタブのメモリを指定した時間が経つと解放し、タブに戻るとページを読み込み直します。入力中や再生中のタブはそのまま残します。',
