@@ -389,6 +389,9 @@ test('a Claude Code command that starts it in Bypass permissions by its words is
   assert.equal(skips('claude --permission-mode default --dangerously-skip-permissions'), true)
   assert.equal(skips('claude --permission-mode bypassPermissions'), true)
   assert.equal(skips('claude --permission-mode=bypassPermissions'), true)
+  // The last mode wins: a mode chosen in Oyakata, passed after the command's own.
+  assert.equal(skips('claude --permission-mode bypassPermissions --permission-mode manual'), false)
+  assert.equal(skips('claude --permission-mode manual --permission-mode bypassPermissions'), true)
   // A mode passed wins over --settings.
   assert.equal(skips('claude --settings loose.json'), true)
   assert.equal(skips(`claude --settings '${JSON.stringify(bypass)}'`), true)

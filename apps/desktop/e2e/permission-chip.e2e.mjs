@@ -1,7 +1,8 @@
 // The permission chip of a running Claude Code chat names the mode the agent says it runs in, not
 // what was chosen or read from its settings. While Settings do not allow running without asking, a
 // chat whose command would start it that way is not started, and one that says it runs that way
-// anyway is stopped; its chip says why. Three runs of the app, one for each.
+// anyway is stopped; its chip says why. A mode chosen in the app, passed after the command's own,
+// is the one that counts. Four runs of the app, one for each.
 //
 // Runs hidden like layout.e2e.mjs. No real agent is started: the Claude Code command is a small
 // stand-in that answers the app's hello with the mode its flags give, as Claude Code does (or the
@@ -35,7 +36,7 @@ const alive = (pid) => {
 }
 
 /** One run: the app with a chat whose Claude Code command has `flags`, and these settings. */
-async function run(name, flags, settings, test, env = {}) {
+async function run(name, flags, settings, test, env = {}, session = {}) {
   const userData = tempFolder(name)
   const fake = join(userData, 'fake-claude.mjs')
   const starts = () => (existsSync(join(userData, 'fake-starts.log')) ? readFileSync(join(userData, 'fake-starts.log'), 'utf8').trim().replace(/\n/g, ' | ') : '')
@@ -55,7 +56,7 @@ if (args.includes('--input-format')) writeFileSync(${JSON.stringify(pidFile)}, S
 // left out by --setting-sources do not count.
 const mode = process.env.FAKE_CLAUDE_MODE ? process.env.FAKE_CLAUDE_MODE
   : args.includes('--dangerously-skip-permissions') ? 'bypassPermissions'
-  : args.includes('--permission-mode') ? args[args.indexOf('--permission-mode') + 1]
+  : args.includes('--permission-mode') ? args[args.lastIndexOf('--permission-mode') + 1]
   : args.includes('--setting-sources') ? 'default' : 'bypassPermissions'
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
 let rest = ''
@@ -78,7 +79,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
   writeFileSync(join(userData, 'state.json'), JSON.stringify({
     version: 2,
     chosenPermissions: true,
-    sessions: [{ id: 's_chat', vendor: 'claude', cwd: userData, title: 'Chat', createdAt: 1, view: 'chat', chatOnly: true }],
+    sessions: [{ id: 's_chat', vendor: 'claude', cwd: userData, title: 'Chat', createdAt: 1, view: 'chat', chatOnly: true, ...session }],
     workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_chat' } }],
     activeWorkbenchId: 'wb',
     settings: { ...settings, commands: { claude: `node "${fake}" ${flags}` } },
@@ -130,6 +131,19 @@ await run('refused', '--dangerously-skip-permissions', { allowSkippingPermission
   check('the chip explains it', /Settings do not allow/.test((await chip.getAttribute('title')) ?? ''))
   await captureWindow(app, join(shotsDir, 'permission-chip-refused.png'))
 })
+
+// The command's own mode is Bypass, and the chat was set to ask before (a conversation taken up
+// again): the mode passed after the command holds, so it starts, and asks.
+await run('chosen', '--permission-mode bypassPermissions', { allowSkippingPermissions: false }, async ({ app, chip, box, pid, starts }) => {
+  await box.fill('hello')
+  await box.press('Enter')
+  check('a chat set to ask, after a command that would not, starts and says it asks',
+    await until(async () => (await chip.innerText()) === 'Ask permissions' && pid() > 0), `${await chip.innerText()} ${starts()}`)
+  const chat = starts().split(' | ').find((line) => line.includes('--input-format')) ?? ''
+  const modes = [...chat.matchAll(/--permission-mode (\S+)/g)].map((m) => m[1])
+  check('its start passed the chosen mode last, and took up its conversation', modes.at(-1) === 'manual' && chat.includes('--resume 0b4d6f2e-6c1a-4e5b-9d3f-2a7c8e1f4b60'), chat)
+  await captureWindow(app, join(shotsDir, 'permission-chip-chosen.png'))
+}, {}, { launch: { permission: 'manual' }, chosenPermission: 'manual', vendorSessionId: '0b4d6f2e-6c1a-4e5b-9d3f-2a7c8e1f4b60' })
 
 // Its command shows nothing of it, and it says it runs without asking anyway: stopped once it says so.
 await run('stopped', '', { allowSkippingPermissions: false }, async ({ page, app, chip, box, pid }) => {

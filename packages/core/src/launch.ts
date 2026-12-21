@@ -562,8 +562,8 @@ export function handOffPermission(fromVendor: VendorId, chosen: string | undefin
  * Whether Claude Code, started with these words (its command, split as commandWords splits it),
  * runs in Bypass permissions by them alone: the flag that skips asking, `--permission-mode
  * bypassPermissions`, or, with no mode passed, a `--settings` whose default mode is that one
- * (checked with 2.1.353: the flag wins over a mode, a mode over `--settings`, and the last
- * `--settings` wins whole, so only it counts: pass the words Oyakata adds too). `readSettings`
+ * (checked with 2.1.353: the flag wins over a mode, a mode over `--settings`, the last mode wins,
+ * and the last `--settings` wins whole: pass the words as it starts, with those Oyakata adds). `readSettings`
  * gives what a `--settings` value holds: JSON written out, or a file's. Its own settings files are
  * not looked at here (see pinPermissionAwayFromSkipping).
  */

@@ -202,12 +202,6 @@ export function createSessionRuntime() {
     }
     const base = req.command.trim() || 'claude'
     const { statusSource, settingsFile, mcpConfigFile } = withStatusHooks({ ...req, command: base })
-    // Its settings file goes after the command's words (see claudeStreamArgs): the last holds.
-    if (startForbidden(req, [...commandWords(base), ...(settingsFile ? ['--settings', settingsFile] : [])], req.cwd)) {
-      removeHookSettings(req.sessionId)
-      claudeSessions.delete(req.sessionId)
-      return { ok: false, error: SKIPPING_NOT_ALLOWED }
-    }
     const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)) }
     const stopped = stops.get(req.sessionId) ?? 0
     try {
@@ -218,9 +212,17 @@ export function createSessionRuntime() {
       const showThinking = claudeShowsThinking(version)
       // The next message it predicts, unless turned off in Settings (an older one refuses the option).
       const promptSuggestions = suggestsPrompts(savedSettings()) && claudeOffersSuggestions(version)
+      const streamArgs = claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), ...(mcpConfigFile ? { mcpConfigFile } : {}), ...(hookSetup.guidePluginDir && hookSetup.cliBinDir ? { pluginDir: hookSetup.guidePluginDir } : {}), showThinking, promptSuggestions })
+      // Read as it would start: the command's words, then the mode chosen and its settings file
+      // (the last --settings and the last mode are the ones that hold).
+      if (startForbidden(req, [...commandWords(base), ...streamArgs], req.cwd)) {
+        removeHookSettings(req.sessionId)
+        claudeSessions.delete(req.sessionId)
+        return { ok: false, error: SKIPPING_NOT_ALLOWED }
+      }
       const p = await spawnPipe(req.sessionId, {
         file,
-        args: [...args, ...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), ...(mcpConfigFile ? { mcpConfigFile } : {}), ...(hookSetup.guidePluginDir && hookSetup.cliBinDir ? { pluginDir: hookSetup.guidePluginDir } : {}), showThinking, promptSuggestions })],
+        args: [...args, ...streamArgs],
         cols: 0,
         rows: 0,
         cwd: req.cwd,
