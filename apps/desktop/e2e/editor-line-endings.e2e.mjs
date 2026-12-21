@@ -111,7 +111,8 @@ try {
   await page.locator('.pane .file-editor .view-lines').filter({ hasText: '"a"' }).click()
   await page.keyboard.press(command('Control+End'))
   await page.keyboard.type(' ')
-  check('auto save leaves the text as it is', await until(page, async () => readFileSync(json, 'utf8') === '{"a":1,"b":[2]}\n '), JSON.stringify(readFileSync(json, 'utf8')))
+  // The final newline setting, on since above, is added by every save.
+  check('auto save leaves the text as it is', await until(page, async () => readFileSync(json, 'utf8') === '{"a":1,"b":[2]}\n \n'), JSON.stringify(readFileSync(json, 'utf8')))
   await page.keyboard.press(command('Control+S'))
   check('saved by hand, JSON is formatted, even after auto save', await until(page, async () => /^\{\n +"a": 1,\n +"b": \[/.test(readFileSync(json, 'utf8'))), JSON.stringify(readFileSync(json, 'utf8')))
   await row('code.ts').dblclick()
