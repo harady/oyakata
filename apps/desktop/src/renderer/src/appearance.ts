@@ -38,7 +38,7 @@ export function useAppearance(settings: AppState['settings'] | undefined, loaded
   const theme = loaded ? resolvedTheme(settings, systemDark) : startTheme
   const fontSize = terminalFontSize(settings)
   const scrollback = terminalScrollback(settings)
-  const { fontFamily, lineHeight, padding, cursor, cursorBlink } = terminalLook(settings)
+  const { fontFamily, lineHeight, padding, cursor, cursorBlink, boldBright } = terminalLook(settings)
   const appFont = cleanFontFamily(settings?.appFontFamily)
   const accent = settings?.accentColor
   const density = settings?.interfaceDensity
@@ -68,8 +68,8 @@ export function useAppearance(settings: AppState['settings'] | undefined, loaded
     document.documentElement.dataset.editorTheme = forcedColors
       ? (systemDark ? 'hc-black' : 'hc-light')
       : (theme === 'dark' ? 'vs-dark' : 'vs')
-    terminals.setAppearance({ theme: terminalTheme, palette: terminalPalette, forcedColors, fontSize, scrollback, fontFamily, lineHeight, padding, cursor, cursorBlink })
-  }, [theme, terminalTheme, terminalPalette, systemDark, forcedColors, fontSize, scrollback, fontFamily, lineHeight, padding, cursor, cursorBlink])
+    terminals.setAppearance({ theme: terminalTheme, palette: terminalPalette, forcedColors, fontSize, scrollback, fontFamily, lineHeight, padding, cursor, cursorBlink, boldBright })
+  }, [theme, terminalTheme, terminalPalette, systemDark, forcedColors, fontSize, scrollback, fontFamily, lineHeight, padding, cursor, cursorBlink, boldBright])
   // The chat view's text and code sizes, as CSS variables the chat's styles use.
   const chat = CHAT_TEXT_SIZES[chatTextSize(settings)]
   useEffect(() => {

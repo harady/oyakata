@@ -131,6 +131,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Check the tab or sidebar to see who is working, needs approval or is waiting for you. When an agent reports no status, Oyakata [estimates it from terminal activity](how-agents-run.md).
 - Expand a session's subagents to see what each one did.
 - If an agent needs you or finishes while you're elsewhere, you get a notification and the session turns bold.
+- To quiet one project, right-click its heading and choose **Mute notifications**. Its sessions send no notification, sound or phone alert; they still turn bold and show in **Your turn**.
 - Under **Settings → General → Notifications**, choose the **Notification sound** and its volume, or keep your computer's own.
 
 ### Your turn
@@ -153,6 +154,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 - Press Ctrl+Shift+L to open the right sidebar for files, changes and conversation history. Ctrl+P finds a file and Ctrl+Shift+F searches project text.
 - Open files in editor tabs and preview Markdown, HTML, tables and notebooks. HTML previews refresh when the file changes.
+- Drop or paste an image into a Markdown file in the editor to save it beside the file and link it.
 - Select text in the editor or a preview and choose **Add to chat** to quote it with its filename and line numbers. You can review it before sending.
 - Read PDFs and play local MP3, WAV, MP4 and WebM files in the app. A PDF opens again at the page, zoom and place where you left it, after a restart too.
 - Search and resume past Claude Code and Codex conversations across accounts in **History**.
@@ -283,7 +285,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 ### Preferences and help
 
 - Search [Settings](settings.md) to change the theme, accent color, fonts, notifications or defaults for new sessions. Choose English or Japanese under **General → Language**.
-- In **Terminal**, customize the cursor, colors, scrollback and clipboard access.
+- In **Terminal**, customize the cursor, colors, scrollback and clipboard access, and whether bold text is drawn in bright colors.
 - Under **Agents → Project tools**, check, add, remove or sign in to Claude Code's MCP servers for a folder. Checking starts the servers.
 - Oyakata uses the system proxy for update checks, usage counts, the usage bar and the in-app browser.
 - On Windows, you can override the system proxy with `HTTPS_PROXY`, `HTTP_PROXY` or `ALL_PROXY`, in that order. Use `NO_PROXY` to list hosts to bypass.

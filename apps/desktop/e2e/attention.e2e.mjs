@@ -312,6 +312,21 @@ try {
   check('Sound only plays without showing a system notification', (await until(page, async () => (await sounds()) === 1)) && (await notifications()).length === 2)
   check('Sound only also marks the session unread', await until(page, async () => sessionOf('s_other')?.unread === true && (await badge()) === 1))
 
+  // A muted project: a finished turn there makes no sound and shows no notification.
+  const projectHead = page.locator('.sidebar section.project .project-head', { has: page.getByText(basename(repo), { exact: true }) })
+  await projectHead.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Mute notifications', exact: true }).click()
+  check('a project is muted from its heading, and marked so', await until(page, async () => saved().settings.repositoryPreferences?.[0]?.muted === true && (await projectHead.getByRole('img', { name: 'Notifications muted' }).count()) === 1))
+  await advanceMainTime(app, 5_200)
+  const answered = sessionOf('s_other').yourTurnAt ?? 0
+  await page.evaluate(() => window.oyakata.notePrompt('s_other', 'composer'))
+  cue('s_other', 'turn')
+  check('a session of it still counts as the person’s turn', await until(page, async () => (sessionOf('s_other').yourTurnAt ?? 0) > answered && sessionOf('s_other').unread === true))
+  check('with no sound and no notification', (await sounds()) === 1 && (await notifications()).length === 2, `${await sounds()} sounds, ${(await notifications()).length} notifications`)
+  await projectHead.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Unmute notifications', exact: true }).click()
+  check('and unmuted there', await until(page, async () => !saved().settings.repositoryPreferences && (await projectHead.getByRole('img', { name: 'Notifications muted' }).count()) === 0))
+
   // Clicking a notification shows its session.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('notify:clicked', 's_other'))
   check('clicking a notification shows its session', await until(page, async () => saved().workbenches[0].layout.sessionId === 's_other'))

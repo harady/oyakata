@@ -1,8 +1,8 @@
-import type { AppState } from './index.ts'
+import type { AppState, Session } from './index.ts'
 import { mergeMethodOf, type MergeMethod } from './pullRequests.ts'
 import { projectKey } from './projects.ts'
 import type { AppSettings } from './settings.ts'
-import { cleanStartingPoint } from './worktrees.ts'
+import { cleanStartingPoint, projectFolder } from './worktrees.ts'
 import { cleanLaunchOptions, type LaunchOptions } from './launch.ts'
 import type { VendorId } from './vendors.ts'
 
@@ -21,6 +21,8 @@ export interface RepositoryPreference {
   agent?: VendorId
   /** Model, effort and permission mode for new sessions here, by agent; a missing one follows the general default. */
   launch?: Partial<Record<VendorId, LaunchOptions>>
+  /** Its sessions send no notification, sound or phone alert; their unread marks stay. */
+  muted?: true
 }
 
 function cleanProjectLaunch(raw: unknown): RepositoryPreference['launch'] {
@@ -45,7 +47,8 @@ function cleanPreference(raw: unknown): RepositoryPreference | undefined {
   const mergeMethod = mergeMethodOf(r.mergeMethod)
   const agent = typeof r.agent === 'string' && /^[\w.-]{1,64}$/.test(r.agent) ? (r.agent as VendorId) : undefined
   const launch = cleanProjectLaunch(r.launch)
-  if (!base && !badge && !mergeMethod && !agent && !launch) return undefined
+  const muted = r.muted === true
+  if (!base && !badge && !mergeMethod && !agent && !launch && !muted) return undefined
   return {
     folder: r.folder,
     ...(base ? { base } : {}),
@@ -53,6 +56,7 @@ function cleanPreference(raw: unknown): RepositoryPreference | undefined {
     ...(mergeMethod ? { mergeMethod } : {}),
     ...(agent ? { agent } : {}),
     ...(launch ? { launch } : {}),
+    ...(muted ? { muted } : {}),
   }
 }
 
@@ -65,6 +69,11 @@ export function parseRepositoryPreferences(raw: unknown): RepositoryPreference[]
 export function repositoryPreference(settings: AppSettings | undefined, folder: string, platform: string): RepositoryPreference | undefined {
   const key = projectKey(folder, platform)
   return settings?.repositoryPreferences?.find((entry) => projectKey(entry.folder, platform) === key)
+}
+
+/** Whether the project a session belongs to is muted. */
+export function projectMuted(settings: AppSettings | undefined, session: Pick<Session, 'cwd' | 'worktree'>, platform: string): boolean {
+  return repositoryPreference(settings, projectFolder(session), platform)?.muted === true
 }
 
 export function setRepositoryPreference(
