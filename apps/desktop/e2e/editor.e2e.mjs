@@ -535,6 +535,7 @@ try {
   const notWritten = (s) => s.field === 0 && s.added === 'added' && s.missed === 1 && s.bar === 0 && s.same && s.written === 0
   check('the file changing under a cell being changed ends the change unwritten, and the preview says so', await until(page, async () => notWritten(await afterChange())), JSON.stringify(await afterChange()))
   // The keyboard alone: the arrows and Tab move between cells, Enter or F2 changes one, Tab keeps it and moves on.
+  const focusName = () => page.evaluate(() => { const el = document.activeElement; return el ? `${el.tagName.toLowerCase()}.${[...el.classList].join('.')}[${(el.textContent ?? '').trim().slice(0, 20)}]${el.closest('.document-table') ? ' in-table' : ''}${el.closest('.file-editor') ? ' in-editor' : ''}` : 'none' })
   // A cell is named by its row in the file and its column.
   const at = () => page.evaluate(() => document.activeElement?.closest('td')?.dataset.at ?? null)
   await cellAt(3, 0).click()
@@ -561,7 +562,7 @@ try {
   check('ArrowDown past the last row of a page turns to the next', await until(page, async () => await at() === '101:1' && (await page.locator('.pane .document-pages span').innerText()) === 'Page 2 of 2'))
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Tab')
-  check('Tab past the last cell leaves the table', await until(page, async () => await at() === null))
+  check('Tab past the last cell leaves the table', await until(page, async () => await at() === null), await focusName())
   // Sorted, a change to the sort key moves its row: Tab goes on to the next cell of that row, where it is now.
   writeFileSync(join(work, 'table.csv'), 'Name,Value\r\na,1\r\nb,2\r\n')
   await until(page, async () => (await table.locator('tbody tr').count()) === 2)
@@ -576,12 +577,12 @@ try {
   await cellAt(1, 1).dblclick()
   await field.fill('one')
   await page.keyboard.press('Tab')
-  check('one Tab from the last cell being changed keeps it and leaves the table', await until(page, async () => (await field.count()) === 0 && await at() === null && (await cellAt(1, 1).textContent()) === 'one'))
+  check('one Tab from the last cell being changed keeps it and leaves the table', await until(page, async () => (await field.count()) === 0 && await at() === null && (await cellAt(1, 1).textContent()) === 'one'), await focusName())
   await cellAt(0, 0).dblclick()
   await field.fill('a')
   await page.keyboard.press('Shift+Tab')
   check('and one Shift+Tab from the first does so backwards', await until(page, async () =>
-    (await field.count()) === 0 && await at() === null && (await cellAt(0, 0).textContent()) === 'a' && (await page.evaluate(() => !!document.activeElement?.closest('.document-table thead')))))
+    (await field.count()) === 0 && await at() === null && (await cellAt(0, 0).textContent()) === 'a' && (await page.evaluate(() => !!document.activeElement?.closest('.document-table thead')))), await focusName())
   await page.keyboard.press(command('Control+S'))
   // Sorting never changes the order of the rows in the file.
   check('and those changes save', await until(page, async () => lf(disk(join(work, 'table.csv'))) === 'Name,Value\nz,one\na,2\n'), JSON.stringify(disk(join(work, 'table.csv'))))
