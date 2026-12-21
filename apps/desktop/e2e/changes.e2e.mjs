@@ -266,6 +266,7 @@ try {
   appendFileSync(join(tree, 'feature.ts'), 'export const d = 4\n')
   await branchName.click()
   await search.fill('review-base')
+  await branchMenu.getByRole('menuitemradio', { name: 'review-base', exact: true }).waitFor()
   await search.press('Enter')
   const refused = frame.locator('.changes-publish-error pre')
   check('what git refuses is shown in its words, and nothing changes',
@@ -274,6 +275,7 @@ try {
   writeFileSync(join(tree, 'feature.ts'), feature)
   await branchName.click()
   await search.fill('feature/changes')
+  await branchMenu.getByRole('menuitemradio', { name: 'feature/changes', exact: true }).waitFor()
   await search.press('Enter')
   check('picking a branch switches back', await until(page, async () => (await branchName.textContent()).includes('feature/changes')) && onBranch() === 'feature/changes')
   git(tree, 'branch', '-q', '-D', 'panel-topic')
