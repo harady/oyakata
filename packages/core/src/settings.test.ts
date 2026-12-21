@@ -51,6 +51,8 @@ import {
   keepAwakeBlocker,
   parseEnvLines,
   setVendorEnv,
+  setVendorSessionView,
+  newSessionView,
   vendorEnv,
   type AppSettings,
   type AppState,
@@ -784,4 +786,16 @@ test('a project mark in letters keeps two letters or one emoji, and needs someth
   assert.equal(mark('👩‍💻 dev'), '👩‍💻')
   assert.equal(mark('a🚀'), 'a')
   assert.equal(mark('   '), undefined)
+})
+
+test('one agent can start its sessions otherwise than the rest, and going back is not saved', () => {
+  const all = updateSettings(createInitialState(), { defaultSessionView: 'terminal' })
+  const one = setVendorSessionView(all, 'claude', 'chat')
+  assert.equal(newSessionView(one.settings, 'claude'), 'chat')
+  assert.equal(newSessionView(one.settings, 'codex'), 'terminal')
+  assert.equal(newSessionView(one.settings, 'claude', 'terminal'), 'terminal')
+  assert.equal(newSessionView(one.settings, 'shell'), 'terminal')
+  assert.deepEqual(parseSettings(JSON.parse(JSON.stringify(one.settings))).sessionViews, { claude: 'chat' })
+  assert.equal('sessionViews' in (setVendorSessionView(one, 'claude', undefined).settings ?? {}), false)
+  assert.equal(parseSettings({ sessionViews: { nobody: 'chat', codex: 'pane' } }).sessionViews, undefined)
 })
