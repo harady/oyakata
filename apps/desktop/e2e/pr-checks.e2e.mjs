@@ -217,6 +217,28 @@ try {
   await sessionMenu.getByText('Copy pull request link', { exact: true }).click()
   check('the separate link action still copies the URL', await until(page, async () => (await copied()) === 'https://github.com/example/app/pull/7'))
 
+  // A pull request tied by hand is the one shown for the branch, until it is let go.
+  const prBadge = row.locator('.s-pr')
+  const linkDialog = page.getByRole('dialog', { name: 'Link a pull request' })
+  await row.click({ button: 'right' })
+  check('a session with a branch offers to link a pull request, and no way back while none is linked',
+    await sessionMenu.getByText('Link a pull request…', { exact: true }).isVisible() && (await sessionMenu.getByText('Use the pull request of its branch', { exact: true }).count()) === 0)
+  await sessionMenu.getByText('Link a pull request…', { exact: true }).click()
+  await linkDialog.getByRole('textbox').fill('999')
+  await linkDialog.getByRole('button', { name: 'Link', exact: true }).click()
+  check('a number with no pull request is refused in the dialog, and nothing changes', await until(page, async () => /no pull request #999/.test(await linkDialog.innerText())) && (await prBadge.getAttribute('aria-label'))?.startsWith('Pull request #7'))
+  await linkDialog.getByRole('textbox').fill('https://github.com/other/app/pull/8')
+  await linkDialog.getByRole('button', { name: 'Link', exact: true }).click()
+  check('the address of another repository’s pull request is refused', await until(page, async () => /another repository/.test(await linkDialog.innerText())))
+  await linkDialog.getByRole('textbox').fill('#8')
+  await linkDialog.getByRole('textbox').press('Enter')
+  check('linking #8 shows it for the session instead of the one its branch finds', await until(page, async () => (await prBadge.getAttribute('aria-label'))?.startsWith('Pull request #8') === true), await prBadge.getAttribute('aria-label'))
+  check('the link is saved with the session', await until(page, async () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_loader')?.worktree?.pullRequest === 8))
+  await row.click({ button: 'right' })
+  await sessionMenu.getByText('Use the pull request of its branch', { exact: true }).click()
+  check('letting it go brings back the one found by the branch', await until(page, async () => (await prBadge.getAttribute('aria-label'))?.startsWith('Pull request #7') === true), await prBadge.getAttribute('aria-label'))
+  check('and the link is gone from what is saved', await until(page, async () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_loader')?.worktree?.pullRequest === undefined))
+
   // Its list: failing and running first.
   await mark.click()
   const list = page.getByRole('dialog', { name: 'Checks of pull request #7' })

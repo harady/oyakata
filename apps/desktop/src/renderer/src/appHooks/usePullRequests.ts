@@ -9,6 +9,11 @@ export function usePullRequests(state: AppState | null, stateRef: RefObject<AppS
   // window comes back, never while hidden.
   const [pulls, setPulls] = useState<Record<string, Record<string, PullRequest>>>({})
   const readChecksRef = useRef<(items: { root: string; number: number }[]) => void>(() => {})
+  // The pull requests people tied to sessions by hand: sent with every lookup, and a change looks again.
+  const links = state ? state.sessions.flatMap((s) => (s.worktree?.branch && s.worktree.pullRequest && !s.draft ? [{ root: s.worktree.root, branch: s.worktree.branch, number: s.worktree.pullRequest }] : [])) : []
+  const linksKey = JSON.stringify(links)
+  const linksRef = useRef(links)
+  linksRef.current = links
   const pullRoots = state ? [...new Set(state.sessions.flatMap((s) => (s.worktree?.branch && !s.draft ? [s.worktree.root] : [])))].sort().join('\n') : ''
   useEffect(() => {
     if (!pullRoots) return
@@ -18,7 +23,7 @@ export function usePullRequests(state: AppState | null, stateRef: RefObject<AppS
     const look = (force: boolean) => {
       if (document.hidden || (!force && Date.now() - last < PULL_REQUEST_LOOK_MS)) return
       last = Date.now()
-      void window.oyakata.pullRequests(roots).then((found) => {
+      void window.oyakata.pullRequests(roots, linksRef.current).then((found) => {
         if (!live) return
         setPulls(found)
         // With them, the checks of the open ones (only those of sessions' branches).
@@ -41,7 +46,7 @@ export function usePullRequests(state: AppState | null, stateRef: RefObject<AppS
       live = false
       end()
     }
-  }, [pullRoots])
+  }, [pullRoots, linksKey])
   const pullRequestOf = useCallback((s: Session) => (s.worktree?.branch ? pulls[s.worktree.root]?.[s.worktree.branch] : undefined), [pulls])
   // The checks (CI) of the open ones, read with them; while some run and the session is shown in a
   // pane here, every minute too. Never while the window is hidden.

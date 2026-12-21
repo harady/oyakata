@@ -13,6 +13,7 @@ import {
   folderName,
   listedSessions,
   setSessionPinned,
+  setSessionPullRequest,
   setSessionFolded,
   sessionsBehindMore,
   putBehindMore,
@@ -69,6 +70,7 @@ import { ChecksMark, PullRequestActivityDialog } from './checks'
 import { PullRequestMergeDialog, PullRequestReviewersDialog } from './pullRequestLand'
 import { GitHubIssuesDialog } from './githubIssues'
 import { ProjectPullRequestsDialog } from './projectPullRequests'
+import { LinkPullRequestDialog } from './linkPullRequest'
 import { useDetachedWorktreePaths } from './gitHead'
 import { ScheduledTaskLinks } from './scheduled'
 import { BotFace, botStopText, useBotWakes } from './bots'
@@ -363,6 +365,7 @@ function SidebarLists(props: {
   const [prActivity, setPrActivity] = useState<{ root: string; pr: PullRequest; from?: HTMLElement } | null>(null)
   const [issues, setIssues] = useState<{ folder: string; from?: HTMLElement } | null>(null)
   const [projectPulls, setProjectPulls] = useState<{ folder: string; from?: HTMLElement } | null>(null)
+  const [linkPull, setLinkPull] = useState<{ sessionId: string; root: string; from?: HTMLElement } | null>(null)
   const closePrActivity = useCallback(() => {
     setPrActivity(null)
     prActivity?.from?.focus()
@@ -1437,6 +1440,9 @@ function SidebarLists(props: {
           autoFix={showsChat(menuSession) ? { on: props.autoFixOn(menuSession), toggle: () => props.onToggleAutoFix(menuSession) } : undefined}
           onGitHubIssues={() => setIssues({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onProjectPullRequests={() => setProjectPulls({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
+          // Only a session that knows its branch has a pull request to tie.
+          onLinkPullRequest={!menuSession.archived && menuSession.worktree?.branch ? () => setLinkPull({ sessionId: menuSession.id, root: menuSession.worktree!.root, from: rowMenu.keyboardFrom ?? rowMenu.from }) : undefined}
+          onUnlinkPullRequest={menuSession.worktree?.pullRequest ? () => props.update((st) => setSessionPullRequest(st, menuSession.id, null)) : undefined}
           onRename={() => setRenaming(menuSession.id)}
           onTakeOut={nestedParents.has(menuSession.id) ? () => props.update((st) => setSessionsParent(st, [menuSession.id], '')) : undefined}
           onToggleRead={() => window.oyakata.setUnread(menuSession.id, !menuSession.unread)}
@@ -1470,6 +1476,16 @@ function SidebarLists(props: {
         onClose={() => {
           setProjectPulls(null)
           projectPulls.from?.focus()
+        }} />}
+      {linkPull && <LinkPullRequestDialog root={linkPull.root}
+        onLinked={(pr) => {
+          props.update((st) => setSessionPullRequest(st, linkPull.sessionId, pr.number))
+          setLinkPull(null)
+          linkPull.from?.focus()
+        }}
+        onClose={() => {
+          setLinkPull(null)
+          linkPull.from?.focus()
         }} />}
       {issues && <GitHubIssuesDialog folder={issues.folder} onClose={() => {
         setIssues(null)

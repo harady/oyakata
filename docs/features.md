@@ -194,6 +194,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 ### Pull requests
 
 - With the GitHub CLI, browse repository issues and pull requests from a session's menu. Filter pull requests by those awaiting your review, your own or all open ones.
+- If the pull request found by a session's branch is not the one you mean, choose **Link a pull request…** in its menu and give a number or address. **Use the pull request of its branch** undoes it.
 - The pull request number shows its state. **Show pull request** opens the discussion, reviews, commits, checks and file diffs in Oyakata.
 - Request a review, close or reopen a pull request, or merge it using a method the repository allows. A manual merge stops if new commits arrived since you opened the pull request.
 - Where GitHub allows it, enable auto-merge while you wait for required reviews or checks. A clock shows that the merge is pending.
