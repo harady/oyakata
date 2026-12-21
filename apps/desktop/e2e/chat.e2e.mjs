@@ -1099,6 +1099,18 @@ try {
   await showAs('Terminal')
   await showAs('Chat')
   check('an unsent draft stays when the view changes', (await chat.getByRole('textbox').inputValue()) === 'a half-written thought')
+  // A reply kept with the draft is read from storage each time the box is shown: a tab moved to
+  // another window and back finds what was chosen or taken off there.
+  const replyLine = chat.getByRole('group', { name: 'Replying to your message' })
+  const keptElsewhere = async (excerpt) => {
+    await showAs('Terminal')
+    await page.evaluate(([id, words]) => localStorage.setItem('oyakata.chatDraftReplies', JSON.stringify(words ? { [id]: words } : {})), [saved().sessions[0].id, excerpt])
+    await showAs('Chat')
+  }
+  await keptElsewhere('chosen elsewhere')
+  check('a reply chosen in another window is there', await soon(async () => (await replyLine.innerText()).includes('chosen elsewhere')))
+  await keptElsewhere('')
+  check('and one taken off there is gone', await soon(async () => (await chat.getByRole('textbox').count()) === 1 && (await replyLine.count()) === 0))
 
   // Text selected in a reply can be added to the message box as a quote, after the draft.
   const addToChat = chat.locator('.quote-selection')

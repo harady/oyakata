@@ -157,6 +157,13 @@ function browserIdleHours(value: unknown): number | undefined {
   return BROWSER_IDLE_HOURS.find(hours => hours === value && hours !== DEFAULT_BROWSER_IDLE_HOURS)
 }
 
+/** The zooms a page of the built-in browser steps through, and the choices for the one it starts at. */
+export const BROWSER_ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5] as const
+
+function browserDefaultZoom(value: unknown): number | undefined {
+  return BROWSER_ZOOM_STEPS.find(zoom => zoom === value && zoom !== 1)
+}
+
 /** A browser profile besides the built-in one: its own cookies, site storage and cache. */
 export interface BrowserProfile {
   id: string
@@ -209,6 +216,8 @@ export interface AppSettings {
   terminalCursor?: 'bar' | 'underline'
   /** The terminals' cursor blinks unless turned off; only `false` is stored. */
   terminalCursorBlink?: false
+  /** Only kept when off: bold text in the eight base colors is drawn in their bright ones otherwise. */
+  terminalBoldBright?: false
   /** The file editor wraps long lines unless turned off (Alt+Z in it); only `false` is stored. */
   editorWordWrap?: false
   /** The editor can show a miniature outline beside its text, off by default. */
@@ -240,6 +249,8 @@ export interface AppSettings {
   cleanBrowserUserAgent?: true
   /** Hours before releasing an idle browser page. Zero disables it, missing means four. */
   browserIdleHours?: number
+  /** The zoom a page of the built-in browser starts at. Missing means 1 (100%). */
+  browserDefaultZoom?: number
   /** Extra browser profiles (cookies and site storage kept apart). The first, built-in one is not listed. Missing means only that one. */
   browserProfiles?: BrowserProfile[]
   /** The profile new browser tabs, and the tabs agents open, use. Missing means the built-in one. */
@@ -339,6 +350,10 @@ export interface AppSettings {
   notifyFinished?: false | 'sound'
   /** When an agent needs the user: absent means the OS notification, false means the unread mark only. */
   notifyNeedsYou?: false | 'sound'
+  /** The sound of a notification. Missing means the computer's own. */
+  notificationSound?: NotificationSound
+  /** How loud that sound is, in percent. Missing means full. The computer's own is not changed. */
+  notificationVolume?: number
   /** Keys chosen for shortcuts in place of the ones the list gives. Missing means none were changed. */
   shortcutKeys?: ShortcutKeyChoices
   /** Serve the phone's page (see mobile.ts). Missing means no: it is opened only when asked. */
@@ -354,6 +369,25 @@ export interface AppSettings {
 export function notificationDelivery(settings: AppSettings | undefined, reason: 'finished' | 'needs-you'): 'system' | 'sound' | 'unread' {
   const choice = reason === 'finished' ? settings?.notifyFinished : settings?.notifyNeedsYou
   return choice === false ? 'unread' : choice === 'sound' ? 'sound' : 'system'
+}
+
+/** The sounds Oyakata makes itself (see the desktop app's notificationSound.ts). */
+export const NOTIFICATION_SOUNDS = [
+  { id: 'two-tone', label: 'Two tone' },
+  { id: 'ding', label: 'Ding' },
+  { id: 'blip', label: 'Blip' },
+  { id: 'bong', label: 'Bong' },
+] as const
+
+export type NotificationSound = (typeof NOTIFICATION_SOUNDS)[number]['id']
+
+export function isNotificationSound(value: unknown): value is NotificationSound {
+  return NOTIFICATION_SOUNDS.some((sound) => sound.id === value)
+}
+
+/** A volume in percent; anything else, and full, is left out. */
+function cleanNotificationVolume(value: unknown): number | undefined {
+  return typeof value === 'number' && value >= 0 && value < 100 ? Math.round(value) : undefined
 }
 
 export type UpdateChannel = 'stable' | 'latest'
@@ -502,13 +536,14 @@ export function terminalScrollback(settings: AppSettings | undefined): number {
 }
 
 /** The terminals' fonts, line spacing, padding and cursor, as set or by default. */
-export function terminalLook(settings: AppSettings | undefined): { fontFamily: string; lineHeight: number; padding: number; cursor: TerminalCursor; cursorBlink: boolean } {
+export function terminalLook(settings: AppSettings | undefined): { fontFamily: string; lineHeight: number; padding: number; cursor: TerminalCursor; cursorBlink: boolean; boldBright: boolean } {
   return {
     fontFamily: cleanFontFamily(settings?.terminalFontFamily) ?? TERMINAL_FONT_FAMILY_DEFAULT,
     lineHeight: cleanLineHeight(settings?.terminalLineHeight) ?? TERMINAL_LINE_HEIGHT.default,
     padding: cleanTerminalPadding(settings?.terminalPadding) ?? TERMINAL_PADDING.default,
     cursor: settings?.terminalCursor === 'bar' || settings?.terminalCursor === 'underline' ? settings.terminalCursor : 'block',
     cursorBlink: settings?.terminalCursorBlink !== false,
+    boldBright: settings?.terminalBoldBright !== false,
   }
 }
 
@@ -875,6 +910,7 @@ export function updateSettings(
     terminalPadding?: number
     terminalCursor?: TerminalCursor
     terminalCursorBlink?: boolean
+    terminalBoldBright?: boolean
     editorWordWrap?: boolean
     editorMinimap?: boolean
     editorFinalNewline?: boolean
@@ -903,11 +939,15 @@ export function updateSettings(
     terminalUrlClick?: 'menu' | NonNullable<AppSettings['terminalUrlClick']>
     cleanBrowserUserAgent?: boolean
     browserIdleHours?: number
+    browserDefaultZoom?: number
     /** Replaces the whole list; empty or missing removes it (and the chosen profile with it). */
     browserProfiles?: BrowserProfile[]
     /** A profile of the list for new tabs; empty or missing means the built-in one. */
     browserProfile?: string
     notifyNeedsYou?: boolean | 'sound'
+    /** A name not on the list means the computer's own sound. */
+    notificationSound?: string
+    notificationVolume?: number
     mobile?: boolean
     mobileRelay?: boolean
     language?: LanguageSetting
@@ -993,6 +1033,10 @@ export function updateSettings(
     if (patch[key] === true) next[key] = true
     else delete next[key]
   }
+  if ('terminalBoldBright' in patch) {
+    if (patch.terminalBoldBright === false) next.terminalBoldBright = false
+    else delete next.terminalBoldBright
+  }
   if ('terminalCursorBlink' in patch) {
     if (patch.terminalCursorBlink === false) next.terminalCursorBlink = false
     else delete next.terminalCursorBlink
@@ -1052,6 +1096,15 @@ export function updateSettings(
     if (choice === false || choice === 'sound') next[key] = choice
     else delete next[key]
   }
+  if ('notificationSound' in patch) {
+    if (isNotificationSound(patch.notificationSound)) next.notificationSound = patch.notificationSound
+    else delete next.notificationSound
+  }
+  if ('notificationVolume' in patch) {
+    const volume = cleanNotificationVolume(patch.notificationVolume)
+    if (volume === undefined) delete next.notificationVolume
+    else next.notificationVolume = volume
+  }
   if ('terminalClipboardWrites' in patch) {
     if (patch.terminalClipboardWrites === false) next.terminalClipboardWrites = false
     else delete next.terminalClipboardWrites
@@ -1095,6 +1148,11 @@ export function updateSettings(
     const hours = browserIdleHours(patch.browserIdleHours)
     if (hours === undefined) delete next.browserIdleHours
     else next.browserIdleHours = hours
+  }
+  if ('browserDefaultZoom' in patch) {
+    const zoom = browserDefaultZoom(patch.browserDefaultZoom)
+    if (zoom === undefined) delete next.browserDefaultZoom
+    else next.browserDefaultZoom = zoom
   }
   if ('browserProfiles' in patch || 'browserProfile' in patch) {
     const profiles = 'browserProfiles' in patch ? validBrowserProfiles(patch.browserProfiles) : next.browserProfiles
@@ -1341,6 +1399,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (padding !== undefined && padding !== TERMINAL_PADDING.default) settings.terminalPadding = padding
   if (r.terminalCursor === 'bar' || r.terminalCursor === 'underline') settings.terminalCursor = r.terminalCursor
   if (r.terminalCursorBlink === false) settings.terminalCursorBlink = false
+  if (r.terminalBoldBright === false) settings.terminalBoldBright = false
   if (r.editorWordWrap === false) settings.editorWordWrap = false
   if (r.editorMinimap === true) settings.editorMinimap = true
   if (r.editorFinalNewline === true) settings.editorFinalNewline = true
@@ -1377,6 +1436,9 @@ export function parseSettings(raw: unknown): AppSettings {
   if (repositoryPreferences) settings.repositoryPreferences = repositoryPreferences
   if (isKeepAwakeMode(r.keepAwake) && r.keepAwake !== DEFAULT_KEEP_AWAKE) settings.keepAwake = r.keepAwake
   if (r.notifyFinished === false || r.notifyFinished === 'sound') settings.notifyFinished = r.notifyFinished
+  if (isNotificationSound(r.notificationSound)) settings.notificationSound = r.notificationSound
+  const notificationVolume = cleanNotificationVolume(r.notificationVolume)
+  if (notificationVolume !== undefined) settings.notificationVolume = notificationVolume
   if (r.terminalClipboardWrites === false) settings.terminalClipboardWrites = false
   if (r.terminalYenBackslash === true) settings.terminalYenBackslash = true
   if (r.sendWithModifierEnter === true) settings.sendWithModifierEnter = true
@@ -1392,6 +1454,8 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.cleanBrowserUserAgent === true) settings.cleanBrowserUserAgent = true
   const hours = browserIdleHours(r.browserIdleHours)
   if (hours !== undefined) settings.browserIdleHours = hours
+  const zoom = browserDefaultZoom(r.browserDefaultZoom)
+  if (zoom !== undefined) settings.browserDefaultZoom = zoom
   const browserProfiles = validBrowserProfiles(r.browserProfiles)
   if (browserProfiles) {
     settings.browserProfiles = browserProfiles

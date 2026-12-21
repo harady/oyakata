@@ -45,19 +45,16 @@ function readReplies(): Record<string, string> {
   return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {}
 }
 
-// Also kept in memory: storage can be full or unavailable.
-const replyNow = new Map<string, string>()
+// Replies the storage did not take (full or unavailable): kept for this window only. Otherwise
+// the storage is read each time, as another window may have changed it.
+const unsavedReplies = new Map<string, string>()
 // A message on its way: until it has gone or come back, what it replies to is not changed, so a
 // message that could not go comes back with its own quote.
 const sendingDrafts = new Set<string>()
 
 export function draftReply(sessionId: string): string {
-  const kept = replyNow.get(sessionId)
-  if (kept !== undefined) return kept
-  const stored = readReplies()[sessionId]
-  const excerpt = typeof stored === 'string' ? stored : ''
-  replyNow.set(sessionId, excerpt)
-  return excerpt
+  const excerpt = unsavedReplies.get(sessionId) ?? readReplies()[sessionId]
+  return typeof excerpt === 'string' ? excerpt : ''
 }
 
 export function isReplyLocked(sessionId: string): boolean {
@@ -71,11 +68,12 @@ export function setDraftSending(sessionId: string, sending: boolean): void {
 }
 
 export function saveDraftReply(sessionId: string, excerpt: string): void {
-  replyNow.set(sessionId, excerpt)
+  unsavedReplies.delete(sessionId)
   const replies = readReplies()
   if (excerpt) replies[sessionId] = excerpt
   else delete replies[sessionId]
   saveJson(REPLIES_KEY, replies)
+  if (draftReply(sessionId) !== excerpt) unsavedReplies.set(sessionId, excerpt)
   queueingListeners.tell()
 }
 
