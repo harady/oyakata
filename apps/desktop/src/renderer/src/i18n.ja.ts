@@ -850,6 +850,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Copy message name': '宛名をコピー',
   'Copy branch name': 'ブランチ名をコピー',
   'Switch branch': 'ブランチを切り替え',
+  'How to show the change': '変更の表示方法',
   'Search or create a branch…': 'ブランチを検索または作成…',
   'Create and switch to "{name}"': '「{name}」を作成して切り替え',
   'Checked out in another worktree': '別のワークツリーでチェックアウト中',

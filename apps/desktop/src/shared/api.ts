@@ -536,6 +536,9 @@ export type RepositoryDraftResult = { ok: true; draft: RepositoryDraft } | { ok:
 /** A drafted commit message (`message`) or pull request text (`title`, `body`), for the person to edit. */
 export type ChangesTextDraftResult = { ok: true; message?: string; title?: string; body?: string } | { ok: false; error: string }
 export type PullRequestDraftResult = { ok: true; draft: PullRequestDraft } | { ok: false; error: string }
+/** A page to show (closed with closeHtmlPreview), null where the file does not exist, or 'unavailable'. */
+export type ChangePreviewSide = { token: string; url: string } | null | 'unavailable'
+export interface ChangePreviews { revision: string; before: ChangePreviewSide; after: ChangePreviewSide }
 /** `inUse`: held by another worktree of the repository. `remote`: only a remote has it yet. */
 export interface CheckoutBranches { current: string | undefined; local: string[]; remote: string[]; inUse: string[] }
 /** `detail` is what git said. The error `agents-at-work` asks for a confirmation. */
@@ -883,6 +886,9 @@ export interface OyakataApi {
   unwatchFolder(folder: string): void
   onFolderChanged(listener: (folder: string) => void): () => void
   documentImage(document: string, ref: string): Promise<string | null>
+  /** The pages before and after a changed HTML file, or 'unchanged' when they are still `known`. */
+  openChangePreviews(folder: string, group: ChangeGroup, path: string, oldPath: string | undefined, scope: import('@oyakata/core').UncommittedScope | undefined,
+    comparison: ChangesComparison | undefined, known: string | undefined): Promise<ChangePreviews | 'unchanged' | null>
   openHtmlPreview(path: string): Promise<{ token: string; url: string } | null>
   /** Keeps a figure's page where a preview tab can open it: the file's path, or null when it is too large. */
   saveHtmlFigure(document: string, title?: string): Promise<string | null>

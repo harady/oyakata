@@ -975,6 +975,62 @@ try {
     await page.getByRole('tab', { name: 'In the worktree' }).isVisible()))
   await page.getByRole('button', { name: 'Close tab Preview of preview.html' }).click()
   await page.getByRole('tab', { name: 'In the worktree' }).click()
+  // The same change drawn as pages, before and after side by side.
+  git(tree, 'add', 'preview.html')
+  git(tree, 'commit', '-q', '-m', 'page', '--', 'preview.html')
+  writeFileSync(join(tree, 'preview.html'), '<title>Page before</title><h1>Before</h1>\n')
+  git(tree, 'commit', '-q', '-m', 'titled page', '--', 'preview.html')
+  writeFileSync(join(tree, 'preview.html'), '<title>Page after</title><h1>After</h1>\n')
+  const titles = () => app.evaluate(({ webContents }) =>
+    webContents.getAllWebContents().filter((w) => w.getURL().startsWith('oyakata-preview:')).map((w) => w.getTitle()).sort().join(','))
+  check('the list picks up the changed page', await until(page, async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    return (await previewRow.locator('.changes-nums').textContent()).includes('−1')
+  }))
+  if (await previewRow.locator('.changes-file-row').getAttribute('aria-expanded') !== 'true') await previewRow.locator('.changes-file-row').click()
+  await previewRow.getByRole('button', { name: 'Preview', exact: true }).click()
+  check('a changed HTML file is drawn before and after side by side',
+    await until(page, async () => (await titles()) === 'Page after,Page before'), await titles())
+  await shot('changes-html-comparison.png', frame)
+  await previewRow.getByRole('button', { name: 'Diff', exact: true }).click()
+  check('and the lines come back', await until(page, async () => (await previewRow.locator('.diff-line').count()) > 0 && (await titles()) === ''))
+  // A moved page is drawn, before the move, with what lay beside it where it was.
+  for (const [folder, color] of [['old', 'rgb(1, 2, 3)'], ['new', 'rgb(4, 5, 6)']]) {
+    mkdirSync(join(tree, folder))
+    writeFileSync(join(tree, folder, 'style.css'), 'body { color: ' + color + ' }\n')
+  }
+  writeFileSync(join(tree, 'old', 'page.html'), '<title>Moved</title><link rel="stylesheet" href="style.css"><p>Same text, line one.</p>\n<p>Line two.</p>\n')
+  git(tree, 'add', 'old', 'new')
+  git(tree, 'commit', '-q', '-m', 'styled page', '--', 'old', 'new')
+  git(tree, 'mv', 'old/page.html', 'new/page.html')
+  // The pages run no script, so what each draws on is asked for as the page would ask for it.
+  const colors = () => app.evaluate(async ({ webContents, session }) => {
+    const viewer = session.fromPartition('oyakata-html-preview')
+    const pages = webContents.getAllWebContents().map((w) => w.getURL()).filter((url) => url.startsWith('oyakata-preview:'))
+    const found = await Promise.all(pages.map(async (url) =>
+      new URL(url).pathname + ' ' + (await (await viewer.fetch(new URL('style.css', url).href)).text()).trim()))
+    return found.sort().join('; ')
+  })
+  const moved = uncommitted.locator('.changes-file', { has: page.getByText('page.html', { exact: true }) })
+  check('the list picks up the moved page', await until(page, async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    return (await moved.count()) === 1 && (await moved.textContent()).includes('Moved')
+  }))
+  await moved.locator('.changes-file-row').click()
+  await moved.getByRole('button', { name: 'Preview', exact: true }).click()
+  check('each side of a moved page uses the styles of its own folder',
+    await until(page, async () => (await colors()) === '/new/page.html body { color: rgb(4, 5, 6) }; /old/page.html body { color: rgb(1, 2, 3) }'), await colors())
+  await shot('changes-html-moved.png', frame)
+  await moved.getByRole('button', { name: 'Diff', exact: true }).click()
+  // Before the first commit there is no page before, which is not one that could not be read.
+  git(nestedRepo, 'checkout', '-q', '--orphan', 'unborn')
+  writeFileSync(join(nestedRepo, 'first.html'), '<title>First</title>\n')
+  git(nestedRepo, 'add', 'first.html')
+  for (const scope of ['all', 'staged']) {
+    const sides = await page.evaluate(([folder, scope]) =>
+      window.oyakata.openChangePreviews(folder, 'uncommitted', 'first.html', undefined, scope, undefined, undefined), [nestedRepo, scope])
+    check('with no commit yet, the page before is absent (' + scope + ')', sides?.before === null && !!sides.after?.url, JSON.stringify(sides))
+  }
   const changedFile = uncommitted.locator('.changes-file', { has: page.getByText('feature.ts', { exact: true }) })
   await changedFile.locator('.changes-file-row').click()
   await changedFile.getByRole('button', { name: 'Open file', exact: true }).click()

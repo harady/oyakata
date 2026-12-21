@@ -4,7 +4,8 @@ import { mkdir, open, readdir, realpath, stat, unlink, writeFile } from 'node:fs
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { app, session, type IpcMain, type WebContents } from 'electron'
 import { insidePath } from '@oyakata/core'
-import { folderOk, sessionFolderHolding } from './changes'
+import { changeSides, folderOk, sessionFolderHolding } from './changes'
+import type { ChangePreviews, ChangePreviewSide } from '../shared/api'
 
 export const HTML_SCHEME = 'oyakata-preview'
 export const HTML_PARTITION = 'oyakata-html-preview'
@@ -13,7 +14,8 @@ const assets: Record<string, string> = {
   '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
   '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.avif': 'image/avif',
 }
-interface Grant { folder: string; document: string; url: string; owner: WebContents; stop: () => void }
+/** `held`: a page served from memory (a side of a change), by the name it has in the folder. */
+interface Grant { folder: string; document: string; held?: { name: string; data: Buffer }; url: string; owner: WebContents; stop: () => void }
 const RELOAD_DELAY_MS = 300
 /** A figure from a chat is kept as a page of its own, in the app's data, so a tab can show it. */
 const FIGURE_MAX_CHARS = 1_000_000
@@ -71,9 +73,13 @@ async function grantPreview(owner: WebContents, path: unknown) {
   if (!insidePath(resourcePath(root, document)) || !/\.html?$/i.test(document) || owner.isDestroyed()) return null
   const documentStat = await stat(document)
   if (!documentStat.isFile() || documentStat.size > MAX_BYTES || owner.isDestroyed()) return null
+  return grant(owner, resourcePath(root, document), (token) => ({ folder, document, stop: watchDocument(token, owner, document) }))
+}
+
+function grant(owner: WebContents, name: string, made: (token: string) => Omit<Grant, 'owner' | 'url'>) {
   const token = randomUUID()
-  const url = HTML_SCHEME + '://' + token + '/' + resourcePath(root, document).split('/').map(encodeURIComponent).join('/')
-  grants.set(token, { folder, document, owner, url, stop: watchDocument(token, owner, document) })
+  const url = HTML_SCHEME + '://' + token + '/' + name.split('/').map(encodeURIComponent).join('/')
+  grants.set(token, { ...made(token), owner, url })
   if (!watched.has(owner)) {
     watched.add(owner)
     const clear = () => {
@@ -87,12 +93,38 @@ async function grantPreview(owner: WebContents, path: unknown) {
   return { token, url }
 }
 
+const htmlPath = (p: unknown): p is string => typeof p === 'string' && insidePath(p) && /\.html?$/i.test(p)
+
+/**
+ * The pages before and after one file's change, each held as it was read and drawn as the preview
+ * draws a file. What a page draws on (styles, pictures) is read from the folder as it is now.
+ * 'unchanged' when both sides still are what `known` named.
+ */
+async function grantChangePreviews(owner: WebContents, folder: unknown, group: unknown, path: unknown, oldPath: unknown,
+  scope: unknown, comparison: unknown, known: unknown): Promise<ChangePreviews | 'unchanged' | null> {
+  const sides = await changeSides(folder, group, path, oldPath, scope, comparison, htmlPath, MAX_BYTES)
+  if (!sides || owner.isDestroyed()) return null
+  const revision = createHash('sha256').update(JSON.stringify([sides.oldName, sides.name, sides.before, sides.after])).digest('hex')
+  if (revision === known) return 'unchanged'
+  // Each under the name it had, so a moved page finds its styles and pictures where it was.
+  const page = (name: string, data: string | null): ChangePreviewSide => data === null || data === 'unavailable' ? data
+    : grant(owner, name, () => ({ folder: sides.folder, document: '', held: { name, data: Buffer.from(data, 'base64') }, stop: () => {} }))
+  return { revision, before: page(sides.oldName, sides.before), after: page(sides.name, sides.after) }
+}
+
+const pageResponse = (data: Uint8Array<ArrayBuffer>, type: string) => new Response(data, { headers: {
+  'Content-Type': type,
+  'Content-Security-Policy': "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'X-Content-Type-Options': 'nosniff',
+} })
+
 async function serve(request: Request): Promise<Response> {
   const url = new URL(request.url)
   const grant = grants.get(url.hostname)
   if (request.method !== 'GET' || !grant || !(folderOk(grant.folder) || grant.folder === figuresFolder())) return new Response(null, { status: 403 })
   const path = decodeURIComponent(url.pathname.slice(1))
   if (!insidePath(path) || /[:\\]/.test(path)) return new Response(null, { status: 403 })
+  if (grant.held && path === grant.held.name) return pageResponse(new Uint8Array(grant.held.data), 'text/html')
   const root = await realpath(grant.folder)
   const real = await realpath(resolve(root, path))
   if (!insidePath(resourcePath(root, real))) return new Response(null, { status: 403 })
@@ -109,16 +141,14 @@ async function serve(request: Request): Promise<Response> {
       if (!bytesRead) break
       offset += bytesRead
     }
-    return new Response(data.subarray(0, offset), { headers: {
-      'Content-Type': type,
-      'Content-Security-Policy': "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-      'X-Content-Type-Options': 'nosniff',
-    } })
+    return pageResponse(data.subarray(0, offset), type)
   } finally { await file.close() }
 }
 
 export function registerHtmlPreview(ipc: IpcMain): void {
   ipc.handle('html-preview:open', (event, path: unknown) => grantPreview(event.sender, path).catch(() => null))
+  ipc.handle('html-preview:open-change', (event, folder, group, path, oldPath, scope, comparison, known) =>
+    grantChangePreviews(event.sender, folder, group, path, oldPath, scope, comparison, known).catch(() => null))
   ipc.handle('html-preview:save-figure', (_event, document: unknown, title: unknown) => saveFigure(document, title).catch(() => null))
   ipc.on('html-preview:close', (event, token: unknown) => {
     if (typeof token === 'string' && grants.get(token)?.owner === event.sender) dropGrant(token)
