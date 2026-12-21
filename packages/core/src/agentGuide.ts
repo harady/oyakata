@@ -46,8 +46,8 @@ holds, and \`oyakata status\` checks that the app answers.
     oyakata workbench add "<workbench>" --session "<name or ID>" [--session ...]
 
 Makes a workbench with those sessions, or shows more sessions on one (up to 12 at once); one that
-is there already stays. The person's screen does not change, and a session that may do more than
-you is not moved. Nothing is taken off a workbench.
+is there already stays. The person's screen does not change. If this session runs commands without
+asking, it cannot move a session that may do more than it may. Nothing is taken off a workbench.
 
 ## Send another session a message
 
