@@ -1,9 +1,9 @@
 import { app } from 'electron'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { acpAgentArgs, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, FOLDER_NOT_TRUSTED, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, type ClaudeStreamEvent } from '@oyakata/core'
+import { allowsSkippingPermissions, claudeWordsSkipPermissions, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, FOLDER_NOT_TRUSTED, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, type ClaudeStreamEvent } from '@oyakata/core'
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
 import { forgetApprovalAgent, pendingApprovals, releaseSession } from './approvals'
@@ -84,6 +84,23 @@ export function createSessionRuntime() {
     return { ok: true, statusSource }
   }
 
+  /**
+   * Claude Code whose command would start it in Bypass permissions, when Settings forbid that, is
+   * not started: its pane says why. The mode it reports once running is checked too (see App.tsx),
+   * for what its words cannot show (a script that adds the flag, say).
+   */
+  function startForbidden(req: SpawnRequest, words: readonly string[], cwd: string): boolean {
+    if (req.vendor !== 'claude' || allowsSkippingPermissions(savedSettings())) return false
+    const read = (value: string): unknown => {
+      try {
+        return JSON.parse(value.trim().startsWith('{') ? value : readFileSync(resolve(cwd, value), 'utf8'))
+      } catch {
+        return undefined
+      }
+    }
+    return claudeWordsSkipPermissions(words, read)
+  }
+
   /** Starts a session's terminal (see sessionHost.ts). */
   async function startTerminal(req: SpawnRequest): Promise<SpawnReply> {
     // A session runs in its folder or not at all: never in another one (the home folder), where
@@ -95,6 +112,12 @@ export function createSessionRuntime() {
     await hookSetup.oldSettingsCleared
     const { command: hooked, statusSource } = withStatusHooks(req)
     const command = withAgentGuide(hooked, req)
+    // Read with the settings file Oyakata adds: the last --settings is the one that holds.
+    if (startForbidden(req, commandWords(command), cwd)) {
+      removeHookSettings(req.sessionId)
+      claudeSessions.delete(req.sessionId)
+      return { ok: false, error: SKIPPING_NOT_ALLOWED }
+    }
     // The user's own variables for this agent, under the app's (its command, the terminal's).
     const env = { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)), ...terminalEnv(app.getVersion()) }
     const stopped = stops.get(req.sessionId) ?? 0
@@ -189,9 +212,17 @@ export function createSessionRuntime() {
       const showThinking = claudeShowsThinking(version)
       // The next message it predicts, unless turned off in Settings (an older one refuses the option).
       const promptSuggestions = suggestsPrompts(savedSettings()) && claudeOffersSuggestions(version)
+      const streamArgs = claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), ...(mcpConfigFile ? { mcpConfigFile } : {}), ...(hookSetup.guidePluginDir && hookSetup.cliBinDir ? { pluginDir: hookSetup.guidePluginDir } : {}), showThinking, promptSuggestions })
+      // Read as it would start: the command's words, then the mode chosen and its settings file
+      // (the last --settings and the last mode are the ones that hold).
+      if (startForbidden(req, [...commandWords(base), ...streamArgs], req.cwd)) {
+        removeHookSettings(req.sessionId)
+        claudeSessions.delete(req.sessionId)
+        return { ok: false, error: SKIPPING_NOT_ALLOWED }
+      }
       const p = await spawnPipe(req.sessionId, {
         file,
-        args: [...args, ...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), ...(mcpConfigFile ? { mcpConfigFile } : {}), ...(hookSetup.guidePluginDir && hookSetup.cliBinDir ? { pluginDir: hookSetup.guidePluginDir } : {}), showThinking, promptSuggestions })],
+        args: [...args, ...streamArgs],
         cols: 0,
         rows: 0,
         cwd: req.cwd,

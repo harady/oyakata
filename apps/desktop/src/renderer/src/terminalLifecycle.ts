@@ -8,6 +8,7 @@ import {
   windowsShellPreset,
   folderTrustedHere,
   FOLDER_NOT_TRUSTED,
+  SKIPPING_NOT_ALLOWED,
   windowsShellCommand,
   conversationIdFromHook,
   claudeStreamPlan,
@@ -48,7 +49,7 @@ import { notStarted, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnE
 import { wasInterrupted, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
 import { FIRST_MESSAGE_TIMEOUT_MS, sendWhenReady } from './terminalFirstMessage'
 import { sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
-import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo } from './terminalStores'
+import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo, noteStoppedSkipping } from './terminalStores'
 import { clearHoveredFor } from './terminalLinks'
 import { replaying } from './terminalScreen'
 import { screenChanged, drawOutput, drawExit, followSize, safeFit, makeDrawing, openTerminal } from './terminalDrawing'
@@ -334,7 +335,9 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     if (res.previewUrl && e.status !== 'exited') preview?.onStarted(res.previewUrl)
   } else {
     if (res.error?.startsWith('The folder is not there')) refusedForFolder.add(session.id)
-    d.term.write(`\x1b[31m${t('Could not start: {error}', { error: res.error })}\x1b[0m\r\n`)
+    // Not started for the mode its command would start it in: its chip says so too.
+    if (res.error === SKIPPING_NOT_ALLOWED) noteStoppedSkipping(session.id)
+    d.term.write(`\x1b[31m${t('Could not start: {error}', { error: res.error === SKIPPING_NOT_ALLOWED ? t(SKIPPING_NOT_ALLOWED) : res.error })}\x1b[0m\r\n`)
     // What to do next. A folder that is not there has its own page, without Restart; a start that
     // was stopped or replaced needs nothing.
     if (!refusedForFolder.has(session.id) && !/^(Stopped before it started|Started again)/.test(res.error ?? '')) {
@@ -422,6 +425,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     return
   }
   untrusted.delete(session.id)
+  if (res.error === SKIPPING_NOT_ALLOWED) noteStoppedSkipping(session.id)
   e.exitError = res.error
   notStarted(session.id)
 }
