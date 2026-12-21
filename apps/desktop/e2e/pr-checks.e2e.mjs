@@ -233,11 +233,11 @@ try {
   await linkDialog.getByRole('textbox').fill('#8')
   await linkDialog.getByRole('textbox').press('Enter')
   check('linking #8 shows it for the session instead of the one its branch finds', await until(page, async () => (await prBadge.getAttribute('aria-label'))?.startsWith('Pull request #8') === true), await prBadge.getAttribute('aria-label'))
-  check('the link is saved with the session', await until(page, async () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_loader')?.worktree?.pullRequest === 8))
+  check('the link is saved with the session', await until(page, async () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_loader')?.existingWorktree?.pullRequest === 8))
   await row.click({ button: 'right' })
   await sessionMenu.getByText('Use the pull request of its branch', { exact: true }).click()
   check('letting it go brings back the one found by the branch', await until(page, async () => (await prBadge.getAttribute('aria-label'))?.startsWith('Pull request #7') === true), await prBadge.getAttribute('aria-label'))
-  check('and the link is gone from what is saved', await until(page, async () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_loader')?.worktree?.pullRequest === undefined))
+  check('and the link is gone from what is saved', await until(page, async () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_loader')?.existingWorktree?.pullRequest === undefined))
 
   // Its list: failing and running first.
   await mark.click()
