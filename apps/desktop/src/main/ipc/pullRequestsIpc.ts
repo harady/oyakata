@@ -1,11 +1,12 @@
 import type { IpcMain } from 'electron'
 import { openUrl } from '../outsideApp'
-import { autoMergePullRequest, changePullRequestState, fixChecksText, githubBudget, githubIssues, listPullRequestReviewComments, mergePullRequest, pullRequestActivity, pullRequestCheckLog, pullRequestChecks, pullRequestMergeView, pullRequestPage, pullRequestParts, pullRequestReviewActor, pullRequestReviewers, projectPullRequests, pullRequestsOf, requestPullRequestReviewers, writePullRequestReviewComment } from '../pullRequests'
+import { autoMergePullRequest, changePullRequestState, fixChecksText, githubBudget, githubIssues, listPullRequestReviewComments, mergePullRequest, pullRequestActivity, pullRequestCheckLog, pullRequestChecks, pullRequestMergeView, pullRequestPage, pullRequestParts, pullRequestReviewActor, pullRequestReviewers, projectPullRequests, pullRequestsOf, pullRequestToTie, requestPullRequestReviewers, writePullRequestReviewComment } from '../pullRequests'
 
 export function registerPullRequestsIpc(ipcMain: IpcMain): void {
   // The pull requests of the sessions' branches (see pullRequests.ts). The page opened is the
   // one the app looked up itself, never an address from the page.
-  ipcMain.handle('pr:list', (_e, roots: unknown) => pullRequestsOf(Array.isArray(roots) ? roots : []))
+  ipcMain.handle('pr:list', (_e, roots: unknown, links: unknown) => pullRequestsOf(Array.isArray(roots) ? roots : [], links))
+  ipcMain.handle('pr:tie-check', (_e, root: unknown, text: unknown) => pullRequestToTie(root, text))
   // The checks (CI) of sessions' pull requests, and the message asking an agent to fix the failing ones.
   ipcMain.handle('pr:checks', (_e, items: unknown) => pullRequestChecks(items))
   ipcMain.handle('pr:review-comments', (_e, root, number) => listPullRequestReviewComments(root, number))

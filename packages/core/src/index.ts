@@ -824,6 +824,18 @@ export function applyClaudeTitle(state: AppState, id: string, raw: string): AppS
 }
 
 /** Sets what a session is doing now (`oyakata session note`), or takes it away (an empty note). */
+/** Ties a pull request (by number) to a session by hand, or with `null` lets its branch find one again. */
+export function setSessionPullRequest(state: AppState, id: string, number: number | null): AppState {
+  return {
+    ...state,
+    sessions: state.sessions.map((s) => {
+      if (s.id !== id || !s.worktree) return s
+      const { pullRequest: _old, ...tree } = s.worktree
+      return { ...s, worktree: number === null ? tree : { ...tree, pullRequest: number } }
+    }),
+  }
+}
+
 export function setSessionNote(state: AppState, id: string, note: string): AppState {
   const clean = cleanNote(note)
   return {
