@@ -33,6 +33,26 @@ test('session announcements batch changes once, even with notifications off, and
   assert.deepEqual(batches, [[finished, question], [finished]])
 })
 
+test('a muted project is not notified of, in a worktree of it too', () => {
+  const told: string[] = []
+  startAttention({
+    looking: () => false, changed: () => {}, language: () => 'en',
+    notify: (note) => told.push(note.sessionId), sound: () => told.push('sound'), push: (note) => told.push(`phone ${note.sessionId}`),
+  })
+  const tree = { root: '/code/quiet', path: '/code/trees/quiet-a', branch: 'a' }
+  noteState({
+    sessions: [
+      { id: 'muted', vendor: 'claude', cwd: '/code/quiet' },
+      { id: 'muted-tree', vendor: 'claude', cwd: tree.path, existingWorktree: tree },
+      { id: 'heard', vendor: 'claude', cwd: '/code/loud' },
+    ],
+    settings: { repositoryPreferences: [{ folder: '/code/quiet', muted: true }] },
+  })
+  for (const id of ['muted', 'muted-tree', 'heard']) noteStatus(id, 'working', 'needs-approval')
+  assert.deepEqual(told, ['phone heard', 'heard'])
+  assert.deepEqual(['muted', 'muted-tree', 'heard'].filter((id) => !attentionMarks().unread.includes(id)), [])
+})
+
 test('announcements skip restored, automatic, visible and superseded turns', ({ mock }) => {
   mock.timers.enable({ apis: ['setTimeout'] })
   const batches: unknown[] = []

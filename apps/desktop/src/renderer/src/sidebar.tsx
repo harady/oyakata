@@ -76,7 +76,7 @@ import { ScheduledTaskLinks } from './scheduled'
 import { BotFace, botStopText, useBotWakes } from './bots'
 import { resetTimeText } from './usageLimit'
 import { SubagentDialog } from './subagentDialog'
-import { AttentionBadge, AttentionDot, ClockIcon, ListIcon, PinIcon, PlusIcon, PullRequestBadge, StatusBadge, WindowIcon } from './badges'
+import { AttentionBadge, AttentionDot, ClockIcon, ListIcon, MutedIcon, PinIcon, PlusIcon, PullRequestBadge, StatusBadge, WindowIcon } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
 import { askToRemove, showsChat } from './appHelpers'
 import { DRAG_TYPE } from './appTypes'
@@ -477,6 +477,8 @@ function SidebarLists(props: {
   // The pinned projects first; the archived ones leave the list and are under Archived. One with a session
   // started since it was archived comes back, and is taken off the shelf below.
   const shelvable = (g: { key: string; label: string; detail?: string }) => g.label !== '' && !!g.detail && g.key !== NO_PROJECT_KEY
+  const muted = (g: { detail?: string }) => !!g.detail && repositoryPreference(props.state.settings, g.detail, window.oyakata.platform)?.muted === true
+  const toggleMuted = (g: { detail?: string }) => props.update((s) => setRepositoryPreference(s, g.detail!, { muted: muted(g) ? undefined : true }, window.oyakata.platform))
   // Whether a project comes back is judged on the whole project, whatever a filter hides: a session of it
   // that runs again (resumed under its old id) brings it back too.
   const comingBack = listView.groupBy === 'folder' && Object.keys(shelf.archived).length
@@ -1076,6 +1078,7 @@ function SidebarLists(props: {
                       >
                         <span className={`project-name${listView.groupBy === 'folder' && g.sessions.some((s) => s.worktree && s.unread) ? ' unread' : ''}`}>{heading}</span>
                         {shelf.pinned.includes(g.key) && shelvable(g) && <PinIcon />}
+                        {shelvable(g) && muted(g) && <MutedIcon />}
                         <span className="chevron" aria-hidden="true">
                           {folded ? '›' : '⌄'}
                         </span>
@@ -1388,6 +1391,7 @@ function SidebarLists(props: {
           label={menuProject.label}
           actions={[
             { label: t(shelf.pinned.includes(menuProject.key) ? 'Unpin' : 'Pin to the top'), run: () => changeShelf((latest) => setProjectPinned(latest, menuProject.key, !shelf.pinned.includes(menuProject.key))) },
+            { label: t(muted(menuProject) ? 'Unmute notifications' : 'Mute notifications'), run: () => toggleMuted(menuProject) },
             { label: t('Archive'), run: () => archiveGroup(menuProject) },
           ]}
           onClose={closeProjectMenu}
