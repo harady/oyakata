@@ -134,7 +134,7 @@ export function ChatView(props: {
   // Text selected in a reply is offered to the message box as a quote (see QuoteOffer).
   const addQuote = useRef<((quote: string) => void) | null>(null)
   const startReply = useRef<((sent: string) => void) | null>(null)
-  const replyTo = useCallback((sent: string) => startReply.current?.(sent), [])
+  const replyTo = useMemo(() => ({ sessionId: session.id, start: (sent: string) => startReply.current?.(sent) }), [session.id])
   const quote = (text: string) => {
     window.getSelection()?.removeAllRanges()
     addQuote.current?.(formatChatQuote(text))

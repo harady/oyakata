@@ -41,7 +41,7 @@ import { AttachmentList, type PendingAttachment } from './attachments'
 import { ChatLocation } from './chatContexts'
 import { openFile } from './files'
 import { ApprovalCard, PlanCard, QuestionCard, TaskPanel, TerminalModelChoice, useTerminalSelector } from './chatCards'
-import { CHAT_DRAFT_EVENT, draftCaret, draftReply, draftText, isDraftQueueing, saveDraftReply, saveDraftText, setDraftCaret, setDraftQueueing, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
+import { CHAT_DRAFT_EVENT, draftCaret, draftReply, draftText, isDraftQueueing, isReplyLocked, saveDraftReply, saveDraftText, setDraftCaret, setDraftQueueing, setDraftSending, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
 import { CopyTextButton, MessageText } from './chatMarkdown'
 import { chatTerminal, FORK_CHAT_EVENT, OPEN_CHIP_EVENT, phoneCan } from './chatTerminal'
 import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
@@ -164,11 +164,9 @@ export function Composer(props: {
     saveDraftText(session.id, value)
   }
   /** The words quoted by the reply being written, or ''. */
-  const [reply, setReplyState] = useState(() => draftReply(session.id))
-  const setReply = (excerpt: string) => {
-    setReplyState(excerpt)
-    saveDraftReply(session.id, excerpt)
-  }
+  const reply = useSyncExternalStore(subscribeQueueing, () => draftReply(session.id))
+  const setReply = (excerpt: string) => saveDraftReply(session.id, excerpt)
+  const replyLocked = useSyncExternalStore(subscribeQueueing, () => isReplyLocked(session.id))
   const [failed, setFailed] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
   useHalfPane(ref)
@@ -398,7 +396,6 @@ export function Composer(props: {
       const value = draftText(session.id)
       typedInBox(session.id)
       setTextState(value)
-      setReplyState(draftReply(session.id))
       if (update.clearAttachments) return
       const caret = update.caret ?? value.length
       pickerCaretAt(caret)
@@ -416,6 +413,7 @@ export function Composer(props: {
   // Kept current after each render, so a quote is added to the draft as it is now.
   useEffect(() => {
     props.startReply.current = (sent: string) => {
+      if (isReplyLocked(session.id)) return
       setReply(replyExcerpt(sent))
       ref.current?.focus()
     }
@@ -511,13 +509,13 @@ export function Composer(props: {
         setFollowUpError(true)
         return
       }
+      if (withReply(reply, text) !== text) saveDraftReply(session.id, '')
       const currentText = ref.current?.value ?? draftText(session.id)
       const current = draftFiles(session.id)
       props.onDiscardAttachments(attachments)
       if (currentText !== text || current.loading || current.files !== attachments) return
       // The draft that went into the queue may now be shown in a different composer.
       saveDraftText(session.id, '')
-      if (withReply(reply, text) !== text) saveDraftReply(session.id, '')
       window.dispatchEvent(new CustomEvent<ChatDraftUpdate>(CHAT_DRAFT_EVENT, { detail: { sessionId: session.id, clearAttachments: true } }))
     } catch {
       setFollowUpError(true)
@@ -663,7 +661,7 @@ export function Composer(props: {
     const giveBack = () => {
       const typed = draftText(session.id)
       setText(typed.trim() ? `${text}\n${typed}` : text)
-      if (replying && !draftReply(session.id)) setReply(reply)
+      if (replying) setReply(reply)
     }
     // The agent takes a message into its own queue and cannot give one back, so while it works the
     // app keeps the message itself: it can be cancelled, and goes when the turn ends or on Steer (Interrupt & send for an agent that takes one turn at a time).
@@ -676,6 +674,7 @@ export function Composer(props: {
         // Its files are copied now, as for one sent now, so the box can be cleared and the copies
         // read when it is handed over.
         sending.current = true
+        setDraftSending(session.id, true)
         let kept = false
         try {
           kept = await sendWithAttachments(session.id, attachments, (prepared) => {
@@ -686,6 +685,7 @@ export function Composer(props: {
           // A copy could not be made.
         } finally {
           sending.current = false
+          setDraftSending(session.id, false)
         }
         if (!kept) {
           giveBack()
@@ -700,6 +700,7 @@ export function Composer(props: {
       return true
     }
     sending.current = true
+    setDraftSending(session.id, true)
     setText('')
     if (replying) setReply('')
     let accepted = false
@@ -710,6 +711,7 @@ export function Composer(props: {
       // A copy could not be opened or the session ended before the send arrived.
     } finally {
       sending.current = false
+      setDraftSending(session.id, false)
     }
     if (accepted) {
       forgetUnsent(session.id)
@@ -1152,7 +1154,7 @@ export function Composer(props: {
             <span className="composer-reply-words" title={reply}>
               <b>{t('Replying to your message')}</b> <span dir="auto">{reply.split('\n').find((line) => line.trim())}</span>
             </span>
-            <button type="button" aria-label={t('Cancel reply')} title={t('Cancel reply')} onClick={() => { setReply(''); ref.current?.focus() }}>×</button>
+            <button type="button" disabled={replyLocked} aria-label={t('Cancel reply')} title={t('Cancel reply')} onClick={() => { setReply(''); ref.current?.focus() }}>×</button>
           </div>
         )}
         <AttachmentList attachments={attachments} onRemove={props.onRemoveAttachment} warning={pictureWarning}

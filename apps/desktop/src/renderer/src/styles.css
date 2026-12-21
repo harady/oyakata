@@ -931,6 +931,8 @@ button.p-branch:hover { text-decoration: underline; }
 .chat-user:hover .chat-rewind-button, .chat-rewind.open .chat-rewind-button, .chat-rewind-button:focus-visible { opacity: 1; }
 .chat-rewind-button:hover:not(:disabled) { background: var(--off-soft); color: var(--ink); }
 .chat-rewind-button:disabled { cursor: default; }
+/* No pointer to bring it up on a touch screen: Reply shows. */
+@media (hover: none) { .chat-reply-button { opacity: 1; } }
 /* Leave room for Jump to the latest when the editor opens near the bottom. */
 .chat-edit { scroll-margin-block-end: 48px; box-sizing: border-box; width: min(560px, 100%); padding: 10px 12px; background: var(--side); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; }
 .chat-edit-label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 8px; }

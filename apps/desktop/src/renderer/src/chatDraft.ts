@@ -45,16 +45,38 @@ function readReplies(): Record<string, string> {
   return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {}
 }
 
+// Also kept in memory: storage can be full or unavailable.
+const replyNow = new Map<string, string>()
+// A message on its way: until it has gone or come back, what it replies to is not changed, so a
+// message that could not go comes back with its own quote.
+const sendingDrafts = new Set<string>()
+
 export function draftReply(sessionId: string): string {
-  const excerpt = readReplies()[sessionId]
-  return typeof excerpt === 'string' ? excerpt : ''
+  const kept = replyNow.get(sessionId)
+  if (kept !== undefined) return kept
+  const stored = readReplies()[sessionId]
+  const excerpt = typeof stored === 'string' ? stored : ''
+  replyNow.set(sessionId, excerpt)
+  return excerpt
+}
+
+export function isReplyLocked(sessionId: string): boolean {
+  return sendingDrafts.has(sessionId) || queueingDrafts.has(sessionId)
+}
+
+export function setDraftSending(sessionId: string, sending: boolean): void {
+  if (sending) sendingDrafts.add(sessionId)
+  else sendingDrafts.delete(sessionId)
+  queueingListeners.tell()
 }
 
 export function saveDraftReply(sessionId: string, excerpt: string): void {
+  replyNow.set(sessionId, excerpt)
   const replies = readReplies()
   if (excerpt) replies[sessionId] = excerpt
   else delete replies[sessionId]
   saveJson(REPLIES_KEY, replies)
+  queueingListeners.tell()
 }
 
 export function draftText(sessionId: string): string {
