@@ -157,6 +157,13 @@ function browserIdleHours(value: unknown): number | undefined {
   return BROWSER_IDLE_HOURS.find(hours => hours === value && hours !== DEFAULT_BROWSER_IDLE_HOURS)
 }
 
+/** The zooms a page of the built-in browser steps through, and the choices for the one it starts at. */
+export const BROWSER_ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5] as const
+
+function browserDefaultZoom(value: unknown): number | undefined {
+  return BROWSER_ZOOM_STEPS.find(zoom => zoom === value && zoom !== 1)
+}
+
 /** A browser profile besides the built-in one: its own cookies, site storage and cache. */
 export interface BrowserProfile {
   id: string
@@ -240,6 +247,8 @@ export interface AppSettings {
   cleanBrowserUserAgent?: true
   /** Hours before releasing an idle browser page. Zero disables it, missing means four. */
   browserIdleHours?: number
+  /** The zoom a page of the built-in browser starts at. Missing means 1 (100%). */
+  browserDefaultZoom?: number
   /** Extra browser profiles (cookies and site storage kept apart). The first, built-in one is not listed. Missing means only that one. */
   browserProfiles?: BrowserProfile[]
   /** The profile new browser tabs, and the tabs agents open, use. Missing means the built-in one. */
@@ -903,6 +912,7 @@ export function updateSettings(
     terminalUrlClick?: 'menu' | NonNullable<AppSettings['terminalUrlClick']>
     cleanBrowserUserAgent?: boolean
     browserIdleHours?: number
+    browserDefaultZoom?: number
     /** Replaces the whole list; empty or missing removes it (and the chosen profile with it). */
     browserProfiles?: BrowserProfile[]
     /** A profile of the list for new tabs; empty or missing means the built-in one. */
@@ -1095,6 +1105,11 @@ export function updateSettings(
     const hours = browserIdleHours(patch.browserIdleHours)
     if (hours === undefined) delete next.browserIdleHours
     else next.browserIdleHours = hours
+  }
+  if ('browserDefaultZoom' in patch) {
+    const zoom = browserDefaultZoom(patch.browserDefaultZoom)
+    if (zoom === undefined) delete next.browserDefaultZoom
+    else next.browserDefaultZoom = zoom
   }
   if ('browserProfiles' in patch || 'browserProfile' in patch) {
     const profiles = 'browserProfiles' in patch ? validBrowserProfiles(patch.browserProfiles) : next.browserProfiles
@@ -1392,6 +1407,8 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.cleanBrowserUserAgent === true) settings.cleanBrowserUserAgent = true
   const hours = browserIdleHours(r.browserIdleHours)
   if (hours !== undefined) settings.browserIdleHours = hours
+  const zoom = browserDefaultZoom(r.browserDefaultZoom)
+  if (zoom !== undefined) settings.browserDefaultZoom = zoom
   const browserProfiles = validBrowserProfiles(r.browserProfiles)
   if (browserProfiles) {
     settings.browserProfiles = browserProfiles

@@ -746,3 +746,13 @@ test('the worktree is remembered for the folder it was started in, and forgotten
   assert.equal(parseState({ ...JSON.parse(JSON.stringify(state)), settings: {} })!.settings?.rememberedWorktrees, undefined)
   assert.deepEqual(parseState({ ...JSON.parse(JSON.stringify(state)), settings: { rememberedWorktrees: ['/a', 3, '', '/a', '/b'] } })!.settings?.rememberedWorktrees, ['/a', '/b'])
 })
+
+test('the built-in browser’s default zoom is one of the steps, and 100% is not kept', () => {
+  const initial = createInitialState()
+  const state = updateSettings(initial, { browserDefaultZoom: 1.25 })
+  assert.equal(parseSettings(state.settings).browserDefaultZoom, 1.25)
+  assert.equal(updateSettings(state, { browserDefaultZoom: 1 }).settings?.browserDefaultZoom, undefined)
+  for (const browserDefaultZoom of [1, 0, 6, 1.2, '1.25', null]) {
+    assert.equal(parseSettings({ browserDefaultZoom }).browserDefaultZoom, undefined)
+  }
+})

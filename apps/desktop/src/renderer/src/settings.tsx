@@ -5,6 +5,7 @@
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from 'react'
 import {
   BROWSER_IDLE_HOURS,
+  BROWSER_ZOOM_STEPS,
   DEFAULT_BROWSER_IDLE_HOURS,
   defaultVendor,
   defaultSessionView,
@@ -150,6 +151,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'browser-links': ['Open web links in', 'Built-in browser'],
     'terminal-url-click': 'Terminal URL clicks',
     'browser-user-agent': ['Browser user agent', 'Built-in browser'],
+    'browser-zoom': ['Default zoom', 'Built-in browser'],
     'browser-memory': ['Memory Saver', 'Built-in browser'],
     'browser-profiles': ['Browser profiles', 'Built-in browser'],
     'browser-cookies': ['Clear browser cookies', 'Built-in browser'],
@@ -594,6 +596,13 @@ function BrowserSettings({ settings, update }: { settings?: AppSettings; update:
           onChange={(e) => update((s) => updateSettings(s, { cleanBrowserUserAgent: e.target.value === 'chromium' }))}>
           <option value="native">{t('Native')}</option>
           <option value="chromium">Chromium</option>
+        </select>
+      </SettingRow>
+      <SettingRow {...settingTarget('browser-zoom')} name={t('Default zoom')} htmlFor="browser-zoom"
+        note={t('The zoom pages open at. A page you zoom keeps its own.')}>
+        <select id="browser-zoom" value={settings?.browserDefaultZoom ?? 1}
+          onChange={(e) => update((s) => updateSettings(s, { browserDefaultZoom: Number(e.target.value) }))}>
+          {BROWSER_ZOOM_STEPS.map(zoom => <option key={zoom} value={zoom}>{t('{percent}%', { percent: Math.round(zoom * 100) })}</option>)}
         </select>
       </SettingRow>
       <SettingRow {...settingTarget('browser-memory')} name={t('Memory Saver')} htmlFor="browser-memory"
