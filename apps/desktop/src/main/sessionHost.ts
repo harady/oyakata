@@ -33,6 +33,7 @@ import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerp
 import { whyReplaced } from '../shared/hostRenewal'
 import { CLI_FROM_MACHINE, openMachineHost, type Replacing } from './machineHost'
 import type { Machine } from './machineStart'
+import { holdOpen } from './wslHold'
 import { copyHostFiles, copyOf, hostPipePath, pruneHostFiles, pruneHostSockets, runtimeFolder, type HostRuntime } from './hostFiles'
 import { hideInLog } from './appLog'
 import { StatusTracker, type TrackedStatus } from '../shared/statusTracker'
@@ -845,6 +846,7 @@ async function reachMachine(key: string, machine: Machine, command: readonly str
     for (const id of untaken) foundStatusListener?.(id, { status: 'exited', source: 'none' })
   }, key)
   machineHosts.set(key, c)
+  holdOpen(machine, hello.pid)
   // Its connect ended (the machine shut down, the network went): so did the connection.
   void run.ended.then(() => stream.destroy())
   return { ok: true }
