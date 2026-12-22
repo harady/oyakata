@@ -64,7 +64,7 @@ test('a conversation is handed on from any agent whose conversation the app read
   const s = (vendor: string, extra: Partial<Session> = {}) => ({ id: 's_a', title: 'A', vendor, cwd: '/w', createdAt: 0, ...extra }) as Session
   const id = { vendorSessionId: '11111111-2222-4333-8444-555555555555' }
   assert.deepEqual(['claude', 'codex', 'grok'].map((v) => [canHandOffNow(s(v)), canHandOffNow(s(v, id))]), [[false, true], [false, true], [false, true]], 'found by its ID once started')
-  assert.equal(canHandOffNow(s('antigravity')), true, "Antigravity's CLI tells no ID: its folder's latest conversation")
+  assert.deepEqual([canHandOffNow(s('antigravity')), canHandOffNow(s('antigravity', id))], [false, true], 'never as its folder\'s latest, which may be another')
   assert.equal(canHandOffNow(s('opencode', id)), false, 'OpenCode in a terminal keeps no conversation the app reads')
   assert.equal(canHandOffNow(s('opencode', { ...id, chatOnly: true })), true, 'its chat, run over ACP, is built by the app')
   assert.equal(canHandOffNow(s('claude', { ...id, draft: true })), false)

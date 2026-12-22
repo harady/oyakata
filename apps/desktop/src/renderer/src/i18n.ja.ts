@@ -2037,6 +2037,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Not in the total or the share': '合計と割合に入れていません',
   'No price': '単価なし',
   'Price not published': '単価が公開されていません',
+  'The conversation of "{title}" cannot be read now, so it was not handed off.': '「{title}」の会話をいま読めないため、引き継ぎませんでした。',
   'Model not recorded': 'モデルの記録なし',
   "Antigravity's prices are not published, so its use is counted in tokens only. Grok Build is not counted: its records do not keep what each request used.":
     'Antigravity は単価が公開されていないため、トークンの数だけを出します。Grok Build は記録に 1 回ごとの使用量が残らないため、数えていません。',

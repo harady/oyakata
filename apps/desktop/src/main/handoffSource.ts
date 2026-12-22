@@ -4,7 +4,7 @@
 // keep what was said, read as `oyakata session read` reads them (sessionRead.ts).
 
 import { open } from 'node:fs/promises'
-import { latestTurnsOf, pastTurnItems, type ChatItem, type Session } from '@oyakata/core'
+import { isValidVendorSessionId, latestTurnsOf, pastTurnItems, type ChatItem, type Session } from '@oyakata/core'
 import { sessionConversationFile } from './sessionConversationFile.ts'
 
 /** How much of the end of a file is read: as much as of Claude Code's and Codex's (chatRead.ts). */
@@ -15,7 +15,10 @@ const TURN_CHARS = 3_000
 
 /** `live`: the conversation of the session's chat run over ACP, while it runs (acpChatItems). */
 export async function handoffSource(session: Session, live: readonly ChatItem[] | null): Promise<{ items: ChatItem[]; path: string | null }> {
-  const found = session.vendor === 'grok' || session.vendor === 'antigravity' ? sessionConversationFile(session) : null
+  // Found by its own ID only: a folder's latest conversation may be another's, and the brief tells
+  // the receiving agent to read the file it names.
+  const byId = (session.vendor === 'grok' || session.vendor === 'antigravity') && isValidVendorSessionId(session.vendorSessionId)
+  const found = byId ? sessionConversationFile(session) : null
   const path = found?.file ?? null
   if (live?.length) return { items: [...live], path }
   if (!found) return { items: [], path: null }

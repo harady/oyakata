@@ -58,6 +58,8 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 const who = process.argv[2]
 const out = join(process.env.OYAKATA_E2E_OUT, who + '.txt')
+// OpenCode's chat has ended: its conversation went with it.
+if (who === 'opencode') process.exit(0)
 if (process.argv.includes('app-server')) {
   const thread = '12345678-1111-4222-8333-0123456789ab'
   const reply = (value) => console.log(JSON.stringify(value))
@@ -97,10 +99,12 @@ writeFileSync(
     sessions: [
       { id: 's_claude', vendor: 'claude', cwd: repo, title: 'Dark mode', createdAt: 0, vendorSessionId: ID },
       { id: 's_grok', vendor: 'grok', cwd: repo, title: 'Search', createdAt: 0, vendorSessionId: GROK_ID },
+      // An OpenCode chat whose conversation is gone with its run: nothing can be handed on from it.
+      { id: 's_opencode', vendor: 'opencode', cwd: repo, title: 'Notes', createdAt: 0, vendorSessionId: 'ses_e2e', view: 'chat', chatOnly: true },
     ],
-    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_claude', tabs: ['s_claude', 's_grok'] } }],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_claude', tabs: ['s_claude', 's_grok', 's_opencode'] } }],
     activeWorkbenchId: 'wb_main',
-    settings: { commands: { claude: `node '${fake}' claude`, codex: `node '${fake}' codex`, grok: `node '${fake}' grok` } },
+    settings: { commands: { claude: `node '${fake}' claude`, codex: `node '${fake}' codex`, grok: `node '${fake}' grok`, opencode: `node '${fake}' opencode` } },
   }),
 )
 
@@ -142,9 +146,9 @@ try {
   await shot('handoff-1-menu.png')
   await sub.getByRole('menuitemradio', { name: 'Codex', exact: true }).click()
 
-  await page.waitForFunction(() => document.querySelectorAll('.pane .tab').length === 3, null, { timeout: 10_000 })
+  await page.waitForFunction(() => document.querySelectorAll('.pane .tab').length === 4, null, { timeout: 10_000 })
   const tabs = await page.locator('.pane .tab').evaluateAll((els) => els.map((e) => e.dataset.vendor + (e.classList.contains('on') ? ' on' : '')))
-  check('Codex opens in a tab after Claude Code, and no pane is split', (await page.locator('.pane').count()) === 1 && tabs.join(',') === 'claude,codex on,grok', tabs.join(','))
+  check('Codex opens in a tab after Claude Code, and no pane is split', (await page.locator('.pane').count()) === 1 && tabs.join(',') === 'claude,codex on,grok,opencode', tabs.join(','))
   const title = await page.locator('.pane .tab.on .tab-title').innerText()
   check('its title says where it came from', title === 'Dark mode → Codex', title)
 
@@ -160,7 +164,7 @@ try {
   check('Claude Code was not sent anything', !existsSync(join(userData, 'claude.txt')))
   await page.waitForTimeout(600)
   const sessions = saved().sessions
-  check('the new session is saved as a chat in the same folder', sessions.length === 3 && sessions[2].vendor === 'codex' && sessions[2].cwd === repo && sessions[2].chatOnly === true)
+  check('the new session is saved as a chat in the same folder', sessions.length === 4 && sessions[3].vendor === 'codex' && sessions[3].cwd === repo && sessions[3].chatOnly === true)
   check('the source conversation file is untouched', readFileSync(transcript, 'utf8') === lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
   await shot('handoff-2-tab.png')
 
@@ -181,6 +185,30 @@ try {
   check('and where Grok Build’s file is', fromGrok.includes(grokFile))
   check('Grok Build was not sent anything', !existsSync(join(userData, 'grok.txt')))
   check('Grok Build’s file is untouched', readFileSync(grokFile, 'utf8').includes('Now cache the results'))
+
+  // From a chat whose conversation cannot be read now: it says so, and opens and sends nothing.
+  await page.waitForFunction(() => document.querySelectorAll('.pane .tab').length === 5, null, { timeout: 10_000 })
+  const sent = briefs()
+  // Shown first, so the tab bar has settled before its menu is opened.
+  await page.locator('.pane .tab[data-vendor="opencode"]').click()
+  await page.waitForTimeout(5_000)
+  // What the app says is kept here instead of shown (a page's alert holds the page).
+  await page.evaluate(() => { window.alert = (m) => { window.__said = String(m) } })
+  await page.locator('.pane .tab[data-vendor="opencode"]').click({ button: 'right' })
+  const emptyHandOff = page.getByRole('menu', { name: 'Tab', exact: true }).getByRole('menuitem', { name: 'Hand off to', exact: true })
+  await emptyHandOff.hover()
+  const emptySub = page.getByRole('menu', { name: 'Hand off to', exact: true })
+  await emptySub.waitFor()
+  const toCodex = emptySub.getByRole('menuitemradio', { name: 'Codex', exact: true })
+  await toCodex.hover()
+  await toCodex.click()
+  const saidDeadline = Date.now() + 15_000
+  let said = ''
+  while (!said && Date.now() < saidDeadline) said = (await page.evaluate(() => window.__said)) ?? (await page.waitForTimeout(200), '')
+  check('an unreadable conversation is not handed off, and the person is told', said.includes('"Notes" cannot be read now'), said)
+  await page.waitForTimeout(1_000)
+  check('no session is opened for it', (await page.locator('.pane .tab').count()) === 5)
+  check('and no brief is sent', briefs() === sent)
 } finally {
   await app.close().catch(() => {})
 }

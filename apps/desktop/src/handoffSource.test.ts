@@ -43,3 +43,40 @@ test("a Grok Build conversation is handed on from its own file: what was said, i
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('an Antigravity conversation is handed on only when it is known by its ID, never as its folder\'s latest', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'oyakata-handoff-agy-'))
+  const was = process.env.OYAKATA_ANTIGRAVITY_HOME
+  const OLD = '22222222-2222-4333-8444-555555555555'
+  const NEW = '33333333-2222-4333-8444-555555555555'
+  try {
+    process.env.OYAKATA_ANTIGRAVITY_HOME = join(root, 'agy')
+    const app = session('antigravity').cwd
+    const logs = (id: string) => join(root, 'agy', 'brain', id, '.system_generated', 'logs')
+    // Two conversations in one folder; the newer is listed as its latest.
+    for (const [id, said] of [[OLD, 'Old answer.'], [NEW, 'New answer.']] as const) {
+      mkdirSync(logs(id), { recursive: true })
+      writeFileSync(join(logs(id), 'transcript.jsonl'), [
+        { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', content: '<USER_REQUEST>\nTranslate the help page\n</USER_REQUEST>' },
+        { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', content: said },
+      ].map((l) => JSON.stringify(l)).join('\n') + '\n')
+    }
+    mkdirSync(join(root, 'agy', 'cache'), { recursive: true })
+    const listed = (id: string, at: number) => ({ summary: { ID: id, Title: '', WorkspaceURIs: [`file:///${app.replace(/\\/g, '/').replace(/^\//, '')}`], AppDataDir: 'antigravity-cli', UpdatedAt: new Date(at).toISOString() } })
+    writeFileSync(join(root, 'agy', 'cache', 'conversation_metadata.json'), JSON.stringify({ conversations: { [OLD]: listed(OLD, 1_000_000), [NEW]: listed(NEW, 2_000_000) } }))
+
+    // No ID: neither the newer conversation's words nor its file.
+    assert.deepEqual(await handoffSource(session('antigravity'), null), { items: [], path: null })
+    const live = [{ kind: 'user' as const, id: 'u', text: 'Only this chat', images: [] }]
+    assert.deepEqual(await handoffSource(session('antigravity'), live), { items: live, path: null }, 'its own chat, with no file of another')
+    // With its ID: its own words and file, the older one here.
+    const own = await handoffSource(session('antigravity', { vendorSessionId: OLD }), null)
+    assert.equal(own.path, join(logs(OLD), 'transcript.jsonl'))
+    assert.deepEqual(own.items.map((i) => ('text' in i ? i.text : '')), ['Translate the help page', 'Old answer.'])
+    assert.equal((await handoffSource(session('antigravity', { vendorSessionId: OLD }), live)).path, join(logs(OLD), 'transcript.jsonl'))
+  } finally {
+    if (was === undefined) delete process.env.OYAKATA_ANTIGRAVITY_HOME
+    else process.env.OYAKATA_ANTIGRAVITY_HOME = was
+    rmSync(root, { recursive: true, force: true })
+  }
+})

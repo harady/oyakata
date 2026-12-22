@@ -460,10 +460,11 @@ export function canHandOffFrom(session: Pick<Session, 'vendor' | 'chatOnly'>): b
 
 /**
  * Whether the conversation can be found now: by its ID, which a session has once its agent started
- * it, or (Antigravity's CLI, which tells none) as the folder's latest.
+ * it. Never as the folder's latest, which may be another's (Antigravity's CLI in a terminal tells
+ * none, so it is not handed on from there).
  */
 export function canHandOffNow(session: Session): boolean {
-  return !session.draft && canHandOffFrom(session) && (!!session.vendorSessionId || session.vendor === 'antigravity')
+  return !session.draft && canHandOffFrom(session) && !!session.vendorSessionId
 }
 
 /**
