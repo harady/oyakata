@@ -12,6 +12,7 @@
 // with no bridge to the app, which opens the page over HTTP, as a phone's browser does.
 
 import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
 import { createServer, get } from 'node:http'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -33,6 +34,8 @@ mkdirSync(work)
 // Docs is in a project of its own, so the phone's list has a heading for each.
 const docsSite = join(userData, 'docs-site')
 mkdirSync(docsSite)
+// A Git repository (with a first commit), so a new session can start in a new worktree of it.
+for (const args of [['init', '-q', '-b', 'main'], ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q', '--allow-empty', '-m', 'first']]) execFileSync('git', args, { cwd: docsSite })
 const port = 20000 + Math.floor(Math.random() * 20000)
 const claudeHome = join(userData, 'claude-home')
 mkdirSync(join(claudeHome, 'projects', 'e2e-project'), { recursive: true })
@@ -507,6 +510,20 @@ try {
   check('and the phone shows it, as its chat', await until(async () => (await phone.locator('.phone-chat').count()) === 1))
   await phone.goBack().catch(() => {})
   check('back goes to the list again', await until(async () => (await phone.locator('.phone-sessions').count()) > 0))
+
+  // In a folder that is in a Git repository, the same page offers a new worktree (off at first); not in another.
+  await phone.getByRole('button', { name: 'New session' }).click()
+  const folderPick = phone.locator('.phone-new-form select').nth(1)
+  check('a folder that is not in a repository offers no worktree', (await phone.locator('.phone-worktree').count()) === 0)
+  await folderPick.selectOption({ label: 'docs-site' })
+  check('one in a repository offers it, off at first', await until(async () => (await phone.locator('.phone-worktree input').count()) === 1 && !(await phone.locator('.phone-worktree input').isChecked()), 20_000))
+  await phone.locator('.phone-worktree input').check()
+  await phone.locator('.phone-new-form textarea').fill('hello in a new worktree')
+  const beforeTree = saved().sessions.length
+  await phone.getByRole('button', { name: 'Start', exact: true }).click()
+  check('started, the session is in a new worktree of that folder', await until(async () => saved().sessions.length === beforeTree + 1 && !!saved().sessions.at(-1)?.worktree && saved().sessions.at(-1)?.cwd !== docsSite, 40_000), JSON.stringify(saved().sessions.at(-1)))
+  await phone.goBack().catch(() => {})
+  await until(async () => (await phone.locator('.phone-sessions').count()) > 0)
 
   // The computer's window closed and folded, a message from the phone still reaches the agent: a
   // window is made again, unseen, to send it. (On Linux closing the window quits the app.)

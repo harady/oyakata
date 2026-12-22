@@ -267,7 +267,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Read conversations in the phone's browser or add the page to your home screen. Rename or unpair phones in Settings.
 - Open **Your turn** to answer a prompt, respond to an item or mark a reply as read. Check the session's file changes and read diffs before answering.
 - The phone lists sessions under a heading for each project once there are two or more.
-- Send a message or start a session in a recently used folder. Claude Code and Codex also accept photos from the phone.
+- Send a message or start a session in a recently used folder; in a folder that is in a Git repository, choose **New worktree** to start in a worktree of its own. Claude Code and Codex also accept photos from the phone.
 - Type `/` for commands, skills and saved quick commands, or `@` for files.
 - For a session without chat, read recent terminal output. On supported versions, tap **Send** to enter a line in the running terminal.
 - Enable notifications to know when an agent needs you even with the page closed. Turn off **Show what it is about** to hide details on the lock screen.
