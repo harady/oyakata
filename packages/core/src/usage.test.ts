@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  antigravityBarWindows,
   CLAUDE_READING_FRESH_MS,
   claudePlanName,
   claudeReadingIsNew,
@@ -350,4 +351,22 @@ test('claude reset times: no year means the next one that comes, in the zone nam
   assert.equal(parseClaudeResetTime('9am (Asia/Tokyo)', now), Date.UTC(2026, 11, 12, 0, 0))
   assert.equal(parseClaudeResetTime('soon', now), null)
   assert.equal(parseClaudeResetTime('Dec 12, 11am (Nowhere/Land)', now), null)
+})
+
+test('the bar shows the Gemini windows; the other group joins only when past normal', () => {
+  const day = 86_400_000
+  const win = (label: string, usedPercent: number) => ({ label, usedPercent, resetsAt: NOW + day })
+  const agy = (...windows: ReturnType<typeof win>[]) => ({ vendor: 'antigravity' as const, state: 'ok' as const, windows, readAt: NOW })
+  const labels = (u: ReturnType<typeof agy>) => antigravityBarWindows(u, NOW).map((w) => w.label)
+  // Gemini 1% against Claude/GPT 2%: Gemini is what the bar shows.
+  assert.deepEqual(labels(agy(win('Gemini · Week', 1), win('Gemini · 5h', 0), win('Claude/GPT · Week', 2), win('Claude/GPT · 5h', 2))), ['Gemini · Week'])
+  // Claude/GPT at 85% is past normal: it is added beside Gemini.
+  assert.deepEqual(labels(agy(win('Gemini · Week', 1), win('Claude/GPT · Week', 85), win('Claude/GPT · 5h', 40))), ['Gemini · Week', 'Claude/GPT · Week'])
+  // The fuller of Gemini's own windows leads.
+  assert.deepEqual(labels(agy(win('Gemini · Week', 10), win('Gemini · 5h', 62))), ['Gemini · 5h'])
+  // No Gemini window readable: the fullest of the rest, as before.
+  assert.deepEqual(labels(agy(win('Claude/GPT · Week', 5), win('Claude/GPT · 5h', 9))), ['Claude/GPT · 5h'])
+  assert.deepEqual(labels(agy()), [])
+  // A Gemini window that has reset no longer counts.
+  assert.deepEqual(labels(agy({ label: 'Gemini · 5h', usedPercent: 90, resetsAt: NOW - 1 }, win('Claude/GPT · Week', 3))), ['Claude/GPT · Week'])
 })

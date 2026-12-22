@@ -250,7 +250,7 @@ try {
   await shot('usage-3-narrow.png')
 
   // Grok Build, once read, with its two windows (the week's credits, the month's spending): the
-  // Antigravity shows the most constrained group, with all its windows inside the panel.
+  // Antigravity shows Gemini's fuller window, and a group past normal beside it, with all its windows inside the panel.
   await narrow('')
   const agy = { vendor: 'antigravity', state: 'ok', readAt: -2 * MIN, windows: [
     { label: 'Gemini · 5h', usedPercent: 25, resetsAt: 90 * MIN },
@@ -279,10 +279,10 @@ try {
   check('the list shows every window', grokRows.join(',') === 'Week,Month', grokRows.join(','))
   check('Grok Build’s plan is shown', (await text(panel.locator('.usage-card[data-vendor="grok"] .usage-plan'))) === 'SuperGrok')
   const agyPart = bar.locator('.usage-vendor[data-vendor="antigravity"]')
-  check('Antigravity follows Used like the other vendors: the tightest group', (await text(agyPart)) === 'Antigravity Claude/GPT ! 88%', await text(agyPart))
-  check('Antigravity has a pace tick and title in the bar', (await agyPart.locator('.usage-tick').count()) === 1 &&
-    (await agyPart.locator('.usage-win').getAttribute('title')) === '88% used · Claude/GPT · Week: 43% elapsed',
-    String(await agyPart.locator('.usage-win').getAttribute('title')))
+  check('Antigravity leads with Gemini and adds the group that is past normal', (await text(agyPart)) === 'Antigravity Gemini 30% Claude/GPT ! 88%', await text(agyPart))
+  check('Antigravity has a pace tick and title in the bar', (await agyPart.locator('.usage-tick').count()) === 2 &&
+    (await agyPart.locator('.usage-win').nth(1).getAttribute('title')) === '88% used · Claude/GPT · Week: 43% elapsed',
+    String(await agyPart.locator('.usage-win').nth(1).getAttribute('title')))
   const agyCard = panel.locator('.usage-card[data-vendor="antigravity"]')
   const agyResets = await agyCard.locator('.usage-reset').allTextContents()
   check('Antigravity detail shows ticks and elapsed percentage for each window',
@@ -294,7 +294,7 @@ try {
   const agyShares = await panel.locator('.usage-card[data-vendor="antigravity"] .usage-pct').allTextContents()
   check('Antigravity detail shows what is used for each group', agyShares.join(',') === '25% used,30% used,45% used,88% used', agyShares.join(','))
   await panel.getByRole('button', { name: 'Left' }).click()
-  check('and follows Left too, in the bar and the list', (await text(agyPart)) === 'Antigravity Claude/GPT 12% left' &&
+  check('and follows Left too, in the bar and the list', (await text(agyPart)) === 'Antigravity Gemini 70% left Claude/GPT 12% left' &&
     (await panel.locator('.usage-card[data-vendor="antigravity"] .usage-pct').allTextContents()).join(',') === '75% left,70% left,55% left,12% left')
   await panel.getByRole('button', { name: 'Used' }).click()
   await panel.getByRole('button', { name: 'Detailed' }).click()
