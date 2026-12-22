@@ -1,0 +1,136 @@
+/* The right sidebar: the files and the changes of the folder of the pane in use. */
+.right-side { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--side); }
+.right-side-resizer { left: -3px; }
+/* A part that failed to draw, in its own place (see errorBoundary.tsx). */
+.render-error { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px; text-align: center; font-size: 13px; color: var(--muted); }
+.render-error strong { color: var(--ink); }
+.render-error-actions { display: flex; gap: 6px; }
+.app.render-error { -webkit-app-region: drag; }
+.app.render-error button { -webkit-app-region: no-drag; }
+.right-side-head { display: flex; align-items: center; gap: 6px; padding: 6px 6px 2px 10px; font-size: 12px; font-weight: 700; }
+.right-side-folder { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.right-side-tabs { display: flex; gap: 2px; padding: 2px 6px 6px; border-bottom: 1px solid var(--line); }
+.right-side-tabs button { border: 0; background: none; color: var(--muted); border-radius: 6px; padding: 2px 10px; font-size: 12px; }
+.right-side-tabs button:hover { color: var(--ink); background: var(--off-soft); }
+.right-side-tabs button.on { color: var(--ink); background: var(--accent-soft); font-weight: 700; }
+.right-side-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
+.side-toggle { display: inline-flex; align-items: center; border: 0; background: none; color: var(--muted); border-radius: 6px; padding: 3px 5px; }
+.side-toggle:hover, .side-toggle[aria-pressed='true'] { color: var(--ink); background: var(--accent-soft); }
+/* A folder's files as a tree. Marks: the colors git's changes have elsewhere in the app. */
+.file-tree { list-style: none; margin: 0; padding: 4px 0 12px; font-size: 12px; }
+.file-tree-dialog { margin: 10vh auto 0; color: var(--ink); -webkit-app-region: no-drag; }
+.file-tree-dialog::backdrop { background: var(--backdrop); }
+.file-tree-dialog .hint { overflow-wrap: anywhere; }
+.file-tree-form { display: flex; gap: 8px; margin-bottom: 10px; }
+.file-tree-form input { flex: 1; min-width: 0; }
+.file-search-matches { list-style: none; margin: 0; padding: 0; }
+.file-search-matches button { display: grid; gap: 4px; width: 100%; padding: 6px; border: 0; border-top: 1px solid var(--line); background: transparent; color: inherit; text-align: start; cursor: pointer; }
+.file-search-matches button:hover { background: var(--accent-soft); }
+.file-search-matches span { overflow-wrap: anywhere; }
+.file-row { display: flex; align-items: center; gap: 4px; padding-top: 2px; padding-bottom: 2px; padding-right: 8px; cursor: pointer; white-space: nowrap; outline: none; }
+.file-row:hover { background: var(--off-soft); }
+/* Where files dragged from the file manager would be copied: a folder, or the whole tree for its top. */
+.file-row.drop-into, .file-tree.drop-into { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--focus); }
+.file-row:focus-visible { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--focus); }
+.file-twist { flex: 0 0 10px; color: var(--muted); font-size: 10px; }
+.file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.file-mark { flex-shrink: 0; font-size: 11px; font-weight: 700; }
+.file-link { flex-shrink: 0; padding: 0 4px; border-radius: 4px; background: var(--off-soft); color: var(--muted); font-size: 10px; }
+.file-row.mark-modified { color: var(--warn); }
+.file-row.mark-added, .file-row.mark-untracked { color: var(--diff-add); }
+.file-row.mark-deleted { color: var(--diff-del); }
+.file-row.mark-deleted .file-name { text-decoration: line-through; }
+.file-row.mark-conflict { color: var(--ask); font-weight: 700; }
+.file-row.mark-ignored, .file-row.more { color: var(--muted); opacity: .7; }
+.file-row.more { cursor: default; font-style: italic; }
+.changes-view { flex: 1; min-height: 0; overflow: auto; padding: 4px 0 12px; font-size: 12px; }
+.changes-find-scope .changes-find { position: sticky; top: 0; right: auto; width: auto; margin: 0 4px 6px; }
+.changes-find input { min-width: 0; flex: 1; }
+.diff-find-hit { color: var(--ink); background: var(--accent-soft); outline: 1px solid var(--focus); scroll-margin-top: 36px; }
+.changes-review { display: grid; justify-items: start; gap: 6px; margin: 4px 10px 8px; }
+.changes-review label { display: grid; gap: 4px; width: 100%; }
+.changes-review select { width: 100%; min-width: 0; }
+.changes-review-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.changes-none, .changes-note { margin: 8px 10px; color: var(--muted); }
+/* The History tab: past conversations */
+.history { display: flex; flex-direction: column; min-height: 0; }
+.history-bar { display: flex; gap: 4px; padding: 8px 8px 4px; }
+.history-search { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 3px 7px; font-size: 12px; background: var(--field); color: inherit; }
+.history-refresh { padding: 0 8px; }
+.history-options { height: 100%; }
+.history-sort-note { margin: 4px 10px; font-size: 11px; color: var(--muted); }
+.history-scope { display: flex; gap: 2px; padding: 2px 8px 6px; }
+.history-scope button { flex: 1; border: 1px solid transparent; background: none; color: var(--muted); border-radius: 6px; padding: 2px 4px; font-size: 11.5px; white-space: nowrap; }
+.history-scope button:hover { color: var(--ink); background: var(--off-soft); }
+.history-scope button.on { color: var(--ink); background: var(--accent-soft); font-weight: 700; }
+.history-list { list-style: none; margin: 0; padding: 0 4px; }
+.history-tasks { padding-left: 10px; }
+.history-row { border-radius: 6px; }
+.history-row.started-here { margin-left: calc(var(--depth, 1) * 14px); }
+.history-row.open { background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); margin: 2px 0; }
+.history-head { width: 100%; display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; column-gap: 6px; align-items: center; border: 0; background: none; color: inherit; text-align: left; padding: 5px 6px; border-radius: 6px; cursor: pointer; }
+.history-head:hover { background: var(--off-soft); }
+.history-row.open .history-head:hover { background: none; }
+.history-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.history-when { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.history-meta { grid-column: 2 / 4; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; }
+.history-snippet { grid-column: 2 / 4; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); opacity: 0.8; font-size: 11px; }
+.history-in-app { margin-left: 6px; padding: 0 5px; border-radius: 4px; background: var(--done-soft); color: var(--done); font-size: 10.5px; }
+.history-details { padding: 0 8px 8px 28px; font-size: 12px; }
+.history-details h4 { display: flex; align-items: center; gap: 6px; margin: 8px 0 3px; font-size: 11px; color: var(--muted); font-weight: 700; }
+.history-folder { margin: 0; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-text, .history-turn { margin: 0 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 9.5em; overflow: auto; line-height: 1.45; }
+.history-turn b { margin-right: 6px; font-weight: 700; color: var(--muted); }
+.history-turn.user b { color: var(--ink); }
+.history-note { color: var(--muted); font-size: 11px; }
+.history-transcript { color: var(--ink); -webkit-app-region: no-drag; }
+.history-transcript::backdrop { background: var(--backdrop); }
+.history-transcript pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.archived-view { color: var(--ink); -webkit-app-region: no-drag; width: min(720px, calc(100vw - 32px)); }
+.archived-view::backdrop { background: var(--backdrop); }
+.archived-items { max-height: 55vh; overflow: auto; margin: 8px 0; }
+.archived-user { margin: 8px 0 4px; padding: 6px 10px; border-radius: 8px; background: var(--off-soft); white-space: pre-wrap; overflow-wrap: anywhere; }
+.archived-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.history-copy { padding: 0 6px; font-size: 10.5px; font-weight: 400; }
+.history-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.history-actions .primary { padding: 4px 12px; font-size: 12px; }
+.history-more { margin: 6px auto 10px; border: 1px solid var(--line); background: var(--field); border-radius: 6px; padding: 3px 12px; font-size: 12px; color: inherit; }
+.changes-group h3 { margin: 8px 10px 4px; font-size: 11px; font-weight: 700; color: var(--muted); }
+.changes-count { font-weight: 400; }
+/* One of a project's folders, where the changes of all of them are shown. */
+.changes-place + .changes-place { margin-top: 10px; border-top: 1px solid var(--line); }
+.changes-place h2 { margin: 8px 6px 2px; font-size: 13px; }
+.changes-place h2 button { max-width: 100%; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; padding: 1px 4px; border-radius: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.changes-place h2 button:hover { background: var(--off-soft); }
+.changes-place .changes-total { margin: 0 10px 4px; }
+.changes-group ul { list-style: none; margin: 0; padding: 0; }
+.changes-folder > summary { padding: 3px 10px; color: var(--muted); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.changes-folder > ul { padding-inline-start: min(10px, 3%); }
+.changes-conflict { margin: 4px 10px 8px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
+.changes-conflict h4 { margin: 0 0 4px; font-size: inherit; }
+.changes-conflict summary { cursor: pointer; }
+.changes-conflict pre { max-height: 12em; margin: 4px 0; padding: 4px 6px; overflow: auto; background: var(--field); white-space: pre-wrap; overflow-wrap: anywhere; }
+.changes-file-heading { display: flex; align-items: center; }
+.changes-file-row { display: flex; align-items: baseline; gap: 6px; width: 100%; min-width: 0; padding: 3px 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.changes-file-row:hover, .changes-file.open > .changes-file-heading { background: var(--accent-soft); }
+.changes-viewed { flex-shrink: 0; margin: 0 0 0 10px; cursor: pointer; }
+.changes-file.viewed .changes-file-row { opacity: 0.6; }
+.changes-viewed-count { margin-left: 6px; }
+.changes-publish-actions, .changes-publish-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.changes-publish-actions .primary.mini { background: var(--accent); color: var(--on-accent); border: 0; font-weight: 700; }
+.changes-publish-dialog form { display: grid; gap: 8px; }
+.changes-publish-dialog label { display: grid; gap: 4px; }
+.changes-publish-dialog input, .changes-publish-dialog textarea { width: 100%; box-sizing: border-box; }
+.changes-publish-dialog footer { justify-content: flex-end; }
+.changes-publish-dialog p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.changes-publish-files { margin: 0; padding-inline-start: 24px; max-height: 9em; overflow: auto; overflow-wrap: anywhere; }
+.changes-publish-error { color: var(--danger, #c33); }
+.changes-publish-error pre { max-height: 9em; margin: 4px 0 0; padding: 4px 6px; overflow: auto; background: var(--field); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.changes-git-operation { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.changes-index-action, .changes-open-file { margin-right: 10px; }
+.changes-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.changes-dir { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); direction: rtl; text-align: left; }
+.changes-tag { flex-shrink: 0; padding: 0 4px; border-radius: 4px; background: var(--off-soft); color: var(--muted); font-size: 10px; }
+.changes-nums { margin-left: auto; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.changes-file .diff-box { margin: 2px 6px 8px; }
+.changes-hunk-control { display: flex; justify-content: flex-end; margin: 2px 0; }

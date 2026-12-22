@@ -1,0 +1,137 @@
+/*
+ * The default grey palette uses a neutral accent. Agent and session status colors are separate
+ * from the optional interface accents.
+ */
+:root {
+  --bg: #f7f7f7;
+  --panel: #ffffff;
+  --side: #f7f7f7;
+  --line: #e4e4e4;
+  --ink: #171717;
+  --muted: #737373;
+  --accent: #171717;
+  --accent-soft: #ededed;
+  /* The frame of the focused pane when no agent colour applies, and of a focused field. */
+  --focus: #a3a3a3;
+  /* The frame of the pane in use: blue, whichever agent it runs (the agent shows on its tabs). */
+  --pane-focus: #3b82f6;
+  --run: #2a5d9f;
+  --run-soft: #e6effa;
+  --done: #23784a;
+  --done-soft: #e2f4e8;
+  --off: #737373;
+  --off-soft: #f2f2f2;
+  --work: #6a4fb3;
+  --work-soft: #eee8fa;
+  --ask: #b3261e;
+  --ask-soft: #fde4e1;
+  --warn: #9a5b00;
+  --field: #ffffff;
+  --head: #fbfbfb;
+  --on-accent: #ffffff;
+  --drop: rgba(23, 23, 23, .08);
+  --backdrop: rgba(23, 23, 23, .35);
+  --shadow: rgba(0, 0, 0, .18);
+  /* Each agent's own color, used only on its pane's frame, tag and chip, so the app itself belongs to none of them. */
+  --v-claude: #c0632b;
+  --v-claude-soft: #fbe9dd;
+  --v-codex: #0f7f7a;
+  --v-codex-soft: #daf1ef;
+  --v-grok: #3f4652;
+  --v-grok-soft: #e4e6ea;
+  --v-antigravity: #4b55c8;
+  --v-antigravity-soft: #e5e7fa;
+  --v-shell: #737373;
+  --v-shell-soft: #f0f0f0;
+  color-scheme: light;
+  --default-app-font: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-family: var(--app-font, var(--default-app-font));
+  font-size: 13px;
+  color: var(--ink);
+}
+
+/* The same neutral palette at night. Set by the Theme setting, or by the system when it is "Match the system". */
+:root[data-theme='dark'] {
+  --warn: #e5a54a;
+  --bg: #141414;
+  --panel: #1b1b1b;
+  --side: #171717;
+  --line: #2e2e2e;
+  --ink: #ededed;
+  --muted: #a3a3a3;
+  --accent: #ededed;
+  --accent-soft: #2a2a2a;
+  --focus: #6b6b6b;
+  --pane-focus: #60a5fa;
+  --run: #86b4f0;
+  --run-soft: #1f2c3e;
+  --done: #72c79a;
+  --done-soft: #1c3327;
+  --off: #a3a3a3;
+  --off-soft: #262626;
+  --work: #b8a2f2;
+  --work-soft: #2d2641;
+  --ask: #f2897f;
+  --ask-soft: #46231f;
+  --field: #141414;
+  --head: #1f1f1f;
+  --on-accent: #141414;
+  --drop: rgba(237, 237, 237, .1);
+  --backdrop: rgba(0, 0, 0, .55);
+  --shadow: rgba(0, 0, 0, .5);
+  --v-claude: #e8925c;
+  --v-claude-soft: #3d2a1d;
+  --v-codex: #4cc2bb;
+  --v-codex-soft: #173431;
+  --v-grok: #b7bfca;
+  --v-grok-soft: #2c3138;
+  --v-antigravity: #9aa2f2;
+  --v-antigravity-soft: #25284a;
+  --v-shell: #a3a3a3;
+  --v-shell-soft: #262626;
+  color-scheme: dark;
+}
+
+/* Added and removed, in the changes, the diffs and their counts. Blue and orange for those who
+ * do not tell red from green apart. */
+:root { --diff-add: var(--done); --diff-del: var(--ask); }
+:root[data-diff-colors='blue-orange'] { --diff-add: #1d4ed8; --diff-del: #a64b06; }
+:root[data-theme='dark'][data-diff-colors='blue-orange'] { --diff-add: #60a5fa; --diff-del: #fb923c; }
+
+@media (forced-colors: none) {
+  :root[data-accent='blue'] {
+    --accent: var(--run);
+    --accent-soft: var(--run-soft);
+  }
+  :root[data-accent='purple'] {
+    --accent: var(--work);
+    --accent-soft: var(--work-soft);
+  }
+}
+
+/* Compact spacing fits more rows in the lists while keeping text and pane content at their current size. */
+:root[data-density='compact'] .project { margin-top: 5px; }
+:root[data-density='compact'] :is(.session, .workbench) { min-height: 24px; padding-block: 3px; }
+:root[data-density='compact'] .file-row { padding-block: 1px; }
+:root[data-density='compact'] .changes-file-row { padding-block: 2px; }
+:root[data-density='compact'] .history-head { padding-block: 3px; }
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; background: var(--bg); }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+
+.loading { padding: 24px; color: var(--muted); }
+.app { display: flex; flex-direction: column; height: 100%; }
+.session-announcements {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.archive-undo { position: fixed; inset-inline-end: 16px; bottom: 16px; z-index: 6; display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 32px); padding: 6px 8px 6px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px var(--shadow); font-size: 12px; }
+.archive-undo [role="status"] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+

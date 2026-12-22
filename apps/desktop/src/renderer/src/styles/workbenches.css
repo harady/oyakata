@@ -1,0 +1,120 @@
+/* Sidebar sections: workbenches and sessions, each folding */
+.topbar-spacer { flex: 1; }
+.side-section { margin-top: 14px; }
+.section-head { display: flex; align-items: center; gap: 2px; }
+.section-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; border: 0; background: transparent; padding: 2px 4px; border-radius: 6px; text-align: left; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.section-toggle:hover { color: var(--ink); }
+.section-current { margin-left: 4px; text-transform: none; letter-spacing: 0; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.head-action { border: 0; background: transparent; color: var(--muted); padding: 0 6px; border-radius: 6px; line-height: 20px; }
+.head-action:hover, .head-action[aria-expanded='true'] { background: var(--panel); color: var(--ink); }
+.list-view-tools { display: flex; align-items: center; gap: 2px; min-width: 0; max-width: 58%; }
+.session-filter { display: flex; align-items: center; gap: 4px; min-width: 0; border: 0; border-radius: 6px; padding: 2px 6px; background: var(--accent-soft); color: var(--ink); font-size: 11px; }
+.session-filter span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-filter:hover { background: var(--off-soft); }
+.list-view-menu { overflow-y: auto; }
+.workbench-list { list-style: none; padding: 0; margin: 4px 0 0; display: flex; flex-direction: column; gap: 1px; }
+.workbench-list li { display: flex; align-items: stretch; gap: 2px; border-radius: 8px; }
+.workbench-list li:hover { background: var(--panel); }
+.workbench-list li.on { background: var(--accent-soft); }
+.workbench-list li:hover .row-action { visibility: visible; }
+.workbench { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; border: 0; background: transparent; border-radius: 8px; padding: 5px 8px; text-align: left; }
+.workbench-list li.on .workbench { color: var(--accent); font-weight: 700; }
+.wb-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A bot's row: its face, its name and, under it, what it is doing. */
+.workbench.bot { gap: 8px; }
+.bot-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.bot-text .wb-name { flex: none; }
+.bots-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 2px 8px 6px 22px; }
+.bots-empty p { margin: 0; font-size: 11px; line-height: 1.4; color: var(--muted); }
+.bots-new { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 2px 0; color: inherit; cursor: pointer; font: inherit; }
+.bots-new:hover { text-decoration: underline; }
+.bots-empty .link-button { font-size: 11px; }
+.bot-line { font-size: 11px; line-height: 1.3; color: var(--muted); font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bot-line.asks { color: var(--ask); }
+/* A workbench shown in another window: a quiet window beside its name (choosing it goes there). */
+.wb-elsewhere { flex: none; align-self: center; color: var(--muted); }
+/* A workbench's sessions: folded, a count (and the attention badge); opened, its sessions under it. */
+.wb-twisty { flex: none; width: 16px; padding: 0; border: 0; background: transparent; color: var(--muted); border-radius: 6px; }
+.wb-twisty:hover:not(:disabled) { color: var(--ink); }
+.wb-count { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* A workbench put to sleep: its row dimmed, saying so. */
+.workbench-list li.asleep .wb-name { opacity: 0.55; }
+.wb-asleep { flex: none; font-size: 11px; color: var(--muted); }
+.workbench-list li.wb-sessions { display: block; padding-left: 18px; }
+.workbench-list li.wb-sessions:hover { background: transparent; }
+.workbench-list li.more-sessions:hover { background: transparent; }
+.workbench-list li.project-drop-before { box-shadow: inset 0 2px var(--focus); }
+.workbench-list li.project-drop-after { box-shadow: inset 0 -2px var(--focus); }
+.wb-sessions .sessions { margin: 0 0 2px; }
+.wb-edit { flex: 1; min-width: 0; border: 1px solid var(--focus); border-radius: 6px; padding: 4px 7px; background: var(--field); }
+.worktree-elsewhere { max-width: 320px; margin: 6px 8px; }
+.menu-heading { margin: 4px 8px 2px; font-size: 11px; font-weight: 700; color: var(--muted); }
+/* A new worktree's name and the branch it starts from, in the worktree menu. */
+.worktree-choice { display: flex; flex-direction: column; gap: 4px; margin: 2px 8px 6px 28px; font-size: 12px; }
+/* A new branch, or one that is there to work on as it is: two choices side by side. */
+.wc-mode { display: flex; flex-direction: column; gap: 1px; }
+.wc-mode button { display: flex; align-items: center; gap: 7px; border: 0; border-radius: 5px; background: none; padding: 2px 4px; font-size: 12px; color: var(--muted); text-align: left; cursor: pointer; }
+.wc-mode button::before { content: ''; flex: 0 0 auto; box-sizing: border-box; width: 11px; height: 11px; border: 1px solid var(--focus); border-radius: 50%; }
+.wc-mode button:hover { background: var(--off-soft); }
+.wc-mode button.on { color: inherit; }
+.wc-mode button.on::before { border: 3.5px solid var(--ink); }
+.wc-field { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 6px; }
+.wc-label { color: var(--muted); }
+.wc-field input { min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; font-size: 12px; background: var(--panel); color: inherit; }
+.wc-hint { margin: 0 0 0 70px; color: var(--muted); font-size: 11px; }
+.wc-branches { display: flex; flex-direction: column; max-height: 168px; overflow-y: auto; margin-left: 70px; border: 1px solid var(--line); border-radius: 6px; }
+.wc-branches button { text-align: left; border: 0; background: none; padding: 3px 6px; font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; color: inherit; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wc-branches button:hover { background: var(--off-soft); }
+.wc-branches button.on { background: var(--field); font-weight: 600; }
+.wc-branches .wc-hint { margin: 4px 6px; }
+.wc-pull-request { display: flex; flex-direction: column; gap: 2px; min-height: 16px; }
+.wc-pr-title { margin: 0 0 0 70px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wc-hint.wc-error { color: var(--warn); }
+.menu-item:disabled, .menu-item[aria-disabled='true'] { opacity: .45; cursor: default; background: transparent; }
+.session .status { flex: 0 0 auto; }
+
+/* Tabs in a pane */
+.pane-head.tabbed { padding: 0 8px 0 0; align-items: stretch; }
+.pane-head.tabbed > :not(.pane-tabs) { align-self: center; }
+.pane-tabs { flex: 1; min-width: 0; display: flex; }
+.tab-row { flex: 0 1 auto; min-width: 0; display: flex; overflow-x: auto; overflow-y: hidden; }
+.tab-row::-webkit-scrollbar { height: 4px; }
+.tab-row::-webkit-scrollbar-track { background: var(--head); }
+.tab-row::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 2px; }
+/* Short names stop growing at their natural width. The selected tab keeps room for its title. */
+.tab-slot { display: flex; flex: 1 1 0; min-width: 88px; max-width: max-content; }
+.tab-slot:has(.tab.on) { flex: 0 0 auto; width: max-content; max-width: min(220px, 100%); }
+.tab-slot:has(.tab-edit) { flex: 0 0 auto; width: 220px; max-width: 100%; }
+.tab { position: relative; display: flex; align-items: center; gap: 5px; padding: 4px 6px 4px 9px; border-right: 1px solid var(--line); color: var(--muted); white-space: nowrap; width: 100%; max-width: 220px; min-width: 0; cursor: pointer; user-select: none; }
+.tab:hover { background: var(--panel); color: var(--ink); }
+.tab-scroll { flex: 0 0 20px; padding: 0; border: 0; background: var(--head); color: var(--ink); font-size: 17px; cursor: pointer; }
+.tab-scroll:hover:enabled { background: var(--panel); }
+.tab-scroll:disabled { color: var(--muted); opacity: .4; cursor: default; }
+.tab.on { background: var(--panel); color: var(--ink); font-weight: 600; box-shadow: inset 0 2px 0 var(--agent, var(--accent)); }
+.tab.dragging { opacity: .5; }
+.tab.drop-before::before, .tab-end.drop-before::before { content: ''; position: absolute; left: -1px; top: 3px; bottom: 3px; width: 2px; border-radius: 1px; background: var(--accent); }
+.tab-end { position: relative; flex: 1 0 28px; background: var(--head); }
+.tab-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+/* Keep the full name as one readable, measurable label. Only its painted copy truncates in parts. */
+.tab-name { position: relative; display: block; }
+.tab-name-full { display: block; overflow: hidden; opacity: 0; }
+.tab-name-parts { position: absolute; inset: 0; display: flex; pointer-events: none; }
+.tab-name-parts::before, .tab-name-rest { overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.tab-name-parts::before { content: attr(data-prefix); }
+.tab-name-rest { flex: none; max-width: 100%; }
+.tab-name-rest::before { content: attr(data-text); }
+.tab-rename { border: 0; padding: 0; background: transparent; color: inherit; font: inherit; white-space: nowrap; cursor: text; }
+.tab-rename:hover { text-decoration: underline; }
+.tab-edit { width: 14em; min-width: 6em; border: 1px solid var(--focus); border-radius: 5px; padding: 1px 5px; background: var(--field); color: var(--ink); font: inherit; }
+.tab-status { font-size: 11px; font-weight: 800; }
+.ts-needs-approval { color: var(--ask); }
+.ts-working, .ts-background { color: var(--work); }
+.ts-waiting, .ts-quiet { color: var(--done); }
+.ts-exited { color: var(--off); }
+.tab-x { border: 0; background: transparent; color: var(--muted); padding: 0 3px; border-radius: 4px; line-height: 16px; visibility: hidden; }
+.tab.on .tab-x, .tab:hover .tab-x { visibility: visible; }
+.tab-x:hover { background: var(--off-soft); color: var(--ink); }
+/* In the place of a page's globe: bigger to press, without pushing the title. */
+.tab-sound { flex: 0 0 auto; display: grid; place-items: center; width: 20px; height: 18px; margin: 0 -4px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; }
+.tab-sound:hover { background: var(--off-soft); color: var(--ink); }
+

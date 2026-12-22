@@ -1,0 +1,83 @@
+.layout-root { position: relative; display: flex; padding: 6px; min-height: 0; min-width: 0; }
+.layout-root > .pane, .layout-root > .split { flex: 1; }
+/* Dragging a tab: the outer edge of the layout takes it as a pane across the whole layout. Not
+   the window's title bar while it does (the top band lies over its foot). */
+.edge-drop { position: absolute; z-index: 20; -webkit-app-region: no-drag; }
+.edge-drop-left, .edge-drop-right { top: 0; bottom: 0; width: 24px; }
+.edge-drop-top, .edge-drop-bottom { left: 24px; right: 24px; height: 24px; }
+.edge-drop-left { left: 0; } .edge-drop-right { right: 0; } .edge-drop-bottom { bottom: 0; }
+/* The top panes' tab rows run along the layout's top, so its band is above them, over the foot of
+   the top bar, and shows while a tab is dragged: nothing else says that part takes one. */
+.edge-drop-top { top: -16px; height: 22px; border: 1px dashed var(--accent); border-radius: 6px; background: var(--drop); }
+/* A tab row is its pane's, over the bands: a tab dropped on it goes into that pane, or moves among its tabs. */
+.app.dragging .pane-head.tabbed { z-index: 21; }
+.edge-shadow { position: absolute; z-index: 22; background: var(--drop); border: 2px solid var(--accent); border-radius: 8px; pointer-events: none; }
+.edge-shadow-left { top: 4px; bottom: 4px; left: 4px; width: 30%; }
+.edge-shadow-right { top: 4px; bottom: 4px; right: 4px; width: 30%; }
+.edge-shadow-top { left: 4px; right: 4px; top: 4px; height: 30%; }
+.edge-shadow-bottom { left: 4px; right: 4px; bottom: 4px; height: 30%; }
+.split { display: flex; min-height: 0; min-width: 0; flex: 1; }
+.split-row { flex-direction: row; }
+.split-column { flex-direction: column; }
+.split-child { display: flex; min-height: 0; min-width: 0; }
+.split-row > .split-child { flex-direction: row; }
+.split-column > .split-child { flex-direction: column; }
+.split-child > .pane, .split-child > .split { flex: 1; }
+/* A collapsed pane is its header row. What is under it is kept, out of sight. */
+.split-child.collapsed, .split-child.collapsed > .pane { flex: 0 0 auto; }
+.pane.collapsed > :not(.pane-head, .options-menu) { display: none; }
+.pane.collapsed > .pane-head { border-bottom: 0; cursor: pointer; }
+/* Behind a maximized pane: kept as they are, out of sight. */
+.split-child.away { display: none; }
+.divider { flex: 0 0 6px; position: relative; }
+.divider-row { cursor: col-resize; }
+.divider-column { cursor: row-resize; }
+.divider::after { content: ''; position: absolute; border-radius: 2px; background: transparent; transition: background .1s; }
+.divider-row::after { left: 2px; width: 2px; top: 0; bottom: 0; }
+.divider-column::after { top: 2px; height: 2px; left: 0; right: 0; }
+.divider:hover::after { background: var(--accent); }
+body.resizing-col, body.resizing-col * { cursor: col-resize !important; user-select: none; }
+body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-select: none; }
+.pane { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
+.pane.focused { border-color: var(--pane-focus); box-shadow: 0 0 0 1px var(--pane-focus); }
+.pane-arrival { position: absolute; inset: 0; z-index: 7; border-radius: inherit; border: 2px solid var(--accent); pointer-events: none; animation: pane-arrival 1s ease-out both; }
+@keyframes pane-arrival { from, 25% { opacity: 1; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .pane-arrival { animation: none; } }
+.pane-head { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-bottom: 1px solid var(--line); background: var(--head); min-width: 0; }
+/* The agent's color: on its tabs and marks (the pane's frame is not coloured by it). */
+[data-vendor='claude'] { --agent: var(--v-claude); --agent-soft: var(--v-claude-soft); }
+[data-vendor='codex'] { --agent: var(--v-codex); --agent-soft: var(--v-codex-soft); }
+[data-vendor='grok'] { --agent: var(--v-grok); --agent-soft: var(--v-grok-soft); }
+[data-vendor='antigravity'] { --agent: var(--v-antigravity); --agent-soft: var(--v-antigravity-soft); }
+[data-vendor='shell'] { --agent: var(--v-shell); --agent-soft: var(--v-shell-soft); }
+.pane[data-vendor] .options-chip { color: var(--agent); }
+.vendor[data-vendor] { color: var(--agent); font-weight: 700; }
+.p-folder { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: auto; }
+.p-branch { margin-left: 5px; }
+button.p-branch { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+button.p-branch:hover { text-decoration: underline; }
+.p-branch.detached { font-style: italic; }
+.mini { border: 1px solid var(--line); background: var(--field); border-radius: 6px; padding: 0 7px; font-size: 12px; white-space: nowrap; flex-shrink: 0; }
+.mini.icon { padding: 0 5px; min-width: 22px; color: var(--muted); }
+.mini.icon:hover { color: var(--ink); border-color: var(--focus); }
+.pane-head.empty { container-type: normal; justify-content: flex-end; border-bottom: 0; background: transparent; position: absolute; top: 2px; right: 2px; z-index: 3; padding: 0; }
+.pane.drag-source { opacity: .55; }
+.drop-target { position: absolute; inset: 0; z-index: 10; }
+.drop-zone { position: absolute; background: var(--drop); border: 2px solid var(--accent); border-radius: 8px; pointer-events: none; }
+.zone-center { inset: 4px; }
+.zone-left { left: 4px; top: 4px; bottom: 4px; width: calc(50% - 6px); }
+.zone-right { right: 4px; top: 4px; bottom: 4px; width: calc(50% - 6px); }
+.zone-top { left: 4px; right: 4px; top: 4px; height: calc(50% - 6px); }
+.zone-bottom { left: 4px; right: 4px; bottom: 4px; height: calc(50% - 6px); }
+.pane-body { flex: 1; min-height: 0; padding: 4px 0 0 6px; }
+/* The pane's content, with its changes at the right when shown. */
+.pane-main { flex: 1; min-height: 0; display: flex; }
+.pane-main > .pane-body, .pane-main > .chat { flex: 1; min-width: 0; }
+/* The changes of a session's branch (changes.tsx). */
+.changes-total .add, .changes-file .add { color: var(--diff-add); }
+.changes-total .del, .changes-file .del { color: var(--diff-del); }
+.changes-branch { display: flex; margin: 0 0 6px; min-width: 0; }
+.changes-branch button { display: flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 12px; padding: 1px 4px; margin: 0 -4px; border-radius: 5px; cursor: pointer; }
+.changes-branch button:hover, .changes-branch button[aria-expanded='true'] { background: var(--off-soft); color: var(--ink); }
+.changes-branch span.loc-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.changes-total { margin: 0 0 8px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }

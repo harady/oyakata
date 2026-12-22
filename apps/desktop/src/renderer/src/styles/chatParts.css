@@ -1,0 +1,138 @@
+/* Files in the message box: images as small pictures, other files by name, each with a × to remove it. */
+.composer-attachments { flex: 1 0 100%; list-style: none; margin: 0; padding: 2px 0 4px; display: flex; flex-wrap: wrap; gap: 6px; }
+.attachment { position: relative; display: inline-flex; align-items: center; border: 1px solid var(--line); background: var(--side); }
+.attachment.thumb { width: 56px; height: 56px; border-radius: 8px; overflow: hidden; }
+.attachment.thumb img { width: 100%; height: 100%; object-fit: cover; }
+.attachment.pill { max-width: 220px; border-radius: 999px; padding: 2px 24px 2px 10px; font-size: 12px; }
+.attachment.warn { border-color: var(--ask); }
+.attachment-open { display: flex; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.attachment.thumb .attachment-open { width: 100%; height: 100%; }
+.attachment-open:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: inherit; }
+/* An image of the chat, sent by its path: its picture, marked. */
+.attachment-named { position: absolute; left: 0; right: 0; bottom: 0; padding: 1px 0; background: rgba(0, 0, 0, .6); color: #fff; font-size: 10px; line-height: 13px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+/* An image of the chat dragged over the message box, which takes it. */
+.chat.taking-image .composer-box { outline: 2px dashed var(--focus); outline-offset: 2px; }
+.attachment-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attachment-remove { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .55); color: #fff; font-size: 12px; line-height: 18px; cursor: pointer; }
+.attachment.pill .attachment-remove { top: 50%; transform: translateY(-50%); }
+/* Dragging files over the chat: the whole chat shows it will take them. */
+.chat { position: relative; }
+.side-question { max-height: 40vh; overflow: auto; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.side-question header, .side-question form { display: flex; align-items: center; gap: 8px; }
+.side-question header { justify-content: space-between; margin-bottom: 6px; }
+.side-question form textarea { flex: 1; min-width: 0; padding: 6px; resize: vertical; }
+.side-question p { margin: 6px 0; }
+.side-question .side-pager { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; margin-right: 6px; color: var(--muted); }
+.side-question .side-asked { color: var(--muted); white-space: pre-wrap; }
+.side-question .side-actions { display: flex; align-items: center; gap: 6px; }
+.chat-drop { position: absolute; inset: 6px; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--focus); border-radius: 12px; background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--ink); font-weight: 700; pointer-events: none; }
+/* Selected text in a reply offers itself to the message box as a quote. */
+.quote-offer { position: absolute; z-index: 20; display: inline-flex; gap: 4px; }
+.quote-selection { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--ink); font-size: 12px; white-space: nowrap; cursor: pointer; box-shadow: 0 4px 14px var(--shadow); }
+.quote-selection:hover { background: var(--field); }
+.quote-selection-fixed { position: fixed; z-index: 20; }
+/* A code block's language and copy button are not part of a quoted reply. */
+.code-head, .code-float { user-select: none; }
+
+/* The message box's pickers (/ commands and skills, @ files) and its + menu. */
+.composer-box { position: relative; }
+.picker { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 20; list-style: none; margin: 0; padding: 4px; max-height: 320px; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 24px rgba(0, 0, 0, .12); }
+.picker li { display: flex; flex-direction: column; padding: 4px 8px; border-radius: 6px; cursor: pointer; min-width: 0; scroll-margin-top: 26px; }
+.picker li.picker-heading { padding: 6px 8px 2px; font-size: 11px; font-weight: 700; color: var(--muted); cursor: default; }
+.picker li.on { background: var(--off-soft); }
+.picker-label { flex-shrink: 0; font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--chat-code, 12px); }
+.picker-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+.plus { position: relative; align-self: flex-end; }
+.plus-button { width: 26px; height: 26px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 18px; line-height: 26px; cursor: pointer; }
+.plus-button:hover:not(:disabled) { background: var(--off-soft); color: var(--ink); }
+.plus-button:disabled { opacity: .45; cursor: default; }
+.photo-button { display: grid; place-items: center; }
+.plus-menu { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 20; list-style: none; margin: 0; padding: 4px; min-width: 220px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 24px rgba(0, 0, 0, .12); }
+.plus-menu li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 10px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.plus-menu li:hover { background: var(--off-soft); }
+.plus-menu kbd { font-family: 'Cascadia Mono', Consolas, monospace; color: var(--muted); }
+
+/* Several tool calls between two replies, as one row that opens to list them. */
+.chat-tool-run .tool-run-sentence { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-tool-run .tool-run-failed { color: var(--ask); flex-shrink: 0; }
+.tool-run-blocked { color: var(--warn); flex-shrink: 0; }
+.tool-run-calls { margin: 2px 0 2px 18px; display: flex; flex-direction: column; gap: 2px; }
+
+/* An agent's questions and its plan, answered from the chat. */
+/* A white card with a light line and round corners: the question at its top with a × (and, for several, where it is
+   and the way to the others), the choices below as tiles numbered 1, 2, 3, a mark on those chosen. */
+.question-card { display: flex; flex-direction: column; gap: 8px; max-height: 55vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 10px 12px 12px; font-size: var(--chat-text, 13px); box-shadow: 0 1px 2px rgba(0, 0, 0, .05); }
+.question-head { display: flex; align-items: flex-start; gap: 6px; }
+.question-text { flex: 1; min-width: 0; font-weight: 700; padding-top: 3px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.question-steps { flex: none; display: inline-flex; align-items: center; gap: 2px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.question-step, .question-dismiss { flex: none; width: 24px; height: 24px; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 16px; line-height: 1; cursor: pointer; }
+.question-dismiss { font-size: 18px; }
+.question-step:hover:not(:disabled), .question-dismiss:hover:not(:disabled) { background: var(--off-soft); color: var(--ink); }
+.question-step:disabled { opacity: .35; cursor: default; }
+.question-hint { font-size: 12px; color: var(--muted); }
+.question-options { display: flex; flex-direction: column; gap: 6px; }
+.question-option { display: flex; align-items: flex-start; gap: 10px; width: 100%; text-align: left; border: 0; border-radius: 10px; background: var(--off-soft); color: var(--ink); padding: 8px 10px; cursor: pointer; }
+.question-option:hover:not(:disabled) { background: var(--line); }
+.question-option.on { box-shadow: inset 0 0 0 1.5px var(--muted); }
+.question-option:disabled { cursor: default; }
+.question-badge { flex: none; width: 22px; height: 22px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
+.question-option.on .question-badge { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+.question-option-words { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding-top: 2px; }
+.question-option-label { font-weight: 600; overflow-wrap: anywhere; text-align: start; }
+.question-option-detail { font-size: 12px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; text-align: start; }
+.question-other { margin-top: 6px; width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 8px; background: var(--field); padding: 5px 10px; font: inherit; resize: none; }
+.plan-text { max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--field); padding: 8px 12px; margin: 6px 0; }
+.plan-feedback textarea, .approval-reason textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 8px; background: var(--field); padding: 6px 10px; font: inherit; resize: vertical; }
+
+/* The agent's task list above the message box. */
+.task-panel { border: 1px solid var(--line); border-radius: 8px; background: var(--side); padding: 4px 10px; font-size: 13px; }
+.task-panel summary { display: flex; align-items: baseline; gap: 8px; cursor: pointer; list-style: none; min-width: 0; }
+.task-panel summary::-webkit-details-marker { display: none; }
+.task-panel > summary::before { content: '›'; flex-shrink: 0; color: var(--muted); }
+.task-panel[open] > summary::before { transform: rotate(90deg); }
+.task-panel-body { max-height: min(260px, 35vh); overflow-y: auto; }
+.task-panel-title { font-weight: 700; flex-shrink: 0; }
+.task-panel-count { color: var(--muted); flex-shrink: 0; font-size: 12px; }
+.task-panel-now { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--work); }
+.task-list { list-style: none; margin: 6px 0 2px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.task { display: flex; gap: 8px; align-items: baseline; }
+.task-mark { width: 14px; flex-shrink: 0; text-align: center; }
+.task.completed .task-text { color: var(--muted); text-decoration: line-through; }
+.task.completed .task-mark { color: var(--done); }
+.task.in_progress .task-mark, .task.in_progress .task-text { color: var(--work); font-weight: 600; }
+
+/* The goal the agent works toward (/goal): one row above the message box while there is one. */
+.chat-goal { border: 1px solid var(--line); border-radius: 8px; background: var(--side); padding: 4px 10px; font-size: 13px; }
+.chat-goal-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.chat-goal-state { flex-shrink: 0; font-weight: 700; color: var(--work); }
+.chat-goal:is(.paused, .blocked, .limited) .chat-goal-state { color: var(--warn); }
+.chat-goal.complete .chat-goal-state { color: var(--done); }
+.chat-goal-objective { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.chat-goal.open .chat-goal-objective { white-space: pre-wrap; overflow-wrap: anywhere; max-height: min(200px, 30vh); overflow-y: auto; }
+.chat-goal-words { flex: 1; min-width: 0; font: inherit; resize: vertical; }
+.chat-goal-meta { flex-shrink: 0; color: var(--muted); font-size: 12px; }
+.chat-goal .mini { flex-shrink: 0; }
+.chat-goal-check { margin: 4px 0 2px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; max-height: min(160px, 25vh); overflow-y: auto; }
+.chat-goal-check-label { font-weight: 700; }
+
+/* A finished turn's work before its answer, folded to one row. */
+.turn-steps { font-size: var(--chat-text, 13px); }
+/* Steps not read: a faint line in their place (see .chat-history-space). */
+.turn-steps.unread { height: 24px; background: linear-gradient(var(--line), var(--line)) 14px center / 180px 10px no-repeat; }
+.turn-steps > summary { display: flex; gap: 6px; align-items: baseline; cursor: pointer; color: var(--muted); padding: 2px 4px; border-radius: 6px; list-style: none; min-width: 0; }
+.turn-steps > summary::-webkit-details-marker { display: none; }
+.turn-steps > summary::before { content: '›'; display: inline-block; width: 10px; transition: transform .12s; }
+.turn-steps[open] > summary::before { transform: rotate(90deg); }
+.turn-steps > summary:hover { background: var(--off-soft); }
+.turn-steps-count { flex-shrink: 0; }
+.turn-steps-sentence { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.turn-steps-body { margin: 4px 0 4px 10px; padding-left: 10px; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+/* What the agent thought on the way: one faint row, opened to show it. */
+.chat-thinking { font-size: var(--chat-text, 13px); }
+.chat-thinking > summary { display: flex; gap: 6px; align-items: baseline; cursor: pointer; color: var(--muted); padding: 2px 4px; border-radius: 6px; list-style: none; width: fit-content; }
+.chat-thinking > summary::-webkit-details-marker { display: none; }
+.chat-thinking > summary::after { content: '›'; display: inline-block; transition: transform .12s; }
+.chat-thinking[open] > summary::after { transform: rotate(90deg); }
+.chat-thinking > summary:hover { background: var(--off-soft); }
+.chat-thinking-body { margin: 4px 0 4px 10px; padding-left: 10px; border-left: 2px solid var(--line); color: var(--muted); }
+

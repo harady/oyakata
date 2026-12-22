@@ -5,6 +5,7 @@ import {
   mobileChanges,
   mobileChangesPath,
   mobileFileDiff,
+  parseMobileCommit,
   parseMobileFileAsk,
   PHONE_DIFF_MAX,
   PHONE_FILES_MAX,
@@ -75,4 +76,13 @@ test('a file outside the folder, or one half named, is not asked for', () => {
   assert.equal(asked('group=staged&path=a.ts'), null)
   assert.equal(asked('path=a.ts'), null)
   assert.equal(asked('group=committed'), null)
+})
+
+test('a phone commit is asked for with words and the stamp it was shown', () => {
+  const a = 'abc123'
+  assert.deepEqual(parseMobileCommit({ message: '  Fix it ', stamp: a }), { message: 'Fix it', stamp: a })
+  assert.equal(parseMobileCommit({ message: ' ', stamp: a }), null)
+  assert.equal(parseMobileCommit({ message: 'x', stamp: '../x' }), null)
+  assert.equal(parseMobileCommit({ message: 'x'.repeat(2001), stamp: a }), null)
+  assert.equal(parseMobileCommit({ message: 'a\0b', stamp: a }), null)
 })
