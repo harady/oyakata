@@ -42,6 +42,12 @@ export interface ScheduledTask {
   worktree?: boolean
   /** A shell task run by the app itself, with no tab or session: its history says whether it completed or failed, and its last line. */
   background?: boolean
+  /**
+   * A bot (its ID) that is given the prompt at each run, as something that came in for it, instead of
+   * a session started: it wakes as for anything else (its wait, its wake limit and its agent's usage
+   * limit apply). Its agent and folder are the bot's own.
+   */
+  botId?: string
   /** Each run goes on in the session of the previous run (when it is still there), not in a new one. Not with a worktree per run. */
   reuseSession?: boolean
   /** Set by the app as a run starts, never saved: the session a reusing run goes on in. */
@@ -323,7 +329,8 @@ export function parseTask(value: unknown): ScheduledTask | null {
   const schedule = parseSchedule(t.schedule)
   if (!schedule || typeof t.id !== 'string' || !/^[\w-]{1,64}$/.test(t.id)) return null
   if (typeof t.vendor !== 'string' || typeof t.cwd !== 'string' || !t.cwd || typeof t.prompt !== 'string' || !t.prompt.trim()) return null
-  const launch = t.vendor === 'shell' ? undefined : cleanLaunchOptions(t.launch)
+  const botId = typeof t.botId === 'string' && /^[\w-]{1,64}$/.test(t.botId) && t.vendor !== 'shell' ? t.botId : undefined
+  const launch = t.vendor === 'shell' || botId ? undefined : cleanLaunchOptions(t.launch)
   const catchUpMinutes = cleanCatchUpMinutes(t.catchUpMinutes)
   return {
     id: t.id,
@@ -334,9 +341,10 @@ export function parseTask(value: unknown): ScheduledTask | null {
     cwd: t.cwd,
     prompt: t.prompt.slice(0, 20_000),
     ...(launch ? { launch } : {}),
-    ...(t.worktree === true && t.background !== true ? { worktree: true } : {}),
+    ...(botId ? { botId } : {}),
+    ...(t.worktree === true && t.background !== true && !botId ? { worktree: true } : {}),
     ...(t.background === true && t.vendor === 'shell' ? { background: true } : {}),
-    ...(t.reuseSession === true && t.vendor !== 'shell' && t.worktree !== true ? { reuseSession: true } : {}),
+    ...(t.reuseSession === true && t.vendor !== 'shell' && t.worktree !== true && !botId ? { reuseSession: true } : {}),
     ...(cleanPrecheck(t.precheck) ? { precheck: cleanPrecheck(t.precheck) } : {}),
     ...(catchUpMinutes !== undefined ? { catchUpMinutes } : {}),
     createdAt: typeof t.createdAt === 'number' ? t.createdAt : Date.now(),

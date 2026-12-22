@@ -76,6 +76,15 @@ for (const version of STATE_VERSIONS) {
   })
 }
 
+test('a scheduled task given to a bot keeps its bot and drops what a bot cannot use', () => {
+  const task = parseTask({ id: 'a1', name: 'Morning', schedule: { kind: 'daily', hour: 9, minute: 30 }, vendor: 'claude', cwd: '/data/x', prompt: 'hello', botId: 'bot-1', worktree: true, reuseSession: true, launch: { model: 'm' }, createdAt: 1 })
+  assert.ok(task)
+  assert.equal(task.botId, 'bot-1')
+  assert.equal(task.worktree, undefined)
+  assert.equal(task.reuseSession, undefined)
+  assert.equal(task.launch, undefined)
+})
+
 for (const version of ['0.1.13', '0.1.23']) {
   test(`the bots of ${version} read in full`, () => {
     const raw = readFile('bots', version)

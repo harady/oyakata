@@ -43,6 +43,8 @@ let file = ''
 let saved: Saved = { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
 let startRun: (task: ScheduledTask) => Promise<ScheduledStart> = async () => ({ ok: false, error: 'Not ready' })
 let isWorking: (sessionId: string) => boolean = () => false
+/** Gives a bot a task's prompt, as what came in for it; false when there is no such bot. */
+let giveBot: (botId: string, taskName: string, prompt: string) => boolean = () => false
 let changed: () => void = () => {}
 let timer: ReturnType<typeof setTimeout> | null = null
 let looking = false
@@ -87,13 +89,14 @@ function save(): void {
  * `working` says whether a session's agent is still at work (a run still going); `onChange` is told
  * when the tasks or their runs change.
  */
-export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void): void {
+export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void, give: typeof giveBot = () => false): void {
   file = join(dataDir, 'scheduled-tasks.json')
   saved = existsSync(file) ? load() : { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
   stopping = false
   startRun = start
   isWorking = working
   changed = onChange
+  giveBot = give
   // Back from sleep: what came due meanwhile is looked at at once.
   powerMonitor.on('resume', () => void lookNow())
   void lookNow()
@@ -270,6 +273,15 @@ async function run(task: ScheduledTask, dueAt: number, check = false): Promise<S
     const skipped: ScheduledRun = { taskId: task.id, dueAt, at: Date.now(), status: 'skipped-check', detail: failed }
     saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [skipped])
     return skipped
+  }
+  // A task for a bot starts no session: the bot is given the prompt, and wakes as for anything that comes in for it.
+  if (task.botId) {
+    const given = giveBot(task.botId, task.name, task.prompt)
+    const record: ScheduledRun = given
+      ? { taskId: task.id, dueAt, at: Date.now(), status: 'completed', detail: 'Given to the bot', ...(check ? {} : { manual: true }) }
+      : { taskId: task.id, dueAt, at: Date.now(), status: 'failed', detail: 'The bot is not there any more' }
+    if (saved.tasks.some((x) => x.id === task.id)) saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [record])
+    return record
   }
   // A shell task kept in the background has no session: it is started here, and recorded when it ends.
   if (task.vendor === 'shell' && task.background) return runInBackground(task, dueAt, !check)
