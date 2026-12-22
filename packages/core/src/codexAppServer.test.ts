@@ -9,6 +9,7 @@ import {
   codexServerDeclineLine,
   codexServerStatusEvent,
   codexLimitReset,
+  codexOwnWritableRoots,
   codexThreadOptions,
   codexThreadAtRest,
   codexUserInput,
@@ -330,6 +331,9 @@ test('what the app sends', () => {
     config: { model_reasoning_effort: 'low', 'sandbox_workspace_write.writable_roots': ['/work/app', '/work/docs'] },
   })
   assert.deepEqual(codexThreadOptions('/w', undefined, []), { cwd: '/w' })
+  // Those of the user's own settings, read from Codex; none when it does not say.
+  assert.deepEqual(codexOwnWritableRoots({ config: { sandbox_workspace_write: { writable_roots: ['/data', 3, ''] } } }), ['/data'])
+  for (const answer of [undefined, {}, { config: { sandbox_workspace_write: null } }, { config: { sandbox_workspace_write: { writable_roots: '/data' } } }]) assert.deepEqual(codexOwnWritableRoots(answer), [])
   // A permission chosen later keeps them; other changes and other sandboxes are left as they are.
   assert.deepEqual(withCodexWritableRoots({ approvalPolicy: 'on-request', sandboxPolicy: { type: 'workspaceWrite' } }, ['/work/app']), {
     approvalPolicy: 'on-request',
