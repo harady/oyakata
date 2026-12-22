@@ -98,14 +98,16 @@ const reply = (text: string) => ({ type: 'assistant', uuid: `a${text.length}`, s
 
 test('what removing a session says of its conversation: one it has, maybe one, or none', () => {
   assert.equal(conversationOf({ vendor: 'grok', vendorSessionId: 'x' }), 'one')
-  // An agent not listed in the History tab, with a conversation of its own.
+  // With a conversation of its own, whatever else is known.
   assert.equal(conversationOf({ vendor: 'opencode', vendorSessionId: 'x' }), 'one')
   // Worked here with no ID known, as Antigravity going on with its folder's conversation.
   assert.equal(conversationOf({ vendor: 'antigravity', lastActiveAt: 5 }), 'maybe')
   assert.equal(conversationOf({ vendor: 'antigravity' }), null)
   assert.equal(conversationOf({ vendor: 'shell', lastActiveAt: 5 }), null)
-  assert.equal(conversationOf({ vendor: 'opencode', lastActiveAt: 5 }), null)
-  assert.deepEqual((['claude', 'codex', 'grok', 'antigravity', 'shell', 'opencode'] as const).map(isHistoryVendor), [true, true, true, true, false, false])
+  // OpenCode keeps its own, and the History tab asks it for them.
+  assert.equal(conversationOf({ vendor: 'opencode', lastActiveAt: 5 }), 'maybe')
+  assert.equal(conversationOf({ vendor: 'copilot', lastActiveAt: 5 }), null)
+  assert.deepEqual((['claude', 'codex', 'grok', 'antigravity', 'shell', 'opencode', 'copilot'] as const).map(isHistoryVendor), [true, true, true, true, false, true, false])
 })
 
 test('a piece of a file is read in whole lines: the head loses its last, the tail its first', () => {

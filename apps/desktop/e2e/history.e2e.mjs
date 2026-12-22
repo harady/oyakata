@@ -174,6 +174,31 @@ writeFileSync(
   JSON.stringify({ conversations: { [ids.agy]: { summary: { ID: ids.agy, Title: '', WorkspaceURIs: [`file:///${app.replace(/\\/g, '/').replace(/^\//, '')}`], AppDataDir: 'antigravity-cli', UpdatedAt: at(9), Internal: false } } } }),
 )
 
+// OpenCode keeps its own conversations and is asked for them over ACP: a stand-in that has one.
+const openCode = join(userData, 'fake-opencode.mjs')
+writeFileSync(
+  openCode,
+  `const out = (o) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\\n')
+const sessionId = 'ses_historyPlan1'
+let rest = ''
+process.stdin.setEncoding('utf8').on('data', (d) => {
+  rest += d
+  let i
+  while ((i = rest.indexOf('\\n')) >= 0) {
+    const m = JSON.parse(rest.slice(0, i))
+    rest = rest.slice(i + 1)
+    if (m.method === 'initialize') out({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } } } })
+    else if (m.method === 'session/list') out({ id: m.id, result: { sessions: [{ sessionId, cwd: ${JSON.stringify(app)}, title: 'Opencode plan', updatedAt: ${JSON.stringify(at(25))} }] } })
+    else if (m.method === 'session/load') {
+      out({ method: 'session/update', params: { sessionId: m.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Planned in OpenCode.' } } } })
+      out({ id: m.id, result: {} })
+    } else if (m.id !== undefined) out({ id: m.id, result: {} })
+  }
+})
+process.stdin.on('end', () => process.exit(0))
+`,
+)
+
 // A session of the app holds one of the conversations already.
 writeFileSync(
   join(userData, 'state.json'),
@@ -182,7 +207,7 @@ writeFileSync(
     sessions: [{ id: 's_held', vendor: 'claude', cwd: app, title: 'Held already', createdAt: Date.now() - 3_600_000, vendorSessionId: ids.held }],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_held' } }],
     activeWorkbenchId: 'wb_main',
-    settings: { commands: { claude: echo, codex: echo, grok: echo, antigravity: echo } },
+    settings: { commands: { claude: echo, codex: echo, grok: echo, antigravity: echo, opencode: `node "${openCode}"` } },
   }),
 )
 
@@ -258,7 +283,7 @@ try {
   await options.click()
   await historyOptions.getByRole('menuitemradio', { name: 'Last updated' }).click()
   await options.click()
-  for (const name of ['Claude', 'Grok Build', 'Antigravity']) {
+  for (const name of ['Claude', 'Grok Build', 'Antigravity', 'OpenCode']) {
     await historyOptions.getByRole('menuitemcheckbox', { name, exact: true }).click()
   }
   check('the agent filter lists conversations older than the unfiltered page', await until(page, async () =>
@@ -266,7 +291,7 @@ try {
   await historyOptions.getByRole('menuitemcheckbox', { name: 'Codex', exact: true }).click()
   check('when all agents are deselected the list is empty', await until(page, async () => !(await rows.count()) &&
     await side.getByText('Select an agent in History options.').isVisible()))
-  for (const name of ['Claude', 'Codex', 'Grok Build', 'Antigravity']) {
+  for (const name of ['Claude', 'Codex', 'Grok Build', 'Antigravity', 'OpenCode']) {
     await historyOptions.getByRole('menuitemcheckbox', { name, exact: true }).click()
   }
   await page.keyboard.press('Escape')
@@ -474,6 +499,24 @@ try {
   check('the history menu resumes in a terminal even with chat as the default', await until(page, async () =>
     saved().sessions.some((session) => session.vendorSessionId === olderId && session.cwd === other && !session.chatOnly) &&
     launches().some((args) => Array.isArray(args) && !args.includes('-p') && args[args.indexOf('--resume') + 1] === olderId)))
+
+  // One OpenCode only listed: no record of it to read here, and resuming loads it from OpenCode.
+  const search2 = side.getByRole('searchbox', { name: 'Search conversations' })
+  await search2.fill('Opencode plan')
+  const asked = rows.filter({ hasText: 'Opencode plan' })
+  check('a conversation OpenCode keeps is listed, asked of OpenCode itself', await until(page, async () => (await asked.count()) === 1))
+  await asked.locator('.history-head').press('Shift+F10')
+  check('its menu offers nothing that needs a record of it',
+    (await copyMenu.getByRole('menuitem', { name: 'Copy conversation ID' }).count()) === 1 &&
+    (await copyMenu.getByRole('menuitem', { name: 'Open transcript' }).count()) === 0 &&
+    (await copyMenu.getByRole('menuitem', { name: 'Copy transcript path' }).count()) === 0)
+  await page.keyboard.press('Escape')
+  await asked.locator('.history-head').click()
+  check('opened, it says OpenCode keeps it', await until(page, async () => (await asked.innerText()).includes('OpenCode keeps this conversation')))
+  await asked.getByRole('button', { name: 'Resume', exact: true }).click()
+  check('resuming it keeps its ID and loads it from OpenCode', await until(page, async () =>
+    saved().sessions.some((session) => session.vendor === 'opencode' && session.vendorSessionId === 'ses_historyPlan1' && session.cwd === app)))
+  await search2.fill('')
 
   const outsideId = 'dca8ae18-6bf7-48d6-a9a8-38bf62fd076b'
   claudeFile(outsideId, app, [user(outsideId, app, 'Resume me from the shell', 'resume1')])
