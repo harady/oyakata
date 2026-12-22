@@ -56,3 +56,23 @@ test('a topic file already named gets no second pointer', () => {
   const plan = planMemoryTidy(text, [{ do: 'move', topic: 'deploy', lines: [1] }])
   assert.ok(plan && !plan.text.includes('More on deploy'))
 })
+
+test('an entry goes with the lines under it, never in half', () => {
+  const memory = ['# Notes', '- Production', '  - never deploy on Friday', '- Staging (gone)', '  - deploy any time', '  more about staging', '- Last', ...Array.from({ length: 5 }, (_, i) => `- filler ${i}`)].join('\n')
+  const entries = memoryEntries(memory)
+  assert.equal(entries[1]!.text, '- Staging (gone)\n  - deploy any time\n  more about staging')
+  assert.equal(entries[0]!.lines, 2)
+  const plan = planMemoryTidy(memory, [{ do: 'retire', lines: [2] }])
+  assert.ok(plan)
+  assert.equal(plan!.text.includes('deploy any time'), false)
+  assert.equal(plan!.text.includes('more about staging'), false)
+  assert.equal(plan!.text.includes('never deploy on Friday'), true)
+})
+
+test('a pointer is added when the line that named the file goes in the same answer', () => {
+  const memory = ['- More on deploy is in memory/deploy.md', ...Array.from({ length: 11 }, (_, i) => `- entry ${i}`)].join('\n')
+  const plan = planMemoryTidy(memory, [{ do: 'retire', lines: [1] }, { do: 'move', topic: 'deploy', lines: [2, 3] }])
+  assert.ok(plan)
+  assert.equal(plan!.text.split('\n').filter((l) => l.includes('memory/deploy.md')).length, 1)
+  assert.deepEqual(plan!.moved.deploy, ['- entry 0', '- entry 1'])
+})

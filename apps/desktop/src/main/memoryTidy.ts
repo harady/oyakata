@@ -111,17 +111,26 @@ export async function tidyMemoryOnce(bot: Bot): Promise<boolean | null> {
     if ((await readMemory(bot.folder)) !== text) return true
     if (!(await keepHistory(bot.folder, text, Date.now()))) return true
     const topics = Object.keys(plan.moved)
+    const files: { path: string; there: boolean; topic: string }[] = []
     if (topics.length) {
       const dir = await ownFolder(bot.folder, 'memory')
       if (!dir) return true
+      // Every topic file is looked at before any is written: one that is refused leaves them all as they were.
       for (const topic of topics) {
         const path = join(dir, `${topic}.md`)
         const there = await lstat(path).then((i) => (i.isFile() ? true : null), () => false)
         if (there === null) return true
-        if (!there) await writeFile(path, `# ${topic}\n\n`, 'utf8')
-        await appendFile(path, `${plan.moved[topic]!.join('\n')}\n`, 'utf8')
+        files.push({ path, there, topic })
       }
     }
+    // Looked at once more right before it is written: a line the bot added since is not lost.
+    if ((await readMemory(bot.folder)) !== text) return true
+    for (const f of files) {
+      if (!f.there) await writeFile(f.path, `# ${f.topic}\n\n`, 'utf8')
+      await appendFile(f.path, `${plan.moved[f.topic]!.join('\n')}\n`, 'utf8')
+    }
+    // And a last time, right before MEMORY.md is replaced.
+    if ((await readMemory(bot.folder)) !== text) return true
     writeFileInPlaceSync(join(bot.folder, 'MEMORY.md'), plan.text)
     return true
   } catch (err) {

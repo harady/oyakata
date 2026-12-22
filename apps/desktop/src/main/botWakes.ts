@@ -103,6 +103,10 @@ const INBOX_MAX = 300
 const TICK_MS = 30_000
 /** How often the items are looked at for ones gone quiet. */
 const QUIET_LOOK_MS = 5 * 60_000
+/** A tidy of a bot's memory may run at any hour (OYAKATA_TEST_TIDY_ANY_HOUR, in a hidden run only). */
+const testTidyAnyHour = isTestRun() && process.env.OYAKATA_TEST_TIDY_ANY_HOUR === '1'
+const ALL_HOURS = Array.from({ length: 24 }, (_, h) => h)
+
 /** A check waits this long instead of minutes (OYAKATA_TEST_BOT_GATHER_MS, in a hidden run only). */
 const testGather = isTestRun() && Number(process.env.OYAKATA_TEST_BOT_GATHER_MS) > 0 ? Number(process.env.OYAKATA_TEST_BOT_GATHER_MS) : 0
 const gatherTimes = testGather ? { first: testGather, slow: testGather * 3 } : undefined
@@ -452,7 +456,7 @@ function tidyIfDue(bot: Bot, now: number): void {
   const p = parts
   if (!p?.tidy || stopped || bot.vendor !== 'claude' || tidying.has(bot.id) || looking.has(bot.id) || waking.has(bot.id)) return
   const k = kept.get(bot.id)
-  if (!memoryTidyHour(now, k?.tidiedAt)) return
+  if (!memoryTidyHour(now, k?.tidiedAt, testTidyAnyHour ? ALL_HOURS : undefined)) return
   const wakes = wakesToday(k?.wakes ?? [], now)
   if (botStop({ now, wakes, allowed: wakesAllowedToday(bot.limits, k?.extra, now), limits: bot.limits, paused: !!bot.paused, usage: p.usage(bot) })) return
   const mine = keptOf(bot.id)

@@ -18,15 +18,34 @@ export const MEMORY_TIDY_HISTORY = 'memory/.history'
 
 const ENTRY = /^\s*-\s+\S/
 
-/** The memory's entries: the bullet lines, in order, with where each is among all the lines. */
-export function memoryEntries(text: string): { line: number; text: string }[] {
-  return text.split('\n').flatMap((text, line) => (ENTRY.test(text) ? [{ line, text: text.replace(/\r$/, '') }] : []))
+/** How far a line is indented (a tab counts as four). */
+function indentOf(line: string): number {
+  return (line.match(/^[ \t]*/)?.[0] ?? '').replace(/\t/g, '    ').length
+}
+
+/**
+ * The memory's entries, in order: a bullet line with every line under it that is indented deeper
+ * (its continuation lines and nested bullets), up to a blank line or the next line at its own depth
+ * or less. `line` is where it starts among all the lines, `lines` how many it takes, `text` all of them.
+ */
+export function memoryEntries(text: string): { line: number; lines: number; text: string }[] {
+  const all = text.split('\n').map((l) => l.replace(/\r$/, ''))
+  const out: { line: number; lines: number; text: string }[] = []
+  for (let i = 0; i < all.length; i++) {
+    if (!ENTRY.test(all[i]!)) continue
+    const depth = indentOf(all[i]!)
+    let end = i + 1
+    while (end < all.length && all[end]!.trim() !== '' && indentOf(all[end]!) > depth) end++
+    out.push({ line: i, lines: end - i, text: all.slice(i, end).join('\n') })
+    i = end - 1
+  }
+  return out
 }
 
 /** Whether it is the small hours of a day it was not looked at on yet. */
-export function memoryTidyHour(now: number, lastAt: number | undefined): boolean {
+export function memoryTidyHour(now: number, lastAt: number | undefined, hours: readonly number[] = MEMORY_TIDY_HOURS): boolean {
   const d = new Date(now)
-  if (!(MEMORY_TIDY_HOURS as readonly number[]).includes(d.getHours())) return false
+  if (!hours.includes(d.getHours())) return false
   if (lastAt === undefined) return true
   const was = new Date(lastAt)
   return !(was.getFullYear() === d.getFullYear() && was.getMonth() === d.getMonth() && was.getDate() === d.getDate())
@@ -47,7 +66,8 @@ export function memoryTidyPrompt(name: string, entries: readonly { text: string 
   const max = Math.floor(entries.length / 4)
   return [
     `You are ${name}, a bot in Oyakata, tidying your own memory file. Below are its entries, numbered. You have no tools and cannot change anything: you only say what to do, and the app does it without rewriting any entry.`,
-    entries.map((e, i) => `${i + 1}. ${e.text.replace(/^\s*-\s+/, '')}`).join('\n'),
+    entries.map((e, i) => `${i + 1}. ${e.text.replace(/^\s*-\s+/, '').replace(/\n/g, '\n   ')}`).join('\n'),
+    `An entry may have lines under it; they belong to it and go or move with it.`,
     [
       `Answer with JSON only, nothing before or after it:`,
       `{"actions":[{"do":"merge","keep":3,"drop":[4,7]},{"do":"retire","lines":[9]},{"do":"move","topic":"deploy","lines":[10,11]}]}`,
@@ -145,15 +165,23 @@ export function planMemoryTidy(text: string, actions: readonly TidyAction[]): Ti
   const goingOut = gone.size + Object.values(moved).reduce((n, l) => n + l.length, 0)
   if (!goingOut || goingOut > Math.floor(entries.length / 4)) return null
   const lines = text.split('\n')
-  const out = new Map<number, string | null>()
-  for (const n of gone) out.set(entries[n - 1]!.line, null)
+  // Every line of an entry that goes or moves goes with it, the lines under it too.
+  const away = new Set<number>()
+  const dropEntry = (n: number) => {
+    const e = entries[n - 1]!
+    for (let i = e.line; i < e.line + e.lines; i++) away.add(i)
+  }
+  for (const n of gone) dropEntry(n)
+  for (const list of Object.values(moved)) for (const n of list) dropEntry(n)
+  // A pointer is added unless the memory that is left already names the file (a line naming it may be going too).
+  const left = lines.filter((_, i) => !away.has(i)).join('\n')
+  const pointers = new Map<number, string>()
   const movedTexts: Record<string, string[]> = {}
   for (const [topic, numbersOf] of Object.entries(moved)) {
     const sorted = [...numbersOf].sort((a, b) => a - b)
     movedTexts[topic] = sorted.map((n) => entries[n - 1]!.text)
-    const pointer = text.includes(`memory/${topic}.md`) ? null : `- More on ${topic} is in memory/${topic}.md`
-    sorted.forEach((n, i) => out.set(entries[n - 1]!.line, i === 0 ? pointer : null))
+    if (!left.includes(`memory/${topic}.md`)) pointers.set(entries[sorted[0]! - 1]!.line, `- More on ${topic} is in memory/${topic}.md`)
   }
-  const kept = lines.flatMap((l, i) => (out.has(i) ? (out.get(i) === null ? [] : [out.get(i)!]) : [l]))
+  const kept = lines.flatMap((l, i) => (pointers.has(i) ? [pointers.get(i)!] : away.has(i) ? [] : [l]))
   return { text: kept.join('\n'), moved: movedTexts, removed: goingOut }
 }
