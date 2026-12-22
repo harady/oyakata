@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { NEW_ACP_CHAT, acpChatChanges, acpChatCutOff, acpChatTurnEnded, acpChatUserMessage, latestTodos, parseAcpLine, reduceAcpChat, reduceChat, type AcpChat } from './index.ts'
+import { AGENT_GUIDE_POINTER } from './agentGuide.ts'
 
 // Lines as Antigravity CLI 1.5.20's `agy acp` wrote them for one turn, cut down.
 const TURN = [
@@ -172,4 +173,13 @@ test('no line says it was compacted or measured when the agent does not list the
   const context = { used: 1, size: 2, percent: 50 }
   const said = reduceAcpChat(acpChatUserMessage(NEW_ACP_CHAT, '/context', [], 1), { type: 'chunk', role: 'agent', text: 'Used 50%.' })
   assert.ok(!acpChatTurnEnded(said, 'Stop', undefined, { text: '/context', listed: true, context }).items.some((i) => i.kind === 'notice'))
+})
+
+test('a replayed first message drops the note sent with it, whole or split over chunks', () => {
+  const user = (text: string) => '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":' + JSON.stringify(text) + '}}}}'
+  const half = Math.floor(AGENT_GUIDE_POINTER.length / 2)
+  for (const chunks of [['Fix the typo' + AGENT_GUIDE_POINTER], ['Fix the typo', AGENT_GUIDE_POINTER], ['Fix the typo', AGENT_GUIDE_POINTER.slice(0, half), AGENT_GUIDE_POINTER.slice(half)]]) {
+    const chat = follow(NEW_ACP_CHAT, chunks.map(user))
+    assert.deepEqual(chat.items.map((i) => [i.kind, 'text' in i ? i.text : '']), [['user', 'Fix the typo']])
+  }
 })

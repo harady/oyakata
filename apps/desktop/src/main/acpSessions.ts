@@ -364,7 +364,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     s.turn = true
     // A new conversation is told once, with its first message, that it runs inside Oyakata (the
     // other agents are given it when they start). Not with a slash command, and not when resumed.
-    const note = !s.guided && !start.resume && !start.fork && !text.trimStart().startsWith('/') ? AGENT_GUIDE_POINTER : ''
+    const note = text && !s.guided && !start.resume && !start.fork && !text.trimStart().startsWith('/') ? AGENT_GUIDE_POINTER : ''
     if (note) s.guided = true
     on.onStatus({ name: 'UserPromptSubmit' })
     const acpSessionId = s.acpSessionId

@@ -9,6 +9,7 @@
 // with their results, its plan as a task list, and notices.
 
 import type { AcpUpdate } from './acp.ts'
+import { AGENT_GUIDE_POINTER } from './agentGuide.ts'
 import { compactionNotice, isCompactCommand, isContextCommand, todoSummary, type ChatEntry, type ChatItem, type ChatTodo, type ChatTool } from './chat.ts'
 
 export interface AcpChat {
@@ -37,6 +38,9 @@ const TOOL_NAMES: Record<string, string> = {
 const RESULT_LIMIT = 4000
 const clip = (text: string) => (text.length > RESULT_LIMIT ? `${text.slice(0, RESULT_LIMIT)}\n… (${text.length - RESULT_LIMIT} more characters)` : text)
 
+// The note sent with a first message is not the person's words: a replayed message drops it.
+const withoutNote = (text: string) => text.split(AGENT_GUIDE_POINTER).join('')
+
 /** Follows one change to the session. */
 export function reduceAcpChat(chat: AcpChat, update: AcpUpdate): AcpChat {
   switch (update.type) {
@@ -45,11 +49,11 @@ export function reduceAcpChat(chat: AcpChat, update: AcpUpdate): AcpChat {
       const kind = update.role === 'user' ? 'user' : 'text'
       const last = chat.items[chat.items.length - 1]
       if (last && last.id === chat.open && last.kind === kind) {
-        const next = last.kind === 'user' ? { ...last, text: last.text + (update.text ?? ''), images: update.image ? [...last.images, update.image] : last.images } : { ...last, text: (last.kind === 'text' ? last.text : '') + (update.text ?? '') }
+        const next = last.kind === 'user' ? { ...last, text: withoutNote(last.text + (update.text ?? '')), images: update.image ? [...last.images, update.image] : last.images } : { ...last, text: (last.kind === 'text' ? last.text : '') + (update.text ?? '') }
         return { ...chat, items: [...chat.items.slice(0, -1), next as ChatItem] }
       }
       const id = update.messageId ?? `acp-${kind}-${chat.n + 1}`
-      const item: ChatItem = kind === 'user' ? { kind: 'user', id, text: update.text ?? '', images: update.image ? [update.image] : [] } : { kind: 'text', id, text: update.text ?? '' }
+      const item: ChatItem = kind === 'user' ? { kind: 'user', id, text: withoutNote(update.text ?? ''), images: update.image ? [update.image] : [] } : { kind: 'text', id, text: update.text ?? '' }
       return { items: [...chat.items, item], open: id, n: chat.n + 1 }
     }
     case 'tool-call': {
