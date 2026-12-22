@@ -1600,10 +1600,10 @@ try {
   mkdirSync(join(previewCheckout, '.claude'))
   const previewSubfolder = join(previewCheckout, 'nested')
   mkdirSync(previewSubfolder)
-  writeFileSync(join(previewCheckout, '.claude', 'launch.json'), launchContents)
+  writeFileSync(join(previewCheckout, '.claude', 'launch.json'), launchContents.replace('Sample app', 'Checkout app'))
   const checkoutPreviews = await page.evaluate((folder) => window.oyakata.projectPreviews(folder), previewSubfolder)
   check('a linked checkout uses its own launch configuration even from a subfolder',
-    checkoutPreviews.entries.length === 1 && checkoutPreviews.entries[0].name === 'Sample app')
+    checkoutPreviews.entries.length === 2 && checkoutPreviews.entries[0].name === 'Checkout app' && checkoutPreviews.entries[1].name === 'Sample API')
   await turnEnded()
 
   const sessionId = 's_chat'
