@@ -34,6 +34,8 @@ const finishRefusal = join(userData, 'finish-refusal')
 const askAgain = join(userData, 'ask-again')
 const historyFile = join(userData, 'history.json')
 const COPILOT_SESSION = '0a0b0c0d-4444-4444-8444-055566677788'
+const CLINE_SESSION = '0a0b0c0d-8888-4888-8888-499900011122'
+const KILO_SESSION = '0a0b0c0d-7777-4777-8777-388899900011'
 const KIMI_SESSION = '0a0b0c0d-5555-4555-8555-166677788899'
 const QWEN_SESSION = '0a0b0c0d-6666-4666-8666-277788899900'
 const OPEN_COPY = 'ses_sampleCopy123'
@@ -57,13 +59,15 @@ writeFileSync(
   fake,
   `import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 const args = process.argv.slice(2)
-const copilot = args.includes('--acp') && !args.includes('--qwen')
+const copilot = args.includes('--acp') && !args.includes('--qwen') && !args.includes('--cline')
 const kimi = args.includes('--kimi')
+const cline = args.includes('--cline')
+const kilo = args.includes('--kilo')
 const qwen = args.includes('--qwen')
 const openCode = args.includes('--opencode')
 const agentInfo = openCode ? { name: 'OpenCode', version: existsSync(${JSON.stringify(oldVersion)}) ? '1.19.6' : '2.6.1' } : undefined
-const sessionId = copilot ? '${COPILOT_SESSION}' : kimi ? '${KIMI_SESSION}' : qwen ? '${QWEN_SESSION}' : openCode ? '${OPEN_SESSION}' : '${SESSION}'
-const historyPath = ${JSON.stringify(historyFile)} + (copilot ? '.copilot' : kimi ? '.kimi' : qwen ? '.qwen' : openCode ? '.open' : '')
+const sessionId = copilot ? '${COPILOT_SESSION}' : kimi ? '${KIMI_SESSION}' : kilo ? '${KILO_SESSION}' : cline ? '${CLINE_SESSION}' : qwen ? '${QWEN_SESSION}' : openCode ? '${OPEN_SESSION}' : '${SESSION}'
+const historyPath = ${JSON.stringify(historyFile)} + (copilot ? '.copilot' : kimi ? '.kimi' : kilo ? '.kilo' : cline ? '.cline' : qwen ? '.qwen' : openCode ? '.open' : '')
 const configOptions = [
   { id: 'model', name: 'Model', type: 'select', currentValue: 'sample/small', options: [{ group: 'sample', name: 'Sample', options: [{ value: 'sample/small', name: 'Small model' }, { value: 'sample/large', name: 'Large model' }] }] },
   { id: 'mode', name: 'Mode', type: 'select', currentValue: 'build', options: [{ value: 'build', name: 'Build' }, { value: 'plan', name: 'Plan' }] },
@@ -122,7 +126,7 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
       const text = m.params.prompt.filter((p) => p.type === 'text').map((p) => p.text).join('').split('\\n').pop()
       remember('user', text)
       update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Thinking' } })
-      if ((openCode || copilot || kimi || qwen) && text === 'sign-in test') {
+      if ((openCode || copilot || kimi || cline || kilo || qwen) && text === 'sign-in test') {
         out({ id: m.id, error: { code: -32000, message: 'Authentication required' } })
       } else if (copilot && text === '/usage') {
         await reply(m.id, 'Usage from Copilot')
@@ -180,7 +184,7 @@ const writeState = (extra = {}) =>
       sessions: [{ id: 's_agy', vendor: 'antigravity', cwd: work, title: 'Antigravity chat only', createdAt: 1, view: 'chat', chatOnly: true, ...extra }],
       workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_agy' } }],
       activeWorkbenchId: 'wb_main',
-      settings: { commands: { copilot: `node '${fake}'`, antigravity: `node '${fake}'`, opencode: `node '${fake}' --opencode`, kimi: `node '${fake}' --kimi`, qwen: `node '${fake}' --qwen` } },
+      settings: { commands: { copilot: `node '${fake}'`, antigravity: `node '${fake}'`, opencode: `node '${fake}' --opencode`, kimi: `node '${fake}' --kimi`, cline: `node '${fake}' --cline`, kilo: `node '${fake}' --kilo`, qwen: `node '${fake}' --qwen` } },
     }),
   )
 writeState({ launch: { model: 'm-low', effort: 'low', permission: 'plan' } })
@@ -723,6 +727,72 @@ try {
   await page.locator('.pane .tab[aria-selected="true"]').click({ button: 'right' })
   await page.locator('.tab-menu').waitFor()
   check('Kimi Code does not offer a terminal copy it cannot make', await page.locator('.tab-menu').getByText('Continue in terminal').count() === 0)
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
+  const clineDraft = page.locator('.new-page')
+  await clineDraft.getByRole('radio', { name: /Cline/ }).click()
+  await clineDraft.locator('[aria-label="Folder"] .pick-item').first().click()
+  check('Cline is marked experimental in the list', (await clineDraft.getByRole('radio', { name: /Cline/ }).innerText()).includes('Experimental'))
+  check('and still offers the terminal', await clineDraft.getByRole('button', { name: /Start in the terminal/ }).isVisible())
+  await clineDraft.getByRole('textbox').fill('hello Cline')
+  await clineDraft.getByRole('button', { name: /Start chat/ }).click()
+  const clineChat = page.locator('.chat-list')
+  const clineBox = page.locator('.composer textarea')
+  check('Cline starts over `cline --acp` and replies', await until(async () =>
+    runs().some((args) => args.join(' ') === '--cline --acp') && (await clineChat.innerText()).includes('Got it: hello Cline.')))
+  await idle(page)
+  await clineBox.fill('run')
+  await clineBox.press('Enter')
+  const clineApproval = page.locator('.composer .approval')
+  check('Cline waits for approval', await until(async () => clineApproval.isVisible()))
+  await clineApproval.getByRole('button', { name: 'Yes', exact: true }).click()
+  check('and continues after it', await until(async () => (await clineChat.innerText()).includes('Ran it: allow.')))
+  await idle(page)
+  await clineBox.fill('sign-in test')
+  await clineBox.press('Enter')
+  check('Cline explains terminal sign-in after an authentication error', await until(async () => (await clineChat.innerText()).includes('cline auth')))
+  await app.close()
+  app = await launch()
+  page = await app.firstWindow()
+  check('Cline reloads its own conversation after restart', await until(async () =>
+    sent().some((m) => m.method === 'session/load' && m.params.sessionId === CLINE_SESSION) &&
+    (await page.locator('.chat-list').innerText()).includes('Got it: hello Cline.'), 40000))
+  await page.locator('.pane .tab[aria-selected="true"]').click({ button: 'right' })
+  await page.locator('.tab-menu').waitFor()
+  check('Cline does not offer a terminal copy it cannot make', await page.locator('.tab-menu').getByText('Continue in terminal').count() === 0)
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
+  const kiloDraft = page.locator('.new-page')
+  await kiloDraft.getByRole('radio', { name: /Kilo Code/ }).click()
+  await kiloDraft.locator('[aria-label="Folder"] .pick-item').first().click()
+  check('Kilo Code is marked experimental in the list', (await kiloDraft.getByRole('radio', { name: /Kilo Code/ }).innerText()).includes('Experimental'))
+  check('and still offers the terminal', await kiloDraft.getByRole('button', { name: /Start in the terminal/ }).isVisible())
+  await kiloDraft.getByRole('textbox').fill('hello Kilo')
+  await kiloDraft.getByRole('button', { name: /Start chat/ }).click()
+  const kiloChat = page.locator('.chat-list')
+  const kiloBox = page.locator('.composer textarea')
+  check('Kilo Code starts over `kilo acp` and replies', await until(async () =>
+    runs().some((args) => args.join(' ') === '--kilo acp') && (await kiloChat.innerText()).includes('Got it: hello Kilo.')))
+  await idle(page)
+  await kiloBox.fill('run')
+  await kiloBox.press('Enter')
+  const kiloApproval = page.locator('.composer .approval')
+  check('Kilo Code waits for approval', await until(async () => kiloApproval.isVisible()))
+  await kiloApproval.getByRole('button', { name: 'Yes', exact: true }).click()
+  check('and continues after it', await until(async () => (await kiloChat.innerText()).includes('Ran it: allow.')))
+  await idle(page)
+  await kiloBox.fill('sign-in test')
+  await kiloBox.press('Enter')
+  check('Kilo Code explains terminal sign-in after an authentication error', await until(async () => (await kiloChat.innerText()).includes('kilo auth login')))
+  await app.close()
+  app = await launch()
+  page = await app.firstWindow()
+  check('Kilo Code reloads its own conversation after restart', await until(async () =>
+    sent().some((m) => m.method === 'session/load' && m.params.sessionId === KILO_SESSION) &&
+    (await page.locator('.chat-list').innerText()).includes('Got it: hello Kilo.'), 40000))
+  await page.locator('.pane .tab[aria-selected="true"]').click({ button: 'right' })
+  await page.locator('.tab-menu').waitFor()
+  check('Kilo Code does not offer a terminal copy it cannot make', await page.locator('.tab-menu').getByText('Continue in terminal').count() === 0)
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'New session', exact: true }).click()
   const qwenDraft = page.locator('.new-page')

@@ -31,6 +31,14 @@ test('Copilot signs in through its own terminal command', () => {
   assert.equal(setupLine('copilot', 'sign-in', 'win32', 'copilot'), 'copilot login')
 })
 
+test('Cline signs in through its own terminal command', () => {
+  assert.equal(setupLine('cline', 'sign-in', 'win32', 'cline'), 'cline auth')
+})
+
+test('Kilo Code signs in through its own terminal command', () => {
+  assert.equal(setupLine('kilo', 'sign-in', 'win32', 'kilo'), 'kilo auth login')
+})
+
 test('Kimi Code signs in through its own terminal command', () => {
   assert.equal(setupLine('kimi', 'sign-in', 'win32', 'kimi'), 'kimi login')
 })
@@ -39,8 +47,22 @@ test('Qwen Code signs in through its own terminal command', () => {
   assert.equal(setupLine('qwen', 'sign-in', 'win32', 'qwen'), 'qwen')
 })
 
-test('Goose is set up with its own configure command', () => {
-  assert.equal(setupLine('goose', 'sign-in', 'win32', 'goose'), 'goose configure')
+test('Muse Code installs with its makers\' script and signs in by running muse', () => {
+  assert.match(setupLine('muse', 'install', 'win32', 'muse') ?? '', /dev\.meta\.ai\/install\.ps1/)
+  assert.match(setupLine('muse', 'install', 'darwin', 'muse') ?? '', /dev\.meta\.ai\/install\.sh/)
+  assert.equal(setupLine('muse', 'sign-in', 'win32', 'muse'), 'muse')
+})
+
+test('Kiro signs in through its own terminal command', () => {
+  assert.equal(setupLine('kiro', 'sign-in', 'win32', 'kiro-cli chat --tui'), 'kiro-cli login')
+})
+
+test('Auggie signs in through its own terminal command', () => {
+  assert.equal(setupLine('auggie', 'sign-in', 'win32', 'auggie'), 'auggie auth login')
+})
+
+test('Droid signs in through its own terminal command', () => {
+  assert.equal(setupLine('droid', 'sign-in', 'win32', 'droid'), 'droid')
 })
 
 test('OpenCode offers terminal sign-in once installed', () => {
@@ -55,4 +77,8 @@ test('the agents with an update command offer it, on a single unsubmitted line',
   assert.equal(setupLine('codex', 'update', 'linux', 'my-codex'), 'my-codex update')
   assert.equal(setupLine('claude', 'update', 'linux', 'claude\n'), null)
   assert.equal(setupLine('grok', 'update', 'linux', 'grok'), null)
+})
+
+test('Goose is set up with its own configure command', () => {
+  assert.equal(setupLine('goose', 'sign-in', 'win32', 'goose'), 'goose configure')
 })
