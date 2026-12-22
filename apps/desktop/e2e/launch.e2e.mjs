@@ -72,6 +72,8 @@ writeFileSync(
           mainModel('claude-sonnet-5-5', 'Sonnet 5.5', 'Sonnet'),
           mainModel('claude-haiku-5-5', 'Haiku 5.5', 'Haiku'),
           { id: 'claude-opus-4-6', name: 'Opus 4.6', short_name: 'Opus', section: 'overflow', runtime: { effort_levels: ['low', 'medium', 'high', 'max'], default_effort: 'high' } },
+          // Of the main section, but not the newest Sonnet: Other model holds it, not the main list.
+          mainModel('claude-sonnet-5-4', 'Sonnet 5.4', 'Sonnet'),
         ],
         provider_alias_targets: {
           fable: { default: 'claude-fable-5-2' },
@@ -168,7 +170,7 @@ try {
   await draft.getByRole('radio', { name: /Codex/ }).click()
   check('picking an agent frames the pane in its color', (await page.locator('.pane').first().getAttribute('data-vendor')) === 'codex')
   await draft.locator('.model-chip').click()
-  const codexModels = await page.locator('.options-menu .menu-list > .menu-item').count()
+  const codexModels = await page.locator('.options-menu .menu-list .menu-item').count()
   console.log(`     Codex models offered from its cache: ${codexModels - 1}`)
   await page.keyboard.press('Escape')
   await draft.getByRole('radio', { name: /^Claude/ }).click()
@@ -180,7 +182,7 @@ try {
   await draft.locator('.model-chip').click()
   const draftMenu = page.locator('.options-menu').first()
   await draftMenu.locator('.menu-item', { hasText: 'Haiku' }).waitFor({ timeout: 30_000 })
-  check('Claude Code offers its model aliases', (await draftMenu.locator(':scope > .menu-list > .menu-item[role="menuitemradio"]').count()) === 5)
+  check('Claude Code offers its model aliases', (await draftMenu.locator(':scope > .menu-list .menu-item[role="menuitemradio"]').count()) === 5)
   const byLabel = (menu, label) => menu.locator('.menu-item').filter({ has: page.locator('.mi-label', { hasText: new RegExp(`^${label.replace(/[.()]/g, '\\$&')}$`) }) })
   await byLabel(draftMenu, 'Opus 5.5').click()
   await draft.locator('.model-chip').click()
@@ -312,13 +314,13 @@ try {
   check('the menu opens above the chip', menuBox.y + menuBox.height <= modelBox.y + 1)
   // The model list comes from the sign-in check, which may still be running.
   await menu.locator('.menu-item', { hasText: 'Haiku' }).waitFor({ timeout: 30_000 })
-  const items = await menu.locator(':scope > .menu-list > .menu-item[role="menuitemradio"] .mi-label').allInnerTexts()
+  const items = await menu.locator(':scope > .menu-list .menu-item[role="menuitemradio"] .mi-label').allInnerTexts()
   check(
     'the menu names the default and what each alias is now, in Claude Code’s order',
     items.join(',') === 'Default (Opus 5.5),Opus 5.5,Fable 5.2,Sonnet 5.5,Haiku 5.5',
     items.join(','),
   )
-  check('an alias says it follows the latest model', (await byLabel(menu, 'Fable 5.2').locator('.mi-detail').innerText()) === 'Latest Fable')
+  check('the main list holds the newest of each family only, with no “Latest” line', items.every((n) => !n.includes('5.4')) && (await menu.locator('.menu-item .mi-detail', { hasText: 'Latest' }).count()) === 0)
   check('the current model is checked', (await menu.locator('.menu-item[aria-checked="true"] .mi-label').first().innerText()) === 'Opus 5.5')
   await menu.getByRole('menuitem', { name: /Effort/ }).hover()
   const sub = page.locator('.options-menu.submenu')
@@ -357,6 +359,23 @@ try {
   await page.waitForTimeout(500)
   check('the new options are saved', JSON.stringify(saved().sessions[0].launch) === JSON.stringify({ model: 'sonnet', effort: 'max', permission: 'plan' }))
 
+  // A short window: the model list scrolls inside the menu and nothing is cut off at the top; a submenu is not clipped.
+  const tall = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize())
+  await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.setMinimumSize(300, 200); w.setSize(w.getSize()[0], 330) })
+  await page.waitForFunction(() => window.innerHeight < 420)
+  await modelChip.click()
+  const shortMenu = page.locator('.options-menu').first()
+  await shortMenu.waitFor()
+  await shortMenu.locator('.menu-item', { hasText: 'Haiku' }).waitFor({ timeout: 30_000 })
+  const shortBox = await shortMenu.boundingBox()
+  check('in a short window the menu stays inside it', shortBox.y >= 0 && shortBox.y + shortBox.height <= (await page.evaluate(() => window.innerHeight)), JSON.stringify(shortBox))
+  check('and its model list scrolls', await shortMenu.locator('.menu-scroll').evaluate((el) => el.scrollHeight > el.clientHeight))
+  await shortMenu.getByRole('menuitem', { name: /Effort/ }).hover()
+  check('a submenu still opens beside it', await page.locator('.options-menu.submenu').waitFor({ timeout: 5000 }).then(() => true, () => false))
+  await page.keyboard.press('Escape')
+  await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size[0], size[1]), tall)
+  await page.waitForFunction((h) => window.innerHeight > h, 400)
+
   // Older models are under Other model, as in Claude Code's own picker.
   await modelChip.click()
   const otherOpener = page.locator('.options-menu').first().getByRole('menuitem', { name: /Other model/ })
@@ -364,7 +383,7 @@ try {
   await page.keyboard.press('ArrowRight')
   const other = page.locator('.options-menu.submenu')
   await other.waitFor()
-  check('Other model lists the older models', (await other.locator('.menu-item .mi-label').allInnerTexts()).join(',') === 'Opus 4.6')
+  check('Other model lists the older models', (await other.locator('.menu-item .mi-label').allInnerTexts()).join(',') === 'Opus 4.6,Sonnet 5.4')
   const olderModel = other.getByRole('menuitemradio', { name: 'Opus 4.6' })
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-keyshortcuts') === '1')
   await page.keyboard.press('ArrowLeft')

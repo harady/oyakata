@@ -243,7 +243,6 @@ export const ja: Readonly<Record<string, string>> = {
   'Default ({effort})': 'デフォルト（{effort}）',
   'Default ({model})': 'デフォルト（{model}）',
   'Default ({mode})': 'デフォルト（{mode}）',
-  'Latest {model}': '最新の {model}',
   'Default for {model}': '{model} のデフォルト',
   Permissions: '権限',
   'Default (as configured for {agent})': 'デフォルト（{agent} の設定どおり）',

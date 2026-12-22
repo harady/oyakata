@@ -399,6 +399,7 @@ export function SessionOptionsChips(props: {
         className="model-chip"
         label={[shownModel, effort && effortLabel(effort), fast ? t('Fast') : null, speedName ?? null].filter(Boolean).join(' · ')}
         title={t('Model and effort')}
+        fits
         onOpen={reread}
         openRequest={modelRequest}
       >
@@ -411,6 +412,7 @@ export function SessionOptionsChips(props: {
       {permissions.length > 0 && (
         <ChipMenu
           className="permission-chip"
+          scrolls
           label={stoppedSkipping ? t('Stopped: bypass permissions not allowed') : serverRunning || claudeSays ? activeLabel
             : permission ? t(permission.label) : (permissionDefault ?? t('Default permissions'))}
           title={stoppedSkipping ? t('Claude Code would run in Bypass permissions, which Settings do not allow, so it was stopped. Check the command for Claude Code in Settings.') : t('Permission mode')}
@@ -542,7 +544,7 @@ function ContextChip(props: { session: Session; context?: ContextUsage; openRequ
   return (
     <ChipMenu
       className={`context-chip ${level}`}
-      scrolls={stream}
+      scrolls
       label={
         context || menuPercent !== undefined ? <><ContextRing percent={percent} />{percent}%</> : t('Context')
       }
@@ -650,6 +652,8 @@ export function ChipMenu(props: {
   minRoomBelow?: number
   /** A long list: the menu keeps inside the window and scrolls within itself. Not for menus with submenus (they would be clipped). */
   scrolls?: boolean
+  /** The menu keeps inside the window by scrolling its `.menu-scroll` part; its submenus stay unclipped. */
+  fits?: boolean
 }) {
   const [at, setAt] = useState<{ right: number; bottom?: number; top?: number; byKeys: boolean; maxHeight?: number } | null>(null)
   const ref = useRef<HTMLDivElement>(null)
@@ -671,7 +675,7 @@ export function ChipMenu(props: {
     back.current = document.activeElement instanceof HTMLElement && document.activeElement !== button.current ? document.activeElement : null
     const below = props.below && window.innerHeight - r.bottom >= (props.minRoomBelow ?? 0)
     // The room on the side it opens to, less a margin from the window's edge.
-    const maxHeight = props.scrolls ? Math.max(120, (below ? window.innerHeight - r.bottom : r.top) - 4 - 8) : undefined
+    const maxHeight = props.scrolls || props.fits ? Math.max(120, (below ? window.innerHeight - r.bottom : r.top) - 4 - 8) : undefined
     setAt(below ? { right: window.innerWidth - r.right, top: r.bottom + 4, byKeys, maxHeight } : { right: window.innerWidth - r.right, bottom: window.innerHeight - r.top + 4, byKeys, maxHeight })
     // The agent's settings may have changed since; read them again.
     props.onOpen?.()
@@ -721,10 +725,10 @@ export function ChipMenu(props: {
       </button>
       {at && (
         <div
-          className={props.scrolls ? 'options-menu scrolls' : 'options-menu'}
+          className={props.scrolls ? 'options-menu scrolls' : props.fits ? 'options-menu fits' : 'options-menu'}
           role="menu"
           aria-label={props.title}
-          style={{ right: at.right, bottom: at.bottom, top: at.top, maxHeight: at.maxHeight }}
+          style={{ right: at.right, bottom: at.bottom, top: at.top, maxHeight: at.maxHeight, ['--room' as string]: at.maxHeight === undefined ? undefined : `${at.maxHeight}px` }}
           ref={menu}
           onKeyDown={(e) => menuKeys(e.nativeEvent)}
         >
@@ -861,7 +865,7 @@ const SEARCH_MODELS_OVER = 12
 /**
  * Models as a list (number keys pick them), then Effort and Other model as
  * submenus that open to the left. "Default" and each alias say which model
- * they are now ("Default (Opus 5.5)", "Opus 5.5 · Latest Opus").
+ * they are now ("Default (Opus 5.5)", "Opus 5.5"). The list holds the newest of each family; older ones are under Other model.
  */
 function ModelMenu(props: {
   session: Session
@@ -897,7 +901,8 @@ function ModelMenu(props: {
   const found = needle ? all.filter((m) => t(m.label).toLowerCase().includes(needle) || m.id.toLowerCase().includes(needle)) : []
   const models = all.filter((m) => !m.more)
   const others = all.filter((m) => m.more)
-  const recent = (props.recentModels ?? []).flatMap((id) => all.find((m) => m.id === id) ?? [])
+  // Only a model the list above does not show: that list already holds the newest of each family.
+  const recent = (props.recentModels ?? []).flatMap((id) => all.find((m) => m.id === id && m.more) ?? [])
   const defaults = check?.defaults
   // The model that runs: the chosen one, or the agent's default.
   const current = findModel(all, launch.model ?? defaults?.model)
@@ -967,12 +972,12 @@ function ModelMenu(props: {
           <p className="menu-note">{t('No models match.')}</p>
         )
       ) : (
-      <>
+      <div className="menu-scroll">
       {recent.length > 0 && (
         <div role="group" aria-label={t('Recent models')}>
           <p className="menu-note" aria-hidden="true">{t('Recent models')}</p>
           {recent.map((m) => (
-            <MenuItem key={m.id} label={t(m.label)} detail={m.latest ? t('Latest {model}', { model: m.latest }) : undefined}
+            <MenuItem key={m.id} label={t(m.label)}
               checked={launch.model === m.id} onPick={() => pickModel(m.id)} onHover={() => setSub(null)} />
           ))}
           <hr />
@@ -990,7 +995,6 @@ function ModelMenu(props: {
         <MenuItem
           key={m.id}
           label={t(m.label)}
-          detail={m.latest ? t('Latest {model}', { model: m.latest }) : undefined}
           checked={launch.model === m.id}
           digit={i + 1}
           onPick={() => pickModel(m.id)}
@@ -998,7 +1002,7 @@ function ModelMenu(props: {
         />
       ))}
       {chosenElsewhere && <MenuItem label={t(chosenElsewhere)} checked onPick={close} onHover={() => setSub(null)} />}
-      </>
+      </div>
       )}
       <hr />
       <div className="submenu-anchor">

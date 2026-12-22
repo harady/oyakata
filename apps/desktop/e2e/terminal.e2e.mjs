@@ -26,7 +26,25 @@ const repo = resolve(appDir, '../..')
 const shotsDir = join(repo, '.scratch', 'e2e')
 const userData = tempFolder()
 const claudeHome = join(userData, 'claude-home')
-mkdirSync(claudeHome, { recursive: true })
+mkdirSync(join(claudeHome, 'cache', 'model-catalog'), { recursive: true })
+// Claude Code's model catalog: the newest of each family by alias, and one older model (under Other model).
+const levels = ['low', 'medium', 'high']
+const entry = (id, name, short, section) => ({ id, name, short_name: short, section, runtime: { effort_levels: levels, default_effort: 'medium' } })
+writeFileSync(
+  join(claudeHome, 'cache', 'model-catalog', 'test-org-0000-cc.json'),
+  JSON.stringify({
+    version: 2,
+    catalog: {
+      surface: 'cc',
+      config: {
+        id: 'cc',
+        models: [entry('claude-fable-5-2', 'Fable 5.2', 'Fable', 'main'), entry('claude-opus-5-5', 'Opus 5.5', 'Opus', 'main'), entry('claude-sonnet-5-5', 'Sonnet 5.5', 'Sonnet', 'main'), entry('claude-haiku-5-5', 'Haiku 5.5', 'Haiku', 'main'), entry('claude-opus-4-6', 'Opus 4.6', 'Opus', 'overflow')],
+        provider_alias_targets: { fable: { default: 'claude-fable-5-2' }, opus: { default: 'claude-opus-5-5' }, sonnet: { default: 'claude-sonnet-5-5' }, haiku: { default: 'claude-haiku-5-5' } },
+      },
+      state: { id: 'cc', model: 'claude-opus-5-5' },
+    },
+  }),
+)
 mkdirSync(shotsDir, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
@@ -149,7 +167,7 @@ writeFileSync(
     settings: {
       commands: { claude: `node '${agent}'` },
       shell: shellCommand,
-      recentModels: { claude: ['missing-model', 'sonnet', 'older-a', 'older-b', 'older-c'], codex: ['codex-model'] },
+      recentModels: { claude: ['missing-model', 'sonnet', 'claude-opus-4-6', 'older-b', 'older-c'], codex: ['codex-model'] },
     },
   }),
 )
@@ -534,17 +552,18 @@ try {
 
   check('the chosen model is saved first, up to five for its agent',
     await until(page, async () => JSON.stringify(saved().settings?.recentModels) ===
-      JSON.stringify({ claude: ['opus', 'missing-model', 'sonnet', 'older-a', 'older-b'], codex: ['codex-model'] })))
+      JSON.stringify({ claude: ['opus', 'missing-model', 'sonnet', 'claude-opus-4-6', 'older-b'], codex: ['codex-model'] })))
   const recentMenu = await openByKey('Alt+KeyM', 'Model and effort')
   const recent = recentMenu.getByRole('group', { name: 'Recent models' })
   await recent.getByRole('menuitemradio').first().waitFor({ timeout: 10_000 })
   const recentLabels = await recent.locator('.mi-label').allInnerTexts()
   await shot('terminal-recent-models.png')
-  check('Alt+M opens the model chip menu with available recent models first',
-    recentLabels.length === 2 && /Opus/.test(recentLabels[0]) && /Sonnet/.test(recentLabels[1]), recentLabels.join(', '))
-  await recent.getByRole('menuitemradio').nth(1).click()
+  // The newest of each family is in the list below already; Recent holds only what that list does not.
+  check('Alt+M opens the model chip menu with the available recent models the list does not show',
+    recentLabels.length === 1 && recentLabels[0] === 'Opus 4.6', recentLabels.join(', '))
+  await recent.getByRole('menuitemradio').first().click()
   check('picking a recent model applies it in the usual way and moves it to the top',
-    await until(page, async () => launchOf('s_claude').model === 'sonnet' && saved().settings?.recentModels?.claude?.[0] === 'sonnet'))
+    await until(page, async () => launchOf('s_claude').model === 'claude-opus-4-6' && saved().settings?.recentModels?.claude?.[0] === 'claude-opus-4-6'))
 
   // Saved in a mode looser than a person chose: it starts in the chosen one, and its chip says so.
   await page.locator('.pane .tab', { hasText: 'Capped' }).click()

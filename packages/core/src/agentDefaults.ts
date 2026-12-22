@@ -116,7 +116,9 @@ export function parseClaudeModelCatalog(text: string, provider?: string): Claude
     const choice: ModelChoice = alias ? { id: alias, label, model: id, latest: str(m.short_name) ?? label } : { id, label }
     if (efforts.length) choice.efforts = efforts
     if (isValidOptionValue(runtime?.default_effort)) choice.defaultEffort = runtime.default_effort
-    if (alias || m.section === 'main') main.push(choice)
+    // Like Claude Code's own picker, the main list holds each family's newest (the aliases) only; an older
+    // model of the main section goes under "Other model". A catalog with no aliases keeps its main section.
+    if (alias || (m.section === 'main' && aliasOf.size === 0)) main.push(choice)
     else more.push({ ...choice, more: true })
   }
   // An alias whose model the catalog does not list still works; name it by its model ID.

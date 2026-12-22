@@ -26,6 +26,7 @@ const CATALOG = JSON.stringify({
         { id: 'claude-fable-5-2', name: 'Fable 5.2', short_name: 'Fable', section: 'main', runtime: { effort_levels: LEVELS, default_effort: 'medium' } },
         { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5', short_name: 'Sonnet', section: 'main', runtime: { effort_levels: LEVELS, default_effort: 'medium' } },
         { id: 'claude-haiku-5-5', name: 'Haiku 5.5', short_name: 'Haiku', section: 'main', runtime: { effort_levels: LEVELS, default_effort: 'medium' } },
+        { id: 'claude-sonnet-5-4', name: 'Sonnet 5.4', short_name: 'Sonnet', section: 'main', runtime: { effort_levels: LEVELS, default_effort: 'medium' } },
         { id: 'claude-opus-4-6', name: 'Opus 4.6', short_name: 'Opus', section: 'overflow', runtime: { effort_levels: ['low', 'medium', 'high', 'max'], default_effort: 'high' } },
         { id: 'bad id; rm -rf', name: 'Broken' },
       ],
@@ -50,6 +51,7 @@ test('Claude Code’s catalog names the model each alias points to, in its own o
       ['fable', 'Fable 5.2', 'claude-fable-5-2', 'Fable', undefined],
       ['sonnet', 'Sonnet 5.5', 'claude-sonnet-5-5', 'Sonnet', undefined],
       ['haiku', 'Haiku 5.5', 'claude-haiku-5-5', 'Haiku', undefined],
+      ['claude-sonnet-5-4', 'Sonnet 5.4', undefined, undefined, true],
       ['claude-opus-4-6', 'Opus 4.6', undefined, undefined, true],
     ],
   )
@@ -157,7 +159,9 @@ test('Claude Code 2.1.354: Opus 5.6 and Sonnet 5.6 by their aliases, starting at
     },
   })
   const { models, accountModel } = parseClaudeModelCatalog(text, 'firstParty')!
-  assert.deepEqual(models.map((m) => [m.id, m.label]), [['opus', 'Opus 5.6'], ['claude-opus-5-5', 'Opus 5.5'], ['sonnet', 'Sonnet 5.6'], ['claude-sonnet-5-5', 'Sonnet 5.5']])
+  assert.deepEqual(models.map((m) => [m.id, m.label]), [['opus', 'Opus 5.6'], ['sonnet', 'Sonnet 5.6'], ['claude-opus-5-5', 'Opus 5.5'], ['claude-sonnet-5-5', 'Sonnet 5.5']])
+  // The 5.5 models are under "Other model": the main list holds each family's newest only.
+  assert.deepEqual(models.filter((m) => !m.more).map((m) => m.id), ['opus', 'sonnet'])
   // A level saved for Opus 5.5, and a top-level one in the user settings, do not carry over to 5.6.
   const user = { effortLevel: 'xhigh', modelSettings: { 'claude-opus-5-5': { effortLevel: 'high' } } }
   let d = claudeDefaults({ env: {}, settings: [undefined, user], accountModel, models })
