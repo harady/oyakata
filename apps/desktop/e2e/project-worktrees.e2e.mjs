@@ -51,6 +51,11 @@ writeFileSync(stateFile, JSON.stringify({
     repositoryPreferences: [{ folder: web, folders: [api, docs] }],
   },
 }))
+// What GitHub would list: a pull request of the branch in one of the two repositories.
+const pullRequests = join(userData, 'pull-requests.json')
+const pullRequestChecks = join(userData, 'pull-request-checks.json')
+writeFileSync(pullRequests, JSON.stringify({ web: [{ headRefName: 'worktree-both-sides', number: 12, state: 'OPEN', isDraft: false, url: 'https://github.com/example/web/pull/12', updatedAt: '2026-01-02T00:00:00Z' }] }))
+writeFileSync(pullRequestChecks, '{}')
 const saved = () => JSON.parse(readFileSync(stateFile, 'utf8'))
 const session = () => saved().sessions.find((s) => s.vendor === 'claude' && !s.draft)
 const started = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [])
@@ -71,7 +76,7 @@ const until = async (fn, ms = 20000) => {
   return false
 }
 
-const app = await electron.launch({ executablePath: createRequire(join(appDir, 'package.json'))('electron'), args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+const app = await electron.launch({ executablePath: createRequire(join(appDir, 'package.json'))('electron'), args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_E2E_PULL_REQUESTS: pullRequests, OYAKATA_E2E_PULL_REQUEST_CHECKS: pullRequestChecks } })
 try {
   const page = await app.firstWindow()
   await page.waitForSelector('.pane', { timeout: 40000 })
@@ -114,7 +119,21 @@ try {
   check('the side panel shows what changed in the other worktree', await until(async () => (await side.locator('.changes-name', { hasText: 'server.js' }).count()) === 1), await side.innerText())
   await captureWindow(app, join(shotsDir, 'project-worktrees-changes.png'))
 
+  await choice.selectOption({ label: 'All folders' })
+  const places = side.locator('.changes-place')
+  check('all of them at once, each under its name', await until(async () => (await places.locator('h2').allInnerTexts()).join() === 'web,api,docs' &&
+    (await places.nth(1).locator('.changes-name', { hasText: 'server.js' }).count()) === 1 && /No changes/.test(await places.nth(0).innerText())), await side.innerText())
+  await places.nth(1).locator('.changes-name', { hasText: 'server.js' }).click()
+  check('a file there opens its diff', await until(async () => /listen\(2\)/.test(await places.nth(1).innerText())), await places.nth(1).innerText())
+  await captureWindow(app, join(shotsDir, 'project-worktrees-all.png'))
+  await side.getByRole('tab', { name: 'Files' }).click()
+  check('files are one folder’s: the session’s own', await until(async () => (await choice.inputValue()) === tree(web) && !(await choice.locator('option').allInnerTexts()).includes('All folders')))
+  await side.getByRole('tab', { name: 'Changes' }).click()
+  await places.nth(1).getByRole('button', { name: 'api', exact: true }).click()
+  check('a heading shows that folder alone, to commit there', await until(async () => (await choice.inputValue()) === tree(api) && (await side.getByRole('button', { name: 'Commit', exact: true }).count()) === 1), await side.innerText())
+
   const row = page.locator(`.sidebar .session[data-session-id="${session().id}"]`)
+  check('the row says in how many of its repositories there is a pull request', await until(async () => (await row.locator('.s-pr').innerText()).trim() === '1/2' && /web: #12 Open for review\napi: No pull request/.test(await row.locator('.s-pr').getAttribute('title'))), await row.innerText())
   const remove = async () => {
     await questions.clear()
     await row.click({ button: 'right' })

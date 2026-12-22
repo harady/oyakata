@@ -128,8 +128,10 @@ export function openPullRequests(sessions: readonly Session[], pulls: Record<str
   const found = new Map<string, { root: string; number: number }>()
   for (const s of sessions) {
     if (s.draft || s.archived || !s.worktree?.branch || (only && !only.has(s.id))) continue
-    const pr = pulls[s.worktree.root]?.[s.worktree.branch]
-    if (pr && (pr.state === 'open' || pr.state === 'draft')) found.set(`${s.worktree.root}\n${pr.number}`, { root: s.worktree.root, number: pr.number })
+    for (const { root, branch } of [s.worktree, ...(s.worktree.others ?? [])]) {
+      const pr = pulls[root]?.[branch]
+      if (pr && (pr.state === 'open' || pr.state === 'draft')) found.set(`${root}\n${pr.number}`, { root, number: pr.number })
+    }
   }
   return [...found.values()]
 }

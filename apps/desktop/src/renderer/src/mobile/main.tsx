@@ -22,6 +22,7 @@ import { TurnAnswer } from '../turnAnswer'
 import { ItemAnswer } from '../itemAnswer'
 import { agoText } from '../usage'
 import { PhoneChanges, phoneChangesShown } from './phoneChanges'
+import { PhoneFiles } from './phoneFolder'
 import { dismissInstall, installApp, installDismissed, installWay, onInstallChanged } from './pageInstall'
 import '../styles.css'
 import './mobile.css'
@@ -1030,6 +1031,7 @@ function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.R
       </header>
       {agent.missing && <MissingAgentNote vendor={s.vendor} onCheck={() => void agent.check()} />}
       {phoneHas('changes') && <PhoneChanges key={s.id} session={s} />}
+      {phoneHas('read-files') && <PhoneFiles key={s.id} session={s} />}
       {s.hasChat && (s.vendorSessionId || waitingFirstMessage(s.id) || unsentFirstMessage(s.id) !== null) ? (
         <div className="phone-chat-body">
           <ChatView key={session.id} session={session} status={s.status} agentMissing={agent.missing} onShowTerminal={() => {}} />
