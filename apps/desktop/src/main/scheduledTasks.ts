@@ -4,7 +4,6 @@
 // timer, none with no task to run) and when the computer wakes; each run is started through
 // `start` (a window's page starts the session).
 
-import { powerMonitor } from 'electron'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { addRuns, lastLine, decideDue, nextDue, parseTask, quoteShellArg, sessionEnv, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
@@ -101,7 +100,8 @@ export function startScheduledTasks(dataDir: string, start: typeof startRun, wor
   giveBot = give
   triggerDropped = dropped
   // Back from sleep: what came due meanwhile is looked at at once.
-  powerMonitor.on('resume', () => void lookNow())
+  // (Loaded when asked, so this file can be run by a test outside the app.)
+  void import('electron').then((e) => e.powerMonitor?.on('resume', () => void lookNow()), () => {})
   void lookNow()
 }
 
