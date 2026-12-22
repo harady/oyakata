@@ -1,5 +1,5 @@
 import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react'
-import { newSessionView, newId, type OpenChangeRequest, folderName, type SessionWorktree, newSessionDefaults, worktreeOptions, allowsSkippingPermissions, addFileTab, listFileTabs, workbenchForSession, applyCliRequest, addStartedSession, isFolderIn, permissionChoices, sessionNewPermission, sessionNewRefusal, type CliReply, type SessionNewRequest, vendorById, type AppState, type Session, projectMuted } from '@oyakata/core'
+import { newSessionView, newId, type OpenChangeRequest, folderName, type SessionWorktree, newSessionDefaults, worktreeOptions, allowsSkippingPermissions, addFileTab, listFileTabs, workbenchForSession, applyCliRequest, addStartedSession, isFolderIn, permissionChoices, sessionNewLaunch, sessionNewPermission, sessionNewRefusal, effortLabel, findModel, vendorCommand, type CliReply, type SessionNewRequest, vendorById, type AppState, type Session, projectMuted } from '@oyakata/core'
 import { EditorDocument } from '../editorDocument'
 import { startProblem } from '../missingAgent'
 import * as terminals from '../terminalPool'
@@ -109,6 +109,11 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     ])
     const permission = sessionNewPermission(caller, request, defaults, { caller: callerDefault, started: startedDefault }, allowsSkippingPermissions(current.settings))
     if ('error' in permission) return { ok: false, message: permission.error }
+    // A model or effort asked for is one the New session page offers, read as that page reads them.
+    const list = request.model === undefined && request.effort === undefined ? undefined
+      : await window.oyakata.checkAgent(vendor, vendorCommand(current.settings, vendor), false, request.cwd ?? caller.cwd, false, account)
+    const options = sessionNewLaunch(request, defaults, list)
+    if ('error' in options) return { ok: false, message: options.error }
     let cwd = request.cwd ?? caller.cwd
     // One given with --cwd was found there already; the caller's own may have gone since.
     if ((await window.oyakata.missingFolders([cwd])).length) return { ok: false, message: `oyakata: the folder is not there: ${cwd}` }
@@ -141,18 +146,20 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     const latest = stateRef.current ?? current
     const latestDefaults = newSessionDefaults(latest.settings, vendor)
     const finalPermission = sessionNewPermission(caller, request, latestDefaults, { caller: callerDefault, started: ranIn }, allowsSkippingPermissions(latest.settings))
-    if ('error' in finalPermission) {
+    const finalOptions = sessionNewLaunch(request, latestDefaults, list)
+    if ('error' in finalPermission || 'error' in finalOptions) {
+      const refused = 'error' in finalPermission ? finalPermission.error : 'error' in finalOptions ? finalOptions.error : ''
       // A worktree made for this request is not left behind. Taken away without discarding anything: work
       // written in it since stays (and says so); the branch goes only if git finds it merged, so commits made on it stay.
       if (request.worktree === 'new' && worktree) {
         const removed = await window.oyakata.removeWorktree(worktree.root, worktree.path, worktree.branch)
-        if (!removed.ok) return { ok: false, message: `${finalPermission.error} (the worktree made for it is still there: ${worktree.path})` }
+        if (!removed.ok) return { ok: false, message: `${refused} (the worktree made for it is still there: ${worktree.path})` }
         // Only the branch stays: git did not find it merged, so it holds commits (or something else is on it).
-        if (removed.branch === 'kept-unmerged') return { ok: false, message: `${finalPermission.error} (its branch ${worktree.branch} was kept: it is not merged)` }
+        if (removed.branch === 'kept-unmerged') return { ok: false, message: `${refused} (its branch ${worktree.branch} was kept: it is not merged)` }
       }
-      return { ok: false, message: finalPermission.error }
+      return { ok: false, message: refused }
     }
-    const launch = vendor === 'shell' ? undefined : { ...latestDefaults, ...(finalPermission.permission ? { permission: finalPermission.permission } : {}) }
+    const launch = vendor === 'shell' ? undefined : { ...finalOptions.launch, ...(finalPermission.permission ? { permission: finalPermission.permission } : {}) }
     const view = newSessionView(latest.settings, vendor, request.view)
     // A bot's work goes beside its conversation, in its workbench's other pane.
     const input = { id: newId('s'), vendor, cwd, title: request.name, launch, worktree, now: Date.now(), view, apart: botConversations.current?.has(callerId) === true }
@@ -170,7 +177,9 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     }
     const mode = launch?.permission ? permissionChoices(vendor).find((c) => c.id === launch.permission)?.label : undefined
     const where = worktree ? (worktree.existing ? `, in the worktree ${folderName(worktree.path)}` : `, in a new worktree ${folderName(worktree.path)} (branch ${worktree.branch})`) : ''
-    const how = [vendorById(vendor).label, mode].filter(Boolean).join(', ')
+    // What was asked for, by the name the app shows it by.
+    const model = request.model && (findModel(list?.models ?? [], request.model)?.label ?? request.model)
+    const how = [vendorById(vendor).label, model, request.effort && effortLabel(request.effort), mode].filter(Boolean).join(', ')
     const reports = request.report ? '; it tells this session each time it finishes a turn or waits for a person' : ''
     const older = olderBase ? `; ${olderBase} could not be fetched, so the worktree starts from the copy fetched earlier` : ''
     return { ok: true, message: `Started "${session.title}" (${how}) in ${cwd}${where}${older}${finalPermission.note ? `; ${finalPermission.note}` : ''}${reports}`, started: session.id }
