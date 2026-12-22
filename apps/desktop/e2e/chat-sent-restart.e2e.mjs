@@ -45,7 +45,8 @@ const env = { CLAUDE_CONFIG_DIR: join(userData, 'claude-config') }
 const folder = join(env.CLAUDE_CONFIG_DIR, 'projects', 'work')
 mkdirSync(folder, { recursive: true })
 const record = join(folder, `${conversation}.jsonl`)
-writeFileSync(record, JSON.stringify({ type: 'user', uuid: 'u0', message: { role: 'user', content: 'Earlier question' } }) + '\n')
+// An earlier message of the very words sent later and left unread: it must not be taken for it.
+writeFileSync(record, JSON.stringify({ type: 'user', uuid: 'u0', message: { role: 'user', content: 'Earlier question' } }) + '\n' + JSON.stringify({ type: 'user', uuid: 'u00', message: { role: 'user', content: 'not read before the restart' } }) + '\n')
 const fake = join(userData, 'fake-claude.mjs')
 writeFileSync(
   fake,

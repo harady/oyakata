@@ -9,10 +9,12 @@ import { loadJson, saveJson } from './storage.ts'
 const KEY = 'oyakata.sentCards'
 /** Sessions kept at most: the oldest are let go. */
 const KEPT_SESSIONS = 40
-/** Longest text kept: a message pasted whole is not worth the storage. */
+/** Longest text kept: a message pasted whole is not worth the storage. One longer is not kept at all, never cut: a cut one put back in the box would look whole. */
 const TEXT_MAX = 20_000
+/** The conversation's messages named with each, at most (the latest): a longer conversation is not worth the storage either. */
+const BEFORE_MAX = 200
 
-type Kept = Record<string, { text: string; files?: number; lost?: boolean }[]>
+type Kept = Record<string, { text: string; before?: string[]; files?: number; lost?: boolean }[]>
 
 function readKept(read: () => unknown): Kept {
   const raw = read()
@@ -21,18 +23,23 @@ function readKept(read: () => unknown): Kept {
   for (const [id, list] of Object.entries(raw as Record<string, unknown>)) {
     if (!Array.isArray(list)) continue
     const cards = list.flatMap((c) => {
-      const card = c as { text?: unknown; files?: unknown; lost?: unknown } | null
-      if (!card || typeof card.text !== 'string' || !card.text.trim()) return []
-      return [{ text: card.text.slice(0, TEXT_MAX), ...(typeof card.files === 'number' ? { files: card.files } : {}), ...(card.lost === true ? { lost: true } : {}) }]
+      const card = c as { text?: unknown; before?: unknown; files?: unknown; lost?: unknown } | null
+      if (!card || typeof card.text !== 'string' || !card.text.trim() || card.text.length > TEXT_MAX) return []
+      const before = Array.isArray(card.before) ? card.before.filter((b): b is string => typeof b === 'string').slice(-BEFORE_MAX) : []
+      return [{ text: card.text, before, ...(typeof card.files === 'number' ? { files: card.files } : {}), ...(card.lost === true ? { lost: true } : {}) }]
     })
     if (cards.length) kept[id] = cards
   }
   return kept
 }
 
-/** The messages kept for a session before this page was opened, as the chat holds them (none read yet). */
+/**
+ * The messages kept for a session before this page was opened, as the chat holds them. Each keeps
+ * the conversation's messages it was sent after, so an earlier one of the same words is not taken
+ * for it.
+ */
 export function restoredSentCards(sessionId: string, read: () => unknown = () => loadJson(KEY)): SentMessage[] {
-  return (readKept(read)[sessionId] ?? []).map((c, i) => ({ id: i + 1, text: c.text, ...(c.files ? { files: c.files } : {}), before: [], ...(c.lost ? { lost: true } : {}) }))
+  return (readKept(read)[sessionId] ?? []).map((c, i) => ({ id: i + 1, text: c.text, ...(c.files ? { files: c.files } : {}), before: c.before ?? [], ...(c.lost ? { lost: true } : {}) }))
 }
 
 /** Keeps a session's messages (none: forgets them). What other windows keep for their sessions stays. */
@@ -46,8 +53,8 @@ export function keepSentCards(
   // Re-added last, so the oldest are the first let go.
   delete kept[sessionId]
   // A compaction under way is shown as the person's own message and is in the conversation already.
-  const own = cards.filter((c) => !c.begun && c.text.trim())
-  if (own.length) kept[sessionId] = own.map((c) => ({ text: c.text.slice(0, TEXT_MAX), ...(c.files ? { files: c.files } : {}), ...(c.lost ? { lost: true } : {}) }))
+  const own = cards.filter((c) => !c.begun && c.text.trim() && c.text.length <= TEXT_MAX)
+  if (own.length) kept[sessionId] = own.map((c) => ({ text: c.text, before: c.before.slice(-BEFORE_MAX), ...(c.files ? { files: c.files } : {}), ...(c.lost ? { lost: true } : {}) }))
   const ids = Object.keys(kept)
   for (const id of ids.slice(0, Math.max(0, ids.length - KEPT_SESSIONS))) delete kept[id]
   write(kept)
