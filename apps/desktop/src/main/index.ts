@@ -99,6 +99,7 @@ import { initRelay, relayAfterSleep, relayPhonesChanged, relayStatus, setRelay }
 import { keepWindowsAway, windowsToOpen } from './windowPlace'
 import { OPENED_AT_LOGIN_ARG, openedAtLogin } from './openAtLogin'
 import { phoneChanges } from './phoneChanges'
+import { phoneCommit } from './phoneCommit'
 import { phoneFile, phoneFolder } from './phoneFiles'
 import { startTray } from './tray'
 import { startUpdater } from './updater'
@@ -858,6 +859,10 @@ app.whenReady().then(async () => {
       changes: (sessionId, file) => {
         const session = sessionById(sessionId)
         return phoneChanges(session?.cwd, file, session?.worktree)
+      },
+      commit: async (sessionId, message, stamp) => {
+        const session = sessionById(sessionId)
+        return session && !session.archived && !session.draft ? phoneCommit(session.cwd, stamp, message) : { ok: false, why: 'none' }
       },
       readFolder: async (sessionId, path) => {
         const session = sessionById(sessionId)

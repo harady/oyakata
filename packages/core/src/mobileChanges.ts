@@ -19,6 +19,8 @@ export interface MobileChanges extends BranchChanges {
   total: { files: number; added: number; removed: number }
   /** How many files of each group are not listed (more new ones may be there when `more` is set). */
   unlisted: Record<ChangeGroup, number>
+  /** What is not committed, as it is now, in a short word (its files and what is in them): a phone sends it back with a commit, to commit only what it was shown. Missing from an app that does not commit for a phone. */
+  stamp?: string
 }
 
 /** One file's diff for a phone. */
@@ -46,6 +48,18 @@ export function mobileChanges(changes: BranchChanges): MobileChanges {
     total: changeTotals(changes),
     unlisted: { uncommitted: unlisted(changes.uncommitted), committed: unlisted(changes.committed) },
   }
+}
+
+/** Why a phone's commit was not made, said so the page can say it in words. */
+export type MobileCommitWhy = 'none' | 'changed' | 'many' | 'secret' | 'git'
+
+/** A phone's commit as it came, checked (words of at most 2,000 characters, and the stamp it was shown); null when it is not one. */
+export function parseMobileCommit(raw: unknown): { message: string; stamp: string } | null {
+  const a = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
+  if (!a || typeof a.message !== 'string' || typeof a.stamp !== 'string') return null
+  const message = a.message.trim()
+  if (!message || message.length > 2000 || message.includes('\0') || !/^[0-9a-z]{1,20}$/.test(a.stamp)) return null
+  return { message, stamp: a.stamp }
 }
 
 const isChange = (line: DiffLine) => line.kind === 'add' || line.kind === 'del'
