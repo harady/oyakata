@@ -120,8 +120,8 @@ try {
     check('which is kept with it', await until(() => saved().settings?.customAgents?.[0]?.acp === chatCommand), JSON.stringify(saved().settings?.customAgents))
     await captureWindow(app, join(shotsDir, 'custom-acp-1-settings.png'))
     await page.keyboard.press('Escape')
-    await app.close()
   }
+  await app.close()
 
   // With it, the session opens as a chat.
   writeState([{ id: 'custom-talker', label: 'Talker', command: 'node --version', acp: chatCommand }])
