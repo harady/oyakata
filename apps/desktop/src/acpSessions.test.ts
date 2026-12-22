@@ -49,6 +49,22 @@ test('OpenCode 1.19.6 stops before new or load and explains how to continue', ()
   }
 })
 
+test('an agent not signed in says which command signs in', () => {
+  for (const [vendor, command] of [['opencode', 'opencode auth login'], ['antigravity', 'agy'], ['grok', 'grok']] as const) {
+    const { terminal, sent } = fakeTerminal()
+    const id = `s_signed_out_${vendor}`
+    let failure = ''
+    const feed = acpStarted(id, terminal, { vendor, cwd: '/repo', version: '0.1.0' }, {
+      onSession: () => assert.fail(), onStatus: () => {}, onCommands: () => {}, onInfo: () => {},
+      onFailed: (message) => { failure = message },
+    })
+    feed(rpc({ id: sent().at(-1)!.id, result: { protocolVersion: 1 } }))
+    feed(rpc({ id: sent().at(-1)!.id, error: { code: -32000, message: 'Authentication required' } }))
+    assert.match(failure, new RegExp(`Run ${command} in a terminal`))
+    acpEnded(id, terminal)
+  }
+})
+
 test('OpenCode accepts only choices from this session and follows changes reported by the agent', () => {
   const { terminal, sent } = fakeTerminal()
   const id = 's_open'

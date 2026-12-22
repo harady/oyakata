@@ -37,6 +37,7 @@ import {
   acpSelectOptions,
   acpSetConfigLine,
   acpSetModeLine,
+  acpSignInWords,
   acpTurnEndStatus,
   chatInput,
   parseAcpLine,
@@ -339,10 +340,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
           case 'response': {
             const then = s.answers.get(event.id)
             s.answers.delete(event.id)
-            const error = event.authRequired && start.vendor === 'opencode'
-              ? `${event.error}. Run opencode auth login in a terminal to sign in.`
-              : event.error
-            then?.(event.result, error)
+            then?.(event.result, (event.authRequired && acpSignInWords(start.vendor)) || event.error)
             break
           }
           case 'update':
