@@ -266,6 +266,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - In [Settings → Phone](settings.md#phone), enable access and scan the pairing code. Use your Tailscale network or enable the optional relay if configured.
 - Read conversations in the phone's browser or add the page to your home screen. Rename or unpair phones in Settings.
 - Open **Your turn** to answer a prompt, respond to an item or mark a reply as read. Check the session's file changes and read diffs before answering.
+- The phone lists sessions under a heading for each project once there are two or more.
 - Send a message or start a session in a recently used folder. Claude Code and Codex also accept photos and files (up to 640 KB each, four to a message) from the phone.
 - Type `/` for commands, skills and saved quick commands, or `@` for files.
 - For a session without chat, read recent terminal output. On supported versions, tap **Send** to enter a line in the running terminal.

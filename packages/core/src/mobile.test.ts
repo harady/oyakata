@@ -18,6 +18,7 @@ import {
   PHONE_SAYS,
   phoneFeatures,
   phoneMismatch,
+  phoneProjectGroups,
   parseMobileStart,
   parseSettings,
   setSessionUnread,
@@ -230,4 +231,31 @@ test('a file from a phone gets a safe name, and is refused when it is too big or
   assert.equal(mobileFileProblem('Setup.EXE', 10), 'type')
   assert.equal(mobileFileProblem('run.cmd', 10), 'type')
   assert.equal(mobileFileProblem(undefined, 10), 'type')
+})
+
+test('the phone names each session\'s project: a worktree under its repository, the same name told apart by its parent folder', () => {
+  let state: AppState = createInitialState()
+  state = addSession(state, { vendor: 'claude', cwd: '/work/app', title: 'One' }).state
+  state = addSession(state, { vendor: 'claude', cwd: '/work/app', title: 'Two' }).state
+  state = addSession(state, { vendor: 'codex', cwd: '/old/app', title: 'Three' }).state
+  state = addSession(state, { vendor: 'codex', cwd: '/work/api', title: 'Four' }).state
+  const named = (title: string) => mobileSnapshot(state, () => 'running', 'en').sessions.find((s) => s.title === title)
+  assert.equal(named('One')?.project, named('Two')?.project)
+  assert.notEqual(named('One')?.project, named('Three')?.project)
+  assert.equal(named('One')?.projectName, 'work/app')
+  assert.equal(named('Three')?.projectName, 'old/app')
+  assert.equal(named('Four')?.projectName, 'api')
+})
+
+test('the phone lists by project only when there are several, with the sessions in the order they come', () => {
+  let state: AppState = createInitialState()
+  state = addSession(state, { vendor: 'claude', cwd: '/work/app', title: 'One' }).state
+  state = addSession(state, { vendor: 'claude', cwd: '/work/app', title: 'Two' }).state
+  assert.equal(phoneProjectGroups(mobileSnapshot(state, () => 'running', 'en').sessions), null)
+  state = addSession(state, { vendor: 'codex', cwd: '/work/api', title: 'Three' }).state
+  const sessions = mobileSnapshot(state, () => 'running', 'en').sessions
+  const groups = phoneProjectGroups(sessions)
+  assert.deepEqual(groups?.map((g) => [g.name, g.sessions.length]).sort(), [['api', 1], ['app', 2]])
+  // An older app does not say the project: the list stays flat.
+  assert.equal(phoneProjectGroups(sessions.map(({ project: _p, projectName: _n, ...rest }) => rest)), null)
 })
