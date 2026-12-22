@@ -75,6 +75,9 @@ function throughShell(home) {
   return (command) => program('/bin/sh', ['-c', `exec ${quoted(command)}`], { ...plain, HOME: home })
 }
 
+/** Ends the SSH server, if one was started. */
+let endServer = async () => {}
+
 /** An SSH server for this machine only, and the way to it. */
 async function throughSsh(home) {
   const sshd = ['/usr/sbin/sshd', '/usr/bin/sshd'].find((path) => existsSync(path))
@@ -96,7 +99,7 @@ async function throughSsh(home) {
   const server = spawn(sshd, ['-D', '-e', '-f', config], { stdio: ['ignore', 'ignore', 'pipe'] })
   let said = ''
   server.stderr.setEncoding('utf8').on('data', (text) => (said += text))
-  process.on('exit', () => server.kill())
+  endServer = () => new Promise((done) => server.once('exit', done).kill())
   if (!(await until(() => said.includes('listening on')))) throw new Error(`the SSH server did not start: ${said}`)
   const known = join(keys, 'known')
   writeFileSync(known, `[127.0.0.1]:${port} ${readFileSync(join(keys, 'server.pub'), 'utf8')}`)
@@ -219,5 +222,6 @@ if (ssh) await checkWay('over SSH', homes[1], ssh)
 else check('there is an SSH server to check with', !process.env.CI, 'no sshd')
 check(`Node ${FAR_NODE.version} is downloaded once`, downloads === 1, `${downloads} times`)
 
+await endServer()
 console.log(failed ? `${failed} failed` : 'All passed')
 process.exit(failed ? 1 : 0)
