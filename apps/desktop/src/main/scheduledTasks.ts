@@ -282,6 +282,12 @@ function checkFailure(task: ScheduledTask): Promise<string | null> {
 
 /** `check`: a run the schedule asked for looks at the task's check first; one asked for by hand does not. */
 async function run(task: ScheduledTask, dueAt: number, check = false): Promise<ScheduledRun | null> {
+  // Its check and a background run are started here, not by a page that would say it: a folder that is gone is said as it is, not as a command that could not start.
+  if (((check && task.precheck) || (task.vendor === 'shell' && task.background)) && !existsSync(task.cwd)) {
+    const failed: ScheduledRun = { taskId: task.id, dueAt, at: Date.now(), status: 'failed', detail: `The folder is not there: ${task.cwd}` }
+    if (saved.tasks.some((x) => x.id === task.id)) saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [failed])
+    return failed
+  }
   const failed = check ? await checkFailure(task) : null
   // Removed or paused while its check ran: nothing is started or recorded.
   if (check && !saved.tasks.some((x) => x.id === task.id && x.enabled)) return null
