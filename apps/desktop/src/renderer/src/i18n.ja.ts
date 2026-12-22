@@ -2036,6 +2036,10 @@ export const ja: Readonly<Record<string, string>> = {
   'Unknown folder': 'フォルダ不明',
   'Not in the total or the share': '合計と割合に入れていません',
   'No price': '単価なし',
+  'Price not published': '単価が公開されていません',
+  'Model not recorded': 'モデルの記録なし',
+  "Antigravity's prices are not published, so its use is counted in tokens only. Grok Build is not counted: its records do not keep what each request used.":
+    'Antigravity は単価が公開されていないため、トークンの数だけを出します。Grok Build は記録に 1 回ごとの使用量が残らないため、数えていません。',
   'Some of it has no price and is not in this cost': '一部に単価がなく、この金額に入っていません',
   'Nothing was used in this time.': 'この期間に使った分はありません。',
   'Not a subscription bill: what the same use would cost on the API, at the public prices of {date}.': 'サブスクリプションの請求額ではありません。同じ量を API で使った場合の推定です。単価は {date} の公開価格。',

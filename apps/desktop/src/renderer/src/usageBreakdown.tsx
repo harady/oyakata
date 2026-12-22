@@ -185,7 +185,7 @@ export function UsageBreakdown(props: { onClose: () => void; onOpenSession: (id:
                 <span role="cell" className="usage-breakdown-name">
                   {r.vendor && <span className="usage-dot" aria-hidden="true" />}
                   <span>
-                    <span className="label" title={by === 'project' ? r.detail : undefined}>{r.label || t('Unknown folder')}</span>
+                    <span className="label" title={by === 'project' ? r.detail : undefined}>{r.label || (by === 'model' ? t('Model not recorded') : t('Unknown folder'))}</span>
                     {by === 'session' && r.detail && <span className="detail">{r.detail}</span>}
                   </span>
                 </span>
@@ -199,7 +199,7 @@ export function UsageBreakdown(props: { onClose: () => void; onOpenSession: (id:
                   )}
                 </span>
                 <span role="cell" className="num">
-                  {r.costUsd !== undefined ? costText(r.costUsd) : t('No price')}
+                  {r.costUsd !== undefined ? costText(r.costUsd) : r.unpublished ? t('Price not published') : t('No price')}
                   {r.partlyUnpriced && <span className="usage-breakdown-part" title={t('Some of it has no price and is not in this cost')}>*</span>}
                 </span>
                 <span role="cell" className="num">{tokenText(r.tokens)}</span>
@@ -209,6 +209,9 @@ export function UsageBreakdown(props: { onClose: () => void; onOpenSession: (id:
           })}
           {!reading && rows.length === 0 && <p className="usage-breakdown-empty">{t('Nothing was used in this time.')}</p>}
         </div>
+        <p className="usage-breakdown-foot">
+          {t("Antigravity's prices are not published, so its use is counted in tokens only. Grok Build is not counted: its records do not keep what each request used.")}
+        </p>
         <p className="usage-breakdown-foot">
           {t('Not a subscription bill: what the same use would cost on the API, at the public prices of {date}.', { date: new Date(USAGE_PRICES_DATE + 'T00:00:00').toLocaleDateString() })}
         </p>

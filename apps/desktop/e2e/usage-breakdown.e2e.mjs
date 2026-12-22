@@ -1,6 +1,6 @@
 // End-to-end check of the usage breakdown by session: opened from the usage panel, it counts what
-// each conversation used from the agents' records (made up here, in temporary Claude Code and Codex
-// folders), names a conversation after its session, opens that session, and goes by project folder
+// each conversation used from the agents' records (made up here, in temporary Claude Code, Codex and
+// Antigravity folders), names a conversation after its session, opens that session, and goes by project folder
 // and by model. Drives a build of the app with Playwright.
 //
 //   pnpm build && pnpm e2e
@@ -11,7 +11,7 @@ import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { closeApp, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -53,6 +53,17 @@ writeFileSync(
 // Older than a day, in a conversation the session had before: in the week, not in the last 24 hours.
 writeFileSync(join(project, EARLIER_ID + '.jsonl'), reply('m3', ago(3 * 24 * HOUR), 'claude-opus-5-5', 1_000_000, work('frontend')))
 
+// Antigravity: a step of a model, in tokens only (its prices are not published); its folder from its own list.
+const agyHome = join(userData, 'agy-home')
+const AGY_ID = '44444444-2222-4333-8444-555555555555'
+const agyLogs = join(agyHome, 'brain', AGY_ID, '.system_generated', 'logs')
+mkdirSync(agyLogs, { recursive: true })
+mkdirSync(join(agyHome, 'cache'), { recursive: true })
+writeFileSync(join(agyLogs, 'transcript.jsonl'), JSON.stringify({ step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: ago(2 * HOUR), model: 'gemini-4-hydrogen-high', input_tokens: 10, cache_read_tokens: 90, output_tokens: 5 }) + '\n' +
+  // A checkpoint keeps tokens but names no model.
+  JSON.stringify({ step_index: 2, source: 'MODEL', type: 'CHECKPOINT', created_at: ago(2 * HOUR), input_tokens: 15, cache_read_tokens: 0, output_tokens: 5 }) + '\n')
+writeFileSync(join(agyHome, 'cache', 'conversation_metadata.json'), JSON.stringify({ conversations: { [AGY_ID]: { summary: { ID: AGY_ID, Title: 'A plan', WorkspaceURIs: [pathToFileURL(work('web')).href], AppDataDir: 'antigravity-cli' } } } }))
+
 const fixture = join(userData, 'usage-fixture.json')
 writeFileSync(fixture, JSON.stringify([{ vendor: 'claude', state: 'ok', readAt: -60_000, windows: [{ label: 'Week', usedPercent: 42, resetsAt: 3 * 24 * HOUR }] }]))
 const fakeClaude = join(userData, 'fake-claude.mjs')
@@ -85,7 +96,7 @@ const launch = () =>
   electron.launch({
     executablePath: electronPath,
     args: [appDir],
-    env: { ...process.env, OYAKATA_USER_DATA: userData, CLAUDE_CONFIG_DIR: claudeHome, CODEX_HOME: codexHome, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_USAGE_FIXTURE: fixture },
+    env: { ...process.env, OYAKATA_USER_DATA: userData, CLAUDE_CONFIG_DIR: claudeHome, CODEX_HOME: codexHome, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_USAGE_FIXTURE: fixture, OYAKATA_ANTIGRAVITY_HOME: agyHome },
   })
 let app = await launch()
 let page = await app.firstWindow()
@@ -125,13 +136,14 @@ try {
   let rows = await rowsOf(dialog)
   check(
     'by session: named after its session (its subagent in it), a conversation with none by its folder, one with no price last',
-    JSON.stringify(rows) === JSON.stringify(['Search rebuild frontend |  | $70 | 3.5M | 1 h ago', 'api |  | $20 | 2M | 30 min ago', 'docs | Not in the total or the share | No price | 1K | 3 h ago']),
+    JSON.stringify(rows) === JSON.stringify(['Search rebuild frontend |  | $70 | 3.5M | 1 h ago', 'api |  | $20 | 2M | 30 min ago', 'docs | Not in the total or the share | No price | 1K | 3 h ago', 'web | Not in the total or the share | Price not published | 125 | 2 h ago']),
     JSON.stringify(rows),
   )
   check('the total is of those with a price', (await dialog.locator('.usage-breakdown-total').textContent()) === 'Total $90 estimated API cost')
   const share = await dialog.locator('.usage-breakdown-row:not(.head) .usage-fill').first().evaluate((el) => el.style.width)
   check('a share is as long as its part of the total', Math.abs(parseFloat(share) - 77.8) < 0.1, share)
-  check('it says where the numbers come from, and that they are not a bill', (await dialog.locator('.usage-breakdown-note').textContent()).includes('conversation records on this computer') && (await dialog.locator('.usage-breakdown-foot').textContent()).startsWith('Not a subscription bill'))
+  check('it says Antigravity is in tokens only and Grok Build is not counted', (await dialog.locator('.usage-breakdown-foot').first().textContent()).startsWith("Antigravity's prices are not published") && (await dialog.locator('.usage-breakdown-foot').first().textContent()).includes('Grok Build is not counted'))
+  check('it says where the numbers come from, and that they are not a bill', (await dialog.locator('.usage-breakdown-note').textContent()).includes('conversation records on this computer') && (await dialog.locator('.usage-breakdown-foot').last().textContent()).startsWith('Not a subscription bill'))
   await shot('usage-breakdown-1.png')
 
   await dialog.getByRole('button', { name: 'Past 24 hours' }).click()
@@ -141,10 +153,10 @@ try {
   await dialog.getByRole('button', { name: 'Past 7 days' }).click()
   await dialog.getByRole('button', { name: 'Project' }).click()
   rows = await rowsOf(dialog)
-  check('by project folder', rows.map((r) => r.split(' | ')[0] + ' ' + r.split(' | ')[2]).join(', ') === 'frontend $70, api $20, docs No price', JSON.stringify(rows))
+  check('by project folder', rows.map((r) => r.split(' | ')[0] + ' ' + r.split(' | ')[2]).join(', ') === 'frontend $70, api $20, docs No price, web Price not published', JSON.stringify(rows))
   await dialog.getByRole('button', { name: 'Model' }).click()
   rows = await rowsOf(dialog)
-  check('by model', rows.map((r) => r.split(' | ')[0] + ' ' + r.split(' | ')[2]).join(', ') === 'claude-opus-5-5 $70, gpt-6.2-sol $20, some-new-model No price', JSON.stringify(rows))
+  check('by model', rows.map((r) => r.split(' | ')[0] + ' ' + r.split(' | ')[2]).join(', ') === 'claude-opus-5-5 $70, gpt-6.2-sol $20, some-new-model No price, gemini-4-hydrogen-high Price not published, Model not recorded Price not published', JSON.stringify(rows))
   await dialog.getByRole('button', { name: 'Session' }).click()
 
   await dialog.getByRole('row', { name: /Search rebuild/ }).click()

@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   addTokens,
+  AntigravityRecordCounter,
   ClaudeRecordCounter,
   CLAUDE_RECENT_REPLIES,
   CodexRecordCounter,
@@ -153,4 +154,39 @@ test('the breakdown by project folder and by model', () => {
   assert.deepEqual(usageBreakdown(conversations, 'model').rows.map((r) => [r.label, r.costUsd]), [['claude-opus-5-5', 60], ['gpt-6.2-sol', 10]])
   assert.equal(usageFolderLabel('/work/api/'), 'api')
   assert.equal(usageFolderLabel(undefined), '')
+})
+
+const agyStep = (step: number, model = 'gemini-4-hydrogen-high') =>
+  JSON.stringify({ step_index: step, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: '2026-12-20T10:00:00Z', model, input_tokens: 10, cache_read_tokens: 90, output_tokens: 5 })
+
+test('an Antigravity step is counted once, and never priced', () => {
+  const c = new AntigravityRecordCounter()
+  const got = all(c, [agyStep(1), JSON.stringify({ step_index: 2, type: 'USER_INPUT', created_at: 't' }), agyStep(3, 'claude-opus-5-5'), agyStep(1)])
+  assert.equal(got.length, 2)
+  assert.deepEqual(got[0]?.tokens, { input: 10, cacheWrite5m: 0, cacheWrite1h: 0, cacheRead: 90, output: 5, webSearches: 0, calls: 1 })
+  assert.equal(usageCostUsd(got[1]!.model, got[1]!.tokens), undefined, 'not even a model that has a price elsewhere')
+  assert.equal(usageModelName(got[1]!.model), 'claude-opus-5-5')
+  // A later read goes on after the last step.
+  assert.equal(all(new AntigravityRecordCounter(c.lastStep()), [agyStep(3), agyStep(4)]).length, 1)
+})
+
+test('an Antigravity step that names no model is counted under no model', () => {
+  const checkpoint = JSON.stringify({ step_index: 2, source: 'MODEL', type: 'CHECKPOINT', created_at: '2026-12-20T10:01:00Z', input_tokens: 40, cache_read_tokens: 0, output_tokens: 8 })
+  const got = all(new AntigravityRecordCounter(), [agyStep(1), checkpoint])
+  assert.equal(got.length, 2)
+  assert.equal(usageModelName(got[1]!.model), '')
+  const { rows } = usageBreakdown([{ vendor: 'antigravity', id: 'g', models: { [got[1]!.model]: got[1]!.tokens } }], 'model')
+  assert.deepEqual(rows.map((r) => [r.label, r.tokens]), [['', 48]])
+})
+
+test('the breakdown says an Antigravity row has no published price, and keeps its models apart', () => {
+  const conversations: UsageConversation[] = [
+    { vendor: 'antigravity', id: 'g', cwd: '/work/api', models: { 'antigravity:claude-opus-5-5': out(1_000) } },
+    { vendor: 'claude', id: 'c', cwd: '/work/api', models: { 'claude-opus-5-5': out(1_000_000), 'new-model': out(1) } },
+  ]
+  const bySession = usageBreakdown(conversations, 'session').rows
+  assert.deepEqual(bySession.map((r) => [r.vendor, r.costUsd, r.unpublished, r.partlyUnpriced]), [['claude', 20, undefined, true], ['antigravity', undefined, true, false]])
+  assert.deepEqual(usageBreakdown(conversations, 'model').rows.map((r) => [r.label, r.costUsd, r.unpublished]), [['claude-opus-5-5', 20, undefined], ['claude-opus-5-5', undefined, true], ['new-model', undefined, undefined]])
+  // A folder with priced use as well: its cost, with a mark for the rest.
+  assert.deepEqual(usageBreakdown(conversations, 'project').rows.map((r) => [r.costUsd, r.unpublished, r.partlyUnpriced]), [[20, undefined, true]])
 })
