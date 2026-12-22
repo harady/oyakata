@@ -7,11 +7,19 @@ A bot is a session that keeps its role and what it learns from one conversation 
 ## Make a bot from a template
 
 1. In the sidebar, choose **New bot** in the **Bots** group. (With no bot made yet, the group shows this line; **Hide this group** removes it, and **Settings → General → Show Bots in the sidebar** brings it back.)
-2. Next to **Start from**, choose the chip that says **Nothing**. The menu lists **Loose ends**, **Docs keeper**, **Code reviewer**, **Front desk** and **Session watcher**; choose one. It fills in **Name** and **Role**, and you can change both.
+2. Next to **Start from**, choose the chip that says **No template**. The menu lists **Loose ends**, **Docs keeper**, **Code reviewer**, **Front desk** and **Session watcher**; choose one. It fills in **Name** and **Role**, and you can change both.
 3. Under **Folders it works in**, choose **Add folder…** for each folder the bot should read and change.
 4. Choose its **Agent** (Claude Code or Codex), **Model** and **Permissions**, then **Create**.
 
-To make one from scratch, leave **Start from** on **Nothing** and write the **Name** and **Role** yourself.
+To make one from scratch, leave **Start from** on **No template** and write the **Name** and **Role** yourself.
+
+## Wake a bot on a schedule
+
+1. Choose **Scheduled** in the sidebar, then **New task**.
+2. Next to **Agent**, choose the bot's name instead of an agent (it is the last chip).
+3. Write **What to do**, then set **When** (every hour, every day, weekdays, chosen days, cron or manual) and choose **Save**.
+
+At each run the bot gets that text as if a message had come in for it. It wakes after thirty seconds, within its wake and usage limits, and no new session starts.
 
 ## What a bot keeps
 
