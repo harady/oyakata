@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import {
   beginCompaction,
+  usesAcp,
   usesCodexAppServer,
   shownConversation,
   type ShownCache,
@@ -286,6 +287,8 @@ export function ChatView(props: {
     }
   }, [items, session.vendor])
   const showEmpty = (items.length === 0 || !loaded) && !streamingText.length && !begun.length
+  // Only the agent itself has a chat run over ACP: one that ended before giving it has nothing on its way.
+  const willLoad = !(status === 'exited' && usesAcp(session))
   const showWorking = busy || compacting || streaming.compactingSince !== undefined
   const compactionError = streaming.compactionError
   // What the CI of this session's pull request has just come to, until the conversation moves on.
@@ -425,8 +428,8 @@ export function ChatView(props: {
       >
         {showEmpty ? (
           // The first message on its way: the agent is starting, not waiting to be written to.
-          <p className={`chat-empty${loaded || firstWaiting ? '' : ' loading'}`}>
-            {firstWaiting ? t('Starting {agent}…', { agent: label }) : sent.length || props.conversationGone ? '' : loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : t('Loading the conversation…')}
+          <p className={`chat-empty${loaded || firstWaiting || !willLoad ? '' : ' loading'}`}>
+            {firstWaiting ? t('Starting {agent}…', { agent: label }) : sent.length || props.conversationGone ? '' : loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : willLoad ? t('Loading the conversation…') : ''}
           </p>
         ) : (
           <>

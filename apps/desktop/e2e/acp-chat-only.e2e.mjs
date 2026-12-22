@@ -12,7 +12,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -47,6 +47,8 @@ const madeImage = join(madeFolder, '1.jpg')
 writeFileSync(madeImage, Buffer.from(PIXEL, 'base64'))
 
 const oldVersion = join(userData, 'old-version')
+// While this is there, the agent asks for a sign-in before it opens or loads anything.
+const signedOut = join(userData, 'signed-out')
 const fake = join(userData, 'fake-agy.mjs')
 writeFileSync(
   fake,
@@ -89,6 +91,7 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
     rest = rest.slice(i + 1)
     appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify(m) + '\\n')
     if (m.method === 'initialize') out({ id: m.id, result: { protocolVersion: 1, agentInfo, agentCapabilities: { loadSession: true } } })
+    else if ((m.method === 'session/new' || m.method === 'session/load') && existsSync(${JSON.stringify(signedOut)})) out({ id: m.id, error: { code: -32000, message: 'Authentication required' } })
     else if (m.method === 'session/new') {
       out({ id: m.id, result: { sessionId, ...(openCode ? { configOptions } : {}) } })
       update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Summarize the conversation so far' }, { name: 'context', description: 'Show the context used' }, { name: '/review', description: 'Review the changes' }] })
@@ -603,7 +606,19 @@ try {
     sent().some((m) => m.method === 'session/fork' && m.params.sessionId === OPEN_SESSION) &&
     runs().some((args) => args.join(' ') === '--opencode --session ' + OPEN_COPY)))
 
+  // Not signed in: the agent refuses to open its session, and ends.
   await app.close()
+  writeFileSync(signedOut, '')
+  writeState()
+  app = await launch()
+  page = await app.firstWindow()
+  check('an agent not signed in says which command signs in', await until(async () =>
+    /Antigravity is not signed in\. Run agy in a terminal/.test(await page.locator('.composer-error').innerText({ timeout: 1000 })), 40000))
+  check('and its chat does not say it is still loading', !(await page.locator('.chat').innerText()).includes('Loading the conversation'))
+  await captureWindow(app, join(shotsDir, 'acp-signed-out.png'))
+
+  await app.close()
+  rmSync(signedOut)
   writeFileSync(oldVersion, '')
   writeState({ vendor: 'opencode', title: 'OpenCode chat' })
   app = await launch()
