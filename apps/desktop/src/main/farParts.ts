@@ -4,8 +4,9 @@
 // and named by what they hold, as the host's copy on this computer (see hostFiles.ts):
 //
 //   host/node-v<version>-linux-<processor>   the Node it runs on
-//   host/code-<mark>                         the host's script, connect.js (see src/host/connect.ts)
-//                                            and the terminal library
+//   host/code-<mark>                         the host's script, those that connect to it and help the
+//                                            app there (src/host/connect.ts, far.ts), and the
+//                                            terminal library
 //   data/<id>                                what the host started for this app keeps
 //
 // Node is not in the app's installer: it is downloaded from nodejs.org, the first time a machine needs
@@ -116,7 +117,7 @@ export interface FarCode {
 /** The code to send: from the folder of the built scripts, and that of the terminal library for other machines. */
 export function farCode(scripts: string, ptyDir: string, processor: FarProcessor): FarCode {
   const files: Record<string, string> = {}
-  for (const script of ['host.js', 'connect.js']) {
+  for (const script of ['host.js', 'connect.js', 'far.js']) {
     const own = hostScriptFiles(join(scripts, script))
     if (!own.length) throw new Error(`No ${script} to send`)
     for (const file of own) {
@@ -276,8 +277,8 @@ export interface FarReady {
   connect: string[]
   /** The mark of the host it starts. One that ran already may have another. */
   fingerprint: string
-  /** The Node that was put there. */
-  node: string
+  /** The program that does the app's other jobs there (see src/host/far.ts), to be given one. */
+  helper: string[]
   /** The folder there that is this app's own. */
   data: string
 }
@@ -288,7 +289,7 @@ export interface FarReady {
  */
 export async function prepareFar(o: {
   start: StartFar
-  /** The folder of the built scripts (host.js, connect.js). */
+  /** The folder of the built scripts (host.js, connect.js, far.js). */
   scripts: string
   /** The terminal library for other machines. */
   ptyDir: string
@@ -325,7 +326,7 @@ export async function prepareFar(o: {
   return {
     connect: [`${host}/${node}/node`, `${host}/${code.folder}/connect.js`, o.id],
     fingerprint: code.fingerprint,
-    node: `${host}/${node}/node`,
+    helper: [`${host}/${node}/node`, `${host}/${code.folder}/far.js`],
     data: `${machine.home.replace(/\/+$/, '')}/.oyakata/data/${o.id}`,
   }
 }
