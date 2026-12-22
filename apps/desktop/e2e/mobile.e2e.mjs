@@ -30,6 +30,9 @@ const shotsDir = join(repo, '.scratch', 'e2e')
 mkdirSync(shotsDir, { recursive: true })
 const work = join(userData, 'web')
 mkdirSync(work)
+// Docs is in a project of its own, so the phone's list has a heading for each.
+const docsSite = join(userData, 'docs-site')
+mkdirSync(docsSite)
 const port = 20000 + Math.floor(Math.random() * 20000)
 const claudeHome = join(userData, 'claude-home')
 mkdirSync(join(claudeHome, 'projects', 'e2e-project'), { recursive: true })
@@ -110,7 +113,7 @@ writeFileSync(
     chosenPermissions: true,
     sessions: [
       { id: 's_build', vendor: 'claude', cwd: work, title: 'Build', createdAt: 1, lastActiveAt: RECENT + 30, unread: true, vendorSessionId: conversation },
-      { id: 's_docs', vendor: 'shell', cwd: work, title: 'Docs', createdAt: 2, lastActiveAt: RECENT + 20 },
+      { id: 's_docs', vendor: 'shell', cwd: docsSite, title: 'Docs', createdAt: 2, lastActiveAt: RECENT + 20 },
       { id: 's_old', vendor: 'shell', cwd: work, title: 'Old', createdAt: 3, archived: true },
     ],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }],
@@ -247,6 +250,7 @@ try {
   check('the phone pairs, and lists the sessions not put away', await until(async () => (await phone.locator('.phone-session').count()) === 2), String(await phone.locator('.phone-session').count()))
   const rows = async () => (await phone.locator('.phone-session .ps-title').allInnerTexts()).join(',')
   check('last active first', (await rows()) === 'Build,Docs', await rows())
+  check('listed by project, a heading for each', (await phone.locator('.phone-project h3').allInnerTexts()).join(',') === 'web,docs-site', (await phone.locator('.phone-project h3').allInnerTexts()).join(','))
   check('with what is unread', (await phone.locator('.phone-session.unread .ps-title').allInnerTexts()).join(',') === 'Build')
   check('the code is taken out of the address', !(await phone.evaluate(() => location.hash)).includes('pair'))
   check('the code works once', (await ask('/api/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Again' }) })).status === 403)
