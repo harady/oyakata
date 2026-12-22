@@ -1958,6 +1958,22 @@ button.check-name:hover { text-decoration: underline; }
 .page-note-label { font-family: Consolas, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .page-note-size, .page-note-source { color: var(--muted); white-space: nowrap; }
 .page-note-x { margin-left: auto; }
+.page-note-adjust { margin-left: auto; }
+.page-note-adjust + .page-note-x { margin-left: 0; }
+.page-note-adjust.on { background: var(--selected, var(--panel)); border-color: var(--focus); }
+.page-note-adjust.tried::after { content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 5px; border-radius: 50%; background: var(--focus); vertical-align: middle; }
+.page-note-adjust-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 12px; }
+.adjust-field { display: inline-flex; align-items: center; gap: 5px; }
+.adjust-label { color: var(--muted); }
+.adjust-label.changed { color: inherit; font-weight: 600; }
+.adjust-field input[type='number'] { width: 60px; }
+.adjust-field input[type='text'] { width: 96px; }
+.adjust-field input[type='number'], .adjust-field input[type='text'], .adjust-field select { box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: inherit; padding: 2px 5px; font: inherit; font-size: 12px; }
+.adjust-field input[type='color'] { width: 30px; height: 22px; padding: 1px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); }
+.adjust-field input[type='color'].none { opacity: .45; }
+.adjust-field input:focus, .adjust-field select:focus { outline: none; border-color: var(--focus); }
+.adjust-none { color: var(--muted); }
+.adjust-missing { color: var(--muted); }
 .page-note textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: inherit; padding: 4px 7px; font: inherit; font-size: 12px; resize: vertical; }
 .page-note textarea:focus { outline: none; border-color: var(--focus); }
 .page-notes .notes-bar { margin: 6px 8px; }

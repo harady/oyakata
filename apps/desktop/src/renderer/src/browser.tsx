@@ -70,6 +70,19 @@ export function shownPageView(pageId: string): { rect: DOMRect; url: string; web
   return { rect, url: view.getURL(), webContentsId: view.getWebContentsId() }
 }
 
+/** Runs a script in a page shown and loaded; what it gives, or undefined when there is no such page (or it failed). */
+export async function runInPage(pageId: string, code: string): Promise<unknown> {
+  const view = views.get(pageId)
+  if (!view || !ready.has(pageId)) return undefined
+  return view.executeJavaScript(code).catch(() => undefined)
+}
+
+const documentListeners = new Set<(pageId: string) => void>()
+/** Told when a page loads another document (an address, a reload): what was done in the old one is gone. */
+export function onPageDocumentChange(fn: (pageId: string) => void): void {
+  documentListeners.add(fn)
+}
+
 /** Stops a pick under way on a page. */
 export function cancelPickOnPage(pageId: string): void {
   void views.get(pageId)?.executeJavaScript(CANCEL_PICK_SCRIPT).catch(() => {})
@@ -548,7 +561,10 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
     view.addEventListener('did-start-loading', update)
     view.addEventListener('did-start-navigation', (e) => {
       const { isMainFrame, isInPlace } = e as Event & { isMainFrame?: boolean; isInPlace?: boolean }
-      if (isMainFrame && !isInPlace) setFailed(null)
+      if (isMainFrame && !isInPlace) {
+        setFailed(null)
+        for (const fn of documentListeners) fn(id)
+      }
     })
     view.addEventListener('did-fail-load', (e) => {
       const { errorCode, errorDescription, validatedURL, isMainFrame } = e as Event & { errorCode: number; errorDescription: string; validatedURL: string; isMainFrame: boolean }
