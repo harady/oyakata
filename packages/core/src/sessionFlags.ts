@@ -3,7 +3,7 @@
 // looking), archived (put away: out of the list and every workbench, kept to
 // come back to).
 
-import { clearSession } from './layout.ts'
+import { clearSession, putTabBack, tabPlace, type TabPlace } from './layout.ts'
 import type { AppState, Session, SessionStatus } from './index.ts'
 
 /** Sets when the person's turn ended, or forgets it. */
@@ -73,6 +73,52 @@ export function unarchiveSession(state: AppState, id: string): AppState {
     const { archivedAt: _archivedAt, ...rest } = back
     return rest
   })
+}
+
+/**
+ * A session as it was just before it was archived or removed, to put back as it was: the session
+ * itself, its place in the list, and where each workbench showed it. Kept in memory only.
+ */
+export interface SessionBefore {
+  session: Session
+  index: number
+  places: { workbenchId: string; place: TabPlace }[]
+}
+
+/** The session as it is now, to put back later (see putSessionBack), or null when there is none by that ID. */
+export function sessionBefore(state: AppState, id: string): SessionBefore | null {
+  const index = state.sessions.findIndex((s) => s.id === id)
+  if (index === -1) return null
+  const places = state.workbenches.flatMap((w) => {
+    const place = tabPlace(w.layout, id)
+    return place ? [{ workbenchId: w.id, place }] : []
+  })
+  return { session: state.sessions[index]!, index, places }
+}
+
+/**
+ * Puts a removed session back as it was (see sessionBefore): in the list where it was, and in each
+ * workbench where it was shown that is still there. Nothing changes when a session by its ID is there.
+ */
+export function putSessionBack(state: AppState, before: SessionBefore): AppState {
+  const { session } = before
+  if (state.sessions.some((s) => s.id === session.id)) return state
+  const sessions = [...state.sessions]
+  sessions.splice(Math.min(before.index, sessions.length), 0, session)
+  return placeBack({ ...state, sessions }, before)
+}
+
+/** Shows a session again where it was shown before (see sessionBefore), in the workbenches still there. */
+function placeBack(state: AppState, before: SessionBefore): AppState {
+  const id = before.session.id
+  if (!before.places.length) return state
+  return {
+    ...state,
+    workbenches: state.workbenches.map((w) => {
+      const at = before.places.find((p) => p.workbenchId === w.id)
+      return at ? { ...w, layout: putTabBack(w.layout, id, at.place) } : w
+    }),
+  }
 }
 
 /** An archived session's own worktree becomes a cleanup candidate after this many days. */

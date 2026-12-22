@@ -100,6 +100,7 @@ import {
   setSessionPinned,
   setSessionUnread,
   unarchiveSession,
+  putSessionBack,
   stampArchived,
   unreadCount,
   withAttentionMarks,
@@ -239,7 +240,7 @@ import { useAgentNames } from './appHooks/useAgentNames'
 import { useStateSync } from './appHooks/useStateSync'
 import { useAutoFix } from './autoFix'
 import { useCiResultWatch } from './ciResults'
-import { createSessionRemoval } from './appHooks/sessionRemoval'
+import { createSessionRemoval, type SessionUndo } from './appHooks/sessionRemoval'
 import { createDraftStart } from './appHooks/draftStart'
 import { createRewind } from './appHooks/rewind'
 
@@ -248,15 +249,18 @@ setChatTerminal(terminals)
 
 export function App() {
   const [state, setState] = useState<AppState | null>(null)
-  const [archiveUndo, setArchiveUndo] = useState<{ sessions: Session[]; at: number } | null>(null)
+  // Sessions just archived or removed, to put back as they were with Undo (see SessionUndo).
+  const [archiveUndo, setArchiveUndo] = useState<SessionUndo | null>(null)
   useEffect(() => {
     if (!archiveUndo) return
     const timeout = window.setTimeout(() => setArchiveUndo(null), 5000)
     return () => window.clearTimeout(timeout)
   }, [archiveUndo])
-  const canUndoArchive = archiveUndo && state?.sessions.some((session) =>
-    session.archived && session.archivedAt === archiveUndo.at && archiveUndo.sessions.some((before) => before.id === session.id),
-  )
+  const canUndoArchive = archiveUndo && state && (archiveUndo.removed
+    ? archiveUndo.sessions.some(({ session }) => !state.sessions.some((s) => s.id === session.id))
+    : state.sessions.some((session) =>
+      session.archived && session.archivedAt === archiveUndo.at && archiveUndo.sessions.some((before) => before.session.id === session.id),
+    ))
   // `/fork` in a chat (see FORK_CHAT_EVENT): the conversation is copied into a new tab.
   useEffect(() => {
     const onFork = (e: Event) => {
@@ -2182,13 +2186,19 @@ export function App() {
         }} />}
       {canUndoArchive && (
         <div className="archive-undo">
-          <span role="status">{archiveUndo.sessions.length === 1
-            ? t('Archived "{title}"', { title: archiveUndo.sessions[0]!.title })
-            : t('Archived {count} sessions', { count: archiveUndo.sessions.length })}</span>
+          <span role="status">{archiveUndo.removed
+            ? archiveUndo.sessions.length === 1
+              ? t('Removed "{title}"', { title: archiveUndo.sessions[0]!.session.title })
+              : t('Removed {count} sessions', { count: archiveUndo.sessions.length })
+            : archiveUndo.sessions.length === 1
+              ? t('Archived "{title}"', { title: archiveUndo.sessions[0]!.session.title })
+              : t('Archived {count} sessions', { count: archiveUndo.sessions.length })}</span>
           <button type="button" className="mini" onClick={() => {
-            const { sessions, at } = archiveUndo
+            const { removed, sessions, at } = archiveUndo
             setArchiveUndo(null)
-            update((state) => sessions.reduce((s, { id, pinned, unread, unreadForAgent, yourTurnAt }) => {
+            // A removed one comes back to the list and where it was shown, and starts again when shown.
+            if (removed) return update((state) => sessions.reduce(putSessionBack, state))
+            update((state) => sessions.reduce((s, { session: { id, pinned, unread, unreadForAgent, yourTurnAt } }) => {
               if (!s.sessions.some((session) => session.id === id && session.archived && session.archivedAt === at)) return s
               const restored = unarchiveSession(s, id)
               return setSessionUnread(setSessionPinned(restored, id, !!pinned), id, !!unread, !!unreadForAgent, yourTurnAt)

@@ -391,6 +391,17 @@ try {
   check('saying no keeps the session', sessionOf('s_kept') !== undefined && sessionOf('s_shell') !== undefined && sessionOf('s_agy') !== undefined)
   await questions.sayNoTo(null)
 
+  // A removed session can be put back at once, where it was: in the list, and as the third tab of the workbench.
+  const tabsBefore = saved().workbenches[0].layout.tabs
+  menu = await openMenu('A shell')
+  await removeItem(menu).click()
+  const removedUndo = page.locator('.archive-undo')
+  check('removing a session offers to undo it', await until(page, async () => sessionOf('s_shell') === undefined && (await removedUndo.innerText()).includes('Removed "A shell"')), await removedUndo.innerText().catch(() => ''))
+  await shot('attention-remove-undo.png')
+  await removedUndo.getByRole('button', { name: 'Undo' }).click()
+  check('undo puts it back in the list and in its place among the tabs', await until(page, async () => sessionOf('s_shell')?.title === 'A shell' && JSON.stringify(saved().workbenches[0].layout.tabs) === JSON.stringify(tabsBefore)), JSON.stringify(saved().workbenches[0].layout))
+  check('and the undo action goes', (await removedUndo.count()) === 0)
+
   menu = await openMenu('A shell')
   await menu.locator('.menu-item', { hasText: 'Rename…' }).click()
   const edit = page.locator('.sidebar .session-edit')

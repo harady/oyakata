@@ -1015,6 +1015,7 @@ button.p-branch:hover { text-decoration: underline; }
 .chat-video { display: block; margin: 6px 0; }
 .chat-video video { display: block; max-width: min(100%, 560px); max-height: 320px; border-radius: 6px; background: #000; }
 .chat-video-wait { display: block; width: min(100%, 560px); height: 180px; border-radius: 6px; background: rgba(128, 128, 128, 0.15); }
+.chat-video-mark { margin-top: 4px; font-size: 12px; padding: 1px 8px; }
 .chat-video-failed { color: var(--muted, inherit); }
 .md { line-height: var(--chat-leading, 1.6); overflow-wrap: anywhere; }
 .md > :first-child { margin-top: 0; }
@@ -1497,6 +1498,9 @@ button.p-branch:hover { text-decoration: underline; }
 .other-agents ul { list-style: none; margin: 4px 0 0; padding: 0; }
 .agent-add { display: grid; grid-template-columns: 110px 1fr auto; gap: 8px; margin-top: 8px; }
 .agent-add input { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font-family: Consolas, monospace; }
+.agent-acp { display: grid; gap: 4px; margin-top: 6px; }
+.agent-acp input { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font-family: Consolas, monospace; }
+.agent-acp .hint { margin: 0; }
 .other-agents .pick-item { cursor: pointer; }
 .pi-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 /* An agent's note goes under its name where both do not fit, so the name stays readable. */
@@ -1512,6 +1516,7 @@ button.p-branch:hover { text-decoration: underline; }
 .start kbd, .link-button kbd { font: inherit; font-size: 11px; opacity: .75; }
 /* In a narrow pane the chips go onto a line of their own, and then onto more, rather than each being cut (as at the foot of a pane). */
 .new-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.new-alternate { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
 .new-chips { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 4px; min-width: 0; }
 .new-note { font-size: 12px; color: var(--ask); }
 .new-card .new-note, .new-card .new-other-folders { margin: 8px 4px 0; }

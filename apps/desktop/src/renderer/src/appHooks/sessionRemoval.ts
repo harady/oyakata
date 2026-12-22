@@ -1,16 +1,37 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react'
-import { archiveSession, removeSession, worktreeToDelete, type AppState, type Session } from '@oyakata/core'
+import { archiveSession, removeSession, sessionBefore, worktreeToDelete, type AppState, type Session, type SessionBefore } from '@oyakata/core'
 import * as terminals from '../terminalPool'
 import { t } from '../i18n'
 import { fileList, linksNote } from '../appHelpers'
 
-export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>; state: AppState; update: (fn: (s: AppState) => AppState) => void; setArchiveUndo: Dispatch<SetStateAction<{ sessions: Session[]; at: number } | null>> }) {
+/**
+ * Sessions just archived or removed, as they were (see SessionBefore), to put back with Undo. A
+ * removal that took a worktree's files with it is not among them: what went is not brought back.
+ */
+export interface SessionUndo {
+  removed?: true
+  sessions: SessionBefore[]
+  at: number
+}
+
+export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>; state: AppState; update: (fn: (s: AppState) => AppState) => void; setArchiveUndo: Dispatch<SetStateAction<SessionUndo | null>> }) {
   const { stateRef, state, update, setArchiveUndo } = ctx
+  const asItWas = (session: Session): SessionBefore => sessionBefore(stateRef.current ?? state, session.id) ?? { session, index: 0, places: [] }
   const archiveSessions = (sessions: Session[]) => {
     const at = Date.now()
+    const was = sessions.map(asItWas)
     for (const session of sessions) terminals.dispose(session.id)
     update((s) => sessions.reduce((next, session) => archiveSession(next, session.id, at), s))
-    setArchiveUndo({ sessions, at })
+    setArchiveUndo({ sessions: was, at })
+  }
+  // Removes the session from the app (its process has stopped), as it was just before, to undo.
+  const removeFromState = (session: Session): SessionBefore => {
+    const was = asItWas(session)
+    update((s) => removeSession(s, session.id))
+    return was
+  }
+  const offerUndo = (removed: SessionBefore[]) => {
+    if (removed.length) setArchiveUndo({ removed: true, sessions: removed, at: Date.now() })
   }
 
   const archiveWithWorktree = async (ids: readonly string[]) => {
@@ -50,17 +71,27 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
   /** Removes the selected sessions one after another; each still asks about its own worktree and changes. */
   const removeSelectedWithWorktrees = async (ids: readonly string[]) => {
     if (!confirm(t('Remove {count} selected sessions? Each one that has a worktree asks before its files go.', { count: ids.length }))) return
-    for (const id of ids) await removeWithWorktree(id)
+    const removed: SessionBefore[] = []
+    for (const id of ids) {
+      const was = await removeOne(id)
+      if (was) removed.push(was)
+    }
+    offerUndo(removed)
   }
 
   const removeWithWorktree = async (id: string) => {
+    const was = await removeOne(id)
+    if (was) offerUndo([was])
+  }
+
+  /** Removes a session as removeWithWorktree says; what it was when the removal can be undone. */
+  const removeOne = async (id: string): Promise<SessionBefore | null> => {
     const session = (stateRef.current ?? state).sessions.find((s) => s.id === id)
-    if (!session) return
+    if (!session) return null
     const first = worktreeToDelete((stateRef.current ?? state).sessions, session)
     if (!first) {
       terminals.dispose(id)
-      update((s) => removeSession(s, id))
-      return
+      return removeFromState(session)
     }
     const askChanges = async (files: string[]) => {
       if (!files.length) {
@@ -76,39 +107,38 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
     const askBranch = () => !first.keepsBranch && confirm(t('The branch {branch} has commits that are in no other branch. Delete it anyway?', { branch: first.branch }))
     const before = await window.oyakata.worktreeState(first.root, first.path, first.branch)
     const changed = [...before.changes, ...before.ignored]
-    if (changed.length && !(await askChanges(changed))) return
+    if (changed.length && !(await askChanges(changed))) return null
     const branchAgreed = before.unmerged === true && askBranch()
     // Its process ends first: Windows will not delete a folder in use.
     await terminals.disposeWhenStopped(id)
     // As things are now: another session may have come into the worktree meanwhile.
     const now = stateRef.current
     const tree = now ? worktreeToDelete(now.sessions, now.sessions.find((s) => s.id === id) ?? session) : null
-    if (!tree) {
-      update((s) => removeSession(s, id))
-      return
-    }
+    if (!tree) return removeFromState(now?.sessions.find((s) => s.id === id) ?? session)
     const lost = await window.oyakata.worktreeState(tree.root, tree.path, tree.branch)
     const changedNow = [...lost.changes, ...lost.ignored]
     // Changed since it was asked (the agent wrote as it stopped): asked again; a no keeps it, stopped.
-    if (changedNow.some((f) => !changed.includes(f)) && !(await askChanges(changedNow))) return
+    if (changedNow.some((f) => !changed.includes(f)) && !(await askChanges(changedNow))) return null
     // Committed meanwhile: asked now. Not found out: kept unless git finds it merged.
     const dropBranch = !tree.keepsBranch && (lost.unmerged === false || (lost.unmerged === true && (before.unmerged === true ? branchAgreed : askBranch())))
     let removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: changedNow.length > 0, dropBranch })
     // Changed since it was asked (the agent wrote as it stopped): asked again; a no keeps it, stopped.
     if (!removed.ok && removed.reason === 'changes') {
       const again = await window.oyakata.worktreeState(tree.root, tree.path, tree.branch)
-      if (!(await askChanges([...again.changes, ...again.ignored]))) return
+      if (!(await askChanges([...again.changes, ...again.ignored]))) return null
       removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: true, dropBranch })
     }
     if (!removed.ok && removed.reason === 'link') {
       alert(t('The worktree was not deleted. {path} is a link to a folder outside it and could not be removed, and deleting the worktree would delete what is in that folder too.', { path: removed.error ?? '' }))
-      return
+      return null
     }
     if (!removed.ok) {
       alert(t('The worktree could not be deleted: {error}', { error: removed.reason === 'error' ? (removed.error ?? '') : '' }))
-      return
+      return null
     }
+    // Its worktree's files went with it: that is not undone.
     update((s) => removeSession(s, id))
+    return null
   }
   return { archiveSessions, archiveWithWorktree, removeSelectedWithWorktrees, removeWithWorktree }
 }

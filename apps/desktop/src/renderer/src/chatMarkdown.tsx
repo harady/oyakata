@@ -15,6 +15,7 @@ import { Formula, looksLikeMath } from './math'
 import { fileExists, openFile, showChatImage } from './files'
 import { t } from './i18n'
 import { mediaType } from '../../shared/mediaType'
+import { annotateVideoFrame, useFrameReady } from './videoFrame'
 import { videoPath } from './videoPath'
 import { useForAWhile } from './forAWhile'
 import { streamingBlocks } from './streamingBlocks'
@@ -246,12 +247,14 @@ function chatUrl(url: string, key?: string): string {
  * until it comes into view. Right-click offers the file's path and folder, as for a path in a reply.
  */
 function ChatVideo({ path, alt }: { path: string; alt: string }) {
-  const { folder } = useContext(ChatLocation)
+  const { folder, origin } = useContext(ChatLocation)
   const box = useRef<HTMLSpanElement>(null)
   const [near, setNear] = useState(typeof IntersectionObserver === 'undefined')
   const [url, setUrl] = useState('')
   // The phone has no player for a file on the computer: it shows the description alone.
   const [failed, setFailed] = useState(isNetworkPath(path) || typeof window.oyakata.openMedia !== 'function')
+  const player = useRef<HTMLVideoElement>(null)
+  const ready = useFrameReady(player, url)
   const name = path.split(/[\\/]/).pop() || path
   useEffect(() => {
     const element = box.current
@@ -279,9 +282,13 @@ function ChatVideo({ path, alt }: { path: string; alt: string }) {
   return (
     <span ref={box} className="chat-video" onContextMenu={(e) => showPathMenu(e, path, folder)}>
       {failed ? <span className="chat-video-failed">{alt || name}{typeof window.oyakata.openMedia === 'function' && <> · {t('This file could not be played.')}</>}</span>
-        : url ? <video controls preload="metadata" src={url} aria-label={alt || name} onError={() => setFailed(true)}
-          // The first frame stands in for the picture before it is played.
-          onLoadedMetadata={(e) => { if (e.currentTarget.currentTime === 0) e.currentTarget.currentTime = 0.001 }} />
+        : url ? <>
+          <video ref={player} controls preload="metadata" crossOrigin="anonymous" src={url} aria-label={alt || name} onError={() => setFailed(true)}
+            // The first frame stands in for the picture before it is played.
+            onLoadedMetadata={(e) => { if (e.currentTarget.currentTime === 0) e.currentTarget.currentTime = 0.001 }} />
+          <button type="button" className="chat-video-mark" disabled={!ready} title={ready ? t('Mark this frame and send it to the chat') : t('Pause the video to mark a frame')}
+            onClick={() => { if (player.current) annotateVideoFrame(player.current, path, folder, origin?.sessionId) }}>{t('Annotate')}</button>
+        </>
         : <span className="chat-video-wait" role="img" aria-label={alt || name} />}
     </span>
   )

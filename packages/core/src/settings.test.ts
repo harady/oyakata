@@ -522,6 +522,43 @@ test('agents added by the person are kept when usable and looked up like the oth
   assert.equal(vendorById('custom-mine').id, 'shell')
 })
 
+test('an agent added by the person opens as a chat when it has an ACP command, and only then', async () => {
+  const { acpAgentArgs, acpAnnouncesOptions, acpCarriesPermission, acpCommandLine, acpSignInWords, setCustomAgents, usesAcp, validCustomAgents } = await import('./index.ts')
+  const kept = validCustomAgents([
+    { id: 'custom-talker', label: 'Talker', command: 'talker', acp: ' talker acp --stdio ' },
+    { id: 'custom-plain', label: 'Plain', command: 'plain', acp: '  ' },
+    { id: 'custom-broken', label: 'Broken', command: 'broken', acp: 'a\nb' },
+    { id: 'custom-old', label: 'Old', command: 'old' },
+  ])
+  // A chat command that cannot be used is dropped; the agent stays, for its terminal.
+  assert.deepEqual(kept, [
+    { id: 'custom-talker', label: 'Talker', command: 'talker', acp: 'talker acp --stdio' },
+    { id: 'custom-plain', label: 'Plain', command: 'plain' },
+    { id: 'custom-broken', label: 'Broken', command: 'broken' },
+    { id: 'custom-old', label: 'Old', command: 'old' },
+  ])
+  assert.deepEqual(parseSettings({ customAgents: kept }).customAgents, kept)
+  setCustomAgents(kept)
+  try {
+    assert.deepEqual(acpCommandLine('custom-talker', 'talker'), { command: 'talker acp --stdio', args: [], env: {} })
+    assert.deepEqual(acpAgentArgs('custom-talker'), [])
+    assert.equal(usesAcp({ vendor: 'custom-talker', chatOnly: true }), true)
+    assert.equal(acpAnnouncesOptions('custom-talker'), true)
+    // Its own approval policy: no permission mode of the app's is carried.
+    assert.equal(acpCarriesPermission('custom-talker', 'plan'), false)
+    // Not signed in: the agent's own words, as the app knows nothing of how it signs in.
+    assert.equal(acpSignInWords('custom-talker'), undefined)
+    for (const id of ['custom-plain', 'custom-old'] as const) {
+      assert.equal(acpAgentArgs(id), null)
+      assert.equal(acpCommandLine(id, 'plain'), null)
+      assert.equal(usesAcp({ vendor: id, chatOnly: true }), false)
+      assert.equal(acpAnnouncesOptions(id), false)
+    }
+  } finally {
+    setCustomAgents(undefined)
+  }
+})
+
 test('archiving finished pull requests: off by default, stored only when on, and old settings read as off', () => {
   const fresh = createInitialState()
   assert.equal(archivesFinishedPullRequests(fresh.settings), false)
