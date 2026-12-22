@@ -98,6 +98,7 @@ import { initRelay, relayAfterSleep, relayPhonesChanged, relayStatus, setRelay }
 import { keepWindowsAway, windowsToOpen } from './windowPlace'
 import { OPENED_AT_LOGIN_ARG, openedAtLogin } from './openAtLogin'
 import { phoneChanges } from './phoneChanges'
+import { phoneFile, phoneFolder } from './phoneFiles'
 import { startTray } from './tray'
 import { startUpdater } from './updater'
 import {
@@ -856,6 +857,14 @@ app.whenReady().then(async () => {
       changes: (sessionId, file) => {
         const session = sessionById(sessionId)
         return phoneChanges(session?.cwd, file, session?.worktree)
+      },
+      readFolder: async (sessionId, path) => {
+        const session = sessionById(sessionId)
+        return session && !session.archived ? phoneFolder(session.cwd, path) : null
+      },
+      readFile: async (sessionId, path) => {
+        const session = sessionById(sessionId)
+        return session && !session.archived ? phoneFile(session.cwd, path) : { kind: 'none', why: 'missing' }
       },
       answerItem: async (n, answer, askedAt) => {
         const kept = answerKeptItem(n, answer, askedAt)
