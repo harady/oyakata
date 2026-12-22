@@ -78,11 +78,6 @@ export function acpCopiesForTerminal(vendor: VendorId): boolean {
   return vendor === 'antigravity' || vendor === 'opencode'
 }
 
-/** Agents whose chat is offered as experimental: it runs over their protocol, not yet tried with every release. */
-export function acpExperimental(vendor: VendorId): boolean {
-  return vendor === 'kimi'
-}
-
 /** Whether a session runs over ACP: an agent that offers it, started as a chat with no terminal. */
 export function usesAcp(session: { vendor: VendorId; chatOnly?: true }): boolean {
   return session.chatOnly === true && acpAgentArgs(session.vendor) !== null

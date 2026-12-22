@@ -25,7 +25,6 @@ import {
   nextStatus,
   parseAcpLine,
   usesAcp,
-  acpExperimental,
   acpSignInWords,
   signInCommand,
   type AcpEvent,
@@ -145,8 +144,6 @@ test('which agents run over ACP, and how they start', () => {
   assert.equal(usesAcp({ vendor: 'kimi', chatOnly: true }), true)
   assert.equal(usesAcp({ vendor: 'kimi' }), false)
   assert.deepEqual(acpStartLaunch({ vendor: 'kimi', chatOnly: true }, { permission: 'bypassPermissions' }), {})
-  assert.equal(acpExperimental('kimi'), true)
-  assert.equal(acpExperimental('opencode'), false)
   assert.match(acpSignInWords('kimi') ?? '', /kimi login in a terminal/)
   assert.equal(signInCommand('kimi', 'kimi'), 'kimi login')
   assert.deepEqual(acpAgentArgs('opencode'), ['acp'])

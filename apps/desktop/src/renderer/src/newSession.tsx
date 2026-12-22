@@ -15,7 +15,6 @@ import {
   type SetupStep,
   folderName,
   isScratchFolder,
-  acpExperimental,
   canStartAsChat,
   cleanCommitId,
   newSessionView,
@@ -466,9 +465,6 @@ export function NewSessionPage(props: {
             {starting && worktree ? t('Creating a worktree…') : chat ? viewLabel(primaryView) : t('Start')} {!starting && <kbd>{modifierSends ? keysForPlatform('Ctrl+↵') : '↵'}</kbd>}
           </button>
         </div>
-        {chat && acpExperimental(session.vendor) && (
-          <p className="new-experimental">{t('Experimental: the chat with {agent} is new and has not been tried with every release. The terminal is always there.', { agent: label })}</p>
-        )}
         <div className="new-foot">
           {chat ? (
             <button className="link-button" disabled={!ready || starting} onClick={() => start(alternateView)}>
@@ -985,6 +981,7 @@ function AgentOption(props: { vendor: VendorId; command: string; account?: strin
       <AgentMark vendor={props.vendor} size={16} />
       <span className="pi-text">
         <span className="pi-label">{props.vendor === 'shell' ? t('Shell') : v.label}</span>
+        {v.experimentalChat && <span className="pi-hint">{t('Experimental')}</span>}
         {note && <span className="pi-hint">{note}</span>}
       </span>
       {props.isDefault && <span className="pi-hint">{t('Default')}</span>}

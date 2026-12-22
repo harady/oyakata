@@ -29,7 +29,7 @@ The list is in the order the app shows it (`packages/core/src/vendors.ts`).
 | Goose | `goose` | Terminal only | [Repository](https://github.com/aaif-goose/goose) |
 | Kilo Code | `kilo` | Terminal only | [CLI docs](https://kilo.ai/docs/code-with-ai/platforms/cli) |
 | Qwen Code | `qwen` | Terminal only | [Repository](https://github.com/QwenLM/qwen-code) |
-| Kimi Code | `kimi` | Chat or terminal (experimental) | [Getting started](https://moonshotai.github.io/kimi-code/en/guides/getting-started.html) · `kimi login` |
+| Kimi Code | `kimi` | Chat (Experimental) or terminal | [Getting started](https://moonshotai.github.io/kimi-code/en/guides/getting-started.html) · `kimi login` |
 | Amp | `amp` | Terminal only | [CLI docs](https://ampcode.com/docs/cli) |
 | Aider | `aider` | Terminal only | [Install](https://aider.chat/docs/install.html) |
 | Crush | `crush` | Terminal only | [Repository](https://github.com/charmbracelet/crush) |

@@ -642,7 +642,7 @@ try {
   const kimiDraft = page.locator('.new-page')
   await kimiDraft.getByRole('radio', { name: /Kimi Code/ }).click()
   await kimiDraft.locator('[aria-label="Folder"] .pick-item').first().click()
-  check('Kimi Code says its chat is experimental', await kimiDraft.getByText(/Experimental: the chat with Kimi Code/).isVisible())
+  check('Kimi Code is marked experimental in the list', (await kimiDraft.getByRole('radio', { name: /Kimi Code/ }).innerText()).includes('Experimental'))
   check('and still offers the terminal', await kimiDraft.getByRole('button', { name: /Start in the terminal/ }).isVisible())
   await captureWindow(app, join(shotsDir, 'kimi-new-session.png'))
   await kimiDraft.getByRole('textbox').fill('hello Kimi')
