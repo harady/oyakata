@@ -8,6 +8,9 @@ import type { ChatFileOrigin } from './files'
 /** Where the conversation and the files it names belong. */
 export const ChatLocation = createContext<{ folder: string; origin?: ChatFileOrigin; grokConversation?: string }>({ folder: '' })
 
+/** Whether the agent is not running now (after a restart, say): a call with no result then did not finish, and shows as stopped. */
+export const ToolsStopped = createContext(false)
+
 /** The user's messages Send now brought into a turn, marked as such. */
 export const NO_STEERED_MESSAGES: ReadonlySet<string> = new Set()
 export const SentNow = createContext(NO_STEERED_MESSAGES)

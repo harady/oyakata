@@ -40,7 +40,7 @@ import { ATTACH_EVENT, useAttachments, useFileDrop, type DraggedChatImage } from
 import { useSessionAttachments } from './draftAttachments'
 import { ChatTasks } from './chatTasks'
 import { ChatFind, type ChatFindMatch, type ChatFindOutside } from './chatFind'
-import { ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWhole, ReplyTo, Rewind, SentNow, UndoClear, type RewindRequest } from './chatContexts'
+import { ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWhole, ReplyTo, Rewind, SentNow, ToolsStopped, UndoClear, type RewindRequest } from './chatContexts'
 import { MessageText } from './chatMarkdown'
 import { QuoteOffer } from './chatQuote'
 import { askAside, hasSideQuestion } from './sideQuestion'
@@ -187,6 +187,8 @@ export function ChatView(props: {
   // the box; the others (a command that records nothing) go. Not while the first message still
   // waits for the agent to start.
   const busy = status === 'working' || status === 'needs-approval'
+  // Claude and Codex report when they work: one that does not (after a restart, resumed and quiet), with a call that has no result, left it unfinished.
+  const toolsStopped = (session.vendor === 'claude' || session.vendor === 'codex') && !(busy || status === 'background' || status === 'quiet')
   // Counted from when it was sent or the agent stopped, not from the conversation's latest line:
   // lines that go on coming (background work) would keep it waiting.
   const latestItems = useRef(items)
@@ -378,6 +380,7 @@ export function ChatView(props: {
     <Rewind.Provider value={rewind}>
     <UndoClear.Provider value={session.clearedAt && !rewindBusy && props.onUndoClear ? props.onUndoClear : null}>
     <FollowLatest.Provider value={followLatest}>
+    <ToolsStopped.Provider value={toolsStopped}>
     <SenderOpener.Provider value={props.openSessionNamed ?? NO_SENDER}>
     <ReplyTo.Provider value={replyTo}>
     <ChatFindTarget.Provider value={searchMatch?.itemId}>
@@ -480,6 +483,7 @@ export function ChatView(props: {
     </ChatFindTarget.Provider>
     </ReplyTo.Provider>
     </SenderOpener.Provider>
+    </ToolsStopped.Provider>
     </FollowLatest.Provider>
     </UndoClear.Provider>
     </Rewind.Provider>
