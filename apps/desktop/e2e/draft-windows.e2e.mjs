@@ -2,7 +2,8 @@
 // window (a session renamed there) reaches this one, and the page stays, with what was typed and
 // chosen on it; so it does when another tab of its pane was looked at. Each window takes the
 // other's changes from the state they share, and a page not started yet was dropped from it there
-// and sent back without it, closing its tab here.
+// and sent back without it, closing its tab here. Started again, the app shows a page with a task
+// typed on it as it was left, and none that was empty.
 // Drives a build of the app with Playwright.
 //
 //   pnpm build && node e2e/draft-windows.e2e.mjs
@@ -11,7 +12,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -113,13 +114,37 @@ try {
   const renamedThird = await renameInOtherWindow('Renamed a third time')
   check('a page alone in its pane stays too', renamedThird && (await kept().catch(() => false)))
 
-  // Quit and started again: a page nothing was started on is not opened again.
-  await app.close()
-  app = await launch()
-  const again = await app.firstWindow()
-  await again.waitForSelector('.sidebar')
-  await again.waitForTimeout(1500)
-  check('started again, the app opens with no New session page left from before', (await again.locator('.new-page').count()) === 0 && !(await again.locator('.pane .tab-title').allInnerTexts()).includes('New session'), JSON.stringify(await again.locator('.pane .tab-title').allInnerTexts()))
+  // The other window's page, with nothing typed on it.
+  await second.locator('.pane .tab-new').first().click()
+  const savedPages = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.filter((s) => s.draft).length
+  check('both windows have a page', (await until(async () => (await second.locator('.new-page').count()) === 1)) && (await until(async () => savedPages() === 2)))
+
+  // Quit and started again: the page with a task on it is as it was left, the empty one is gone.
+  // Both windows open again, in either order.
+  const restart = async () => {
+    await app.close()
+    app = await launch()
+    check('both windows open again', await until(async () => app.windows().length === 2, 40_000))
+    await Promise.all(app.windows().map((w) => w.waitForSelector('.sidebar')))
+  }
+  const withPage = async () => {
+    const found = []
+    for (const w of app.windows()) if ((await w.locator('.new-page').count()) === 1) found.push(w.locator('.new-page'))
+    return found
+  }
+  await restart()
+  check('started again, the page is there with its task and its agent', await until(async () => {
+    const [back, ...others] = await withPage()
+    return !!back && !others.length &&
+      (await back.getByRole('textbox').first().inputValue()) === 'half-written task' &&
+      (await back.getByRole('radio', { name: /Codex/ }).getAttribute('aria-checked')) === 'true'
+  }))
+  check('and the page left empty is gone', await until(async () => savedPages() === 1), String(savedPages()))
+
+  // Its task taken out, it is not shown another time.
+  await (await withPage())[0].getByRole('textbox').first().fill('')
+  await restart()
+  check('with its task taken out, the app opens without it', (await until(async () => savedPages() === 0)) && (await withPage()).length === 0)
 } finally {
   await app.close().catch(() => {})
 }

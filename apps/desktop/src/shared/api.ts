@@ -639,6 +639,8 @@ export interface OyakataApi {
   /** Sets it; the answer is what the system has after. */
   setOpenAtLogin(on: boolean): Promise<boolean | null>
   loadState(): Promise<unknown>
+  /** The New session pages in the state that an earlier run of the app left. */
+  newPagesFromBefore(): Promise<string[]>
   rememberModel(vendor: VendorId, model: string): void
   /** The first session guide and its suggested agent, or false once seen or on a later run. */
   firstRun(): Promise<false | { agent?: VendorId }>

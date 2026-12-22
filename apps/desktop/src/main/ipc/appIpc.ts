@@ -12,7 +12,7 @@ import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
 import { answerSecret, pendingSecrets } from '../secrets'
 import { answerBrowserAccess, pendingBrowserAccess } from '../agentBrowser'
-import { appState, keepState, savedSettings, sessionById, statePath } from '../appState'
+import { appState, keepState, newPagesFromBefore, savedSettings, sessionById, statePath } from '../appState'
 import { lastAnswer } from '../sessionRead'
 import { saveAttachment } from '../attachments'
 import { clearUnread, notePrompt, setUnread, turnEndedAt } from '../attention'
@@ -212,6 +212,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     if (w) w.applied = 0
     return stateFor(w)
   })
+  ipcMain.handle('state:new-pages-before', () => newPagesFromBefore())
   // A page changed it: its patch is applied, written a moment later, and passed on to the other pages.
   ipcMain.on('state:patch', (e, n: unknown, patch: unknown) => {
     const w = windowOf(e.sender)
