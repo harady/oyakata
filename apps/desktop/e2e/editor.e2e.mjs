@@ -48,6 +48,7 @@ writeFileSync(join(work, 'report.ipynb'), JSON.stringify({ nbformat: 4, cells: [
 ] }))
 writeFileSync(join(work, 'broken.ipynb'), '{')
 writeFileSync(join(work, 'blob.bin'), Buffer.from([0, 1, 2, 3, 0, 5]))
+writeFileSync(join(work, 'sjis.txt'), Buffer.from([0x82, 0xa0, 0x82, 0xa2, 0x0a]))
 
 writeFileSync(
   join(userData, 'state.json'),
@@ -607,6 +608,9 @@ try {
   // Not text: said so, not shown.
   await row('blob.bin').click()
   check('a file that is not text says so', await until(page, async () => (await page.locator('.pane .file-editor').textContent()).includes('This file is not text.')))
+  // Text in another encoding is not opened (saving it would write replacement characters over it).
+  await row('sjis.txt').click()
+  check('a file that is not UTF-8 is not opened for editing', await until(page, async () => (await page.locator('.pane .file-editor').textContent()).includes('This file is not UTF-8 text.')))
 
   // Kept over a restart; closed by its ×.
   await page.reload()

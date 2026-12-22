@@ -17,7 +17,7 @@ export interface FolderEntry {
  * A file read to edit: its text and its time on disk, or why it was not (not text, too large, or
  * not a file of a session's folder that can be read).
  */
-export type TextFile = { text: string; mtimeMs: number; bom?: true } | { error: 'binary' | 'large' | 'unreadable' }
+export type TextFile = { text: string; mtimeMs: number; bom?: true } | { error: 'binary' | 'encoding' | 'large' | 'unreadable' }
 
 /** A file saved (its new time on disk), or not: changed on disk since it was read, or it failed. */
 export type SavedFile = { mtimeMs: number } | { error: 'changed'; mtimeMs: number } | { error: 'failed' }
