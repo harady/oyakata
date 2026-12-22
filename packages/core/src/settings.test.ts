@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   archivesFinishedPullRequests,
+  hidesBotsSection,
   hidesDetachedWorktrees,
   chatTextSize,
   createInitialState,
@@ -842,4 +843,13 @@ test('one agent can start its sessions otherwise than the rest, and going back i
   assert.deepEqual(parseSettings(JSON.parse(JSON.stringify(one.settings))).sessionViews, { claude: 'chat' })
   assert.equal('sessionViews' in (setVendorSessionView(one, 'claude', undefined).settings ?? {}), false)
   assert.equal(parseSettings({ sessionViews: { nobody: 'chat', codex: 'pane' } }).sessionViews, undefined)
+})
+
+test('the Bots group is hidden only when asked, and only `true` is kept', () => {
+  const fresh = parseSettings(undefined)
+  assert.equal(hidesBotsSection(fresh), false)
+  const off = updateSettings(createInitialState(), { hideBotsSection: true })
+  assert.equal(hidesBotsSection(off.settings), true)
+  assert.equal('hideBotsSection' in updateSettings(off, { hideBotsSection: false }).settings!, false)
+  assert.equal(hidesBotsSection(parseSettings({ hideBotsSection: 'yes' })), false)
 })
