@@ -6,6 +6,7 @@ import type { CliReply } from './cli.ts'
 import type { VendorId } from './index.ts'
 import { cleanLaunchOptions } from './launch.ts'
 import { cleanName } from './names.ts'
+import { PULL_REQUEST_SIGNALS, type PullRequestSignal } from './pullRequestWatch.ts'
 import { cleanPrecheck, nextDue, parseSchedule, SCHEDULED_PRECHECK_MAX, type Schedule, type ScheduledRun, type ScheduledTask } from './scheduled.ts'
 import { VENDORS } from './vendors.ts'
 
@@ -29,6 +30,8 @@ export interface ScheduleAddRequest {
   effort?: string
   permission?: string
   precheck?: string
+  /** A pull request of the folder's repository that also starts a run when it changes. */
+  pullRequest?: { number: number; signals?: PullRequestSignal[] }
 }
 
 export type ScheduleRequest =
@@ -48,13 +51,17 @@ export const SCHEDULE_HELP = [
   '      --model <model>       --effort <level>   --permission <mode> (never looser than yours)',
   '      --precheck <command>  Run before each scheduled run; an error skips that run (only from',
   '                            a session that never asks)',
+  '      --on-pr <number>      Also run when that pull request changes (a check fails, a review comes,',
+  '                            it is merged or closed); with --manual, only then. What came is added',
+  '                            to the prompt as written by others',
+  '      --on <list>           With --on-pr: which changes, from checks,review,merged (default all)',
   '  schedule pause|resume|remove|run <name or ID>',
   '                            Pause, resume or remove a task, or run it now',
 ]
 
 const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
 const WHEN_FLAGS = ['hourly', 'daily', 'weekdays', 'weekly', 'cron'] as const
-const VALUE_FLAGS = ['name', 'agent', 'prompt', 'file', 'cwd', 'model', 'effort', 'permission', 'precheck', ...WHEN_FLAGS] as const
+const VALUE_FLAGS = ['name', 'agent', 'prompt', 'file', 'cwd', 'model', 'effort', 'permission', 'precheck', 'on-pr', 'on', ...WHEN_FLAGS] as const
 type ValueFlag = (typeof VALUE_FLAGS)[number]
 
 const refuse = (message: string): CliReply => ({ ok: false, message: `oyakata: ${message}` })
@@ -148,6 +155,21 @@ function parseAdd(rest: readonly string[]): ScheduleAddRequest | CliReply {
     if (!precheck) return refuse('--precheck is empty')
     request.precheck = precheck
   }
+  if (given.on !== undefined && given['on-pr'] === undefined) return refuse('--on says which changes of a pull request to run for; give the pull request with --on-pr <number>')
+  if (given['on-pr'] !== undefined) {
+    if (agent === 'shell') return refuse('a shell task cannot wait for a pull request: give an agent')
+    if (!/^#?\d{1,7}$/.test(given['on-pr'].trim())) return refuse(`--on-pr "${given['on-pr']}" is not a pull request number`)
+    const number = Number(given['on-pr'].trim().replace('#', ''))
+    if (number <= 0) return refuse('--on-pr needs a pull request number')
+    let signals: PullRequestSignal[] | undefined
+    if (given.on !== undefined) {
+      const words = given.on.split(',').map((w) => w.trim().toLowerCase()).filter(Boolean)
+      const bad = words.find((w) => !(PULL_REQUEST_SIGNALS as readonly string[]).includes(w))
+      if (!words.length || bad) return refuse(`--on takes ${PULL_REQUEST_SIGNALS.join(', ')}${bad ? `, not "${bad}"` : ''}`)
+      signals = [...new Set(words)] as PullRequestSignal[]
+    }
+    request.pullRequest = { number, ...(signals ? { signals } : {}) }
+  }
   return request
 }
 
@@ -197,6 +219,7 @@ export function scheduleListText(tasks: readonly ScheduledTask[], runs: Readonly
         `  ${whenWords(task.schedule)} · ${[task.vendor, task.launch?.model, task.launch?.effort, task.launch?.permission].filter(Boolean).join(' ')} · ${task.cwd}`,
         `  ID ${task.id}${task.nextAt !== null ? ` · next ${when(task.nextAt)}` : ''}${task.lastRun ? ` · last ${task.lastRun.status} ${when(task.lastRun.at)}` : ''}`,
         ...(task.precheck ? [`  check: ${task.precheck}`] : []),
+        ...(task.pullRequest ? [`  also when #${task.pullRequest.number} changes (${(task.pullRequest.signals ?? PULL_REQUEST_SIGNALS).join(', ')})`] : []),
       ].join('\n'),
     )
     .join('\n')

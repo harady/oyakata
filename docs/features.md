@@ -229,6 +229,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - **Auto-fix** sends failing checks and new review comments to an idle chat agent. It turns off when you restart Oyakata.
 - Auto-fix accepts comments from owners, members, collaborators and bots, excluding your account.
 - A bot's conversation can run `oyakata pr watch <number>` to be woken when the pull request's checks fail, someone reviews or comments, or it is merged or closed. A watch lasts 2 hours unless `--for` says otherwise (up to 7 days), and ends if someone else pushes to the branch.
+- An agent can add `--on-pr <number>` to `oyakata schedule add` (with `--manual` to run only then) so a task also runs when that pull request's checks fail, someone reviews or comments, or it is merged or closed; what came is added to its prompt as written by others, and the wait ends with the pull request (or after 7 days).
 
 ## Names and the `oyakata` command
 
