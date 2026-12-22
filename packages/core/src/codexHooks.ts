@@ -114,14 +114,14 @@ export function codexHookArgs(
   const plain = /^[\w:\\/.~ -]+$/
   if (!plain.test(relayPath) || (permissionRelayPath !== undefined && !plain.test(permissionRelayPath))) return null
   const escapeSpaces = (path: string) => path.replace(/ /g, platform === 'win32' ? '` ' : '\\ ')
-  relayPath = escapeSpaces(relayPath)
-  if (permissionRelayPath !== undefined) permissionRelayPath = escapeSpaces(permissionRelayPath)
+  const statusCommand = escapeSpaces(relayPath)
+  const permissionCommand = permissionRelayPath === undefined ? undefined : escapeSpaces(permissionRelayPath)
   const args: string[] = []
   const trust: string[] = []
   for (const [event, label] of Object.entries(CODEX_STATUS_HOOKS)) {
     if (!statusHooks && event !== 'PermissionRequest') continue
-    const waits = event === 'PermissionRequest' && permissionRelayPath !== undefined
-    const command = waits ? permissionRelayPath : relayPath
+    const waits = event === 'PermissionRequest' && permissionCommand !== undefined
+    const command = waits ? permissionCommand : statusCommand
     const timeout = waits ? CODEX_PERMISSION_TIMEOUT_SEC : TIMEOUT_SEC
     args.push('-c', `hooks.${event}=[{hooks=[{type='command',command='${command}',timeout=${timeout}}]}]`)
     const hash = `sha256:${sha256Hex(codexHookIdentity(label, command, timeout))}`

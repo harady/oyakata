@@ -79,6 +79,8 @@ test('a space in the path is escaped, and the trust is for the escaped command',
   const hash = sha256Hex(codexHookIdentity('stop', 'C:\\Users\\Jane` Doe\\hook.cmd'))
   assert.ok(win.at(-1)!.includes(`trusted_hash='sha256:${hash}'`))
   assert.ok(codexHookArgs('/home/jane doe/hook.sh', 'linux', sha256Hex)![1]!.includes("command='/home/jane\\ doe/hook.sh'"))
+  const both = codexHookArgs('C:\\Users\\Jane Doe\\hook.cmd', 'win32', sha256Hex, 'C:\\Users\\Jane Doe\\permission.cmd')!
+  assert.ok(both.some((a) => a.startsWith('hooks.PermissionRequest=') && a.includes("command='C:\\Users\\Jane` Doe\\permission.cmd'")))
 })
 
 test('paths that would need quoting are refused', () => {
