@@ -5,6 +5,7 @@ import {
   activeWorkbench,
   type AgentChild,
   githubWorkItem,
+  hidesBotsSection,
   hidesDetachedWorktrees,
   projectFolder,
   repositoryPreference,
@@ -740,8 +741,8 @@ function SidebarLists(props: {
           onClose={() => setReadingChild(null)} />
       )}
 
-      {/* Bots: sessions that keep a role and a memory. Shown once there is one. */}
-      {props.bots.length > 0 && (
+      {/* Bots: sessions that keep a role and a memory. Shown with none made too, so there is a way in; hidden in the settings, or from its menu, for someone who has no use for them. */}
+      {(props.bots.length > 0 || !hidesBotsSection(props.state.settings)) && (
         <section className="side-section bots" aria-label={t('Bots')}>
           <div className="section-head">
             <button className="section-toggle" aria-expanded={!isFolded('section:bots')} onClick={() => toggleFolded('section:bots')}>
@@ -751,7 +752,15 @@ function SidebarLists(props: {
             </button>
             <button className="head-action" title={t('New bot')} aria-label={t('New bot')} onClick={props.onNewBot}><PlusIcon /></button>
           </div>
-          {!isFolded('section:bots') && (
+          {!isFolded('section:bots') && !props.bots.length && (
+            <div className="bots-empty">
+              <button type="button" className="bots-new" onClick={props.onNewBot}><PlusIcon /> {t('New bot')}</button>
+              <p>{t('A session that keeps its role and what it learns from one conversation to the next.')}</p>
+              <button type="button" className="link-button" onClick={() => props.update((s) => updateSettings(s, { hideBotsSection: true }))}
+                title={t('Turn it back on in Settings, under General.')}>{t('Hide this group')}</button>
+            </div>
+          )}
+          {!isFolded('section:bots') && props.bots.length > 0 && (
             <ul className="workbench-list bot-list">
               {props.bots.map((b) => {
                 const w = props.state.workbenches.find((x) => x.id === b.workbenchId)

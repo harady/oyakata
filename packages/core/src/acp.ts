@@ -298,9 +298,15 @@ export function acpPromptImages(result: unknown): boolean | undefined {
   return isRecord(caps.promptCapabilities) && caps.promptCapabilities.image === true
 }
 
-/** Opens a new session in a folder. */
-export function acpNewSessionLine(id: RpcId, cwd: string): string {
-  return request(id, 'session/new', { cwd, mcpServers: [] })
+/** Whether the agent says, in its answer to the hello, that a session can work in more folders than its own. */
+export function acpTakesFolders(result: unknown): boolean {
+  const caps = isRecord(result) && isRecord(result.agentCapabilities) ? result.agentCapabilities.sessionCapabilities : undefined
+  return isRecord(caps) && isRecord(caps.additionalDirectories)
+}
+
+/** Opens a new session in a folder, with `folders` beside it (only for an agent that takes them, see acpTakesFolders). */
+export function acpNewSessionLine(id: RpcId, cwd: string, folders: readonly string[] = []): string {
+  return request(id, 'session/new', { cwd, ...(folders.length ? { additionalDirectories: folders } : {}), mcpServers: [] })
 }
 
 /** Sets the session's mode, once it is open and before its first prompt. */
@@ -308,9 +314,9 @@ export function acpSetModeLine(id: RpcId, sessionId: string, modeId: string): st
   return request(id, 'session/set_mode', { sessionId, modeId })
 }
 
-/** Loads a session the agent keeps: its history comes back as updates, then the answer. */
-export function acpLoadSessionLine(id: RpcId, sessionId: string, cwd: string): string {
-  return request(id, 'session/load', { sessionId, cwd, mcpServers: [] })
+/** Loads a session the agent keeps: its history comes back as updates, then the answer. Its `folders` are not kept by the agent: all are said again. */
+export function acpLoadSessionLine(id: RpcId, sessionId: string, cwd: string, folders: readonly string[] = []): string {
+  return request(id, 'session/load', { sessionId, cwd, ...(folders.length ? { additionalDirectories: folders } : {}), mcpServers: [] })
 }
 
 /** Copies a session the agent keeps into a new one of its own (the answer holds the new session's ID). */

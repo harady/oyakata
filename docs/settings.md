@@ -19,6 +19,7 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 | **Insert final newline on save** | Adds a line end at the end of a file when saving, if it has none. | Off |
 | **Format on save** | Formats JSON, CSS, SCSS, Less, HTML, JavaScript and TypeScript files with the editor’s own formatters when you press Ctrl+S or **Save**. Auto save leaves the text as it is. Formatters of the project, such as Prettier, are not run. | Off |
 | **Subscription usage** | Hiding an agent stops usage checks for its accounts, except for the usual account while an active bot needs it for its wake limit. Show the agent again to refresh. Click the bar and choose **Used** (% used) or **Left** (% left). | All shown, Used |
+| **Show Bots in the sidebar** | Shows the Bots group with no bot made yet too, with a **New bot** line to start one. Turn it off to hide the group until you make a bot; a group with bots in it stays. | On |
 | **Chat text size** | The size of the text in the chat view: Standard or Large. | Standard |
 | **Chat width** | How wide the chat's messages and message box grow in a large window: Standard, Wide, or Full. | Standard |
 | **Send messages with** | Turn on to send a message with Ctrl+Enter (Cmd+Enter on macOS) and use Enter for a new line. Applies to the message box, the new session page and side chats. While on, Ctrl+Alt+Enter does what Ctrl+Enter does otherwise (the other way to send while an agent works, or the other view on the new session page). | Off: Enter sends, Shift+Enter adds a new line |
@@ -105,11 +106,22 @@ Shown for the projects that have a session. Pick the **Project**, then:
 | Setting | What it changes | Default |
 | --- | --- | --- |
 | **Create worktrees from** | The branch new worktrees of that repository start from. | Use the repository default |
+| **Other folders** | Folders beside the project's own that its agents can read and change too. | None |
 | **Sidebar badge** | A mark shown beside the project in the sidebar: a Circle, Square or Diamond of a color, or Letters (up to two letters on that color, or one emoji). | None |
 | **Default agent** | The agent a new session in that project starts with. | Use the general default |
 | **Model, Effort and Permissions** | For the project's default agent, what new sessions there start with. A field left at Default follows the general default. | General default |
 
 The order is: the permission mode last used in that folder, then the project's own, then the general default in **New sessions**. In a project with its own model or effort, the model and effort you start a session with are saved to that project, so they are offered there next time.
+
+#### Other folders of a project
+
+For work that spans repositories, such as a website and its server, add the other folders to the project you start from. A session still starts in the project's own folder; each agent is given the others by its own option when it starts, so a change here applies the next time a session starts or restarts.
+
+- Oyakata asks once whether you trust a folder before adding it. A folder that is not trusted, or not there, is not given to an agent; the lower left of the pane shows how many were given and how many were not.
+- To see an added folder's files and changes, and to commit, push or open a pull request there, choose it at the top of the sidebar at the right.
+- The other folders are changed where they are. A new worktree is made for the project's own folder only.
+- Claude Code also reads the `CLAUDE.md` of these folders. Codex can write in them in the Workspace permission mode, besides the `writable_roots` in your own Codex settings.
+- Grok Build can be given them in a terminal, not in a chat. OpenCode and other agents get them in a chat if they say they support it.
 
 ## Agents
 

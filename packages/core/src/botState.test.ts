@@ -180,10 +180,22 @@ test("a new conversation of a bot takes the place of the old one in the other wo
   assert.ok(paneHolding(shown.workbenches.find((w) => w.id === other.id)!.layout, 's_home'))
   const next = { ...bot, homeSessionId: 's_new' }
   const made = withBotWorkbench(shown, next, 300)
-  const handed = handOverBotConversation(made, 's_home', 's_new', 'wb_bot')
+  const handed = handOverBotConversation(made, 's_home', next, 300)
   const there = handed.workbenches.find((w) => w.id === other.id)!
   assert.equal(paneHolding(there.layout, 's_home'), null)
   assert.ok(paneHolding(there.layout, 's_new'))
-  // Not before the new one exists, and the bot's own workbench is left to be made again.
-  assert.equal(handOverBotConversation(shown, 's_home', 's_none', 'wb_bot'), shown)
+  // Its own workbench is left to be made again by opening it.
+  assert.equal(handed.workbenches.find((w) => w.id === 'wb_bot')!.layout, made.workbenches.find((w) => w.id === 'wb_bot')!.layout)
+})
+
+test("the hand-over also makes the new conversation when this window has not got it (the bot's workbench is open in another window)", () => {
+  const start = opened(createInitialState())
+  const other = start.workbenches.find((w) => w.id !== 'wb_bot')!
+  const shown = updateLayout(start, other.id, (l) => placeSession(l, 's_home'))
+  const next = { ...bot, homeSessionId: 's_new' }
+  assert.equal(shown.sessions.some((s) => s.id === 's_new'), false)
+  const handed = handOverBotConversation(shown, 's_home', next, 300)
+  assert.ok(handed.sessions.some((s) => s.id === 's_new'))
+  assert.ok(paneHolding(handed.workbenches.find((w) => w.id === other.id)!.layout, 's_new'))
+  assert.equal(paneHolding(handed.workbenches.find((w) => w.id === other.id)!.layout, 's_home'), null)
 })

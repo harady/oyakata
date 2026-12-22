@@ -91,6 +91,8 @@ type PaneProps = {
   onNewShellDraft: (paneId: string) => void
   defaultSessionView: (vendor: VendorId) => SessionView
   defaultSessionAgent: VendorId
+  /** The other folders of the project a folder is (see core's projectFolders.ts). */
+  otherFoldersOf: (folder: string) => string[]
   worktreeAttempts: ReadonlyMap<string, DraftWorktreeAttempt>
   worktreeDraft?: { id: string; name: string }
   onDraftVendor: (session: Session, vendor: VendorId) => void
@@ -105,8 +107,6 @@ type PaneProps = {
   onDraftCancel: (session: Session) => void
   /** Opens a terminal with the command that installs the draft's agent, or signs in to it. */
   onDraftSetup: (session: Session, step: SetupStep) => void
-  /** Opens the dialog that makes a bot. */
-  onNewBot: () => void
   /** Whether a session's folder is not there (its worktree taken away, a folder moved, a drive not connected). */
   folderGone: (session: Session) => boolean
   /** Asks, then removes a session (with its worktree when it was made for it). */
@@ -193,7 +193,7 @@ type PaneProps = {
 }
 
 /** What a pane needs for the New session page. */
-type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftAccount' | 'accountsFor' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel' | 'onDraftSetup' | 'onNewBot' | 'worktreeAttempts' | 'worktreeDraft'>
+type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'otherFoldersOf' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftAccount' | 'accountsFor' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel' | 'onDraftSetup' | 'worktreeAttempts' | 'worktreeDraft'>
 
 /** A split lays its children out with draggable borders between them; a pane shows a session. */
 export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: boolean }) {
@@ -1084,6 +1084,7 @@ export function Pane(props: {
               defaultView={props.draft.defaultSessionView}
               defaultAgent={props.draft.defaultSessionAgent}
               folders={props.draft.folders}
+              otherFoldersOf={props.draft.otherFoldersOf}
               commandFor={props.commandFor}
               shownFor={props.shownFor}
               onPickVendor={(vendor) => props.draft.onDraftVendor(session, vendor)}
@@ -1095,7 +1096,6 @@ export function Pane(props: {
               onStart={(message, view, attachments, useWorktree, choice) => props.draft.onDraftStart(session, message, view, attachments, useWorktree, choice)}
               onToggleWorktree={(on) => props.draft.onDraftWorktree(session, on)}
               onSetup={(step) => props.draft.onDraftSetup(session, step)}
-              onNewBot={props.draft.onNewBot}
             />
           )}
           {gone && session.worktree && <WorktreeGone session={session} onRemove={() => props.onRemove(session)} onMakeAgain={() => props.onMakeWorktreeAgain(session)} />}
