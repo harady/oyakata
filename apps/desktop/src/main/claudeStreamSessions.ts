@@ -267,7 +267,7 @@ export async function streamSetOptions(sessionId: string, change: { model?: stri
   const { model, ...rest } = change
   // The model line is sent by askStream, with the ID it waits for, and its answer is read.
   const asked = model !== undefined
-    ? askStream(s, 'options', (id) => claudeStreamLiveChangeLines({ model }, () => id)[0], 10_000)
+    ? askStream(s, 'options', (id) => claudeStreamLiveChangeLines({ model }, () => id)[0]!, 10_000) // a model change is always one line
     : null
   for (const line of claudeStreamLiveChangeLines(rest, () => `options-${randomBytes(6).toString('hex')}`)) s.p.write(line + '\n')
   const mode = claudePermissionFromHook(change.permission)
