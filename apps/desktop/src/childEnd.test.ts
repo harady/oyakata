@@ -72,16 +72,18 @@ test('a deadline stops only what does not end in time', async () => {
 const sessions = { skip: process.platform !== 'linux' ? 'sessions are found by number on Linux only' : false }
 
 const startShell = async (script: string) => {
-  const shell = spawnHidden('bash', ['-c', script], { stdio: ['ignore', 'pipe', 'ignore'], detached: true })
-  const numbers = await new Promise<number[]>((resolve) => {
-    let text = ''
-    shell.stdout!.on('data', (d: Buffer) => {
-      text += String(d)
-      const lines = text.split('\n').filter(Boolean)
-      if (lines.length >= 2) resolve(lines.map(Number))
-    })
-  })
-  return { shell, pid: shell.pid!, jobs: numbers }
+  const shell = spawnHidden('bash', ['-c', script], { stdio: ['ignore', 'pipe', 'pipe'], detached: true })
+  let text = ''
+  let errors = ''
+  shell.stdout!.on('data', (d: Buffer) => (text += String(d)))
+  shell.stderr!.on('data', (d: Buffer) => (errors += String(d)))
+  await until(() => text.split('\n').filter(Boolean).length >= 2, 10_000)
+  const jobs = text.split('\n').filter(Boolean).map(Number)
+  if (jobs.length < 2) {
+    process.kill(-shell.pid!, 'SIGKILL')
+    assert.fail(`the shell told ${JSON.stringify(text)}, and said ${JSON.stringify(errors)}`)
+  }
+  return { shell, pid: shell.pid!, jobs }
 }
 
 test('ending a terminal ends what its shell ran in the background, and only that session', sessions, async () => {
