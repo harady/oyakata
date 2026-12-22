@@ -57,9 +57,12 @@ export function setChatImageFolder(path: string): void {
   mkdirSync(folder, { recursive: true })
 }
 
+/** What the addresses of another machine's images start with. */
+export const farImageHead = (machine: string): string => `${CHAT_IMAGE_SCHEME}://far/${encodeURIComponent(machine)}/`
+
 /** On another machine, the chat worker is told by which name the app knows it: its images' addresses say so. */
 export function setChatImageMachine(machine: string): void {
-  head = `${CHAT_IMAGE_SCHEME}://far/${encodeURIComponent(machine)}/`
+  head = farImageHead(machine)
 }
 
 /** Where the files go, once known. */

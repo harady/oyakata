@@ -25,6 +25,40 @@ export interface FilesJob {
   put?: { id: string; files: Record<string, FarFile> }
 }
 
+/** `check`: commands that only read, each run to its end with the person's environment. */
+export interface FarCheckJob {
+  env: Record<string, string>
+  /** By a name of the caller's: the program and what it is given. */
+  commands: Record<string, string[]>
+  /** Each has this long. */
+  ms: number
+}
+
+/** What one of them did. `missing`: there is no such program there. */
+export interface FarChecked {
+  missing?: true
+  timedOut?: true
+  code: number | null
+  /** What it printed, its errors too: its start. */
+  output: string
+}
+
+/** The most folders told of one folder. */
+export const FAR_FOLDERS_MAX = 2000
+
+/** `folders`: a folder there and those in it, to choose one from. */
+export type FarFolders =
+  | {
+      /** Its whole path. */
+      path: string
+      /** Those in it, by name; `git`: a repository or a worktree. Hidden ones are left out. */
+      folders: { name: string; git: boolean }[]
+      /** Whether the folder itself is one. */
+      git: boolean
+    }
+  /** Why it cannot be shown: there is none of that name, or it is not the person's to open. */
+  | { problem: 'missing' | 'denied' }
+
 /** The variables that say an agent keeps its files elsewhere than usual, which its conversations are read by. */
 export const FAR_CHAT_HOMES = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'GROK_HOME'] as const
 

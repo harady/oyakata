@@ -53,6 +53,8 @@ export const FAR_NODE: { version: string; sha256: Record<FarProcessor, string> }
 
 /** What kept a machine from being made ready. `message` holds what was said there, in English. */
 export type FarProblem =
+  /** Nothing was ever put there, and the person has not agreed to it yet (see `agreed` of prepareFar). */
+  | 'first'
   /** It could not be reached, or runs no commands. */
   | 'unreachable'
   /** Not a Linux on one of the processors above. */
@@ -84,6 +86,7 @@ function nodeName(processor: FarProcessor): string {
 /** Says what the machine is, and which of the folders named it has. Marked, as a sign-in script may print words of its own. */
 export const LOOK =
   'echo "oyakata system: $(uname -s) $(uname -m)"; echo "oyakata home: $HOME"; ' +
+  'if [ -d "$HOME/.oyakata/host" ]; then echo "oyakata was here"; fi; ' +
   'for f in "$@"; do if [ -d "$HOME/.oyakata/host/$f" ]; then echo "oyakata has: $f"; fi; done'
 
 /** What TAKE_NODE ends with when Node came whole and does not run. */
@@ -256,6 +259,8 @@ export function told(r: { code: number | null; wrong: string }): string {
 export interface FarMachine {
   processor: FarProcessor
   home: string
+  /** Something was put there before, by this app or another computer's. */
+  known: boolean
   has: (folder: string) => boolean
 }
 
@@ -270,7 +275,7 @@ export function readLook(said: string): FarMachine | null {
   const processor = /^(x86_64|amd64)$/.test(machine) ? 'x64' : /^(aarch64|arm64)$/.test(machine) ? 'arm64' : null
   if (name !== 'Linux' || !processor) throw new FarError('system', system.trim())
   const has = new Set(after('oyakata has: '))
-  return { processor, home, has: (folder) => has.has(folder) }
+  return { processor, home, known: lines.includes('oyakata was here'), has: (folder) => has.has(folder) }
 }
 
 export interface FarReady {
@@ -300,6 +305,8 @@ export async function prepareFar(o: {
   /** This app's own, there (see farId). */
   id: string
   progress?: FarProgress
+  /** False: a machine nothing was ever put on is left as it is, and told by a FarError ('first'). */
+  agreed?: boolean
   quietMs?: number
 }): Promise<FarReady> {
   const quietMs = o.quietMs ?? QUIET_MS
@@ -308,6 +315,7 @@ export async function prepareFar(o: {
   const look = await runFar(o.start, ['sh', '-c', LOOK, 'sh', nodeName('x64'), nodeName('arm64'), codes.x64.folder, codes.arm64.folder], null, quietMs)
   const machine = readLook(look.said)
   if (!machine) throw new FarError('unreachable', told(look))
+  if (o.agreed === false && !machine.known) throw new FarError('first', 'Nothing was put there yet')
   const node = nodeName(machine.processor)
   const code = codes[machine.processor]
   const host = `${machine.home.replace(/\/+$/, '')}/.oyakata/host`
