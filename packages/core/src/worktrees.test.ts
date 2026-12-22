@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   cleanWorktree,
+  worktreeLabel,
   groupSessions,
   githubWorkItem,
   handOffSession,
@@ -184,4 +185,14 @@ test('a session handed off from one in a worktree works there too, and keeps it 
   const sessions = handed.state.sessions
   assert.equal(worktreeToDelete(sessions, sessions[0]!), null)
   assert.deepEqual(worktreeToDelete([handed.session], handed.session), tree)
+})
+
+test('one made side by side keeps its name, as its folder is called as its repository is', () => {
+  const tree = { root: '/work/web', path: '/work/.worktrees/login/web', branch: 'worktree-login' }
+  assert.deepEqual(cleanWorktree({ ...tree, name: 'login' }), { ...tree, name: 'login' })
+  assert.equal(worktreeLabel({ ...tree, name: 'login' }), 'login')
+  // Saved by an earlier version, or not a name of the app's: called as its folder is.
+  assert.deepEqual(cleanWorktree({ ...tree, name: '../x' }), tree)
+  assert.equal(worktreeLabel(tree), 'web')
+  assert.equal(worktreeLabel({ path: 'C:\\work\\app\\.claude\\worktrees\\x' }), 'x')
 })

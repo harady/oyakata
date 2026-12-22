@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { folderName, type Session } from '@oyakata/core'
+import { worktreeLabel, type Session } from '@oyakata/core'
 import type { WorkLocationPlan, WorkLocationResult, WorktreeList } from '../../shared/api'
 import { keepWhileMoving, releaseHeld } from './heldMessages'
 import { t } from './i18n'
@@ -74,7 +74,7 @@ export function WorkLocationDialog({ session, onRestart, onClose }: { session: S
           {t('Destination')}
           <select value={target} disabled={moving} onChange={(e) => { setTarget(e.target.value); setPlan(null); setError('') }}>
             <option value="" disabled>{t('Choose a worktree')}</option>
-            {destinations.map(({ path, branch }) => <option key={path} value={path}>{session.worktree ? t('Local') : [folderName(path), branch].filter(Boolean).join(' · ')}</option>)}
+            {destinations.map((tree) => <option key={tree.path} value={tree.path}>{session.worktree ? t('Local') : [worktreeLabel(tree), tree.branch].filter(Boolean).join(' · ')}</option>)}
           </select>
         </label>
       )}

@@ -14,6 +14,7 @@ import {
   parentFolder,
   type SetupStep,
   folderName,
+  worktreeLabel,
   isScratchFolder,
   canStartAsChat,
   chatTakesFolders,
@@ -457,7 +458,7 @@ export function NewSessionPage(props: {
               )}
             </div>
             {/* Beside the choice it is about; an agent that is not here has its own guidance above, so the two do not compete. */}
-            {!shell && shownFolder && <OtherFolders folders={props.otherFoldersOf(shownFolder)} agent={label} givable={primaryView !== 'chat' || chatTakesFolders(session.vendor)} worktree={worktree} ownBranch={!choice.mode} />}
+            {!shell && shownFolder && <OtherFolders folder={shownFolder} folders={props.otherFoldersOf(shownFolder)} agent={label} givable={primaryView !== 'chat' || chatTakesFolders(session.vendor)} worktree={worktree} ownBranch={!choice.mode} />}
             {!folderReady && !missing && <p className="new-note" role="note">{t('Choose a folder to start in.')}</p>}
           </section>
         </div>
@@ -552,7 +553,7 @@ export function NewSessionPage(props: {
               title={gitHint ?? (repository === null && !inside.length ? t('A worktree needs a folder in a git repository') : t('Worktree'))}
               label={
                 <>
-                  <BranchIcon /> {worktree ? t('New worktree') : inTree ? folderName(inTree.path) : t('Worktree')}
+                  <BranchIcon /> {worktree ? t('New worktree') : inTree ? worktreeLabel(inTree) : t('Worktree')}
                 </>
               }
               onOpen={() => {
@@ -608,7 +609,7 @@ export function NewSessionPage(props: {
                     {trees.worktrees.map((w, i) => (
                       <MenuItem
                         key={w.path}
-                        label={folderName(w.path)}
+                        label={worktreeLabel(w)}
                         detail={w.branch || t('No branch (detached HEAD)')}
                         digit={i + 3}
                         checked={inTree?.path === w.path}
@@ -640,14 +641,44 @@ export function NewSessionPage(props: {
   )
 }
 
+/**
+ * Where the worktrees of a session in `folder` and of the project's `others` go side by side, and
+ * which of the others `../` from them does not reach (see worktreesTogether in main). Null while it
+ * is asked, and when `folder` is null.
+ */
+function useWorktreesTogether(folder: string | null, others: string[]): { base: string | null; apart: string[]; noTree: string[] } | null {
+  const [found, setFound] = useState<{ key: string; base: string | null; apart: string[]; noTree: string[] } | null>(null)
+  const key = folder === null ? '' : [folder, ...others].join('\n')
+  useEffect(() => {
+    if (folder === null || !others.length) return
+    let gone = false
+    void window.oyakata.worktreesTogether(folder, others).then((r) => { if (!gone) setFound({ key, ...r }) }, () => {})
+    return () => { gone = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- key holds folder and others
+  }, [key])
+  return found && found.key === key ? found : null
+}
+
 /** The project's other folders, under the one the session starts in. */
-function OtherFolders(props: { folders: string[]; agent: string; givable: boolean; worktree: boolean; ownBranch: boolean }) {
+function OtherFolders(props: { folder: string; folders: string[]; agent: string; givable: boolean; worktree: boolean; ownBranch: boolean }) {
+  const withTrees = props.givable && props.worktree && props.ownBranch
+  const together = useWorktreesTogether(withTrees ? props.folder : null, props.folders)
   if (!props.folders.length) return null
   const folders = props.folders.map(folderName).join(', ')
+  const apart = together?.apart.map(folderName).join(', ')
+  const noTree = together?.noTree.map(folderName).join(', ')
+  // Side by side, the worktrees are in a folder outside the repositories: never made without a word.
+  const trees = !withTrees
+    ? t('These are changed where they are: only the folder above gets a worktree.')
+    : together?.base
+      ? t('Those in a repository of their own get a worktree of the same name, side by side in a folder of its name in {place}.', { place: together.base })
+      : t('Those in a repository of their own get a worktree of the same name.')
   return (
     <p className="hint new-other-folders" role="note" title={props.folders.join('\n')}>
       {props.givable ? t('Also works in: {folders}', { folders }) : t('A chat with {agent} cannot be given the project’s other folders: {folders}', { agent: props.agent, folders })}
-      {props.givable && props.worktree && <><br />{t(props.ownBranch ? 'Those in a repository of their own get a worktree of the same name.' : 'These are changed where they are: only the folder above gets a worktree.')}</>}
+      {props.givable && props.worktree && <><br />{trees}</>}
+      {withTrees && apart && <><br />{t('From inside the worktrees, ../ does not reach {folders}: their worktrees cannot be put beside this one’s.', { folders: apart })}</>}
+      {withTrees && noTree && <><br />{t('From inside the worktrees, ../ does not reach {folders}: they get no worktree.', { folders: noTree })}</>}
     </p>
   )
 }
