@@ -43,7 +43,7 @@ try {
   await page.locator('.sidebar').waitFor({ timeout: 30000 })
   await step('New bot from the Docs keeper template', async () => {
     await page.getByText('New bot').first().click()
-    await page.getByRole('button', { name: /Nothing/ }).click()
+    await page.getByRole('button', { name: /No template/ }).click()
     await page.getByText('Docs keeper', { exact: true }).click()
     await page.getByRole('button', { name: 'Create' }).click()
     await page.waitForTimeout(2500)
