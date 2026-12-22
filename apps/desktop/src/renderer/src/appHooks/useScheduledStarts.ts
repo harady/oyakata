@@ -1,10 +1,11 @@
 import { useEffect, useRef, type RefObject } from 'react'
-import { newSessionView, newId, folderName, type SessionWorktree, newSessionDefaults, worktreeOptions, launchToStartAfterReading, addStartedSession, archiveSession, PHONE_START_TASK_ID, sessionsInLayout, type ScheduledTask, type AppState, projectMuted } from '@oyakata/core'
+import { newSessionView, newId, folderName, type SessionWorktree, newSessionDefaults, launchToStartAfterReading, addStartedSession, archiveSession, PHONE_START_TASK_ID, sessionsInLayout, type ScheduledTask, type AppState, projectMuted } from '@oyakata/core'
 import type { BotWorkStart } from '../../../shared/api'
 import * as terminals from '../terminalPool'
 import { startProblem } from '../missingAgent'
 import { t } from '../i18n'
 import { noteOlderBase } from '../worktreeSetupBar'
+import { makeWorktree, worktreeMade } from './newWorktree'
 import { setUpWorktree } from './setUpWorktree'
 
 /** Whether a bot's work conversation is at something that would end with it, or is in a pane of any workbench. */
@@ -113,9 +114,10 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
     let worktree: SessionWorktree | undefined
     let olderBase: string | undefined
     if (task.worktree) {
-      const made = await window.oyakata.createWorktree(cwd, worktreeOptions(stateRef.current?.settings))
+      const settings = stateRef.current?.settings
+      const made = await makeWorktree(settings, cwd, { vendor: task.vendor, view: newSessionView(settings, task.vendor) })
       if (!made.ok) return { ok: false, error: `Could not create the worktree: ${made.error}` }
-      worktree = { root: made.root, path: made.path, branch: made.branch }
+      worktree = worktreeMade(made)
       cwd = made.cwd
       olderBase = made.olderBase
     } else {

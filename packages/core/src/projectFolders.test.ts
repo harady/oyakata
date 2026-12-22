@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { acpLoadSessionLine, acpNewSessionLine, acpTakesFolders } from './acp.ts'
 import { createInitialState } from './index.ts'
-import { folderArgs, foldersToGive, otherProjectFolders, withoutFolders } from './projectFolders.ts'
+import { aboutFolder, folderArgs, foldersToGive, otherProjectFolders, viewableFolders, withoutFolders } from './projectFolders.ts'
 import { PROJECT_FOLDERS_MAX, cleanProjectFolders, setRepositoryPreference } from './repositoryPreferences.ts'
-import { parseSettings } from './settings.ts'
+import { parseSettings, trustFolder } from './settings.ts'
 
 test('a project keeps its other folders: full paths on this computer, each once, never its own', () => {
   assert.deepEqual(cleanProjectFolders(['C:\\work\\api', 'c:/work/api/', 'C:\\work\\web', '\\\\server\\share', 'docs', '', 3, '/srv/docs'], 'C:\\Work\\Web'), ['C:\\work\\api', '/srv/docs'])
@@ -38,6 +38,19 @@ test('a folder that is not there, or that nobody trusted, is left out and said',
   assert.deepEqual(sorted, { given: ['/api'], leftOut: [{ path: '/gone', why: 'missing' }, { path: '/strange', why: 'untrusted' }] })
   assert.deepEqual(withoutFolders(sorted).given, [])
   assert.deepEqual(withoutFolders(sorted).leftOut.at(-1), { path: '/api', why: 'unsupported' })
+})
+
+test('the side panel can show a session its own folder and the trusted ones of its project', () => {
+  const state = trustFolder(setRepositoryPreference(createInitialState(), '/work/web', { folders: ['/work/api', '/strange'] }, 'linux'), '/work/api')
+  assert.deepEqual(viewableFolders(state.settings, { cwd: '/work/web' }), ['/work/web', '/work/api'])
+  assert.deepEqual(viewableFolders(undefined, { cwd: '/work/web' }), ['/work/web'])
+})
+
+test('a message about another folder says which, and one about the agent’s own does not', () => {
+  assert.equal(aboutFolder({ cwd: '/work/web' }, '/work/web', 'Fix it'), 'Fix it')
+  assert.equal(aboutFolder({ cwd: '/work/web/src' }, '/work/web', 'Fix it'), 'Fix it')
+  assert.equal(aboutFolder({ cwd: '/work' }, '/work/api', 'Fix it'), 'This is about the folder "/work/api".\n\nFix it', 'a repository in its folder: the files are named from there')
+  assert.equal(aboutFolder({ cwd: '/work/web' }, '/work/api', 'Fix it'), 'This is about the folder "/work/api".\n\nFix it')
 })
 
 test('each folder is one word with its option, so no word after it is taken for a folder', () => {

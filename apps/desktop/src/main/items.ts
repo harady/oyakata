@@ -39,6 +39,11 @@ export function startItems(dataDir: string, isWorking: typeof working): void {
   saved = existsSync(file) ? load() : { lastN: 0, items: [] }
 }
 
+/** Whether any of these sessions is at work now. */
+export function itemSessionsWorking(sessionIds: readonly string[]): boolean {
+  return sessionIds.some(working)
+}
+
 /** Told of each change, with all the items. */
 export function onItemsChanged(listener: (items: readonly Item[]) => void): () => void {
   listeners.add(listener)

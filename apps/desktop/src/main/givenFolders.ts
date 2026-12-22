@@ -6,6 +6,7 @@ import { folderTrustedHere, foldersToGive, withoutFolders, type GivenFolders } f
 import type { SpawnRequest } from '../shared/api'
 import { savedSettings } from './appState'
 import { send } from './mainContext'
+import { madeFrom } from './worktrees'
 
 const given = new Map<string, GivenFolders>()
 
@@ -30,7 +31,8 @@ function keep(sessionId: string, folders: GivenFolders): void {
 export function giveFolders(req: Pick<SpawnRequest, 'sessionId' | 'folders'>, takes: boolean): string[] {
   const asked = Array.isArray(req.folders) ? req.folders : []
   const settings = savedSettings()
-  const sorted = foldersToGive(asked, { trusted: (folder) => folderTrustedHere(settings, folder), there: isFolder })
+  // A worktree the app made of a trusted folder is as trusted, wherever the settings put it.
+  const sorted = foldersToGive(asked, { trusted: (folder) => folderTrustedHere(settings, folder) || folderTrustedHere(settings, madeFrom(folder) ?? ''), there: isFolder })
   const folders = takes ? sorted : withoutFolders(sorted)
   keep(req.sessionId, folders)
   return folders.given
