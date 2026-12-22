@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { Bot, BotChange, BotLookAround, BotDraft, BotStop, LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
+import type { GithubReference, Bot, BotChange, BotLookAround, BotDraft, BotStop, LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
 import type { BrowserAccessRequest, Item, MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, SecretRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeContextBreakdown, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PastTurn, PullRequestCheck, ChatItem } from '@oyakata/core'
 import type { UsageBreakdownAnswer } from '@oyakata/core'
 import type { TurnSource, AgentGoal, CodexGoalChange, GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestCommit, PullRequestFile, PullRequestToMerge, ProjectPullRequest, ShortcutKeyChoices, SystemRoom, UpdateChannel, UpdateMode } from '@oyakata/core'
@@ -439,6 +439,9 @@ export type PullRequestMergeView = { ok: true; merge: PullRequestToMerge; login:
 export type PullRequestReviewers = { ok: true; requested: string[]; candidates: string[]; login: string } | { ok: false; error: string }
 /** A project's open pull requests, as read for its list. */
 export type ProjectPullRequestsReply = { ok: true; root: string; pulls: ProjectPullRequest[] } | { ok: false; error: string }
+/** What the `#` in a message box lists: the repository's latest pull requests and issues. */
+export type GithubReferencesReply = { ok: true; references: GithubReference[] } | { ok: false; error: string }
+
 export interface GitHubIssue {
   number: number
   title: string
@@ -953,6 +956,8 @@ export interface OyakataApi {
   /** Asks these people to review the branch's pull request; who is asked now, or why not. */
   requestPullRequestReviewers(root: string, branch: string, confirmedUrl: string, logins: string[]): Promise<{ ok: true; requested: string[] } | { ok: false; error: string }>
   githubIssues(folder: string): Promise<{ ok: true; issues: GitHubIssue[] } | { ok: false; error: string }>
+  /** The latest pull requests and issues of the folder's repository, for the `#` in a message box. */
+  githubReferences(folder: string): Promise<GithubReferencesReply>
   /** The open pull requests of the folder's repository: as read in the last half minute, or read now when `again`. */
   projectPullRequests(folder: string, again?: boolean): Promise<ProjectPullRequestsReply>
   githubBudget(): Promise<{ ok: true; rows: GitHubBudgetRow[] } | { ok: false; error: string }>
