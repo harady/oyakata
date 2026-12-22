@@ -90,6 +90,39 @@ test('Kimi Code keeps the chat ID across restarts without sharing it with a term
   assert.deepEqual(planLaunch(session('kimi'), NEW), { command: 'kimi', resumed: false })
 })
 
+test('Muse Code keeps the chat ID across restarts without sharing it with a terminal', () => {
+  const chat = { ...session('muse', ID), chatOnly: true as const }
+  const saved = parseState({ ...createInitialState(), sessions: [chat] })!
+  assert.equal(saved.sessions[0]?.vendorSessionId, ID)
+  assert.equal(continueInTerminal(saved, chat.id), null)
+  assert.deepEqual(planLaunch(session('muse'), NEW), { command: 'muse', resumed: false })
+})
+
+test('Kiro keeps the chat ID across restarts without sharing it with a terminal', () => {
+  const chat = { ...session('kiro', ID), chatOnly: true as const }
+  const saved = parseState({ ...createInitialState(), sessions: [chat] })!
+  assert.equal(saved.sessions[0]?.vendorSessionId, ID)
+  assert.equal(saved.sessions[0]?.chatOnly, true)
+  assert.equal(continueInTerminal(saved, chat.id), null)
+  assert.deepEqual(planLaunch(session('kiro'), NEW), { command: 'kiro-cli chat --tui', resumed: false })
+})
+
+test('Auggie keeps the chat ID across restarts without sharing it with a terminal', () => {
+  const chat = { ...session('auggie', ID), chatOnly: true as const }
+  const saved = parseState({ ...createInitialState(), sessions: [chat] })!
+  assert.equal(saved.sessions[0]?.vendorSessionId, ID)
+  assert.equal(continueInTerminal(saved, chat.id), null)
+  assert.deepEqual(planLaunch(session('auggie'), NEW), { command: 'auggie', resumed: false })
+})
+
+test('Droid keeps the chat ID across restarts without sharing it with a terminal', () => {
+  const chat = { ...session('droid', ID), chatOnly: true as const }
+  const saved = parseState({ ...createInitialState(), sessions: [chat] })!
+  assert.equal(saved.sessions[0]?.vendorSessionId, ID)
+  assert.equal(continueInTerminal(saved, chat.id), null)
+  assert.deepEqual(planLaunch(session('droid'), NEW), { command: 'droid', resumed: false })
+})
+
 test('Qwen Code keeps the chat ID across restarts without sharing it with a terminal', () => {
   const chat = { ...session('qwen', ID), chatOnly: true as const }
   const saved = parseState({ ...createInitialState(), sessions: [chat] })!

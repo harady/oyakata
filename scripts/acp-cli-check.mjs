@@ -33,6 +33,10 @@ const AGENTS = {
   qwen: { install: 'npm install --global @qwen-code/qwen-code@latest', version: ['--version'], acp: ['qwen', '--acp'] },
   kilo: { install: 'npm install --global @kilocode/cli', version: ['--version'], acp: ['kilo', 'acp'] },
   cline: { install: 'npm install --global cline', version: ['--version'], acp: ['cline', '--acp'] },
+  muse: { install: { unix: 'curl -fsSL https://dev.meta.ai/install.sh | bash', windows: 'irm https://dev.meta.ai/install.ps1 | iex' }, version: ['--version'], acp: ['muse', 'acp'] },
+  kiro: { install: { unix: 'curl -fsSL https://cli.kiro.dev/install | bash' }, version: ['--version'], acp: ['kiro-cli', 'acp'] },
+  auggie: { install: 'npm install --global @augmentcode/auggie', version: ['--version'], acp: ['auggie', '--acp'] },
+  droid: { install: 'npm install --global droid', version: ['--version'], acp: ['droid', 'exec', '--output-format', 'acp'] },
   goose: { install: { unix: 'curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | CONFIGURE=false bash' }, version: ['--version'], acp: ['goose', 'acp'] },
 }
 
