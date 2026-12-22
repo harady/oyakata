@@ -1,10 +1,11 @@
 import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react'
-import { newSessionView, newId, type OpenChangeRequest, folderName, type SessionWorktree, newSessionDefaults, worktreeOptions, allowsSkippingPermissions, addFileTab, listFileTabs, workbenchForSession, applyCliRequest, addStartedSession, isFolderIn, permissionChoices, sessionNewLaunch, sessionNewPermission, sessionNewRefusal, effortLabel, findModel, vendorCommand, type CliReply, type SessionNewRequest, vendorById, type AppState, type Session, projectMuted } from '@oyakata/core'
+import { newSessionView, newId, type OpenChangeRequest, folderName, type SessionWorktree, newSessionDefaults, allowsSkippingPermissions, addFileTab, listFileTabs, workbenchForSession, applyCliRequest, addStartedSession, isFolderIn, permissionChoices, sessionNewLaunch, sessionNewPermission, sessionNewRefusal, effortLabel, findModel, vendorCommand, type CliReply, type SessionNewRequest, vendorById, type AppState, type Session, projectMuted } from '@oyakata/core'
 import { EditorDocument } from '../editorDocument'
 import { startProblem } from '../missingAgent'
 import * as terminals from '../terminalPool'
 import { t } from '../i18n'
 import { noteOlderBase } from '../worktreeSetupBar'
+import { makeWorktree, worktreeMade } from './newWorktree'
 import { setUpWorktree } from './setUpWorktree'
 
 export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn: (s: AppState) => AppState) => void, setCliChanges: Dispatch<SetStateAction<ReadonlyMap<string, OpenChangeRequest>>>, botConversations: RefObject<ReadonlySet<string>>) {
@@ -128,9 +129,10 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     let worktree: SessionWorktree | undefined
     let olderBase: string | undefined
     if (request.worktree === 'new') {
-      const made = await window.oyakata.createWorktree(cwd, worktreeOptions(stateRef.current?.settings))
+      const settings = stateRef.current?.settings
+      const made = await makeWorktree(settings, cwd, { vendor, view: newSessionView(settings, vendor, request.view) })
       if (!made.ok) return { ok: false, message: `oyakata: the worktree could not be made: ${made.error}` }
-      worktree = { root: made.root, path: made.path, branch: made.branch }
+      worktree = worktreeMade(made)
       cwd = made.cwd
       olderBase = made.olderBase
     } else if (request.worktree) {
@@ -160,10 +162,12 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
       // A worktree made for this request is not left behind. Taken away without discarding anything: work
       // written in it since stays (and says so); the branch goes only if git finds it merged, so commits made on it stay.
       if (request.worktree === 'new' && worktree) {
-        const removed = await window.oyakata.removeWorktree(worktree.root, worktree.path, worktree.branch)
-        if (!removed.ok) return { ok: false, message: `${refused} (the worktree made for it is still there: ${worktree.path})` }
-        // Only the branch stays: git did not find it merged, so it holds commits (or something else is on it).
-        if (removed.branch === 'kept-unmerged') return { ok: false, message: `${refused} (its branch ${worktree.branch} was kept: it is not merged)` }
+        for (const tree of [...(worktree.others ?? []), worktree]) {
+          const removed = await window.oyakata.removeWorktree(tree.root, tree.path, tree.branch)
+          if (!removed.ok) return { ok: false, message: `${refused} (the worktree made for it is still there: ${tree.path})` }
+          // Only the branch stays: git did not find it merged, so it holds commits (or something else is on it).
+          if (removed.branch === 'kept-unmerged') return { ok: false, message: `${refused} (its branch ${tree.branch} was kept: it is not merged)` }
+        }
       }
       return { ok: false, message: refused }
     }

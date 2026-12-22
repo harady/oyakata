@@ -5,14 +5,49 @@
 // each time it starts, by the option its CLI has for it. One nobody trusted, or that is not there, is not
 // given; the pane says so.
 
-import type { Session, VendorId } from './index.ts'
+import { folderName, type Session, type VendorId } from './index.ts'
 import { cleanProjectFolders } from './repositoryPreferences.ts'
-import { projectPreference, type AppSettings } from './settings.ts'
-import { isFolderIn, projectFolder } from './worktrees.ts'
+import { folderTrustedHere, projectPreference, type AppSettings } from './settings.ts'
+import { isFolderIn, projectFolder, sameFolderIn } from './worktrees.ts'
+
+type Place = Pick<Session, 'cwd' | 'worktree'>
+
+/**
+ * Where a session works on a folder of its project: in the worktree made for the session in that
+ * folder's repository, when there is one; else where the folder is. A repository within another counts first.
+ */
+function whereItWorks(session: Place, folder: string): string {
+  const tree = session.worktree
+  if (!tree || tree.existing) return folder
+  const [found] = [tree, ...(tree.others ?? [])].filter((o) => isFolderIn(folder, o.root)).sort((a, b) => b.root.length - a.root.length)
+  return found && !isFolderIn(folder, found.path) ? sameFolderIn(folder, found.root, found.path) : folder
+}
+
+/** What a folder a session works in is shown as: in a worktree made for it, by the folder of the repository, as all of them have the worktree's name. */
+export function placeName(session: Place, folder: string): string {
+  const tree = session.worktree
+  const found = tree && [tree, ...(tree.others ?? [])].find((o) => isFolderIn(folder, o.path))
+  return folderName(found ? sameFolderIn(folder, found.path, found.root) : folder)
+}
 
 /** The other folders of the project a session belongs to, but for those it runs in already. */
-export function otherProjectFolders(settings: AppSettings | undefined, session: Pick<Session, 'cwd' | 'worktree'>): string[] {
-  return (projectPreference(settings, projectFolder(session))?.folders ?? []).filter((folder) => !isFolderIn(folder, session.cwd))
+export function otherProjectFolders(settings: AppSettings | undefined, session: Place): string[] {
+  return foldersOf(settings, session, () => true)
+}
+
+function foldersOf(settings: AppSettings | undefined, session: Place, wanted: (folder: string) => boolean): string[] {
+  const folders = (projectPreference(settings, projectFolder(session))?.folders ?? []).filter(wanted).map((folder) => whereItWorks(session, folder))
+  return folders.filter((folder) => !isFolderIn(folder, session.cwd))
+}
+
+/** The folders whose files and changes a session's side panel can show: its own, then its project's others. */
+export function viewableFolders(settings: AppSettings | undefined, session: Place): string[] {
+  return [session.cwd, ...foldersOf(settings, session, (folder) => folderTrustedHere(settings, folder))]
+}
+
+/** A message for an agent about files of `folder`, which says where they are when that is not where it works. */
+export function aboutFolder(session: Pick<Session, 'cwd'>, folder: string, message: string): string {
+  return isFolderIn(session.cwd, folder) ? message : `This is about the folder ${JSON.stringify(folder)}.\n\n${message}`
 }
 
 /** Why a folder of the project was not given to an agent. */

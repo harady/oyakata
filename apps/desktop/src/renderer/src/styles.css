@@ -474,6 +474,7 @@ button.p-branch:hover { text-decoration: underline; }
 .history-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
 .history-when { color: var(--muted); font-size: 11px; white-space: nowrap; }
 .history-meta { grid-column: 2 / 4; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; }
+.history-snippet { grid-column: 2 / 4; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); opacity: 0.8; font-size: 11px; }
 .history-in-app { margin-left: 6px; padding: 0 5px; border-radius: 4px; background: var(--done-soft); color: var(--done); font-size: 10.5px; }
 .history-details { padding: 0 8px 8px 28px; font-size: 12px; }
 .history-details h4 { display: flex; align-items: center; gap: 6px; margin: 8px 0 3px; font-size: 11px; color: var(--muted); font-weight: 700; }
@@ -496,6 +497,12 @@ button.p-branch:hover { text-decoration: underline; }
 .history-more { margin: 6px auto 10px; border: 1px solid var(--line); background: var(--field); border-radius: 6px; padding: 3px 12px; font-size: 12px; color: inherit; }
 .changes-group h3 { margin: 8px 10px 4px; font-size: 11px; font-weight: 700; color: var(--muted); }
 .changes-count { font-weight: 400; }
+/* One of a project's folders, where the changes of all of them are shown. */
+.changes-place + .changes-place { margin-top: 10px; border-top: 1px solid var(--line); }
+.changes-place h2 { margin: 8px 6px 2px; font-size: 13px; }
+.changes-place h2 button { max-width: 100%; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; padding: 1px 4px; border-radius: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.changes-place h2 button:hover { background: var(--off-soft); }
+.changes-place .changes-total { margin: 0 10px 4px; }
 .changes-group ul { list-style: none; margin: 0; padding: 0; }
 .changes-folder > summary { padding: 3px 10px; color: var(--muted); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .changes-folder > ul { padding-inline-start: min(10px, 3%); }
@@ -695,6 +702,7 @@ button.p-branch:hover { text-decoration: underline; }
 .create-bot textarea { resize: vertical; line-height: 1.5; }
 .create-bot-folders { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; }
 .create-bot-folders .field-name { flex: 0 0 100%; }
+.create-bot-template { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 10px; font-size: 12px; color: var(--muted); }
 .create-bot-folder { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); font-size: 13px; }
 .create-bot-folder button { border: 0; background: transparent; color: var(--muted); padding: 0 4px; border-radius: 4px; }
 .create-bot-folders .mini { padding: 3px 9px; }
@@ -1298,6 +1306,7 @@ button.p-branch:hover { text-decoration: underline; }
 .workbench-list li.project-drop-after { box-shadow: inset 0 -2px var(--focus); }
 .wb-sessions .sessions { margin: 0 0 2px; }
 .wb-edit { flex: 1; min-width: 0; border: 1px solid var(--focus); border-radius: 6px; padding: 4px 7px; background: var(--field); }
+.worktree-elsewhere { max-width: 320px; margin: 6px 8px; }
 .menu-heading { margin: 4px 8px 2px; font-size: 11px; font-weight: 700; color: var(--muted); }
 /* A new worktree's name and the branch it starts from, in the worktree menu. */
 .worktree-choice { display: flex; flex-direction: column; gap: 4px; margin: 2px 8px 6px 28px; font-size: 12px; }

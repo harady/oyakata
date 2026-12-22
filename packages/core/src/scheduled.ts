@@ -42,6 +42,12 @@ export interface ScheduledTask {
   worktree?: boolean
   /** A shell task run by the app itself, with no tab or session: its history says whether it completed or failed, and its last line. */
   background?: boolean
+  /**
+   * A bot (its ID) that is given the prompt at each run, as something that came in for it, instead of
+   * a session started: it wakes as for anything else (its wait, its wake limit and its agent's usage
+   * limit apply). Its agent and folder are the bot's own.
+   */
+  botId?: string
   /** Each run goes on in the session of the previous run (when it is still there), not in a new one. Not with a worktree per run. */
   reuseSession?: boolean
   /** Set by the app as a run starts, never saved: the session a reusing run goes on in. */

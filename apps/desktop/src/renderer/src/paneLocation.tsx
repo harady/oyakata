@@ -47,6 +47,8 @@ export function PaneLocation(props: {
   folder: string
   /** What the folder is shown as when not by its own name: a bot's folder, by the bot's name. */
   label?: string
+  /** What another folder of its project is shown as. */
+  nameOf: (folder: string) => string
   busy: boolean
   focused: boolean
   onOpenShell?: () => void
@@ -110,8 +112,8 @@ export function PaneLocation(props: {
       ])
     } else if (chip === 'folders' && others) {
       entries = [
-        ...others.given.map((path) => ({ label: folderName(path), run: folderActions(path)[0]!.run })),
-        ...others.leftOut.map(({ path, why }) => ({ note: t(LEFT_OUT[why], { folder: folderName(path) }) })),
+        ...others.given.map((path) => ({ label: props.nameOf(path), run: folderActions(path)[0]!.run })),
+        ...others.leftOut.map(({ path, why }) => ({ note: t(LEFT_OUT[why], { folder: props.nameOf(path) }) })),
       ]
     } else if (chip === 'worktree' && tree) {
       entries = folderActions(tree.path)

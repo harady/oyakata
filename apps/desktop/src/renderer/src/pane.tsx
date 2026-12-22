@@ -20,6 +20,7 @@ import {
   fileTabPath,
   isFileTab,
   panesOf,
+  placeName,
   tabsOf,
   hasChatView,
   hasLaunchOptions,
@@ -1201,7 +1202,7 @@ export function Pane(props: {
           )}
           {!isDraft && !gone && session.vendor !== 'shell' && (
             <footer className="pane-foot">
-              <PaneLocation sessionId={session.id} folder={session.cwd} label={props.botNameOf?.(session)} busy={props.status === 'working'} focused={props.focused}
+              <PaneLocation sessionId={session.id} folder={session.cwd} label={props.botNameOf?.(session)} nameOf={(folder) => placeName(session, folder)} busy={props.status === 'working'} focused={props.focused}
                 onNewSession={() => props.onNewLike(session)}
                 onAskAgent={(message) => props.onAskAgent(session, message)}
                 onOpenShell={canOpenShell ? () => props.onOpenShell(session.id) : undefined} />

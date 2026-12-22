@@ -234,6 +234,14 @@ try {
   await release.locator('.item-choices button', { hasText: 'Yes' }).click()
   check('its question is answered there, and reaches the session that asked', await until(() => typedText().includes('Answer: Yes') && items()[0]?.answer?.text === 'Yes'), typedText().slice(-120))
   check('the item moves on to In progress, still open', await until(async () => (await groups()).startsWith('In progress 2') && (await release.locator('.items-detail').count()) === 1), await groups())
+
+  // The person moves it to a bot from the page: the bot owns it, its links and log staying.
+  const shipper = (await page.evaluate(() => window.oyakata.createBot({ name: 'Shipper', role: 'Ship.', projects: [], vendor: 'claude' }))).bot
+  page.on('dialog', (dialog) => void dialog.accept())
+  await release.getByRole('combobox', { name: 'Owner' }).selectOption({ label: 'Shipper' })
+  check('moved to a bot, the item is the bot’s', await until(() => items()[0]?.owner?.bot === shipper.id && items()[0]?.log.at(-1)?.what === 'Moved to Shipper'), JSON.stringify(items()[0]?.log.slice(-2)))
+  check('and its row says so', await until(async () => (await release.locator('.items-owner').innerText()) === 'Shipper'), await release.innerText())
+  await shot('items-moved.png')
 } finally {
   await closeApp(app)
 }

@@ -687,8 +687,12 @@ writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept'])
     check('with nothing shown to ask or click', (await page.locator('.host-other-code').count()) === 0 && (await page.getByText('Update background service').count()) === 0)
     await until(() => (newHost = hostOf(renewData)) > 0 && newHost !== oldHost, 15_000)
     await waitForPrompt(shell.text)
-    await shell.run(selfLine('NEW'))
-    await until(async () => (newShell = Number(/NEW=(\d+)=END/.exec(await shell.text())?.[1] ?? 0)) > 0)
+    // The prompt read may be the one from before, shown above the new start: what is typed before the
+    // new shell reads is not answered, and is typed again.
+    for (let tries = 0; tries < 3 && !newShell; tries++) {
+      await shell.run(selfLine('NEW'))
+      await until(async () => (newShell = Number(/NEW=(\d+)=END/.exec(await shell.text())?.[1] ?? 0)) > 0, 7_000)
+    }
     check('the session starts again on a new host', newHost > 0 && newHost !== oldHost && newShell > 0 && newShell !== oldShell, `host ${newHost} shell ${newShell}`)
     // Not only the one in front: the tab behind and the workbench not shown start again too, unshown.
     const shellsOfNew = () =>
