@@ -1,0 +1,215 @@
+/* The fit add-on measures the computed width and height of this box. Leave room for its padding. */
+.term-host {
+  background: var(--terminal-background, var(--panel));
+  box-sizing: content-box;
+  width: calc(100% - 2 * var(--terminal-padding, 0px));
+  height: calc(100% - 2 * var(--terminal-padding, 0px));
+  padding: var(--terminal-padding, 0px);
+}
+.pane-empty { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--muted); padding: 12px; text-align: center; }
+.terminal-window { display: flex; flex-direction: column; height: 100vh; }
+.terminal-window > header { padding: 5px 8px; border-bottom: 1px solid var(--line); }
+.terminal-window > header button, .terminal-window-focus {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); padding: 4px 10px;
+}
+.terminal-window-focus { display: block; margin: 12px auto; }
+
+/* Vendor launch options */
+.launch-options { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.launch-options label { min-width: 0; }
+.launch-options input, .launch-options select { width: 100%; min-width: 0; }
+.agent-note { margin: -2px 0 0; font-size: 12px; color: var(--muted); }
+.agent-note.ok { color: var(--done); font-weight: 600; }
+.agent-note.bad { color: var(--ask); font-weight: 600; }
+.agent-note code { font-family: Consolas, monospace; }
+
+/* Settings */
+.modal-backdrop { position: fixed; inset: 0; background: var(--backdrop); display: flex; align-items: flex-start; justify-content: center; padding-top: 10vh; z-index: 100; }
+.modal-backdrop.centered { align-items: center; padding-top: 0; }
+/* An image the chat names, shown over the app (imageViewer.tsx). */
+.image-viewer-backdrop { position: fixed; inset: 0; z-index: 110; display: flex; background: rgba(0, 0, 0, .82); }
+/* The image is being dragged to a message box: the viewer fades and lets the drop through. */
+.image-viewer-backdrop.handing { opacity: .2; pointer-events: none; }
+.image-viewer-drag { cursor: grab; }
+.media-viewer { margin: 0; padding: 0; border: 0; width: 100%; height: 100%; max-width: none; max-height: none; color-scheme: dark; }
+.media-viewer::backdrop { background: transparent; }
+.media-viewer-body { flex: 1; min-height: 0; display: grid; place-items: center; padding: 50px 16px 12px; }
+.media-viewer-body video { max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; }
+.media-viewer-body audio { width: min(32rem, 100%); }
+.media-viewer .image-viewer-foot { grid-template-columns: 1fr auto; }
+/* No frame: the image floats on the dark, the close button sits at the top right, and the rest is in one row along the bottom.
+   All of it is below the title bar: there the window's own buttons, and the part that moves the window, take every press whatever
+   is drawn over them. Those buttons keep their size when the page is made smaller; the system says how high they are then. */
+.image-viewer { --title-bar: max(36px, env(titlebar-area-height, 0px)); position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; padding-top: var(--title-bar); color: #e8e8e8; font-size: 12px; }
+/* Solid, with an edge: an image zoomed in goes under it, and it is to be seen on a white one and on a black one. */
+.image-viewer-close { position: absolute; top: calc(var(--title-bar) + 12px); right: 14px; z-index: 1; width: 32px; height: 32px; border: 1px solid #8a8a8a; border-radius: 50%; background: #333; color: #fff; font-size: 20px; line-height: 1; }
+.image-viewer-close:hover { background: #555; }
+.image-viewer-foot button:hover:not(:disabled) { background: rgba(255, 255, 255, .24); }
+.image-viewer-foot { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 8px 16px 12px; }
+.image-viewer-foot button { border: 0; border-radius: 6px; background: rgba(255, 255, 255, .12); color: #fff; padding: 2px 9px; font-size: 12px; }
+.image-viewer-foot button:disabled { opacity: .35; }
+.image-viewer-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: 'Cascadia Mono', Consolas, monospace; }
+.image-viewer-pager { display: flex; align-items: center; gap: 8px; justify-content: center; }
+.image-viewer-tools { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.image-viewer-size, .image-viewer-count { color: #b8b8b8; }
+.image-viewer-body { position: relative; flex: 1; min-height: 120px; overflow: hidden; touch-action: none; user-select: none; cursor: grab; }
+/* Centred by its margins, so an image larger than the view still scrolls to every edge. */
+.image-viewer-body.dragging { cursor: grabbing; }
+.image-viewer-percent { min-width: 3.4em; text-align: center; }
+/* The image sits at its own size and is scaled and moved by its transform, from the view's top-left. */
+.image-viewer-stage { position: absolute; inset: 0; }
+.image-viewer-canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.image-viewer-canvas img { display: block; max-width: none; max-height: none; }
+.image-viewer-body.marking { cursor: crosshair; }
+/* Marks sit in the image's own pixels and are drawn at a steady size on screen (--mark-unit undoes the zoom). */
+.image-mark { position: absolute; pointer-events: none; }
+.image-mark.box { border: calc(2px * var(--mark-unit, 1)) solid var(--mark-ink, #e5484d); box-sizing: border-box; }
+.image-mark.drawing { border-style: dashed; }
+.image-mark .image-mark-n { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%) scale(var(--mark-unit, 1)); }
+.image-mark-n { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; border-radius: 10px; background: var(--mark-ink, #e5484d); color: #fff; font-size: 12px; font-weight: 600; flex: none; }
+.image-viewer-marks { position: absolute; left: 16px; bottom: 56px; z-index: 1; width: min(360px, calc(100% - 32px)); max-height: 40%; overflow: auto; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 8px; background: rgba(20, 20, 20, .88); }
+.image-viewer-marks-hint { margin: 0; color: #b8b8b8; }
+.image-viewer-mark-row { display: flex; align-items: center; gap: 6px; }
+.image-viewer-mark-row input { flex: 1; min-width: 0; border: 1px solid rgba(255, 255, 255, .24); border-radius: 6px; background: rgba(255, 255, 255, .08); color: #fff; padding: 3px 7px; font-size: 12px; }
+.image-viewer-mark-row button, .image-viewer-marks-send button { border: 0; border-radius: 6px; background: rgba(255, 255, 255, .12); color: #fff; padding: 2px 9px; font-size: 12px; }
+.image-viewer-marks-send { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.image-viewer-foot button.on { background: rgba(255, 255, 255, .3); }
+.image-viewer-leaving { position: absolute; inset: 4%; width: 92%; height: 92%; object-fit: contain; pointer-events: none; }
+/* Stepping to another image: the old one slides out, the next comes in from the same side. Not for those who ask for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .image-viewer-stage.from-right { animation: image-viewer-in-right 0.22s ease-out; }
+  .image-viewer-stage.from-left { animation: image-viewer-in-left 0.22s ease-out; }
+  .image-viewer-leaving.to-left { animation: image-viewer-out-left 0.22s ease-in forwards; }
+  .image-viewer-leaving.to-right { animation: image-viewer-out-right 0.22s ease-in forwards; }
+}
+@keyframes image-viewer-in-right { from { transform: translateX(40%); opacity: 0; } }
+@keyframes image-viewer-in-left { from { transform: translateX(-40%); opacity: 0; } }
+@keyframes image-viewer-out-left { to { transform: translateX(-40%); opacity: 0; } }
+@keyframes image-viewer-out-right { to { transform: translateX(40%); opacity: 0; } }
+.modal { width: min(560px, calc(100vw - 32px)); max-height: 80vh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px 18px; box-shadow: 0 12px 40px var(--shadow); }
+.pr-activity { width: min(820px, calc(100vw - 32px)); height: 80vh; margin: 10vh auto 0; color: var(--ink); -webkit-app-region: no-drag; }
+.pr-activity .modal-head { gap: 8px; }
+.pr-activity .modal-head h1 { flex: 1; min-width: 0; }
+.pr-view-title { margin: 2px 0 8px; font-weight: 600; overflow-wrap: anywhere; }
+.pr-view-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+.pr-view-tabs [role="tab"] { border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); padding: 6px 10px; margin-bottom: -1px; }
+.pr-view-tabs [role="tab"][aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.pr-view-panel .checks-rows { padding: 0; }
+.pr-view-panel .check-log-view pre { max-height: 40vh; }
+.pr-commits, .pr-files { list-style: none; margin: 0; padding: 0; }
+.pr-commits li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 6px 0; border-top: 1px solid var(--line); }
+.pr-commit-sha { border: 0; background: none; padding: 0; color: var(--accent); font-family: 'Cascadia Mono', Consolas, monospace; cursor: pointer; }
+.pr-commit-headline { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pr-commit-by { color: var(--muted); font-size: 12px; }
+.pr-files li { border-top: 1px solid var(--line); }
+.pr-file-row { display: flex; align-items: baseline; gap: 8px; width: 100%; border: 0; background: none; color: inherit; padding: 6px 0; text-align: left; cursor: pointer; }
+.pr-file-path { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pr-file-status { color: var(--muted); font-size: 12px; }
+.pr-file-added { color: var(--diff-add); font-variant-numeric: tabular-nums; }
+.pr-file-removed { color: var(--diff-del); font-variant-numeric: tabular-nums; }
+.pr-files .diff-box { margin: 0 0 8px; }
+.pr-activity::backdrop { background: var(--backdrop); }
+.pr-land { width: min(440px, calc(100vw - 32px)); margin: 10vh auto 0; color: var(--ink); -webkit-app-region: no-drag; }
+.pr-land::backdrop { background: var(--backdrop); }
+.pr-land-title { margin: 0 0 8px; font-weight: 600; overflow-wrap: anywhere; }
+.pr-land fieldset { border: 0; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.pr-land legend { padding: 0; margin-bottom: 4px; color: var(--muted); }
+.pr-reviewer-choices { max-height: 30vh; overflow: auto; }
+.pr-reviewer-typed { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+.pr-land-actions { display: flex; gap: 6px; margin-top: 12px; }
+.pr-activity-section h2 { font-size: 14px; margin: 12px 0 6px; }
+.pr-activity-section ul, .github-budget-rows { list-style: none; margin: 0; padding: 0; }
+.pr-activity-section li { padding: 8px 0; border-top: 1px solid var(--line); }
+.pr-activity-section li header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.review-comment-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.review-comment-path { overflow-wrap: anywhere; min-width: 0; color: var(--muted); }
+.review-comment-form { margin-top: 8px; }
+.review-comment-form textarea { width: 100%; box-sizing: border-box; }
+.pr-activity-section time, .github-budget-rows small { color: var(--muted); }
+.github-issue-filters { display: flex; gap: 8px; margin-bottom: 10px; }
+.github-issue-filters input { flex: 1; min-width: 0; }
+.project-prs .github-issue-filters { flex-wrap: wrap; }
+.project-prs-scopes { display: flex; gap: 4px; }
+.project-prs-scopes button { white-space: nowrap; }
+.project-prs-scopes button[aria-pressed="true"] { background: var(--off-soft); font-weight: 600; }
+.project-prs-count { color: var(--muted); font-weight: 400; }
+.project-prs .s-checks { cursor: default; }
+.project-prs .s-checks:hover { background: none; }
+.pr-activity-section li p.project-prs-meta { white-space: normal; }
+.pr-activity-section li p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.github-budget-rows { margin-top: 6px; }
+.github-budget-rows small { display: block; }
+.modal-head { display: flex; align-items: center; justify-content: space-between; }
+.session-resources { width: min(680px, calc(100vw - 32px)); color: var(--ink); }
+.session-resources::backdrop { background: var(--backdrop); }
+.session-resource-actions { display: flex; gap: 6px; }
+.session-resource-totals { display: flex; flex-wrap: wrap; gap: 16px 32px; margin: 16px 0; }
+.session-resource-totals dt, .session-resource-folder { color: var(--muted); font-size: 12px; }
+.session-resource-totals dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
+.session-resources table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.session-resources th, .session-resources td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--line); }
+.session-resources th:first-child { width: 60%; }
+.session-resources td:last-child { font-variant-numeric: tabular-nums; }
+.session-resources td button, .session-resource-folder { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.work-location { color: var(--ink); }
+.work-location::backdrop { background: var(--backdrop); }
+.work-location label { display: grid; gap: 6px; }
+.work-location select { width: 100%; }
+.work-location dl { display: grid; gap: 12px; }
+.work-location dt { font-weight: 600; }
+.work-location dd { margin: 3px 0 0; overflow-wrap: anywhere; }
+.work-location footer { display: flex; justify-content: flex-end; gap: 8px; }
+.create-bot { color: var(--ink); }
+.create-bot::backdrop { background: var(--backdrop); }
+.create-bot label, .create-bot-folders { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+.create-bot input, .create-bot select, .create-bot textarea { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); color: var(--ink); font: inherit; font-size: 13px; }
+.create-bot textarea { resize: vertical; line-height: 1.5; }
+.create-bot-folders { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; }
+.create-bot-folders .field-name { flex: 0 0 100%; }
+.create-bot-template { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+.create-bot-folder { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); font-size: 13px; }
+.create-bot-folder button { border: 0; background: transparent; color: var(--muted); padding: 0 4px; border-radius: 4px; }
+.create-bot-folders .mini { padding: 3px 9px; }
+.folder-trust-answers { display: flex; gap: 8px; }
+.create-bot-limits { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 14px; margin: 12px 0 0; padding: 6px 10px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.create-bot-limits legend { padding: 0 4px; font-size: 12px; color: var(--muted); }
+.create-bot-limits label { margin-top: 4px; }
+.create-bot-limits input[type=number] { width: 7em; }
+.create-bot-limits .create-bot-paused { flex-direction: row; align-items: center; gap: 6px; color: var(--ink); }
+.create-bot-look .create-bot-look-on, .create-bot-look .create-bot-look-focus { flex: 1 1 100%; }
+.create-bot-look .create-bot-look-focus textarea { width: 100%; }
+.create-bot-look .hint { flex: 1 1 100%; margin: 0; }
+/* The agent, model and permission picks: the chips under a chat, drawn as fields. */
+.bot-picks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 8px; row-gap: 4px; margin-top: 10px; }
+.bot-picks > .field-name { grid-row: 1; font-size: 12px; color: var(--muted); }
+.bot-picks > .chip-wrap { grid-row: 2; }
+.bot-picks > .chip-note { grid-row: 3; grid-column: 1 / -1; }
+.bot-picks .options-chip { position: relative; width: 100%; text-align: left; border: 1px solid var(--line); background: var(--field); color: var(--ink); padding: 5px 24px 5px 8px; font-size: 13px; }
+.bot-picks .options-chip:hover, .bot-picks .options-chip[aria-expanded='true'] { background: var(--field); border-color: var(--focus); }
+.bot-picks .agent-chip + .options-menu { width: 180px; }
+.bot-picks .options-chip:disabled { opacity: .6; cursor: default; border-color: var(--line); }
+/* Their submenus open to the right: the chips sit at the dialog's left, not at a pane's right edge. */
+.bot-picks .options-menu.submenu { right: auto; left: calc(100% + 6px); }
+.bot-picks .options-chip::after { content: ''; position: absolute; right: 10px; top: calc(50% - 5px); width: 5px; height: 5px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.create-bot-error { color: var(--ask); }
+.create-bot-files { display: flex; gap: 8px; margin: 12px 0 0; }
+.create-bot footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.create-bot footer .mini { padding: 5px 12px; font-size: 13px; }
+.browser-site-data { width: min(430px, calc(100vw - 32px)); color: var(--ink); }
+.browser-site-data::backdrop { background: var(--backdrop); }
+.browser-site-origin { overflow-wrap: anywhere; }
+.browser-site-cookies { display: flex; align-items: center; gap: 6px; }
+.browser-data-options { display: grid; gap: 10px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.browser-data-options label { display: flex; align-items: center; gap: 8px; }
+.browser-data-options label:first-child { justify-content: space-between; margin-bottom: 4px; }
+.browser-data-options label:has(input:disabled), .browser-data-options small { color: var(--muted); }
+.browser-data-options small { line-height: 1.5; }
+.browser-site-data footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.browser-page-size { width: min(360px, calc(100vw - 32px)); color: var(--ink); }
+.browser-page-size::backdrop { background: var(--backdrop); }
+.browser-page-size form { margin-top: 14px; }
+.browser-page-size input { display: block; margin-top: 5px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); }
+.browser-page-size footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.modal h1 { font-size: 16px; margin: 0; }
+.modal h2 { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 14px 0 4px; }
+.modal .hint { font-size: 12px; margin-bottom: 10px; }
