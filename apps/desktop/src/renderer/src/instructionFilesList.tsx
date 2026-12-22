@@ -29,11 +29,13 @@ const SCOPES: readonly { scope: InstructionFile['scope']; title: string }[] = [
 export function InstructionFiles({ state, folder }: { state: AppState; folder: string }) {
   const [files, setFiles] = useState<InstructionFile[] | null | undefined>()
   const [problem, setProblem] = useState('')
-  const load = () => window.oyakata.instructionFiles(folder).then(setFiles, () => setFiles(null))
+  const load = (stillChosen = () => true) => window.oyakata.instructionFiles(folder).then((list) => { if (stillChosen()) setFiles(list) }, () => { if (stillChosen()) setFiles(null) })
   useEffect(() => {
+    let chosen = true
     setFiles(undefined)
     setProblem('')
-    void load()
+    void load(() => chosen)
+    return () => { chosen = false }
   }, [folder])
   if (files === undefined) return null
   if (files === null) return <p className="hint" role="status">{t('Instruction files could not be read.')}</p>

@@ -10,17 +10,17 @@ export const PROJECT_FILES: readonly { name: string; create: boolean }[] = [
 ]
 
 /** Where Claude Code keeps what it has learned about a folder (its auto memory index). */
-export function claudeMemoryFile(cwd: string, home: string): string {
-  return join(home, '.claude', 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), 'memory', 'MEMORY.md')
+export function claudeMemoryFile(root: string, claudeHome: string): string {
+  return join(claudeHome, 'projects', root.replace(/[^a-zA-Z0-9]/g, '-'), 'memory', 'MEMORY.md')
 }
 
 /** The candidates, in the order they are shown. `create` is whether a missing one can be made here. */
-export function instructionCandidates(root: string, home: string, codexHome: string, cwd = root): (Omit<InstructionFile, 'exists'> & { create: boolean })[] {
+export function instructionCandidates(root: string, home: string, claudeHome: string, codexHome: string, memoryRoot = root): (Omit<InstructionFile, 'exists'> & { create: boolean })[] {
   return [
     ...PROJECT_FILES.map(({ name, create }) => ({ scope: 'project' as const, name, path: join(root, name), create })),
-    { scope: 'user', name: '~/.claude/CLAUDE.md', path: join(home, '.claude', 'CLAUDE.md'), create: false },
+    { scope: 'user', name: '~/.claude/CLAUDE.md', path: join(claudeHome, 'CLAUDE.md'), create: false },
     { scope: 'user', name: '~/.codex/AGENTS.md', path: join(codexHome, 'AGENTS.md'), create: false },
     { scope: 'user', name: '~/.gemini/AGENTS.md', path: join(home, '.gemini', 'AGENTS.md'), create: false },
-    { scope: 'memory', name: 'MEMORY.md', path: claudeMemoryFile(cwd, home), create: false },
+    { scope: 'memory', name: 'MEMORY.md', path: claudeMemoryFile(memoryRoot, claudeHome), create: false },
   ]
 }

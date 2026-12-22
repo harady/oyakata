@@ -25,7 +25,7 @@ let screens = 0
 export const phoneChangesShown = (): boolean => screens > 0
 
 /** A screen over the page: what is under it is out of reach meanwhile, and as it was after. */
-function Over(props: { title: string; detail?: string; right?: ReactNode; inert?: boolean; children: ReactNode }) {
+export function Over(props: { title: string; detail?: string; right?: ReactNode; inert?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const page = document.getElementById('root')
