@@ -14,6 +14,9 @@ import {
   windowsShellPreset,
   trustFolder,
   otherProjectFolders,
+  aboutFolder,
+  trustedProjectFolders,
+  viewableFolders,
   type WindowsShellPreset,
   quickCommandsFor,
   setQuickCommand,
@@ -693,6 +696,13 @@ export function App() {
     }
   }, [])
   usePhoneActs(stateRef)
+  // The folder each session's side panel shows, when it is not the session's own: another of its project's.
+  const [sideFolders, setSideFolders] = useState<ReadonlyMap<string, string>>(() => new Map())
+  const showFolderBeside = (sessionId: string, folder: string) => setSideFolders((now) => new Map(now).set(sessionId, folder))
+  // A change it was asked to show (`oyakata`) is in the session's own folder: that is shown again.
+  useEffect(() => {
+    if (cliChanges.size) setSideFolders((now) => (([...cliChanges.keys()].some((id) => now.has(id))) ? new Map([...now].filter(([id]) => !cliChanges.has(id))) : now))
+  }, [cliChanges])
   useCliRequests(stateRef, update, setCliChanges, botConversations)
   const { claudeNamesRef } = useAgentNames(state, update)
 
@@ -939,14 +949,16 @@ export function App() {
   const folderOfFile = (path: string): string | null => {
     const lower = (p: string) => p.replace(/[\\/]+$/, '').toLowerCase()
     const file = path.toLowerCase()
-    const holding = state.sessions.map((s) => s.cwd).filter((cwd) => cwd && (file.startsWith(`${lower(cwd)}\\`) || file.startsWith(`${lower(cwd)}/`)))
+    const holding = [...state.sessions.map((s) => s.cwd), ...trustedProjectFolders(state.settings)].filter((cwd) => cwd && (file.startsWith(`${lower(cwd)}\\`) || file.startsWith(`${lower(cwd)}/`)))
     return holding.sort((a, b) => b.length - a.length)[0] ?? null
   }
   // (A file shown: the session's folder it is in.)
+  const sideChoices = shownSession && !shownSession.draft && !folderGone(shownSession) ? viewableFolders(state.settings, shownSession) : []
+  const sideChosen = shownSession ? sideFolders.get(shownSession.id) : undefined
   const sideFolder =
     shownHere && isHtmlPreviewTab(shownHere) ? folderOfFile(htmlPreviewPath(shownHere))
       : shownHere && isFileTab(shownHere) ? folderOfFile(fileTabPath(shownHere))
-      : shownSession && !shownSession.draft && !folderGone(shownSession) ? shownSession.cwd : null
+      : shownSession && !shownSession.draft && !folderGone(shownSession) ? (sideChosen && sideChoices.includes(sideChosen) ? sideChosen : shownSession.cwd) : null
   const sideStatus = shownSession ? (statuses[shownSession.id] ?? terminals.statusOf(shownSession.id)) : 'idle'
   const requestedChange = shownSession ? cliChanges.get(shownSession.id) : undefined
   const changeToShow = shownSession && requestedChange && requestedChange.folder === sideFolder ? {
@@ -994,7 +1006,7 @@ export function App() {
   const sideNotes = sideFolder
     ? {
         notes: diffNotesOf(state, sideFolder),
-        targets: diffNoteTargets(state, sideFolder, shownSession?.id ?? null).map((s) => ({
+        targets: diffNoteTargets(state, sideFolder, shownSession?.id ?? null, (s) => otherProjectFolders(state.settings, s).includes(sideFolder)).map((s) => ({
           id: s.id,
           title: s.title,
           vendor: s.vendor,
@@ -1008,7 +1020,9 @@ export function App() {
           const chosen = new Set(ids)
           const notes = diffNotesOf(stateRef.current ?? state, sideFolder).filter((n) => chosen.has(n.id) && canSendDiffNote(n))
           if (!notes.length) return false
-          const sent = await deliverNotes(targetId, diffNotesMessage(notes))
+          const target = stateRef.current?.sessions.find((s) => s.id === targetId)
+          const said = diffNotesMessage(notes)
+          const sent = await deliverNotes(targetId, target ? aboutFolder(target, sideFolder, said) : said)
           if (sent) update((s) => markDiffNotesSent(s, notes.map((n) => n.id)))
           return sent
         },
@@ -2018,6 +2032,8 @@ export function App() {
         {side.open && <ErrorBoundary place="right-sidebar">
           <RightSidebar
             folder={sideFolder}
+            folders={sideChoices}
+            onFolder={(folder) => shownSession && showFolderBeside(shownSession.id, folder)}
             busy={sideBusy}
             workingFolders={() => (stateRef.current?.sessions ?? [])
               .filter((s) => s.vendor !== 'shell' && !s.archived && ['working', 'background', 'needs-approval'].includes(sessionStatus(s.id)))
@@ -2026,13 +2042,13 @@ export function App() {
             onPreviewHtml={previewHtmlBeside}
             history={historyProps}
             notes={sideNotes}
-            onAskToResolve={sideFolder && shownSession && shownSession.vendor !== 'shell' ? (paths) => draftForAgent(shownSession,
+            onAskToResolve={sideFolder && shownSession && shownSession.vendor !== 'shell' ? (paths) => draftForAgent(shownSession, aboutFolder(shownSession, sideFolder,
               ['Review and resolve the Git conflicts in this checkout.',
                 'Use git status to check the operation and inspect the base, current, and incoming versions before editing.',
                 'Preserve unrelated changes. Leave the merge or rebase in progress and explain the proposed resolutions.',
-                'Conflicting files:', ...paths.map((path) => JSON.stringify(path))].join('\n')) : undefined}
-            onAskAgent={sideFolder && shownSession && shownSession.vendor !== 'shell' ? (message) => draftForAgent(shownSession, message) : undefined}
-            reviewSessionId={sideFolder && shownSession && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
+                'Conflicting files:', ...paths.map((path) => JSON.stringify(path))].join('\n'))) : undefined}
+            onAskAgent={sideFolder && shownSession && shownSession.vendor !== 'shell' ? (message) => draftForAgent(shownSession, aboutFolder(shownSession, sideFolder, message)) : undefined}
+            reviewSessionId={sideFolder && shownSession && sideFolder === shownSession.cwd && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
             draftSessionId={sideFolder && (shownSession?.vendor === 'claude' || shownSession?.vendor === 'codex') ? shownSession.id : undefined}
           />
         </ErrorBoundary>}

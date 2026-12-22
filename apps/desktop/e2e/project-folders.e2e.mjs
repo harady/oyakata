@@ -23,8 +23,11 @@ mkdirSync(shotsDir, { recursive: true })
 const userData = tempFolder()
 const [web, api, docs] = ['web', 'my api', 'docs'].map((name) => join(userData, name))
 for (const dir of [web, api, docs]) mkdirSync(dir)
-execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: web, windowsHide: true })
-execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q', '--allow-empty', '-m', 'First'], { cwd: web, windowsHide: true })
+for (const cwd of [web, api]) {
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd, windowsHide: true })
+  execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q', '--allow-empty', '-m', 'First'], { cwd, windowsHide: true })
+}
+writeFileSync(join(api, 'server.js'), 'listen(1)\n')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const log = join(userData, 'started.log')
 const stateFile = join(userData, 'state.json')
@@ -143,6 +146,19 @@ try {
   await draft.locator('.start').click()
   check('the chat starts with both, and with their instructions', await until(() => started('claude').some((l) => l.args.includes(`--add-dir=${api}`) && l.args.includes(`--add-dir=${docs}`) && l.memory === '1')), JSON.stringify(started('claude')))
   check('the pane says how many', await until(async () => (await page.locator('.pane-location .loc-kind', { hasText: '+2' }).count()) === 1))
+
+  // The side panel: the files and the changes of the folder chosen at its top.
+  await page.locator('.side-toggle').click()
+  const side = page.locator('.right-side')
+  const choice = side.getByRole('combobox', { name: 'Folder' })
+  check('the side panel starts at the session’s own folder', await until(async () => (await choice.inputValue()) === web && same(await choice.locator('option').allInnerTexts(), ['web', 'my api', 'docs'])))
+  await choice.selectOption(api)
+  check('its files are those of the folder chosen', await until(async () => (await side.getByText('server.js').count()) === 1))
+  await side.getByRole('tab', { name: 'Changes' }).click()
+  check('and so are its changes', await until(async () => (await side.locator('.changes-name', { hasText: 'server.js' }).count()) === 1), await side.innerText())
+  await captureWindow(app, join(shotsDir, 'project-folders-changes.png'))
+  await choice.selectOption(web)
+  check('and back', await until(async () => (await side.locator('.changes-name').count()) === 0 && /No changes/.test(await side.innerText())), await side.innerText())
 } finally {
   check('the app closes by itself', await closeApp(app, 'first run'))
 }

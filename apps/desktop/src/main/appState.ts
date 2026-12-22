@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { mkdir, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { accountFolders, cleanAccount, draftIds, parseSettings, parseState, setCustomAgents, validCustomAgents, type AppSettings, type Session, type SessionStatus } from '@oyakata/core'
+import { accountFolders, cleanAccount, draftIds, parseSettings, parseState, setCustomAgents, trustedProjectFolders, validCustomAgents, type AppSettings, type Session, type SessionStatus } from '@oyakata/core'
 import { attentionMarks, noteState, withAttention } from './attention'
 import { setSessionFolders } from './changes'
 import { readJsonKeepingUnreadable, renameInTime, renameSyncInTime, writeFileInPlaceSync } from './fileInPlace'
@@ -29,10 +29,11 @@ export function savedSettings(): AppSettings {
   }
 }
 
-/** The sessions' folders, the only ones whose changes are read (see changes.ts). */
+/** The sessions' folders and their projects' others, the only ones whose changes are read (see changes.ts). */
 export function noteSessionFolders(state: unknown): void {
-  const sessions = (state as { sessions?: unknown } | null)?.sessions
-  if (Array.isArray(sessions)) setSessionFolders(sessions.flatMap((s) => (s && typeof s.cwd === 'string' ? [s.cwd] : [])))
+  const { sessions, settings } = (state ?? {}) as { sessions?: unknown; settings?: unknown }
+  if (!Array.isArray(sessions)) return
+  setSessionFolders([...sessions.flatMap((s) => (s && typeof s.cwd === 'string' ? [s.cwd] : [])), ...trustedProjectFolders(parseSettings(settings))])
 }
 
 /**
