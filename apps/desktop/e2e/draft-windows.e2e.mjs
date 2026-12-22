@@ -120,10 +120,12 @@ try {
   check('both windows have a page', (await until(async () => (await second.locator('.new-page').count()) === 1)) && (await until(async () => savedPages() === 2)))
 
   // Quit and started again: the page with a task on it is as it was left, the empty one is gone.
+  // The app opens on the workbench used last, which may be either window's.
   await app.close()
   app = await launch()
   const again = await app.firstWindow()
   await again.waitForSelector('.sidebar')
+  await again.locator('.workbench', { hasText: 'Main' }).first().click()
   const back = again.locator('.new-page')
   check('started again, the page is there with its task and its agent', await until(async () =>
     (await back.count()) === 1 &&
@@ -137,6 +139,7 @@ try {
   app = await launch()
   const last = await app.firstWindow()
   await last.waitForSelector('.sidebar')
+  await last.locator('.workbench', { hasText: 'Main' }).first().click()
   check('with its task taken out, the app opens without it', (await until(async () => savedPages() === 0)) && (await last.locator('.new-page').count()) === 0, JSON.stringify(await last.locator('.pane .tab-title').allInnerTexts()))
 } finally {
   await app.close().catch(() => {})
