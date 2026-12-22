@@ -8,7 +8,7 @@ import ts from 'typescript'
 // moved to another file and the registration left behind) fails only when that call is made, which
 // neither the type check nor a screen test that does not reach it would notice.
 
-const preload = join(import.meta.dirname, 'preload', 'index.ts')
+const preload = join(import.meta.dirname, 'preload')
 const main = join(import.meta.dirname, 'main')
 const asked = new Set(['invoke', 'send', 'sendSync'])
 const registered = new Set(['handle', 'handleOnce', 'on', 'once'])
@@ -51,7 +51,8 @@ function calls(file: string, methods: Set<string>, on?: string): Call[] {
 }
 
 test('every channel the preload asks main for is registered somewhere in main', () => {
-  const asks = calls(preload, asked, 'ipcRenderer')
+  // Every file of it: a part moved out of index.ts is looked at too.
+  const asks = sources(preload).flatMap((file) => calls(file, asked, 'ipcRenderer'))
   assert.ok(asks.length > 100, `only ${asks.length} calls found in the preload`)
   // A name made at run time could not be checked here.
   assert.deepEqual(asks.filter((a) => a.channel === null).map((a) => a.where), [])
