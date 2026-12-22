@@ -119,7 +119,7 @@ For work that spans repositories, such as a website and its server, add the othe
 
 - Oyakata asks once whether you trust a folder before adding it. A folder that is not trusted, or not there, is not given to an agent; the lower left of the pane shows how many were given and how many were not.
 - The other folders are changed where they are. A new worktree is made for the project's own folder only.
-- Claude Code also reads the `CLAUDE.md` of these folders. Codex can write in them in the Workspace permission mode. This list then replaces `writable_roots` in your Codex settings for chats in the project.
+- Claude Code also reads the `CLAUDE.md` of these folders. Codex can write in them in the Workspace permission mode, besides the `writable_roots` in your own Codex settings.
 - Grok Build can be given them in a terminal, not in a chat. OpenCode and other agents get them in a chat if they say they support it.
 
 ## Agents
