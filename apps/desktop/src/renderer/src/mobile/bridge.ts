@@ -519,7 +519,7 @@ export function installPhoneBridge(): void {
   })
 }
 
-/** Commits all of a session's changes as one, with the words the person wrote and the stamp of the list they were shown (see uncommittedStamp). */
+/** Commits all of a session's changes as one, with the words the person wrote and the stamp of the list they were shown (`changes.stamp`). */
 export async function commitPhoneChanges(sessionId: string, message: string, stamp: string): Promise<{ ok: true } | { ok: false; why: MobileCommitWhy; error?: string }> {
   const r = (await post('/api/commit', { session: sessionId, message, stamp })) as { ok?: boolean; why?: MobileCommitWhy; error?: string } | null
   if (r?.ok === true) return { ok: true }

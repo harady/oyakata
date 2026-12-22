@@ -89,6 +89,13 @@ try {
   const stale = await post({ session: 's_repo', message: 'stale', stamp: 'abc' })
   check('a list that is not the one shown is not committed', stale.ok === false && stale.why === 'changed' && git('log', '--format=%s').split('\n').length === 1, JSON.stringify(stale))
 
+  // The same number of lines with other words in them is another list: a commit of the old stamp is refused.
+  const shown = await (await fetch(`${base}/api/changes?session=s_repo`, { headers: { authorization: `Bearer ${token}` } })).json()
+  writeFileSync(join(repo, 'notes.txt'), 'a NEW file\n')
+  const rewritten = await post({ session: 's_repo', message: 'rewritten', stamp: shown.changes.stamp })
+  check('a file rewritten with as many lines is not committed under the old stamp', rewritten.ok === false && rewritten.why === 'changed' && git('log', '--format=%s').split('\n').length === 1, JSON.stringify(rewritten))
+  await screen.getByRole('button', { name: 'Refresh' }).click()
+  await new Promise((r) => setTimeout(r, 1500))
   await screen.getByRole('button', { name: 'Commit all changes' }).click()
   const box = screen.getByRole('textbox', { name: 'Commit message' })
   const send = screen.getByRole('button', { name: 'Commit', exact: true })

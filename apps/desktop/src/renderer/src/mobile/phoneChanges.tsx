@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { mobileChangesPath, uncommittedStamp, type MobileCommitWhy, type BranchFile, type ChangeGroup, type MobileChanges, type MobileChecks, type MobileFileAsk, type MobileFileDiff, type MobileSession } from '@oyakata/core'
+import { mobileChangesPath, type MobileCommitWhy, type BranchFile, type ChangeGroup, type MobileChanges, type MobileChecks, type MobileFileAsk, type MobileFileDiff, type MobileSession } from '@oyakata/core'
 import { DiffView } from '../chatDiff'
 import { t } from '../i18n'
 import { agoText } from '../usage'
@@ -140,7 +140,7 @@ export function PhoneChanges(props: { session: MobileSession }) {
                 setFile(chosen)
               }} />
             ))}
-            {changes && changes.uncommitted.length > 0 && phoneHas('commit') && <CommitBox sessionId={id} changes={changes} onDone={() => void look()} />}
+            {changes && changes.uncommitted.length > 0 && changes.stamp && phoneHas('commit') && <CommitBox sessionId={id} stamp={changes.stamp} count={changes.uncommitted.length} onDone={() => void look()} />}
           </div>
         </Over>
       )}
@@ -158,17 +158,17 @@ const COMMIT_WHY: Record<MobileCommitWhy, string> = {
 }
 
 /** All that is not committed, as one commit with words the person writes. Pushing stays on the computer. */
-function CommitBox(props: { sessionId: string; changes: MobileChanges; onDone: () => void }) {
+function CommitBox(props: { sessionId: string; stamp: string; count: number; onDone: () => void }) {
   const [open, setOpen] = useState(false)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState('')
-  const count = props.changes.uncommitted.length
+  const count = props.count
   const send = async () => {
     if (!message.trim() || busy) return
     setBusy(true)
     setSaid('')
-    const done = await commitPhoneChanges(props.sessionId, message, uncommittedStamp(props.changes))
+    const done = await commitPhoneChanges(props.sessionId, message, props.stamp)
     setBusy(false)
     if (done.ok) {
       setMessage('')

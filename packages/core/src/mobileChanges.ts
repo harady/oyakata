@@ -19,6 +19,8 @@ export interface MobileChanges extends BranchChanges {
   total: { files: number; added: number; removed: number }
   /** How many files of each group are not listed (more new ones may be there when `more` is set). */
   unlisted: Record<ChangeGroup, number>
+  /** What is not committed, as it is now, in a short word (its files and what is in them): a phone sends it back with a commit, to commit only what it was shown. Missing from an app that does not commit for a phone. */
+  stamp?: string
 }
 
 /** One file's diff for a phone. */
@@ -46,26 +48,6 @@ export function mobileChanges(changes: BranchChanges): MobileChanges {
     total: changeTotals(changes),
     unlisted: { uncommitted: unlisted(changes.uncommitted), committed: unlisted(changes.committed) },
   }
-}
-
-/**
- * A short stamp of what is not committed, as a phone was shown it: the page sends it with the commit,
- * and the app commits only if what it finds now has the same stamp (a file changed, or one more, since
- * is told, not committed without being seen).
- */
-export function uncommittedStamp(changes: Pick<MobileChanges, 'uncommitted' | 'total' | 'more'>): string {
-  const text = [changes.total.files, changes.more ? 'more' : '', ...changes.uncommitted.map((f) => `${f.path}\t${f.added}\t${f.removed}`)].join('\n')
-  // cyrb53: not a secret, only a short way to say "the same list".
-  let h1 = 0xdeadbeef
-  let h2 = 0x41c6ce57
-  for (let i = 0; i < text.length; i++) {
-    const c = text.charCodeAt(i)
-    h1 = Math.imul(h1 ^ c, 2654435761)
-    h2 = Math.imul(h2 ^ c, 1597334677)
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
-  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)
 }
 
 /** Why a phone's commit was not made, said so the page can say it in words. */
