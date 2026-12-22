@@ -1,6 +1,6 @@
 // A chat run over the Agent Client Protocol, whose agent is stopped or ends in the middle of a
 // turn. No file has such a chat, only what the agent said as it ran: a call it left unfinished is
-// shown as stopped, its last words are there (also for a window opened later), and started again,
+// shown as stopped, its last words are there (also after another workbench), and started again,
 // the conversation it loads is shown once. The agent is a stand-in.
 //
 //   pnpm build && node e2e/acp-chat-ended.e2e.mjs
@@ -111,24 +111,20 @@ try {
   check('its last words are there, after the message', await until(async () => whole(await chatOf(page))), await chatOf(page))
   check('and nothing waits as still being sent', await until(async () => (await page.locator('.chat-sent').count()) === 0))
 
-  // A window opened later shows it too.
+  // Another workbench and back: it is still there.
   await page.locator('.workbench', { hasText: 'Docs' }).first().click()
-  // Until the app has heard that this window left the workbench, opening it only brings this window forward.
-  await until(async () => {
-    if (app.windows().length < 2) await page.evaluate(() => window.oyakata.openWindow('wb'))
-    return until(async () => app.windows().length > 1, 2_000)
-  })
-  const later = app.windows().find((w) => w !== page)
-  check('the workbench opens in a second window', !!later)
-  check('a window opened later shows the conversation', await until(async () => whole(await chatOf(later)) && (await chatOf(later)).includes('Got it: hello')), await later.locator('.pane').first().innerText().catch(() => ''))
+  await until(async () => (await page.locator('.composer-stopped').count()) === 0)
+  await page.locator('.workbench', { hasText: 'Main' }).first().click()
+  check('it is there after another workbench was shown', await until(async () => whole(await chatOf(page)) && (await page.locator('.composer-stopped').count()) === 1), await chatOf(page))
 
-  // Started again, it loads the conversation.
-  await later.getByRole('button', { name: 'Restart', exact: true }).first().click()
-  check('started again, it can be written to', await until(() => later.locator('.composer textarea').first().isEnabled()))
+  // Started again, it loads the conversation in place of the one shown.
+  await page.getByRole('button', { name: 'Restart', exact: true }).first().click()
+  check('started again, it can be written to', await until(() => box.isEnabled()))
+  await send('after that')
   check('and the conversation is there once', await until(async () => {
-    const text = await chatOf(later)
-    return whole(text) && count(text, 'Got it: hello again') === 1
-  }), await chatOf(later))
+    const text = await chatOf(page)
+    return text.includes('Got it: after that') && whole(text) && count(text, 'Got it: hello again') === 1
+  }), await chatOf(page))
 } finally {
   await closeApp(app)
 }
