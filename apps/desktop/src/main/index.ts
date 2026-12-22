@@ -393,7 +393,7 @@ function ptyFolder(): string {
 protocol.registerSchemesAsPrivileged([
   { scheme: HTML_SCHEME, privileges: { standard: true, secure: true } },
   { scheme: CHAT_IMAGE_SCHEME, privileges: { standard: true, secure: true, corsEnabled: true } },
-  { scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } },
+  { scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } },
 ])
 
 

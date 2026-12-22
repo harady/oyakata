@@ -39,6 +39,8 @@ export interface ShownImage {
   readAt?: number
   /** The chat it was opened from, which marks on it can be sent to. */
   sessionId?: string
+  /** A frame of a video: the video file and the time in it, in seconds. The marks are sent with them. */
+  frame?: { video: string; at: number }
   /** The chat's images in the order shown, when there are several: the viewer steps through them. */
   group?: { images: ShownImage[]; at: number }
 }
