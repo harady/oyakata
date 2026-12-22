@@ -54,7 +54,7 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
       configOptions.find((o) => o.id === m.params.configId).currentValue = m.params.value
       out({ id: m.id, result: { configOptions } })
     } else if (m.method === 'session/prompt') {
-      const text = m.params.prompt.filter((p) => p.type === 'text').map((p) => p.text).join('')
+      const text = m.params.prompt.filter((p) => p.type === 'text').slice(0, 1).map((p) => p.text).join('')
       await new Promise((r) => setTimeout(r, 150))
       update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Talker heard: ' + text } })
       out({ id: m.id, result: { stopReason: 'end_turn' } })

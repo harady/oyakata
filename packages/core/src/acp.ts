@@ -325,13 +325,16 @@ export function acpForkSessionLine(id: RpcId, sessionId: string, cwd: string): s
 }
 
 /** A message from the user, with images (data URLs) before the text. */
-export function acpPromptLine(id: RpcId, sessionId: string, text: string, images: readonly string[] = []): string {
+export function acpPromptLine(id: RpcId, sessionId: string, text: string, images: readonly string[] = [], note = ''): string {
   const prompt: Record<string, unknown>[] = []
   for (const url of images) {
     const m = /^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=]+)$/.exec(url)
     if (m) prompt.push({ type: 'image', mimeType: m[1], data: m[2] })
   }
   if (text) prompt.push({ type: 'text', text })
+  // A note for the agent only (the chat shows what the person typed). After the text, so a message
+  // that starts with a slash command still starts with it.
+  if (note && text) prompt.push({ type: 'text', text: note })
   return request(id, 'session/prompt', { sessionId, prompt })
 }
 

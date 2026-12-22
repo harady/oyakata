@@ -159,9 +159,10 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
   ipcMain.handle('worktree:again', async (_e, root: unknown, path: unknown, branch: unknown) => {
     const tree = parseState(appState())?.sessions.find((s) => s.worktree && s.worktree.root === root && s.worktree.path === path && s.worktree.branch === branch)?.worktree
     if (!tree) return { ok: false, error: 'Not a worktree of a session.' }
-    const again = await makeWorktreeAgain(tree.root, tree.path, tree.branch)
+    // One that was there before its session is not the app's to take away, made again or not.
+    const again = await makeWorktreeAgain(tree.root, tree.path, tree.branch, tree.existing ? undefined : { keepBranch: tree.keepsBranch === true })
     // Those made with it too; the pane says which folder is still not there.
-    if (again.ok) for (const other of tree.others ?? []) if (!existsSync(other.path)) await makeWorktreeAgain(other.root, other.path, other.branch)
+    if (again.ok) for (const other of tree.others ?? []) if (!existsSync(other.path)) await makeWorktreeAgain(other.root, other.path, other.branch, { keepBranch: false })
     return again
   })
   ipcMain.handle('worktree:remove', (_e, root: unknown, path: unknown, branch: unknown, options: unknown) => {

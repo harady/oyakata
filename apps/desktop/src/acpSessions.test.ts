@@ -700,3 +700,57 @@ test('a session the app cannot keep the ID of stops the chat before anything is 
     }
   }
 }))
+
+// The blocks of each prompt sent: the typed text, then the note when one went with it.
+const promptTexts = (sent: () => Record<string, unknown>[]) =>
+  sent().filter((m) => m.method === 'session/prompt').map((m) => ((m.params as { prompt: { type: string; text?: string }[] }).prompt).filter((b) => b.type === 'text').map((b) => b.text))
+
+function noteSession(name: string, extra: Record<string, unknown> = {}) {
+  const { terminal, sent } = fakeTerminal()
+  const feed = acpStarted(name, terminal, { vendor: 'antigravity', cwd: '/repo', version: '0.1.0', ...extra }, { onSession: () => {}, onStatus: () => {}, onInfo: () => {}, onCommands: () => {}, onFailed: (m) => assert.fail(m) })
+  feed(rpc({ id: sent().find((m) => m.method === 'initialize')!.id, result: { protocolVersion: 1 } }))
+  const open = sent().find((m) => m.method === 'session/new' || m.method === 'session/load')!
+  feed(rpc({ id: open.id, result: { sessionId: 'acp-1' } }))
+  const finish = () => feed(rpc({ id: sent().filter((m) => m.method === 'session/prompt').at(-1)!.id, result: { stopReason: 'end_turn' } }))
+  return { sent, finish }
+}
+
+test('the note that says the agent runs inside Oyakata goes with the first message only', () => {
+  const { sent, finish } = noteSession('s_note1')
+  acpSend('s_note1', 'first', [])
+  finish()
+  acpSend('s_note1', 'second', [])
+  const texts = promptTexts(sent)
+  assert.equal(texts[0]!.length, 2)
+  assert.equal(texts[0]![0], 'first')
+  assert.deepEqual(texts[1], ['second'])
+})
+
+test('a slash command first is put off, and the note goes with the next message', () => {
+  const { sent, finish } = noteSession('s_note2')
+  acpSend('s_note2', '/help', [])
+  finish()
+  acpSend('s_note2', 'then this', [])
+  const texts = promptTexts(sent)
+  assert.deepEqual(texts[0], ['/help'])
+  assert.equal(texts[1]!.length, 2)
+})
+
+test('a message that is only an image does not use up the note', () => {
+  const { sent, finish } = noteSession('s_note3')
+  const png = join(mkdtempSync(join(tmpdir(), 'acp-note-')), 'shot.png')
+  writeFileSync(png, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'))
+  acpSend('s_note3', '', [{ path: png, image: true } as ChatAttachment])
+  finish()
+  acpSend('s_note3', 'now words', [])
+  const texts = promptTexts(sent)
+  assert.ok(texts[0]!.every((t) => !t || !t.includes('oyakata')))
+  assert.equal(texts[1]!.length, 2)
+})
+
+test('a resumed conversation is not told again', () => {
+  const { sent, finish } = noteSession('s_note4', { resume: 'acp-old' })
+  acpSend('s_note4', 'back again', [])
+  finish()
+  assert.deepEqual(promptTexts(sent)[0], ['back again'])
+})
