@@ -4,6 +4,25 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.26] - 2026-12-22
+
+### Added
+- Send files from the phone: where the computer takes them, the photo button chooses a photo or a file (up to 640 KB, four to a message). Kinds that run when opened are refused, and the phone says so before sending.
+- When the phone starts a session in a folder of a Git repository, a **New worktree** switch starts it in a new worktree, as the computer does.
+- The phone lists its sessions under a heading for each project once there are two or more.
+- A question an item asks the person now reaches the computer as a notification or sound, as a session that needs the person does. Clicking it opens **Your turn**.
+- `oyakata session new` takes `--model` and `--effort`, checked against what the New session page offers for that agent.
+- With the app in Japanese, **Setup guide** opens Claude Code's and Codex's own Japanese setup pages.
+- In the file tree, a folder that holds only one folder is shown with it on one row, such as `src/main/java`.
+
+### Changed
+- On the New session page, the prompt to choose a folder sits under the folder choices, and the sign-in sentence names the command the **Sign in** button types.
+- The Japanese screens use one word each for folder, schedule and worktree, and the first heading is shorter.
+- The getting started guide's picture of New session is new, and it mentions **Clone from URL…**.
+
+### Fixed
+- In the keyboard shortcut sheet, a long label no longer wraps one word a line.
+
 ## [0.1.25] - 2026-12-22
 
 ### Added
