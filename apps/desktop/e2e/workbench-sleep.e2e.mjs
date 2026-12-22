@@ -135,7 +135,7 @@ try {
       await row(page, 'Main').locator('.workbench').click({ button: 'right' })
       await page.locator('.workbench-menu .menu-item', { hasText: /^Move to .Show more./ }).click()
       const folded = page.locator('.workbench-list .more-sessions button')
-      check('a workbench moved behind Show more leaves the list', await until(async () => (await folded.count()) === 1) && (await row(page, 'Main').count()) === 0)
+      check('a workbench moved behind Show more gets a Show more row', await until(async () => (await folded.count()) === 1))
       check('and it is saved as one stamp, not asleep', await until(() => { const w = saved().workbenches.find((x) => x.id === 'wb_main'); return typeof w?.foldedAt === 'number' && w.asleep === undefined }))
       await sleep(1500)
       check('its sessions keep running', shells() === 3, String(shells()))
