@@ -133,6 +133,10 @@ export function readFrontMatter(text: string): { name?: string; description?: st
   return out
 }
 
+import type { AppState, Session } from './index.ts'
+import { findSession, sessionReadRefusal } from './sessionSend.ts'
+import type { VendorId } from './vendors.ts'
+
 export type PickerTrigger = { kind: 'command' | 'file'; query: string; start: number }
 
 /**
@@ -260,4 +264,36 @@ export function rankFiles(paths: readonly string[], query: string, limit = 50): 
     }
   }
   return keptPaths
+}
+
+/** A session the `@` picker offers, and the words a pick puts in the message. */
+export interface SessionMention {
+  id: string
+  title: string
+  vendor: VendorId
+  token: string
+}
+
+/** How many sessions the `@` picker shows above the files: few before anything is typed. */
+const SESSIONS_UNTYPED = 5
+const SESSIONS_TYPED = 8
+
+/**
+ * The other sessions whose conversation `oyakata session read` can read, matching what was typed:
+ * names that start with it first. The words picked name the session and how to read it, so any
+ * agent reads it on demand and nothing of it is pasted. A name the command would not take as it is
+ * (another session has it, or a shell would change it) gives way to the ID.
+ */
+export function sessionMentions(sessions: readonly Session[], selfId: string, query: string): SessionMention[] {
+  const q = query.toLowerCase()
+  const state = { sessions } as AppState
+  return sessions
+    .filter((s) => s.id !== selfId && !s.draft && !s.archived && !sessionReadRefusal(s) && s.title.toLowerCase().includes(q))
+    .sort((a, b) => Number(b.title.toLowerCase().startsWith(q)) - Number(a.title.toLowerCase().startsWith(q)))
+    .slice(0, q ? SESSIONS_TYPED : SESSIONS_UNTYPED)
+    .map((s) => {
+      const found = findSession(state, s.title)
+      const name = 'session' in found && found.session.id === s.id && !/["\\$`!\r\n]/.test(s.title) ? s.title : s.id
+      return { id: s.id, title: s.title, vendor: s.vendor, token: `session ${JSON.stringify(s.title)} (oyakata session read "${name}")` }
+    })
 }

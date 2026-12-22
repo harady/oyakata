@@ -52,7 +52,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 ### Send a message
 
-- Type `/` for commands and skills or `@` to find a file. You can also attach files and images directly in the [message box](chat.md#attach-files-and-images).
+- Type `/` for commands and skills or `@` to find a file or another session (its name goes in with the command that reads it, so the agent reads the conversation only when it needs to). You can also attach files and images directly in the [message box](chat.md#attach-files-and-images).
 - If the agent cannot accept an image, Oyakata tells you when it will send the file path instead.
 - A video an agent writes into its reply as an image of a local file plays in place, with its controls and never by itself. Pause it and choose **Annotate** to mark a frame for the agent. See [videos in a reply](chat.md#videos-in-a-reply).
 - Select part of a reply to quote it in your next message. Click a file path in the reply to open the file.
