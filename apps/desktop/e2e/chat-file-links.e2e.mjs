@@ -48,7 +48,7 @@ writeFileSync(join(cwd, 'white.png'), Buffer.concat([
 const messages = [
   { role: 'user', text: 'Show a section' },
   { role: 'assistant', text: '[Cursor target](target.md#L40C4) and [Listen to the clip](voice.wav) and [Large picture](white.png) and [Play the clip](clip.webm)' },
-  { role: 'assistant', text: `A video the agent made: ![Demo clip](clip.webm)\n\nBy its full path: ![Same clip](${join(cwd, 'clip.webm').replaceAll('\\', '/')})\n\nAs a file address: ![Third clip](file:///${join(cwd, 'clip.webm').replaceAll('\\', '/').replace(/^\//, '')})\n\nNot there: ![Gone clip](gone.webm)` },
+  { role: 'assistant', text: `A video the agent made: ![Demo clip](clip.webm)\n\nBy its full path: ![Same clip](${join(cwd, 'clip.webm').replaceAll('\\', '/')})\n\nAs a file address: ![Third clip](file:///${join(cwd, 'clip.webm').replaceAll('\\', '/').replace(/^\//, '')})\n\nA link, not an image: [Linked clip](file:///${join(cwd, 'clip.webm').replaceAll('\\', '/').replace(/^\//, '')})\n\nNot there: ![Gone clip](gone.webm)` },
 ]
 writeFileSync(join(logs, id + '.jsonl'), messages.map(({ role, text }, i) => JSON.stringify({
   type: role, uuid: 'r' + i, sessionId: id, cwd, message: { role, content: [{ type: 'text', text }] },
@@ -104,6 +104,7 @@ try {
   const clips = await page.locator('.md .chat-video video').evaluateAll((vs) => vs.map((v) => ({ paused: v.paused, autoplay: v.autoplay, controls: v.controls, height: v.getBoundingClientRect().height, src: v.src.slice(0, 20), label: v.getAttribute('aria-label') })))
   assert.deepEqual(clips.map((c) => [c.paused, c.autoplay, c.controls, c.height <= 320, c.src, c.label]), [['Demo clip', 'Same clip', 'Third clip'].map((label) => [true, false, true, true, 'oyakata-media://play', label])].flat(), JSON.stringify(clips))
   assert.equal(await page.locator('.md .chat-video-failed', { hasText: 'Gone clip' }).count(), 1)
+  assert.equal(await page.locator('.md a[href^="file:"]').count(), 0, 'a file address in a link is dropped as before, not kept as a raw address')
   await page.locator('.md .chat-video video').first().click({ button: 'right' })
   const clipMenu = page.locator('.link-menu')
   await clipMenu.waitFor()
