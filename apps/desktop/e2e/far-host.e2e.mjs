@@ -12,7 +12,7 @@
 
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { userInfo } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -22,7 +22,7 @@ import { tempFolder } from './testData.mjs'
 
 loadAsBuilt()
 const { farCode, farId, prepareFar, FAR_NODE } = await import('../src/main/farParts.ts')
-const { farEnv, keepFarFilesOf, putFarFiles } = await import('../src/main/farSession.ts')
+const { farEnv, farFolders, keepFarFilesOf, putFarFiles } = await import('../src/main/farSession.ts')
 const { startFarChat } = await import('../src/main/farChat.ts')
 const { chatMachineReached, setStartFarWorker, unwatchAllChats, watchChat } = await import('../src/main/chatWatch.ts')
 const { serveChatImage, setChatImageFolder } = await import('../src/main/chatImages.ts')
@@ -209,6 +209,12 @@ async function checkWay(way, home, start) {
   check(`${way}: a session's own program is put there`, spawnSync(join(folder, 'relay.sh'), { encoding: 'utf8' }).stdout === 'relayed\n', folder)
   await keepFarFilesOf(start, ready, [])
   check(`${way}: and removed with the session`, !existsSync(folder))
+  const project = join(home, "it's a project")
+  mkdirSync(join(project, '.git'), { recursive: true })
+  const top = await farFolders(start, ready)
+  check(`${way}: the folders of the person's home are told`, top.path === realpathSync(home) && top.folders?.some((f) => f.name === "it's a project" && f.git), JSON.stringify(top))
+  const inside = await farFolders(start, ready, project)
+  check(`${way}: and a folder with a space and a quote in its name is opened`, inside.path === realpathSync(project) && inside.git, JSON.stringify(inside))
   await checkChat(way, home, start, ready, env)
 
   const first = connection(start, ready.connect)

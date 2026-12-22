@@ -2,7 +2,7 @@
 // has there, and files of its own, such as the settings that give an agent the addresses of that
 // host's hooks. Done there by a helper sent with the host (src/host/far.ts).
 
-import { FAR_ANSWER, type FarEnvironments, type FarFile, type FilesJob } from '../shared/farJobs'
+import { FAR_ANSWER, type FarEnvironments, type FarFile, type FarFolders, type FilesJob } from '../shared/farJobs'
 import { QUIET_MS, runFar, told, type FarReady, type StartFar } from './farParts'
 
 /** Has the helper there do one of its jobs, and gives its answer. */
@@ -34,6 +34,11 @@ const SHELL_MS = 20_000
  */
 export async function farEnv(start: StartFar, far: Pick<FarReady, 'helper'>, shellMs = SHELL_MS): Promise<Record<string, string>> {
   return sessionEnvOf((await ask(start, far, ['env', String(shellMs)], undefined, shellMs + QUIET_MS)) as FarEnvironments)
+}
+
+/** A folder on a machine and those in it, to choose one to work in; the person's home folder without `path`. */
+export async function farFolders(start: StartFar, far: Pick<FarReady, 'helper'>, path = '', quietMs = QUIET_MS): Promise<FarFolders> {
+  return (await ask(start, far, path ? ['folders', path] : ['folders'], undefined, quietMs)) as FarFolders
 }
 
 type FarHome = Pick<FarReady, 'helper' | 'data'>

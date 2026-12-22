@@ -25,6 +25,22 @@ export interface FilesJob {
   put?: { id: string; files: Record<string, FarFile> }
 }
 
+/** The most folders told of one folder. */
+export const FAR_FOLDERS_MAX = 2000
+
+/** `folders`: a folder there and those in it, to choose one from. */
+export type FarFolders =
+  | {
+      /** Its whole path. */
+      path: string
+      /** Those in it, by name; `git`: a repository or a worktree. Hidden ones are left out. */
+      folders: { name: string; git: boolean }[]
+      /** Whether the folder itself is one. */
+      git: boolean
+    }
+  /** Why it cannot be shown: there is none of that name, or it is not the person's to open. */
+  | { problem: 'missing' | 'denied' }
+
 /** The variables that say an agent keeps its files elsewhere than usual, which its conversations are read by. */
 export const FAR_CHAT_HOMES = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'GROK_HOME'] as const
 

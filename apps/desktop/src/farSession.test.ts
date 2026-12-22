@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url'
 import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
-const { farEnv, keepFarFilesOf, putFarFiles, sessionEnvOf } = await import('./main/farSession.ts')
+const { farEnv, farFolders, keepFarFilesOf, putFarFiles, sessionEnvOf } = await import('./main/farSession.ts')
 type StartFar = import('./main/farParts.ts').StartFar
 
 /** The helper as it is written, started by the Node the tests run on. */
@@ -38,6 +38,22 @@ test('startup files that never end are given up, and the plain environment taken
     const env = await farEnv(here({ PATH: process.env.PATH, HOME: home, NOTE: 'plain' }), { helper }, 1000)
     assert.equal(env.NOTE, 'plain')
     assert.equal(env.HOME, home)
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('a folder there is told with those in it, or why it is not', async () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'oyakata-far-folders-')))
+  const start = here({ ...process.env, HOME: home, USERPROFILE: home })
+  try {
+    for (const name of ['b', 'A', 'app 10', 'app 2/.git', '.hidden']) mkdirSync(join(home, name), { recursive: true })
+    writeFileSync(join(home, 'file'), '')
+    const top = await farFolders(start, { helper })
+    assert.deepEqual(top, { path: home, git: false, folders: [{ name: 'A', git: false }, { name: 'app 2', git: true }, { name: 'app 10', git: false }, { name: 'b', git: false }] })
+    assert.deepEqual(await farFolders(start, { helper }, '~/app 2'), { path: join(home, 'app 2'), git: true, folders: [] })
+    assert.deepEqual(await farFolders(start, { helper }, join(home, 'none')), { problem: 'missing' })
+    assert.deepEqual(await farFolders(start, { helper }, join(home, 'file')), { problem: 'missing' })
   } finally {
     rmSync(home, { recursive: true, force: true })
   }
