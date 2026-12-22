@@ -1,5 +1,7 @@
 // What the app and its helper on another machine (src/host/far.ts) say to each other.
 
+import { StringDecoder } from 'node:string_decoder'
+
 /** What the line with the helper's answer starts with. */
 export const FAR_ANSWER = 'oyakata answers: '
 
@@ -21,4 +23,45 @@ export interface FilesJob {
   only?: readonly string[]
   /** A session's folder, and what to write in it. */
   put?: { id: string; files: Record<string, FarFile> }
+}
+
+/** The variables that say an agent keeps its files elsewhere than usual, which its conversations are read by. */
+export const FAR_CHAT_HOMES = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'GROK_HOME'] as const
+
+/**
+ * `chat`: the first line it is given. Each line after it is a request for the chat worker, and each
+ * line marked as an answer is a message of its (see src/main/chatWorker.ts).
+ */
+export interface FarChatJob {
+  /** The folder there for the images of conversations. */
+  images: string
+  /** The name the app knows that machine by. */
+  machine: string
+  /** Those of FAR_CHAT_HOMES that are set for the person. */
+  homes: Record<string, string>
+}
+
+/** A line longer than this is not a chat's: the largest holds one image (see chatImages.ts). */
+const MAX_LINE = 128 * 1024 * 1024
+
+/** Calls `line` for each line of what comes. A line comes in many pieces, joined once it is whole. */
+export function eachLine(line: (text: string) => void): (chunk: Buffer) => void {
+  const decoder = new StringDecoder('utf8')
+  let pieces: string[] = []
+  let length = 0
+  return (chunk) => {
+    let text = decoder.write(chunk)
+    for (let end = text.indexOf('\n'); end >= 0; end = text.indexOf('\n')) {
+      pieces.push(text.slice(0, end))
+      const whole = pieces.join('')
+      pieces = []
+      length = 0
+      text = text.slice(end + 1)
+      line(whole)
+    }
+    if (!text) return
+    length += text.length
+    if (length > MAX_LINE) throw new Error('a line without an end')
+    pieces.push(text)
+  }
 }

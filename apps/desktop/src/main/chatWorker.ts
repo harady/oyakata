@@ -3,9 +3,10 @@
 // parsed here and handed to the main process to pass on; the next piece is read only once the main
 // process has taken the last one, so it never has more than one to pass on for a reader at a time.
 
+import { readFile } from 'node:fs/promises'
 import { parentPort } from 'node:worker_threads'
 import type { ChatEntry } from '@oyakata/core'
-import { imagesWritten, setChatImageFolder } from './chatImages'
+import { chatImageFile, imagesWritten, pruneChatImages, setChatImageFolder, setChatImageMachine } from './chatImages'
 import { newReading, readConversation, readingAt, readNew, readNewer, readOlder, readPart, readToolDetail, type ChatVendor, type FromEnd, type Reading } from './chatRead'
 import type { ChatRange } from './chatSearch'
 import { outlineConversation } from './chatOutline'
@@ -13,7 +14,8 @@ import { readGlimpses, type TurnLines } from './chatGlimpse'
 import { homesOfConversation, setAccountHomes, type AccountHomes } from './vendorHome'
 
 export type ChatWorkerRequest =
-  | { kind: 'images'; folder: string }
+  /** `machine`: this worker runs on another machine, which the app knows by this name (see farChat.ts). */
+  | { kind: 'images'; folder: string; machine?: string }
   /** The accounts' folders, where conversations are looked for too. */
   | { kind: 'homes'; homes: AccountHomes }
   | { kind: 'watch'; key: string; gen: number; vendor: ChatVendor; vendorSessionId: string; from: number; folder?: string; fromEnd?: FromEnd }
@@ -30,6 +32,8 @@ export type ChatWorkerRequest =
   | { kind: 'find'; id: number; key: string; vendor: ChatVendor; vendorSessionId: string; query: string; ranges: ChatRange[] }
   | { kind: 'outline'; id: number; vendor: ChatVendor; vendorSessionId: string }
   | { kind: 'glimpse'; id: number; vendor: ChatVendor; vendorSessionId: string; turns: TurnLines[] }
+  /** On another machine: an image there, by its address there, as base64. */
+  | { kind: 'image'; id: number; address: string }
 
 export type ChatWorkerMessage =
   /** `before`: the reading started there, from the end of the file (see readNew). */
@@ -153,6 +157,11 @@ parentPort?.on('message', (m: ChatWorkerRequest) => {
   switch (m.kind) {
     case 'images':
       setChatImageFolder(m.folder)
+      // There, the app itself looks after no folder.
+      if (m.machine) {
+        setChatImageMachine(m.machine)
+        pruneChatImages()
+      }
       return
     case 'homes':
       setAccountHomes(m.homes)
@@ -213,6 +222,13 @@ parentPort?.on('message', (m: ChatWorkerRequest) => {
       return
     case 'glimpse':
       void answer(m.id, () => readGlimpses(m.vendor, m.vendorSessionId, m.turns))
+      return
+    case 'image':
+      void answer(m.id, async () => {
+        await imagesWritten()
+        const file = chatImageFile(m.address)
+        return file ? (await readFile(file)).toString('base64') : null
+      })
       return
   }
 })

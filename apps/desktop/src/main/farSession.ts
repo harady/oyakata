@@ -49,5 +49,6 @@ export async function putFarFiles(start: StartFar, far: FarHome, sessionId: stri
 
 /** Removes the files there of every session but these: those that ended while the app was away too. */
 export async function keepFarFilesOf(start: StartFar, far: FarHome, sessionIds: readonly string[], quietMs = QUIET_MS): Promise<void> {
+  for (const id of sessionIds) if (!PLAIN_NAME.test(id)) throw new Error(`Not a file's name: ${id}`)
   await ask(start, far, ['files', `${far.data}/sessions`], { only: sessionIds } satisfies FilesJob, quietMs)
 }

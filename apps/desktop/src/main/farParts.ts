@@ -5,8 +5,9 @@
 //
 //   host/node-v<version>-linux-<processor>   the Node it runs on
 //   host/code-<mark>                         the host's script, those that connect to it and help the
-//                                            app there (src/host/connect.ts, far.ts), and the
-//                                            terminal library
+//                                            app there (src/host/connect.ts, far.ts), the chat
+//                                            worker (src/main/chatWorker.ts) and the terminal
+//                                            library
 //   data/<id>                                what the host started for this app keeps
 //
 // Node is not in the app's installer: it is downloaded from nodejs.org, the first time a machine needs
@@ -117,7 +118,7 @@ export interface FarCode {
 /** The code to send: from the folder of the built scripts, and that of the terminal library for other machines. */
 export function farCode(scripts: string, ptyDir: string, processor: FarProcessor): FarCode {
   const files: Record<string, string> = {}
-  for (const script of ['host.js', 'connect.js', 'far.js']) {
+  for (const script of ['host.js', 'connect.js', 'far.js', 'chat-worker.js']) {
     const own = hostScriptFiles(join(scripts, script))
     if (!own.length) throw new Error(`No ${script} to send`)
     for (const file of own) {
@@ -289,7 +290,7 @@ export interface FarReady {
  */
 export async function prepareFar(o: {
   start: StartFar
-  /** The folder of the built scripts (host.js, connect.js, far.js). */
+  /** The folder of the built scripts (host.js, connect.js, far.js, chat-worker.js). */
   scripts: string
   /** The terminal library for other machines. */
   ptyDir: string
