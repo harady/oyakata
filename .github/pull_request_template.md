@@ -14,4 +14,4 @@
 
 ## Agent review
 
-<!-- A few lines summing up the review by the coding agent you used: does it work on Windows, macOS and Linux, does it make the app heavier, how does it look on screen, is it safe? If you used no agent, check these yourself. -->
+<!-- A few lines summing up the review by the coding agent you used: does it work on Windows, macOS and Linux, does it make the app heavier, how does it look on screen, is it safe? If you used no agent, check these yourself. When CI says that the session host changed and HOST_RENEWAL stays as it is, add a line: "Session host: the number stays at N, because ...". -->
