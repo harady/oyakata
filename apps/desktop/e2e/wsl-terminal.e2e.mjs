@@ -1,7 +1,7 @@
 // End-to-end check of a session in WSL: a shell session whose folder is in a distribution of WSL
 // (wsl://<name>/<path>) starts in the session host there, which the app sends and starts, in the
 // user's login shell, in that folder; what is typed reaches it, and what it prints comes back. Then
-// the app closes, and opened again, takes up the same shell where it ran on. Hidden like layout.e2e.mjs.
+// the app closes leaving its sessions running, and opened again, takes up the same shell where it ran on. Hidden like layout.e2e.mjs.
 //
 //   pnpm build && pnpm e2e wsl-terminal
 //
@@ -57,7 +57,7 @@ const until = async (fn, ms = 20_000) => {
   return false
 }
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'CLAUDECODE' && !k.startsWith('CLAUDE_CODE_')))
-const launch = () => electron.launch({ executablePath: electronPath, args: [appDir], env: { ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+const launch = () => electron.launch({ executablePath: electronPath, args: [appDir], env: { ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '1' } })
 
 let app = await launch()
 try {
@@ -81,14 +81,15 @@ try {
   check('its process says who it is', await until(async () => /SELF=\d+=END/.test(await text())))
   const self = /SELF=(\d+)=END/.exec(await text())?.[1]
 
-  // Closed, and opened again: the same shell, run on in the host there.
+  // Closed leaving its sessions running (as an update does), and opened again: the same shell,
+  // run on in the host there.
   check('the app closes by itself', await closeApp(app, 'first'))
   app = await launch()
   page = await app.firstWindow({ timeout: 30_000 })
   check('opened again, the terminal shows', await until(() => page.locator('.pane .xterm').count().then((n) => n > 0), 60_000))
   await page.waitForTimeout(2000)
   await type('echo "AGAIN=$$=END"')
-  check('it is the same shell, taken up where it ran on', await until(async () => new RegExp(`AGAIN=${self}=END`).test(await text()), 60_000), (await text()).slice(-400))
+  check('it is the same shell, taken up where it ran on', await until(async () => new RegExp(`AGAIN=${self}=END`).test(await text()), 60_000), `SELF=${self} ${(await text()).slice(-400)}`)
 } finally {
   check('the app closes by itself', await closeApp(app, 'second'))
   try {
