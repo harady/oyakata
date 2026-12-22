@@ -40,7 +40,7 @@ The first time Oyakata starts, it opens the **New session** page for you. Later,
 
 When you choose an agent that cannot start yet, a line under the list says what to do, for example **Run codex login in a terminal to sign in.**, with a **Setup guide** link. **Sign in** or **Install** opens a terminal with the command already typed; you press Enter. Oyakata never signs in for you. When you come back to the window it checks again by itself; if the mark is still there, select **Check again** in **Settings → Agents**. [Troubleshooting](troubleshooting.md) has the steps for an agent that is not signed in and for one that is not found.
 
-**Folder.** The list holds the folders you used before, and the folders your Claude Code and Codex conversations were last in, if there are any. Temporary folders from those conversations are left out. **No project** creates a folder just for this session. **Choose a folder…** opens a folder picker. The agent works in this folder.
+**Folder.** The list holds the folders you used before, and the folders your Claude Code and Codex conversations were last in, if there are any. Temporary folders from those conversations are left out. **No project** creates a folder just for this session. **Choose a folder…** opens a folder picker. **Clone from URL…** starts from a repository that is not on this computer yet: enter an https or ssh address and where to put it, and Oyakata clones it and chooses the new folder. The agent works in this folder.
 
 ## 4. Send your first message
 
