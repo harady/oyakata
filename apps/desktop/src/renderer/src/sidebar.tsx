@@ -76,7 +76,7 @@ import { ScheduledTaskLinks } from './scheduled'
 import { BotFace, botStopText, useBotWakes } from './bots'
 import { resetTimeText } from './usageLimit'
 import { SubagentDialog } from './subagentDialog'
-import { AttentionBadge, AttentionDot, ClockIcon, ListIcon, MutedIcon, PinIcon, ProjectMark, PlusIcon, PullRequestBadge, StatusBadge, WindowIcon } from './badges'
+import { ArrowIcon, AttentionBadge, AttentionDot, ClockIcon, ListIcon, MutedIcon, PinIcon, ProjectMark, PlusIcon, PullRequestBadge, StatusBadge, WindowIcon } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
 import { askToRemove, showsChat } from './appHelpers'
 import { DRAG_TYPE } from './appTypes'
@@ -459,11 +459,11 @@ function SidebarLists(props: {
   const workbenchOrder = held ? [...orderedNow].sort((a, b) => Number(!!a.asleep) - Number(!!b.asleep) || held.indexOf(a.id) - held.indexOf(b.id)) : orderedNow
   const asleepCount = workbenchOrder.filter((w) => w.asleep).length
   const sleepingOpen = isFolded('open:wb-asleep')
-  // Those awake, then the "Show more" row (null) and, while it is open, those asleep.
+  // Those awake, then, while it is open, those asleep, and last the "Show more" row (null), so its button is under what it shows.
   const workbenchRows: (Workbench | null)[] = [
     ...workbenchOrder.filter((w) => !w.asleep),
-    ...(asleepCount ? [null] : []),
     ...(sleepingOpen ? workbenchOrder.filter((w) => w.asleep) : []),
+    ...(asleepCount ? [null] : []),
   ]
   const projectChoices = () => groupSessions(listed, { ...DEFAULT_LIST_VIEW, sortBy: 'name', ascending: true }, listContext)
   if (listView.groupBy === 'folder' && projectOrder.length) {
@@ -545,11 +545,11 @@ function SidebarLists(props: {
   const groupRows = groups.map((group) => {
     if (group.label && isFolded(group.key)) return []
     const { open, main, more, count, rest } = splitGroup(group)
+    // One row under what is shown: "Show more (n)" while closed; while open, "Show n more" (if any are left) and "Show less".
     return [
       ...nestStartedSessions(main),
-      ...(count ? [{ button: 'toggle' as const, open, count }] : []),
       ...nestStartedSessions(more),
-      ...(rest ? [{ button: 'next' as const, open, count: Math.min(rest, MORE_STEP) }] : []),
+      ...(count ? [{ button: 'foot' as const, open, count, rest, next: Math.min(rest, MORE_STEP) }] : []),
     ]
   })
   const visibleSessionRows = groupRows.flatMap((rows) => rows.flatMap((row) => 'session' in row ? [row.session.id] : []))
@@ -844,8 +844,14 @@ function SidebarLists(props: {
               // Those asleep are behind this, as a project's quiet sessions are.
               if (!w) return (
                 <li key="more" className="more-sessions">
-                  <button type="button" aria-expanded={sleepingOpen} onClick={() => toggleFolded('open:wb-asleep')}>
+                  <button type="button" aria-expanded={sleepingOpen} onClick={(event) => {
+                    const button = event.currentTarget
+                    toggleFolded('open:wb-asleep')
+                    // Closing pulls the button up; keep it in sight.
+                    if (sleepingOpen) requestAnimationFrame(() => button.scrollIntoView({ block: 'nearest' }))
+                  }}>
                     {sleepingOpen ? t('Show less') : t('Show more ({n})', { n: asleepCount })}
+                    <ArrowIcon up={sleepingOpen} />
                   </button>
                 </li>
               )
@@ -1103,20 +1109,36 @@ function SidebarLists(props: {
                       {groupRows[index]!.map((row) => {
                         if ('button' in row) {
                           return (
-                            <li key={`more:${row.button}`} className="more-sessions">
+                            <li key="more" className="more-sessions">
+                              {row.open && row.rest > 0 && (
+                                <button
+                                  key="next"
+                                  type="button"
+                                  onClick={(event) => {
+                                    // The button goes when nothing is left; the focus moves to "Show less" and stays on the list.
+                                    if (row.next >= row.rest) event.currentTarget.parentElement?.querySelector<HTMLButtonElement>('button[aria-expanded]')?.focus()
+                                    setMoreShown((previous) => ({ ...previous, [g.key]: (previous[g.key] ?? 0) + MORE_STEP }))
+                                  }}
+                                >
+                                  {t('Show {n} more', { n: row.next })}
+                                  <ArrowIcon />
+                                </button>
+                              )}
                               <button
+                                key="toggle"
                                 type="button"
-                                aria-expanded={row.button === 'toggle' ? row.open : undefined}
-                                onClick={() => {
-                                  if (row.button === 'next') setMoreShown((previous) => ({ ...previous, [g.key]: (previous[g.key] ?? 0) + MORE_STEP }))
-                                  else {
-                                    // Closed, it opens at the first ten again.
-                                    setMoreShown(({ [g.key]: _shown, ...others }) => others)
-                                    toggleFolded(`open:more:${g.key}`)
-                                  }
+                                aria-expanded={row.open}
+                                onClick={(event) => {
+                                  const button = event.currentTarget
+                                  // Closed, it opens at the first ten again.
+                                  setMoreShown(({ [g.key]: _shown, ...others }) => others)
+                                  toggleFolded(`open:more:${g.key}`)
+                                  // Closing pulls the button up; keep it in sight.
+                                  if (row.open) requestAnimationFrame(() => button.scrollIntoView({ block: 'nearest' }))
                                 }}
                               >
-                                {row.button === 'next' ? t('Show {n} more', { n: row.count }) : row.open ? t('Show less') : t('Show more ({n})', { n: row.count })}
+                                {row.open ? t('Show less') : t('Show more ({n})', { n: row.count })}
+                                <ArrowIcon up={row.open} />
                               </button>
                             </li>
                           )
