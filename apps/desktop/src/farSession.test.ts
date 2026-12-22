@@ -3,14 +3,14 @@
 
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
-const { KEEP_FILES, SAY_ENV, keepFarFilesOf, putFarFiles, readFarEnv } = await import('./main/farSession.ts')
+const { KEEP_FILES, SAY_ENV, farEnv, keepFarFilesOf, putFarFiles, readFarEnv } = await import('./main/farSession.ts')
 type StartFar = import('./main/farParts.ts').StartFar
 
 test('what the machine is told to run passes through any shell inside single quotes', () => {
@@ -37,12 +37,27 @@ test('a shell that does not start leaves the plain environment, and nothing leav
   assert.equal(readFarEnv('This account is not available.'), null)
 })
 
+/** Programs started here, in place of the machine. */
+const here = (env = process.env): StartFar => ([file, ...args]) => {
+  const child = spawn(file!, args, { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+  return { input: child.stdin, output: child.stdout, errors: child.stderr, ended: new Promise((done) => child.on('close', (code) => done({ code }))), stop: () => void child.kill() }
+}
+
+test('startup files that never end are given up, and the plain environment taken', { skip: process.platform === 'win32' && 'for a Unix shell', timeout: 30_000 }, async () => {
+  const home = mkdtempSync(join(tmpdir(), 'oyakata-far-home-'))
+  try {
+    for (const name of ['.bash_profile', '.zprofile', '.profile']) writeFileSync(join(home, name), 'sleep 300\n')
+    const env = await farEnv(here({ PATH: process.env.PATH, HOME: home, NOTE: 'plain' }), { node: process.execPath }, 1000)
+    assert.equal(env.NOTE, 'plain')
+    assert.equal(env.HOME, home)
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
 test("sessions' files are written for their user only, and go with the sessions", async () => {
   const data = mkdtempSync(join(tmpdir(), 'oyakata-far-files-')).replaceAll('\\', '/')
-  const start: StartFar = ([file, ...args]) => {
-    const child = spawn(file!, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
-    return { input: child.stdin, output: child.stdout, errors: child.stderr, ended: new Promise((done) => child.on('close', (code) => done({ code }))), stop: () => void child.kill() }
-  }
+  const start = here()
   const far = { node: process.execPath, data }
   try {
     const folder = await putFarFiles(start, far, 'one', { 'settings.json': { text: '{"a":"é"}' }, 'relay.sh': { text: '#!/bin/sh\n', run: true } })

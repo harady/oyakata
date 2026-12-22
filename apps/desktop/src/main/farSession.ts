@@ -7,15 +7,22 @@ import { QUIET_MS, runFar, told, type FarReady, type StartFar } from './farParts
 const MARK = 'oyakata env'
 
 /**
- * Prints the environment of the person's own shell there, started as a terminal starts it
- * (interactive and as a login shell: what adds an agent's folder to PATH may be in the startup file of
- * either), then the plain one, should the shell not start or not end. As farParts.ts's: nothing in
- * it that a shell reads inside single quotes.
+ * Prints the plain environment there, then that of the person's own shell, started as a terminal
+ * starts it (interactive and as a login shell: what adds an agent's folder to PATH may be in the
+ * startup file of either). For Node, with how long the shell may take. The shell gets a session of
+ * its own: an interactive one that finds a terminal it is not at the front of, as in WSL, waits for its
+ * turn there without end. As farParts.ts's: nothing in it that a shell reads inside single quotes.
  */
 export const SAY_ENV =
-  's=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f7); s=${s:-${SHELL:-/bin/sh}}; t=; if command -v timeout >/dev/null; then t="timeout 20"; fi; ' +
-  `$t "$s" -i -l -c "echo; echo ${MARK} shell; /usr/bin/env -0; echo; echo ${MARK} end" 2>/dev/null; ` +
-  `echo; echo ${MARK} plain; env -0; echo; echo ${MARK} end`
+  'const {spawn}=require("node:child_process");let shell="";try{shell=require("node:os").userInfo().shell||""}catch{}' +
+  `const say=(name,text)=>process.stdout.write(["","${MARK} "+name,text,"${MARK} end",""].join(String.fromCharCode(10)));` +
+  'say("plain",Object.entries(process.env).map(([k,v])=>k+"="+v).join(String.fromCharCode(0)));' +
+  `const c=spawn(shell||process.env.SHELL||"/bin/sh",["-i","-l","-c","echo; echo ${MARK} shell; /usr/bin/env -0; echo; echo ${MARK} end"],{stdio:["ignore","inherit","ignore"],detached:true});` +
+  'const timer=setTimeout(()=>{try{process.kill(-c.pid,"SIGKILL")}catch{}},Number(process.argv[1]));' +
+  'c.on("error",()=>clearTimeout(timer));c.on("exit",()=>clearTimeout(timer))'
+
+/** How long the shell's startup files may take. */
+const SHELL_MS = 20_000
 
 /** Of the shell itself, of the terminal it has not, and of the connection it was asked through, which is gone by the time a session runs. */
 const LEAVE = new Set(['_', 'SHLVL', 'PWD', 'OLDPWD', 'TERM', 'SSH_CONNECTION', 'SSH_CLIENT', 'SSH_TTY', 'SSH_ORIGINAL_COMMAND', 'WSL_INTEROP'])
@@ -49,8 +56,8 @@ export function readFarEnv(said: string): Record<string, string> | null {
  * The environment the person's programs have on a machine, for a session's program started there
  * without a shell. Startup files can take seconds: asked for once for each connection.
  */
-export async function farEnv(start: StartFar, quietMs = QUIET_MS): Promise<Record<string, string>> {
-  const said = await runFar(start, ['sh', '-c', SAY_ENV], null, quietMs)
+export async function farEnv(start: StartFar, far: Pick<FarReady, 'node'>, shellMs = SHELL_MS): Promise<Record<string, string>> {
+  const said = await runFar(start, [far.node, '-e', SAY_ENV, String(shellMs)], null, shellMs + QUIET_MS)
   const env = readFarEnv(said.said)
   if (!env) throw new Error(`The environment there could not be read: ${told(said)}`)
   return env
