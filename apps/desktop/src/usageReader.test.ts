@@ -1,0 +1,201 @@
+import assert from 'node:assert/strict'
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { zstdCompressSync } from 'node:zlib'
+import {
+  emptyUsageCache,
+  listUsageRecords,
+  readUsageRecord,
+  tidyUsageCache,
+  usageBucket,
+  usageBySession,
+  usageFolderName,
+  usageRecordChanged,
+  USAGE_HOURS_MS,
+  USAGE_KEEP_MS,
+  type UsageReadCache,
+  type UsagePace,
+} from './main/usageReader.ts'
+
+const SESSION = '11111111-2222-4333-8444-555555555555'
+const THREAD = '019cc17a-f965-7fa2-a767-b2970a6a71af'
+const NOW = Date.parse('2026-12-20T12:30:00.000Z')
+const fast: UsagePace = { bytesPerSecond: 1e12, stopped: () => false }
+
+const reply = (id: string, at: string, output = 10) =>
+  JSON.stringify({ type: 'assistant', timestamp: at, cwd: '/work/api', message: { id, model: 'claude-opus-5-5', usage: { input_tokens: 1, cache_read_input_tokens: 100, output_tokens: output } } }) + '\n'
+const codexCount = (total: number, input: number, at: string) =>
+  JSON.stringify({ timestamp: at, type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: total }, last_token_usage: { input_tokens: input, cached_input_tokens: 0, output_tokens: 1 } } } }) + '\n'
+const codexStart = JSON.stringify({ timestamp: '2026-12-20T09:00:00.000Z', type: 'session_meta', payload: { cwd: '/work/docs', model: 'gpt-6.3-astra' } }) + '\n'
+
+function homes() {
+  const root = mkdtempSync(join(tmpdir(), 'oyakata-usage-'))
+  const claude = join(root, 'claude')
+  const codex = join(root, 'codex')
+  const project = join(claude, 'projects', '-work-api')
+  mkdirSync(join(project, SESSION, 'subagents'), { recursive: true })
+  mkdirSync(join(codex, 'sessions', '2026', '12', '20'), { recursive: true })
+  return { root, claude, codex, project, done: () => rmSync(root, { recursive: true, force: true }) }
+}
+
+async function readAll(h: ReturnType<typeof homes>, cache: UsageReadCache, pace = fast) {
+  for (const file of await listUsageRecords({ claude: [h.claude], codex: [h.codex] }, 0)) {
+    if (usageRecordChanged(file, cache.records[file.key])) cache.records[file.key] = await readUsageRecord(file, cache.records[file.key], pace, NOW)
+  }
+  return cache
+}
+
+const outputOf = (cache: UsageReadCache, session: string) => {
+  const s = usageBySession(cache, 0).find((x) => x.session === session)
+  return s && Object.values(s.models).reduce((n, t) => n + t.output, 0)
+}
+
+test('a conversation and its subagents count as one, each reply once', async () => {
+  const h = homes()
+  try {
+    writeFileSync(join(h.project, SESSION + '.jsonl'), reply('m1', '2026-12-20T10:00:00Z') + reply('m1', '2026-12-20T10:00:00Z') + reply('m2', '2026-12-20T11:00:00Z'))
+    writeFileSync(join(h.project, SESSION, 'subagents', 'agent-a.jsonl'), reply('s1', '2026-12-20T10:30:00Z', 5))
+    const cache = await readAll(h, emptyUsageCache())
+    const [s] = usageBySession(cache, 0)
+    assert.equal(s?.session, SESSION)
+    assert.equal(s?.cwd, '/work/api')
+    assert.equal(usageFolderName(s?.cwd), 'api')
+    assert.equal(s?.models['claude-opus-5-5']?.calls, 3)
+    assert.equal(outputOf(cache, SESSION), 25)
+    assert.equal(s?.lastAt, Date.parse('2026-12-20T11:00:00Z'))
+  } finally {
+    h.done()
+  }
+})
+
+test('a record read before is read on from where it was; a line still being written waits', async () => {
+  const h = homes()
+  try {
+    const file = join(h.project, SESSION + '.jsonl')
+    const half = reply('m2', '2026-12-20T11:00:00Z')
+    writeFileSync(file, reply('m1', '2026-12-20T10:00:00Z') + half.slice(0, 40))
+    const cache = await readAll(h, emptyUsageCache())
+    assert.equal(outputOf(cache, SESSION), 10)
+    appendFileSync(file, half.slice(40) + reply('m1', '2026-12-20T10:00:00Z'))
+    await readAll(h, cache)
+    assert.equal(outputOf(cache, SESSION), 20, 'the second reply once whole; the first not again')
+    // Nothing changed: not read again.
+    const [listed] = await listUsageRecords({ claude: [h.claude], codex: [] }, 0)
+    assert.equal(usageRecordChanged(listed!, cache.records[listed!.key]), false)
+    // Written anew, shorter: read from its start.
+    writeFileSync(file, reply('m9', '2026-12-20T10:00:00Z', 1))
+    await readAll(h, cache)
+    assert.equal(outputOf(cache, SESSION), 1)
+  } finally {
+    h.done()
+  }
+})
+
+test('Codex: counted when its total moves; packed, it is the same record, read on where it was', async () => {
+  const h = homes()
+  try {
+    const name = `rollout-2026-12-20T09-00-00-${THREAD}.jsonl`
+    const plain = join(h.codex, 'sessions', '2026', '12', '20', name)
+    const head = codexStart + codexCount(10, 10, '2026-12-20T09:01:00Z') + codexCount(10, 10, '2026-12-20T09:01:00Z')
+    writeFileSync(plain, head)
+    const cache = await readAll(h, emptyUsageCache())
+    let [s] = usageBySession(cache, 0)
+    assert.equal(s?.session, THREAD)
+    assert.equal(s?.cwd, '/work/docs')
+    assert.equal(s?.models['gpt-6.3-astra']?.input, 10)
+    // Codex packs it, with one more request in it.
+    const whole = head + codexCount(30, 20, '2026-12-20T09:02:00Z')
+    writeFileSync(plain + '.zst', zstdCompressSync(Buffer.from(whole)))
+    rmSync(plain)
+    await readAll(h, cache)
+    ;[s] = usageBySession(cache, 0)
+    assert.equal(s?.models['gpt-6.3-astra']?.input, 30)
+    assert.equal(Object.keys(cache.records).length, 1)
+  } finally {
+    h.done()
+  }
+})
+
+test('Codex: unpacked and packed both there, the unpacked one is read', async () => {
+  const h = homes()
+  try {
+    const plain = join(h.codex, 'sessions', '2026', '12', '20', `rollout-2026-12-20T09-00-00-${THREAD}.jsonl`)
+    writeFileSync(plain, codexStart)
+    writeFileSync(plain + '.zst', zstdCompressSync(Buffer.from(codexStart)))
+    const listed = await listUsageRecords({ claude: [], codex: [h.codex] }, 0)
+    assert.deepEqual(listed.map((f) => f.packed), [false])
+  } finally {
+    h.done()
+  }
+})
+
+test('records changed before `since` are not listed; the newest comes first', async () => {
+  const h = homes()
+  try {
+    const old = join(h.project, 'aaaaaaaa-2222-4333-8444-555555555555.jsonl')
+    const recent = join(h.project, SESSION + '.jsonl')
+    writeFileSync(old, reply('o', '2026-10-01T00:00:00Z'))
+    writeFileSync(recent, reply('r', '2026-12-20T00:00:00Z'))
+    utimesSync(old, new Date('2026-10-01T00:00:00Z'), new Date('2026-10-01T00:00:00Z'))
+    const since = statSync(recent).mtimeMs - 1000
+    assert.deepEqual((await listUsageRecords({ claude: [h.claude], codex: [] }, since)).map((f) => f.session), [SESSION])
+  } finally {
+    h.done()
+  }
+})
+
+test('stopped, a record is read on next time from as far as it got', async () => {
+  const h = homes()
+  try {
+    let lines = ''
+    for (let i = 0; i < 3000; i++) lines += reply('m' + i, '2026-12-20T10:00:00Z', 1)
+    writeFileSync(join(h.project, SESSION + '.jsonl'), lines)
+    let pieces = 0
+    const cache = await readAll(h, emptyUsageCache(), { bytesPerSecond: 1e12, stopped: () => ++pieces > 1 })
+    const part = outputOf(cache, SESSION)!
+    assert.ok(part > 0 && part < 3000, String(part))
+    await readAll(h, cache)
+    assert.equal(outputOf(cache, SESSION), 3000)
+  } finally {
+    h.done()
+  }
+})
+
+test('reading keeps to its pace', async () => {
+  const h = homes()
+  try {
+    let lines = ''
+    for (let i = 0; i < 200; i++) lines += reply('m' + i, '2026-12-20T10:00:00Z', 1)
+    writeFileSync(join(h.project, SESSION + '.jsonl'), lines)
+    const started = Date.now()
+    await readAll(h, emptyUsageCache(), { bytesPerSecond: lines.length * 4, stopped: () => false })
+    assert.ok(Date.now() - started >= 200, 'a quarter of a second at the least')
+  } finally {
+    h.done()
+  }
+})
+
+test('hours become days after two days, and what is older than kept goes', () => {
+  const hour = (h: number) => NOW - h * 3_600_000
+  assert.equal(usageBucket(hour(1), NOW) % 3_600_000, 0)
+  const old = usageBucket(hour(50), NOW)
+  assert.equal(new Date(old).getHours(), 0, 'the start of its day')
+  const t = [1, 0, 0, 0, 2, 0, 1] as [number, number, number, number, number, number, number]
+  const cache: UsageReadCache = {
+    version: 1,
+    records: {
+      a: { vendor: 'claude', session: 's', offset: 1, size: 1, mtimeMs: NOW, used: { [usageBucket(hour(50), hour(50))]: { m: t }, [usageBucket(hour(51), hour(51))]: { m: t }, [usageBucket(hour(1), NOW)]: { m: t } } },
+      gone: { vendor: 'claude', session: 'g', offset: 1, size: 1, mtimeMs: NOW - USAGE_KEEP_MS - 1, used: { [NOW - USAGE_KEEP_MS - 1]: { m: t } } },
+    },
+  }
+  tidyUsageCache(cache, NOW)
+  assert.equal(cache.records.gone, undefined)
+  const used = cache.records.a!.used
+  const days = Object.keys(used).filter((k) => NOW - Number(k) >= USAGE_HOURS_MS)
+  assert.equal(days.length, new Date(hour(50)).getDate() === new Date(hour(51)).getDate() ? 1 : 2)
+  assert.equal(Object.values(used).reduce((n, m) => n + m.m![4], 0), 6, 'nothing lost')
+  // From an hour ago: only the last hour.
+  assert.equal(usageBySession(cache, hour(2))[0]?.models.m?.output, 2)
+})

@@ -1,0 +1,277 @@
+// What each conversation on this computer used, counted from the records Claude Code and Codex keep
+// (see usageCount.ts in core), for the usage breakdown. Read only when the breakdown is open, off the
+// main process (usageWorker.ts), newest record first and at a set pace.
+//
+// What was read is remembered, record by record: how far it was read, and what it used in each hour
+// (in each day, once older than two days). A record read before is read again only from where it was
+// left, so after the first time only what is new is read. Counts only: what was said is never kept,
+// and nothing of it is sent anywhere.
+
+import { createReadStream } from 'node:fs'
+import { readdir, stat } from 'node:fs/promises'
+import { basename, join } from 'node:path'
+import { createZstdDecompress } from 'node:zlib'
+import {
+  addTokens,
+  ClaudeRecordCounter,
+  CodexRecordCounter,
+  noTokens,
+  recordCwd,
+  type CodexCounterState,
+  type UsageRequest,
+  type UsageTokens,
+} from '@oyakata/core'
+
+export type UsageVendor = 'claude' | 'codex'
+
+/** One record, as found on disk. */
+export interface UsageRecordFile {
+  /** Names the record whatever folder or form it is in now: Codex moves and packs old ones. */
+  key: string
+  path: string
+  vendor: UsageVendor
+  /** The conversation's ID with its agent (a subagent's record: the conversation that started it). */
+  session: string
+  size: number
+  mtimeMs: number
+  /** Packed (Codex's `.jsonl.zst`): its size on disk is not how far it reads. */
+  packed: boolean
+}
+
+/** Tokens as kept: input, 5-minute and 1-hour cache writes, cache reads, output, web searches, requests. */
+export type KeptTokens = [number, number, number, number, number, number, number]
+
+/** What one record holds, as far as it was read. */
+export interface UsageRecordRead {
+  vendor: UsageVendor
+  session: string
+  cwd?: string
+  /** Bytes read, in the record's unpacked form, to the end of its last whole line. */
+  offset: number
+  /** The record's size and time when it was read last; a packed one's size is that on disk. */
+  size: number
+  mtimeMs: number
+  /** Claude Code: the replies last seen, to count each once; Codex: where its counting was. */
+  recent?: string[]
+  codex?: CodexCounterState
+  /** When it was last used, in milliseconds since the epoch. */
+  lastAt?: number
+  /** Start of the hour, or of the day once older, in milliseconds → model → tokens. */
+  used: Record<string, Record<string, KeptTokens>>
+}
+
+export interface UsageReadCache {
+  version: 1
+  records: Record<string, UsageRecordRead>
+}
+
+export const emptyUsageCache = (): UsageReadCache => ({ version: 1, records: {} })
+
+/** How long what was counted is kept: longer than the longest time shown, and than Claude Code keeps its records (30 days by default). */
+export const USAGE_KEEP_MS = 90 * 24 * 3_600_000
+/** Hours are kept as hours this long; after it, as days. */
+export const USAGE_HOURS_MS = 48 * 3_600_000
+/** How fast records are read, at most, in bytes a second. */
+export const USAGE_READ_BYTES_PER_SECOND = 32 * 1024 * 1024
+
+const HOUR_MS = 3_600_000
+const CODEX_ID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl(\.zst)?$/
+
+async function entries(dir: string): Promise<import('node:fs').Dirent[]> {
+  try {
+    return await readdir(dir, { withFileTypes: true })
+  } catch {
+    return []
+  }
+}
+
+/** The records changed since `since`, of every folder given, newest first. */
+export async function listUsageRecords(homes: { claude: readonly string[]; codex: readonly string[] }, since: number): Promise<UsageRecordFile[]> {
+  const found: UsageRecordFile[] = []
+  const add = async (path: string, key: string, vendor: UsageVendor, session: string, packed = false) => {
+    try {
+      const s = await stat(path)
+      if (s.isFile() && s.mtimeMs >= since) found.push({ key, path, vendor, session, size: s.size, mtimeMs: s.mtimeMs, packed })
+    } catch {
+      // Gone since it was listed.
+    }
+  }
+  for (const home of homes.claude) {
+    const projects = join(home, 'projects')
+    for (const folder of await entries(projects)) {
+      if (!folder.isDirectory()) continue
+      const dir = join(projects, folder.name)
+      for (const e of await entries(dir)) {
+        if (e.isFile() && e.name.endsWith('.jsonl')) {
+          const session = e.name.slice(0, -'.jsonl'.length)
+          await add(join(dir, e.name), `claude:${home}:${folder.name}/${e.name}`, 'claude', session)
+        } else if (e.isDirectory()) {
+          // A conversation's subagents, each in a record of its own.
+          for (const sub of await entries(join(dir, e.name, 'subagents'))) {
+            if (sub.isFile() && sub.name.endsWith('.jsonl')) await add(join(dir, e.name, 'subagents', sub.name), `claude:${home}:${folder.name}/${e.name}/${sub.name}`, 'claude', e.name)
+          }
+        }
+      }
+    }
+  }
+  for (const home of homes.codex) {
+    // The same conversation may be there unpacked and packed both for a moment: the unpacked one.
+    const records = new Map<string, { path: string; id: string; packed: boolean }>()
+    const walk = async (dir: string, depth: number): Promise<void> => {
+      for (const e of await entries(dir)) {
+        if (e.isDirectory() && depth < 4) await walk(join(dir, e.name), depth + 1)
+        const id = e.isFile() && e.name.startsWith('rollout-') ? CODEX_ID.exec(e.name) : null
+        if (!id) continue
+        const key = `codex:${home}:${id[1]}`
+        if (!records.get(key) || records.get(key)!.packed) records.set(key, { path: join(dir, e.name), id: id[1]!, packed: !!id[2] })
+      }
+    }
+    await walk(join(home, 'sessions'), 0)
+    await walk(join(home, 'archived_sessions'), 0)
+    for (const [key, r] of records) await add(r.path, key, 'codex', r.id, r.packed)
+  }
+  return found.sort((a, b) => b.mtimeMs - a.mtimeMs)
+}
+
+/** Whether a record is to be read (again): new, grown or changed since it was read. */
+export function usageRecordChanged(file: UsageRecordFile, read: UsageRecordRead | undefined): boolean {
+  return !read || read.size !== file.size || read.mtimeMs !== file.mtimeMs
+}
+
+/** The start of the hour `at` is in, or of its day (here) once older than USAGE_HOURS_MS. */
+export function usageBucket(at: number, now: number): number {
+  if (now - at < USAGE_HOURS_MS) return at - (at % HOUR_MS)
+  const day = new Date(at)
+  day.setHours(0, 0, 0, 0)
+  return day.getTime()
+}
+
+const keep = (t: UsageTokens): KeptTokens => [t.input, t.cacheWrite5m, t.cacheWrite1h, t.cacheRead, t.output, t.webSearches, t.calls]
+export const keptTokens = (k: KeptTokens): UsageTokens => ({ input: k[0], cacheWrite5m: k[1], cacheWrite1h: k[2], cacheRead: k[3], output: k[4], webSearches: k[5], calls: k[6] })
+
+function noteRequest(read: UsageRecordRead, request: UsageRequest, now: number): void {
+  const at = Date.parse(request.at)
+  if (!Number.isFinite(at) || now - at > USAGE_KEEP_MS) return
+  const bucket = (read.used[usageBucket(at, now)] ??= {})
+  const was = bucket[request.model]
+  bucket[request.model] = keep(addTokens(was ? keptTokens(was) : noTokens(), request.tokens))
+  if (!read.lastAt || at > read.lastAt) read.lastAt = at
+}
+
+/** Holds reading to `bytesPerSecond`, and says whether to stop. */
+export interface UsagePace {
+  bytesPerSecond: number
+  stopped(): boolean
+}
+
+/**
+ * Reads a record on from where it was read before (all of it, when it is new or was written anew),
+ * at the pace given; the record as now read. Stopped, it is as far as it got.
+ */
+export async function readUsageRecord(file: UsageRecordFile, before: UsageRecordRead | undefined, pace: UsagePace, now = Date.now()): Promise<UsageRecordRead> {
+  // Smaller than it was read: written anew. A packed one is the same record, read on in its unpacked form.
+  const fresh = !before || (!file.packed && file.size < before.offset)
+  const read: UsageRecordRead = fresh
+    ? { vendor: file.vendor, session: file.session, offset: 0, size: 0, mtimeMs: 0, used: {} }
+    : { ...before, used: structuredClone(before.used) }
+  const claude = file.vendor === 'claude' ? new ClaudeRecordCounter(read.recent) : null
+  const codex = file.vendor === 'codex' ? new CodexRecordCounter(read.codex) : null
+  const source = file.packed ? createReadStream(file.path).pipe(createZstdDecompress()) : createReadStream(file.path, { start: read.offset })
+  let skip = file.packed ? read.offset : 0
+  let rest: Buffer = Buffer.alloc(0)
+  const started = Date.now()
+  let taken = 0
+  let stopped = false
+  try {
+    for await (const piece of source as AsyncIterable<Buffer>) {
+      if (pace.stopped()) {
+        stopped = true
+        break
+      }
+      let chunk = piece
+      if (skip > 0) {
+        const n = Math.min(skip, chunk.length)
+        skip -= n
+        chunk = chunk.subarray(n)
+        if (!chunk.length) continue
+      }
+      const all = rest.length ? Buffer.concat([rest, chunk]) : chunk
+      let from = 0
+      for (let end = all.indexOf(10); end !== -1; end = all.indexOf(10, from)) {
+        const line = all.toString('utf8', from, end)
+        read.cwd ??= recordCwd(line)
+        const request = claude ? claude.line(line) : codex!.line(line)
+        if (request) noteRequest(read, request, now)
+        read.offset += end + 1 - from
+        from = end + 1
+      }
+      rest = all.subarray(from)
+      taken += chunk.length
+      const ahead = (taken / pace.bytesPerSecond) * 1000 - (Date.now() - started)
+      if (ahead > 0) await new Promise((r) => setTimeout(r, ahead))
+    }
+  } finally {
+    ;(source as NodeJS.ReadableStream & { destroy?: () => void }).destroy?.()
+  }
+  if (claude) read.recent = claude.remembered()
+  if (codex) read.codex = codex.state()
+  // Read to its end: not again till it changes. Stopped short: read on next time.
+  if (!stopped) {
+    read.size = file.size
+    read.mtimeMs = file.mtimeMs
+  }
+  return read
+}
+
+/** Puts hours older than USAGE_HOURS_MS into their days, and leaves out what is older than USAGE_KEEP_MS and records with nothing left. */
+export function tidyUsageCache(cache: UsageReadCache, now: number): UsageReadCache {
+  for (const [key, read] of Object.entries(cache.records)) {
+    const used: UsageRecordRead['used'] = {}
+    for (const [start, models] of Object.entries(read.used)) {
+      const at = Number(start)
+      if (now - at > USAGE_KEEP_MS) continue
+      const bucket = (used[usageBucket(at, now)] ??= {})
+      for (const [model, k] of Object.entries(models)) {
+        const was = bucket[model]
+        bucket[model] = was ? keep(addTokens(keptTokens(was), keptTokens(k))) : k
+      }
+    }
+    read.used = used
+    if (!Object.keys(used).length && now - read.mtimeMs > USAGE_KEEP_MS) delete cache.records[key]
+  }
+  return cache
+}
+
+/** What one conversation used in a time. */
+export interface SessionUsage {
+  vendor: UsageVendor
+  /** The conversation's ID with its agent. */
+  session: string
+  cwd?: string
+  lastAt?: number
+  /** Model (and how it was priced) → tokens. */
+  models: Record<string, UsageTokens>
+}
+
+/**
+ * What each conversation used from `from` on: each hour or day that starts then or later. Older than
+ * two days, only whole days are known, so a time longer than that is to start at the start of a day.
+ */
+export function usageBySession(cache: UsageReadCache, from: number): SessionUsage[] {
+  const sessions = new Map<string, SessionUsage>()
+  for (const read of Object.values(cache.records)) {
+    for (const [start, models] of Object.entries(read.used)) {
+      if (Number(start) < from) continue
+      const key = `${read.vendor}:${read.session}`
+      let s = sessions.get(key)
+      if (!s) sessions.set(key, (s = { vendor: read.vendor, session: read.session, models: {} }))
+      s.cwd ??= read.cwd
+      if (read.lastAt && (!s.lastAt || read.lastAt > s.lastAt)) s.lastAt = read.lastAt
+      for (const [model, k] of Object.entries(models)) s.models[model] = addTokens(s.models[model] ?? noTokens(), keptTokens(k))
+    }
+  }
+  return [...sessions.values()]
+}
+
+/** A short name for where a conversation worked: its folder's last part. */
+export const usageFolderName = (cwd: string | undefined): string => (cwd ? basename(cwd.replace(/[\\/]+$/, '')) : '')
