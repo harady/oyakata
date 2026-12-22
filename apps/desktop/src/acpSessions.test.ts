@@ -372,6 +372,34 @@ function readBackWithMode(id: string, modeOptional: boolean) {
   return { failures, opened }
 }
 
+test('a silent command cut off by a limit does not say it was done, and any reason lets the turn end', () => {
+  const { terminal, sent } = fakeTerminal()
+  const statuses: string[] = []
+  const feed = acpStarted('s_cut', terminal, { vendor: 'antigravity', cwd: '/repo', version: '0.1.0' }, {
+    onSession: () => {}, onStatus: (e) => statuses.push(e.name), onInfo: () => {}, onCommands: () => {}, onFailed: (m) => assert.fail(m),
+  })
+  const answer = (result: unknown) => feed(rpc({ id: sent().at(-1)!.id, result }))
+  const shown = () => {
+    let all: ChatEntry[] = []
+    acpWatch('s_cut', 'page', (entries) => (all = entries))
+    return all
+  }
+  answer({ protocolVersion: 1 })
+  answer({ sessionId: 'acp-1' })
+  feed(rpc({ method: 'session/update', params: { sessionId: 'acp-1', update: { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: '' }] } } }))
+  for (const [stopReason, says] of [['end_turn', /compacted/], ['max_tokens', /cut off/], ['max_turn_requests', /limit of steps/], [['max_tokens'], /compacted/], [{ toString: null }, /compacted/]] as const) {
+    const before = shown().length
+    acpSend('s_cut', '/compact', [])
+    answer({ stopReason })
+    const notices = shown().slice(before).flatMap((i) => (i.kind === 'notice' ? [i.text] : []))
+    assert.equal(notices.length, 1)
+    assert.match(notices[0]!, says)
+    assert.equal(statuses.at(-1), 'Stop')
+  }
+  assert.equal(statuses.filter((n) => n === 'Stop').length, 5)
+  acpEnded('s_cut', terminal)
+})
+
 test('a mode the agent refuses fails the chat when it was chosen', () => {
   const r = readBackWithMode('s_mode_required', false)
   assert.equal(r.failures.length, 1)

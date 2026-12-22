@@ -1854,6 +1854,8 @@ export const ja: Readonly<Record<string, string>> = {
   '{agent} {version} is available.': '{agent} {version} にアップデートできます。',
   'Type this in a terminal:': 'ターミナルで次を入力してください：',
   'Copy command': 'コマンドをコピー',
+  'The reply reached its length limit and was cut off. Ask the agent to continue for the rest.': '返答が長さの上限に達し、途中で切れました。続きが必要なときは、「続けて」と送ってください。',
+  'The agent reached its limit of steps for one turn and stopped. Ask it to continue.': 'エージェントが 1 ターンの手順の上限に達し、止まりました。「続けて」と送ると再開します。',
   Update: 'アップデート',
   'Opens a terminal with the command typed. You press Enter.': '命令を打った状態のターミナルを開きます。Enter はご自分で押してください。',
   'OpenCode is not signed in. Run opencode auth login in a terminal, then try again.': 'OpenCode にサインインしていません。ターミナルで opencode auth login を実行してから、もう一度お試しください。',
