@@ -257,6 +257,8 @@ export interface AppSettings {
   archiveFinishedPullRequests?: true
   /** Leave sessions in worktrees with no branch checked out out of the sidebar. Off unless turned on; only `true` is stored. */
   hideDetachedWorktrees?: true
+  /** Leave the Bots group out of the sidebar. It is shown otherwise, with no bot made yet too. Only `true` is stored. */
+  hideBotsSection?: true
   /** Open web links from desktop chats and terminals in the app by default. */
   browserLinksInApp?: true
   /** What an unmodified click on an HTTP(S) link in a terminal does. Omit for the actions menu. */
@@ -602,6 +604,11 @@ export function editorWordWrap(settings: AppSettings | undefined): boolean {
 /** Whether a session whose pull request is merged or closed is put away by itself (see AppSettings.archiveFinishedPullRequests). */
 export function archivesFinishedPullRequests(settings: AppSettings | undefined): boolean {
   return settings?.archiveFinishedPullRequests === true
+}
+
+/** Whether the sidebar leaves out its Bots group (see AppSettings.hideBotsSection). */
+export function hidesBotsSection(settings: AppSettings | undefined): boolean {
+  return settings?.hideBotsSection === true
 }
 
 /** Whether the sidebar leaves out sessions in worktrees with no branch checked out (see AppSettings.hideDetachedWorktrees). */
@@ -966,6 +973,7 @@ export function updateSettings(
     terminalYenBackslash?: boolean
     archiveFinishedPullRequests?: boolean
     hideDetachedWorktrees?: boolean
+    hideBotsSection?: boolean
     /** Replaces all the chosen keys; empty or missing removes them. */
     shortcutKeys?: ShortcutKeyChoices
     /** Replaces the whole list; empty or missing removes it. */
@@ -1170,6 +1178,10 @@ export function updateSettings(
   if ('hideDetachedWorktrees' in patch) {
     if (patch.hideDetachedWorktrees === true) next.hideDetachedWorktrees = true
     else delete next.hideDetachedWorktrees
+  }
+  if ('hideBotsSection' in patch) {
+    if (patch.hideBotsSection === true) next.hideBotsSection = true
+    else delete next.hideBotsSection
   }
   if ('workbenchSort' in patch) {
     if (patch.workbenchSort === 'recent' || patch.workbenchSort === 'name') next.workbenchSort = patch.workbenchSort
@@ -1496,6 +1508,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.workbenchSort === 'recent' || r.workbenchSort === 'name') settings.workbenchSort = r.workbenchSort
   if (r.archiveFinishedPullRequests === true) settings.archiveFinishedPullRequests = true
   if (r.hideDetachedWorktrees === true) settings.hideDetachedWorktrees = true
+  if (r.hideBotsSection === true) settings.hideBotsSection = true
   const shortcutKeys = validShortcutKeyChoices(r.shortcutKeys)
   if (shortcutKeys) settings.shortcutKeys = shortcutKeys
   const customAgents = validCustomAgents(r.customAgents)

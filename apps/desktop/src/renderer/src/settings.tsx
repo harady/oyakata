@@ -26,6 +26,7 @@ import {
   type UpdateMode,
   type UpdateChannel,
   archivesFinishedPullRequests,
+  hidesBotsSection,
   hidesDetachedWorktrees,
   notificationDelivery,
   cleanBadgeText,
@@ -115,6 +116,7 @@ import type { AppInfo, MemorySnapshot, ProjectTools, UpdateStatus } from '../../
 import { t, tAt } from './i18n'
 import { McpServers } from './mcpServers'
 import { SettingRow, SwitchRow } from './settingRow'
+import { ProjectFoldersSetting } from './projectFoldersSetting'
 import { PlusIcon } from './badges'
 import { KeepAwakeSetting } from './keepAwake'
 import { PhoneGroup } from './mobileSettings'
@@ -166,6 +168,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'browser-profiles': ['Browser profiles', 'Built-in browser'],
     'browser-data': ['Clear browsing data', 'Built-in browser', 'Cookies', 'Cache', 'Site data', 'Browsing history'],
     'usage-visibility': ['Subscription usage', 'Status bar', ...USAGE_VENDORS.map((vendor) => vendorById(vendor).label)],
+    'show-bots': ['Show Bots in the sidebar', 'Bots'],
     notifications: 'Notifications',
     ...(window.oyakata.platform === 'win32' || window.oyakata.platform === 'darwin' ? { 'open-at-login': ['Open at login', 'Startup'] } : {}),
     'keep-awake': 'Keep computer awake',
@@ -189,7 +192,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'branch-prefix': 'Branch prefix',
     'archive-finished-pull-requests': 'Archive when the pull request is finished',
     'hide-detached-worktrees': 'Hide detached worktrees',
-    'repository-preferences': ['Repository preferences', 'Create worktrees from', 'Sidebar badge'],
+    'repository-preferences': ['Repository preferences', 'Create worktrees from', 'Other folders', 'Sidebar badge'],
     'worktree-setup': 'Setup command for new worktrees',
     'github-budget': 'GitHub API budget',
   },
@@ -446,6 +449,10 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
         note={keysForPlatform(t('For JSON, CSS, HTML, JavaScript and TypeScript, with the editor’s own formatters. It formats when you press Ctrl+S or Save; auto save leaves the text as it is.'))}
         checked={props.settings?.editorFormatOnSave === true}
         onChange={(on) => props.update((s) => updateSettings(s, { editorFormatOnSave: on }))} />
+      <SwitchRow {...settingTarget('show-bots')} name={t('Show Bots in the sidebar')}
+        note={t('Shown with no bot made too, so there is a way in. Turn off to hide the group until you make one.')}
+        checked={!hidesBotsSection(props.settings)}
+        onChange={(on) => props.update((s) => updateSettings(s, { hideBotsSection: !on }))} />
       <SettingRow {...settingTarget('usage-visibility')} name={t('Subscription usage')} nameId="usage-visibility-label"
         note={t('Hiding an agent removes it from the bar. Oyakata may still check its usual account’s usage, to keep an active bot within its limit.')}>
         <div className="stepper" role="group" aria-labelledby="usage-visibility-label">
@@ -1024,6 +1031,7 @@ function RepositoryPreferencesSettings(props: { state: AppState; update: Update 
           </select>
         </SettingRow>
       )}
+      <ProjectFoldersSetting state={props.state} folder={folder} update={props.update} />
       <ProjectAgentSettings state={props.state} folder={folder} update={props.update} />
       <SettingRow name={t('Sidebar badge')} htmlFor="sidebar-project-badge">
         <div className="stepper">

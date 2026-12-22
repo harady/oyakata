@@ -165,7 +165,7 @@ function load(): void {
 
 function isEntry(v: unknown): v is BotInboxEntry {
   const e = v as Partial<BotInboxEntry> | null
-  return !!e && typeof e.at === 'number' && (e.kind === 'report' || e.kind === 'mail' || e.kind === 'item') && typeof e.text === 'string'
+  return !!e && typeof e.at === 'number' && (e.kind === 'report' || e.kind === 'mail' || e.kind === 'item' || e.kind === 'schedule') && typeof e.text === 'string'
 }
 
 function save(): void {
@@ -228,13 +228,14 @@ export function botTakes(to: string, entry: Omit<BotInboxEntry, 'at'>): Bot | nu
 }
 
 /** Keeps something for a bot, to be given with the rest; nothing when there is no such bot (removed). */
-export function tellBot(botId: string, entry: Omit<BotInboxEntry, 'at'>): void {
-  if (!parts?.bots().some((b) => b.id === botId)) return
+export function tellBot(botId: string, entry: Omit<BotInboxEntry, 'at'>): boolean {
+  if (!parts?.bots().some((b) => b.id === botId)) return false
   const k = keptOf(botId)
   k.inbox = [...k.inbox, { ...entry, at: Date.now() }].slice(-INBOX_MAX)
   save()
   parts?.changed()
   void tick()
+  return true
 }
 
 /** The bot a session is a conversation of: the one with the person, its work conversation, or the last of these while a new one is made ready. */
@@ -378,9 +379,13 @@ export async function tick(now = Date.now()): Promise<void> {
     const owed = owedTo(bot.id)
     const kNow = owed.length ? keptOf(bot.id) : kept.get(bot.id)
     if (!kNow || kNow.inbox.length + owed.length === 0 || waking.has(bot.id)) continue
+    // What the person asked for, or a schedule says is due now.
+    const urgent = [...owed, ...kNow.inbox.filter((e) => e.kind === 'schedule')]
     const decision = botWakeDecision({
       now,
       firstAt: Math.min(...[...kNow.inbox, ...owed].map((e) => e.at)),
+      // What the person asked for (an item taken up from its suggestion) does not wait as long.
+      ...(urgent.length ? { urgentAt: Math.min(...urgent.map((e) => e.at)) } : {}),
       wakes: wakesToday(kNow.wakes, now),
       allowed: wakesAllowedToday(bot.limits, kNow.extra, now),
       limits: bot.limits,

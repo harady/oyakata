@@ -13,6 +13,10 @@ import {
   shellLaunch,
   windowsShellPreset,
   trustFolder,
+  otherProjectFolders,
+  placeName,
+  aboutFolder,
+  viewableFolders,
   type WindowsShellPreset,
   quickCommandsFor,
   setQuickCommand,
@@ -210,7 +214,7 @@ import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
 import { MediaViewer } from './mediaViewer'
 import { RequestedChangeContext } from './requestedChange'
-import { RightSidebar, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
+import { ALL_FOLDERS, RightSidebar, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
 import { hasFileEdits, setEditorFinalNewline, setEditorFormatter } from './editorDocument'
 import { formattingChanges } from './editorFormat'
 import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
@@ -227,7 +231,7 @@ import { Sidebar } from './sidebar'
 import { LayoutView, markPanesShown, Pane } from './pane'
 import { setUpWorktree } from './appHooks/setUpWorktree'
 import { useGoneFolders } from './appHooks/useGoneFolders'
-import { usePullRequests } from './appHooks/usePullRequests'
+import { usePullRequests, type RepositoryPullRequest } from './appHooks/usePullRequests'
 import { useHeldRelease } from './appHooks/useHeldRelease'
 import { useScheduledStarts } from './appHooks/useScheduledStarts'
 import { usePhoneActs } from './appHooks/usePhoneActs'
@@ -474,7 +478,7 @@ export function App() {
     [update],
   )
   const { folderGone, setGoneFolders } = useGoneFolders(state)
-  const { setPulls, pullRequestOf, checksOf, readChecks } = usePullRequests(state, stateRef)
+  const { setPulls, pullRequestOf, pullRequestsOf, checksOf, checksAt, readChecks } = usePullRequests(state, stateRef)
   // Each session's status, as where it runs keeps it. What a change calls for (unread, the
   // computer's notification, "Last updated") is decided by the main process (see main/attention.ts).
   useEffect(() => terminals.onStatus((id, status) => setStatuses((prev) => ({ ...prev, [id]: status }))), [])
@@ -692,6 +696,13 @@ export function App() {
     }
   }, [])
   usePhoneActs(stateRef)
+  // The folder each session's side panel shows, when it is not the session's own: another of its project's.
+  const [sideFolders, setSideFolders] = useState<ReadonlyMap<string, string>>(() => new Map())
+  const showFolderBeside = (sessionId: string, folder: string) => setSideFolders((now) => new Map(now).set(sessionId, folder))
+  // A change it was asked to show (`oyakata`) is in the session's own folder: that is shown again.
+  useEffect(() => {
+    if (cliChanges.size) setSideFolders((now) => (([...cliChanges.keys()].some((id) => now.has(id))) ? new Map([...now].filter(([id]) => !cliChanges.has(id))) : now))
+  }, [cliChanges])
   useCliRequests(stateRef, update, setCliChanges, botConversations)
   const { claudeNamesRef } = useAgentNames(state, update)
 
@@ -753,7 +764,7 @@ export function App() {
   }, [shown, update])
 
   const archiveFinishedRef = useRef<(sessions: Session[]) => void>(() => {})
-  useArchiveFinishedPullRequests({ enabled: archivesFinishedPullRequests(state?.settings), sessions: state?.sessions, pullRequestOf, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking, archive: (sessions) => archiveFinishedRef.current(sessions) })
+  useArchiveFinishedPullRequests({ enabled: archivesFinishedPullRequests(state?.settings), sessions: state?.sessions, pullRequestOf, pullRequestsOf, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking, archive: (sessions) => archiveFinishedRef.current(sessions) })
   // Auto-fix: the sessions it is on for (kept until the app closes, not saved: a person turns it on again).
   const [autoFixIds, setAutoFixIds] = useState<ReadonlySet<string>>(new Set())
   useCiResultWatch(state?.sessions, pullRequestOf, checksOf)
@@ -938,14 +949,16 @@ export function App() {
   const folderOfFile = (path: string): string | null => {
     const lower = (p: string) => p.replace(/[\\/]+$/, '').toLowerCase()
     const file = path.toLowerCase()
-    const holding = state.sessions.map((s) => s.cwd).filter((cwd) => cwd && (file.startsWith(`${lower(cwd)}\\`) || file.startsWith(`${lower(cwd)}/`)))
+    const holding = [...new Set(state.sessions.flatMap((s) => viewableFolders(state.settings, s)))].filter((cwd) => cwd && (file.startsWith(`${lower(cwd)}\\`) || file.startsWith(`${lower(cwd)}/`)))
     return holding.sort((a, b) => b.length - a.length)[0] ?? null
   }
   // (A file shown: the session's folder it is in.)
+  const sideChoices = shownSession && !shownSession.draft && !folderGone(shownSession) ? viewableFolders(state.settings, shownSession) : []
+  const sideChosen = shownSession ? sideFolders.get(shownSession.id) : undefined
   const sideFolder =
     shownHere && isHtmlPreviewTab(shownHere) ? folderOfFile(htmlPreviewPath(shownHere))
       : shownHere && isFileTab(shownHere) ? folderOfFile(fileTabPath(shownHere))
-      : shownSession && !shownSession.draft && !folderGone(shownSession) ? shownSession.cwd : null
+      : shownSession && !shownSession.draft && !folderGone(shownSession) ? (sideChosen && sideChoices.includes(sideChosen) ? sideChosen : shownSession.cwd) : null
   const sideStatus = shownSession ? (statuses[shownSession.id] ?? terminals.statusOf(shownSession.id)) : 'idle'
   const requestedChange = shownSession ? cliChanges.get(shownSession.id) : undefined
   const changeToShow = shownSession && requestedChange && requestedChange.folder === sideFolder ? {
@@ -993,7 +1006,7 @@ export function App() {
   const sideNotes = sideFolder
     ? {
         notes: diffNotesOf(state, sideFolder),
-        targets: diffNoteTargets(state, sideFolder, shownSession?.id ?? null).map((s) => ({
+        targets: diffNoteTargets(state, sideFolder, shownSession?.id ?? null, (s) => otherProjectFolders(state.settings, s).includes(sideFolder)).map((s) => ({
           id: s.id,
           title: s.title,
           vendor: s.vendor,
@@ -1007,7 +1020,9 @@ export function App() {
           const chosen = new Set(ids)
           const notes = diffNotesOf(stateRef.current ?? state, sideFolder).filter((n) => chosen.has(n.id) && canSendDiffNote(n))
           if (!notes.length) return false
-          const sent = await deliverNotes(targetId, diffNotesMessage(notes))
+          const target = stateRef.current?.sessions.find((s) => s.id === targetId)
+          const said = diffNotesMessage(notes)
+          const sent = await deliverNotes(targetId, target ? aboutFolder(target, sideFolder, said) : said)
           if (sent) update((s) => markDiffNotesSent(s, notes.map((n) => n.id)))
           return sent
         },
@@ -1201,6 +1216,7 @@ export function App() {
     worktreeAttempts,
     worktreeDraft,
     defaultSessionAgent: defaultVendor(state.settings),
+    otherFoldersOf: (folder: string) => otherProjectFolders(state.settings, { cwd: folder }),
     onDraftVendor: (session: Session, vendor: VendorId) =>
       update((s) => updateDraft(s, session.id, { vendor, launch: newSessionDefaults(s.settings, vendor, session.cwd) })),
     onSetDefaultAgent: (vendor: VendorId) => update((s) => updateSettings(s, { defaultVendor: vendor })),
@@ -1233,7 +1249,6 @@ export function App() {
     onDraftWorktree: (session: Session, on: boolean) => update((s) => updateDraft(s, session.id, { useWorktree: on })),
     onDraftStart: createDraftStart({ stateRef, update, worktreeAttempts, keepWorktreeAttempt }),
     onDraftCancel: (session: Session) => update((s) => removeSession(s, session.id)),
-    onNewBot: () => setCreatingBot(true),
     // A step of setting the agent up, in a terminal tab beside the page: typed, never entered.
     onDraftSetup: async (session: Session, step: SetupStep) => {
       const line = setupLine(session.vendor, step, window.oyakata.platform, vendorCommand(stateRef.current?.settings, session.vendor))
@@ -1543,12 +1558,12 @@ export function App() {
     window.oyakata.copyText(message)
     return t('Its agent is not running: the message was copied, to paste once it runs.')
   }
-  const fixChecks = async (s: Session): Promise<string | null> => {
-    const pr = pullRequestOf(s)
+  const fixChecks = async (s: Session, of?: RepositoryPullRequest): Promise<string | null> => {
+    const pr = of ? of.pr : pullRequestOf(s)
     if (!pr || !s.worktree) return t('There is no pull request.')
-    const made = await window.oyakata.fixChecksText(s.worktree.root, pr.number)
+    const made = await window.oyakata.fixChecksText(of?.root ?? s.worktree.root, pr.number)
     if (!made.ok) return t(made.error)
-    return draftForAgent(s, made.text)
+    return draftForAgent(s, of ? aboutFolder(s, of.path, made.text) : made.text)
   }
 
   const updatePullRequestState = async (root: string, branch: string, pr: PullRequest) => {
@@ -1968,6 +1983,8 @@ export function App() {
             pullRequestOf={pullRequestOf}
             checksOf={checksOf}
             onFixChecks={fixChecks}
+            pullRequestsOf={pullRequestsOf}
+            checksAt={checksAt}
             autoFixOn={(s) => autoFixIds.has(s.id)}
             onToggleAutoFix={(s) => setAutoFixIds((was) => { const next = new Set(was); if (!next.delete(s.id)) next.add(s.id); return next })}
             onPullRequestState={updatePullRequestState}
@@ -2017,6 +2034,9 @@ export function App() {
         {side.open && <ErrorBoundary place="right-sidebar">
           <RightSidebar
             folder={sideFolder}
+            allFolders={sideChosen === ALL_FOLDERS}
+            folders={sideChoices.map((path) => ({ path, name: shownSession ? placeName(shownSession, path) : path }))}
+            onFolder={(folder) => shownSession && showFolderBeside(shownSession.id, folder)}
             busy={sideBusy}
             workingFolders={() => (stateRef.current?.sessions ?? [])
               .filter((s) => s.vendor !== 'shell' && !s.archived && ['working', 'background', 'needs-approval'].includes(sessionStatus(s.id)))
@@ -2025,13 +2045,13 @@ export function App() {
             onPreviewHtml={previewHtmlBeside}
             history={historyProps}
             notes={sideNotes}
-            onAskToResolve={sideFolder && shownSession && shownSession.vendor !== 'shell' ? (paths) => draftForAgent(shownSession,
+            onAskToResolve={sideFolder && shownSession && shownSession.vendor !== 'shell' ? (paths) => draftForAgent(shownSession, aboutFolder(shownSession, sideFolder,
               ['Review and resolve the Git conflicts in this checkout.',
                 'Use git status to check the operation and inspect the base, current, and incoming versions before editing.',
                 'Preserve unrelated changes. Leave the merge or rebase in progress and explain the proposed resolutions.',
-                'Conflicting files:', ...paths.map((path) => JSON.stringify(path))].join('\n')) : undefined}
-            onAskAgent={sideFolder && shownSession && shownSession.vendor !== 'shell' ? (message) => draftForAgent(shownSession, message) : undefined}
-            reviewSessionId={sideFolder && shownSession && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
+                'Conflicting files:', ...paths.map((path) => JSON.stringify(path))].join('\n'))) : undefined}
+            onAskAgent={sideFolder && shownSession && shownSession.vendor !== 'shell' ? (message) => draftForAgent(shownSession, aboutFolder(shownSession, sideFolder, message)) : undefined}
+            reviewSessionId={sideFolder && shownSession && sideFolder === shownSession.cwd && usesCodexAppServer(shownSession) ? shownSession.id : undefined}
             draftSessionId={sideFolder && (shownSession?.vendor === 'claude' || shownSession?.vendor === 'codex') ? shownSession.id : undefined}
           />
         </ErrorBoundary>}

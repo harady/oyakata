@@ -6,6 +6,7 @@ import { BOT_NAME_MAX, BOT_PROJECTS_MAX, BOT_ROLE_MAX, BOT_VENDORS, folderName, 
 import type { BotWakeInfo } from '../../shared/api'
 import { ChipMenu, MenuItem, MenuList, offeredPermissions, SessionOptionsChips } from './agents'
 import { MissingAgentNote, useMissingAgent } from './missingAgent'
+import { botTemplates, type BotTemplate } from './botTemplates'
 import { t } from './i18n'
 import { createListeners } from './listeners'
 import { revealLabel } from './terminalSearch'
@@ -181,6 +182,8 @@ export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (ven
   const dialog = useRef<HTMLDialogElement>(null)
   const [name, setName] = useState(editing?.name ?? '')
   const [role, setRole] = useState(editing?.role ?? '')
+  // The template picked, when making one: only what it wrote is replaced by picking another.
+  const [template, setTemplate] = useState<BotTemplate>()
   const [projects, setProjects] = useState<string[]>(editing?.projects ?? [])
   const [vendor, setVendor] = useState<VendorId>(editing?.vendor ?? (BOT_VENDORS.includes(props.vendor) ? props.vendor : BOT_VENDORS[0]!))
   const [launch, setLaunch] = useState<LaunchOptions>(editing?.launch ?? {})
@@ -195,12 +198,18 @@ export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (ven
   const was = editing?.lookAround ?? (editing ? wakeInfo[editing.id]?.lookWas : undefined)
   const [lookHours, setLookHours] = useState(was?.hours.join(', ') ?? '9')
   const [lookWeekdays, setLookWeekdays] = useState(was?.weekdaysOnly ?? true)
-  const [lookFocus, setLookFocus] = useState(was?.focus ?? '')
+  const [lookFocus, setLookFocus] = useState(was?.focus ?? editing?.lookFocus ?? '')
   const [error, setError] = useState('')
   const agent = useMissingAgent(editing ? undefined : vendor, props.commandFor(vendor))
   const [making, setMaking] = useState(false)
   useEffect(() => { dialog.current?.showModal() }, [])
 
+  const startFrom = (next: BotTemplate | undefined) => {
+    setName((now) => (!now.trim() || now === template?.name ? next?.name ?? '' : now))
+    setRole((now) => (!now.trim() || now === template?.role ? next?.role ?? '' : now))
+    setTemplate(next)
+    setError('')
+  }
   const addFolder = async () => {
     const folder = await window.oyakata.pickFolder()
     if (folder) setProjects((list) => (list.includes(folder) ? list : [...list, folder].slice(0, BOT_PROJECTS_MAX)))
@@ -219,7 +228,7 @@ export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (ven
       return setError(t('Give the hours it looks around, from 0 to 23.'))
     }
     const change = { name, role, projects, launch, ...(Object.keys(limits).length ? { limits } : {}), ...(editing && paused !== !!editing.paused ? { paused } : {}), ...(look !== undefined ? { lookAround: look } : {}) }
-    const made = await (editing ? window.oyakata.updateBot(editing.id, change) : window.oyakata.createBot({ name, role, projects, vendor, launch }))
+    const made = await (editing ? window.oyakata.updateBot(editing.id, change) : window.oyakata.createBot({ name, role, projects, vendor, launch, ...(template?.focus ? { lookFocus: template.focus } : {}) }))
       .catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }))
     if (made.ok) return props.onSaved(made.bot)
     setMaking(false)
@@ -230,13 +239,28 @@ export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (ven
     <dialog ref={dialog} className="modal create-bot" aria-labelledby="create-bot-title" onCancel={(e) => { e.preventDefault(); if (!making) props.onClose() }}>
       <header className="modal-head"><h1 id="create-bot-title">{editing ? t('Settings of {name}', { name: editing.name }) : t('Create a bot')}</h1></header>
       <p className="hint">{editing ? t('Its name changes at once; its role and how it starts, from its next conversation.') : t('A bot keeps its role and what it learns from one conversation to the next.')}</p>
+      {!editing && (
+        <div className="create-bot-template" role="group" aria-label={t('Start from')}>
+          <span className="field-name">{t('Start from')}</span>
+          <ChipMenu className="template-chip" label={template?.name ?? t('Nothing')} title={t('Start from')}>
+            {(close) => (
+              <MenuList>
+                {[undefined, ...botTemplates()].map((choice, i) => (
+                  <MenuItem key={choice?.id ?? 'none'} label={choice?.name ?? t('Nothing')} digit={i + 1} checked={choice?.id === template?.id}
+                    onPick={() => { startFrom(choice); close() }} />
+                ))}
+              </MenuList>
+            )}
+          </ChipMenu>
+        </div>
+      )}
       <label>
         {t('Name')}
         <input autoFocus value={name} maxLength={BOT_NAME_MAX} placeholder={t('News desk')} onChange={(e) => { setName(e.target.value); setError('') }} />
       </label>
       <label>
         {t('Role')}
-        <textarea rows={4} value={role} maxLength={BOT_ROLE_MAX} placeholder={t('Each morning, look for updates to the tools we use and sum up the ones that matter to us.')} onChange={(e) => setRole(e.target.value)} />
+        <textarea rows={4} value={role} maxLength={BOT_ROLE_MAX} placeholder={t('Follow the sessions I start for the frontend and tell me which are stuck or waiting for me.')} onChange={(e) => setRole(e.target.value)} />
       </label>
       <div className="create-bot-folders" role="group" aria-label={t('Folders it works in')}>
         <span className="field-name">{t('Folders it works in')}</span>
