@@ -35,6 +35,8 @@ The Linux build is tested much less than the Windows one. [Releases](https://git
 - **.rpm**, for Fedora, openSUSE and their kin: `sudo dnf install ./Oyakata-<version>-x86_64.rpm` (on openSUSE, `sudo zypper install` it)
 - **AppImage**: run `chmod +x` on `Oyakata-<version>-x86_64.AppImage` and start it. If it asks for FUSE, [install FUSE 2](https://docs.appimage.org/user-guide/troubleshooting/fuse.html) and try again. On Ubuntu 24.04 and 26.04, run `sudo apt install libfuse2t64`.
 
+On an Arm computer (aarch64), the .deb and .rpm are `Oyakata-<version>-arm64.deb` and `Oyakata-<version>-aarch64.rpm`, and update from their own file. There is no AppImage for Arm yet.
+
 The packages install Oyakata to `/opt/Oyakata`, with a menu entry and the `oyakata` command. Where you can, choose a package over the AppImage: it keeps [the sandbox](#the-sandbox) on.
 
 Each updates itself from GitHub Releases: **Update x.y.z ready · Restart** appears in the top bar, as on Windows, and each takes the new version in its own form. A package is updated by the system's package manager (dpkg or apt; zypper, dnf, yum or rpm), so installing the update asks for an administrator's password, when you press **Restart** or when you quit. The AppImage replaces its file instead; when its name carries a version, the new file is named after the new one, so a shortcut to the old name has to be pointed at it.
