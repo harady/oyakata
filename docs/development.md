@@ -17,7 +17,7 @@ pnpm e2e          # drive a build through every end-to-end check with Playwright
 pnpm e2e chat     # only some checks, by name
 ```
 
-`pnpm e2e` runs the app off screen: no window appears, focus is never taken and the real mouse is not used, so it can run while you work. Screenshots go to `.scratch/e2e/`. It runs every `apps/desktop/e2e/*.e2e.mjs` in turn (a new check needs only its file), goes on past a check that fails, and lists those that failed at the end.
+`pnpm e2e` keeps the app invisible. No window takes focus and the checks never move the real mouse, so they can run while you work. Screenshots go to `.scratch/e2e/`. It runs every `apps/desktop/e2e/*.e2e.mjs` in turn (a new check needs only its file), goes on past a check that fails, and lists those that failed at the end.
 
 All of them take over an hour one after another. GitHub's machines run them in groups at the same time, in about ten minutes: a maintainer starts them with `gh workflow run screen-checks.yml --ref <branch>` (`-f checks="chat files"` for only some, `-f pr=123` for a pull request merged into main, `-f host=0.1.11` with the session host of an earlier version: see `apps/desktop/e2e/hosts`), or puts the label `screen-checks` on a pull request from a fork. A full run also runs the smallest set (`launch`, `chat-only`, `terminal`) on Linux under a virtual screen; `-f linux=true` adds it to a run of some checks. See the top of `.github/workflows/screen-checks.yml`.
 
@@ -38,7 +38,7 @@ Environment variables for development and testing:
 | `OYAKATA_USER_DATA` | Use a separate data folder instead of your real one. |
 | `OYAKATA_SCREENSHOT` | Save a PNG of the window a few seconds after load, then quit. |
 | `OYAKATA_SCREENSHOT_CLICK` | Before the screenshot, click the button whose label starts with this text. |
-| `OYAKATA_HIDDEN=1` | Keep the window off screen, out of the taskbar and unable to take focus (for automated checks). |
+| `OYAKATA_HIDDEN=1` | Keep test windows out of the taskbar and unable to take focus. On macOS they are fully transparent and ignore mouse clicks. On Windows and Linux they stay off screen. |
 | `OYAKATA_UPDATE_URL` | Installed app only: check this server for updates instead of GitHub Releases (a folder with electron-builder's `latest.yml` and installer). |
 | `OYAKATA_LANGUAGE` | Use this language tag as the system's (for example `en` or `ja-JP`). The e2e tests set `en`. |
 
