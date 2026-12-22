@@ -123,7 +123,7 @@ async function measureOnce(shape) {
     const idleCpu = (used / (idleFor / 1000) / cpus().length) * 100
 
     const shown = (name) => page.waitForFunction((n) => document.querySelector('.window-workbench-name')?.textContent === n, name, { timeout: 30_000 })
-    const row = (name) => page.locator('.sidebar button.workbench', { hasText: new RegExp(`^\\s*${name}\\b`) }).first()
+    const row = (name) => page.locator('.sidebar button.workbench').filter({ has: page.locator('.wb-name', { hasText: new RegExp(`^${name}\\s*$`) }) }).first()
 
     // Switching between the workbenches that run: the click to the frame that shows the other.
     const switches = []
