@@ -226,7 +226,8 @@ function sessionUpdate(u: Record<string, unknown>): AcpUpdate | null {
         ...(title ? { title } : {}),
         ...(kind ? { kind } : {}),
         ...(status && TOOL_STATUSES.has(status) ? { status: status as 'pending' | 'in_progress' | 'completed' | 'failed' } : {}),
-        ...(texts.length ? { text: texts.join('\n') } : {}),
+        // An omitted content field keeps the previous output. An empty list clears it.
+        ...(Array.isArray(u.content) ? { text: texts.join('\n') } : {}),
         ...(paths.length ? { paths } : {}),
         ...(diffs.length ? { diffs } : {}),
         ...(images.length ? { images } : {}),

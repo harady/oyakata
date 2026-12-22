@@ -1011,6 +1011,11 @@ button.p-branch:hover { text-decoration: underline; }
 /* A command's report in Markdown (/context): in the chat's own face, its tables as tables. */
 .chat-command-output.report { font-family: inherit; font-size: inherit; white-space: normal; color: var(--ink); border-left: 2px solid var(--line); padding-left: 10px; }
 .chat-command-output.report .md > :first-child { margin-top: 0; }
+/* A video the agent made, played in its reply: not larger than a screen's share, never taller than this. */
+.chat-video { display: block; margin: 6px 0; }
+.chat-video video { display: block; max-width: min(100%, 560px); max-height: 320px; border-radius: 6px; background: #000; }
+.chat-video-wait { display: block; width: min(100%, 560px); height: 180px; border-radius: 6px; background: rgba(128, 128, 128, 0.15); }
+.chat-video-failed { color: var(--muted, inherit); }
 .md { line-height: var(--chat-leading, 1.6); overflow-wrap: anywhere; }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
@@ -1492,7 +1497,7 @@ button.p-branch:hover { text-decoration: underline; }
 .other-agents ul { list-style: none; margin: 4px 0 0; padding: 0; }
 .agent-add { display: grid; grid-template-columns: 110px 1fr auto; gap: 8px; margin-top: 8px; }
 .agent-add input { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font-family: Consolas, monospace; }
-.other-agents .pick-item { cursor: default; }
+.other-agents .pick-item { cursor: pointer; }
 .pi-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 /* An agent's note goes under its name where both do not fit, so the name stays readable. */
 .pick-item.agent .pi-text { flex-flow: row wrap; align-items: baseline; column-gap: 8px; }
