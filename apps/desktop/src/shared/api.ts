@@ -994,6 +994,11 @@ export interface OyakataApi {
   pastConversations(limit: number, fresh?: boolean, vendors?: readonly HistoryVendor[]): Promise<{ conversations: PastConversation[]; more: boolean }>
   /** The folders the agents' recent conversations began in that are still there, newest first (up to 8; read only). */
   recentAgentFolders(): Promise<string[]>
+  /**
+   * The listed conversations whose text has a word (what was said, not only the title), newest first, each with
+   * a snippet. Reads the files in the background; a newer search stops the one before. `complete` is false when it stopped early.
+   */
+  searchPastConversations(word: string, vendors?: readonly HistoryVendor[]): Promise<{ matches: { file: string; snippet: string }[]; complete: boolean }>
   /** A listed conversation's first prompt in full and its latest turns, and whether its folder is there (null: not listed, or unreadable). */
   pastConversationDetails(file: string, vendor: HistoryVendor): Promise<PastConversationDetails | null>
   /** Deletes a listed conversation's file for good (Claude Code and Codex only); false when it was not deleted. */
