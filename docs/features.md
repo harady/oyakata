@@ -26,7 +26,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - **Install** and **Sign in** open a terminal with the agent's own command ready for you to run. [Supported agents](agents.md) lists the options for each agent. An agent not installed yet, under **Other agents**, can be chosen to get **Check again** and, for agents with a known setup page or installer, the same guide and **Install** button.
 - If Oyakata finds just one of Claude Code, Codex, Grok Build and Antigravity on first launch, it selects that agent. Change the default in **Settings → New sessions**.
 - Choose whether sessions start as a chat or in a terminal, for all agents in **Settings → New sessions** or for each one in **Settings → Agents**.
-- Start a chat with Claude Code, Codex, Grok Build, Antigravity, OpenCode or GitHub Copilot CLI, or, experimentally, Kimi Code, Qwen Code or Muse Code. You can also run these and other installed agents in a terminal.
+- Start a chat with Claude Code, Codex, Grok Build, Antigravity, OpenCode or GitHub Copilot CLI, or, experimentally, Kimi Code, Qwen Code, Auggie, Droid, Kiro or Muse Code. You can also run these and other installed agents in a terminal.
 - With OpenCode 1.19.6, use the terminal or update to 2.6.1 or later for chat.
 - Run an agent of your own that speaks ACP as a chat (experimental) by giving it a [chat command](agents.md#an-agent-that-is-not-listed). The chat offers only the models, modes and commands the agent names.
 - Type a first message, optionally with images or files attached, or start with an empty conversation.

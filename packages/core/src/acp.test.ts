@@ -148,6 +148,32 @@ test('Muse Code: how it starts, with the variable that turns ACP on, and what it
   assert.match(acpSignInWords('muse') ?? '', /Run muse in a terminal/)
 })
 
+test('Kiro: how it starts, in its own program, and what it says when signed out', () => {
+  assert.deepEqual(acpAgentArgs('kiro'), ['acp'])
+  assert.equal(usesAcp({ vendor: 'kiro', chatOnly: true }), true)
+  assert.equal(usesAcp({ vendor: 'kiro' }), false)
+  // Its terminal command (`kiro-cli chat --tui`) is not run for the chat.
+  assert.deepEqual(acpCommandLine('kiro', ''), { command: 'kiro-cli', args: ['acp'], env: {} })
+  assert.deepEqual(acpCommandLine('kiro', 'kiro-cli chat --tui'), { command: 'kiro-cli', args: ['acp'], env: {} })
+  assert.equal(acpCommandLine('kiro', 'my-kiro')?.command, 'my-kiro')
+  assert.match(acpSignInWords('kiro') ?? '', /kiro-cli login in a terminal/)
+  assert.equal(signInCommand('kiro', 'kiro-cli chat --tui'), 'kiro-cli login')
+})
+
+test('Auggie: how it starts, with its own updates off, and how to sign in', () => {
+  assert.deepEqual(acpCommandLine('auggie', ''), { command: 'auggie', args: ['--acp'], env: { AUGMENT_DISABLE_AUTO_UPDATE: '1' } })
+  assert.equal(usesAcp({ vendor: 'auggie', chatOnly: true }), true)
+  assert.equal(usesAcp({ vendor: 'auggie' }), false)
+  assert.match(acpSignInWords('auggie') ?? '', /auggie auth login in a terminal/)
+})
+
+test('Droid: how it starts, with its own updates off, and how to sign in', () => {
+  assert.deepEqual(acpCommandLine('droid', ''), { command: 'droid', args: ['exec', '--output-format', 'acp'], env: { DROID_DISABLE_AUTO_UPDATE: 'true', FACTORY_DROID_AUTO_UPDATE_ENABLED: 'false' } })
+  assert.equal(usesAcp({ vendor: 'droid', chatOnly: true }), true)
+  assert.equal(usesAcp({ vendor: 'droid' }), false)
+  assert.match(acpSignInWords('droid') ?? '', /droid in a terminal/)
+})
+
 test('which agents run over ACP, and how they start', () => {
   assert.deepEqual(acpAgentArgs('copilot', { permission: 'bypassPermissions' }), ['--acp'])
   assert.equal(usesAcp({ vendor: 'copilot', chatOnly: true }), true)
