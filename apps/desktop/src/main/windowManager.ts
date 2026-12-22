@@ -10,6 +10,7 @@ import { logsFolder } from './appLog'
 import { appState, savedSettings } from './appState'
 import { type AttentionNote, seen } from './attention'
 import { guardWebviews } from './browser'
+import { acpUnwatchPage } from './acpSessions'
 import { unwatchChatsOf } from './chatWatch'
 import { agentVersionLines, saveDiagnosticBundle } from './diagnostics'
 import { appPage } from './ipcGuard'
@@ -227,6 +228,7 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
     chatsShownChanged()
     dropViewer(me.pageId)
     unwatchChatsOf((key) => key.startsWith(`${me.pageId}\n`))
+    acpUnwatchPage(String(me.pageId))
   }
   const clearFileEdits = () => {
     me.hasFileEdits = false
@@ -374,6 +376,7 @@ export function createWindow(workbenchId?: string, again?: { place: WindowPlace;
     chatsShownChanged()
     dropViewer(me.pageId)
     unwatchChatsOf((key) => key.startsWith(`${me.pageId}\n`))
+    acpUnwatchPage(String(me.pageId))
     // What a phone asked it to do and it did not take counts as not done; what it took and never
     // answered, as unsure (see WindowActs).
     phoneActs.pageGone(me.pageId)

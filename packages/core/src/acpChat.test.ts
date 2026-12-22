@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { NEW_ACP_CHAT, acpChatChanges, acpChatTurnEnded, acpChatUserMessage, latestTodos, parseAcpLine, reduceAcpChat, reduceChat, type AcpChat } from './index.ts'
+import { NEW_ACP_CHAT, acpChatChanges, acpChatCutOff, acpChatTurnEnded, acpChatUserMessage, latestTodos, parseAcpLine, reduceAcpChat, reduceChat, type AcpChat } from './index.ts'
 
 // Lines as Antigravity CLI 1.5.20's `agy acp` wrote them for one turn, cut down.
 const TURN = [
@@ -48,6 +48,14 @@ test('a replayed history shows the user’s words and the replies, each in its c
   )
 })
 
+test('a turn cut off by a limit says so, and one that ended by itself does not', () => {
+  for (const [stopReason, words] of [['max_tokens', /cut off/], ['max_turn_requests', /limit of steps/]] as const) {
+    const last = acpChatCutOff(NEW_ACP_CHAT, { stopReason })?.items.at(-1)
+    assert.ok(last?.kind === 'notice' && words.test(last.text))
+  }
+  for (const result of [{ stopReason: 'end_turn' }, { stopReason: 'cancelled' }, { stopReason: 'constructor' }, { stopReason: ['max_tokens'] }, { stopReason: { toString: null } }, {}, null, undefined]) assert.equal(acpChatCutOff(NEW_ACP_CHAT, result), null)
+})
+
 test('a failed tool call is marked, and a stopped or failed turn says so', () => {
   const failed = follow(NEW_ACP_CHAT, [
     '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"tool_call","toolCallId":"c","status":"in_progress","kind":"edit","title":"a.txt"}}}',
@@ -55,6 +63,18 @@ test('a failed tool call is marked, and a stopped or failed turn says so', () =>
   ])
   assert.deepEqual(failed.items[0], { kind: 'tool', id: 'c', name: 'Edit', summary: 'a.txt', result: 'Denied', isError: true })
   assert.equal(acpChatTurnEnded(failed, 'Interrupt').items.at(-1)?.kind, 'notice')
+  // A call under way is stopped with the turn; one that ended keeps its result.
+  const underWay = follow(failed, ['{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"tool_call","toolCallId":"d","status":"in_progress","kind":"execute","title":"sleep 600"}}}'])
+  const stoppedIn = (chat: AcpChat) => chat.items.flatMap((i) => (i.kind === 'tool' && i.stopped ? [i.id] : []))
+  for (const end of ['Interrupt', 'StopFailure'] as const) assert.deepEqual(stoppedIn(acpChatTurnEnded(underWay, end)), ['d'])
+  assert.deepEqual(stoppedIn(acpChatTurnEnded(underWay, 'Stop')), [])
+  // A result that comes after all holds; a title alone does not set it going again.
+  const said = (more: object) => [JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's-1', update: { sessionUpdate: 'tool_call_update', toolCallId: 'd', ...more } } })]
+  for (const end of ['Interrupt', 'StopFailure'] as const) {
+    const titled = follow(acpChatTurnEnded(underWay, end), said({ title: 'sleep 600 (cancelled)' }))
+    assert.deepEqual(stoppedIn(titled), ['d'])
+    for (const status of ['completed', 'failed']) assert.deepEqual(stoppedIn(follow(titled, said({ status }))), [])
+  }
   const error = acpChatTurnEnded(failed, 'StopFailure', 'Quota exhausted').items.at(-1)
   assert.deepEqual(error && { kind: error.kind, text: 'text' in error ? error.text : '' }, { kind: 'command-output', text: 'Quota exhausted' })
 })
