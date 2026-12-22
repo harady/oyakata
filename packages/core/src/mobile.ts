@@ -8,6 +8,7 @@
 // This is what the page is sent, and the rules the app holds it to.
 
 import { turnSince } from './yourTurn.ts'
+import type { PushSubscriptionInfo } from './webPush.ts'
 import type { PullRequestCheck } from './pullRequestChecks.ts'
 import { folderName, hasChatView, recentFolders, vendorById, VENDORS, type AppState, type VendorId } from './index.ts'
 import type { SessionStatus } from './status.ts'
@@ -459,4 +460,42 @@ export function mobileChecks(held: { number: number; url: string; at: number; ch
       .flatMap(({ name, state, link }) => (state === 'fail' || state === 'cancelled' || state === 'pending' ? [{ name, state, ...(link ? { link } : {}) }] : []))
       .slice(0, MOBILE_CHECKS_LISTED),
   }
+}
+
+/** A paired phone as the app keeps it (mobile-devices.json). */
+export interface StoredMobileDevice {
+  id: string
+  name: string
+  /** The person typed this name: what the phone calls itself does not replace it. */
+  named?: true
+  tokenHash: string
+  createdAt: number
+  lastSeenAt?: number
+  /** Where to tell this phone that an agent needs the person: one for each address its page was opened at (at home, through the relay). */
+  push?: PushSubscriptionInfo[]
+}
+
+/** The most subscriptions a phone keeps; a new one beyond them takes the place of the oldest. */
+export const PUSH_PER_DEVICE = 4
+
+/** The phones kept in the file, as read: one that is not whole is left out. `subscriptionOf` checks a push subscription (null: not one this app takes). */
+export function parseMobileDevices(raw: unknown, subscriptionOf: (raw: unknown) => PushSubscriptionInfo | null): StoredMobileDevice[] {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((d): StoredMobileDevice[] => {
+    const x = d as Partial<StoredMobileDevice>
+    const push = Array.isArray(x.push) ? x.push.flatMap((p) => subscriptionOf(p) ?? []).slice(-PUSH_PER_DEVICE) : []
+    return typeof x.id === 'string' && typeof x.tokenHash === 'string' && typeof x.createdAt === 'number'
+      ? [
+          {
+            id: x.id,
+            name: mobileDeviceName(x.name),
+            ...(x.named === true ? { named: true as const } : {}),
+            tokenHash: x.tokenHash,
+            createdAt: x.createdAt,
+            ...(typeof x.lastSeenAt === 'number' ? { lastSeenAt: x.lastSeenAt } : {}),
+            ...(push.length ? { push } : {}),
+          },
+        ]
+      : []
+  })
 }

@@ -1,17 +1,20 @@
-// The state files that earlier versions wrote (made by the real builds of 0.0.60, 0.0.70 and
-// 0.0.81 in a throwaway data folder, with the folder paths made plain) still read in full with
-// this version: the sessions, the workbenches with their layouts, the settings. A new version
-// that cannot read what an old one wrote would look like data that was lost.
+// The files that earlier versions wrote (made by the real builds of 0.0.60, 0.0.70, 0.0.81, 0.1.4,
+// 0.1.13 and 0.1.23 in a throwaway data folder, with the folder paths made plain and a phone's
+// token hash replaced) still read in full with this version: the sessions, the workbenches with
+// their layouts, the settings, the scheduled tasks, the bots and the paired phones. A new version
+// that cannot read what an old one wrote would look like data that was lost. Items need a running
+// agent to be made, so none are kept here.
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { parseState, type Session } from './index.ts'
+import { parseBot, parseMobileDevices, parseState, parseTask, type Session } from './index.ts'
 
 const read = (version: string): Record<string, any> =>
   JSON.parse(readFileSync(new URL(`./oldData/state-${version}.json`, import.meta.url), 'utf8'))
 
-for (const version of ['0.0.60', '0.0.70', '0.0.81']) {
+const STATE_VERSIONS = ['0.0.60', '0.0.70', '0.0.81', '0.1.4', '0.1.13', '0.1.23']
+for (const version of STATE_VERSIONS) {
   test(`the state of ${version} reads in full`, () => {
     const raw = read(version)
     const state = parseState(raw)
@@ -44,5 +47,52 @@ for (const version of ['0.0.60', '0.0.70', '0.0.81']) {
     assert.equal(state.settings?.terminalFontSize, 17)
     assert.equal(state.settings?.terminalCursor, 'bar')
     assert.deepEqual(state.settings?.commands, { claude: 'claude' })
+  })
+}
+
+const readFile = (kind: string, version: string): any =>
+  JSON.parse(readFileSync(new URL(`./oldData/${kind}-${version}.json`, import.meta.url), 'utf8'))
+
+for (const version of STATE_VERSIONS) {
+  test(`the scheduled tasks of ${version} read in full`, () => {
+    const raw = readFile('scheduled-tasks', version)
+    assert.equal(raw.tasks.length, 2)
+    const tasks = raw.tasks.map((t: unknown) => parseTask(t))
+    assert.ok(tasks.every((t: unknown) => t !== null), 'every task is read')
+    for (const [i, t] of tasks.entries()) {
+      const was = raw.tasks[i]
+      assert.equal(t.id, was.id)
+      assert.equal(t.name, was.name)
+      assert.equal(t.enabled, was.enabled)
+      assert.deepEqual(t.schedule, was.schedule)
+      assert.equal(t.vendor, was.vendor)
+      assert.equal(t.cwd, was.cwd)
+      assert.equal(t.prompt, was.prompt)
+      assert.equal(t.createdAt, was.createdAt)
+      assert.equal(t.worktree, was.worktree)
+      assert.equal(t.background, was.background)
+      assert.deepEqual(t.launch, was.launch)
+    }
+  })
+}
+
+for (const version of ['0.1.13', '0.1.23']) {
+  test(`the bots of ${version} read in full`, () => {
+    const raw = readFile('bots', version)
+    assert.equal(raw.bots.length, 1)
+    const bot = parseBot(raw.bots[0])
+    assert.ok(bot, 'the bot is read')
+    for (const key of ['id', 'name', 'color', 'role', 'folder', 'vendor', 'workbenchId', 'homeSessionId', 'createdAt']) assert.equal((bot as any)[key], raw.bots[0][key], key)
+    assert.deepEqual(bot.projects, raw.bots[0].projects)
+    assert.deepEqual(bot.limits, raw.bots[0].limits)
+  })
+}
+
+for (const version of ['0.1.4', '0.1.13', '0.1.23']) {
+  test(`the phones paired with ${version} are read in full`, () => {
+    const raw = readFile('mobile-devices', version)
+    const devices = parseMobileDevices(raw, () => null)
+    assert.equal(devices.length, 1)
+    assert.deepEqual(devices[0], raw[0])
   })
 }
