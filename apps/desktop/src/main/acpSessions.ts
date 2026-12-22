@@ -24,6 +24,7 @@ import {
   acpApprovalAnswerLine,
   acpCancelLine,
   acpChatChanges,
+  acpChatCutOff,
   acpChatTurnEnded,
   acpForkSessionLine,
   acpChatUserMessage,
@@ -302,7 +303,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
       (result, error) => {
         s.turn = false
         const end = acpTurnEndStatus(result, error)
-        s.chat = acpChatTurnEnded(s.chat, end.name, error, { text, listed: listedByAgent(sessionId, text), ...(s.context ? { context: s.context } : {}) })
+        s.chat = acpChatCutOff(acpChatTurnEnded(s.chat, end.name, error, { text, listed: listedByAgent(sessionId, text), ...(s.context ? { context: s.context } : {}) }), result)
         tell(s)
         // What the turn asked and was not answered goes with it.
         releaseSession(sessionId)

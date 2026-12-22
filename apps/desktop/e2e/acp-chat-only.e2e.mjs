@@ -133,6 +133,9 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
       } else if (text === '/compact' || text === '/context') {
         // Both are done without a word, as Grok and Antigravity do.
         out({ id: m.id, result: { stopReason: 'end_turn' } })
+      } else if (text === 'too long') {
+        update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'The first half, and' } })
+        out({ id: m.id, result: { stopReason: 'max_tokens' } })
       } else if (text === 'refuse') {
         while (!existsSync(${JSON.stringify(finishRefusal)})) await new Promise((r) => setTimeout(r, 50))
         out({ id: m.id, error: { code: -32603, message: 'Internal error', data: 'API error (status 403 Forbidden): permission-denied' } })
@@ -371,6 +374,12 @@ try {
   check('which shows as interrupted', await until(async () => (await list.innerText()).includes('Interrupted')))
   check('and its status is done again', await idle(page))
   await page.screenshot({ path: join(shotsDir, 'acp-chat-only.png') })
+
+  // A reply the agent's limit cut off does not pass for a whole one.
+  await box.fill('too long')
+  await box.press('Enter')
+  check('a reply cut off by a limit says so', await until(async () => (await list.locator('.chat-notice', { hasText: 'was cut off' }).count()) === 1))
+  await idle(page)
 
   // The agent said in its hello that it takes no images: pasting one says so before it is sent, and
   // the message carries the picture's path in place of a picture.
