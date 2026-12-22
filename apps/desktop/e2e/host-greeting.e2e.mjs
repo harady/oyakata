@@ -98,9 +98,9 @@ try {
   await page.locator('.sidebar').waitFor({ timeout: 40_000 })
   const status = (title = 'Not shown yet') => page.locator('.sidebar .session', { hasText: title }).first().locator('.status').getAttribute('title')
   check('a status said right after the greeting is shown', await until(async () => (await status()) === 'Working'), String(await status()))
+  check('and one whose line was cut inside a character by the end of that piece', await until(async () => (await status('Cut in two')) === 'Working'), String(await status('Cut in two')))
   host.kill()
   check('once the host has gone by itself, the session shows as ended', await until(async () => (await status()) === 'Exited'), String(await status()))
-  check('and one whose line was cut inside a character by the end of that piece', await until(async () => (await status('Cut in two')) === 'Working'), String(await status('Cut in two')))
 } finally {
   await closeApp(app)
   host.kill()
