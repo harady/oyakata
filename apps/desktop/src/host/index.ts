@@ -209,6 +209,18 @@ function forget(id: string): void {
   lastEvents.delete(id)
   lastStatusLines.delete(id)
 }
+
+/**
+ * A new process starts under this ID: what the last one reported is not its, nor is it one the
+ * client has still to take up, as the last one may have been. The client asked for it, so its
+ * output goes there from the start.
+ */
+function startsAnew(id: string): void {
+  lastEvents.delete(id)
+  lastStatusLines.delete(id)
+  notTakenUp.delete(id)
+}
+
 /** Asked of the app, waiting for its answer. */
 let nextRid = 1
 const heldPrompts = new Map<number, (reply: string | null) => void>()
@@ -331,9 +343,7 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
     },
   })
   const r: Running = { pid, p: proc(p), kind: 'terminal', cols, rows, kept: new OutputTail(), agent: spawn.agent === true, agentEnded: false, markTail: '', status }
-  // A new process: what the last one reported is not its.
-  lastEvents.delete(id)
-  lastStatusLines.delete(id)
+  startsAnew(id)
   terminals.set(id, r)
   const printed = (data: string) => {
     // The shell started after an agent asks where the cursor is (see below): a terminal that draws
@@ -436,8 +446,7 @@ function spawnPipe(id: string, rid: number, spawn: HostSpawn): void {
       kill: () => killTreesSync([pid]),
     }
     const r: Running = { pid: proc.pid, p: proc, kind: 'pipe', cwd: spawn.cwd, cols: 0, rows: 0, kept: new OutputTail(), agent: false, agentEnded: false, markTail: '', status }
-    lastEvents.delete(id)
-    lastStatusLines.delete(id)
+    startsAnew(id)
     terminals.set(id, r)
     const lines = new JsonLineSplitter()
     // What in its output tells its status, as its protocol says it.
