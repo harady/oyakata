@@ -1,4 +1,4 @@
-import { createInitialState, startDraft } from './index.ts'
+import { createInitialState, startDraft, VENDORS } from './index.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -180,36 +180,24 @@ test('Droid: how it starts, with its own updates off, and how to sign in', () =>
   assert.match(acpSignInWords('droid') ?? '', /droid in a terminal/)
 })
 
-test('which agents run over ACP, and how they start', () => {
-  assert.deepEqual(acpAgentArgs('copilot', { permission: 'bypassPermissions' }), ['--acp'])
-  assert.equal(usesAcp({ vendor: 'copilot', chatOnly: true }), true)
-  assert.equal(usesAcp({ vendor: 'copilot' }), false)
-  assert.deepEqual(acpStartLaunch({ vendor: 'copilot', chatOnly: true }, { permission: 'bypassPermissions' }), {})
-  assert.deepEqual(acpAgentArgs('kimi', { permission: 'bypassPermissions' }), ['acp'])
-  assert.equal(usesAcp({ vendor: 'kimi', chatOnly: true }), true)
-  assert.equal(usesAcp({ vendor: 'kimi' }), false)
-  assert.deepEqual(acpStartLaunch({ vendor: 'kimi', chatOnly: true }, { permission: 'bypassPermissions' }), {})
-  assert.match(acpSignInWords('kimi') ?? '', /kimi login in a terminal/)
-  assert.equal(signInCommand('kimi', 'kimi'), 'kimi login')
-  assert.deepEqual(acpAgentArgs('cline', { permission: 'bypassPermissions' }), ['--acp'])
-  assert.equal(usesAcp({ vendor: 'cline', chatOnly: true }), true)
-  assert.equal(usesAcp({ vendor: 'cline' }), false)
-  assert.match(acpSignInWords('cline') ?? '', /cline auth in a terminal/)
-  assert.equal(signInCommand('cline', 'cline'), 'cline auth')
-  assert.deepEqual(acpAgentArgs('kilo', { permission: 'bypassPermissions' }), ['acp'])
-  assert.equal(usesAcp({ vendor: 'kilo', chatOnly: true }), true)
-  assert.equal(usesAcp({ vendor: 'kilo' }), false)
-  assert.match(acpSignInWords('kilo') ?? '', /kilo auth login in a terminal/)
-  assert.equal(signInCommand('kilo', 'kilo'), 'kilo auth login')
-  assert.deepEqual(acpAgentArgs('qwen', { permission: 'bypassPermissions' }), ['--acp'])
-  assert.equal(usesAcp({ vendor: 'qwen', chatOnly: true }), true)
-  assert.equal(usesAcp({ vendor: 'qwen' }), false)
-  assert.deepEqual(acpStartLaunch({ vendor: 'qwen', chatOnly: true }, { permission: 'bypassPermissions' }), {})
-  assert.match(acpSignInWords('qwen') ?? '', /qwen in a terminal and use \/auth/)
-  assert.deepEqual(acpAgentArgs('opencode'), ['acp'])
-  assert.equal(usesAcp({ vendor: 'opencode', chatOnly: true }), true)
-  assert.equal(usesAcp({ vendor: 'opencode' }), false)
-  assert.deepEqual(acpStartLaunch({ vendor: 'opencode', chatOnly: true }, { permission: 'bypassPermissions' }), {})
+test('each agent with a chat over ACP starts it only as a chat, and says how to sign in or set up', () => {
+  const agents = VENDORS.filter((v) => v.chat)
+  assert.ok(agents.length >= 13)
+  for (const { id, chat, signIn } of agents) {
+    assert.ok(acpAgentArgs(id)?.length, id)
+    assert.equal(usesAcp({ vendor: id, chatOnly: true }), true, id)
+    assert.equal(usesAcp({ vendor: id }), false, id)
+    // The words a chat shows name the command that signs in, by the program it starts with.
+    assert.ok(acpSignInWords(id) || chat?.setupWords, id)
+    if (acpSignInWords(id)) assert.ok(acpSignInWords(id)!.includes(`Run ${signIn} in a terminal`), id)
+    // An agent that keeps its own approval policy is given no permission mode, not even at its start.
+    if (chat?.permissions.length) continue
+    assert.deepEqual(acpAgentArgs(id, { permission: 'bypassPermissions' }), acpAgentArgs(id), id)
+    assert.deepEqual(acpStartLaunch({ vendor: id, chatOnly: true }, { permission: 'bypassPermissions' }), {}, id)
+  }
+})
+
+test('how Antigravity and Grok Build start over ACP, and the agents that are not run so', () => {
   assert.deepEqual(acpAgentArgs('antigravity'), ['acp'])
   // Bypass permissions is the one mode `agy acp` takes as a flag (CLI 1.5.25). The others are
   // session modes, set after the session opens; a mode it does not list is not sent.
