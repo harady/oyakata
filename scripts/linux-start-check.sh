@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Starts the three Linux files a release built, each on the oldest system the install page names for it, as
+# Starts the three Linux files (two on Arm) a release built, each on the oldest system the install page names for it, as
 # a person would install them, and fails unless each shows its first screen. Run by .github/workflows/release.yml
 # before the files go to the draft; docker is needed.
 #
@@ -44,9 +44,15 @@ complete='if ldd /opt/Oyakata/oyakata | grep "not found"; then echo "The package
 try deb ubuntu:22.04 \
   "apt-get update -qq; apt-get install -y -qq --no-install-recommends /dist/*.deb >/dev/null; $complete; apt-get install -y -qq xvfb >/dev/null" \
   '/opt/Oyakata/oyakata'
-try appimage ubuntu:22.04 \
-  'apt-get update -qq; apt-get install -y -qq xvfb libgtk-3-0 libnss3 libasound2 libgbm1 >/dev/null; cp /dist/*.AppImage /home/app.AppImage; chmod a+rx /home/app.AppImage' \
-  'env APPIMAGE_EXTRACT_AND_RUN=1 /home/app.AppImage'
+# None is built on Arm: electron-builder's Arm AppImage runtime asks for libz.so, which only the development
+# package of zlib has, so it does not start on a bare system (electron-userland/electron-builder#7835).
+if [ "$(uname -m)" = aarch64 ]; then
+  echo "No AppImage is built for Arm."
+else
+  try appimage ubuntu:22.04 \
+    'apt-get update -qq; apt-get install -y -qq xvfb libgtk-3-0 libnss3 libasound2 libgbm1 >/dev/null; cp /dist/*.AppImage /home/app.AppImage; chmod a+rx /home/app.AppImage' \
+    'env APPIMAGE_EXTRACT_AND_RUN=1 /home/app.AppImage'
+fi
 try rpm fedora:42 \
   "dnf install -y -q --setopt=install_weak_deps=False /dist/*.rpm >/dev/null; $complete; dnf install -y -q xorg-x11-server-Xvfb >/dev/null" \
   '/opt/Oyakata/oyakata'

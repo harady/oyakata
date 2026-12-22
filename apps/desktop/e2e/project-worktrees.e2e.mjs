@@ -1,5 +1,5 @@
 // End-to-end check of a new worktree for a project of several repositories: one of the same name in
-// each, given to the agent, shown in the side panel, and deleted with the session after its changes
+// each, side by side as the repositories are, given to the agent, shown in the side panel, and deleted with the session after its changes
 // were asked about. Real git in temporary folders; the agent is a small stand-in that writes down how
 // it was started. Hidden like layout.e2e.mjs.
 //
@@ -94,6 +94,11 @@ try {
   // A name the other repository has already: refused, with nothing made.
   git(api, 'branch', 'worktree-taken')
   let { draft, name } = await start()
+  // The repositories are in one folder: the page says where their worktrees go, and what ../ does not reach.
+  const note = draft.locator('.new-other-folders')
+  const trees = join(userData, '.worktrees')
+  check('the page says the worktrees go side by side, and where', await until(async () => (await note.innerText()).includes(`side by side in a folder of its name in ${trees}`)), await note.innerText().catch(() => 'no note'))
+  check('and that ../ does not reach the folder in no repository', /does not reach docs: they get no worktree/.test(await note.innerText()), await note.innerText())
   await name.fill('taken')
   await page.keyboard.press('Escape')
   await draft.locator('.start').click()
@@ -105,9 +110,10 @@ try {
   await page.keyboard.press('Escape')
   await page.locator('.new-page .start').click()
 
-  const tree = (root) => join(root, '.claude', 'worktrees', 'both-sides')
+  const tree = (root) => join(trees, 'both-sides', basename(root))
   check('each repository gets a worktree of the name', await until(() => session()?.worktree?.others?.length === 1 && [web, api].every((root) => existsSync(join(tree(root), 'server.js')) && branches(root).includes('worktree-both-sides'))), JSON.stringify(session()))
-  check('the agent starts in one and is given the other, and the folder in no repository as it is', await until(() => started().some((l) => basename(l.cwd) === 'both-sides' && l.args.includes(`--add-dir=${tree(api)}`) && l.args.includes(`--add-dir=${docs}`) && !l.args.includes(`--add-dir=${api}`))), JSON.stringify(started()))
+  check('from inside one, ../api is the other', existsSync(join(tree(web), '..', 'api', 'server.js')) && git(web, 'status', '--porcelain') === '')
+  check('the agent starts in one and is given the other, and the folder in no repository as it is', await until(() => started().some((l) => l.cwd.endsWith(join('.worktrees', 'both-sides', 'web')) && l.args.includes(`--add-dir=${tree(api)}`) && l.args.includes(`--add-dir=${docs}`) && !l.args.includes(`--add-dir=${api}`))), JSON.stringify(started()))
 
   writeFileSync(join(tree(api), 'server.js'), 'listen(2)\n')
   await page.locator('.side-toggle').click()
@@ -153,6 +159,7 @@ try {
   await remove()
   check('a commit in no other branch is asked about, by repository', await until(async () => /worktree-both-sides has commits that are in no other branch in api\./.test((await questions.asked()).join('\n'))), JSON.stringify(await questions.asked()))
   check('a yes takes both worktrees and both branches', await until(() => !session() && [web, api].every((root) => !existsSync(tree(root)) && !branches(root).includes('worktree-both-sides'))), JSON.stringify([session(), branches(web), branches(api)]))
+  check('and the folder of its name, and only that', await until(() => !existsSync(join(trees, 'both-sides')) && existsSync(trees)))
   check('the repositories themselves are as they were', readFileSync(join(api, 'server.js'), 'utf8') === 'listen(1)\n' && existsSync(docs) && git(api, 'status', '--porcelain') === '')
 } finally {
   check('the app closes by itself', await closeApp(app, 'run'))

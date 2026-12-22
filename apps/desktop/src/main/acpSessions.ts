@@ -86,6 +86,10 @@ interface AcpSession {
   queued: { text: string; images: string[]; again?: () => { text: string; images: string[] }; restart?: true }[]
   /** A prompt is being answered (a turn is under way). */
   turn: boolean
+  /** The request ID of the prompt being answered. */
+  promptId?: number
+  /** Gives up on an agent that does not open its session. */
+  openTimer?: ReturnType<typeof setTimeout>
   chat: AcpChat
   /** Whether `chat` is the conversation: not while a session to go on with is still loading it, which may fail halfway. */
   loaded: boolean
@@ -128,6 +132,10 @@ const endedChats = new Map<string, readonly ChatItem[]>()
 const ASIDE_MS = 5_000
 /** And how long the agent has to say it cancelled it. */
 const ASIDE_CANCEL_MS = 2_000
+/** How long an agent has to answer a stop before the chat ends the turn itself. */
+const CANCEL_UNANSWERED_MS = 8_000
+/** How long an agent has to open its session (hello, then a new or loaded session) before the chat gives up on it. */
+const OPEN_MS = Number(process.env.OYAKATA_ACP_OPEN_MS) > 0 ? Number(process.env.OYAKATA_ACP_OPEN_MS) : 120_000
 
 /** Chunks come many a second; the page's chat is told at most this often. */
 const CHAT_FLUSH_MS = 150
@@ -280,6 +288,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     // from a new session only, as a resumed or copied one runs what its conversation had.
     if (!start.resume && !start.fork) rememberAgentDefaults(start.vendor, acpOwnDefaults(start.vendor, listed, start.config))
     const go = () => {
+      clearTimeout(s.openTimer)
       s.acpSessionId = acpSessionId
       tell(s)
       on.onSession(acpSessionId)
@@ -297,6 +306,9 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
       (_res, err) => (err && !start.modeOptional ? on.onFailed(err) : go()),
     )
   }
+  s.openTimer = setTimeout(() => {
+    if (!s.acpSessionId) on.onFailed(`The agent did not open a conversation within ${Math.round(OPEN_MS / 1000)} seconds. Check that its command runs in a terminal, then start it again.`)
+  }, OPEN_MS)
   request(
     (id) => acpInitializeLine(id, start.version),
     (hello, error) => {
@@ -371,6 +383,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     if (note) s.guided = true
     on.onStatus({ name: 'UserPromptSubmit' })
     const acpSessionId = s.acpSessionId
+    s.promptId = s.nextId
     request(
       (id) => acpPromptLine(id, acpSessionId, text, images, note),
       (result, error) => {
@@ -467,6 +480,7 @@ function prompt(sessionId: string, text: string, images: string[]): void {
 export function acpEnded(sessionId: string, p: Terminal): void {
   const s = sessions.get(sessionId)
   if (s?.p !== p) return
+  clearTimeout(s.openTimer)
   s.chat = acpChatStopped(s.chat)
   tellNow(s)
   const left = itemsOf(s)
@@ -574,6 +588,15 @@ export function acpCancel(sessionId: string): boolean {
   s.p.write(acpCancelLine(s.acpSessionId) + '\n')
   // What it asked is answered as cancelled, as the protocol wants: the turn may not end before.
   releaseSession(sessionId)
+  // An agent that never answers the prompt would leave the chat working for good: after a while the
+  // turn ends here as stopped, and a late answer to it is let be.
+  const promptId = s.promptId
+  setTimeout(() => {
+    if (sessions.get(sessionId) !== s || !s.turn || s.promptId !== promptId || promptId === undefined) return
+    const then = s.answers.get(promptId)
+    s.answers.delete(promptId)
+    then?.({ stopReason: 'cancelled' })
+  }, CANCEL_UNANSWERED_MS)
   return true
 }
 

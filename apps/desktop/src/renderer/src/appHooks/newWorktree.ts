@@ -19,5 +19,5 @@ export function makeWorktree(settings: AppSettings | undefined, folder: string, 
 
 /** A worktree just made, as its session keeps it. */
 export function worktreeMade(made: Extract<CreateWorktreeResult, { ok: true }>): SessionWorktree {
-  return { root: made.root, path: made.path, branch: made.branch, ...(made.keepsBranch ? { keepsBranch: true as const } : {}), ...(made.others?.length ? { others: made.others } : {}) }
+  return { root: made.root, path: made.path, branch: made.branch, ...(made.name ? { name: made.name } : {}), ...(made.keepsBranch ? { keepsBranch: true as const } : {}), ...(made.others?.length ? { others: made.others } : {}) }
 }

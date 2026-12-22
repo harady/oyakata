@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { allowsSkippingPermissions, CLAUDE_FOLDERS_MEMORY_ENV, claudeWordsSkipPermissions, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, FOLDER_NOT_TRUSTED, isHere, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, type ClaudeStreamEvent } from '@oyakata/core'
+import { allowsSkippingPermissions, CLAUDE_FOLDERS_MEMORY_ENV, claudeWordsSkipPermissions, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, FOLDER_NOT_TRUSTED, folderTrustedHere, isHere, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, worktreeLabel, type ClaudeStreamEvent } from '@oyakata/core'
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
 import { forgetApprovalAgent, pendingApprovals, releaseSession } from './approvals'
@@ -34,7 +34,7 @@ import { shellFor, withoutShell } from './shellLaunch'
 import { recordCodexRateLimits } from './usage'
 import { noteTerminalOutput } from './terminalHistory'
 import { terminalOutput } from './viewers'
-import { sameFolder, worktreeForSetup } from './worktrees'
+import { madeFrom, sameFolder, worktreeForSetup } from './worktrees'
 
 export function stopCodexProcess(p: Terminal): Promise<boolean> {
   return new Promise((done) => {
@@ -131,7 +131,7 @@ export function createSessionRuntime() {
       if (made) {
         env.OYAKATA_ROOT_PATH = made.root
         env.OYAKATA_WORKTREE_PATH = made.path
-        env.OYAKATA_WORKTREE_NAME = basename(made.path)
+        env.OYAKATA_WORKTREE_NAME = worktreeLabel(made)
       }
     }
     let reservation: Awaited<ReturnType<typeof reservePreviewPort>> | undefined
@@ -202,7 +202,11 @@ export function createSessionRuntime() {
     // So the folder is asked about first: it starts once Claude Code's own record (only read) or
     // the user here says it is trusted.
     // Checks start chats in folders they just made: they set OYAKATA_TRUST_ALL_FOLDERS (testData.mjs).
-    if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted && !claudeTrustsFolder(readText(join(userEnv(req.env).CLAUDE_CONFIG_DIR || process.env.CLAUDE_CONFIG_DIR || homedir(), '.claude.json')) ?? undefined, req.cwd)) {
+    // A worktree the app made outside its repository is trusted as the repository is.
+    const claudeJson = () => readText(join(userEnv(req.env).CLAUDE_CONFIG_DIR || process.env.CLAUDE_CONFIG_DIR || homedir(), '.claude.json')) ?? undefined
+    const origin = madeFrom(req.cwd)
+    const trusted = req.folderTrusted || claudeTrustsFolder(claudeJson(), req.cwd) || (origin !== null && (folderTrustedHere(savedSettings(), origin) || claudeTrustsFolder(claudeJson(), origin)))
+    if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !trusted) {
       return { ok: false, error: FOLDER_NOT_TRUSTED }
     }
     const base = req.command.trim() || 'claude'

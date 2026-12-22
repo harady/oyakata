@@ -786,16 +786,10 @@ export function App() {
   }, [shown, update])
 
   useArchiveFinishedPullRequests({ enabled: archivesFinishedPullRequests(state?.settings), sessions: state?.sessions, pullRequestOf, pullRequestsOf, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking, archive: (sessions) => archiveFinishedRef.current(sessions) })
-  // Auto-fix: the sessions it is on for (kept until the app closes, not saved: a person turns it on again).
+  // Auto-fix: the sessions it is on for (the app keeps them: see autoFix.ts).
   const [autoFixIds, setAutoFixIds] = useState<ReadonlySet<string>>(new Set())
   useCiResultWatch(state?.sessions, pullRequestOf, checksOf)
-  useAutoFix({
-    on: autoFixIds, sessions: state?.sessions, pullRequestOf, checksOf, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking,
-    send: async (s, text) => {
-      const status = terminals.statusOf(s.id)
-      return terminals.drawsHere(s.id) && status !== 'not-started' && status !== 'exited' && !!(await terminals.sendMessage(s.id, text, s.vendor, [], 'background'))
-    },
-  })
+  useAutoFix({ on: autoFixIds, setOn: setAutoFixIds, sessions: state?.sessions, pullRequestOf })
   // For the side panel: a session's folder may hold repositories and be in none.
   const besidePane = state?.sessions.find((s) => s.id === activePane?.sessionId && !s.draft)
   const besideStatus = besidePane ? (statuses[besidePane.id] ?? terminals.statusOf(besidePane.id)) : 'idle'

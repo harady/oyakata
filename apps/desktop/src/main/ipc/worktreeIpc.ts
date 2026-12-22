@@ -1,7 +1,8 @@
 import type { IpcMain } from 'electron'
 import { existsSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
-import { archivedWorktreesToRemove, cleanProjectFolders, cleanupDays, folderTrustedHere, isFolderIn, parseState, repositoryPreference, worktreesToDelete, worktreeToDelete, type OtherWorktree } from '@oyakata/core'
+import { dirname, isAbsolute, normalize } from 'node:path'
+import { archivedWorktreesToRemove, cleanProjectFolders, cleanupDays, folderTrustedHere, isFolderIn, parseState, repositoryPreference, worktreeOptions, worktreesToDelete, worktreeToDelete, type OtherWorktree } from '@oyakata/core'
 import { appState, savedSettings } from '../appState'
 import { programOnPath } from '../hiddenRun'
 import { takeLoginShellEnv } from '../loginShellEnv'
@@ -11,7 +12,7 @@ import { mergedPullRequestHeads, viewPullRequest } from '../pullRequests'
 import { isFullPath, isLocalPath } from '../pathChecks'
 import { foundTerminal } from '../sessionHost'
 import { addCleanupRecord, readCleanupRecords } from '../worktreeCleanupLog'
-import { checkArchivedWorktree, cleanArchivedWorktree, createWorktreeForPullRequest, createWorktrees, listWorktrees, madeWorktree, makeWorktreeAgain, matchesCheckoutLocation, removeWorktree, repositoryRoot, startingPoints, worktreeHasChanges, worktreeLinks, worktreeOf, worktreeOptionsFrom, worktreeState } from '../worktrees'
+import { checkArchivedWorktree, cleanArchivedWorktree, createWorktreeForPullRequest, createWorktrees, listWorktrees, madeWorktree, makeWorktreeAgain, matchesCheckoutLocation, removeWorktree, repositoryRoot, startingPoints, worktreeHasChanges, worktreeLinks, worktreeOf, worktreeOptionsFrom, worktreesTogether, worktreeState } from '../worktrees'
 
 export function registerWorktreeIpc(ipcMain: IpcMain): void {
   // Only a definite miss can explain an empty result. No extra Git process.
@@ -31,6 +32,12 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     // On a pull request's branch: looked up here again, as GitHub has it now (the page's copy is not trusted).
     const found = await viewPullRequest(folder, chosen.pullRequest)
     return found.ok ? createWorktreeForPullRequest(folder, found.pullRequest, chosen) : found
+  })
+  ipcMain.handle('worktree:together', async (_e, folder: unknown, asked: unknown) => {
+    if (!isFullPath(folder)) return { base: null, apart: [], noTree: [] }
+    const others = (Array.isArray(asked) ? cleanProjectFolders(asked) ?? [] : []).filter((other) => folderTrustedHere(savedSettings(), other))
+    const chosen = worktreeOptions(savedSettings()).folder
+    return worktreesTogether(folder, others, typeof chosen === 'string' && isAbsolute(chosen) ? normalize(chosen) : null)
   })
   ipcMain.handle('worktree:list', (_e, folder: unknown) => (isFullPath(folder) ? listWorktrees(folder) : null))
   // The setup command a repository carries (oyakata.yaml), and allowing the one that was shown.
@@ -160,9 +167,11 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     const tree = parseState(appState())?.sessions.find((s) => s.worktree && s.worktree.root === root && s.worktree.path === path && s.worktree.branch === branch)?.worktree
     if (!tree) return { ok: false, error: 'Not a worktree of a session.' }
     // One that was there before its session is not the app's to take away, made again or not.
-    const again = await makeWorktreeAgain(tree.root, tree.path, tree.branch, tree.existing ? undefined : { keepBranch: tree.keepsBranch === true })
+    // Made side by side, in the folder of their name: the one its own is in.
+    const together = tree.name ? { name: tree.name, container: dirname(tree.path) } : {}
+    const again = await makeWorktreeAgain(tree.root, tree.path, tree.branch, tree.existing ? undefined : { keepBranch: tree.keepsBranch === true, ...together })
     // Those made with it too; the pane says which folder is still not there.
-    if (again.ok) for (const other of tree.others ?? []) if (!existsSync(other.path)) await makeWorktreeAgain(other.root, other.path, other.branch, { keepBranch: false })
+    if (again.ok) for (const other of tree.others ?? []) if (!existsSync(other.path)) await makeWorktreeAgain(other.root, other.path, other.branch, { keepBranch: false, ...together })
     return again
   })
   ipcMain.handle('worktree:remove', (_e, root: unknown, path: unknown, branch: unknown, options: unknown) => {

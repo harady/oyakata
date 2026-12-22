@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { PullRequestWatches, headOfOurs, parseWatch, taskOfWatcher, taskWatcher, WATCH_LOOK_MS, WATCHES_PER_BOT, type WatchRead } from './main/pullRequestWatches.ts'
+import { PullRequestWatches, headOfOurs, parseWatch, sessionOfWatcher, sessionWatcher, taskOfWatcher, taskWatcher, WATCH_LOOK_MS, WATCHES_PER_BOT, type WatchRead } from './main/pullRequestWatches.ts'
 
 const fail = (run: string) => [{ name: 'test', state: 'fail' as const, link: `https://github.com/o/r/actions/runs/${run}/job/1` }]
 const read = (over: Record<string, unknown> = {}): WatchRead => ({
@@ -218,4 +218,85 @@ test('a watch for a task is kept through a restart only while the task exists', 
   again.watches.restore(file, (by) => by !== taskWatcher('t_2'))
   assert.deepEqual(again.watches.all().map((w) => w.by).sort(), ['bot_b1', 'task:t_1'])
   again.watches.stop()
+})
+
+function sessionSetup(file?: string) {
+  let now = 1_000_000
+  const said: string[] = []
+  const ended: string[] = []
+  const state = { next: new Map<number, WatchRead>(), waits: true, alive: true as boolean | undefined }
+  const watches = new PullRequestWatches({
+    now: () => now,
+    read: async () => state.next,
+    wake: () => true,
+    ended: (w) => ended.push(w.by),
+    autoFix: {
+      alive: () => state.alive,
+      say: async (id, ask) => { if (!state.waits) return false; said.push(`${id}:${ask.kind}`); return true },
+    },
+  })
+  const kept = file ?? join(mkdtempSync(join(tmpdir(), 'oyakata-prw-')), 'pr-watches.json')
+  watches.restore(kept, () => true)
+  return { watches, said, ended, state, file: kept, tick: () => { now += WATCH_LOOK_MS } }
+}
+
+test('auto-fix for a session: asked only once it went, so a busy agent is asked again at the next look', async () => {
+  const { watches, said, state, tick } = sessionSetup()
+  watches.watchSession('s_1', '/r', 7)
+  watches.watchSession('s_1', '/r', 7)
+  assert.deepEqual(watches.sessionIds(), ['s_1'])
+  state.next = new Map([[7, read()]])
+  await watches.look()
+  tick()
+  state.next = new Map([[7, read({ checks: fail('2') })]])
+  state.waits = false
+  await watches.look()
+  assert.equal(said.length, 0)
+  state.waits = true
+  tick()
+  await watches.look()
+  assert.deepEqual(said, ['s_1:checks'])
+  tick()
+  await watches.look()
+  assert.equal(said.length, 1)
+  watches.stop()
+})
+
+test('auto-fix for a session goes on after a restart with its count, and ends with the pull request', async () => {
+  const first = sessionSetup()
+  first.watches.watchSession('s_1', '/r', 7)
+  first.state.next = new Map([[7, read()]])
+  await first.watches.look()
+  first.tick()
+  first.state.next = new Map([[7, read({ checks: fail('2') })]])
+  await first.watches.look()
+  first.watches.stop()
+  const second = sessionSetup(first.file)
+  assert.deepEqual(second.watches.sessionIds(), ['s_1'])
+  assert.equal(second.watches.all()[0]?.memory.fixWakes, 1)
+  second.state.next = new Map([[7, read({ checks: fail('2') })]])
+  await second.watches.look()
+  assert.equal(second.said.length, 0)
+  second.state.next = new Map([[7, read({ state: 'merged' })]])
+  await second.watches.look()
+  assert.deepEqual(second.ended, ['session:s_1'])
+  assert.deepEqual(second.watches.sessionIds(), [])
+  second.watches.stop()
+})
+
+test('auto-fix for a session stops when it is turned off or the session is gone, and waits while the app does not know its sessions', async () => {
+  const { watches, state, ended } = sessionSetup()
+  watches.watchSession('s_1', '/r', 7)
+  watches.watchSession('s_2', '/r', 8)
+  state.alive = undefined
+  await watches.look()
+  assert.deepEqual(watches.sessionIds(), ['s_1', 's_2'])
+  assert.equal(watches.unwatchSession('s_2'), true)
+  assert.equal(watches.unwatchSession('s_2'), false)
+  state.alive = false
+  await watches.look()
+  assert.deepEqual(watches.sessionIds(), [])
+  assert.deepEqual(ended, ['session:s_1'])
+  assert.equal(sessionOfWatcher(sessionWatcher('s_9')), 's_9')
+  watches.stop()
 })
