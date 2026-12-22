@@ -320,7 +320,8 @@ class HostConnection {
     queueMicrotask(() => {
       for (const t of this.found.values()) if (t.status && t.source) foundStatusListener?.(t.id, { status: t.status, source: t.source })
     })
-    socket.setEncoding('utf8')
+    // Read as text since the greeting (see greet): said again here, the start of a character cut off
+    // at the end of that piece would be lost.
     socket.on('data', (piece: string) => {
       const messages = this.reader.read(piece)
       if (this.reader.pending > MAX_LINE) socket.destroy()
