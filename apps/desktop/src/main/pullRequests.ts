@@ -37,7 +37,10 @@ import {
   PULL_REQUEST_CHECK_FIELDS,
   PULL_REQUEST_FIELDS,
   PULL_REQUEST_VIEW_FIELDS,
+  checkStateOf,
+  type AutoFixComment,
   type PullRequest,
+  type PullRequestSnapshot,
   type GitHubReadError,
   type GitHubBudgetRow,
   type PullRequestActivity,
@@ -46,7 +49,7 @@ import {
 } from '@oyakata/core'
 import { isFullPath, isLocalPath } from './pathChecks'
 import { git, repositoryRoot, SAFE_GIT_ENV } from './worktrees'
-import type { WatchRead } from './pullRequestWatches'
+import { headOfOurs, type WatchRead } from './pullRequestWatches'
 import { GITHUB_REACTIONS, type GithubReferencesReply, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestMergeView, type PullRequestPartsReply, type PullRequestReviewers, type ProjectPullRequestsReply, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type RepositoryDraft, type ReviewCommentWrite } from '../shared/api'
 
 /** After a failed lookup (no gh, signed out, offline, rate limited), the repository is left alone this long. */
@@ -1158,6 +1161,67 @@ function rollupChecks(rollup: unknown): PullRequestCheck[] {
   })
 }
 
+const WATCH_COMMENTS_LIMIT = 30
+
+/** The newest of what a list holds, in the order GitHub gave it (oldest first). */
+async function watchList(root: string, resource: string): Promise<unknown[] | undefined> {
+  const result = await gh(root, ['api', '--hostname', 'github.com', `${resource}?per_page=100`], 4 * 1024 * 1024)
+  if (result.failed) return undefined
+  try {
+    const list: unknown = JSON.parse(result.out)
+    return Array.isArray(list) ? list.slice(-WATCH_COMMENTS_LIMIT) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * What people said on a pull request, as the watch reads it: comments on lines, the text of a review
+ * and the conversation under the description. Their ids are of three kinds, kept apart by sign and
+ * offset. Undefined when any read failed, so that what was told stays as it was.
+ */
+async function readWatchComments(root: string, url: string, number: number): Promise<AutoFixComment[] | undefined> {
+  if (reviewFixture()) return undefined
+  const asked = pullRequestAsked(url)
+  if (!asked?.repo || asked.number !== number || asked.repo.split('/').some((part) => part === '.' || part === '..')) return undefined
+  const pull = `repos/${asked.repo}/pulls/${number}`
+  const lines = await listWatchLines(root, pull)
+  const reviews = await watchList(root, `${pull}/reviews`)
+  const talk = await watchList(root, `repos/${asked.repo}/issues/${number}/comments`)
+  if (!lines || !reviews || !talk) return undefined
+  const person = (r: { user?: { login?: string; type?: string }; author_association?: string }) => ({
+    author: typeof r.user?.login === 'string' ? r.user.login.slice(0, 100) : '',
+    association: typeof r.author_association === 'string' ? r.author_association.slice(0, 40) : undefined,
+    bot: r.user?.type === 'Bot' || undefined,
+  })
+  const out: AutoFixComment[] = lines.map((c) => ({ id: c.id, replyTo: c.replyTo, path: c.path, line: c.line, body: c.body, author: c.author, association: c.association, bot: c.bot }))
+  for (const raw of reviews) {
+    const r = raw as { id?: number; body?: string; state?: string; user?: { login?: string; type?: string }; author_association?: string; pull_request_url?: string } | null
+    if (!r || !Number.isSafeInteger(r.id) || r.id! <= 0 || typeof r.body !== 'string' || r.state === 'PENDING' ||
+        typeof r.pull_request_url !== 'string' || r.pull_request_url.toLowerCase() !== `https://api.github.com/${pull}`) continue
+    out.push({ id: -r.id!, path: '', body: r.body.slice(0, 8000), ...person(r) })
+  }
+  for (const raw of talk) {
+    const r = raw as { id?: number; body?: string; user?: { login?: string; type?: string }; author_association?: string; issue_url?: string } | null
+    if (!r || !Number.isSafeInteger(r.id) || r.id! <= 0 || typeof r.body !== 'string' ||
+        typeof r.issue_url !== 'string' || r.issue_url.toLowerCase() !== `https://api.github.com/repos/${asked.repo}/issues/${number}`.toLowerCase()) continue
+    out.push({ id: -(r.id! + 1e12), path: '', body: r.body.slice(0, 8000), ...person(r) })
+  }
+  return out
+}
+
+/** The comments on lines of a pull request, newest 30. */
+async function listWatchLines(root: string, pull: string): Promise<PullRequestReviewComment[] | undefined> {
+  const result = await gh(root, ['api', '--hostname', 'github.com', `${pull}/comments?per_page=${REVIEW_COMMENTS_LIMIT}&sort=created&direction=desc`], 4 * 1024 * 1024)
+  if (result.failed) return undefined
+  try {
+    const list: unknown = JSON.parse(result.out)
+    return Array.isArray(list) ? list.slice(0, REVIEW_COMMENTS_LIMIT).map((row) => reviewRow(row, pull)).filter((row) => row !== null) : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export async function readWatchedPullRequests(root: string, numbers: number[]): Promise<Map<number, WatchRead>> {
   const out = new Map<number, WatchRead>()
   const list = await gh(root, ['pr', 'list', '--state', 'all', '--limit', '100', '--json', WATCH_LIST_FIELDS], 8 * 1024 * 1024)
@@ -1195,21 +1259,16 @@ export async function readWatchedPullRequests(root: string, numbers: number[]): 
       const had = watchRead.get(key)
       if (had && had.updatedAt === updatedAt) comments = had.comments
       else {
-        const read = await listPullRequestReviewComments(root, n)
-        if (read.ok) {
-          comments = read.comments
-          watchRead.set(key, { updatedAt, comments })
-        }
+        comments = await readWatchComments(root, url, n)
+        if (comments) watchRead.set(key, { updatedAt, comments })
       }
-      // Someone else's push: the head is on no branch of this computer (a fetch alone brings it to none).
+      // Someone else's push: the head is on no branch of this computer. A commit this computer does not have
+      // at all (the usual case: nobody fetched it) is no work of its own either.
       const seen = watchHeads.get(key)
       if (seen?.head === head) headKnown = seen.known
       else if (/^[0-9a-f]{7,64}$/.test(head)) {
-        const on = await git(root, ['branch', '--contains', head], 10_000, undefined, { optional: true })
-        if (on.ok) {
-          headKnown = on.out.trim() !== ''
-          watchHeads.set(key, { head, known: headKnown })
-        }
+        headKnown = await headOfOurs((args) => git(root, args, 10_000, undefined, { optional: true }), head)
+        if (headKnown !== undefined) watchHeads.set(key, { head, known: headKnown })
       }
     }
     if (comments && watchActor === undefined) {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { PullRequestWatches, parseWatch, WATCH_LOOK_MS, WATCHES_PER_BOT, type WatchRead } from './main/pullRequestWatches.ts'
+import { PullRequestWatches, headOfOurs, parseWatch, WATCH_LOOK_MS, WATCHES_PER_BOT, type WatchRead } from './main/pullRequestWatches.ts'
 
 const fail = (run: string) => [{ name: 'test', state: 'fail' as const, link: `https://github.com/o/r/actions/runs/${run}/job/1` }]
 const read = (over: Record<string, unknown> = {}): WatchRead => ({
@@ -142,4 +142,15 @@ test('a damaged entry is dropped, and what is kept is read back', () => {
   watches.add({ root: '/r', number: 7, by: 'bot_b1' })
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).watches.length, 1)
   watches.stop()
+})
+
+test('a head this computer does not have is not its own work; a git that cannot answer decides nothing', async () => {
+  const head = 'a'.repeat(40)
+  const git = (answers: Record<string, { ok: boolean; out: string }>) => async (args: string[]) => answers[args[0]!] ?? { ok: false, out: '' }
+  const here = { 'rev-parse': { ok: true, out: 'x' } }
+  assert.equal(await headOfOurs(git({ ...here, 'cat-file': { ok: false, out: '' } }), head), false)
+  assert.equal(await headOfOurs(git({ ...here, 'cat-file': { ok: true, out: '' }, branch: { ok: true, out: '  feat/x\n' } }), head), true)
+  assert.equal(await headOfOurs(git({ ...here, 'cat-file': { ok: true, out: '' }, branch: { ok: true, out: '' } }), head), false)
+  assert.equal(await headOfOurs(git({}), head), undefined)
+  assert.equal(await headOfOurs(git(here), 'not a commit'), undefined)
 })

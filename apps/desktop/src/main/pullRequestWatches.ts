@@ -248,3 +248,16 @@ export class PullRequestWatches {
     }
   }
 }
+
+/**
+ * Whether a pull request's head is work of this computer: on one of its branches. A commit it does not
+ * have at all (the usual case of someone else's push: nobody fetched it) is not. Undefined when git
+ * cannot be asked, so that nobody is taken for someone else for want of an answer.
+ */
+export async function headOfOurs(run: (args: string[]) => Promise<{ ok: boolean; out: string }>, head: string): Promise<boolean | undefined> {
+  if (!/^[0-9a-f]{7,64}$/.test(head)) return undefined
+  if (!(await run(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'])).ok) return undefined
+  if (!(await run(['cat-file', '-e', `${head}^{commit}`])).ok) return false
+  const on = await run(['branch', '--contains', head])
+  return on.ok ? on.out.trim() !== '' : undefined
+}
