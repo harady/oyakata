@@ -23,7 +23,7 @@ const appDir = resolve(here, '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const oldHosts = readdirSync(join(here, 'hosts')).filter((name) => name.endsWith('.cjs'))
 const oldScript = join(here, 'hosts', oldHosts[0])
-// As the installed 0.1.11 marks its host's code: it says no number, and is known by that.
+// The mark of an earlier host's code: any but this version's own.
 const [, mark] = /FIRST_KEPT_HOSTS[^=]*= \[\s*'([0-9a-f]{16})'/.exec(readFileSync(join(appDir, 'src', 'shared', 'hostRenewal.ts'), 'utf8')) ?? []
 if (!mark) throw new Error('No mark in FIRST_KEPT_HOSTS')
 
