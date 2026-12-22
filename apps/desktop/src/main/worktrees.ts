@@ -987,18 +987,13 @@ async function sameAsIn(root: string, worktree: string, file: string): Promise<b
 }
 
 /**
- * Takes a session's worktree away, and its branch. A worktree with changes not committed is
- * kept unless `discardChanges`; the branch is deleted only when `dropBranch` (asked first when
- * it has commits in no other branch), else only if git finds it merged.
- */
-/**
  * Makes a session's worktree again where it was, after it was taken away outside the app: on its
  * branch, when the branch is still there (its commits are then all there again; what was not
  * committed went with the folder). The files `.worktreeinclude` names are copied in again, as
  * when it was first made. Why it cannot be (no branch any more, a branch checked out elsewhere,
- * the folder back already) is said.
+ * the folder back already) is said. With `own`, it is one of the app's, which it may take away again.
  */
-export async function makeWorktreeAgain(root: string, path: string, branch: string): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function makeWorktreeAgain(root: string, path: string, branch: string, own?: { keepBranch: boolean }): Promise<{ ok: true } | { ok: false; error: string }> {
   if (!isAbsolute(root) || !isAbsolute(path)) return { ok: false, error: 'Not a worktree.' }
   if (!branch) return { ok: false, error: 'It was on no branch.' }
   if (existsSync(path)) return { ok: false, error: 'Its folder is there already.' }
@@ -1013,9 +1008,16 @@ export async function makeWorktreeAgain(root: string, path: string, branch: stri
     return { ok: false, error: made.err.trim() || 'git worktree add failed.' }
   }
   await copyIncluded(root, path)
+  // Cleaning it up took it off the list; one taken away outside the app is on it still.
+  if (own) rememberMade({ root, path, branch, ...(own.keepBranch || madeWorktree(root, path, branch)?.keepBranch ? { keepBranch: true } : {}) })
   return { ok: true }
 }
 
+/**
+ * Takes a session's worktree away, and its branch. A worktree with changes not committed is
+ * kept unless `discardChanges`; the branch is deleted only when `dropBranch` (asked first when
+ * it has commits in no other branch), else only if git finds it merged.
+ */
 export async function removeWorktree(
   root: string,
   path: string,
