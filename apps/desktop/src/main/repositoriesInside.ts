@@ -3,7 +3,7 @@
 
 import { access, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { folderOk, noteRepositoriesInside } from './changes'
+import { noteRepositoriesInside } from './changes'
 import { isLocalPath } from './pathChecks'
 import { git } from './worktrees'
 
@@ -49,7 +49,8 @@ export async function repositoriesInside(folders: unknown): Promise<Record<strin
   for (const folder of Array.isArray(folders) ? folders.slice(0, 50) : []) {
     if (!isLocalPath(folder)) continue
     const inside = await findRepositoriesInside(folder)
-    if (folderOk(folder)) noteRepositoriesInside(folder, inside)
+    // Noted before the folder is known as a session's too: folderOk asks that each time it is read.
+    noteRepositoriesInside(folder, inside)
     if (inside.length) found[folder] = inside
   }
   return found

@@ -55,6 +55,8 @@ test('changes are read in a repository found in a session’s folder, for as lon
     assert.deepEqual(await repositoriesInside([shop, join(dir, 'other'), 3]), { [shop]: [web], [join(dir, 'other')]: [other] })
     assert.equal(folderOk(web), true)
     assert.equal(folderOk(other), false, 'not in a folder of no session')
+    setSessionFolders([shop, join(dir, 'other')])
+    assert.equal(folderOk(other), true, 'found before its session was there')
     assert.deepEqual(await repositoriesInside([web]), {})
     setSessionFolders([])
     assert.equal(folderOk(web), false)
