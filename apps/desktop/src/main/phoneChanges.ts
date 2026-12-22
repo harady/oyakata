@@ -3,7 +3,8 @@
 // anything outside the session's folder) a phone does not get either. Nothing is changed from a phone.
 
 import { mobileChanges, mobileChecks, mobileFileDiff, type MobileChanges, type MobileChecks, type MobileFileAsk, type MobileFileDiff } from '@oyakata/core'
-import { branchChanges, changeDiff, checkedOutBranch } from './changes'
+import { branchChanges, changeDiff, checkedOutBranch, repoOf } from './changes'
+import { commitStamp } from './phoneStamp'
 import { heldChecks } from './pullRequests'
 
 export type PhoneChangesAnswer = { changes: MobileChanges; checks?: MobileChecks } | { diff: MobileFileDiff | null }
@@ -12,6 +13,8 @@ export type PhoneChangesAnswer = { changes: MobileChanges; checks?: MobileChecks
 export async function phoneChanges(folder: string | undefined, file?: MobileFileAsk, worktree?: { root: string }): Promise<PhoneChangesAnswer> {
   if (!file) {
     const changes = mobileChanges(await branchChanges(folder))
+    const repo = folder && changes.uncommitted.length ? await repoOf(folder) : null
+    if (repo) changes.stamp = await commitStamp(repo.top, changes.uncommitted, !!changes.more)
     // Of the branch checked out now, which may no longer be the one the worktree was made with.
     const branch = worktree && (await checkedOutBranch(folder))
     const held = worktree && branch ? heldChecks(worktree.root, branch) : undefined

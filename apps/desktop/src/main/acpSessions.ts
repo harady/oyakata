@@ -39,6 +39,7 @@ import {
   acpSelectOptions,
   acpSetConfigLine,
   acpSetModeLine,
+  acpSetupWords,
   acpSignInWords,
   acpTakesFolders,
   isCustomAgentId,
@@ -322,9 +323,9 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
             )
           },
         )
-      } else if (start.resume && (!isCustomAgentId(start.vendor) || acpLoadsSessions(hello))) {
-        // An agent added in the settings is asked to load its conversation only when it says it
-        // can; else its chat starts a new one.
+      } else if (start.resume && ((!isCustomAgentId(start.vendor) && start.vendor !== 'kiro') || acpLoadsSessions(hello))) {
+        // An agent added in the settings, and Kiro (whose older releases cannot), is asked to load
+        // its conversation only when it says it can; else its chat starts a new one.
         const resume = start.resume
         // Loading replays the history as updates, which fill the chat; then the answer comes.
         request(
@@ -404,7 +405,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
           case 'response': {
             const then = s.answers.get(event.id)
             s.answers.delete(event.id)
-            then?.(event.result, (event.authRequired && acpSignInWords(start.vendor)) || event.error)
+            then?.(event.result, (event.authRequired && acpSignInWords(start.vendor)) || (event.error ? acpSetupWords(start.vendor, event.error) : undefined) || event.error)
             break
           }
           case 'update':
