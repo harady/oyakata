@@ -145,5 +145,5 @@ export const files: Readonly<Record<string, string>> = {
   'Add to message': 'メッセージに入れる',
   'Could not send the marks.': '注釈を送れませんでした。もう一度お試しください。',
   'HTML preview': 'HTML プレビュー',
-  'Open in Oyakata browser': 'Oyakata のブラウザで開く',
+  'Open in Oyakata browser': 'Oyakata のブラウザーで開く',
 }
