@@ -915,6 +915,8 @@ function ModelMenu(props: {
   const current = findModel(all, launch.model ?? defaults?.model)
   const efforts = effortChoices(session.vendor, effortModel(session.vendor, all, launch.model, defaults?.model))
   const effortDefault = defaultEffort(current, defaults)
+  // Antigravity picks its model itself, on its side: what its settings say is nothing, and what it ran last time is its own word.
+  const ownDefault = session.vendor === 'antigravity'
   // A chosen model that is not in the main list (one from Other model, or typed in) is shown there too.
   const chosenElsewhere = launch.model && check && !models.some((m) => m.id === launch.model) ? (all.find((m) => m.id === launch.model)?.label ?? launch.model) : null
   const pickModel = (model: string | undefined) => {
@@ -994,7 +996,7 @@ function ModelMenu(props: {
       )}
       <MenuItem
         label={defaults?.model ? t('Default ({model})', { model: modelName(all, defaults.model) }) : t('Default')}
-        detail={t('As configured for {agent}', { agent })}
+        detail={ownDefault ? t('Chosen by {agent}', { agent }) : t('As configured for {agent}', { agent })}
         checked={!launch.model}
         onPick={() => pickModel(undefined)}
         onHover={() => setSub(null)}
@@ -1031,7 +1033,7 @@ function ModelMenu(props: {
                 label={effortDefault ? t('Default ({effort})', { effort: effortLabel(effortDefault.effort) }) : t('Default')}
                 detail={
                   effortDefault?.from === 'settings'
-                    ? t('As configured for {agent}', { agent })
+                    ? ownDefault ? t('Chosen by {agent}', { agent }) : t('As configured for {agent}', { agent })
                     : effortDefault && current
                       ? t('Default for {model}', { model: t(current.label) })
                       : undefined

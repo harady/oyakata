@@ -75,6 +75,20 @@ function tellsOfModels(probe: Probe): boolean {
 }
 
 /**
+ * What an agent ran when a new chat gave it no model or effort: its own default, which its files do
+ * not say and which changes on its side, so each new chat writes it again. Kept while the app runs.
+ */
+const ownDefaults = new Map<VendorId, AgentDefaults>()
+
+/** Keeps what a new chat found the agent running by default, in place of the last one; nothing leaves what was kept. */
+export function rememberAgentDefaults(vendor: VendorId, defaults: AgentDefaults | undefined): void {
+  if (!defaults) return
+  // A chat that chose the model leaves the model as it was, and the other way round.
+  const before = ownDefaults.get(vendor)
+  ownDefaults.set(vendor, { ...before, ...defaults })
+}
+
+/**
  * Runs the check and keeps its result. A timeout says the computer was too busy to answer, not what
  * the agent is, so it is dropped after a while; meanwhile choosing the agent shows it at once.
  */
@@ -125,7 +139,9 @@ export async function checkAgent(vendor: VendorId, command: string, force = fals
   const probe = await result
   // Codex's list is the CLI's own, not the file shared with other Codex programs (see codexCommandModels).
   const codexModels = vendor === 'codex' && probe.installed !== false ? await codexCommandModels(command || vendorById('codex').command, account) : []
-  const { models, defaults } = readVendorFiles(vendor, probe.output, cwd, codexModels, account)
+  const read = readVendorFiles(vendor, probe.output, cwd, codexModels, account)
+  const { models } = read
+  const defaults = { ...read.defaults, ...ownDefaults.get(vendor) }
   const check: AgentCheck = { vendor, command, installed: probe.installed, signIn: probe.signIn, readiness: agentReadiness(vendor, probe), models, defaults }
   if (probe.detail) check.detail = probe.detail
   const loginExpiresAt = parseLoginExpiry(vendor, probe.output)

@@ -512,13 +512,18 @@ const AGY_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
  * refused, so a model is offered once, by its name without the effort, with the efforts it
  * listed, and the effort goes with `--effort`.
  */
+/** Antigravity names a model with its effort on the end (`gemini-4-neon-high`): the model, and the effort when it has one. */
+export function splitAgyModel(value: string): { id: string; effort?: string } {
+  const effort = AGY_EFFORTS.find((e) => value.endsWith(`-${e}`))
+  return effort ? { id: value.slice(0, -effort.length - 1), effort } : { id: value }
+}
+
 export function parseAgyModels(output: string): ModelChoice[] {
   const out: ModelChoice[] = []
   for (const line of output.split(/\r?\n/)) {
     const m = /^([A-Za-z0-9][\w.:-]{0,120})\t+(\S.{0,160}?)\s*$/.exec(line)
     if (!m) continue
-    const effort = AGY_EFFORTS.find((e) => m[1]!.endsWith(`-${e}`))
-    const id = effort ? m[1]!.slice(0, -effort.length - 1) : m[1]!
+    const { id, effort } = splitAgyModel(m[1]!)
     const label = effort ? m[2]!.replace(/\s*\([^)]*\)\s*$/, '') : m[2]!
     const seen = out.find((x) => x.id === id)
     if (!seen) out.push({ id, label, ...(effort ? { efforts: [effort] } : {}) })

@@ -267,6 +267,7 @@ export const ja: Readonly<Record<string, string>> = {
   'When off, the modes that never ask (Bypass permissions, Full access) are not offered, and a session started by another session cannot use them. Sessions already running in one keep their mode.':
     'オフにすると、確認なしで動く権限モード（Bypass permissions・Full access）は選べなくなり、別のセッションが始めたセッションも使えません。すでにそのモードで動いているセッションはそのままです。',
   'As configured for {agent}': '{agent} の設定どおり',
+  'Chosen by {agent}': '{agent} が選びます',
   'Used the next time this session starts.': '次にこのセッションを始めるときに使います。',
   'A change restarts the agent and resumes this conversation.': '変えるとエージェントを再起動し、この会話を続きから再開します。',
   'A change restarts the agent.': '変えるとエージェントを再起動します。',
