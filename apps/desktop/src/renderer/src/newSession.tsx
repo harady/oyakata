@@ -46,6 +46,7 @@ import { AttachmentList, namedImage, useAttachments, useFileDrop, type PendingAt
 import { CloneFromUrl } from './cloneFromUrl'
 import { useHalfPane } from './halfPane'
 import { useMissingGitHint } from './gitHead'
+import { nameInside, useRepositoriesInside } from './appHooks/useRepositoriesInside'
 import { currentLanguage, t } from './i18n'
 import { useSendWithModifierEnter } from './sendKeyChoice'
 import { MissingAgentNote, useMissingAgent, missingMessage } from './missingAgent'
@@ -224,6 +225,8 @@ export function NewSessionPage(props: {
   }
   const repository = trees === undefined ? undefined : (trees?.root ?? null)
   const gitHint = useMissingGitHint(!!session.cwd && repository === null)
+  // A folder that only holds repositories has no worktree of its own: the menu says so and leads to one that has.
+  const { [session.cwd]: inside = [] } = useRepositoriesInside(repository === null && session.cwd ? [session.cwd] : [], true, false)
   const worktree = Boolean(session.useWorktree) && typeof repository === 'string'
   // A folder outside git switches it off: it would read as off, yet be tried on starting.
   const { useWorktree } = session
@@ -454,7 +457,7 @@ export function NewSessionPage(props: {
               )}
             </div>
             {/* Beside the choice it is about; an agent that is not here has its own guidance above, so the two do not compete. */}
-            {!shell && shownFolder && <OtherFolders folders={props.otherFoldersOf(shownFolder)} agent={label} givable={primaryView !== 'chat' || chatTakesFolders(session.vendor)} worktree={worktree} />}
+            {!shell && shownFolder && <OtherFolders folders={props.otherFoldersOf(shownFolder)} agent={label} givable={primaryView !== 'chat' || chatTakesFolders(session.vendor)} worktree={worktree} ownBranch={!choice.mode} />}
             {!folderReady && !missing && <p className="new-note" role="note">{t('Choose a folder to start in.')}</p>}
           </section>
         </div>
@@ -545,8 +548,8 @@ export function NewSessionPage(props: {
             <ChipMenu
               scrolls
               className={`worktree-chip ${worktree || inTree ? 'on' : ''}`}
-              disabled={!repository || starting}
-              title={gitHint ?? (repository === null ? t('A worktree needs a folder in a git repository') : t('Worktree'))}
+              disabled={(!repository && !(repository === null && inside.length)) || starting}
+              title={gitHint ?? (repository === null && !inside.length ? t('A worktree needs a folder in a git repository') : t('Worktree'))}
               label={
                 <>
                   <BranchIcon /> {worktree ? t('New worktree') : inTree ? folderName(inTree.path) : t('Worktree')}
@@ -558,7 +561,25 @@ export function NewSessionPage(props: {
               }}
             >
               {(close) =>
-                trees && (
+                repository === null && inside.length ? (
+                  <MenuList>
+                    <p className="hint worktree-elsewhere" role="note">
+                      {t('{folder} is in no git repository, so it gets no worktree. Start in one of its repositories instead. To use the others too, first add them to that one in Settings > Repository preferences > Other folders.', { folder: folderName(session.cwd) })}
+                    </p>
+                    {inside.map((path, i) => (
+                      <MenuItem
+                        key={path}
+                        label={nameInside(path, session.cwd)}
+                        detail={t('Start in this repository')}
+                        digit={i + 1}
+                        onPick={() => {
+                          props.onPickFolder(path)
+                          close()
+                        }}
+                      />
+                    ))}
+                  </MenuList>
+                ) : trees && (
                   <MenuList>
                     <MenuItem
                       label={t('None')}
@@ -620,13 +641,13 @@ export function NewSessionPage(props: {
 }
 
 /** The project's other folders, under the one the session starts in. */
-function OtherFolders(props: { folders: string[]; agent: string; givable: boolean; worktree: boolean }) {
+function OtherFolders(props: { folders: string[]; agent: string; givable: boolean; worktree: boolean; ownBranch: boolean }) {
   if (!props.folders.length) return null
   const folders = props.folders.map(folderName).join(', ')
   return (
     <p className="hint new-other-folders" role="note" title={props.folders.join('\n')}>
       {props.givable ? t('Also works in: {folders}', { folders }) : t('A chat with {agent} cannot be given the project’s other folders: {folders}', { agent: props.agent, folders })}
-      {props.givable && props.worktree && <><br />{t('These are changed where they are: only the folder above gets a worktree.')}</>}
+      {props.givable && props.worktree && <><br />{t(props.ownBranch ? 'Those in a repository of their own get a worktree of the same name.' : 'These are changed where they are: only the folder above gets a worktree.')}</>}
     </p>
   )
 }

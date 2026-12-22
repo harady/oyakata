@@ -10,6 +10,8 @@ import {
   panesOf,
   runsChatOnly,
   tabsOf,
+  folderName,
+  worktreesToDelete,
   worktreeToDelete,
   type AppState,
   type LayoutNode,
@@ -56,19 +58,27 @@ export async function askToRemove(state: AppState, session: Session): Promise<bo
   asking.add(session.id)
   try {
     const tree = worktreeToDelete(state.sessions, session)
-    const notes = [removeWorktreeQuestion(session, tree), tree ? await linksNote(tree) : null, conversationNote(session, tree !== null)]
+    const trees = worktreesToDelete(state.sessions, session)
+    const notes = [removeWorktreeQuestion(session, tree), othersNote(trees), trees.length ? await linksNote(trees) : null, conversationNote(session, tree !== null)]
     return confirm(notes.filter(Boolean).join('\n\n'))
   } finally {
     asking.delete(session.id)
   }
 }
 
-/** What a question about deleting a worktree says of the links in it to folders elsewhere; null when it has none. */
-export async function linksNote(tree: SessionWorktree): Promise<string | null> {
-  const links = await Promise.race([
-    window.oyakata.worktreeLinks(tree.root, tree.path, tree.branch).catch(() => []),
-    new Promise<string[]>((done) => setTimeout(done, LINKS_WAIT_MS, [])),
+/** Which other repositories' worktrees go with a session's own (the last of `trees`); null when none do. */
+function othersNote(trees: readonly SessionWorktree[]): string | null {
+  const others = trees.slice(0, -1)
+  return others.length ? t('The worktrees made with it are deleted too: {folders}', { folders: others.map((o) => folderName(o.root)).join(', ') }) : null
+}
+
+/** What a question about deleting worktrees says of the links in them to folders elsewhere; null when they have none. */
+export async function linksNote(trees: readonly SessionWorktree[]): Promise<string | null> {
+  const found = await Promise.race([
+    Promise.all(trees.map((tree) => window.oyakata.worktreeLinks(tree.root, tree.path, tree.branch).catch(() => []))),
+    new Promise<string[][]>((done) => setTimeout(done, LINKS_WAIT_MS, [])),
   ])
+  const links = found.flat()
   return links.length ? t('It has links to folders outside it ({links}). Only the links are deleted: what is in those folders stays.', { links: fileList(links) }) : null
 }
 
@@ -118,8 +128,10 @@ export function openPullRequests(sessions: readonly Session[], pulls: Record<str
   const found = new Map<string, { root: string; number: number }>()
   for (const s of sessions) {
     if (s.draft || s.archived || !s.worktree?.branch || (only && !only.has(s.id))) continue
-    const pr = pulls[s.worktree.root]?.[s.worktree.branch]
-    if (pr && (pr.state === 'open' || pr.state === 'draft')) found.set(`${s.worktree.root}\n${pr.number}`, { root: s.worktree.root, number: pr.number })
+    for (const { root, branch } of [s.worktree, ...(s.worktree.others ?? [])]) {
+      const pr = pulls[root]?.[branch]
+      if (pr && (pr.state === 'open' || pr.state === 'draft')) found.set(`${root}\n${pr.number}`, { root, number: pr.number })
+    }
   }
   return [...found.values()]
 }

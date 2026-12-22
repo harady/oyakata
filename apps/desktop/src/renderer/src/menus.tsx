@@ -212,6 +212,8 @@ export function SessionRowMenu(props: {
   session: Session
   pullRequest?: PullRequest
   onPullRequestActivity: (root: string, pr: PullRequest) => void
+  /** Those of the other repositories the session works in (one with none has no `pr`). */
+  otherPullRequests: readonly { root: string; branch: string; pr: PullRequest | undefined }[]
   onPullRequestState: (root: string, branch: string, pr: PullRequest) => Promise<void>
   /** Opens the dialog to merge the pull request, or to ask people to review it. */
   onPullRequestLand: (kind: 'merge' | 'reviewers', root: string, branch: string, pr: PullRequest) => void
@@ -289,6 +291,14 @@ export function SessionRowMenu(props: {
             />}
           </>
         )}
+        {props.otherPullRequests.map(({ root, branch, pr }) => pr && (
+          <MenuItem
+            key={root}
+            label={t('Open pull request #{number} in {folder}', { number: String(pr.number), folder: folderName(root) })}
+            detail={t(PULL_REQUEST_STATE_LABEL[pr.state])}
+            onPick={pick(() => void window.oyakata.openPullRequest(root, branch))}
+          />
+        ))}
         {props.onLinkPullRequest && <MenuItem label={t('Link a pull request…')} onPick={pick(props.onLinkPullRequest)} />}
         {props.onUnlinkPullRequest && <MenuItem
           label={t('Use the pull request of its branch')}

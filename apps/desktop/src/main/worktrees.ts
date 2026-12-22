@@ -18,7 +18,7 @@ import { execFileHidden } from '../shared/hiddenChild'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { access, copyFile, mkdir, opendir, readFile, realpath, rm, rmdir } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
-import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, isNetworkPath, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
+import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, isFolderIn, isNetworkPath, sameFolderIn, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
 import type { WorkLocation, WorkLocationPlan, CreateWorktreeResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
 import { renameSyncInTime } from './fileInPlace'
 import { LinkHeld, outsideLinks, putLinksBack, takeLinksAway, type OutsideLink } from './outsideLinks'
@@ -481,6 +481,8 @@ export interface WorktreeOptions {
   branch?: string
   /** A GitHub pull request, as the user named it (its number, its page): the worktree is on its branch. */
   pullRequest?: string
+  /** The folder for its repository in `folder`, when not of the repository's name (never from the page). */
+  repositoryFolder?: string
 }
 
 /**
@@ -552,6 +554,12 @@ export function madeWorktree(root: unknown, path: unknown, branch: unknown): Mad
   return isMadeHere(root, path, branch) ? { root, path, branch } : null
 }
 
+/** The folder of the repository that a folder of a worktree the app made is a copy of; null for any other. */
+export function madeFrom(folder: string): string | null {
+  const tree = made.find((m) => isFolderIn(folder, m.path))
+  return tree ? sameFolderIn(folder, tree.path, tree.root) : null
+}
+
 /** Setup gets checkout paths only when its shell runs in that registered worktree. */
 export async function worktreeForSetup(cwd: string, { root, path, branch }: SessionWorktree): Promise<Made | null> {
   const tree = madeWorktree(root, path, branch)
@@ -612,18 +620,77 @@ async function reserveWorktreeFolder(path: string): Promise<string | null> {
   }
 }
 
+/** Where a new worktree of a repository goes, and the names it cannot have. */
+async function placeForWorktree(root: string, options: WorktreeOptions): Promise<{ outside: string | null; dir: string; prefix: string; taken: string[] }> {
+  // A folder of the user's own holds a folder for each repository, so two of them never meet.
+  const outside = typeof options.folder === 'string' && isAbsolute(options.folder) ? normalize(options.folder) : null
+  const dir = outside ? join(outside, options.repositoryFolder ?? basename(root)) : join(root, ...WORKTREES_DIR.split('/'))
+  const prefix = cleanBranchPrefix(options.branchPrefix) ?? DEFAULT_BRANCH_PREFIX
+  // A name taken by a folder, or by a branch alone (one kept when its worktree went), is not used.
+  const branches = await git(root, ['branch', '--list', `${prefix}*`, '--format=%(refname:short)'], 10_000)
+  return { outside, dir, prefix, taken: takenWorktreeNames(existsSync(dir) ? readdirSync(dir) : [], branches.out.split(/\r?\n/), prefix) }
+}
+
+/**
+ * The repositories of a project's other folders that get a worktree with the session's own: each once,
+ * and only one with a commit to start from. A folder in none of them is worked on where it is.
+ */
+async function otherRepositories(root: string, folders: readonly string[]): Promise<string[]> {
+  const roots: string[] = []
+  for (const folder of folders) {
+    const found = await repositoryRoot(folder)
+    // A folder in a worktree is one already: it is not in its repository's main folder.
+    if (!found || !isFolderIn(folder, found) || [root, ...roots].some((r) => sameFolder(r, found))) continue
+    if ((await git(found, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], 10_000)).ok) roots.push(found)
+  }
+  return roots
+}
+
+/**
+ * A worktree for a new session started in `folder`, and one of the same name and branch in each
+ * repository of its project's other folders. All of them, or none: when one cannot be made, those
+ * made before it go again, and the answer says which repository it was.
+ */
+export async function createWorktrees(folder: string, others: readonly string[], options: WorktreeOptions = {}, preferredBase?: (root: string) => string | undefined): Promise<CreateWorktreeResult> {
+  const root = await repositoryRoot(folder)
+  const roots = root && !options.branch ? await otherRepositories(root, others) : []
+  if (!root || !roots.length) return createWorktree(folder, options, preferredBase)
+  const { folder: place, branchPrefix } = options
+  // Two repositories may have one name: the second gets a folder of its own beside the first's.
+  const names = [basename(root).toLowerCase()]
+  const planned = roots.map((r) => {
+    let repositoryFolder = basename(r)
+    for (let n = 2; names.includes(repositoryFolder.toLowerCase()); n++) repositoryFolder = `${basename(r)}-${n}`
+    names.push(repositoryFolder.toLowerCase())
+    return { root: r, options: { ...(place !== undefined ? { folder: place } : {}), ...(branchPrefix !== undefined ? { branchPrefix } : {}), repositoryFolder } }
+  })
+  // One name for all of them, free in each.
+  const taken = await Promise.all([{ root, options }, ...planned].map((p) => placeForWorktree(p.root, p.options)))
+  const name = options.name ?? worktreeName(taken.flatMap((p) => p.taken))
+  const held = planned.find((_, i) => taken[i + 1]!.taken.includes(name))
+  if (held) return { ok: false, error: `The name ${name} is taken in ${basename(held.root)}. Please choose another.` }
+  const own = await createWorktree(folder, { ...options, name }, preferredBase)
+  if (!own.ok) return own
+  const made: { root: string; path: string; branch: string }[] = []
+  let olderBase = own.olderBase
+  for (const other of planned) {
+    const next = await createWorktree(other.root, { ...other.options, name }, preferredBase)
+    if (!next.ok) {
+      for (const tree of [...made, own]) await removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: true, dropBranch: true })
+      return { ok: false, error: `${basename(other.root)}: ${next.error}` }
+    }
+    made.push({ root: next.root, path: next.path, branch: next.branch })
+    olderBase ??= next.olderBase
+  }
+  return { ...own, others: made, ...(olderBase ? { olderBase } : {}) }
+}
+
 export async function createWorktree(folder: string, options: WorktreeOptions = {}, preferredBase?: (root: string) => string | undefined): Promise<CreateWorktreeResult> {
   const root = await repositoryRoot(folder)
   if (!root) return { ok: false, error: 'The folder is not in a git repository.' }
   if (options.branch) return createWorktreeOnBranch(root, folder, options.branch, options)
-  // A folder of the user's own holds a folder for each repository, so two of them never meet.
-  const outside = typeof options.folder === 'string' && isAbsolute(options.folder) ? normalize(options.folder) : null
+  const { outside, dir, prefix, taken } = await placeForWorktree(root, options)
   if (outside && !existsSync(outside)) return { ok: false, error: `The folder for worktrees is not there: ${outside}` }
-  const dir = outside ? join(outside, basename(root)) : join(root, ...WORKTREES_DIR.split('/'))
-  const prefix = cleanBranchPrefix(options.branchPrefix) ?? DEFAULT_BRANCH_PREFIX
-  // A name taken by a folder, or by a branch alone (one kept when its worktree went), is not used.
-  const branches = await git(root, ['branch', '--list', `${prefix}*`, '--format=%(refname:short)'], 10_000)
-  const taken = takenWorktreeNames(existsSync(dir) ? readdirSync(dir) : [], branches.out.split(/\r?\n/), prefix)
   // A name the user chose is used as it is, or refused when it is taken; else one is chosen.
   if (options.name && taken.includes(options.name)) return { ok: false, error: `The name ${options.name} is taken. Please choose another.` }
   const name = options.name ?? worktreeName(taken)

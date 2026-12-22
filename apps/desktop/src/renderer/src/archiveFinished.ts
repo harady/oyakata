@@ -11,11 +11,14 @@ export function finishedPullRequestSessions(
   pullRequestOf: (session: Session) => PullRequest | undefined,
   statusOf: (id: string) => SessionStatus | undefined,
   mayBeWorking: (id: string) => boolean,
+  pullRequestsOf: (session: Session) => readonly { pr: PullRequest | undefined }[] = () => [],
 ): Session[] {
   return sessions.filter((session) => {
     if (session.archived || session.draft || !session.worktree?.branch) return false
     const pr = pullRequestOf(session)
     if (!pr || (pr.state !== 'merged' && pr.state !== 'closed')) return false
+    // Working in several repositories, it is not finished while one of them is still open.
+    if (pullRequestsOf(session).some((o) => o.pr?.state === 'open' || o.pr?.state === 'draft')) return false
     return statusOf(session.id) === 'waiting' && !mayBeWorking(session.id)
   })
 }
@@ -30,6 +33,7 @@ export function useArchiveFinishedPullRequests(input: {
   enabled: boolean
   sessions: readonly Session[] | undefined
   pullRequestOf: (session: Session) => PullRequest | undefined
+  pullRequestsOf: (session: Session) => readonly { pr: PullRequest | undefined }[]
   statusOf: (id: string) => SessionStatus | undefined
   mayBeWorking: (id: string) => boolean
   archive: (sessions: Session[]) => void
@@ -37,15 +41,15 @@ export function useArchiveFinishedPullRequests(input: {
   const latest = useRef(input)
   latest.current = input
   const busy = useRef(false)
-  const { enabled, sessions, pullRequestOf, statusOf, mayBeWorking } = input
+  const { enabled, sessions, pullRequestOf, pullRequestsOf, statusOf, mayBeWorking } = input
   // Looked at again when the set of candidates changes or the pull requests are read anew (that
   // retries a worktree that had changes), not on every change of the state.
-  const key = enabled && sessions ? finishedPullRequestSessions(sessions, pullRequestOf, statusOf, mayBeWorking).map((s) => s.id).join(',') : ''
+  const key = enabled && sessions ? finishedPullRequestSessions(sessions, pullRequestOf, statusOf, mayBeWorking, pullRequestsOf).map((s) => s.id).join(',') : ''
   useEffect(() => {
     if (!key || busy.current) return
     const pick = () => {
       const now = latest.current
-      return finishedPullRequestSessions(now.sessions ?? [], now.pullRequestOf, now.statusOf, now.mayBeWorking)
+      return finishedPullRequestSessions(now.sessions ?? [], now.pullRequestOf, now.statusOf, now.mayBeWorking, now.pullRequestsOf)
     }
     const found = pick()
     if (!found.length) return
@@ -56,8 +60,8 @@ export function useArchiveFinishedPullRequests(input: {
         for (const session of found) {
           const tree = session.worktree
           if (!tree) continue
-          const dirty = await window.oyakata.worktreeHasChanges(tree.root, tree.path).catch(() => true)
-          if (!dirty) clean.push(session)
+          const dirty = await Promise.all([tree, ...(tree.others ?? [])].map((o) => window.oyakata.worktreeHasChanges(o.root, o.path).catch(() => true)))
+          if (!dirty.includes(true)) clean.push(session)
         }
         const still = new Set(pick().map((s) => s.id))
         const away = clean.filter((s) => still.has(s.id))

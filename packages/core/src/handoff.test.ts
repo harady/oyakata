@@ -67,6 +67,10 @@ test('a conversation is handed on from any agent whose conversation the app read
   assert.deepEqual([canHandOffNow(s('antigravity')), canHandOffNow(s('antigravity', id))], [false, true], 'never as its folder\'s latest, which may be another')
   assert.equal(canHandOffNow(s('opencode', id)), false, 'OpenCode in a terminal keeps no conversation the app reads')
   assert.equal(canHandOffNow(s('opencode', { ...id, chatOnly: true })), true, 'its chat, run over ACP, is built by the app')
+  for (const v of ['copilot', 'kimi', 'qwen']) {
+    assert.equal(canHandOffNow(s(v, { ...id, chatOnly: true })), true, `${v} chat`)
+    assert.equal(canHandOffNow(s(v, id)), false, `${v} in a terminal`)
+  }
   assert.equal(canHandOffNow(s('claude', { ...id, draft: true })), false)
 })
 

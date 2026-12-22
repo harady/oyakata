@@ -6,11 +6,55 @@ import { renameSession, renameWorkbench, updateLayout, type AppState, type Sessi
 import { setWorkbenchColor } from './workbenchColors.ts'
 import type { Bot } from './bots.ts'
 import { sessionSendPermission, type DefaultPermission } from './cli.ts'
-import { activateTab, gridLayout, paneHolding, panesOf, placeSession, sessionsInLayout, setPaneSession, splitPane, tabsOf } from './layout.ts'
+import { activateTab, gridLayout, paneHolding, panesOf, placeSession, replaceTab, sessionsInLayout, setPaneSession, splitPane, tabsOf } from './layout.ts'
 import { cleanLaunchOptions } from './launch.ts'
 import { projectKey } from './projects.ts'
 import { launchToStart, newSessionDefaults, newSessionViewFields, withoutForbiddenPermission } from './settings.ts'
 import { unarchiveSession } from './sessionFlags.ts'
+
+/** The bot's conversation with the person as a session of the state: made when it is not there, brought back when put away. */
+function withBotHomeSession(state: AppState, bot: Bot, now: number): AppState {
+  const id = bot.homeSessionId
+  if (!id) return state
+  const had = state.sessions.find((s) => s.id === id)
+  if (!had) {
+    const launch = withoutForbiddenPermission(state.settings, cleanLaunchOptions(bot.launch))
+    const session: Session = {
+      id,
+      vendor: bot.vendor,
+      cwd: bot.folder,
+      title: bot.name,
+      titleSince: now,
+      createdAt: now,
+      ...newSessionViewFields(state.settings, bot.vendor, 'chat'),
+      ...(launch ? { launch } : {}),
+      ...(launch?.permission ? { chosenPermission: launch.permission } : {}),
+    }
+    return { ...state, sessions: [...state.sessions, session] }
+  }
+  return had.archived ? unarchiveSession(state, id) : state
+}
+
+/**
+ * A bot's conversation has been replaced by a new one: every workbench other than its own that showed
+ * the old one shows the new one in its place. (The old one is put away after, which takes it out of
+ * the bot's own workbench.)
+ */
+export function handOverBotConversation(state: AppState, oldId: string, bot: Bot, now = Date.now()): AppState {
+  const newId = bot.homeSessionId
+  if (!newId || newId === oldId) return state
+  // The new conversation may not be in this window's state yet (the bot's own workbench is open in another window).
+  const withNew = withBotHomeSession(state, bot, now)
+  let changed = withNew !== state
+  const workbenches = withNew.workbenches.map((w) => {
+    if (w.id === bot.workbenchId) return w
+    const holder = paneHolding(w.layout, oldId)
+    if (!holder) return w
+    changed = true
+    return { ...w, layout: replaceTab(w.layout, holder.id, oldId, newId) }
+  })
+  return changed ? { ...withNew, workbenches } : state
+}
 
 /** The ids of the bots' conversations (with the person, and their work). */
 export function botConversationIds(bots: readonly Bot[]): Set<string> {
@@ -92,24 +136,7 @@ export function withBotWorkbench(state: AppState, bot: Bot, now = Date.now()): A
   }
   const id = bot.homeSessionId
   if (!id) return next
-  const had = next.sessions.find((s) => s.id === id)
-  if (!had) {
-    const launch = withoutForbiddenPermission(next.settings, cleanLaunchOptions(bot.launch))
-    const session: Session = {
-      id,
-      vendor: bot.vendor,
-      cwd: bot.folder,
-      title: bot.name,
-      titleSince: now,
-      createdAt: now,
-      ...newSessionViewFields(next.settings, bot.vendor, 'chat'),
-      ...(launch ? { launch } : {}),
-      ...(launch?.permission ? { chosenPermission: launch.permission } : {}),
-    }
-    next = { ...next, sessions: [...next.sessions, session] }
-  } else if (had.archived) {
-    next = unarchiveSession(next, id)
-  }
+  next = withBotHomeSession(next, bot, now)
   return updateLayout(next, bot.workbenchId, (l) => {
     const holder = paneHolding(l, id)
     if (holder) return holder.sessionId === id ? l : activateTab(l, holder.id, id)
