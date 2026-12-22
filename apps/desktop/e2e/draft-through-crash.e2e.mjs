@@ -87,20 +87,20 @@ const sayShuttingDown = (pid) => {
   const file = join(userData, 'end-session.ps1')
   writeFileSync(file, `Add-Type @"
 using System; using System.Collections.Generic; using System.Runtime.InteropServices;
-public static class Session {
+public static class SessionEnd {
   delegate bool Each(IntPtr window, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr l);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
   [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr w, IntPtr l, uint flags, uint wait, out IntPtr result);
-  public static int End(uint of) {
+  public static string Tell(uint of) {
     var windows = new List<IntPtr>(); IntPtr result;
     EnumWindows((window, l) => { uint pid; GetWindowThreadProcessId(window, out pid); if (pid == of) windows.Add(window); return true; }, IntPtr.Zero);
     foreach (var window in windows) SendMessageTimeout(window, 0x16, (IntPtr)1, IntPtr.Zero, 2, 5000, out result);
-    return windows.Count;
+    return windows.Count.ToString();
   }
 }
 "@
-[Session]::End(${pid})
+[SessionEnd]::Tell([uint32]${pid})
 `)
   return Number(spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { encoding: 'utf8', windowsHide: true, timeout: 60_000 }).stdout.trim())
 }
