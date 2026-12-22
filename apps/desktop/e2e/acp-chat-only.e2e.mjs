@@ -631,6 +631,14 @@ try {
   await captureWindow(app, join(shotsDir, 'acp-signed-out.png'))
 
   await app.close()
+  writeState({ vendor: 'copilot', title: 'Copilot chat' })
+  app = await launch()
+  page = await app.firstWindow()
+  check('Copilot explains how to sign in when session/new requires authentication', await until(async () =>
+    (await page.locator('.composer-error').innerText({ timeout: 1000 })).includes('GitHub Copilot is not signed in. Run copilot login in a terminal, then try again.'), 40000))
+  await captureWindow(app, join(shotsDir, 'copilot-signed-out.png'))
+
+  await app.close()
   rmSync(signedOut)
   writeFileSync(oldVersion, '')
   writeState({ vendor: 'opencode', title: 'OpenCode chat' })
