@@ -978,6 +978,14 @@ function readChecks(root: string, n: number): Promise<PullRequestCheck[] | null>
 
 const checksKey = (root: string, n: number) => `${root}\n${n}`
 
+/** The checks last read for a branch's open pull request: what is held, nothing asked of GitHub. */
+export function heldChecks(root: string, branch: string): { number: number; url: string; at: number; checks: PullRequestCheck[] } | undefined {
+  const pr = found.get(root)?.[branch]
+  if (!pr || (pr.state !== 'open' && pr.state !== 'draft')) return undefined
+  const had = checksRead.get(checksKey(root, pr.number))
+  return had?.checks.length ? { number: pr.number, url: pr.url, ...had } : undefined
+}
+
 /**
  * The checks of some pull requests (each its repository and number), by `<root>\n<number>`:
  * read again unless read in the last few seconds. One that cannot be read is left out.

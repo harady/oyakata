@@ -844,7 +844,10 @@ app.whenReady().then(async () => {
         }
         return [...streamCommands(sessionId), ...acpCommands(sessionId), ...discoveredCommands(session.vendor, session.cwd, session.account?.folder)]
       },
-      changes: (sessionId, file) => phoneChanges(sessionById(sessionId)?.cwd, file),
+      changes: (sessionId, file) => {
+        const session = sessionById(sessionId)
+        return phoneChanges(session?.cwd, file, session?.worktree)
+      },
       answerItem: async (n, answer, askedAt) => {
         const kept = answerKeptItem(n, answer, askedAt)
         if (!kept.ok) return kept
