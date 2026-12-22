@@ -3,7 +3,7 @@
 // reads as the screen does, and a text with no translation shows in English.
 // Agents, terminals and conversations are never translated.
 //
-// To translate: add the English text and its translation to i18n.ja.ts.
+// To translate: add the English text and its translation to the file of its area in ja/ (see i18n.ja.ts).
 // Texts with parts that change use {name} placeholders, filled from `values`,
 // so a translation can put them in its own order.
 

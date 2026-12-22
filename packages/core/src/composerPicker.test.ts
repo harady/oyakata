@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyPick, builtInCommands, enterPicksCommand, groupCommands, knownCommandIn, messageOpensOwnScreen, opensOwnScreen, pickerTrigger, rankCommands, rankFiles, readFrontMatter, sessionMentions, withFolderMentions } from './index.ts'
+import { applyPick, builtInCommands, enterPicksCommand, groupCommands, knownCommandIn, messageOpensOwnScreen, opensOwnScreen, pickerTrigger, rankCommands, rankReferences, referenceToken, type GithubReference, rankFiles, readFrontMatter, sessionMentions, withFolderMentions } from './index.ts'
 
 test('a command that opens the agent’s own screen is known, offered in the picker or not', () => {
   assert.equal(opensOwnScreen('claude', 'model'), true)
@@ -196,4 +196,42 @@ test('session mentions leave out the session itself and those that cannot be rea
   assert.deepEqual(sessionMentions(sessions, 's_self', 'docs').map((m) => m.id), ['s_b', 's_a'])
   assert.equal(sessionMentions(sessions, 's_self', 'fix')[0]?.token, 'session "Fix docs" (oyakata session read "Fix docs")')
   assert.equal(sessionMentions(sessions, 's_self', 'twin')[1]?.token, 'session "Twin" (oyakata session read "s_twin2")')
+})
+
+test('# asks for a pull request or an issue, but never at a heading', () => {
+  assert.deepEqual(pickerTrigger('see #12'), { kind: 'reference', query: '12', start: 4 })
+  assert.deepEqual(pickerTrigger('see #'), { kind: 'reference', query: '', start: 4 })
+  assert.deepEqual(pickerTrigger('#12'), { kind: 'reference', query: '12', start: 0 })
+  assert.deepEqual(pickerTrigger('first\n#fix'), { kind: 'reference', query: 'fix', start: 6 })
+  assert.deepEqual(pickerTrigger('#日本語'), { kind: 'reference', query: '日本語', start: 0 })
+  // A line that begins with # and has nothing after it yet, a heading, a second #, a word's own #.
+  assert.equal(pickerTrigger('#'), null)
+  assert.equal(pickerTrigger('first\n#'), null)
+  assert.equal(pickerTrigger('# Title'), null)
+  assert.equal(pickerTrigger('## Title'), null)
+  assert.equal(pickerTrigger('##'), null)
+  assert.equal(pickerTrigger('C#'), null)
+  assert.equal(pickerTrigger('a#12'), null)
+  // The other triggers are as before.
+  assert.deepEqual(pickerTrigger('/x'), { kind: 'command', query: 'x', start: 0 })
+  assert.deepEqual(pickerTrigger('a @f'), { kind: 'file', query: 'f', start: 2 })
+})
+
+test('references: a number first, then the ones that begin with it, then words of the title', () => {
+  const ref = (kind: 'pull' | 'issue', number: number, title: string, state: 'open' | 'closed' | 'merged' = 'open'): GithubReference =>
+    ({ kind, number, title, state, url: `https://github.com/o/r/${kind === 'pull' ? 'pull' : 'issues'}/${number}` })
+  const list = [ref('pull', 120, 'Fix the Login page'), ref('issue', 12, 'Login fails'), ref('pull', 7, 'Update docs', 'merged'), ref('issue', 1203, 'Docs typo')]
+  assert.deepEqual(rankReferences(list, '12').map((r) => r.number), [12, 120, 1203])
+  assert.deepEqual(rankReferences(list, 'login').map((r) => r.number), [120, 12])
+  assert.deepEqual(rankReferences(list, 'DOCS').map((r) => r.number), [7, 1203])
+  assert.deepEqual(rankReferences(list, '').map((r) => r.number), [120, 12, 7, 1203])
+  assert.deepEqual(rankReferences(list, 'nothing'), [])
+  assert.equal(rankReferences(Array.from({ length: 80 }, (_, i) => ref('issue', i + 1, 't')), '').length, 30)
+})
+
+test('a picked reference puts in its address and a short title on one line, never a body', () => {
+  const r: GithubReference = { kind: 'pull', number: 5, title: 'Add  a\nthing', state: 'open', url: 'https://github.com/o/r/pull/5' }
+  assert.equal(referenceToken(r), 'https://github.com/o/r/pull/5 (Add a thing)')
+  assert.equal(referenceToken({ ...r, title: ' ' }), 'https://github.com/o/r/pull/5')
+  assert.ok(referenceToken({ ...r, title: 'x'.repeat(500) }).length < 130)
 })

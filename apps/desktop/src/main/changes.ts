@@ -71,6 +71,13 @@ export function setSessionFolders(folders: readonly string[]): void {
   sessionFolders = folders.filter((f) => isAbsolute(f) && !isNetworkPath(f))
 }
 
+/** The repositories found in those folders that are in none themselves (see repositoriesInside.ts), by the folder. */
+const insideFolders = new Map<string, string[]>()
+export function noteRepositoriesInside(folder: string, repositories: readonly string[]): void {
+  if (repositories.length) insideFolders.set(folder, [...repositories])
+  else insideFolders.delete(folder)
+}
+
 /** Whether the result of path.relative stays at or below its starting folder. */
 export function staysInsideFolder(path: string): boolean {
   return path !== '..' && !path.startsWith('..' + sep) && !isAbsolute(path)
@@ -86,9 +93,10 @@ export function sessionFolderHolding(path: string): string | null {
   return inside.sort((a, b) => b.length - a.length)[0] ?? null
 }
 
-/** Whether a folder is one the app may read changes of: a session's own, on this computer. */
+/** Whether a folder is one the app may read changes of: a session's own, or a repository found in it, on this computer. */
 export function folderOk(folder: unknown): folder is string {
-  return typeof folder === 'string' && isAbsolute(folder) && !isNetworkPath(folder) && sessionFolders.some((f) => sameFolder(f, folder))
+  return typeof folder === 'string' && isAbsolute(folder) && !isNetworkPath(folder) &&
+    sessionFolders.some((f) => sameFolder(f, folder) || insideFolders.get(f)?.some((inside) => sameFolder(inside, folder)))
 }
 
 function indexPath(path: unknown): path is string {

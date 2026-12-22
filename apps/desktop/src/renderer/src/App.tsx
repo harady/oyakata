@@ -16,6 +16,7 @@ import {
   otherProjectFolders,
   placeName,
   aboutFolder,
+  isFolderIn,
   viewableFolders,
   type WindowsShellPreset,
   quickCommandsFor,
@@ -146,6 +147,7 @@ import {
   botWorkSessions,
   showBotWork,
   botConversationIds,
+  handOverBotConversation,
   type Bot,
   setPaneCollapsed,
   setPaneSession,
@@ -214,7 +216,8 @@ import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
 import { MediaViewer } from './mediaViewer'
 import { RequestedChangeContext } from './requestedChange'
-import { ALL_FOLDERS, RightSidebar, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
+import { ALL_FOLDERS, RightSidebar, sideWidth, toggleSide, toggleSideTab, useSide, type SideFolder } from './rightSidebar'
+import { nameInside, useRepositoriesInside } from './appHooks/useRepositoriesInside'
 import { hasFileEdits, setEditorFinalNewline, setEditorFormatter } from './editorDocument'
 import { formattingChanges } from './editorFormat'
 import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
@@ -775,6 +778,10 @@ export function App() {
       return terminals.drawsHere(s.id) && status !== 'not-started' && status !== 'exited' && !!(await terminals.sendMessage(s.id, text, s.vendor, [], 'background'))
     },
   })
+  // For the side panel: a session's folder may hold repositories and be in none.
+  const besidePane = state?.sessions.find((s) => s.id === activePane?.sessionId && !s.draft)
+  const besideStatus = besidePane ? (statuses[besidePane.id] ?? terminals.statusOf(besidePane.id)) : 'idle'
+  const repositoriesInside = useRepositoriesInside(besidePane && !folderGone(besidePane) ? viewableFolders(state?.settings, besidePane) : [], side.open, besideStatus === 'working' || besideStatus === 'needs-approval')
   if (!state || !active || !activePane) return <div className="loading">{t('Loading…')}</div>
   // Every text below is drawn in this language (see i18n.ts).
   setLanguage(resolvedLanguage(state.settings, systemLanguage()))
@@ -952,13 +959,23 @@ export function App() {
     const holding = [...new Set(state.sessions.flatMap((s) => viewableFolders(state.settings, s)))].filter((cwd) => cwd && (file.startsWith(`${lower(cwd)}\\`) || file.startsWith(`${lower(cwd)}/`)))
     return holding.sort((a, b) => b.length - a.length)[0] ?? null
   }
+  /** The repository a file is in, when the session's folder holds it and is in none: its changes are there. */
+  const repositoryOfFile = (path: string) => (repositoriesInside[folderOfFile(path) ?? ''] ?? []).find((repository) => isFolderIn(path, repository)) ?? null
   // (A file shown: the session's folder it is in.)
-  const sideChoices = shownSession && !shownSession.draft && !folderGone(shownSession) ? viewableFolders(state.settings, shownSession) : []
+  const shownFolders = shownSession && !shownSession.draft && !folderGone(shownSession) ? viewableFolders(state.settings, shownSession) : []
+  const sideChoices: SideFolder[] = shownFolders.flatMap((path) => {
+    const inside = repositoriesInside[path] ?? []
+    return [
+      { path, name: shownSession ? placeName(shownSession, path) : path, ...(inside.length ? { holds: true } : {}) },
+      ...inside.map((repository) => ({ path: repository, name: nameInside(repository, path) })),
+    ]
+  })
   const sideChosen = shownSession ? sideFolders.get(shownSession.id) : undefined
+  const chosenFolder = sideChoices.find((f) => f.path === sideChosen)?.path
+  const shownFile = shownHere && isHtmlPreviewTab(shownHere) ? htmlPreviewPath(shownHere) : shownHere && isFileTab(shownHere) ? fileTabPath(shownHere) : null
   const sideFolder =
-    shownHere && isHtmlPreviewTab(shownHere) ? folderOfFile(htmlPreviewPath(shownHere))
-      : shownHere && isFileTab(shownHere) ? folderOfFile(fileTabPath(shownHere))
-      : shownSession && !shownSession.draft && !folderGone(shownSession) ? (sideChosen && sideChoices.includes(sideChosen) ? sideChosen : shownSession.cwd) : null
+    shownFile !== null ? ((side.tab === 'changes' ? repositoryOfFile(shownFile) : null) ?? folderOfFile(shownFile))
+      : shownSession && !shownSession.draft && !folderGone(shownSession) ? (chosenFolder ?? shownSession.cwd) : null
   const sideStatus = shownSession ? (statuses[shownSession.id] ?? terminals.statusOf(shownSession.id)) : 'idle'
   const requestedChange = shownSession ? cliChanges.get(shownSession.id) : undefined
   const changeToShow = shownSession && requestedChange && requestedChange.folder === sideFolder ? {
@@ -1732,8 +1749,10 @@ export function App() {
         !confirm(t('{name} is in the middle of a turn. Start a new conversation anyway? This one stops and is put away.', { name: bot.name }))) return
     const made = await window.oyakata.newBotConversation(id).catch(() => null)
     if (!made?.ok) return
-    if (last) archiveSessions([last])
+    // Where the other workbenches showed the old conversation, they show the new one.
     openBot(made.bot.id, made.bot)
+    if (last) update((s) => handOverBotConversation(s, last.id, made.bot))
+    if (last) archiveSessions([last])
   }
   /**
    * Removes a bot once the person agrees, told first what becomes of its items, its work and its
@@ -2035,7 +2054,7 @@ export function App() {
           <RightSidebar
             folder={sideFolder}
             allFolders={sideChosen === ALL_FOLDERS}
-            folders={sideChoices.map((path) => ({ path, name: shownSession ? placeName(shownSession, path) : path }))}
+            folders={sideChoices}
             onFolder={(folder) => shownSession && showFolderBeside(shownSession.id, folder)}
             busy={sideBusy}
             workingFolders={() => (stateRef.current?.sessions ?? [])

@@ -11,6 +11,7 @@
 
 import { execFileHidden } from '../shared/hiddenChild.ts'
 import type { PhoneChangesAnswer } from './phoneChanges'
+import type { PhoneCommitResult } from './phoneCommit'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
@@ -29,6 +30,7 @@ import {
   parseMobileAct,
   parseMobileAnswer,
   parseItemAnswer,
+  parseMobileCommit,
   parseMobileFileAsk,
   parseMobilePathAsk,
   parseMobileStart,
@@ -118,6 +120,8 @@ export interface MobileHooks {
   composerList(sessionId: string, kind: 'commands' | 'files' | 'quick-commands'): Promise<unknown[]>
   /** What a session's folder has changed, or the diff of one file of it, to read (see phoneChanges.ts). */
   changes(sessionId: string, file?: MobileFileAsk): Promise<PhoneChangesAnswer>
+  /** All that a session's folder has changed, committed as one (see phoneCommit.ts), when it is still what the phone was shown (`stamp`). */
+  commit(sessionId: string, message: string, stamp: string): Promise<PhoneCommitResult>
   /** One folder of a session's folder (`path` from its top), or null when it cannot be read; to read only (see phoneFiles.ts). */
   readFolder(sessionId: string, path: string): Promise<MobileFolder | null>
   /** One file of a session's folder, as text or a picture. */
@@ -567,6 +571,13 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const path = parseMobilePathAsk(query, asksFile)
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId) || path === null) return send(res, 400, { error: 'Not something a phone can ask.' })
     return send(res, 200, asksFile ? { file: await hooks.readFile(sessionId, path) } : { folder: await hooks.readFolder(sessionId, path) })
+  }
+  if (req.method === 'POST' && url === '/api/commit' && hooks) {
+    const body = (await bodyFrom(device, req, 64 * 1024)) as { session?: unknown } | null
+    const sessionId = typeof body?.session === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(body.session) ? body.session : ''
+    const asked = parseMobileCommit(body)
+    if (!sessionId || !asked) return send(res, 400, { error: 'Not something a phone can ask.' })
+    return send(res, 200, await hooks.commit(sessionId, asked.message, asked.stamp))
   }
   if (req.method === 'GET' && url === '/api/changes' && hooks) {
     const query = new URL(req.url ?? '/', 'http://phone').searchParams

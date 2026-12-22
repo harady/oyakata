@@ -93,12 +93,14 @@ import { allItems, answerKeptItem, cancelBotItems, itemAnswerSent, itemAnswerSta
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
 import { botWakesRemoved, startBotWakes, tellBot } from './botWakes'
 import { lookAroundOnce, stopLookAround } from './lookAround'
+import { stopMemoryTidy, tidyMemoryOnce } from './memoryTidy'
 import { agentInstalled } from './agentPresence'
 import { initMobile, mobileApproval, mobileChanged, mobilePaired, mobilePush, mobilePushItem, mobileStatus, startMobile } from './mobile'
 import { initRelay, relayAfterSleep, relayPhonesChanged, relayStatus, setRelay } from './relay'
 import { keepWindowsAway, windowsToOpen } from './windowPlace'
 import { OPENED_AT_LOGIN_ARG, openedAtLogin } from './openAtLogin'
 import { phoneChanges } from './phoneChanges'
+import { phoneCommit } from './phoneCommit'
 import { phoneFile, phoneFolder } from './phoneFiles'
 import { startTray } from './tray'
 import { startUpdater } from './updater'
@@ -863,6 +865,10 @@ app.whenReady().then(async () => {
         const session = sessionById(sessionId)
         return phoneChanges(session?.cwd, file, session?.worktree)
       },
+      commit: async (sessionId, message, stamp) => {
+        const session = sessionById(sessionId)
+        return session && !session.archived && !session.draft ? phoneCommit(session.cwd, stamp, message) : { ok: false, why: 'none' }
+      },
       readFolder: async (sessionId, path) => {
         const session = sessionById(sessionId)
         return session && !session.archived ? phoneFolder(session.cwd, path) : null
@@ -957,12 +963,14 @@ app.whenReady().then(async () => {
     pause: pauseBot,
     stopLooking: stopBotLooking,
     look: lookAroundOnce,
+    tidy: tidyMemoryOnce,
     changed: () => send('bots:changed'),
   })
   onBotRemoved(botWakesRemoved)
   restoreBotWatches(join(app.getPath('userData'), 'bot-watches.json'))
   onBotRemoved(botWatchesRemoved)
   onBotRemoved(stopLookAround)
+  onBotRemoved(stopMemoryTidy)
   onWorkStarted(itemsSessionStartedWork)
   // Each page is told when the tasks or their runs change.
   startScheduledTasks(app.getPath('userData'), startScheduledRun, (sessionId) => workingNow.has(sessionId), () => {
