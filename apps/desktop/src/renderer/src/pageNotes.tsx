@@ -71,6 +71,16 @@ onPageDocumentChange((pageId) => {
 const runAdjust = (note: PageNote, op: 'read' | 'set' | 'reset', name = '', value = '') =>
   runInPage(note.pageId, adjustScript(op, note.id, note.url, note.selector, note.label, name, value))
 
+// What is done to one note's part goes one after the other: an answer that is late must not put
+// back (or hold) what a later input has changed since.
+const inOrder = new Map<string, Promise<void>>()
+function queued(noteId: string, step: () => Promise<void>): Promise<void> {
+  const next = (inOrder.get(noteId) ?? Promise.resolve()).then(step, step)
+  inOrder.set(noteId, next)
+  void next.finally(() => inOrder.get(noteId) === next && inOrder.delete(noteId))
+  return next
+}
+
 async function toggleAdjust(note: PageNote): Promise<void> {
   const was = adjusts.get(note.id)
   // Closed and opened again, it is read afresh only when the part was not found: nothing was put on it.
@@ -88,7 +98,11 @@ async function toggleAdjust(note: PageNote): Promise<void> {
   changed()
 }
 
-async function setLook(note: PageNote, name: AdjustName, value: string): Promise<void> {
+function setLook(note: PageNote, name: AdjustName, value: string): Promise<void> {
+  return queued(note.id, () => setLookNow(note, name, value))
+}
+
+async function setLookNow(note: PageNote, name: AdjustName, value: string): Promise<void> {
   const was = adjusts.get(note.id)
   if (!was?.base) return
   const got = adjustValuesOf(await runAdjust(note, 'set', name, value))
@@ -105,7 +119,11 @@ async function setLook(note: PageNote, name: AdjustName, value: string): Promise
   changed()
 }
 
-async function resetLooks(note: PageNote): Promise<void> {
+function resetLooks(note: PageNote): Promise<void> {
+  return queued(note.id, () => resetLooksNow(note))
+}
+
+async function resetLooksNow(note: PageNote): Promise<void> {
   const was = adjusts.get(note.id)
   if (!was) return
   await runAdjust(note, 'reset')
@@ -119,7 +137,7 @@ async function resetLooks(note: PageNote): Promise<void> {
 function forgetLooks(notes: readonly PageNote[]): void {
   for (const n of notes) {
     if (!adjusts.delete(n.id)) continue
-    void runAdjust(n, 'reset')
+    void queued(n.id, async () => void (await runAdjust(n, 'reset')))
   }
   changed()
 }
