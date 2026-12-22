@@ -16,7 +16,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Fixed
 - The model button no longer says Fast beside a Claude model that runs at standard speed even with fast mode on; the Fast mode switch says so instead.
-- After answering an approval from the phone's **Your turn**, or in the chat, it says the answer was sent, instead of briefly asking for an answer on the computer.
+- After answering an approval from the phone's **Your turn**, it says the answer was sent instead of briefly asking for an answer on the computer, and the chat no longer briefly asks for one either.
 
 ## [0.1.24] - 2026-12-22
 
