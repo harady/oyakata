@@ -326,7 +326,13 @@ export function App() {
       completeEditorJump(editorJump)
     }
   }, [completeEditorJump, editorJump, state])
-  const [showSettings, setShowSettings] = useState(false)
+  const [showSettings, setShowSettingsRaw] = useState(false)
+  // Opened from a project's menu, the settings show that project's repository preferences.
+  const [settingsFolder, setSettingsFolder] = useState<string>()
+  const setShowSettings = useCallback((show: boolean) => {
+    setShowSettingsRaw(show)
+    setSettingsFolder(undefined)
+  }, [])
   const bots = useBots()
   const botWakes = useBotWakes()
   const items = useItems()
@@ -1955,6 +1961,7 @@ export function App() {
         update={update}
         showSettings={showSettings}
         setShowSettings={setShowSettings}
+        settingsFolder={settingsFolder}
         workbench={{ name: wb.name, color: wb.color }}
         onNewSession={() => openNew()}
         onJump={() => setOverlay('jump')}
@@ -2037,6 +2044,7 @@ export function App() {
             onRemoveBot={(id) => void removeBotAsked(id)}
             onNewBot={() => setCreatingBot(true)}
             onSettings={() => setShowSettings(true)}
+            onProjectSettings={(folder) => { setSettingsFolder(folder); setShowSettingsRaw(true) }}
           />
         </ErrorBoundary>
         <main className="layout-root">

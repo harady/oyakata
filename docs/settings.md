@@ -101,7 +101,7 @@ The command is used only when no command is set here for the project. Because it
 
 ### Repository preferences
 
-Shown for the projects that have a session. Pick the **Project**, then:
+Shown for the projects that have a session. Right-click a project in the sidebar and choose **Project settings** to open this page at that project, or pick the **Project** here, then:
 
 | Setting | What it changes | Default |
 | --- | --- | --- |
