@@ -1,6 +1,7 @@
 // What a session host left running says right after its greeting reaches the app, though both arrive
 // together (the app is busy as it opens): a session that began to work in that moment shows as
-// working. Drives a build of the app with Playwright, hidden like layout.e2e.mjs.
+// working. And when that host goes by itself, the sessions it ran, not shown yet, show as ended.
+// Drives a build of the app with Playwright, hidden like layout.e2e.mjs.
 //
 //   pnpm build && node e2e/host-greeting.e2e.mjs
 //
@@ -98,6 +99,8 @@ try {
   const status = (title = 'Not shown yet') => page.locator('.sidebar .session', { hasText: title }).first().locator('.status').getAttribute('title')
   check('a status said right after the greeting is shown', await until(async () => (await status()) === 'Working'), String(await status()))
   check('and one whose line was cut inside a character by the end of that piece', await until(async () => (await status('Cut in two')) === 'Working'), String(await status('Cut in two')))
+  host.kill()
+  check('once the host has gone by itself, the session shows as ended', await until(async () => (await status()) === 'Exited'), String(await status()))
 } finally {
   await closeApp(app)
   host.kill()
