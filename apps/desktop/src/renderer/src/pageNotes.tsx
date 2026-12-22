@@ -53,7 +53,7 @@ interface AdjustState {
   base: AdjustValues | null
   now: AdjustValues | null
   /** The part could not be found on the page again (it was drawn anew, or there are several alike). */
-  missing: boolean
+  problem: 'missing' | 'busy' | null
 }
 const adjusts = new Map<string, AdjustState>()
 
@@ -69,21 +69,22 @@ onPageDocumentChange((pageId) => {
 })
 
 const runAdjust = (note: PageNote, op: 'read' | 'set' | 'reset', name = '', value = '') =>
-  runInPage(note.pageId, adjustScript(op, note.id, note.selector, note.label, name, value))
+  runInPage(note.pageId, adjustScript(op, note.id, note.url, note.selector, note.label, name, value))
 
 async function toggleAdjust(note: PageNote): Promise<void> {
   const was = adjusts.get(note.id)
   // Closed and opened again, it is read afresh only when the part was not found: nothing was put on it.
-  if (was && !(was.missing && !was.open)) {
+  if (was && !(was.problem !== null && !was.open)) {
     adjusts.set(note.id, { ...was, open: !was.open })
     changed()
     return
   }
-  adjusts.set(note.id, { pageId: note.pageId, open: true, base: null, now: null, missing: false })
+  adjusts.set(note.id, { pageId: note.pageId, open: true, base: null, now: null, problem: null })
   changed()
-  const read = adjustValuesOf(await runAdjust(note, 'read'))
+  const reply = adjustValuesOf(await runAdjust(note, 'read'))
   if (!adjusts.has(note.id)) return
-  adjusts.set(note.id, { pageId: note.pageId, open: true, base: read, now: read, missing: !read })
+  const read = reply === 'busy' ? null : reply
+  adjusts.set(note.id, { pageId: note.pageId, open: true, base: read, now: read, problem: reply === 'busy' ? 'busy' : read ? null : 'missing' })
   changed()
 }
 
@@ -92,7 +93,7 @@ async function setLook(note: PageNote, name: AdjustName, value: string): Promise
   if (!was?.base) return
   const got = adjustValuesOf(await runAdjust(note, 'set', name, value))
   if (!adjusts.has(note.id)) return
-  adjusts.set(note.id, got ? { ...was, now: got, missing: false } : { ...was, missing: true })
+  adjusts.set(note.id, got && got !== 'busy' ? { ...was, now: got, problem: null } : { ...was, problem: got === 'busy' ? 'busy' : 'missing' })
   changed()
 }
 
@@ -102,7 +103,7 @@ async function resetLooks(note: PageNote): Promise<void> {
   await runAdjust(note, 'reset')
   const again = adjusts.get(note.id)
   if (!again) return
-  adjusts.set(note.id, { ...again, now: again.base, missing: !again.base })
+  adjusts.set(note.id, { ...again, now: again.base, problem: again.base ? null : 'missing' })
   changed()
 }
 
@@ -344,7 +345,7 @@ function PageNoteCard(props: { note: PageNote; onEdit: (body: string) => void; o
 function AdjustRow(props: { note: PageNote; adjust: AdjustState }) {
   const { note, adjust } = props
   const { base, now } = adjust
-  const off = !base || !now || adjust.missing
+  const off = !base || !now || adjust.problem !== null
   const changedName = (name: AdjustName) => !!base && !!now && base[name] !== now[name]
   const set = (name: AdjustName, value: string) => void setLook(note, name, value)
   const label = (name: AdjustName, text: string) => <span className={`adjust-label${changedName(name) ? ' changed' : ''}`}>{text}</span>
@@ -400,7 +401,11 @@ function AdjustRow(props: { note: PageNote; adjust: AdjustState }) {
       <button type="button" className="mini adjust-reset" disabled={off || !base || !now || adjustChanges(base, now).length === 0} onClick={() => void resetLooks(note)}>
         {t('Reset')}
       </button>
-      {adjust.missing && <span className="adjust-missing" role="status">{t('This part cannot be found on the page again, so it cannot be adjusted.')}</span>}
+      {adjust.problem && (
+        <span className="adjust-missing" role="status">
+          {adjust.problem === 'busy' ? t('Another note is already adjusting this part.') : t('This part cannot be found on the page again, so it cannot be adjusted.')}
+        </span>
+      )}
     </div>
   )
 }

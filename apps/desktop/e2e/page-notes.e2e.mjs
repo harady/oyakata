@@ -210,11 +210,32 @@ try {
   check('Reset puts the page back as it was, with nothing left on the part', await until(async () => (await look('fontSize')) === '16px' && (await look('backgroundColor')) === 'rgb(37, 99, 235)' && (await inline()) === ''))
   check('and the fields', (await row.getByLabel('Text size').inputValue()) === '16' && (await row.locator('.adjust-label.changed').count()) === 0)
 
+  // Padding written side by side keeps each side as it was, with its priority, through Reset.
+  await inPage(`document.querySelector('#save').setAttribute('style', 'padding-left: 7px !important')`)
+  await row.getByLabel('Padding').fill('12px 20px')
+  await row.getByLabel('Padding').press('Enter')
+  check('padding set over a side written on its own', await until(async () => (await look('paddingTop')) === '12px'))
+  await row.getByRole('button', { name: 'Reset' }).click()
+  check('Reset gives back that side with its priority, and no other', await until(async () => (await inline()) === 'padding-left: 7px !important;'), await inline())
+  await inPage(`document.querySelector('#save').removeAttribute('style')`)
+
   // Loading the page again drops what was tried, and the panel with it.
   await row.getByLabel('Text size').fill('30')
   check('tried again', await until(async () => (await look('fontSize')) === '30px'))
   await inPage('location.reload()')
   check('a page loaded again is as it was made, the panel closed', await until(async () => (await inPage('document.title')) === 'Shop' && (await look('fontSize')) === '16px' && (await row.count()) === 0, 20_000))
+
+  // Another address in the same tab is another page: the same selector there is not the note's part.
+  await first.locator('.page-note-adjust').click()
+  await until(async () => (await row.getByLabel('Text size').inputValue()) === '16')
+  await inPage(`history.pushState({}, '', '/account')`)
+  await row.getByLabel('Text size').fill('20')
+  check('a page at another address is not adjusted', await until(async () => (await row.locator('.adjust-missing').count()) === 1) && (await look('fontSize')) === '16px')
+  await inPage(`history.pushState({}, '', '/')`)
+  await first.locator('.page-note-adjust').click()
+  await first.locator('.page-note-adjust').click()
+  check('back at the note’s address, it is found again', await until(async () => (await row.getByLabel('Text size').isEnabled())))
+  await first.locator('.page-note-adjust').click()
 
   // A part's selector that finds nothing: the fields cannot be used, and say so.
   await first.locator('.page-note-adjust').click()
@@ -234,6 +255,21 @@ try {
   await shot('page-notes-adjust-narrow.png')
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1280, 800))
   await sleep(300)
+
+  // One note at a time changes a part: a second note on it cannot, until the first is put back.
+  await row.getByLabel('Text size').fill('24')
+  await until(async () => (await look('fontSize')) === '24px')
+  await win.getByRole('combobox', { name: 'Address' }).press(browserKey)
+  await until(async () => (await annotate.getAttribute('aria-pressed')) === 'true')
+  const again = await middleOf('#save')
+  await input([{ type: 'mouseMove', x: again.x, y: again.y }, { type: 'mouseDown', x: again.x, y: again.y, button: 'left', clickCount: 1 }, { type: 'mouseUp', x: again.x, y: again.y, button: 'left', clickCount: 1 }])
+  check('a second note on the same part', await until(async () => (await notes.count()) === 3))
+  const third = notes.nth(2)
+  await third.locator('.page-note-adjust').click()
+  check('cannot adjust it while the first holds it', await until(async () => (await third.locator('.adjust-missing').count()) === 1 && (await third.getByLabel('Text size').isDisabled())))
+  await third.getByRole('button', { name: 'Delete note' }).click()
+  check('the first stays as it was tried', (await notes.count()) === 2 && (await look('fontSize')) === '24px')
+  await row.getByLabel('Text size').fill('24')
 
   // Sent: the looks tried go with the note, and the page is as it was after.
   await row.getByLabel('Text size').fill('24')
