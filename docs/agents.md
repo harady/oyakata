@@ -27,17 +27,17 @@ The list is in the order the app shows it (`packages/core/src/vendors.ts`).
 | Gemini CLI | `gemini` | Terminal only | [Repository](https://github.com/google-gemini/gemini-cli) |
 | Cursor CLI | `cursor-agent` | Terminal only | [Grok Build overview](https://docs.grok.com/build/overview) (see the note) |
 | Goose | `goose` | Terminal only | [Repository](https://github.com/aaif-goose/goose) |
-| Kilo Code | `kilo` | Terminal only | [CLI docs](https://kilo.ai/docs/code-with-ai/platforms/cli) |
+| Kilo Code | `kilo` | Chat (Experimental) or terminal | [CLI docs](https://kilo.ai/docs/code-with-ai/platforms/cli) · `kilo auth login` |
 | Qwen Code | `qwen` | Chat (Experimental) or terminal | [Repository](https://github.com/QwenLM/qwen-code) · sign in with `qwen` |
 | Kimi Code | `kimi` | Chat (Experimental) or terminal | [Getting started](https://moonshotai.github.io/kimi-code/en/guides/getting-started.html) · `kimi login` |
 | Amp | `amp` | Terminal only | [CLI docs](https://ampcode.com/docs/cli) |
 | Aider | `aider` | Terminal only | [Install](https://aider.chat/docs/install.html) |
 | Crush | `crush` | Terminal only | [Repository](https://github.com/charmbracelet/crush) |
 | Cline | `cline` | Chat (Experimental) or terminal | [CLI overview](https://docs.cline.bot/usage/cli-overview) · `cline auth` |
-| Droid | `droid` | Terminal only | [Quickstart](https://docs.factory.com/droid-cli/quickstart) |
-| Kiro | `kiro-cli chat --tui` | Terminal only | [Setup](https://kiro.dev/docs/cli/setup/) |
-| Auggie | `auggie` | Terminal only | [Install](https://docs.augmentcode.com/cli/setup-auggie/install-auggie-cli) |
-| Muse Code | `muse` | Terminal only | [Docs](https://dev.meta.ai/docs/muse-code) |
+| Droid | `droid` | Chat (Experimental) or terminal | [Quickstart](https://docs.factory.com/droid-cli/quickstart) · sign in with `droid` |
+| Kiro | `kiro-cli chat --tui` | Chat (Experimental) or terminal | [Setup](https://kiro.dev/docs/cli/setup/) · `kiro-cli login` |
+| Auggie | `auggie` | Chat (Experimental) or terminal | [Install](https://docs.augmentcode.com/cli/setup-auggie/install-auggie-cli) · `auggie auth login` |
+| Muse Code | `muse` | Chat (Experimental) or terminal | [Docs](https://dev.meta.ai/docs/muse-code) · sign in with `muse` |
 | Pi | `pi` | Terminal only | [Quickstart](https://pi.dev/docs/latest/quickstart) · `/login` inside Pi |
 | Mistral Vibe | `vibe` | Terminal only | [Install and setup](https://docs.mistral.ai/vibe/code/cli/install-setup) |
 | CodeBuddy Code | `codebuddy` | Terminal only | [Installation](https://www.tencentcloud.com/document/product/1256/77266) · `/login` inside CodeBuddy |
@@ -56,8 +56,12 @@ Notes:
 - **Cursor CLI** has become Grok Build. For a new install, use Grok Build; this row is for a `cursor-agent` already on this computer.
 - **Kimi Code** replaces the earlier `kimi-cli`; both start with `kimi`. Its chat is experimental. Sign in from a terminal first (`kimi login`); a chat runs [`kimi acp`](https://moonshotai.github.io/kimi-code/en/reference/kimi-acp.html), shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
 - **Cline.** Its chat is experimental. Set it up from a terminal first: run `cline auth` and choose your own provider and API key (new Cline accounts can no longer be created, and the CLI works with any provider you connect); a chat runs [`cline --acp`](https://docs.cline.bot/usage/acp), shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
+- **Kilo Code.** Its chat is experimental. Add a provider from a terminal first (run `kilo auth login`, or `kilo` then `/connect`); a chat runs [`kilo acp`](https://kilo.ai/docs/code-with-ai/platforms/cli-reference), shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
+- **Kiro.** Its chat is experimental. Sign in from a terminal first (`kiro-cli login`); a chat runs [`kiro-cli acp`](https://kiro.dev/docs/cli/acp/), shows its approval requests and loads the conversation on restart where the installed release can (else it starts a new one). Start a separate terminal session to use interactive commands.
+- **Auggie**: its chat is experimental. Sign in from a terminal first (`auggie auth login`); a chat runs [`auggie --acp`](https://docs.augmentcode.com/cli/acp/agent) with its own updates off, shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
+- **Droid**: its chat is experimental. Sign in from a terminal first (run `droid`); a chat runs [`droid exec --output-format acp`](https://docs.factory.com/docs/ide-integrations) with its own updates off, shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
 - **Qwen Code.** Sign in from a terminal first (run `qwen`, then `/auth`). A chat runs [`qwen --acp`](https://qwenlm.github.io/qwen-code-docs/en/users/integration-zed), shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
-- **Muse Code.** Another program is also named `muse`. If a different one starts, check which `muse` your path finds first.
+- **Muse Code.** Another program is also named `muse`. If a different one starts, check which `muse` your path finds first. Its chat is experimental. Sign in from a terminal first (run `muse`); a chat runs `muse acp` with `MUSE_EXPERIMENTAL_ACP=on` set for the chat only, shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
 - **Mistral Vibe** runs on Windows, though its makers support Linux and macOS first.
 - **CodeBuddy Code** asks at sign-in whether to use its China or international site.
 - Settings → Agents shows whether Claude Code, Codex, Grok Build and Antigravity are installed and signed in; under **Other agents** it shows only whether each program is found. Oyakata never runs a sign-in for you; run the command above in a terminal.
