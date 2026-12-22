@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { allowsSkippingPermissions, claudeWordsSkipPermissions, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, FOLDER_NOT_TRUSTED, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, type ClaudeStreamEvent } from '@oyakata/core'
+import { allowsSkippingPermissions, claudeWordsSkipPermissions, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, acpLoadMode, acpSessionConfig, acpSessionMode, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeStreamArgs, claudeTrustsFolder, FOLDER_NOT_TRUSTED, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, vendorById, type ClaudeStreamEvent } from '@oyakata/core'
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
 import { forgetApprovalAgent, pendingApprovals, releaseSession } from './approvals'
@@ -302,18 +302,20 @@ export function createSessionRuntime() {
    * command as a pipe in the session host, with no shell in between.
    */
   async function startAcp(req: SpawnRequest): Promise<SpawnReply> {
-    const base = req.command.trim() || vendorById(req.vendor).command
-    const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)) }
+    const line = acpCommandLine(req.vendor, req.command, req.stream?.options)
+    if (!line) return { ok: false, error: 'Not an ACP agent' }
+    const agentEnv = { ...line.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)) }
+    const env = { ...process.env, ...agentEnv }
     const stopped = stops.get(req.sessionId) ?? 0
     try {
-      const { file, args } = pipeCommand(base, env)
+      const { file, args } = pipeCommand(line.command, env)
       const p = await spawnPipe(req.sessionId, {
         file,
-        args: [...args, ...(acpAgentArgs(req.vendor, req.stream?.options) ?? [])],
+        args: [...args, ...line.args],
         cols: 0,
         rows: 0,
         cwd: req.cwd,
-        env: { ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)) },
+        env: agentEnv,
         statusSource: 'hooks',
         protocol: 'acp',
       })
