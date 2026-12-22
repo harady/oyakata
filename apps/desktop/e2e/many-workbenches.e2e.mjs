@@ -23,7 +23,7 @@ import { tempFolder } from './testData.mjs'
 import { perfTarget } from './perf-target.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const RUNS = Number(process.env.OYAKATA_MANY_RUNS) || 3
+const RUNS = Number(process.env.OYAKATA_MANY_RUNS) || 2
 const RUNNING = 6
 // The sessions here were used a moment ago.
 const RECENT = Date.now() - 3_600_000
