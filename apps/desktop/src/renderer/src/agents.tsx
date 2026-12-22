@@ -963,7 +963,7 @@ function ModelMenu(props: {
       )}
       {needle ? (
         found.length ? (
-          <div data-found>
+          <div data-found className="menu-scroll">
             {found.map((m) => (
               <MenuItem key={m.id} label={t(m.label)} detail={m.id !== m.label ? m.id : undefined} checked={launch.model === m.id} onPick={() => pickModel(m.id)} />
             ))}

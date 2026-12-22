@@ -72,6 +72,10 @@ try {
   check('typing narrows the list by name', (await menu.locator('.menu-item', { hasText: 'Alpha' }).count()) === 0 && (await menu.locator('.menu-item', { hasText: 'Zeta Special' }).count()) === 1)
   await box.fill('alpha-1')
   check('typing matches the ID too', (await menu.locator('.menu-item', { hasText: 'Alpha 1' }).count()) >= 1 && (await menu.locator('.menu-item', { hasText: 'Zeta' }).count()) === 0)
+  // Many matches scroll inside the menu, like the whole list, and the menu stays in the window.
+  await box.fill('a')
+  const resultBox = await menu.boundingBox()
+  check('the matches scroll inside the menu, which stays in the window', (await menu.locator('[data-found].menu-scroll').count()) === 1 && resultBox.y >= 0 && resultBox.y + resultBox.height <= (await page.evaluate(() => window.innerHeight)), JSON.stringify(resultBox))
   await box.fill('no-such-model')
   check('no match says so', (await menu.locator('.menu-item', { hasText: /Alpha|Zeta/ }).count()) === 0 && (await menu.getByText('No models match.').count()) === 1)
   await box.fill('zeta')
