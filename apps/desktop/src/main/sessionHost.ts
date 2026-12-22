@@ -31,7 +31,7 @@ import type { AgentEvent, StatusSource, TerminalSize } from '../shared/api'
 import type { PermissionHolder } from '../host/hookServer'
 import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
 import { whyReplaced } from '../shared/hostRenewal'
-import { CLI_FROM_MACHINE, openMachineHost } from './machineHost'
+import { CLI_FROM_MACHINE, openMachineHost, type Replacing } from './machineHost'
 import type { Machine } from './machineStart'
 import { copyHostFiles, copyOf, hostPipePath, pruneHostFiles, pruneHostSockets, runtimeFolder, type HostRuntime } from './hostFiles'
 import { hideInLog } from './appLog'
@@ -810,19 +810,33 @@ function connectionOn(socket: Socket, hello: Extract<FromHost, { t: 'hello' }>):
 
 /** The session hosts of other machines (see machineHost.ts), by machine. */
 const machineHosts = new Map<string, HostConnection>()
+/** Those being reached: one at a time for each machine, however many ask. */
+const reachingMachines = new Map<string, Promise<MachineReached>>()
+
+/** Whether another machine's host was reached; or why not, and, when its sessions would end, why and how many. */
+export type MachineReached = { ok: true } | { ok: false; error: string; replacing?: Replacing }
 
 /**
  * The session host on another machine, reached through its connect (`command`, started there; see
- * machineHost.ts). One for each machine, kept till it closes. What it says it runs is told as this
- * computer's host's is. It is given no hooks' address here (its sessions' hooks are its own), and
- * no share of this computer's processors. Null, with why, when it does not answer.
+ * machineHost.ts). One for each machine, kept till it closes; asked again while it is being reached,
+ * the same answer. What it says it runs is told as this computer's host's is. It is given no hooks'
+ * address here (its sessions' hooks are its own), and no share of this computer's processors. One
+ * there that must be replaced while sessions run in it is replaced only when `own.replace`.
  */
-export async function connectToMachine(machine: Machine, command: readonly string[], own: { fingerprint: string }): Promise<{ ok: true } | { ok: false; error: string }> {
+export function connectToMachine(machine: Machine, command: readonly string[], own: { fingerprint: string; replace?: boolean }): Promise<MachineReached> {
   const key = `${machine.kind}:${machine.name}`
   const now = machineHosts.get(key)
-  if (now && !now.closed) return { ok: true }
+  if (now && !now.closed) return Promise.resolve({ ok: true })
+  const reaching = reachingMachines.get(key)
+  if (reaching) return reaching
+  const asked = reachMachine(key, machine, command, own).finally(() => reachingMachines.delete(key))
+  reachingMachines.set(key, asked)
+  return asked
+}
+
+async function reachMachine(key: string, machine: Machine, command: readonly string[], own: { fingerprint: string; replace?: boolean }): Promise<MachineReached> {
   const opened = await openMachineHost(machine, command, own)
-  if ('error' in opened) return { ok: false, error: opened.error }
+  if ('error' in opened) return { ok: false, error: opened.error, ...(opened.replacing ? { replacing: opened.replacing } : {}) }
   const { stream, hello, run } = opened
   const c = new HostConnection(stream, hello.terminals ?? [], null, hello.keepsStatus === true, hello.shellAfter === true, hello.reads === true, (untaken) => {
     if (machineHosts.get(key) === c) machineHosts.delete(key)

@@ -11,7 +11,7 @@ import { after, test } from 'node:test'
 import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
-const { machineArgs, shellWord, startOn } = await import('./main/machineStart.ts')
+const { machineArgs, machineEnv, shellWord, startOn } = await import('./main/machineStart.ts')
 const { openMachineHost, CLI_FROM_MACHINE } = await import('./main/machineHost.ts')
 
 const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-machine-')))
@@ -24,7 +24,10 @@ test('WSL runs the command as it is; SSH gives the other shell one line, quoted'
   const ssh = machineArgs({ kind: 'ssh', name: 'me@box' }, ['~/.oyakata/node', "it's", 'a;b'])
   assert.equal(ssh.file, 'ssh')
   assert.deepEqual(ssh.args.slice(-3), ['--', 'me@box', `'~/.oyakata/node' 'it'\\''s' 'a;b'`])
-  assert.ok(ssh.args.includes('BatchMode=yes'))
+  for (const option of ['BatchMode=yes', 'RemoteCommand=none', 'ClearAllForwardings=yes']) assert.ok(ssh.args.includes(option), option)
+  assert.ok(ssh.args.some((a) => a.startsWith('ConnectTimeout=')))
+  assert.equal(machineEnv({ kind: 'wsl', name: 'Ubuntu' }, {}).WSL_UTF8, '1')
+  assert.equal(machineEnv({ kind: 'ssh', name: 'box' }, {}).WSL_UTF8, undefined)
   assert.equal(shellWord('plain/path-1.js'), 'plain/path-1.js')
   assert.equal(shellWord(''), `''`)
   // Never a name read as an option, or as more than one word.
@@ -81,13 +84,26 @@ test('the host’s hello is read first, and nothing is said before it', async ()
   assert.equal(host.starts(), 1)
 })
 
-test('one this version cannot go on with is told to stop, and the connect is started again', async () => {
-  const host = standIn('older', { fingerprint: 'bbbbbbbbbbbbbbbb', renewal: 1, terminals: [{ id: 's1', pid: 9 }] })
+test('one this version cannot go on with, running nothing, is told to stop, and the connect is started again', async () => {
+  const host = standIn('older-idle', { fingerprint: 'bbbbbbbbbbbbbbbb', renewal: 1, terminals: [] })
   const opened = await openMachineHost({ kind: 'ssh', name: 'box' }, ['connect'], { fingerprint: 'aaaaaaaaaaaaaaaa' }, host.start, 10_000)
   assert.ok(!('error' in opened), JSON.stringify(opened))
   assert.equal(host.starts(), 2)
   assert.deepEqual(host.heard(), [{ t: 'stop' }])
   opened.run.stop()
+})
+
+test('one with sessions running is replaced only when asked: till then, why and how many', async () => {
+  const host = standIn('older-busy', { fingerprint: 'bbbbbbbbbbbbbbbb', renewal: 1, terminals: [{ id: 's1', pid: 9 }, { id: 's2', pid: 10 }] })
+  const left = await openMachineHost({ kind: 'ssh', name: 'box' }, ['connect'], { fingerprint: 'aaaaaaaaaaaaaaaa' }, host.start, 10_000)
+  assert.ok('error' in left && left.replacing?.sessions === 2 && /1 < 2/.test(left.replacing.why), JSON.stringify(left))
+  assert.equal(host.starts(), 1)
+  assert.deepEqual(host.heard(), [])
+  const replaced = await openMachineHost({ kind: 'ssh', name: 'box' }, ['connect'], { fingerprint: 'aaaaaaaaaaaaaaaa', replace: true }, host.start, 10_000)
+  assert.ok(!('error' in replaced), JSON.stringify(replaced))
+  assert.equal(host.starts(), 3)
+  assert.deepEqual(host.heard(), [{ t: 'stop' }])
+  replaced.run.stop()
 })
 
 test('a connect that says why it cannot, and ends, is answered with that', async () => {
@@ -96,6 +112,14 @@ test('a connect that says why it cannot, and ends, is answered with that', async
   const opened = await openMachineHost({ kind: 'wsl', name: 'Nowhere' }, ['connect'], { fingerprint: 'a' }, (machine, command) =>
     startOn(machine, command, () => spawn(process.execPath, [script], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })), 10_000)
   assert.deepEqual(opened, { error: 'There is no distribution with the supplied name.' })
+})
+
+test('what it says on its standard output, as wsl.exe does, is the answer too', async () => {
+  const script = join(base, 'no-out.mjs')
+  writeFileSync(script, `process.stdout.write('WSL_E_DISTRO_NOT_FOUND\\r\\n'); process.exit(1)\n`)
+  const opened = await openMachineHost({ kind: 'wsl', name: 'Nowhere' }, ['connect'], { fingerprint: 'a' }, (machine, command) =>
+    startOn(machine, command, () => spawn(process.execPath, [script], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })), 10_000)
+  assert.deepEqual(opened, { error: 'WSL_E_DISTRO_NOT_FOUND' })
 })
 
 test('a session on another machine is told the app does not take its requests yet', () => {

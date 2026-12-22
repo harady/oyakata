@@ -27,9 +27,9 @@ export function shellWord(word: string): string {
 
 /**
  * The program that starts `command` on `machine`, and its arguments. WSL runs it as it is, with no
- * shell (`--exec`). SSH gives the remote computer's shell one line, every word quoted for it; it
- * never asks anything (BatchMode: a key or agent must be set up already), and says when the other
- * side has gone quiet.
+ * shell (`--exec`), and says what goes wrong in UTF-8 (see machineEnv). SSH gives the remote
+ * computer's shell one line, every word quoted for it; it never asks anything (BatchMode: a key or
+ * agent must be set up already), and says when the other side has gone quiet.
  */
 export function machineArgs(machine: Machine, command: readonly string[]): { file: string; args: string[] } {
   if (!command.length) throw new Error('No command to start')
@@ -38,20 +38,31 @@ export function machineArgs(machine: Machine, command: readonly string[]): { fil
   if (machine.kind === 'wsl') return { file: 'wsl.exe', args: ['-d', machine.name, '--exec', ...command] }
   return {
     file: 'ssh',
-    args: ['-T', '-o', 'BatchMode=yes', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4', '--', machine.name, command.map(shellWord).join(' ')],
+    args: [
+      '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4',
+      // What the user's ssh settings say for the host runs nothing else, and forwards nothing.
+      '-o', 'RemoteCommand=none', '-o', 'ClearAllForwardings=yes',
+      '--', machine.name, command.map(shellWord).join(' '),
+    ],
   }
+}
+
+/** What `wsl.exe` is started with: it writes its own words in UTF-16, unless told UTF-8. */
+export function machineEnv(machine: Machine, env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return machine.kind === 'wsl' ? { ...env, WSL_UTF8: '1' } : env
 }
 
 /** Starts `command` on `machine` (see machineArgs). */
 export function startOn(
   machine: Machine, command: readonly string[],
-  spawn: (file: string, args: readonly string[]) => ChildProcess = (file, args) => spawnHidden(file, args, { stdio: ['pipe', 'pipe', 'pipe'] }),
+  spawn: (file: string, args: readonly string[], env: NodeJS.ProcessEnv) => ChildProcess = (file, args, env) => spawnHidden(file, args, { stdio: ['pipe', 'pipe', 'pipe'], env }),
 ): MachineCommand {
   const { file, args } = machineArgs(machine, command)
-  const child = spawn(file, args)
+  const child = spawn(file, args, machineEnv(machine))
+  // Once all it printed has been read too (`exit` can come first).
   const ended = new Promise<{ code: number | null; why?: string }>((done) => {
     child.once('error', (e) => done({ code: null, why: e.message }))
-    child.once('exit', (code) => done({ code }))
+    child.once('close', (code) => done({ code }))
   })
   return {
     input: child.stdin!,

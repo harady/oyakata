@@ -16,7 +16,7 @@ export type HostHello = Extract<FromHost, { t: 'hello' }>
  * How long another machine's host has to answer: a distribution of WSL that is not running starts
  * first (some seconds), and the host there may have to start too.
  */
-export const MACHINE_HELLO_MS = 30_000
+export const MACHINE_HELLO_MS = 60_000
 /** How long a host there that is replaced has to end before its connect is stopped. */
 const STOP_MS = 5_000
 /** What is kept of what the connect said on its error output, to say why it did not answer. */
@@ -30,7 +30,7 @@ export const CLI_FROM_MACHINE = 'oyakata: the app does not take requests from se
  * the stream closing, or no answer within `ms`). What came after it in the same piece is put back,
  * and the stream is held till whoever goes on with it reads on.
  */
-export function readHello(stream: Duplex, ms: number): Promise<HostHello | null> {
+export function readHello(stream: Duplex, ms: number, other: (line: string) => void = () => {}): Promise<HostHello | null> {
   return new Promise((resolve) => {
     let got = ''
     const timer = setTimeout(() => finish(null), ms)
@@ -42,9 +42,14 @@ export function readHello(stream: Duplex, ms: number): Promise<HostHello | null>
     const onData = (piece: string) => {
       got += piece
       for (let end = got.indexOf('\n'); end >= 0; end = got.indexOf('\n')) {
-        const answer = new MessageReader().read(got.slice(0, end + 1))[0] as FromHost | undefined
+        const line = got.slice(0, end + 1)
+        const answer = new MessageReader().read(line)[0] as FromHost | undefined
         got = got.slice(end + 1)
-        if (!answer) continue
+        // Not one of the host's messages: what the program there said (wsl.exe says why it cannot here).
+        if (!answer) {
+          other(line)
+          continue
+        }
         stream.pause()
         if (got) stream.unshift(got, 'utf8')
         finish(answer.t === 'hello' ? answer : null)
@@ -74,13 +79,14 @@ async function openOnce(machine: Machine, command: readonly string[], start: typ
     return { error: e instanceof Error ? e.message : String(e) }
   }
   let errors = ''
-  run.errors.setEncoding('utf8')
-  run.errors.on('data', (piece: string) => {
+  const keep = (piece: string) => {
     errors = (errors + piece).slice(-ERRORS_KEPT)
-  })
+  }
+  run.errors.setEncoding('utf8')
+  run.errors.on('data', keep)
   // Node takes its own streams here too, though its types name only the web's.
   const stream = Duplex.from({ readable: run.output, writable: run.input } as unknown as Parameters<typeof Duplex.from>[0])
-  const hello = await Promise.race([readHello(stream, ms), run.ended.then(() => null)])
+  const hello = await Promise.race([readHello(stream, ms, keep), run.ended.then(() => null)])
   if (hello) return { stream, hello, run }
   run.stop()
   stream.destroy()
@@ -89,19 +95,33 @@ async function openOnce(machine: Machine, command: readonly string[], start: typ
   return { error: said ?? ended?.why ?? 'Its session host did not answer' }
 }
 
+/** Why a host there would be replaced, when sessions run in it: they end with it. */
+export interface Replacing {
+  why: string
+  sessions: number
+}
+
 /**
  * The host on `machine`, reached through `command` (its connect). One that this version cannot go on
  * with (see whyReplaced; `own` is the code this version would put there) is asked to stop, and the
  * connect started again, which starts this version's. Its answer after that is taken as it is.
+ * When sessions run in it, they would end with it: then it is replaced only when `own.replace`,
+ * and otherwise left running, with why and how many (`replacing`), for the caller to ask about.
  */
 export async function openMachineHost(
-  machine: Machine, command: readonly string[], own: { fingerprint: string },
+  machine: Machine, command: readonly string[], own: { fingerprint: string; replace?: boolean },
   start: typeof startOn = startOn, ms = MACHINE_HELLO_MS,
-): Promise<OpenMachineHost | { error: string }> {
+): Promise<OpenMachineHost | { error: string; replacing?: Replacing }> {
   const first = await openOnce(machine, command, start, ms)
   if ('error' in first) return first
   const why = whyReplaced(first.hello, { fingerprint: own.fingerprint, installed: true })
   if (!why) return first
+  const sessions = first.hello.terminals?.length ?? 0
+  if (sessions && !own.replace) {
+    first.run.stop()
+    first.stream.destroy()
+    return { error: `Its session host must be replaced: ${why}`, replacing: { why, sessions } }
+  }
   console.warn(`The session host on ${machine.kind}:${machine.name} is replaced: ${why}`)
   first.stream.write(messageLine({ t: 'stop' }))
   await Promise.race([first.run.ended, new Promise((r) => setTimeout(r, STOP_MS))])
