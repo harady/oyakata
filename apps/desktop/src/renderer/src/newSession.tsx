@@ -47,6 +47,7 @@ import { useMissingGitHint } from './gitHead'
 import { currentLanguage, t } from './i18n'
 import { useSendWithModifierEnter } from './sendKeyChoice'
 import { MissingAgentNote, useMissingAgent, missingMessage } from './missingAgent'
+import { keepNewSession, keptNewSession, newSessionText, saveNewSessionText } from './newSessionKept'
 import type { WorktreeList } from '../../shared/api'
 
 export interface DraftWorktreeAttempt {
@@ -114,7 +115,13 @@ export function NewSessionPage(props: {
       setCheckedAgain((c) => ({ ...c, [vendor]: (c[vendor] ?? 0) + 1 }))
     }
   }
-  const [text, setText] = useState(attempt?.message ?? '')
+  // As it was left, when another tab was shown in its place meanwhile.
+  const [left] = useState(() => keptNewSession(session.id))
+  const [text, setTextShown] = useState(() => newSessionText(session.id) ?? attempt?.message ?? '')
+  const setText = (value: string) => {
+    setTextShown(value)
+    saveNewSessionText(session.id, value)
+  }
   const ref = useRef<HTMLTextAreaElement>(null)
   const label = vendorById(session.vendor).label
   const chat = canStartAsChat(session.vendor)
@@ -122,7 +129,7 @@ export function NewSessionPage(props: {
   const alternateView = primaryView === 'chat' ? 'terminal' : 'chat'
   const viewLabel = (view: SessionView) => view === 'chat' ? t('Start chat') : t('Start in the terminal')
   const shell = session.vendor === 'shell'
-  const [madeScratch, setMadeScratch] = useState<string>()
+  const [madeScratch, setMadeScratch] = useState(left?.madeScratch)
   const [makingScratch, setMakingScratch] = useState(false)
   const scratchSelected = !!madeScratch && session.cwd === madeScratch
   // A folder carried over from another session must never be shared.
@@ -135,7 +142,7 @@ export function NewSessionPage(props: {
   const folderNeedle = asSearchText(folderQuery.trim())
   // Files for the agent to start with. A plain shell takes none (a pasted path would run as a
   // command): files given to it are refused, and said so.
-  const { attachments, loading, addFiles, remove } = useAttachments(attempt?.attachments)
+  const { attachments, loading, addFiles, remove } = useAttachments(left?.attachments ?? attempt?.attachments)
   const [refused, setRefused] = useState(false)
   const takeFiles = (files: File[]) => {
     if (shell) setRefused(true)
@@ -159,7 +166,9 @@ export function NewSessionPage(props: {
   }, [])
   useEffect(() => listTrees(session.cwd, true), [session.cwd, listTrees])
   // A new worktree's name and starting point, as chosen in its menu (unset: chosen for it).
-  const [choice, setChoice] = useState<WorktreeChoiceValue>(attempt?.choice ?? { name: props.worktreeDraft?.name ?? '', from: '' })
+  // One chosen for another folder, or before a name was asked for, is not taken up again.
+  const leftChoice = left?.cwd === session.cwd && left.worktreeDraft === props.worktreeDraft ? left.choice : undefined
+  const [choice, setChoice] = useState<WorktreeChoiceValue>(leftChoice ?? attempt?.choice ?? { name: props.worktreeDraft?.name ?? '', from: '' })
   const seededChoice = useRef(props.worktreeDraft)
   const [points, setPoints] = useState<StartingPoints | null>(null)
   const choiceFolder = useRef(session.cwd)
@@ -174,6 +183,10 @@ export function NewSessionPage(props: {
     seededChoice.current = props.worktreeDraft
     if (props.worktreeDraft) setChoice({ name: props.worktreeDraft.name, from: '' })
   }, [props.worktreeDraft])
+  useEffect(
+    () => keepNewSession(session.id, { attachments, choice, cwd: session.cwd, worktreeDraft: props.worktreeDraft, madeScratch }),
+    [session.id, attachments, choice, session.cwd, props.worktreeDraft, madeScratch],
+  )
   const listPoints = () => {
     if (session.cwd) void window.oyakata.worktreeStartingPoints(session.cwd).then(setPoints)
   }

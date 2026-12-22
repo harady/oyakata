@@ -214,6 +214,7 @@ import { hasFileEdits, setEditorFinalNewline, setEditorFormatter } from './edito
 import { formattingChanges } from './editorFormat'
 import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
 import type { DraftWorktreeAttempt } from './newSession'
+import { keepOnlyNewSessions } from './newSessionKept'
 import { useAppearance } from './appearance'
 import { setFollowUps } from './followUpsChoice'
 import { setSendWithModifierEnter } from './sendKeyChoice'
@@ -524,6 +525,7 @@ export function App() {
     kept.pages = browserPagesNow
   }, [workbenchesNow, browserPagesNow])
   useEffect(() => {
+    if (state) keepOnlyNewSessions(new Set(state.sessions.filter((s) => s.draft).map((s) => s.id)))
     setWorktreeAttempts((current) => {
       if (!current.size) return current
       const drafts = new Set(state?.sessions.filter((s) => s.draft).map((s) => s.id))

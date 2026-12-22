@@ -1,7 +1,8 @@
 // End-to-end check of a New session page with another window open: a change made in the other
 // window (a session renamed there) reaches this one, and the page stays, with what was typed and
-// chosen on it. Each window takes the other's changes from the state they share, and a page not
-// started yet was dropped from it there and sent back without it, closing its tab here.
+// chosen on it; so it does when another tab of its pane was looked at. Each window takes the
+// other's changes from the state they share, and a page not started yet was dropped from it there
+// and sent back without it, closing its tab here.
 // Drives a build of the app with Playwright.
 //
 //   pnpm build && node e2e/draft-windows.e2e.mjs
@@ -97,6 +98,12 @@ try {
   check('the New session page is still there', renamedAgain && (await page.count()) === 1, JSON.stringify(await tabs()))
   check('its tab is still there', JSON.stringify(await tabs()) === JSON.stringify(tabsBefore), `${JSON.stringify(tabsBefore)} then ${JSON.stringify(await tabs())}`)
   check('with what was typed and chosen on it', await kept().catch(() => false))
+
+  // Another tab of the pane looked at, which takes the page away meanwhile, and back.
+  await first.locator('.pane .tab', { hasText: 'One' }).first().click()
+  check('another tab is shown in its place', await until(async () => (await page.count()) === 0))
+  await first.locator('.pane .tab', { hasText: 'New session' }).first().click()
+  check('back on its tab, the page has what was typed and chosen', await until(() => kept().catch(() => false)))
 
   // An empty pane's page too.
   first.on('dialog', (d) => void d.accept())
