@@ -1,9 +1,11 @@
 import type { IpcMain } from 'electron'
+import { repositoriesInside } from '../repositoriesInside'
 import { abortGitOperation, branchChanges, changeConflict, changeDiff, changeImages, comparisonBranches, comparisonCommits, continueGitOperation, discardChangeFile, gitOperation, stageChangeFile, stageDiffHunk } from '../changes'
 import { changesPublishState, checkoutBranches, switchBranch, commitStagedChanges, confirmHistoryChange, draftChangesText, githubRepositoryOf, previewChangesPullRequest, previewChangesRepository, publishChangesPullRequest, publishChangesRepository, pullChangesBranch, pushChangesBranch } from '../changePublish'
 
 export function registerChangesIpc(ipcMain: IpcMain): void {
   // What a session's folder has changed (see changes.ts). Only read.
+  ipcMain.handle('changes:repositories', (_e, folders) => repositoriesInside(folders))
   ipcMain.handle('changes:list', (_e, folder, scope, comparison) => branchChanges(folder, scope, comparison))
   ipcMain.handle('changes:branches', (_e, folder) => comparisonBranches(folder))
   ipcMain.handle('changes:checkout-branches', (_e, folder) => checkoutBranches(folder))
