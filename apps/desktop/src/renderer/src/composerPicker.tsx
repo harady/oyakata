@@ -246,11 +246,12 @@ export function PickerList(props: { picker: Picker }) {
  * On a phone: a button to take a photo or choose one from the library (the page's own file chooser, which
  * offers the camera). What is chosen goes to `onPick`, to be sent to the computer by the message box.
  */
-export function PhotoButton(props: { disabled: boolean; onPick: (files: File[]) => void }) {
+export function PhotoButton(props: { disabled: boolean; files?: boolean; onPick: (files: File[]) => void }) {
   const input = useRef<HTMLInputElement>(null)
+  const label = props.files ? t('Add a photo or file') : t('Add a photo')
   return (
     <div className="plus">
-      <button type="button" className="plus-button photo-button" disabled={props.disabled} aria-label={t('Add a photo')} title={t('Add a photo')} onClick={() => input.current?.click()}>
+      <button type="button" className="plus-button photo-button" disabled={props.disabled} aria-label={label} title={label} onClick={() => input.current?.click()}>
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
           <path d="M4 8h3l1.5-2h7L17 8h3v11H4z" />
           <circle cx="12" cy="13" r="3.4" />
@@ -259,10 +260,10 @@ export function PhotoButton(props: { disabled: boolean; onPick: (files: File[]) 
       <input
         ref={input}
         type="file"
-        accept="image/*"
+        accept={props.files ? undefined : 'image/*'}
         multiple
         hidden
-        aria-label={t('Add a photo')}
+        aria-label={label}
         onChange={(e) => {
           const files = Array.from(e.target.files ?? [])
           e.target.value = ''

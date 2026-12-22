@@ -101,6 +101,29 @@ export const MOBILE_MAX_PHOTOS = 4
  */
 export const MOBILE_PHOTO_BYTES = 640 * 1024
 
+/**
+ * A file from a phone is the same size at most (it goes in one frame too, and is not shrunk), and counts
+ * with the photos toward MOBILE_MAX_PHOTOS in a message. Types a double press runs are not taken.
+ */
+export const MOBILE_FILE_BYTES = MOBILE_PHOTO_BYTES
+const MOBILE_FILE_REFUSED = /\.(exe|msi|msix|appx|appxbundle|msixbundle|application|appref-ms|scr|com|pif|lnk|url|scf|bat|cmd|vbs|vbe|js|jse|wsf|wsh|hta|ps1|cpl|msc|reg|jar|settingcontent-ms)$/i
+
+/** A file's name from a phone, safe to keep on the computer: no folders, no control or reserved characters, not hidden, not long. */
+export function mobileFileName(name: unknown): string {
+  const last = (typeof name === 'string' ? name : '').split(/[\\/]/).pop() ?? ''
+  const cleaned = last.replace(/[\p{Cc}<>:"|?*]+/gu, '_').replace(/^[.\s]+|[.\s]+$/g, '')
+  const dot = cleaned.lastIndexOf('.')
+  const ext = dot > 0 && cleaned.length - dot <= 12 ? cleaned.slice(dot) : ''
+  const stem = (ext ? cleaned.slice(0, dot) : cleaned).slice(0, 80)
+  return stem ? stem + ext : 'file'
+}
+
+/** Why a file cannot be sent from a phone, or null when it can: too big, or a kind that runs when opened. */
+export function mobileFileProblem(name: unknown, size: number): 'big' | 'type' | null {
+  if (typeof name !== 'string' || MOBILE_FILE_REFUSED.test(mobileFileName(name))) return 'type'
+  return size > MOBILE_FILE_BYTES ? 'big' : null
+}
+
 /** A phone's act as it came, checked (a message of at most 100,000 characters, at most 200 keys); null when it is not one. */
 export function parseMobileAct(raw: unknown): MobileAct | null {
   const a = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
@@ -129,7 +152,8 @@ export function parseMobileAct(raw: unknown): MobileAct | null {
 /** What the phone is sent: the sessions to list, and the language to speak. */
 /** What a phone may start a session from: the folders last worked in, and the agents to run in one. */
 export interface MobileStartChoices {
-  folders: { path: string; name: string }[]
+  /** `git`: the folder is in a Git repository, so a session can start in a new worktree of it (said by an app that knows; see `new-worktree`). */
+  folders: { path: string; name: string; git?: true }[]
   agents: { id: VendorId; label: string }[]
 }
 
@@ -227,7 +251,7 @@ export function mobileItemAsks(items: readonly Item[], titleOf: (sessionId: stri
  * of different versions as a rule when a relay serves the page: add a name here with each new thing
  * a page asks for, and have the page offer it only where phoneFeatures has it.
  */
-export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done', 'agent-presence'] as const
+export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done', 'agent-presence', 'files', 'new-worktree'] as const
 
 /** Only the computer adds Enter. A paste must not carry another Enter or a terminal key. */
 export function isMobileTerminalLine(text: unknown): text is string {
@@ -273,13 +297,15 @@ export interface MobileStart {
   vendor: VendorId
   folder: string
   prompt: string
+  /** In a new worktree of the folder's repository, named and branched as the app does for a new session. */
+  worktree?: true
 }
 
 export function parseMobileStart(raw: unknown): MobileStart | null {
   const a = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
   if (!a || typeof a.vendor !== 'string' || typeof a.folder !== 'string' || typeof a.prompt !== 'string') return null
   if (!a.vendor || a.folder.length > 1000 || !a.prompt.trim() || a.prompt.length > 100_000) return null
-  return { vendor: a.vendor as VendorId, folder: a.folder, prompt: a.prompt }
+  return { vendor: a.vendor as VendorId, folder: a.folder, prompt: a.prompt, ...(a.worktree === true ? { worktree: true as const } : {}) }
 }
 
 function startChoices(state: AppState): MobileStartChoices {

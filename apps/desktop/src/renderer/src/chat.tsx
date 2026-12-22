@@ -22,12 +22,15 @@ import {
   type SessionStatus,
   streamingReplyText,
   runsChatOnly,
+  MOBILE_FILE_BYTES,
   MOBILE_MAX_PHOTOS,
+  mobileFileProblem,
 } from '@oyakata/core'
 import { useAddedFolders, withAddedFolders } from './addedFolders'
 import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
 import { useFadeIn } from './streamingFade'
 import { chatTerminal, phoneCan } from './chatTerminal'
+import { isPhotoFile } from './mobile/phonePhoto'
 import { onFirstMessage, unsentFirstMessage, waitingFirstMessage } from './firstMessages'
 import { currentLanguage, t } from './i18n'
 import { useSteerTimes } from './steers'
@@ -206,15 +209,27 @@ export function ChatView(props: {
   // Only the agents that take a picture are sent one from a phone, at most MOBILE_MAX_PHOTOS in a message,
   // whether added with the button or pasted.
   const [photoLimit, setPhotoLimit] = useState(false)
-  const addPhotos = (files: readonly File[]) => {
+  // Files that are not pictures go the same way where the computer takes them (see MOBILE_FILE_BYTES); one it
+  // would refuse is said so here, before it is sent.
+  const [fileNote, setFileNote] = useState('')
+  const withFiles = phoneCan('files')
+  const addPhotos = (picked: readonly File[]) => {
     if ((session.vendor !== 'claude' && session.vendor !== 'codex') || !phoneCan('photos')) return
+    const files = picked.filter((file) => {
+      const why = withFiles && !isPhotoFile(file) ? mobileFileProblem(file.name, file.size) : null
+      if (why) setFileNote(why === 'big' ? t('{name} is over {size} KB, the most a phone sends.', { name: file.name, size: Math.floor(MOBILE_FILE_BYTES / 1024) }) : t('{name} is a kind of file a phone does not send.', { name: file.name }))
+      return !why
+    })
+    if (files.length === picked.length) setFileNote('')
     const room = Math.max(0, MOBILE_MAX_PHOTOS - onPhone.attachments.length - onPhone.reading)
     setPhotoLimit(files.length > room)
     if (room) onPhone.addFiles(files.slice(0, room))
   }
-  const photoNote = remote ? (photoLimit ? 'Up to 4 photos go in one message.' : onPhone.failed ? 'A photo could not be sent to the computer. Try again.' : undefined) : undefined
+  const photoNote = remote
+    ? fileNote || (photoLimit ? (withFiles ? 'Up to 4 photos or files go in one message.' : 'Up to 4 photos go in one message.') : onPhone.failed ? (withFiles ? 'A photo or file could not be sent to the computer. Try again.' : 'A photo could not be sent to the computer. Try again.') : undefined)
+    : undefined
   const { attachments, loading: attachmentsLoading, error: attachmentsError, tooLarge: attachmentsTooLarge, addFiles, addPaths, addNamedImages, remove, discard } = remote
-    ? { ...onComputer, attachments: onPhone.attachments, loading: onPhone.loading, addFiles: addPhotos, remove: onPhone.remove, discard: (files: readonly { id: number }[]) => { setPhotoLimit(false); onPhone.clearFailed(); files.forEach((f) => onPhone.remove(f.id)) } }
+    ? { ...onComputer, attachments: onPhone.attachments, loading: onPhone.loading, addFiles: addPhotos, remove: onPhone.remove, discard: (files: readonly { id: number }[]) => { setPhotoLimit(false); setFileNote(''); onPhone.clearFailed(); files.forEach((f) => onPhone.remove(f.id)) } }
     : onComputer
   // An image of a conversation (this one's or another's) dropped on the box goes as its path: the
   // picture is in that conversation already, and the agent opens the file only when it needs to.

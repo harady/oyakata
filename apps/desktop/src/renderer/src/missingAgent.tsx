@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { vendorById, vendorCommand, vendorProgram, type AppState, type VendorId } from '@oyakata/core'
-import { t } from './i18n'
+import { setupUrlIn, vendorById, vendorCommand, vendorProgram, type AppState, type VendorId } from '@oyakata/core'
+import { currentLanguage, t } from './i18n'
 
 /** A failed lookup is not evidence that an agent is absent. Never test a shell this way. */
 async function missing(vendor: VendorId, command: string, refresh = false): Promise<boolean> {
@@ -40,6 +40,7 @@ export function useMissingAgent(vendor: VendorId | undefined, command: string, l
 
 export function MissingAgentNote(props: { vendor: VendorId; onInstall?: () => void; onCheck: () => void; checking?: boolean }) {
   const v = vendorById(props.vendor)
+  const guide = setupUrlIn(v, currentLanguage())
   return (
     <div className="agent-next" role="status">
       {missingMessage(props.vendor)}{' '}
@@ -48,7 +49,7 @@ export function MissingAgentNote(props: { vendor: VendorId; onInstall?: () => vo
           {t('Install')}
         </button>
       )}{' '}
-      {v.setupUrl && <a href={v.setupUrl} target="_blank" rel="noreferrer">{t('Setup guide')}</a>}{' '}
+      {guide && <a href={guide} target="_blank" rel="noreferrer">{t('Setup guide')}</a>}{' '}
       <button type="button" className="link-button" disabled={props.checking} onClick={props.onCheck}>{t('Check again')}</button>
     </div>
   )

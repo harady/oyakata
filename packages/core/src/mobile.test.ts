@@ -10,6 +10,9 @@ import {
   parseMobileAct,
   parseMobileAnswer,
   mobileSnapshot,
+  mobileFileName,
+  mobileFileProblem,
+  MOBILE_FILE_BYTES,
   mobileStartFolder,
   PHONE_FEATURES,
   PHONE_SAYS,
@@ -214,6 +217,24 @@ test('a phone is sent the items done for the person with the start of how each e
   assert.deepEqual(many.rest, [1, 2, 3].map((i) => ({ n: MOBILE_DONE_LISTED + i, at: MOBILE_DONE_LISTED + i })))
 })
 
+test('a file from a phone gets a safe name, and is refused when it is too big or runs when opened', () => {
+  assert.equal(mobileFileName('report.pdf'), 'report.pdf')
+  assert.equal(mobileFileName('../../etc/passwd'), 'passwd')
+  assert.equal(mobileFileName('C:\\Users\\me\\notes.txt'), 'notes.txt')
+  assert.equal(mobileFileName('a:b*c?.txt'), 'a_b_c_.txt')
+  assert.equal(mobileFileName('.hidden'), 'hidden')
+  assert.equal(mobileFileName('...'), 'file')
+  assert.equal(mobileFileName(42), 'file')
+  assert.ok(mobileFileName(`${'x'.repeat(300)}.csv`).length <= 84)
+  assert.equal(mobileFileProblem('data.csv', 1000), null)
+  assert.equal(mobileFileProblem('data.csv', MOBILE_FILE_BYTES + 1), 'big')
+  assert.equal(mobileFileProblem('Setup.EXE', 10), 'type')
+  assert.equal(mobileFileProblem('run.cmd', 10), 'type')
+  for (const name of ['a.vbs', 'a.VBE', 'a.js', 'a.jse', 'a.wsf', 'a.wsh', 'a.hta', 'a.ps1', 'a.cpl', 'a.msc', 'a.reg', 'a.jar', 'a.url', 'a.scf', 'a.appref-ms', 'a.msix', 'a.appx', 'a.application', 'a.settingcontent-ms']) assert.equal(mobileFileProblem(name, 10), 'type', name)
+  assert.equal(mobileFileProblem('notes.json', 10), null)
+  assert.equal(mobileFileProblem(undefined, 10), 'type')
+})
+
 test('the phone names each session\'s project: a worktree under its repository, the same name told apart by its parent folder', () => {
   let state: AppState = createInitialState()
   state = addSession(state, { vendor: 'claude', cwd: '/work/app', title: 'One' }).state
@@ -239,4 +260,10 @@ test('the phone lists by project only when there are several, with the sessions 
   assert.deepEqual(groups?.map((g) => [g.name, g.sessions.length]).sort(), [['api', 1], ['app', 2]])
   // An older app does not say the project: the list stays flat.
   assert.equal(phoneProjectGroups(sessions.map(({ project: _p, projectName: _n, ...rest }) => rest)), null)
+})
+
+test('a phone may ask for a new worktree, and nothing else of the kind', () => {
+  assert.deepEqual(parseMobileStart({ vendor: 'claude', folder: '/work/app', prompt: 'hi', worktree: true }), { vendor: 'claude', folder: '/work/app', prompt: 'hi', worktree: true })
+  assert.deepEqual(parseMobileStart({ vendor: 'claude', folder: '/work/app', prompt: 'hi', worktree: 'yes' }), { vendor: 'claude', folder: '/work/app', prompt: 'hi' })
+  assert.deepEqual(parseMobileStart({ vendor: 'claude', folder: '/work/app', prompt: 'hi', branch: 'x', path: '/etc' }), { vendor: 'claude', folder: '/work/app', prompt: 'hi' })
 })
