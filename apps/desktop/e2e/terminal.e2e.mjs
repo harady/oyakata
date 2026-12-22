@@ -301,7 +301,7 @@ try {
     JSON.stringify(await app.evaluate(() => globalThis.oyakataTestOpened)))
   const urlPoint = await pointAt('https')
   await page.mouse.move(urlPoint.x, urlPoint.y)
-  await until(page, async () => (await host.getAttribute('title')) === 'Click for link actions', 4000)
+  await until(page, async () => (await host.getAttribute('title')) === 'Click for link actions\nhttps://example.com/docs', 4000)
   await page.mouse.click(urlPoint.x, urlPoint.y)
   await linkMenu.waitFor({ timeout: 4000 }).catch(() => {})
   const urlItems = await linkMenu.locator('.mi-label').allInnerTexts()
