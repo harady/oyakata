@@ -230,6 +230,8 @@ test('a file from a phone gets a safe name, and is refused when it is too big or
   assert.equal(mobileFileProblem('data.csv', MOBILE_FILE_BYTES + 1), 'big')
   assert.equal(mobileFileProblem('Setup.EXE', 10), 'type')
   assert.equal(mobileFileProblem('run.cmd', 10), 'type')
+  for (const name of ['a.vbs', 'a.VBE', 'a.js', 'a.jse', 'a.wsf', 'a.wsh', 'a.hta', 'a.ps1', 'a.cpl', 'a.msc', 'a.reg', 'a.jar', 'a.url', 'a.scf', 'a.appref-ms', 'a.msix', 'a.appx', 'a.application', 'a.settingcontent-ms']) assert.equal(mobileFileProblem(name, 10), 'type', name)
+  assert.equal(mobileFileProblem('notes.json', 10), null)
   assert.equal(mobileFileProblem(undefined, 10), 'type')
 })
 

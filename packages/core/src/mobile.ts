@@ -106,7 +106,7 @@ export const MOBILE_PHOTO_BYTES = 640 * 1024
  * with the photos toward MOBILE_MAX_PHOTOS in a message. Types a double press runs are not taken.
  */
 export const MOBILE_FILE_BYTES = MOBILE_PHOTO_BYTES
-const MOBILE_FILE_REFUSED = /\.(exe|msi|scr|com|pif|lnk|bat|cmd)$/i
+const MOBILE_FILE_REFUSED = /\.(exe|msi|msix|appx|appxbundle|msixbundle|application|appref-ms|scr|com|pif|lnk|url|scf|bat|cmd|vbs|vbe|js|jse|wsf|wsh|hta|ps1|cpl|msc|reg|jar|settingcontent-ms)$/i
 
 /** A file's name from a phone, safe to keep on the computer: no folders, no control or reserved characters, not hidden, not long. */
 export function mobileFileName(name: unknown): string {
