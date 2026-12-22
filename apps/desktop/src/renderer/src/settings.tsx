@@ -115,6 +115,7 @@ import { CopyTextButton } from './chatMarkdown'
 import type { AppInfo, MemorySnapshot, ProjectTools, UpdateStatus } from '../../shared/api'
 import { t, tAt } from './i18n'
 import { McpServers } from './mcpServers'
+import { InstructionFiles } from './instructionFilesList'
 import { SettingRow, SwitchRow } from './settingRow'
 import { ProjectFoldersSetting } from './projectFoldersSetting'
 import { PlusIcon } from './badges'
@@ -1266,6 +1267,7 @@ function ProjectToolsSettings({ state }: { state: AppState }) {
           {tools.plugins.length ? <ul>{tools.plugins.map(({ name, enabled }) => <li key={name}>{name} · {t(enabled ? 'Enabled in project' : 'Disabled in project')}</li>)}</ul>
             : <p className="hint">{t('No project plugins found.')}</p>}
         </>}
+        {tools !== undefined && <InstructionFiles state={state} folder={folder} />}
       </> : <p className="hint">{t('Open a session in a folder to see its project tools.')}</p>}
     </section>
   )

@@ -1459,6 +1459,12 @@ export const ja: Readonly<Record<string, string>> = {
   'Enabled in project': 'プロジェクトで有効',
   'Disabled in project': 'プロジェクトで無効',
   'No project plugins found.': 'プロジェクトのプラグインが見つかりませんでした。',
+  'Instruction files of the project': 'プロジェクトの指示ファイル',
+  'Instruction files for every project': 'すべてのプロジェクト共通の指示ファイル',
+  'What Claude Code has learned here': 'Claude Code がここで覚えたこと',
+  'Create {name}': '{name} を作成',
+  'Instruction files could not be read.': '指示ファイルを読み込めませんでした。',
+  'The file could not be created.': 'ファイルを作成できませんでした。',
   'Open a session in a folder to see its project tools.': 'フォルダーでセッションを開くと、プロジェクトのツールを確認できます。',
   Menu: 'メニュー',
 
