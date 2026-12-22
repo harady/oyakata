@@ -1,0 +1,180 @@
+.topbar { display: flex; align-items: center; gap: 12px; height: 36px; padding: 0 10px 0 6px; border-bottom: 1px solid var(--line); background: var(--side); -webkit-app-region: drag; user-select: none; }
+.brand { font-weight: 800; letter-spacing: .02em; margin-right: 4px; }
+.dev-mark { font-size: 11px; font-weight: 800; color: #fff; background: #b4532a; border-radius: 4px; padding: 1px 6px; margin-left: -8px; }
+.app-version { font-size: 11px; color: var(--muted); margin-left: -8px; font-variant-numeric: tabular-nums; }
+.window-workbench { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 220px; font-size: 12px; color: var(--muted); -webkit-app-region: no-drag; }
+.window-workbench-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.update-ready { font-size: 12px; font-weight: 700; color: #fff; background: #2f7d4f; border: 0; border-radius: 6px; padding: 3px 10px; cursor: pointer; }
+
+.body { position: relative; flex: 1; display: grid; grid-template-columns: 240px 1fr; min-height: 0; }
+.sidebar-resizer { position: absolute; top: 0; bottom: 0; width: 6px; z-index: 5; cursor: col-resize; }
+.sidebar-resizer::after { content: ''; position: absolute; left: 2px; width: 2px; top: 0; bottom: 0; background: transparent; transition: background .1s; }
+.sidebar-resizer:hover::after, body.resizing-col .sidebar-resizer::after { background: var(--accent); }
+
+/* Its lists scroll; the way into the settings stays at its foot. */
+.sidebar { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--side); }
+.sidebar-list { flex: 1; min-height: 0; padding: 10px; overflow: auto; }
+.sidebar-foot { flex: none; padding: 5px 10px; border-top: 1px solid var(--line); }
+.sidebar-foot .side-nav { margin-top: 0; }
+.sidebar h2 { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 16px 0 6px; }
+.hint { color: var(--muted); margin: 0; }
+.primary { background: var(--accent); color: var(--on-accent); border: 0; border-radius: 6px; padding: 6px 12px; font-weight: 700; }
+.primary:disabled { opacity: .5; cursor: default; }
+.block { width: 100%; }
+/* The sidebar's New session: a quiet row, not a coloured button. */
+.side-new { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 10px; font-weight: 600; text-align: left; }
+.side-new:hover { background: var(--off-soft); }
+/* A page of the app's own under New session (Scheduled): a plain row with its mark. */
+.side-nav { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 4px; border: 0; background: transparent; border-radius: 6px; padding: 5px 10px; text-align: left; color: var(--muted); }
+.side-nav:hover { background: var(--off-soft); color: var(--ink); }
+.scheduled-nav { display: flex; align-items: center; gap: 2px; }
+.scheduled-nav .side-nav { flex: 1; min-width: 0; margin-top: 0; }
+.scheduled-nav:not(:hover):not(:focus-within) .wb-twisty[aria-expanded=false] { opacity: 0; }
+.sidebar .scheduled-task-links { margin-left: 18px; }
+.scheduled-task-links .side-nav[aria-current=true] { background: var(--accent-soft); }
+
+/* The scheduled tasks' page (scheduled.tsx): the list on the left, the one chosen on the right. */
+.scheduled-page { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(200px, 260px) 1fr; background: var(--panel); }
+.scheduled-list { border-right: 1px solid var(--line); padding: 12px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+.scheduled-list ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.scheduled-empty { color: var(--muted); font-size: 12px; line-height: 1.6; margin: 4px 2px; }
+.scheduled-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(108px, 1fr)); gap: 6px; }
+.scheduled-filters input { grid-column: 1 / -1; }
+.scheduled-filters input, .scheduled-filters select { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); color: var(--ink); font: inherit; font-size: 13px; }
+.scheduled-filters > select { align-self: start; }
+.scheduled-filter-menu > summary { cursor: pointer; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); font-size: 13px; }
+.scheduled-filter-options { display: grid; gap: 6px; padding: 6px 0; }
+.scheduled-filter-options label { display: grid; gap: 3px; color: var(--muted); font-size: 12px; }
+.scheduled-item { display: flex; flex-direction: column; gap: 1px; width: 100%; border: 0; background: transparent; border-radius: 6px; padding: 6px 8px; text-align: left; }
+.scheduled-item:hover { background: var(--off-soft); }
+.scheduled-item.on { background: var(--accent-soft); }
+.scheduled-item.paused { opacity: .6; }
+.si-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.si-when, .si-next, .si-last { color: var(--muted); font-size: 12px; }
+.scheduled-edit { padding: 16px 20px; overflow: auto; display: flex; flex-direction: column; gap: 12px; max-width: 640px; }
+.scheduled-edit.empty { justify-content: center; align-items: center; max-width: none; }
+.scheduled-edit label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.scheduled-edit label.check { flex-direction: row; align-items: center; gap: 6px; color: var(--ink); font-size: 13px; }
+.scheduled-edit label.inline { flex-direction: row; align-items: center; gap: 6px; }
+.scheduled-catch-up summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.scheduled-catch-up label { margin-top: 6px; }
+.scheduled-edit input:not([type='checkbox']), .scheduled-edit select, .scheduled-edit textarea { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); color: var(--ink); font: inherit; font-size: 13px; }
+.scheduled-edit textarea { resize: vertical; line-height: 1.5; }
+.scheduled-edit input[type='number'] { width: 64px; }
+.scheduled-row { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.scheduled-row .grow { flex: 1; min-width: 160px; }
+.scheduled-row > button { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 5px 10px; }
+.scheduled-when { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px 12px; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.scheduled-when legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
+.scheduled-days { display: flex; gap: 10px; flex-wrap: wrap; }
+.scheduled-problem { color: var(--ask); margin: 0; }
+.scheduled-actions { display: flex; gap: 8px; }
+.scheduled-actions button:not(.primary) { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 6px 12px; }
+.scheduled-actions .danger { color: var(--ask); }
+.scheduled-runs h3 { font-size: 13px; margin: 8px 0 4px; }
+.scheduled-runs ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.scheduled-runs li { display: flex; align-items: center; gap: 10px; padding: 3px 0; border-bottom: 1px solid var(--line); }
+.scheduled-runs .sr-when { color: var(--muted); white-space: nowrap; }
+.scheduled-runs .sr-what { flex: 1; }
+.scheduled-runs li.failed .sr-what { color: var(--ask); }
+.scheduled-runs li.skipped-running .sr-what, .scheduled-runs li.skipped-missed .sr-what, .scheduled-runs li.skipped-check .sr-what { color: var(--muted); }
+
+/* Sessions grouped by project */
+.project { margin-top: 8px; }
+.project-head { display: flex; align-items: center; gap: 2px; }
+.project-head.project-drop-before { box-shadow: inset 0 2px var(--focus); }
+.project-head.project-drop-after { box-shadow: inset 0 -2px var(--focus); }
+.project-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; border: 0; background: transparent; padding: 2px 4px; border-radius: 6px; text-align: left; color: var(--muted); font-size: 12px; font-weight: 600; }
+.project-toggle:hover { color: var(--ink); }
+.project-badge { order: -1; flex: 0 0 8px; height: 8px; margin: 0 2px; }
+.project-badge.circle { border-radius: 50%; }
+.project-badge.diamond { transform: rotate(45deg); }
+/* Wider than a shape, with the same center and the same room taken, so the name stays where it was. */
+.project-badge.text { flex-basis: 16px; height: 14px; margin: 0 -2px; overflow: hidden; border-radius: 3px; font-size: 8px; font-weight: 700; line-height: 14px; text-align: center; white-space: nowrap; }
+.project-badge.emoji { font-size: 11px; }
+@media (forced-colors: active) { .project-badge { outline: 1px solid ButtonText; } }
+.project-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.project-name.unread { color: var(--ink); font-weight: 750; }
+.chevron { font-size: 11px; width: 10px; text-align: center; }
+.row-action { border: 0; background: transparent; color: var(--muted); padding: 0 6px; border-radius: 6px; visibility: hidden; }
+.project-head:hover .row-action, .sessions li:hover .row-action, .row-action:focus-visible { visibility: visible; }
+.row-action:hover { background: var(--panel); color: var(--ink); }
+.sessions { list-style: none; padding: 0; margin: 2px 0 0; display: flex; flex-direction: column; gap: 1px; }
+.sessions li { display: flex; align-items: stretch; gap: 2px; border-radius: 8px; }
+.sessions li:hover { background: var(--panel); }
+.sessions li.more-sessions:hover { background: transparent; }
+.more-sessions button { border: 0; background: transparent; color: var(--muted); font-size: 12px; padding: 2px 6px 2px 22px; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.more-sessions button + button { padding-left: 6px; }
+.more-sessions .more-arrow { flex: none; }
+.more-sessions button:hover { color: var(--ink); text-decoration: underline; }
+.sessions li.started-here { margin-left: calc(var(--depth, 1) * 14px); }
+.session { flex: 1; min-width: 0; text-align: left; border: 0; background: transparent; border-radius: 8px; padding: 5px 6px; display: flex; align-items: center; gap: 6px; }
+.session[data-file-drop] { background: var(--accent-soft); outline: 1px dashed var(--focus); outline-offset: -1px; }
+/* Sessions dragged onto this row go under it. */
+.session[data-nest-drop] { background: var(--accent-soft); outline: 1px dashed var(--focus); outline-offset: -1px; position: relative; }
+.session[data-nest-drop]::after { content: attr(data-nest-drop); position: absolute; right: 6px; top: 50%; transform: translateY(-50%); max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; padding: 1px 6px; border-radius: 4px; background: var(--bg); color: var(--ink); pointer-events: none; }
+/* Sessions dragged onto a folder's heading come out from under their parents. */
+.project-head.project-drop-out { background: var(--accent-soft); outline: 1px dashed var(--focus); outline-offset: -1px; }
+.session[aria-pressed="true"] { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--focus); }
+/* A subagent its session's agent runs: a quieter row under the session. */
+.sessions li.subagent { align-items: center; gap: 6px; padding: 2px 6px 2px 22px; color: var(--muted); font-size: 12px; }
+.sessions li.subagent:hover { background: transparent; }
+.sessions .subagent-toggle { visibility: visible; flex: none; }
+.subagent-open[aria-expanded] { gap: 4px; }
+.subagent-open[aria-expanded] .subagent-title { flex: none; }
+.subagent-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The subagent's row is pressed to read its conversation. */
+.subagent-open { flex: 1; min-width: 0; display: flex; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; padding: 0; cursor: pointer; border-radius: 6px; }
+.subagent-open:hover .subagent-title { text-decoration: underline; }
+.subagent-turns { overflow: auto; max-height: 60vh; display: flex; flex-direction: column; gap: 10px; padding: 4px 2px; }
+.subagent-turn h2 { margin: 0 0 2px; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.subagent-turn p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.45; }
+.session .agent-icon { flex: none; }
+.session.open { background: var(--off-soft); }
+.session.open.focused { background: var(--line); }
+.wb-dots { display: inline-flex; gap: 3px; flex: none; }
+.wb-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; background: var(--wb-color, var(--muted)); }
+.wb-dot[data-color='orange'], .window-band[data-color='orange'] { --wb-color: #f59e0b; }
+.wb-dot[data-color='violet'], .window-band[data-color='violet'] { --wb-color: #8b5cf6; }
+.wb-dot[data-color='green'], .window-band[data-color='green'] { --wb-color: #10b981; }
+.wb-dot[data-color='blue'], .window-band[data-color='blue'] { --wb-color: #3b82f6; }
+.wb-dot[data-color='pink'], .window-band[data-color='pink'] { --wb-color: #ec4899; }
+.wb-dot[data-color='teal'], .window-band[data-color='teal'] { --wb-color: #14b8a6; }
+.wb-dot[data-color='red'], .window-band[data-color='red'] { --wb-color: #ef4444; }
+.wb-dot[data-color='yellow'], .window-band[data-color='yellow'] { --wb-color: #eab308; }
+/* A bot's face: its initial on its colour (the same colours as the workbenches'). */
+.bot-face { width: 22px; height: 22px; border-radius: 6px; flex: none; display: grid; place-items: center; color: #fff; font-size: 12px; font-weight: 700; background: var(--wb-color, var(--muted)); }
+.bot-face[data-color='orange'] { --wb-color: #f59e0b; }
+.bot-face[data-color='violet'] { --wb-color: #8b5cf6; }
+.bot-face[data-color='green'] { --wb-color: #10b981; }
+.bot-face[data-color='blue'] { --wb-color: #3b82f6; }
+.bot-face[data-color='pink'] { --wb-color: #ec4899; }
+.bot-face[data-color='teal'] { --wb-color: #14b8a6; }
+.bot-face[data-color='red'] { --wb-color: #ef4444; }
+.bot-face[data-color='yellow'] { --wb-color: #eab308; }
+/* A thin band along the window's top edge in its workbench's colour: Alt+Tab shows the window big enough to tell by it. */
+.window-band { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 60; pointer-events: none; background: var(--wb-color, transparent); }
+.wb-colors { display: flex; gap: 6px; padding: 6px 10px; }
+.wb-swatch { width: 14px; height: 14px; border: 0; padding: 0; cursor: pointer; }
+.wb-swatch[aria-checked='true'] { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3.5px var(--ink); }
+.workbench .wb-dot { margin-right: 6px; }
+.s-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.s-worktree-link { align-self: center; padding: 1px 4px; border-radius: 4px; color: var(--muted); font-size: 11px; text-decoration: none; }
+.s-worktree-link:hover, .s-worktree-link:focus-visible { color: var(--ink); background: var(--accent-soft); text-decoration: underline; }
+.vendor { color: var(--muted); font-size: 11px; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.status { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.st-icon { font-size: 10px; line-height: 1; }
+/* Idle is grey: only what is working, needs you or is done gets a color. */
+.st-running { background: var(--off-soft); color: var(--muted); }
+.st-working, .st-background { background: var(--work-soft); color: var(--work); }
+.st-needs-approval { background: var(--ask); color: var(--on-accent); }
+.st-waiting, .st-quiet { background: var(--done-soft); color: var(--done); }
+.st-exited, .st-not-started { background: var(--off-soft); color: var(--off); }
+/* A session whose worktree was taken away outside the app. */
+.st-gone { background: var(--off-soft); color: var(--off); }
+
+.wb-badge { font-size: 11px; font-weight: 800; padding: 0 6px; border-radius: 999px; white-space: nowrap; }
+.wb-badge.needs-approval { background: var(--ask); color: var(--on-accent); }
+.wb-badge.waiting { background: var(--done-soft); color: var(--done); }
+

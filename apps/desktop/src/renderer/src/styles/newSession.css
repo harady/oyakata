@@ -1,0 +1,119 @@
+/* The New session page: a page in the pane, with the agent picked from a list */
+.new-page { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.worktree-creating { justify-content: center; align-items: center; gap: 8px; color: var(--muted); }
+.worktree-draft-status { color: var(--muted); font-size: 11px; }
+.worktree-cleanup { color: var(--ink); }
+.worktree-cleanup-age { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-size: 13px; color: var(--muted); }
+.worktree-cleanup::backdrop { background: var(--backdrop); }
+.worktree-cleanup-list { padding: 0; margin: 0; list-style: none; }
+.worktree-cleanup-list label { display: flex; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--line); }
+.worktree-cleanup-list span { min-width: 0; }
+.worktree-cleanup-list small { display: block; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.worktree-cleanup-kept { margin-top: 10px; }
+.worktree-cleanup-kept summary { cursor: pointer; color: var(--muted); }
+.worktree-cleanup-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
+.new-scroll { flex: 1; min-height: 0; overflow: auto; padding: 16px 12px 8px; }
+.new-picks { margin-inline: auto; max-width: 640px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; align-items: start; }
+.new-guidance { grid-column: 1 / -1; margin: 0 4px; font-size: 16px; font-weight: 600; line-height: 1.4; }
+.new-card h3 { margin: 0 0 6px 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.pick-list { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 4px; }
+.pick-filter { width: 100%; padding: 6px 8px; margin-bottom: 5px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: inherit; font: inherit; }
+.pick-item { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent; border-radius: 6px; padding: 6px 8px; text-align: left; min-width: 0; }
+.pick-item:hover, .pick-item:focus-visible { background: var(--off-soft); outline: none; }
+/* Only for the keyboard (never for the pointer): where it is has to be seen, as on the other buttons. */
+.pick-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.pick-item[aria-checked='true'] { background: var(--accent-soft); }
+.pick-item.more { color: var(--muted); border-top: 1px solid var(--line); border-radius: 0 0 6px 6px; margin-top: 2px; }
+.clone-form { display: flex; flex-direction: column; gap: 5px; padding: 6px 4px 2px; border-top: 1px solid var(--line); }
+.clone-form .pick-filter { margin-bottom: 0; }
+.clone-place { display: flex; gap: 6px; }
+.clone-place .pick-filter { flex: 1 1 auto; min-width: 0; }
+.clone-place button, .clone-actions button:not(.primary) { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 6px 12px; color: inherit; font: inherit; }
+.clone-actions { display: flex; gap: 6px; }
+.clone-form .hint { overflow-wrap: anywhere; white-space: pre-wrap; }
+.clone-problem, .clone-error { color: var(--warn); }
+.pick-item.agent.missing .pi-label { color: var(--muted); }
+/* What to do next for the agent chosen, under the list. */
+.agent-next { margin: 8px 4px 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
+.agent-next a { color: var(--accent, inherit); white-space: nowrap; }
+.agent-next .link-button { padding: 0 2px; text-decoration: underline; }
+/* Other well-known agents not found here, folded away below the list. */
+.other-agents { margin-top: 6px; font-size: 12px; }
+.other-agents > summary { cursor: pointer; color: var(--muted); padding: 2px 4px; }
+.other-agents ul { list-style: none; margin: 4px 0 0; padding: 0; }
+.agent-add { display: grid; grid-template-columns: 110px 1fr auto; gap: 8px; margin-top: 8px; }
+.agent-add input { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font-family: Consolas, monospace; }
+.agent-acp { display: grid; gap: 4px; margin-top: 6px; }
+.agent-acp input { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font-family: Consolas, monospace; }
+.agent-acp .hint { margin: 0; }
+.other-agents .pick-item { cursor: pointer; }
+.pi-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+/* An agent's note goes under its name where both do not fit, so the name stays readable. */
+.pick-item.agent .pi-text { flex-flow: row wrap; align-items: baseline; column-gap: 8px; }
+.pick-item.agent .pi-label { flex: 1 0 auto; max-width: 100%; }
+.pi-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pi-detail { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+.pi-hint { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.pi-check { color: var(--accent); font-weight: 800; }
+.new-composer { padding-bottom: 6px; }
+.new-composer .composer-box { align-items: flex-end; }
+.composer-box .start { border-radius: 8px; padding: 4px 10px; white-space: nowrap; }
+.start kbd, .link-button kbd { font: inherit; font-size: 11px; opacity: .75; }
+/* In a narrow pane the chips go onto a line of their own, and then onto more, rather than each being cut (as at the foot of a pane). */
+.new-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.new-alternate { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.new-chips { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 4px; min-width: 0; }
+.new-note { font-size: 12px; color: var(--ask); }
+.new-card .new-note, .new-card .new-other-folders { margin: 8px 4px 0; }
+.link-button { border: 0; background: none; color: var(--muted); padding: 2px 4px; font-size: 12px; border-radius: 6px; white-space: nowrap; }
+.link-button:hover:not(:disabled) { color: var(--ink); background: var(--off-soft); }
+.link-button:disabled { opacity: .5; cursor: default; }
+.pane-empty .empty-new { margin-top: 10px; }
+/* In a pane: the session's worktree was taken away outside the app, so it does not start. */
+.pane-gone { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 16px; text-align: center; color: var(--muted); }
+.pane-gone h3 { margin: 0; font-size: 14px; color: var(--ink); }
+.pane-gone p { margin: 0; max-width: 520px; overflow-wrap: anywhere; }
+.pane-gone .mini { margin-top: 8px; }
+.pane-gone-actions { display: flex; gap: 8px; }
+.pane-gone p.pane-gone-why { color: var(--warn); }
+.pane-empty { flex-direction: column; }
+
+/* Tabs even for one session: the agent's mark, the title, then ＋ for a new session in this pane */
+.agent-icon { flex: 0 0 auto; display: block; }
+.agent-icon.shell { color: var(--muted); }
+/* The OpenAI mark is black; on a dark theme it is shown white. */
+:root[data-theme='dark'] .agent-icon.codex { filter: invert(1); }
+.tab-end { display: flex; align-items: center; gap: 8px; padding-left: 4px; min-width: 28px; }
+.tab-new { flex-shrink: 0; border: 0; background: transparent; color: var(--muted); border-radius: 4px; padding: 0 6px; line-height: 20px; font-size: 13px; }
+.tab-new:hover { background: var(--off-soft); color: var(--ink); }
+.pane-head.empty .tab-new { margin-right: auto; }
+
+/* The top bar is the window's title bar on Windows: it drags the window, and its controls do not. */
+.topbar button, .topbar input, .app-menu-pop, .modal-backdrop { -webkit-app-region: no-drag; }
+/* The window buttons are drawn over the right end of the top bar (three of about 46 px). */
+.own-title-bar .topbar { padding-right: 146px; }
+/* macOS draws its three window buttons over the left end instead (about 70 px from the edge). */
+.own-title-bar.mac .topbar { padding-left: 78px; padding-right: 10px; }
+/* Linux: the page draws them in the same place, as Windows draws them. */
+.own-title-bar.linux .topbar { position: relative; }
+.topbar .window-buttons { position: absolute; top: 0; right: 0; height: 100%; display: flex; }
+.topbar .window-buttons button { width: 46px; height: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--ink); display: flex; align-items: center; justify-content: center; cursor: default; }
+.topbar .window-buttons button:hover { background: var(--off-soft); }
+.topbar .window-buttons button.close:hover { background: #c42b1c; color: #fff; }
+
+/* The ☰ menu: groups, each opening to the side */
+.app-menu { position: relative; display: flex; }
+.app-menu-button { border: 0; background: transparent; color: var(--ink); border-radius: 6px; width: 28px; height: 26px; font-size: 15px; line-height: 1; }
+.app-menu-button:hover, .app-menu-button[aria-expanded='true'] { background: var(--off-soft); }
+.app-menu-pop { position: absolute; top: calc(100% + 4px); left: 0; z-index: 60; min-width: 150px; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 4px; box-shadow: 0 8px 28px var(--shadow); }
+.app-menu-pop.app-menu-sub { top: 0; left: calc(100% + 4px); min-width: 230px; }
+.app-menu-item { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 30px; border: 0; background: transparent; border-radius: 6px; padding: 0 10px; text-align: left; white-space: nowrap; color: var(--ink); font-weight: 400; }
+.app-menu-item:hover, .app-menu-item.on { background: var(--off-soft); }
+.app-menu-pop hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
+/* A tab's right-click menu, placed at the pointer */
+.options-menu.tab-menu { width: 240px; }
+/* Wide enough for what its search box says it finds. */
+.options-menu.tab-menu.with-search { width: 280px; }
+/* Above the picture viewer (z-index 110), which can ask for this menu on its picture. */
+.tab-menu.link-menu { z-index: 120; max-height: calc(100vh - 8px); overflow-y: auto; }
+

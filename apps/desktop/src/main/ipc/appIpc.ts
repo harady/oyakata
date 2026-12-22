@@ -52,6 +52,7 @@ import { pipeCommand } from '../pipeCommand'
 import { projectPreviews } from '../projectPreviews'
 import { mcpAdd, mcpList, mcpLogin, mcpLogout, mcpRemove, mcpSwitch } from '../mcpManage'
 import { projectTools } from '../projectTools'
+import { createInstructionFile, instructionFiles } from '../instructionFiles'
 import { finishFileSaves, HOST_END_WAIT_MS, hostState, quitAfterFileSaves, restartOnceEnded } from '../quit'
 import { lookNow as lookAtScheduledTasks } from '../scheduledTasks'
 import { claudeMessageName, grokRecordSaid, userEnv } from '../sessionHooks'
@@ -150,6 +151,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   registerMediaPreview(ipcMain)
   ipcMain.handle('app:info', (): AppInfo => ({ version: app.getVersion(), isDevBuild, defaultUpdateFolder: builtInUpdateFolder() }))
   ipcMain.handle('project:tools', (_e, folder: unknown) => projectTools(folder))
+  ipcMain.handle('project:instructions', (_e, folder: unknown) => instructionFiles(folder))
+  ipcMain.handle('project:instructions-create', (_e, folder: unknown, name: unknown) => createInstructionFile(folder, name))
   const claudeAgent = () => {
     const state = parseState(appState())
     return { command: vendorCommand(state?.settings, 'claude'), env: { ...process.env, ...vendorEnv(state?.settings, 'claude') } }

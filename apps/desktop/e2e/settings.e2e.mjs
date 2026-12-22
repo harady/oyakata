@@ -30,6 +30,7 @@ writeFileSync(join(project, '.mcp.json'), JSON.stringify({ mcpServers: {
   bibliography: { type: 'http', url: 'https://example.invalid', headers: { Authorization: 'fixture-private-value' } },
 } }))
 writeFileSync(join(project, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'review@examples': true, 'docs@examples': true } }))
+writeFileSync(join(project, 'AGENTS.md'), '# Project rules\n')
 writeFileSync(join(project, '.claude', 'settings.local.json'), JSON.stringify({ enabledPlugins: { 'review@examples': false } }))
 
 writeFileSync(
@@ -251,6 +252,18 @@ try {
   check('only inventory metadata reaches the page, and other folders are refused', !JSON.stringify(inventory).includes('fixture-private-value') &&
     !JSON.stringify(inventory).includes('example.invalid') &&
     await page.evaluate((folder) => window.oyakata.projectTools(folder), userData) === null)
+  // Instruction files and memory, listed beside the tools.
+  const instructions = tools.locator('.instruction-files')
+  await instructions.getByRole('button', { name: 'Open AGENTS.md' }).waitFor()
+  check('the project instruction files are listed, to open when there and to create when not',
+    await instructions.getByRole('button', { name: 'Open AGENTS.md' }).isVisible() && await instructions.getByRole('button', { name: 'Create CLAUDE.md' }).isVisible() &&
+    !await instructions.getByText('CLAUDE.local.md', { exact: true }).isVisible())
+  check('only the folders of sessions are read or written', await page.evaluate((folder) => Promise.all([window.oyakata.instructionFiles(folder), window.oyakata.createInstructionFile(folder, 'CLAUDE.md')]), userData)
+    .then(([list, made]) => list === null && made === false))
+  check('an AGENTS.md that is there is never written over', await page.evaluate((folder) => window.oyakata.createInstructionFile(folder, 'AGENTS.md'), project) === false &&
+    readFileSync(join(project, 'AGENTS.md'), 'utf8') === '# Project rules\n')
+  check('a missing one is made empty', await page.evaluate((folder) => window.oyakata.createInstructionFile(folder, 'CLAUDE.md'), project) === true &&
+    readFileSync(join(project, 'CLAUDE.md'), 'utf8') === '')
   // MCP servers: how each stands, and changes made through the CLI's own commands.
   await tools.getByRole('button', { name: 'Check servers' }).click()
   const row = (name) => tools.locator('.mcp-rows li', { has: page.getByText(name, { exact: true }) })

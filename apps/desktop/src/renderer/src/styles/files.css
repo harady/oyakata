@@ -1,0 +1,49 @@
+/* Chat view: the conversation as messages, a second view of the same running agent. */
+.pane-body.hidden { display: none; }
+/* A file open in a pane's tab (fileEditor.tsx). */
+.html-preview, .html-preview-page, .html-preview webview { display: flex; flex: 1; min-width: 0; min-height: 0; }
+.html-preview { flex-direction: column; }
+.html-preview-tools { display: flex; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+.file-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.file-editor-box { flex: 1; min-height: 0; }
+.file-editor-box.hidden { display: none; }
+.file-editor-diff { flex: 1; overflow: auto; padding: 6px; }
+/* Who last changed the cursor's line, after it. */
+.editor-blame { color: var(--muted); opacity: .75; font-style: italic; }
+.file-preview { flex: 1; min-height: 0; overflow: auto; padding: 12px 18px; color: var(--ink); overflow-wrap: anywhere; }
+.document-image { display: inline-block; min-width: 1px; min-height: 1px; }
+.notebook-cell { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.notebook-cell pre { margin: 4px 0; }
+.notebook-output { margin-top: 8px; padding-inline-start: 12px; border-inline-start: 2px solid var(--line); }
+.document-table { border-collapse: collapse; }
+.document-table th, .document-table td { border: 1px solid var(--line); padding: 4px 8px; text-align: start; white-space: pre-wrap; vertical-align: top; }
+.document-table th button { border: 0; color: inherit; background: transparent; padding: 0; font: inherit; cursor: pointer; text-align: inherit; }
+.document-pages { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+/* A cell being changed: the field takes the cell's place, its border drawn over the cell's. */
+.document-table td.document-table-editing { padding: 0; }
+.document-table td:focus-visible { outline: 1px solid var(--focus); outline-offset: -1px; }
+.document-table-editing textarea { display: block; box-sizing: border-box; width: 100%; min-width: 120px; margin: 0; padding: 3px 7px; border: 1px solid var(--focus); background: var(--field); color: var(--ink); font: inherit; line-height: inherit; resize: vertical; }
+.document-table-missed { color: var(--warn); margin: 0 0 8px; }
+.file-preview img { max-width: 100%; }
+.file-preview pre { white-space: pre-wrap; }
+/* When the pane is too narrow for both, the text keeps its width and the contents go above it. */
+.file-preview.with-outline { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 18px; }
+.file-preview .md-outline { position: sticky; top: 0; flex: 0 1 190px; max-height: 100%; overflow: auto; display: flex; flex-direction: column; border-right: 1px solid var(--line); padding-right: 6px; }
+.file-preview .md-outline-item { text-align: left; border: 0; background: none; padding: 2px 8px; color: var(--muted); font-size: 12px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-preview .md-outline-item:hover { color: var(--ink); }
+.file-preview .md-body { flex: 1 1 280px; min-width: 0; }
+.file-preview .md-callout { margin: 12px 0; padding: 8px 12px; border-inline-start: 3px solid var(--run); background: var(--run-soft); }
+.file-preview .md-callout[data-kind="warning"], .file-preview .md-callout[data-kind="caution"] { border-inline-start-color: var(--warn); }
+.file-preview .md-callout p:last-child { margin-bottom: 0; }
+.file-preview.with-outline { container-type: inline-size; }
+@container (max-width: 560px) {
+  .file-preview .md-outline { position: static; flex: 1 1 100%; max-height: 9em; border-right: 0; border-bottom: 1px solid var(--line); padding: 0 0 6px; }
+}
+.file-preview .front-matter { margin: 0 0 12px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); }
+.file-preview .front-matter summary { cursor: pointer; font-size: 12px; }
+.file-preview .front-matter pre { margin: 6px 0 0; font-size: 12px; }
+.pane-head > div:has(> .chip-wrap) { display: flex; align-items: center; gap: 4px; }
+.file-editor-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--ask-soft); color: var(--ink); font-size: 12px; }
+.file-editor-bar > span { flex: 1; min-width: 12em; }
+.tab.file-tab.preview .tab-title { font-style: italic; }
+.file-tab-icon { flex-shrink: 0; color: var(--muted); }

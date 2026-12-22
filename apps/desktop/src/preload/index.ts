@@ -1,8 +1,12 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { StatePatch, Item, AgentInfo, ApprovalRequest, SecretRequest, BrowserAccessRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
-import type { AgentEvent, BrowserDownload, BrowserShortcut, KeepAwakeStatus, OyakataApi, RelayStatus, SessionAnnouncement, StatusSource, TerminalSize, UpdateStatus } from '../shared/api'
+import type { StatePatch, AgentInfo, ApprovalRequest, SecretRequest, BrowserAccessRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
+import type { AgentEvent, BrowserDownload, BrowserShortcut, KeepAwakeStatus, OyakataApi, SessionAnnouncement, StatusSource, TerminalSize, UpdateStatus } from '../shared/api'
+import { botsApi } from './bots'
+import { phoneApi } from './phone'
 
 const api: OyakataApi = {
+  ...phoneApi,
+  ...botsApi,
   platform: process.platform,
   testRun: process.env.OYAKATA_HIDDEN === '1',
   // Tests set OYAKATA_LANGUAGE=en so they read the same words on any system.
@@ -11,6 +15,8 @@ const api: OyakataApi = {
   telemetryBlock: () => ipcRenderer.invoke('telemetry:block'),
   countFeature: (feature) => ipcRenderer.send('telemetry:feature', feature),
   projectTools: (folder) => ipcRenderer.invoke('project:tools', folder),
+  instructionFiles: (folder) => ipcRenderer.invoke('project:instructions', folder),
+  createInstructionFile: (folder, name) => ipcRenderer.invoke('project:instructions-create', folder, name),
   mcpList: (folder) => ipcRenderer.invoke('mcp:list', folder),
   mcpAdd: (folder, request) => ipcRenderer.invoke('mcp:add', folder, request),
   mcpRemove: (folder, name, scope) => ipcRenderer.invoke('mcp:remove', folder, name, scope),
@@ -83,84 +89,6 @@ const api: OyakataApi = {
     const handler = (_e: IpcRendererEvent, sessionIds: string[], working: string[]) => listener(sessionIds, working)
     ipcRenderer.on('host:restarted', handler)
     return () => ipcRenderer.removeListener('host:restarted', handler)
-  },
-  mobileOpen: (open) => ipcRenderer.invoke('mobile:open', open),
-  phoneActs: () => ipcRenderer.invoke('phone:acts'),
-  phoneActDone: (n, ok, why) => ipcRenderer.send('phone:act-done', n, ok, why),
-  phoneMessageNotSent: (sessionId) => ipcRenderer.send('phone:message-not-sent', sessionId),
-  onPhoneActsWaiting: (listener) => {
-    const handler = () => listener()
-    ipcRenderer.on('phone:acts-waiting', handler)
-    return () => ipcRenderer.removeListener('phone:acts-waiting', handler)
-  },
-  scheduledStarts: () => ipcRenderer.invoke('scheduled:starts'),
-  scheduledStarted: (n, result) => ipcRenderer.send('scheduled:started', n, result),
-  onScheduledExpired: (listener) => {
-    const handler = (_e: unknown, n: unknown) => {
-      if (typeof n === 'number') listener(n)
-    }
-    ipcRenderer.on('scheduled:expired', handler)
-    return () => ipcRenderer.removeListener('scheduled:expired', handler)
-  },
-  onScheduledWaiting: (listener) => {
-    const handler = () => listener()
-    ipcRenderer.on('scheduled:waiting', handler)
-    return () => ipcRenderer.removeListener('scheduled:waiting', handler)
-  },
-  scheduledTasks: () => ipcRenderer.invoke('scheduled:list'),
-  items: () => ipcRenderer.invoke('items:list'),
-  answerItem: (n, answer, askedAt) => ipcRenderer.invoke('items:answer', n, answer, askedAt),
-  itemAnswerSent: (n, sent) => ipcRenderer.send('items:answer-sent', n, sent),
-  itemSeen: (n, closedAt) => ipcRenderer.send('items:seen', n, closedAt),
-  takeItem: (n) => ipcRenderer.invoke('items:take', n),
-  dismissItem: (n) => ipcRenderer.invoke('items:dismiss', n),
-  onItemsChanged: (listener) => {
-    const handler = (_e: unknown, items: Item[]) => listener(items)
-    ipcRenderer.on('items:changed', handler)
-    return () => ipcRenderer.removeListener('items:changed', handler)
-  },
-  saveScheduledTask: (task, editing) => ipcRenderer.invoke('scheduled:save', task, editing),
-  removeScheduledTask: (id) => ipcRenderer.invoke('scheduled:remove', id),
-  runScheduledTaskNow: (id) => ipcRenderer.invoke('scheduled:run-now', id),
-  onScheduledChanged: (listener) => {
-    const handler = () => listener()
-    ipcRenderer.on('scheduled:changed', handler)
-    return () => ipcRenderer.removeListener('scheduled:changed', handler)
-  },
-  bots: () => ipcRenderer.invoke('bots:list'),
-  createBot: (draft) => ipcRenderer.invoke('bots:create', draft),
-  updateBot: (id, change) => ipcRenderer.invoke('bots:update', id, change),
-  newBotConversation: (id) => ipcRenderer.invoke('bots:new-conversation', id),
-  removeBot: (id) => ipcRenderer.invoke('bots:remove', id),
-  botWakes: () => ipcRenderer.invoke('bots:wakes'),
-  botWorkInUse: (sessionId) => ipcRenderer.invoke('bots:work-in-use', sessionId),
-  allowMoreWakes: (id) => ipcRenderer.invoke('bots:allow-more', id),
-  botFailureSeen: (id, at) => ipcRenderer.send('bots:failure-seen', id, at),
-  lookFailureSeen: (id, at) => ipcRenderer.send('bots:look-failure-seen', id, at),
-  botFailureResume: (id, at) => ipcRenderer.invoke('bots:failure-resume', id, at),
-  onBotsChanged: (listener) => {
-    const handler = () => listener()
-    ipcRenderer.on('bots:changed', handler)
-    return () => ipcRenderer.removeListener('bots:changed', handler)
-  },
-  mobileStatus: () => ipcRenderer.invoke('mobile:status'),
-  tailscaleState: () => ipcRenderer.invoke('mobile:tailscale'),
-  tailscaleServe: (on) => ipcRenderer.invoke('mobile:serve', on),
-  mobilePair: () => ipcRenderer.invoke('mobile:pair'),
-  mobileDevices: () => ipcRenderer.invoke('mobile:devices'),
-  removeMobileDevice: (id) => ipcRenderer.invoke('mobile:remove-device', id),
-  renameMobileDevice: (id, name) => ipcRenderer.invoke('mobile:rename-device', id, name),
-  onMobileDevices: (listener) => {
-    const handler = () => listener()
-    ipcRenderer.on('mobile:devices-changed', handler)
-    return () => ipcRenderer.removeListener('mobile:devices-changed', handler)
-  },
-  relayStatus: () => ipcRenderer.invoke('relay:status'),
-  relayUse: (on) => ipcRenderer.invoke('relay:use', on),
-  onRelayStatus: (listener) => {
-    const handler = (_e: unknown, status: RelayStatus) => listener(status)
-    ipcRenderer.on('relay:status', handler)
-    return () => ipcRenderer.removeListener('relay:status', handler)
   },
   detachedTerminalIds: () => ipcRenderer.invoke('pty:detached-terminals'),
   onDetachedTerminalIds: (listener) => {
@@ -351,6 +279,7 @@ const api: OyakataApi = {
   gitMissing: () => ipcRenderer.invoke('git:missing'),
   gitHead: (folder) => ipcRenderer.invoke('folder:head', folder),
   missingFolders: (folders) => ipcRenderer.invoke('folder:missing', folders),
+  repositoriesInside: (folders) => ipcRenderer.invoke('changes:repositories', folders),
   branchChanges: (folder, scope, comparison) => ipcRenderer.invoke('changes:list', folder, scope, comparison),
   comparisonBranches: (folder) => ipcRenderer.invoke('changes:branches', folder),
   checkoutBranches: (folder) => ipcRenderer.invoke('changes:checkout-branches', folder),
@@ -422,6 +351,7 @@ const api: OyakataApi = {
   pullRequestReviewers: (root, branch, confirmedUrl) => ipcRenderer.invoke('pr:reviewers', root, branch, confirmedUrl),
   requestPullRequestReviewers: (root, branch, confirmedUrl, logins) => ipcRenderer.invoke('pr:request-reviewers', root, branch, confirmedUrl, logins),
   githubIssues: (folder) => ipcRenderer.invoke('github:issues', folder),
+  githubReferences: (folder) => ipcRenderer.invoke('github:references', folder),
   projectPullRequests: (folder, again) => ipcRenderer.invoke('github:pull-requests', folder, again),
   githubBudget: () => ipcRenderer.invoke('github:budget'),
   pullRequestCheckLog: (root, number, link) => ipcRenderer.invoke('pr:check-log', root, number, link),

@@ -2,8 +2,37 @@
 // passed to t() (see i18n.ts). Keep {placeholders} as they are.
 // Wording follows the words Japanese users already know from similar tools
 // (新しいセッション, 設定, 権限をバイパス, …).
+//
+// New words go in the file of their area in ja/ (ja/common.ts when more than one uses them), so that
+// changes to different parts of the app do not meet here. Those below move there bit by bit. A text
+// is translated once, whichever file it is in: i18nJa.test.ts looks.
+import { app } from './ja/app.ts'
+import { bots } from './ja/bots.ts'
+import { browser } from './ja/browser.ts'
+import { chat } from './ja/chat.ts'
+import { common } from './ja/common.ts'
+import { files } from './ja/files.ts'
+import { git } from './ja/git.ts'
+import { phone } from './ja/phone.ts'
+import { sessions } from './ja/sessions.ts'
+import { settings } from './ja/settings.ts'
+import { terminal } from './ja/terminal.ts'
+import { usage } from './ja/usage.ts'
 
 export const ja: Readonly<Record<string, string>> = {
+  ...app,
+  ...sessions,
+  ...chat,
+  ...terminal,
+  ...bots,
+  ...git,
+  ...files,
+  ...browser,
+  ...phone,
+  ...usage,
+  ...settings,
+  ...common,
+
   // The app's own words where an agent's usually go (see ownWords.ts).
   'A tool': 'ツール',
   Tool: 'ツール',
@@ -1198,6 +1227,8 @@ export const ja: Readonly<Record<string, string>> = {
   "Its conversation then goes on from where it was. If the agent cannot find it there, it stops; New conversation in this session, in the tab’s right-click menu, starts a new one.":
     'そのとき会話は続きから再開します。エージェントが会話を見つけられないときは止まるので、タブを右クリックして［このセッションで新しい会話］から始めてください。',
   'Choose the folder…': 'フォルダーを選択…',
+  '{folder} is in no git repository, so it gets no worktree. Start in one of its repositories instead. To use the others too, first add them to that one in Settings > Repository preferences > Other folders.': '{folder} は git のリポジトリではないので、ワークツリーを作れません。中のリポジトリのどれかで始めてください。ほかのリポジトリも一緒に使うときは、先に「設定 > リポジトリごとの設定 > ほかのフォルダー」で、始めるリポジトリに追加します。',
+  'Start in this repository': 'このリポジトリで始める',
   'A worktree needs a folder in a git repository': 'ワークツリーは、git のリポジトリのフォルダーでだけ使えます',
   'Creating a worktree…': 'ワークツリーを作成中…',
   'New worktrees': '新規ワークツリー',
@@ -1428,6 +1459,12 @@ export const ja: Readonly<Record<string, string>> = {
   'Enabled in project': 'プロジェクトで有効',
   'Disabled in project': 'プロジェクトで無効',
   'No project plugins found.': 'プロジェクトのプラグインが見つかりませんでした。',
+  'Instruction files of the project': 'プロジェクトの指示ファイル',
+  'Instruction files for every project': 'すべてのプロジェクト共通の指示ファイル',
+  'What Claude Code has learned here': 'Claude Code がここで覚えたこと',
+  'Create {name}': '{name} を作成',
+  'Instruction files could not be read.': '指示ファイルを読み込めませんでした。',
+  'The file could not be created.': 'ファイルを作成できませんでした。',
   'Open a session in a folder to see its project tools.': 'フォルダーでセッションを開くと、プロジェクトのツールを確認できます。',
   Menu: 'メニュー',
 
@@ -1735,6 +1772,11 @@ export const ja: Readonly<Record<string, string>> = {
   'Mention a file': 'ファイルをメンション',
   'Mention a file or folder': 'ファイルやフォルダーを指定',
   'Files and folders': 'ファイルとフォルダー',
+  'Pull requests and issues': 'プルリクエストと課題',
+  Issue: '課題',
+  open: 'オープン',
+  merged: 'マージ済み',
+  closed: 'クローズ',
   'Stops the current step, so the agent reads the queued messages now (Ctrl+Shift+Enter)': '今の作業の区切りを待たずに止めて、キュー内のメッセージをすぐ読んでもらいます（Ctrl+Shift+Enter）',
   'Sends the queued messages now, while the agent works (Ctrl+Shift+Enter)': 'エージェントの作業中に今すぐ送信します（Ctrl+Shift+Enter）',
   '{agent} does not take images. It gets their file paths instead.': '{agent} は画像を受け取れません。代わりに画像のファイルの場所を送ります。',
@@ -1888,7 +1930,16 @@ export const ja: Readonly<Record<string, string>> = {
   'The agent reached its limit of steps for one turn and stopped. Ask it to continue.': 'エージェントが 1 ターンの手順の上限に達し、止まりました。「続けて」と送ると再開します。',
   Update: 'アップデート',
   'Opens a terminal with the command typed. You press Enter.': '命令を打った状態のターミナルを開きます。Enter はご自分で押してください。',
+  'Cline is not signed in. Run cline auth in a terminal, then try again.': 'Cline にサインインしていません。ターミナルで cline auth を実行してから、もう一度お試しください。',
+  'Kilo Code is not signed in. Run kilo auth login in a terminal, then try again.': 'Kilo Code にサインインしていません。ターミナルで kilo auth login を実行してから、もう一度お試しください。',
+  'Muse Code is not signed in. Run muse in a terminal and sign in, then try again.': 'Muse Code にサインインしていません。ターミナルで muse を起動してサインインしてから、もう一度お試しください。',
+  'Kiro is not signed in. Run kiro-cli login in a terminal, then try again.': 'Kiro にサインインしていません。ターミナルで kiro-cli login を実行してから、もう一度お試しください。',
+  'Owner': '担当',
+  '{name} is at work now and may still be on this item. Move it anyway?': '{name} は作業中で、この案件を進めているかもしれません。それでも移しますか？',
+  'There is no such item.': 'その案件はありません。',
   'Kimi Code is not signed in. Run kimi login in a terminal, then try again.': 'Kimi Code にサインインしていません。ターミナルで kimi login を実行してから、もう一度お試しください。',
+  'Auggie is not signed in. Run auggie auth login in a terminal, then try again.': 'Auggie にサインインしていません。ターミナルで auggie auth login を実行してから、もう一度お試しください。',
+  'Droid is not signed in. Run droid in a terminal and sign in, then try again.': 'Droid にサインインしていません。ターミナルで droid を起動してサインインしてから、もう一度お試しください。',
   'Qwen Code is not signed in. Run qwen in a terminal and use /auth, then try again.': 'Qwen Code にサインインしていません。ターミナルで qwen を起動して /auth を実行してから、もう一度お試しください。',
   'GitHub Copilot is not signed in. Run copilot login in a terminal, then try again.': 'GitHub Copilot にサインインしていません。ターミナルで copilot login を実行してから、もう一度お試しください。',
   'OpenCode is not signed in. Run opencode auth login in a terminal, then try again.': 'OpenCode にサインインしていません。ターミナルで opencode auth login を実行してから、もう一度お試しください。',
@@ -2257,6 +2308,16 @@ export const ja: Readonly<Record<string, string>> = {
   'Force push with lease': 'lease 付きで強制プッシュ',
   'Replace history on {branch} at {origin}? The tip will change from {before} to {after} (remote commits affected: {count}).': '{origin} の {branch} を {before} から {after} に更新しますか？ リモートのコミット {count} 件を置き換えます。',
   'Commit message': 'コミットメッセージ',
+  'Commit all changes': 'すべての変更をコミット',
+  'Commit 1 file as one commit': '1 件のファイルを 1 つのコミットにします',
+  'Commit {n} files as one commit': '{n} 件のファイルを 1 つのコミットにします',
+  'Committing…': 'コミット中…',
+  'Committed. Push it from the computer.': 'コミットしました。プッシュはコンピューターで行ってください。',
+  'There is nothing to commit.': 'コミットする変更がありません。',
+  'The changes changed after this list was read. Refresh and look again.': '一覧を読んだあとに変更が変わりました。更新して、もう一度ご確認ください。',
+  'There are more changed files than a phone lists. Commit them on the computer.': '変更ファイルがスマホに出せる数を超えています。コンピューターでコミットしてください。',
+  'A changed file looks like a secret or a key. Commit on the computer.': '秘密や鍵のようなファイルが変更に含まれています。コンピューターでコミットしてください。',
+  'Git could not make the commit.': 'Git でコミットできませんでした。',
   'Commit created.': 'コミットを作成しました。',
   'Staged changes on {branch}': '{branch} のステージ済みの変更',
   'Write a commit message.': 'コミットメッセージを入力してください。',

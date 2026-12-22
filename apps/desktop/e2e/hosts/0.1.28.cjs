@@ -88,7 +88,11 @@ var VENDORS = [
 		extra: true,
 		experimentalChat: true,
 		signIn: "copilot login",
-		setupUrl: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli"
+		setupUrl: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli",
+		install: {
+			windows: "winget install GitHub.Copilot",
+			others: "curl -fsSL https://gh.io/copilot-install | bash"
+		}
 	},
 	{
 		id: "opencode",
@@ -102,7 +106,12 @@ var VENDORS = [
 		id: "gemini",
 		label: "Gemini CLI",
 		command: "gemini",
-		extra: true
+		extra: true,
+		setupUrl: "https://github.com/google-gemini/gemini-cli",
+		install: {
+			windows: "npm install -g @google/gemini-cli",
+			others: "npm install -g @google/gemini-cli"
+		}
 	},
 	{
 		id: "cursor",
@@ -114,13 +123,20 @@ var VENDORS = [
 		id: "goose",
 		label: "Goose",
 		command: "goose",
-		extra: true
+		extra: true,
+		setupUrl: "https://github.com/aaif-goose/goose",
+		install: { others: "curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | bash" }
 	},
 	{
 		id: "kilo",
 		label: "Kilo Code",
 		command: "kilo",
-		extra: true
+		extra: true,
+		setupUrl: "https://github.com/Kilo-Org/kilocode",
+		install: {
+			windows: "npm install -g @kilocode/cli",
+			others: "curl -fsSL https://kilo.ai/cli/install | bash"
+		}
 	},
 	{
 		id: "qwen",
@@ -129,7 +145,11 @@ var VENDORS = [
 		extra: true,
 		experimentalChat: true,
 		signIn: "qwen",
-		setupUrl: "https://github.com/QwenLM/qwen-code"
+		setupUrl: "https://github.com/QwenLM/qwen-code",
+		install: {
+			windows: "irm https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.ps1 | iex",
+			others: "curl -fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash"
+		}
 	},
 	{
 		id: "kimi",
@@ -138,7 +158,11 @@ var VENDORS = [
 		extra: true,
 		experimentalChat: true,
 		signIn: "kimi login",
-		setupUrl: "https://moonshotai.github.io/kimi-code/en/guides/getting-started.html"
+		setupUrl: "https://moonshotai.github.io/kimi-code/en/guides/getting-started.html",
+		install: {
+			windows: "irm https://code.kimi.com/kimi-code/install.ps1 | iex",
+			others: "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash"
+		}
 	},
 	{
 		id: "amp",
@@ -150,31 +174,53 @@ var VENDORS = [
 		id: "aider",
 		label: "Aider",
 		command: "aider",
-		extra: true
+		extra: true,
+		setupUrl: "https://aider.chat/docs/install.html",
+		install: {
+			windows: "powershell -ExecutionPolicy ByPass -c \"irm https://aider.chat/install.ps1 | iex\"",
+			others: "curl -LsSf https://aider.chat/install.sh | sh"
+		}
 	},
 	{
 		id: "crush",
 		label: "Crush",
 		command: "crush",
-		extra: true
+		extra: true,
+		setupUrl: "https://github.com/charmbracelet/crush",
+		install: {
+			windows: "winget install charmbracelet.crush",
+			others: "npm install -g @charmland/crush"
+		}
 	},
 	{
 		id: "cline",
 		label: "Cline",
 		command: "cline",
-		extra: true
+		extra: true,
+		setupUrl: "https://github.com/cline/cline",
+		install: {
+			windows: "npm install -g cline",
+			others: "npm install -g cline"
+		}
 	},
 	{
 		id: "droid",
 		label: "Droid",
 		command: "droid",
-		extra: true
+		extra: true,
+		setupUrl: "https://github.com/Factory-AI/factory",
+		install: {
+			windows: "irm https://app.factory.ai/cli/windows | iex",
+			others: "curl -fsSL https://app.factory.ai/cli | sh"
+		}
 	},
 	{
 		id: "kiro",
 		label: "Kiro",
 		command: "kiro-cli chat --tui",
-		extra: true
+		extra: true,
+		setupUrl: "https://kiro.dev/docs/getting-started/installation/",
+		install: { others: "curl -fsSL https://cli.kiro.dev/install | bash" }
 	},
 	{
 		id: "auggie",
@@ -198,13 +244,20 @@ var VENDORS = [
 		id: "vibe",
 		label: "Mistral Vibe",
 		command: "vibe",
-		extra: true
+		extra: true,
+		setupUrl: "https://github.com/mistralai/mistral-vibe",
+		install: { others: "curl -LsSf https://mistral.ai/vibe/install.sh | bash" }
 	},
 	{
 		id: "codebuddy",
 		label: "CodeBuddy Code",
 		command: "codebuddy",
-		extra: true
+		extra: true,
+		setupUrl: "https://cnb.cool/codebuddy/codebuddy-code",
+		install: {
+			windows: "npm install -g @tencent-ai/codebuddy-code",
+			others: "npm install -g @tencent-ai/codebuddy-code"
+		}
 	},
 	{
 		id: "devin",
@@ -216,7 +269,12 @@ var VENDORS = [
 		id: "junie",
 		label: "Junie CLI",
 		command: "junie",
-		extra: true
+		extra: true,
+		setupUrl: "https://github.com/jetbrains/junie",
+		install: {
+			windows: "powershell -NoProfile -ExecutionPolicy Bypass -Command \"iex (irm 'https://junie.jetbrains.com/install.ps1')\"",
+			others: "curl -fsSL https://junie.jetbrains.com/install.sh | bash"
+		}
 	},
 	{
 		id: "qoder",
@@ -228,13 +286,23 @@ var VENDORS = [
 		id: "minimax",
 		label: "MiniMax Code",
 		command: "mcode",
-		extra: true
+		extra: true,
+		setupUrl: "https://github.com/MiniMax-AI/minimax-code",
+		install: {
+			windows: "irm https://filecdn.minimax.chat/public/install.ps1 | iex",
+			others: "curl -fsSL https://filecdn.minimax.chat/public/install.sh | bash"
+		}
 	},
 	{
 		id: "mimo",
 		label: "MiMo Code",
 		command: "mimo",
-		extra: true
+		extra: true,
+		setupUrl: "https://github.com/XiaomiMiMo/MiMo-Code",
+		install: {
+			windows: "powershell -ep Bypass -c \"irm https://mimo.xiaomi.com/install.ps1 | iex\"",
+			others: "curl -fsSL https://mimo.xiaomi.com/install | bash"
+		}
 	},
 	{
 		id: "shell",
@@ -242,6 +310,14 @@ var VENDORS = [
 		command: ""
 	}
 ];
+var CUSTOM_AGENT_ID = /^custom-[a-z0-9]+(?:-[a-z0-9]+)*$/;
+var customVendors = [];
+function isCustomAgentId(id) {
+	return CUSTOM_AGENT_ID.test(id);
+}
+function vendorById(id) {
+	return VENDORS.find((v) => v.id === id) ?? customVendors.find((v) => v.id === id) ?? VENDORS[VENDORS.length - 1];
+}
 // packages/core/src/vendorAbilities.ts
 var ABILITIES = {
 	claude: {
@@ -827,7 +903,10 @@ var ACP_COMMANDS = {
 	]
 };
 function acpAgentArgs(vendor, options) {
-	return ACP_COMMANDS[vendor]?.(options) ?? null;
+	return ACP_COMMANDS[vendor]?.(options) ?? (customAcp(vendor) ? [] : null);
+}
+function customAcp(vendor) {
+	return isCustomAgentId(vendor) ? vendorById(vendor).acp : void 0;
 }
 // packages/core/src/claudeTasks.ts
 var record = (item) => typeof item === "object" && item !== null && !Array.isArray(item);
@@ -917,6 +996,248 @@ function claudePermissionFromHook(mode) {
 	if (mode === "default") return "manual";
 	return mode in LOOSENESS ? mode : void 0;
 }
+function cleanNote(raw) {
+	return [...raw.split(/\r\n|[\r\n\u2028\u2029]/).map((line) => line.replace(/\p{Cc}+/gu, " ").replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 3).join("\n")].slice(0, 300).join("").trim();
+}
+function cleanName(raw) {
+	return [...raw.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").replace(/\s+/g, " ").trim()].slice(0, 200).join("").trim();
+}
+// packages/core/src/sessionSend.ts
+var DEFAULT_SEND_WAIT_SECONDS = 1800;
+var MAX_SEND_WAIT_SECONDS = Math.floor((2 ** 31 - 1 - 6e4) / 1e3);
+var SESSION_SEND_MESSAGE_MAX = 2e4;
+var TERMINAL_READ_MAX_LINES = 2e3;
+vendorsWith("read");
+var SESSION_SEND_HELP = [
+	"  session list [--json]     List the sessions, with their names, statuses and IDs",
+	"                            (--json: as JSON, for a script).",
+	"                            Where one is named below, its name or its ID will do",
+	"  workbench list [--json]   List the workbenches and the sessions each one shows",
+	"  status [--json]           Check the app answers; say how many sessions are in what state",
+	"  session send --to <name> <message>",
+	"                            Send a message to another session's agent, saying it came from",
+	"                            this session. Claude Code and a Codex chat take it into the turn",
+	"                            they are working on; others once their turn is over",
+	"      --message <text>      The message (or give it as the last words)",
+	"      --file <path>         Read the message from a file (UTF-8)",
+	"      --wait                Print the final answer when the receiving turn ends",
+	"      --timeout <seconds>   With --wait: default 1800. Exit 0 on completion, 1 on failure, 2 on timeout",
+	"      --compact             For work unlike what it did: if its conversation is large,",
+	"                            compact it first, and type the message in once that is over",
+	"  session read <name> [--last <n>]",
+	"                            Print the latest turns of a session's conversation (Claude Code,",
+	"                            Codex, Grok Build, Antigravity): what it was asked and answered",
+	`                            (default 6)`,
+	"  session watch <name>      Be told once, the next time a session finishes its turn",
+	"                            (with its answer) or waits for a person",
+	"  session compact <name> [<what to keep>]",
+	"                            Compact a session's conversation (Claude Code, Codex), as",
+	"                            /compact there does, once its turn is over; no other command"
+];
+function readNamed(rest, command, usage, options) {
+	const given = new Map();
+	const words = [];
+	const named = [];
+	for (let i = 0; i < rest.length; i++) {
+		const word = rest[i];
+		if (word === "--") {
+			words.push(...rest.slice(i + 1));
+			break;
+		}
+		if (!word.startsWith("--")) {
+			words.push(word);
+			continue;
+		}
+		const eq = word.indexOf("=");
+		const flag = eq >= 0 ? word.slice(2, eq) : word.slice(2);
+		const names = flag === "to" || flag === "name";
+		if (!names && !options.includes(flag)) return {
+			ok: false,
+			message: `oyakata: unknown option "--${flag}" for ${command.includes(" ") ? command : `session ${command}`}; ${usage}`
+		};
+		const value = eq >= 0 ? word.slice(eq + 1) : rest[++i];
+		if (value === void 0) return {
+			ok: false,
+			message: `oyakata: --${flag} needs a value, ${usage}`
+		};
+		if (names) named.push(value);
+		else if (given.has(flag)) return {
+			ok: false,
+			message: `oyakata: give --${flag} once`
+		};
+		else given.set(flag, value);
+	}
+	if (named.length + (words.length ? 1 : 0) > 1) return {
+		ok: false,
+		message: `oyakata: give the name once, ${usage}`
+	};
+	const name = (named[0] ?? words.join(" ")).trim();
+	if (!name) return {
+		ok: false,
+		message: `oyakata: give the session to ${command} (its name or ID; see oyakata session list), ${usage}`
+	};
+	return {
+		name,
+		given
+	};
+}
+function parseSessionWatch(rest) {
+	const read = readNamed(rest, "watch", "as in: oyakata session watch \"Docs\"", []);
+	return "ok" in read ? read : {
+		kind: "session-watch",
+		name: read.name
+	};
+}
+function parseSessionRead(rest) {
+	const read = readNamed(rest, "read", "as in: oyakata session read \"Docs\" --last 4", ["last"]);
+	if ("ok" in read) return read;
+	const { name, given } = read;
+	const last = given.get("last");
+	let turns = 6;
+	if (last !== void 0) {
+		const n = Number(last);
+		if (!/^\d+$/.test(last) || n < 1 || n > 40) return {
+			ok: false,
+			message: `oyakata: --last is a number of turns, 1 to 40`
+		};
+		turns = n;
+	}
+	return {
+		kind: "session-read",
+		name,
+		last: turns
+	};
+}
+function parseTerminalRead(rest) {
+	const read = readNamed(rest, "terminal read", "as in: oyakata terminal read \"Dev server\" --lines 200", ["lines"]);
+	if ("ok" in read) return read;
+	const typed = read.given.get("lines");
+	const lines = typed === void 0 ? 120 : Number(typed);
+	if (typed !== void 0 && !/^\d+$/.test(typed) || lines < 1 || lines > 2e3) return {
+		ok: false,
+		message: `oyakata: --lines is a number of lines, 1 to ${TERMINAL_READ_MAX_LINES}`
+	};
+	return {
+		kind: "terminal-read",
+		name: read.name,
+		lines
+	};
+}
+function parseSessionSend(rest) {
+	const usage = "as in: oyakata session send --to \"Docs\" \"The tests pass now\"";
+	const given = {};
+	const words = [];
+	let compact = false;
+	let wait = false;
+	for (let i = 0; i < rest.length; i++) {
+		const word = rest[i];
+		if (word === "--") {
+			words.push(...rest.slice(i + 1));
+			break;
+		}
+		if (!word.startsWith("--")) {
+			words.push(word);
+			continue;
+		}
+		if (word === "--wait") {
+			if (wait) return {
+				ok: false,
+				message: "oyakata: give --wait once"
+			};
+			wait = true;
+			continue;
+		}
+		if (word === "--compact") {
+			if (compact) return {
+				ok: false,
+				message: "oyakata: give --compact once"
+			};
+			compact = true;
+			continue;
+		}
+		const eq = word.indexOf("=");
+		const flag = eq >= 0 ? word.slice(2, eq) : word.slice(2);
+		if (![
+			"to",
+			"message",
+			"file",
+			"timeout"
+		].includes(flag)) return {
+			ok: false,
+			message: `oyakata: unknown option "--${flag}" for session send; ${usage}`
+		};
+		const value = eq >= 0 ? word.slice(eq + 1) : rest[++i];
+		if (value === void 0) return {
+			ok: false,
+			message: `oyakata: --${flag} needs a value, ${usage}`
+		};
+		if (given[flag] !== void 0) return {
+			ok: false,
+			message: `oyakata: give --${flag} once`
+		};
+		given[flag] = value;
+	}
+	if (!wait && given.timeout !== void 0) return {
+		ok: false,
+		message: "oyakata: --timeout requires --wait"
+	};
+	const seconds = given.timeout === void 0 ? DEFAULT_SEND_WAIT_SECONDS : Number(given.timeout);
+	if (given.timeout !== void 0 && (!/^\d+$/.test(given.timeout) || seconds < 1 || seconds > MAX_SEND_WAIT_SECONDS)) return {
+		ok: false,
+		message: `oyakata: --timeout must be a whole number of seconds from 1 to ${MAX_SEND_WAIT_SECONDS}`
+	};
+	const options = {
+		...wait ? { waitSeconds: seconds } : {},
+		...compact ? { compact: true } : {}
+	};
+	const to = given.to?.trim();
+	if (!to) return {
+		ok: false,
+		message: `oyakata: give the session to send to with --to (its name; see oyakata session list), ${usage}`
+	};
+	if ([
+		given.message !== void 0,
+		given.file !== void 0,
+		words.length > 0
+	].filter(Boolean).length > 1) return {
+		ok: false,
+		message: "oyakata: give the message once: as words, after --message, or in a file with --file"
+	};
+	if (given.file !== void 0) {
+		if (!given.file.trim() || /[\0\r\n]/.test(given.file)) return {
+			ok: false,
+			message: "oyakata: --file needs a file"
+		};
+		return {
+			kind: "session-send",
+			to,
+			file: given.file,
+			...options
+		};
+	}
+	const message = checkedMessage(given.message ?? words.join(" "));
+	return typeof message === "string" ? {
+		kind: "session-send",
+		to,
+		message,
+		...options
+	} : message;
+}
+function checkedMessage(raw) {
+	const message = raw.replace(/^﻿/, "").trim();
+	if (!message) return {
+		ok: false,
+		message: "oyakata: give the message, as in: oyakata session send --to \"Docs\" \"The tests pass now\""
+	};
+	if (message.length > 2e4) return {
+		ok: false,
+		message: `oyakata: the message is longer than ${SESSION_SEND_MESSAGE_MAX} characters`
+	};
+	return message;
+}
+var JSON_STRING = "\"(?:[^\"\\\\]|\\\\.)*\"";
+new RegExp(`^\\[Oyakata: a message from the session (${JSON_STRING}) \\(([^)]*)\\), another agent, not the person you work for\\.[^\\]]*\\]\\n\\n([\\s\\S]*)$`);
+new RegExp(`^\\[Oyakata: a message sent with oyakata session send from the shell session (${JSON_STRING})\\.\\]\\n\\n([\\s\\S]*)$`);
 // packages/core/src/composerPicker.ts
 var NOT_OFFERED_SCREENS = {
 	claude: [
@@ -1987,12 +2308,6 @@ function codexServerStatusEvent(event) {
 	};
 	return null;
 }
-function cleanNote(raw) {
-	return [...raw.split(/\r\n|[\r\n\u2028\u2029]/).map((line) => line.replace(/\p{Cc}+/gu, " ").replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 3).join("\n")].slice(0, 300).join("").trim();
-}
-function cleanName(raw) {
-	return [...raw.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").replace(/\s+/g, " ").trim()].slice(0, 200).join("").trim();
-}
 STATUS_LABEL["needs-approval"], STATUS_LABEL.working, STATUS_LABEL.background, STATUS_LABEL.waiting, STATUS_LABEL.running;
 STATUS_LABEL.working;
 new Set("exe com bat cmd ps1 psm1 psd1 ps1xml psc1 vbs vbe js jse wsf wsh wsc hta msi msp mst msc cpl scr pif lnk url reg inf scf sct shb shs jar application appref-ms gadget settingcontent-ms library-ms search-ms website xll chm msu msix msixbundle appx appxbundle appinstaller diagcab rdp theme themepack deskthemepack searchconnector-ms jnlp xbap iso img vhd vhdx wsb ins isp hlp cnt hpj mde mdb accde ade adp udl ps2 ps2xml psc2 psdm1 msh msh1 msh2 mshxml msh1xml msh2xml vb vbp ws bas grp mcf prf printerexport xnk appcontent-ms vsmacros py pyw pyz pyzw pyc pyo rb rbw pl plx php phar ahk au3 a3x tcl sh bash zsh fish csh ksh command tool app pkg mpkg dmg webloc inetloc fileloc mobileconfig prefpane action saver osax kext desktop appimage run deb rpm flatpakref snap workflow terminal".split(" "));
@@ -2368,242 +2683,6 @@ it asks for an answer.
 
 Run \`oyakata help\` for every option.
 `;
-// packages/core/src/sessionSend.ts
-var DEFAULT_SEND_WAIT_SECONDS = 1800;
-var MAX_SEND_WAIT_SECONDS = Math.floor((2 ** 31 - 1 - 6e4) / 1e3);
-var SESSION_SEND_MESSAGE_MAX = 2e4;
-var TERMINAL_READ_MAX_LINES = 2e3;
-vendorsWith("read");
-var SESSION_SEND_HELP = [
-	"  session list [--json]     List the sessions, with their names, statuses and IDs",
-	"                            (--json: as JSON, for a script).",
-	"                            Where one is named below, its name or its ID will do",
-	"  workbench list [--json]   List the workbenches and the sessions each one shows",
-	"  status [--json]           Check the app answers; say how many sessions are in what state",
-	"  session send --to <name> <message>",
-	"                            Send a message to another session's agent, saying it came from",
-	"                            this session. Claude Code and a Codex chat take it into the turn",
-	"                            they are working on; others once their turn is over",
-	"      --message <text>      The message (or give it as the last words)",
-	"      --file <path>         Read the message from a file (UTF-8)",
-	"      --wait                Print the final answer when the receiving turn ends",
-	"      --timeout <seconds>   With --wait: default 1800. Exit 0 on completion, 1 on failure, 2 on timeout",
-	"      --compact             For work unlike what it did: if its conversation is large,",
-	"                            compact it first, and type the message in once that is over",
-	"  session read <name> [--last <n>]",
-	"                            Print the latest turns of a session's conversation (Claude Code,",
-	"                            Codex, Grok Build, Antigravity): what it was asked and answered",
-	`                            (default 6)`,
-	"  session watch <name>      Be told once, the next time a session finishes its turn",
-	"                            (with its answer) or waits for a person",
-	"  session compact <name> [<what to keep>]",
-	"                            Compact a session's conversation (Claude Code, Codex), as",
-	"                            /compact there does, once its turn is over; no other command"
-];
-function readNamed(rest, command, usage, options) {
-	const given = new Map();
-	const words = [];
-	const named = [];
-	for (let i = 0; i < rest.length; i++) {
-		const word = rest[i];
-		if (word === "--") {
-			words.push(...rest.slice(i + 1));
-			break;
-		}
-		if (!word.startsWith("--")) {
-			words.push(word);
-			continue;
-		}
-		const eq = word.indexOf("=");
-		const flag = eq >= 0 ? word.slice(2, eq) : word.slice(2);
-		const names = flag === "to" || flag === "name";
-		if (!names && !options.includes(flag)) return {
-			ok: false,
-			message: `oyakata: unknown option "--${flag}" for ${command.includes(" ") ? command : `session ${command}`}; ${usage}`
-		};
-		const value = eq >= 0 ? word.slice(eq + 1) : rest[++i];
-		if (value === void 0) return {
-			ok: false,
-			message: `oyakata: --${flag} needs a value, ${usage}`
-		};
-		if (names) named.push(value);
-		else if (given.has(flag)) return {
-			ok: false,
-			message: `oyakata: give --${flag} once`
-		};
-		else given.set(flag, value);
-	}
-	if (named.length + (words.length ? 1 : 0) > 1) return {
-		ok: false,
-		message: `oyakata: give the name once, ${usage}`
-	};
-	const name = (named[0] ?? words.join(" ")).trim();
-	if (!name) return {
-		ok: false,
-		message: `oyakata: give the session to ${command} (its name or ID; see oyakata session list), ${usage}`
-	};
-	return {
-		name,
-		given
-	};
-}
-function parseSessionWatch(rest) {
-	const read = readNamed(rest, "watch", "as in: oyakata session watch \"Docs\"", []);
-	return "ok" in read ? read : {
-		kind: "session-watch",
-		name: read.name
-	};
-}
-function parseSessionRead(rest) {
-	const read = readNamed(rest, "read", "as in: oyakata session read \"Docs\" --last 4", ["last"]);
-	if ("ok" in read) return read;
-	const { name, given } = read;
-	const last = given.get("last");
-	let turns = 6;
-	if (last !== void 0) {
-		const n = Number(last);
-		if (!/^\d+$/.test(last) || n < 1 || n > 40) return {
-			ok: false,
-			message: `oyakata: --last is a number of turns, 1 to 40`
-		};
-		turns = n;
-	}
-	return {
-		kind: "session-read",
-		name,
-		last: turns
-	};
-}
-function parseTerminalRead(rest) {
-	const read = readNamed(rest, "terminal read", "as in: oyakata terminal read \"Dev server\" --lines 200", ["lines"]);
-	if ("ok" in read) return read;
-	const typed = read.given.get("lines");
-	const lines = typed === void 0 ? 120 : Number(typed);
-	if (typed !== void 0 && !/^\d+$/.test(typed) || lines < 1 || lines > 2e3) return {
-		ok: false,
-		message: `oyakata: --lines is a number of lines, 1 to ${TERMINAL_READ_MAX_LINES}`
-	};
-	return {
-		kind: "terminal-read",
-		name: read.name,
-		lines
-	};
-}
-function parseSessionSend(rest) {
-	const usage = "as in: oyakata session send --to \"Docs\" \"The tests pass now\"";
-	const given = {};
-	const words = [];
-	let compact = false;
-	let wait = false;
-	for (let i = 0; i < rest.length; i++) {
-		const word = rest[i];
-		if (word === "--") {
-			words.push(...rest.slice(i + 1));
-			break;
-		}
-		if (!word.startsWith("--")) {
-			words.push(word);
-			continue;
-		}
-		if (word === "--wait") {
-			if (wait) return {
-				ok: false,
-				message: "oyakata: give --wait once"
-			};
-			wait = true;
-			continue;
-		}
-		if (word === "--compact") {
-			if (compact) return {
-				ok: false,
-				message: "oyakata: give --compact once"
-			};
-			compact = true;
-			continue;
-		}
-		const eq = word.indexOf("=");
-		const flag = eq >= 0 ? word.slice(2, eq) : word.slice(2);
-		if (![
-			"to",
-			"message",
-			"file",
-			"timeout"
-		].includes(flag)) return {
-			ok: false,
-			message: `oyakata: unknown option "--${flag}" for session send; ${usage}`
-		};
-		const value = eq >= 0 ? word.slice(eq + 1) : rest[++i];
-		if (value === void 0) return {
-			ok: false,
-			message: `oyakata: --${flag} needs a value, ${usage}`
-		};
-		if (given[flag] !== void 0) return {
-			ok: false,
-			message: `oyakata: give --${flag} once`
-		};
-		given[flag] = value;
-	}
-	if (!wait && given.timeout !== void 0) return {
-		ok: false,
-		message: "oyakata: --timeout requires --wait"
-	};
-	const seconds = given.timeout === void 0 ? DEFAULT_SEND_WAIT_SECONDS : Number(given.timeout);
-	if (given.timeout !== void 0 && (!/^\d+$/.test(given.timeout) || seconds < 1 || seconds > MAX_SEND_WAIT_SECONDS)) return {
-		ok: false,
-		message: `oyakata: --timeout must be a whole number of seconds from 1 to ${MAX_SEND_WAIT_SECONDS}`
-	};
-	const options = {
-		...wait ? { waitSeconds: seconds } : {},
-		...compact ? { compact: true } : {}
-	};
-	const to = given.to?.trim();
-	if (!to) return {
-		ok: false,
-		message: `oyakata: give the session to send to with --to (its name; see oyakata session list), ${usage}`
-	};
-	if ([
-		given.message !== void 0,
-		given.file !== void 0,
-		words.length > 0
-	].filter(Boolean).length > 1) return {
-		ok: false,
-		message: "oyakata: give the message once: as words, after --message, or in a file with --file"
-	};
-	if (given.file !== void 0) {
-		if (!given.file.trim() || /[\0\r\n]/.test(given.file)) return {
-			ok: false,
-			message: "oyakata: --file needs a file"
-		};
-		return {
-			kind: "session-send",
-			to,
-			file: given.file,
-			...options
-		};
-	}
-	const message = checkedMessage(given.message ?? words.join(" "));
-	return typeof message === "string" ? {
-		kind: "session-send",
-		to,
-		message,
-		...options
-	} : message;
-}
-function checkedMessage(raw) {
-	const message = raw.replace(/^﻿/, "").trim();
-	if (!message) return {
-		ok: false,
-		message: "oyakata: give the message, as in: oyakata session send --to \"Docs\" \"The tests pass now\""
-	};
-	if (message.length > 2e4) return {
-		ok: false,
-		message: `oyakata: the message is longer than ${SESSION_SEND_MESSAGE_MAX} characters`
-	};
-	return message;
-}
-var JSON_STRING = "\"(?:[^\"\\\\]|\\\\.)*\"";
-new RegExp(`^\\[Oyakata: a message from the session (${JSON_STRING}) \\(([^)]*)\\), another agent, not the person you work for\\.[^\\]]*\\]\\n\\n([\\s\\S]*)$`);
-new RegExp(`^\\[Oyakata: a message sent with oyakata session send from the shell session (${JSON_STRING})\\.\\]\\n\\n([\\s\\S]*)$`);
 vendorsWith("compact");
 var SESSION_COMPACT_KEEP_MAX = 1e3;
 function parseSessionCompact(rest) {
