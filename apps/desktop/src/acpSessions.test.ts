@@ -647,6 +647,40 @@ test('an agent of one’s own that loads its conversation loads it, and goes on 
   }
 }))
 
+test('a turn cut short that is asked to go on before the hello is answered waits, and is let go of if the conversation is new', () => withTalker(() => {
+  for (const loads of [false, true]) {
+    const { terminal, sent } = fakeTerminal()
+    const id = 's_talker_early_' + loads
+    const feed = acpStarted(id, terminal, { vendor: 'custom-talker', cwd: '/repo', version: '0.1.0', resume: 'talk-old' }, {
+      ...quiet, onSession: () => {}, onFailed: (m) => assert.fail(m),
+    })
+    try {
+      assert.equal(acpSend(id, 'Go on.', [], 'restart'), true)
+      assert.equal(acpSend(id, 'a message of the person', [], 'chat'), true)
+      feed(rpc({ id: sent()[0]!.id, result: { protocolVersion: 1, agentCapabilities: loads ? { loadSession: true } : {} } }))
+      const open = sent().at(-1)!
+      assert.equal(open.method, loads ? 'session/load' : 'session/new')
+      feed(rpc({ id: open.id, result: loads ? {} : { sessionId: 'talk-new' } }))
+      const prompts = () => sent().filter((m) => m.method === 'session/prompt')
+      const words = (m: Record<string, unknown>) => JSON.stringify(m.params)
+      assert.equal(prompts().length, 1)
+      if (loads) {
+        assert.match(words(prompts()[0]!), /Go on\./)
+        feed(rpc({ id: prompts()[0]!.id, result: { stopReason: 'end_turn' } }))
+        assert.equal(prompts().length, 2)
+        assert.match(words(prompts()[1]!), /a message of the person/)
+      } else {
+        assert.match(words(prompts()[0]!), /a message of the person/)
+        assert.match(words(prompts()[0]!), /talk-new/)
+        feed(rpc({ id: prompts()[0]!.id, result: { stopReason: 'end_turn' } }))
+        assert.equal(prompts().length, 1)
+      }
+    } finally {
+      acpEnded(id, terminal)
+    }
+  }
+}))
+
 test('a session the app cannot keep the ID of stops the chat before anything is sent', () => withTalker(() => {
   for (const sessionId of ['chat/42', '']) {
     const { terminal, sent } = fakeTerminal()

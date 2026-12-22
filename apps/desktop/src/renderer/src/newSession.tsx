@@ -108,6 +108,8 @@ export function NewSessionPage(props: {
       } else {
         await program.check(true)
       }
+      // A chat that starts another program looks for that one again too.
+      if (ownChat) await chatProgram.check(true)
     } finally {
       setCheckingAgain((s) => {
         const next = new Set(s)

@@ -77,7 +77,8 @@ interface AcpSession {
   /** The agent's session, once opened. */
   acpSessionId: string | null
   /** Prompts waiting for the session to open. */
-  queued: { text: string; images: string[]; again?: () => { text: string; images: string[] } }[]
+  /** What waits to be sent; one to go on with a turn cut short is let go of if the conversation turns out new (see fresh). */
+  queued: { text: string; images: string[]; again?: () => { text: string; images: string[] }; restart?: true }[]
   /** A prompt is being answered (a turn is under way). */
   turn: boolean
   chat: AcpChat
@@ -243,9 +244,11 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
   }
   const drainQueue = (): boolean => {
     if (!s.acpSessionId || s.turn || s.aside) return false
-    const next = s.queued.shift()
-    if (!next) return false
+    if (!s.queued.length) return false
+    let next = s.queued.shift()
+    while (next?.restart && s.fresh) next = s.queued.shift()
     if (!s.queued.length) s.onQueued?.(false)
+    if (!next) return false
     const m = next.again ? next.again() : next
     prompt(sessionId, m.text, m.images)
     return true
@@ -503,6 +506,12 @@ export function acpSend(sessionId: string, text: string, attachments: readonly C
   if (!s) return false
   // Asked to go on with a turn cut short, in a conversation that is not the one it was cut in.
   if (source === 'restart' && s.fresh) return false
+  // Before the session opens it is not known whether the conversation is the one it was cut in: it waits, marked.
+  if (source === 'restart' && !s.acpSessionId) {
+    s.queued.push({ text, images: [], again: () => promptFrom(s, text, attachments), restart: true })
+    if (s.queued.length === 1) s.onQueued?.(true)
+    return true
+  }
   // Before the session opens the agent has not yet said whether it takes images: the message waits, and is built when it is sent.
   if (!s.acpSessionId && attachments.some((a) => a.image)) {
     s.queued.push({ text, images: [], again: () => promptFrom(s, text, attachments) })

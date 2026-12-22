@@ -11,8 +11,8 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 import { captureWindow } from './captureWindow.mjs'
@@ -97,7 +97,18 @@ const until = async (fn, ms = 15000) => {
 }
 const sent = () => (existsSync(sentLog) ? readFileSync(sentLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
 const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
-const launch = () => electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+// A folder on the app's PATH where a chat program is put while the app runs, as if installed then.
+const binDir = join(userData, 'bin')
+mkdirSync(binDir, { recursive: true })
+const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
+const installChat = (name) => {
+  if (process.platform === 'win32') writeFileSync(join(binDir, name + '.cmd'), '@echo off\r\n')
+  else {
+    writeFileSync(join(binDir, name), '#!/bin/sh\n')
+    chmodSync(join(binDir, name), 0o755)
+  }
+}
+const launch = () => electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, [pathKey]: binDir + delimiter + (process.env[pathKey] ?? ''), OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
 
 // Added with a terminal command only, as before: the chat command is set in its row of the settings.
 writeState([{ id: 'custom-talker', label: 'Talker', command: 'node --version' }])
@@ -192,6 +203,12 @@ try {
       check(`a chat can start ${chatHere ? 'with only its chat program here' : 'only once its chat program is here'}`, await until(async () => (await enabled(chatButton)) === chatHere, 20000))
       check(`a terminal can start ${chatHere ? 'only once its terminal program is here' : 'with only its terminal program here'}`, await until(async () => (await enabled(terminalButton)) === !chatHere, 20000))
       await captureWindow(app, join(shotsDir, `custom-acp-3-start-${chatHere ? 'chat' : 'terminal'}.png`))
+      if (!chatHere) {
+        // Installed while the page is open: checking again finds the chat's own program.
+        installChat('oyakata-missing-chat')
+        await draft.getByRole('button', { name: 'Check again' }).first().click()
+        check('checking again finds the chat program once it is installed', await until(async () => await enabled(chatButton), 20000))
+      }
     }
   }
 } finally {
