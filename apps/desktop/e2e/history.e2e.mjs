@@ -296,6 +296,7 @@ try {
   check('and by what was said inside it, with the words around the match', await until(page, async () => (await titles()).join('|') === 'Find the slow query in the report' && (await rows.first().locator('.history-snippet').innerText()).includes('the join on orders')), (await titles()).join('|'))
   await search.fill('nothing was ever said like this')
   check('a word that is nowhere finds nothing', await until(page, async () => (await rows.count()) === 0))
+  check('and once the text is searched, it no longer says it is searching', await until(page, async () => (await page.locator('.history-search-note', { hasText: 'Searching' }).count()) === 0))
   await search.fill('')
   await shot('history-1-list.png')
 

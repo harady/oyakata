@@ -136,6 +136,10 @@ export interface SpawnRequest {
 
 export const DRAFT_ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024
 
+/** How long a History search in the text of past conversations may read, and how many conversations it finds at most. */
+export const BODY_SEARCH_SECONDS = 15
+export const BODY_MATCH_MAX = 40
+
 export interface DraftAttachment extends ChatAttachment {
   id: string
   name: string
@@ -417,7 +421,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Phone
    * The listed conversations whose text has a word (what was said, not only the title), newest first, each with
    * a snippet. Reads the files in the background; a newer search stops the one before. `complete` is false when it stopped early.
    */
-  searchPastConversations(word: string, vendors?: readonly HistoryVendor[]): Promise<{ matches: { file: string; snippet: string }[]; complete: boolean }>
+  searchPastConversations(word: string, vendors?: readonly HistoryVendor[]): Promise<{ matches: { file: string; snippet: string }[]; complete: boolean; stopped?: 'matches' | 'time' }>
   /** A listed conversation's first prompt in full and its latest turns, and whether its folder is there (null: not listed, or unreadable). */
   pastConversationDetails(file: string, vendor: HistoryVendor): Promise<PastConversationDetails | null>
   /** Deletes a listed conversation's file for good (Claude Code and Codex only); false when it was not deleted. */
