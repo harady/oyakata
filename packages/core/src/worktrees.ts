@@ -37,6 +37,16 @@ export interface SessionWorktree {
   keepsBranch?: true
   /** Made with it, under the same name, in the repositories of its project's other folders (see projectFolders.ts). */
   others?: OtherWorktree[]
+  /**
+   * Its name, when its folder is not called so: made side by side with the others, each folder is
+   * called as its repository is, in a folder of the name (see worktreeLabel).
+   */
+  name?: string
+}
+
+/** What a worktree is called: its name, or else its folder's. */
+export function worktreeLabel(tree: Pick<SessionWorktree, 'path' | 'name'>): string {
+  return tree.name ?? (tree.path.split(/[\\/]/).filter(Boolean).pop() ?? tree.path)
 }
 
 /** A worktree made with a session's own, in another repository of its project. */
@@ -139,7 +149,7 @@ export function githubWorkItem(value: unknown): { url: string; kind: 'issues' | 
 /** A session's worktree as stored, or undefined when it is not a usable one. */
 export function cleanWorktree(raw: unknown): SessionWorktree | undefined {
   if (!raw || typeof raw !== 'object') return undefined
-  const { root, path, branch, existing, keepsBranch, githubLink, pullRequest, others } = raw as { root?: unknown; path?: unknown; branch?: unknown; existing?: unknown; keepsBranch?: unknown; githubLink?: unknown; pullRequest?: unknown; others?: unknown }
+  const { root, path, branch, existing, keepsBranch, githubLink, pullRequest, others, name } = raw as { root?: unknown; path?: unknown; branch?: unknown; existing?: unknown; keepsBranch?: unknown; githubLink?: unknown; pullRequest?: unknown; others?: unknown; name?: unknown }
   const folder = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 1024 && !/[\0\r\n]/.test(v)
   if (!folder(root) || !folder(path)) return undefined
   // A branch the app made (and may delete) has a plain name. An existing worktree's is only shown:
@@ -153,6 +163,7 @@ export function cleanWorktree(raw: unknown): SessionWorktree | undefined {
   if (typeof pullRequest === 'number' && Number.isInteger(pullRequest) && pullRequest > 0 && pullRequest < 10_000_000) tree.pullRequest = pullRequest
   if (existing === true) tree.existing = true
   else if (keepsBranch === true) tree.keepsBranch = true
+  if (typeof name === 'string' && isWorktreeName(name)) tree.name = name
   if (!tree.existing && Array.isArray(others)) {
     const clean = others.slice(0, 16).map(cleanWorktree).filter((o) => o !== undefined).map((o) => ({ root: o.root, path: o.path, branch: o.branch }))
     if (clean.length) tree.others = clean

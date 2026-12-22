@@ -5,7 +5,7 @@
 // The branch is read when useGitHead reads it, and again when the pane gets the focus.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
-import { folderName, type FolderLeftOutWhy } from '@oyakata/core'
+import { folderName, worktreeLabel, type FolderLeftOutWhy } from '@oyakata/core'
 import type { SessionWorktree } from '@oyakata/core'
 import { BranchIcon } from './agentMark'
 import { MenuItem, MenuList, menuKeys, useAgentInfo } from './agents'
@@ -168,7 +168,7 @@ export function PaneLocation(props: {
           `+${others.given.length}${others.leftOut.length ? ` · ${t('{n} not given', { n: others.leftOut.length })}` : ''}`,
         )}
         {tree !== undefined && (tree
-          ? chip('worktree', 'loc-tree', tree.path, `${t('Worktree')} ${folderName(tree.path)}`)
+          ? chip('worktree', 'loc-tree', tree.path, `${t('Worktree')} ${worktreeLabel(tree)}`)
           : chip('local', 'loc-kind', undefined, t('Local')))}
         {head && chip('branch', 'loc-branch', headDetail(head), <><BranchIcon size={11} /><span className="loc-name">{headLabel(head)}</span></>)}
       </div>

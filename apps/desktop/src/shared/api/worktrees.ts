@@ -6,7 +6,8 @@ import type { PullRequestToWorkOn, SessionWorktree } from '@oyakata/core'
 export interface WorktreeList {
   /** The repository's main folder. */
   root: string
-  worktrees: { path: string; branch: string }[]
+  /** `name`: what one the app made side by side is called (its folder is called as its repository is). */
+  worktrees: { path: string; branch: string; name?: string }[]
 }
 
 export interface WorkLocation {
@@ -31,7 +32,8 @@ export type WorkLocationResult = { ok: true; restart?: true } | { ok: false; err
 /** A worktree made for a new session: where it is, its branch, and the folder the session runs in. */
 export type CreateWorktreeResult =
   /** `olderBase`: that remote branch could not be fetched, and the copy fetched earlier was used. */
-  | { ok: true; root: string; path: string; branch: string; cwd: string; copied: string[]; keepsBranch?: true; olderBase?: string; others?: { root: string; path: string; branch: string }[] }
+  /** `name`: made side by side with `others`, each folder called as its repository is, in a folder of the name. */
+  | { ok: true; root: string; path: string; branch: string; cwd: string; copied: string[]; keepsBranch?: true; olderBase?: string; others?: { root: string; path: string; branch: string }[]; name?: string }
   | { ok: false; error: string }
 
 /**
@@ -98,6 +100,11 @@ export interface WorktreesApi {
   /** Makes a worktree for a new session started in a folder of a repository. */
   /** `options`: where it goes and what its branch starts with (the settings). */
   /** Makes a worktree of the folder's repository; `others`: folders whose repositories get one of the same name too (all of them, or none). */
+  /**
+   * Where the worktrees of a session in `folder` and of the project's `others` go side by side
+   * (`base`; null when they cannot), and which of `others` `../` from them does not reach.
+   */
+  worktreesTogether(folder: string, others: string[]): Promise<{ base: string | null; apart: string[]; noTree: string[] }>
   createWorktree(folder: string, options?: { folder?: string; branchPrefix?: string; name?: string; from?: string; commit?: string; branch?: string; pullRequest?: string; others?: string[] }): Promise<CreateWorktreeResult>
   worktreeStartingPoints(folder: string): Promise<{ root: string; default: string | null; branches: string[]; inUse: string[] } | null>
   /** A GitHub pull request named by its number or its page, in the repository of a folder, as GitHub has it (through gh). */
