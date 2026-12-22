@@ -24,6 +24,7 @@ import {
   acpApprovalAnswerLine,
   acpCancelLine,
   acpChatChanges,
+  acpChatStopped,
   acpChatTurnEnded,
   acpForkSessionLine,
   acpChatUserMessage,
@@ -98,8 +99,11 @@ interface Watcher {
   send: ChatSend
   sent: ChatItem[]
 }
-/** Pages that came to follow a session's chat before it started, by session. */
-const waitingWatchers = new Map<string, Map<string, ChatSend>>()
+/** Pages that follow a session's chat while it is not running, by session: they go on with it once it starts. */
+const waitingWatchers = new Map<string, Map<string, Watcher>>()
+/** The chats of agents that ended, the latest few, for the pages that show them until they are started again: no file has them. */
+const ENDED_CHATS = 20
+const endedChats = new Map<string, readonly ChatItem[]>()
 
 /** How long a command of the app's own may take, which holds back what the person sends meanwhile; then it is cancelled. */
 const ASIDE_MS = 5_000
@@ -176,23 +180,26 @@ export interface AcpCallbacks {
  * as revisions; everything afresh only when the items cannot be followed (see acpChatChanges).
  */
 function tell(s: AcpSession): void {
-  if (s.flush) return
-  s.flush = setTimeout(() => {
-    s.flush = null
-    for (const w of s.watchers.values()) {
-      const changes = acpChatChanges(w.sent, s.chat.items)
-      if (changes === null) w.send(s.chat.items, true, s.chat.items.length)
-      else if (changes.length) w.send(changes, false, s.chat.items.length)
-      w.sent = s.chat.items
-    }
-  }, CHAT_FLUSH_MS)
+  s.flush ??= setTimeout(() => tellNow(s), CHAT_FLUSH_MS)
+}
+
+function tellNow(s: AcpSession): void {
+  if (s.flush) clearTimeout(s.flush)
+  s.flush = null
+  for (const w of s.watchers.values()) {
+    const changes = acpChatChanges(w.sent, s.chat.items)
+    if (changes === null) w.send(s.chat.items, true, s.chat.items.length)
+    else if (changes.length) w.send(changes, false, s.chat.items.length)
+    w.sent = s.chat.items
+  }
 }
 
 /** A session's ACP agent started: returns what to do with what it prints. */
 export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: AcpCallbacks): (data: string) => void {
   const s: AcpSession = { p, lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), acpSessionId: null, queued: [], turn: false, chat: NEW_ACP_CHAT, watchers: new Map(), commands: [], onQueued: on.onQueued, flush: null, aside: null, askAside: () => Promise.resolve(null) }
-  for (const [key, send] of waitingWatchers.get(sessionId) ?? []) s.watchers.set(key, { send, sent: [] })
+  for (const [key, w] of waitingWatchers.get(sessionId) ?? []) s.watchers.set(key, w)
   waitingWatchers.delete(sessionId)
+  endedChats.delete(sessionId)
   sessions.set(sessionId, s)
   const write = (line: string) => p.write(line + '\n')
   const request = (line: (id: number) => string, then: (result: unknown, error?: string) => void) => {
@@ -223,6 +230,12 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     if (!start.resume && !start.fork) rememberAgentDefaults(start.vendor, acpOwnDefaults(start.vendor, listed, start.config))
     const go = () => {
       s.acpSessionId = acpSessionId
+      // A call its history left unfinished is not going on: nothing runs yet.
+      const history = acpChatStopped(s.chat)
+      if (history !== s.chat) {
+        s.chat = history
+        tell(s)
+      }
       on.onSession(acpSessionId)
       // The model and effort, told before any prompt (the agent reads its lines in order). An
       // answer that refuses one is let be: the session goes on with what the agent has.
@@ -391,11 +404,18 @@ function prompt(sessionId: string, text: string, images: string[]): void {
   promptOf.get(sessionId)?.(text, images)
 }
 
-/** Its process ended. What it asked is let go of; its chat stays for the page, as a file's would. */
+/** Its process ended. What it asked is let go of; its chat stays for the pages, up to its last words, as a file's would. */
 export function acpEnded(sessionId: string, p: Terminal): void {
   const s = sessions.get(sessionId)
   if (s?.p !== p) return
-  if (s.flush) clearTimeout(s.flush)
+  s.chat = acpChatStopped(s.chat)
+  tellNow(s)
+  if (s.chat.items.length) {
+    endedChats.delete(sessionId)
+    endedChats.set(sessionId, s.chat.items)
+    if (endedChats.size > ENDED_CHATS) endedChats.delete(endedChats.keys().next().value!)
+  }
+  if (s.watchers.size) waitingWatchers.set(sessionId, s.watchers)
   const hadQueued = s.queued.length > 0
   s.queued.length = 0
   sessions.delete(sessionId)
@@ -496,8 +516,10 @@ export function acpCancel(sessionId: string): boolean {
 export function acpWatch(sessionId: string, key: string, send: ChatSend): boolean {
   const s = sessions.get(sessionId)
   if (!s) {
-    const waiting = waitingWatchers.get(sessionId) ?? new Map<string, ChatSend>()
-    waiting.set(key, send)
+    const waiting = waitingWatchers.get(sessionId) ?? new Map<string, Watcher>()
+    const sent = [...(endedChats.get(sessionId) ?? [])]
+    if (sent.length) send(sent, true, sent.length)
+    waiting.set(key, { send, sent })
     waitingWatchers.set(sessionId, waiting)
     return true
   }
@@ -506,9 +528,9 @@ export function acpWatch(sessionId: string, key: string, send: ChatSend): boolea
   return true
 }
 
-/** The conversation of a chat run over ACP, as built while it runs (and replayed when it was loaded); null when it is not running. */
+/** The conversation of a chat run over ACP, as built while it ran (and replayed when it was loaded); null when it has not run. */
 export function acpChatItems(sessionId: string): readonly ChatItem[] | null {
-  return sessions.get(sessionId)?.chat.items ?? null
+  return sessions.get(sessionId)?.chat.items ?? endedChats.get(sessionId) ?? null
 }
 
 export function acpUnwatch(sessionId: string, key: string): void {

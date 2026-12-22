@@ -57,6 +57,8 @@ export interface ChatTool {
   summary: string
   result?: string
   isError?: boolean
+  /** With no result: it was stopped, and none will come. */
+  stopped?: true
   /** Set when Claude Code's auto mode did not let the call run: it did not fail, it never ran. */
   autoMode?: AutoModeBlock
   /** The agent's task list, when the call sets it (Claude Code's TodoWrite, Codex's update_plan). */

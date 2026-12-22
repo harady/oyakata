@@ -404,3 +404,43 @@ test('a permission waits for the person past nine minutes, and stopping the turn
   assert.deepEqual(pendingApprovals().filter((r) => r.sessionId === 's_ask'), [])
   acpEnded('s_ask', terminal)
 })
+
+test('an agent that ends in the middle of a turn leaves its last words, for the pages that show the chat and those that come later', () => {
+  const id = 's_ended'
+  const start = { vendor: 'antigravity' as const, cwd: '/repo', version: '0.1.0' }
+  const callbacks = { onSession: () => {}, onStatus: () => {}, onInfo: () => {}, onCommands: () => {}, onFailed: (m: string) => assert.fail(m) }
+  const update = (u: Record<string, unknown>) => rpc({ method: 'session/update', params: { sessionId: 'acp-1', update: u } })
+  const page = () => {
+    let items: ChatEntry[] = []
+    const send = (entries: ChatEntry[], reset: boolean) => {
+      items = reset ? [...entries] : [...items, ...entries]
+    }
+    return { send, texts: () => items.map((i) => ('text' in i ? i.text : i.kind === 'tool' ? `${i.summary}${i.stopped ? ' (stopped)' : ''}` : i.kind)) }
+  }
+  const first = fakeTerminal()
+  const open = page()
+  const feed = acpStarted(id, first.terminal, start, callbacks)
+  acpWatch(id, 'win-1', open.send)
+  feed(rpc({ id: first.sent().at(-1)!.id, result: { protocolVersion: 1 } }))
+  feed(rpc({ id: first.sent().at(-1)!.id, result: { sessionId: 'acp-1' } }))
+  assert.equal(acpSend(id, 'do it', []), true)
+  feed(update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'On it.' } }))
+  feed(update({ sessionUpdate: 'tool_call', toolCallId: 'c1', status: 'in_progress', kind: 'execute', title: 'sleep 600' }))
+  // It ends before the pages were told of any of it.
+  acpEnded(id, first.terminal)
+  const left = ['do it', 'On it.', 'sleep 600 (stopped)']
+  assert.deepEqual(open.texts(), left)
+  const later = page()
+  acpWatch(id, 'win-2', later.send)
+  assert.deepEqual(later.texts(), left)
+
+  // Started again, it loads the conversation, and both pages go on with what it says.
+  const second = fakeTerminal()
+  const again = acpStarted(id, second.terminal, { ...start, resume: 'acp-1' }, callbacks)
+  again(rpc({ id: second.sent().at(-1)!.id, result: { protocolVersion: 1 } }))
+  again(update({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'do it' } }))
+  again(rpc({ id: second.sent().at(-1)!.id, result: null }))
+  acpEnded(id, second.terminal)
+  assert.deepEqual(open.texts(), ['do it'])
+  assert.deepEqual(later.texts(), ['do it'])
+})

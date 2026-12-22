@@ -159,7 +159,7 @@ export function ChatImage(props: { src: string; name: string }) {
 /** A tool row's state and the mark it shows. */
 function toolState(tool: ChatTool, stopped = false): { state: 'running' | 'blocked' | 'error' | 'done'; icon: string; label: string } {
   // A call that never got a result, in a conversation whose agent is not running: it stopped, as an interrupted one does.
-  if (tool.result === undefined && stopped) return { state: 'error', icon: '✕', label: t('Interrupted') }
+  if (tool.result === undefined && (stopped || tool.stopped)) return { state: 'error', icon: '✕', label: t('Interrupted') }
   if (tool.result === undefined) return { state: 'running', icon: '◐', label: t('Running') }
   if (tool.autoMode) return { state: 'blocked', icon: '⊘', label: t('Not run') }
   return tool.isError ? { state: 'error', icon: '✕', label: t('Failed') } : { state: 'done', icon: '✓', label: t('Done') }
@@ -414,7 +414,8 @@ export function ThinkingRow(props: { id: string; text: string }) {
 export function ToolRunRow(props: { run: ChatToolRun }) {
   const { tools } = props.run
   const { kinds, failed, blocked, running } = summarizeToolRun(tools)
-  const stopped = useContext(ToolsStopped) && !!running
+  const agentStopped = useContext(ToolsStopped)
+  const stopped = !!running && (agentStopped || !!running.stopped)
   const state = stopped ? 'error' : running ? 'running' : failed ? 'error' : blocked ? 'blocked' : 'done'
   const icon = { running: '◐', error: '✕', blocked: '⊘', done: '✓' }[state]
   const remembered = useRememberedOpen(`tool-run:${props.run.id}`)

@@ -55,6 +55,14 @@ test('a failed tool call is marked, and a stopped or failed turn says so', () =>
   ])
   assert.deepEqual(failed.items[0], { kind: 'tool', id: 'c', name: 'Edit', summary: 'a.txt', result: 'Denied', isError: true })
   assert.equal(acpChatTurnEnded(failed, 'Interrupt').items.at(-1)?.kind, 'notice')
+  // A call under way is stopped with the turn; one that ended keeps its result.
+  const underWay = follow(failed, ['{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"tool_call","toolCallId":"d","status":"in_progress","kind":"execute","title":"sleep 600"}}}'])
+  const stoppedIn = (chat: AcpChat) => chat.items.flatMap((i) => (i.kind === 'tool' && i.stopped ? [i.id] : []))
+  for (const end of ['Interrupt', 'StopFailure'] as const) assert.deepEqual(stoppedIn(acpChatTurnEnded(underWay, end)), ['d'])
+  assert.deepEqual(stoppedIn(acpChatTurnEnded(underWay, 'Stop')), [])
+  // What the agent still says of it holds.
+  const late = follow(acpChatTurnEnded(underWay, 'Interrupt'), ['{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"tool_call_update","toolCallId":"d","status":"completed"}}}'])
+  assert.deepEqual(stoppedIn(late), [])
   const error = acpChatTurnEnded(failed, 'StopFailure', 'Quota exhausted').items.at(-1)
   assert.deepEqual(error && { kind: error.kind, text: 'text' in error ? error.text : '' }, { kind: 'command-output', text: 'Quota exhausted' })
 })
