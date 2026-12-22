@@ -243,6 +243,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 - An agent can use `oyakata item` to record a goal and track its progress. Open **Items** in the sidebar to see questions, linked sessions and a log for each item.
 - Answer an item's question in **Items** or **Your turn**. Choose an option or write your own answer to send it to the session that asked. A new question also sends the computer's notification, sound or phone alert a session that needs you does, unless **Your turn** is open in front or the project is muted; clicking it opens **Your turn**.
+- Choose an open item's **Owner** to move it to another bot or take it yourself. Its links, question and log stay; a bot it moves to is woken for it within its limits, and an answer to its open question goes to that bot. Taking an item yourself drops its open question.
 - `oyakata session new --item <n>` links a new session to the item. Closed items remain available for reference.
 
 ## Bots
@@ -251,8 +252,9 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Choose Claude Code or Codex and set its model, effort and permissions. The bot has access to the folders you assign.
 - Each bot works in `bots/<name>` under Oyakata's data folder. A Claude Code chat asks once whether you trust that folder.
 - At each conversation start, Oyakata restores the role you set in `AGENTS.md` so the bot cannot change it permanently. It rewrites `CLAUDE.md` to load that file and the bot's notes in `MEMORY.md`.
+- Between 3:00 and 8:00, once a day, a Claude Code bot whose `MEMORY.md` has 40 or more entries has its memory tidied: its agent, with no tools, says which entries to merge, retire or move into `memory/<topic>.md`. Oyakata only removes or moves whole entries (a quarter at most per run) and never rewrites them. The memory as it was is kept in `memory/.history` (the latest ten); copy one back to undo. A tidy counts as one of the bot's wakes toward its daily and usage limits.
 - A Claude Code bot can run `oyakata item`, `oyakata session list` and `oyakata session read` without a prompt when it runs each command separately.
-- The **Bots** group is in the sidebar before you make a bot, with a **New bot** line; hide it in **Settings** if you have no use for bots. Open a bot from it to see its workbench. Sessions it starts appear beside your conversation.
+- The **Bots** group is in the sidebar before you make a bot, with a **New bot** line; hide it in **Settings** if you have no use for bots. Open a bot from it to see its workbench. Sessions it starts appear beside your conversation. To have the conversation in another workbench too, drag the bot's row onto a pane there, or choose **Show in this workbench** from its menu. A new conversation takes its place there.
 - A bot handles messages and reports from other sessions in a separate work conversation. What comes in is gathered for about three minutes (fifteen once half of the day's wakes are used) first, and a suggestion you took up waits only thirty seconds. If repeated failures pause it, **Your turn** tells you why and lets you resume it.
 - A bot can follow sessions it starts and check on stalled items. It keeps watching across conversations and app restarts.
 - Turn on **Looking around** for a Claude Code bot to have it look for work on a schedule using read-only tools. Review its suggestions in **Items** and choose **Do it** or **Not this one**.

@@ -725,6 +725,8 @@ export interface OyakataApi {
   itemSeen(n: number, closedAt: number): void
   /** Takes up a bot's suggestion: its bot is given it. */
   takeItem(n: number): Promise<{ ok: true } | { ok: false; error: string }>
+  /** Moves an item to a bot (its ID) or to the person ('person'). While its owner is at work it is not moved unless `anyway`: `busy` names them. */
+  assignItem(n: number, to: string, anyway?: boolean): Promise<{ ok: true } | { ok: false; error: string; busy?: string }>
   /** Dismisses a bot's suggestion. */
   dismissItem(n: number): Promise<{ ok: true } | { ok: false; error: string }>
   /** Adds a task or replaces the one with its ID; null when it is not a valid task. */

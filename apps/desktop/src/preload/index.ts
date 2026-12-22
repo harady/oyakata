@@ -114,6 +114,7 @@ const api: OyakataApi = {
   itemSeen: (n, closedAt) => ipcRenderer.send('items:seen', n, closedAt),
   takeItem: (n) => ipcRenderer.invoke('items:take', n),
   dismissItem: (n) => ipcRenderer.invoke('items:dismiss', n),
+  assignItem: (n, to, anyway) => ipcRenderer.invoke('items:assign', n, to, anyway),
   onItemsChanged: (listener) => {
     const handler = (_e: unknown, items: Item[]) => listener(items)
     ipcRenderer.on('items:changed', handler)

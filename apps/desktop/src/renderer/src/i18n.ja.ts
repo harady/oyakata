@@ -352,6 +352,7 @@ export const ja: Readonly<Record<string, string>> = {
   // Bots (bots.tsx, the sidebar's group of them).
   Bots: 'ボット',
   'New bot': '新しいボット',
+  'Show in this workbench': 'このワークベンチに表示',
   'Start from': 'ひな形',
   'Nothing': 'なし',
   'Loose ends': '忘れもの係',
@@ -1889,6 +1890,9 @@ export const ja: Readonly<Record<string, string>> = {
   'The agent reached its limit of steps for one turn and stopped. Ask it to continue.': 'エージェントが 1 ターンの手順の上限に達し、止まりました。「続けて」と送ると再開します。',
   Update: 'アップデート',
   'Opens a terminal with the command typed. You press Enter.': '命令を打った状態のターミナルを開きます。Enter はご自分で押してください。',
+  'Owner': '担当',
+  '{name} is at work now and may still be on this item. Move it anyway?': '{name} は作業中で、この案件を進めているかもしれません。それでも移しますか？',
+  'There is no such item.': 'その案件はありません。',
   'Kimi Code is not signed in. Run kimi login in a terminal, then try again.': 'Kimi Code にサインインしていません。ターミナルで kimi login を実行してから、もう一度お試しください。',
   'Qwen Code is not signed in. Run qwen in a terminal and use /auth, then try again.': 'Qwen Code にサインインしていません。ターミナルで qwen を起動して /auth を実行してから、もう一度お試しください。',
   'GitHub Copilot is not signed in. Run copilot login in a terminal, then try again.': 'GitHub Copilot にサインインしていません。ターミナルで copilot login を実行してから、もう一度お試しください。',
