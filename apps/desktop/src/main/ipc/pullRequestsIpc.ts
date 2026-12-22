@@ -1,6 +1,6 @@
 import type { IpcMain } from 'electron'
 import { openUrl } from '../outsideApp'
-import { autoMergePullRequest, changePullRequestState, fixChecksText, githubBudget, githubIssues, listPullRequestReviewComments, mergePullRequest, pullRequestActivity, pullRequestCheckLog, pullRequestChecks, pullRequestMergeView, pullRequestPage, pullRequestParts, pullRequestReviewActor, pullRequestReviewers, projectPullRequests, pullRequestsOf, pullRequestToTie, requestPullRequestReviewers, writePullRequestReviewComment } from '../pullRequests'
+import { autoMergePullRequest, changePullRequestState, fixChecksText, githubBudget, githubIssues, githubReferences, listPullRequestReviewComments, mergePullRequest, pullRequestActivity, pullRequestCheckLog, pullRequestChecks, pullRequestMergeView, pullRequestPage, pullRequestParts, pullRequestReviewActor, pullRequestReviewers, projectPullRequests, pullRequestsOf, pullRequestToTie, requestPullRequestReviewers, writePullRequestReviewComment } from '../pullRequests'
 
 export function registerPullRequestsIpc(ipcMain: IpcMain): void {
   // The pull requests of the sessions' branches (see pullRequests.ts). The page opened is the
@@ -21,6 +21,7 @@ export function registerPullRequestsIpc(ipcMain: IpcMain): void {
   ipcMain.handle('pr:reviewers', (_e, root, branch, confirmedUrl) => pullRequestReviewers(root, branch, confirmedUrl))
   ipcMain.handle('pr:request-reviewers', (_e, root, branch, confirmedUrl, logins) => requestPullRequestReviewers(root, branch, confirmedUrl, logins))
   ipcMain.handle('github:issues', (_e, folder) => githubIssues(folder))
+  ipcMain.handle('github:references', (_e, folder) => githubReferences(folder))
   ipcMain.handle('github:pull-requests', (_e, folder, again) => projectPullRequests(folder, again))
   ipcMain.handle('github:budget', () => githubBudget())
   ipcMain.handle('pr:check-log', (_e, root, number, link) => pullRequestCheckLog(root, number, link))
