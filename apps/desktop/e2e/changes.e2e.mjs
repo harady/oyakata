@@ -688,11 +688,13 @@ try {
   const otherName = 'unrelated-context-refresh.txt'
   const otherFile = join(tree, otherName)
   writeFileSync(otherFile, 'An unrelated edit.\n')
-  // One focus refresh reads all changes first, then the unstaged list. Let both reads finish.
-  await advancePageTime(page, 5_500)
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-  check('the changes list updates while unchanged lines are revealed',
-    await unstaged.getByText(otherName, { exact: true }).waitFor({ state: 'visible', timeout: 30_000 }).then(() => true, () => false))
+  // One focus refresh reads all changes first, then the unstaged list. Let both reads finish; one that began
+  // before the file was written is followed by another, so each try ages the last look and asks again.
+  check('the changes list updates while unchanged lines are revealed', await until(page, async () => {
+    await advancePageTime(page, 5_500)
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    return unstaged.getByText(otherName, { exact: true }).isVisible()
+  }, 40_000))
   // Hunk actions appear only once this patch has finished reloading.
   await stageFirst.waitFor()
   check('rereading the same diff after an unrelated edit keeps the revealed lines',
