@@ -110,8 +110,16 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     const permission = sessionNewPermission(caller, request, defaults, { caller: callerDefault, started: startedDefault }, allowsSkippingPermissions(current.settings))
     if ('error' in permission) return { ok: false, message: permission.error }
     // A model or effort asked for is one the New session page offers, read as that page reads them.
-    const list = request.model === undefined && request.effort === undefined ? undefined
-      : await window.oyakata.checkAgent(vendor, vendorCommand(current.settings, vendor), false, request.cwd ?? caller.cwd, false, account)
+    // The agent check may answer from a short saved list while the CLI's own is still being read
+    // (renewing); a model only the CLI knows would be refused, so it is asked again, a few times.
+    let list: Awaited<ReturnType<typeof window.oyakata.checkAgent>> | undefined
+    if (request.model !== undefined || request.effort !== undefined) {
+      for (let round = 0; round < 6; round++) {
+        list = await window.oyakata.checkAgent(vendor, vendorCommand(current.settings, vendor), false, request.cwd ?? caller.cwd, false, account)
+        if (!list.renewing) break
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+      }
+    }
     const options = sessionNewLaunch(request, defaults, list)
     if ('error' in options) return { ok: false, message: options.error }
     let cwd = request.cwd ?? caller.cwd
