@@ -218,6 +218,7 @@ function SidebarLists(props: {
   const [botMenu, setBotMenu] = useState<{ botId: string; x: number; y: number; from: HTMLElement } | null>(null)
   const closeBotMenu = useCallback(() => setBotMenu(null), [])
   const menuBot = botMenu ? props.bots.find((b) => b.id === botMenu.botId) : undefined
+  const menuBotHome = menuBot ? props.state.sessions.find((s) => s.id === menuBot.homeSessionId) : undefined
   const [showScheduledTasks, setShowScheduledTasks] = useState(false)
   const allItems = useItems()
   const openItems = allItems.filter((i) => !isClosed(i)).length
@@ -779,6 +780,19 @@ function SidebarLists(props: {
                         {work.length ? (open ? '⌄' : '›') : ''}
                       </button>
                       <button className="workbench bot" data-bot-id={b.id}
+                        draggable={!!home && !home.archived}
+                        onDragStart={(e) => {
+                          // Its conversation is dragged as any session is: onto a pane of any workbench.
+                          if (!home) return
+                          e.dataTransfer.setData(DRAG_TYPE, home.id)
+                          e.dataTransfer.effectAllowed = 'move'
+                          draggedSessions.current = [home.id]
+                          props.onDragStart(home.id)
+                        }}
+                        onDragEnd={() => {
+                          endNestDrag()
+                          props.onDragEnd()
+                        }}
                         aria-current={w && w.id === props.state.activeWorkbenchId ? 'true' : undefined}
                         title={props.elsewhere.has(b.workbenchId) ? t('Open in another window. Click to go to it.') : t('Click to open its conversation')}
                         aria-keyshortcuts="Shift+F10 ContextMenu"
@@ -1398,6 +1412,7 @@ function SidebarLists(props: {
           target={{ tab: null, x: botMenu.x, y: botMenu.y, from: botMenu.from }}
           label={menuBot.name}
           actions={[
+            ...(menuBotHome && !menuBotHome.archived ? [{ label: t('Show in this workbench'), run: () => props.onShow(menuBotHome.id) }] : []),
             { label: t('New conversation'), run: () => props.onNewBotConversation(menuBot.id) },
             { label: t('Bot settings…'), run: () => props.onBotSettings(menuBot.id) },
             // Past its wakes for today: ten more, for today only.

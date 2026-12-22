@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addStartedSession, archiveSession, botSendPermission, botSessionTest, sessionsInLayout, botWorkbenchIds, botWorkSessions, closeTab, createInitialState, newBot, panesOf, paneHolding, setPaneSession, showBotWork, tabsOf, updateLayout, clearSession, renameSession, withBotSettings, withBotWorkbench, type AppState, type Bot, type LayoutNode } from './index.ts'
+import { handOverBotConversation, placeSession, addStartedSession, archiveSession, botSendPermission, botSessionTest, sessionsInLayout, botWorkbenchIds, botWorkSessions, closeTab, createInitialState, newBot, panesOf, paneHolding, setPaneSession, showBotWork, tabsOf, updateLayout, clearSession, renameSession, withBotSettings, withBotWorkbench, type AppState, type Bot, type LayoutNode } from './index.ts'
 
 const bot: Bot = newBot({ name: 'News', role: '', projects: [], vendor: 'claude', launch: { model: 'opus' } }, { id: 'bot_a1', folder: '/data/bots/news', workbenchId: 'wb_bot', homeSessionId: 's_home', now: 1 }, [])
 
@@ -171,4 +171,19 @@ test('a message to a bot is held to what any of its conversations may do, whiche
   // One that may do as much, and one whose commands a person sees first.
   assert.deepEqual(refused('manual', 'bypassPermissions', 'bypassPermissions', 'bypassPermissions'), [false, false])
   assert.deepEqual(refused('manual', 'bypassPermissions', 'bypassPermissions', 'manual'), [false, false])
+})
+
+test("a new conversation of a bot takes the place of the old one in the other workbenches that showed it", () => {
+  const start = opened(createInitialState())
+  const other = start.workbenches.find((w) => w.id !== 'wb_bot')!
+  const shown = updateLayout(start, other.id, (l) => placeSession(l, 's_home'))
+  assert.ok(paneHolding(shown.workbenches.find((w) => w.id === other.id)!.layout, 's_home'))
+  const next = { ...bot, homeSessionId: 's_new' }
+  const made = withBotWorkbench(shown, next, 300)
+  const handed = handOverBotConversation(made, 's_home', 's_new', 'wb_bot')
+  const there = handed.workbenches.find((w) => w.id === other.id)!
+  assert.equal(paneHolding(there.layout, 's_home'), null)
+  assert.ok(paneHolding(there.layout, 's_new'))
+  // Not before the new one exists, and the bot's own workbench is left to be made again.
+  assert.equal(handOverBotConversation(shown, 's_home', 's_none', 'wb_bot'), shown)
 })

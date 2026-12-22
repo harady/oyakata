@@ -142,6 +142,7 @@ import {
   botWorkSessions,
   showBotWork,
   botConversationIds,
+  handOverBotConversation,
   type Bot,
   setPaneCollapsed,
   setPaneSession,
@@ -1717,8 +1718,10 @@ export function App() {
         !confirm(t('{name} is in the middle of a turn. Start a new conversation anyway? This one stops and is put away.', { name: bot.name }))) return
     const made = await window.oyakata.newBotConversation(id).catch(() => null)
     if (!made?.ok) return
-    if (last) archiveSessions([last])
+    // Where the other workbenches showed the old conversation, they show the new one.
     openBot(made.bot.id, made.bot)
+    if (last && made.bot.homeSessionId) update((s) => handOverBotConversation(s, last.id, made.bot.homeSessionId!, bot.workbenchId))
+    if (last) archiveSessions([last])
   }
   /**
    * Removes a bot once the person agrees, told first what becomes of its items, its work and its

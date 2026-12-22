@@ -352,6 +352,7 @@ export const ja: Readonly<Record<string, string>> = {
   // Bots (bots.tsx, the sidebar's group of them).
   Bots: 'ボット',
   'New bot': '新しいボット',
+  'Show in this workbench': 'このワークベンチに表示',
   'Create a bot': 'ボットを作る',
   'A bot keeps its role and what it learns from one conversation to the next.': 'ボットは、会話を新しくしても、役目と覚えたことを持ち続けます。',
   'A session that keeps its role and what it learns from one conversation to the next.': '会話を新しくしても、役目と覚えたことを持ち続けるセッションです。',

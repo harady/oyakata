@@ -6,11 +6,29 @@ import { renameSession, renameWorkbench, updateLayout, type AppState, type Sessi
 import { setWorkbenchColor } from './workbenchColors.ts'
 import type { Bot } from './bots.ts'
 import { sessionSendPermission, type DefaultPermission } from './cli.ts'
-import { activateTab, gridLayout, paneHolding, panesOf, placeSession, sessionsInLayout, setPaneSession, splitPane, tabsOf } from './layout.ts'
+import { activateTab, gridLayout, paneHolding, panesOf, placeSession, replaceTab, sessionsInLayout, setPaneSession, splitPane, tabsOf } from './layout.ts'
 import { cleanLaunchOptions } from './launch.ts'
 import { projectKey } from './projects.ts'
 import { launchToStart, newSessionDefaults, newSessionViewFields, withoutForbiddenPermission } from './settings.ts'
 import { unarchiveSession } from './sessionFlags.ts'
+
+/**
+ * A bot's conversation has been replaced by a new one: every workbench other than its own that showed
+ * the old one shows the new one in its place. (The old one is put away after, which takes it out of
+ * the bot's own workbench.)
+ */
+export function handOverBotConversation(state: AppState, oldId: string, newId: string, botWorkbenchId: string): AppState {
+  if (!state.sessions.some((s) => s.id === newId)) return state
+  let changed = false
+  const workbenches = state.workbenches.map((w) => {
+    if (w.id === botWorkbenchId) return w
+    const holder = paneHolding(w.layout, oldId)
+    if (!holder) return w
+    changed = true
+    return { ...w, layout: replaceTab(w.layout, holder.id, oldId, newId) }
+  })
+  return changed ? { ...state, workbenches } : state
+}
 
 /** The ids of the bots' conversations (with the person, and their work). */
 export function botConversationIds(bots: readonly Bot[]): Set<string> {
