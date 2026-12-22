@@ -2,6 +2,12 @@
 // storage can be full or unavailable, and then throws; what is kept there is a convenience, so a
 // read then finds nothing and a write is kept for this window only.
 
+let kept = (): void => {}
+/** Tells `listener` each time something is kept here, for it to be on disk soon (see the main process's pageStorage.ts). */
+export function onKept(listener: () => void): void {
+  kept = listener
+}
+
 /** What is kept under `key`: null when nothing is, or the storage cannot be read. */
 export function loadItem(key: string): string | null {
   try {
@@ -16,6 +22,7 @@ export function saveItem(key: string, value: string | null): void {
   try {
     if (value === null) localStorage.removeItem(key)
     else localStorage.setItem(key, value)
+    kept()
   } catch {
     // Kept for this window only.
   }
@@ -36,6 +43,7 @@ export function loadJson(key: string): unknown {
 export function saveJson(key: string, value: unknown): void {
   try {
     localStorage.setItem(key, JSON.stringify(value))
+    kept()
   } catch {
     // Kept for this window only.
   }

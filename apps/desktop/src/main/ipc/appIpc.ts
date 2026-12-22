@@ -44,6 +44,7 @@ import { type AppWindow, appWindows, closesToTray, ending, exitedSessions, hidde
 import { mobileChanged } from '../mobile'
 import { openLocalPath, openUrl, revealPath } from '../outsideApp'
 import { scheduledDone, scheduledQueue } from '../pageActs'
+import { registerPageStorage } from '../pageStorage'
 import { isTestRun } from '../hiddenRun'
 import { isFullPath, isLocalPath, previewProjectRoot, sessionPath } from '../pathChecks'
 import { imagePeek } from '../imagePeek'
@@ -171,6 +172,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   // The page asked first whether to stop working agents (see askToQuit).
   // Linux: the page draws the window's buttons (see createWindow); they press the ☰ menu's actions.
   ipcMain.handle('window:maximized', (e) => BrowserWindow.fromWebContents(e.sender)?.isMaximized() ?? false)
+  registerPageStorage()
   ipcMain.on('editor:dirty', (e, dirty: boolean, saving: boolean) => {
     const entry = appWindows.get(e.sender.id)
     if (!entry) return
