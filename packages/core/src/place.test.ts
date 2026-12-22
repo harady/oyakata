@@ -32,7 +32,7 @@ test('a place on another machine: its kind, name and path, and back to the same 
 })
 
 test('a head not known, or a name that ssh or wsl.exe would read as something else, is not a place', () => {
-  for (const text of ['http://example.com/x', 'ftp://box/x', 'ssh://-oProxyCommand=x/home', 'ssh:///home', 'wsl://a%20b/x', 'ssh://%E0%A4%A/x', 'ssh://a;b/x', 'ssh://box/home\nx']) {
+  for (const text of ['http://example.com/x', 'ftp://box/x', 'ssh://-oProxyCommand=x/home', 'ssh:///home', 'wsl://a%20b/x', 'ssh://%E0%A4%A/x', 'ssh://a;b/x', 'ssh://box/home\nx', 'ssh://box/home/me/../root', 'wsl://u/./x', 'ssh://pc/C:/Users/..']) {
     assert.equal(parsePlace(text), null, text)
     assert.equal(machineKey(text), null, text)
   }
@@ -64,6 +64,8 @@ test('trust given on one machine is not trust on another', () => {
   assert.equal(folderTrustedHere(settings, 'wsl://Debian/home/me/app'), false)
   assert.equal(folderTrustedHere(settings, 'ssh://box/home/me/app'), false)
   assert.equal(folderTrustedHere({ trustedFolders: ['wsl://Ubuntu/home/me'] }, '/home/me/app'), false)
+  assert.equal(folderTrustedHere({ trustedFolders: ['wsl://Ubuntu/home/me'] }, 'wsl://Ubuntu/home/me/../root'), false)
+  assert.equal(folderTrustedHere({ trustedFolders: ['ftp://x'] }, 'ftp://x/a'), false)
 })
 
 test('a project keeps its other folders on another machine, and another machine is never looked at here', () => {

@@ -65,6 +65,9 @@ export function parsePlace(text: string): Place | null {
   if (!usableMachineName(name)) return null
   const tail = slash < 0 ? '/' : rest.slice(slash)
   if (/[\0\r\n]/.test(tail)) return null
+  // No `.` or `..` step: another machine's path cannot be made plain here, so one that climbs out
+  // of a trusted folder (`…/me/../root`) would read as inside it.
+  if (tail.split(/[\\/]/).some((step) => step === '.' || step === '..')) return null
   // A Windows machine's path keeps its drive letter first: `/C:/Users` is `C:/Users`.
   const path = /^\/[a-z]:(?:\/|$)/i.test(tail) ? tail.slice(1) : tail
   return { machine: { kind: kind as MachineKind, name }, path }

@@ -1609,7 +1609,8 @@ function trustKey(folder: string): string {
 
 function insideTrusted(folder: string, trusted: string): boolean {
   // A folder trusted on one machine says nothing of the same path on another.
-  if (machineKey(folder) !== machineKey(trusted)) return false
+  const machine = machineKey(folder)
+  if (machine === null || machine !== machineKey(trusted)) return false
   const f = trustKey(folder)
   const t = trustKey(trusted)
   return !!t && (f === t || f.startsWith(`${t}/`))
