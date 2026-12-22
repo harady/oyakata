@@ -25,6 +25,9 @@ import {
   nextStatus,
   parseAcpLine,
   usesAcp,
+  acpExperimental,
+  acpSignInWords,
+  signInCommand,
   type AcpEvent,
 } from './index.ts'
 
@@ -138,6 +141,14 @@ test('what the app sends', () => {
 })
 
 test('which agents run over ACP, and how they start', () => {
+  assert.deepEqual(acpAgentArgs('kimi', { permission: 'bypassPermissions' }), ['acp'])
+  assert.equal(usesAcp({ vendor: 'kimi', chatOnly: true }), true)
+  assert.equal(usesAcp({ vendor: 'kimi' }), false)
+  assert.deepEqual(acpStartLaunch({ vendor: 'kimi', chatOnly: true }, { permission: 'bypassPermissions' }), {})
+  assert.equal(acpExperimental('kimi'), true)
+  assert.equal(acpExperimental('opencode'), false)
+  assert.match(acpSignInWords('kimi') ?? '', /kimi login in a terminal/)
+  assert.equal(signInCommand('kimi', 'kimi'), 'kimi login')
   assert.deepEqual(acpAgentArgs('opencode'), ['acp'])
   assert.equal(usesAcp({ vendor: 'opencode', chatOnly: true }), true)
   assert.equal(usesAcp({ vendor: 'opencode' }), false)

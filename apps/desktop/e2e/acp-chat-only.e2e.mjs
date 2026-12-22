@@ -33,6 +33,7 @@ const sentLog = join(userData, 'sent.log')
 const finishRefusal = join(userData, 'finish-refusal')
 const askAgain = join(userData, 'ask-again')
 const historyFile = join(userData, 'history.json')
+const KIMI_SESSION = '0a0b0c0d-5555-4555-8555-166677788899'
 const OPEN_COPY = 'ses_sampleCopy123'
 const OPEN_SESSION = 'ses_sampleOpenCode123'
 const SESSION = '0a0b0c0d-2222-7222-8333-944455566677'
@@ -54,10 +55,11 @@ writeFileSync(
   fake,
   `import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 const args = process.argv.slice(2)
+const kimi = args.includes('--kimi')
 const openCode = args.includes('--opencode')
 const agentInfo = openCode ? { name: 'OpenCode', version: existsSync(${JSON.stringify(oldVersion)}) ? '1.19.6' : '2.6.1' } : undefined
-const sessionId = openCode ? '${OPEN_SESSION}' : '${SESSION}'
-const historyPath = ${JSON.stringify(historyFile)} + (openCode ? '.open' : '')
+const sessionId = kimi ? '${KIMI_SESSION}' : openCode ? '${OPEN_SESSION}' : '${SESSION}'
+const historyPath = ${JSON.stringify(historyFile)} + (kimi ? '.kimi' : openCode ? '.open' : '')
 const configOptions = [
   { id: 'model', name: 'Model', type: 'select', currentValue: 'sample/small', options: [{ group: 'sample', name: 'Sample', options: [{ value: 'sample/small', name: 'Small model' }, { value: 'sample/large', name: 'Large model' }] }] },
   { id: 'mode', name: 'Mode', type: 'select', currentValue: 'build', options: [{ value: 'build', name: 'Build' }, { value: 'plan', name: 'Plan' }] },
@@ -116,7 +118,7 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
       const text = m.params.prompt.filter((p) => p.type === 'text').map((p) => p.text).join('').split('\\n').pop()
       remember('user', text)
       update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Thinking' } })
-      if (openCode && text === 'sign-in test') {
+      if ((openCode || kimi) && text === 'sign-in test') {
         out({ id: m.id, error: { code: -32000, message: 'Authentication required' } })
       } else if (text === 'run' || text === 'run again') {
         const id = text === 'run' ? 50 : 51
@@ -172,7 +174,7 @@ const writeState = (extra = {}) =>
       sessions: [{ id: 's_agy', vendor: 'antigravity', cwd: work, title: 'Antigravity chat only', createdAt: 1, view: 'chat', chatOnly: true, ...extra }],
       workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_agy' } }],
       activeWorkbenchId: 'wb_main',
-      settings: { commands: { antigravity: `node '${fake}'`, opencode: `node '${fake}' --opencode` } },
+      settings: { commands: { antigravity: `node '${fake}'`, opencode: `node '${fake}' --opencode`, kimi: `node '${fake}' --kimi` } },
     }),
   )
 writeState({ launch: { model: 'm-low', effort: 'low', permission: 'plan' } })
@@ -635,6 +637,41 @@ try {
   check('a stalled release offers an upgrade or the terminal', await until(async () =>
     /OpenCode 1\.19\.6.*2\.6\.1.*terminal/.test(await page.locator('.composer-error').innerText({ timeout: 1000 })), 40000))
   await captureWindow(app, join(shotsDir, 'opencode-upgrade.png'))
+
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
+  const kimiDraft = page.locator('.new-page')
+  await kimiDraft.getByRole('radio', { name: /Kimi Code/ }).click()
+  await kimiDraft.locator('[aria-label="Folder"] .pick-item').first().click()
+  check('Kimi Code says its chat is experimental', await kimiDraft.getByText(/Experimental: the chat with Kimi Code/).isVisible())
+  check('and still offers the terminal', await kimiDraft.getByRole('button', { name: /Start in the terminal/ }).isVisible())
+  await captureWindow(app, join(shotsDir, 'kimi-new-session.png'))
+  await kimiDraft.getByRole('textbox').fill('hello Kimi')
+  await kimiDraft.getByRole('button', { name: /Start chat/ }).click()
+  const kimiChat = page.locator('.chat-list')
+  const kimiBox = page.locator('.composer textarea')
+  check('Kimi Code starts over `kimi acp` and replies', await until(async () =>
+    runs().some((args) => args.join(' ') === '--kimi acp') && (await kimiChat.innerText()).includes('Got it: hello Kimi.')))
+  await idle(page)
+  await kimiBox.fill('run')
+  await kimiBox.press('Enter')
+  const kimiApproval = page.locator('.composer .approval')
+  check('Kimi Code waits for approval', await until(async () => kimiApproval.isVisible()))
+  await kimiApproval.getByRole('button', { name: 'Yes', exact: true }).click()
+  check('and continues after it', await until(async () => (await kimiChat.innerText()).includes('Ran it: allow.')))
+  await idle(page)
+  await kimiBox.fill('sign-in test')
+  await kimiBox.press('Enter')
+  check('Kimi Code explains terminal sign-in after an authentication error', await until(async () => (await kimiChat.innerText()).includes('kimi login')))
+  await captureWindow(app, join(shotsDir, 'kimi-acp-chat.png'))
+  await app.close()
+  app = await launch()
+  page = await app.firstWindow()
+  check('Kimi Code reloads its own conversation after restart', await until(async () =>
+    sent().some((m) => m.method === 'session/load' && m.params.sessionId === KIMI_SESSION) &&
+    (await page.locator('.chat-list').innerText()).includes('Got it: hello Kimi.'), 40000))
+  await page.locator('.pane .tab[aria-selected="true"]').click({ button: 'right' })
+  await page.locator('.tab-menu').waitFor()
+  check('Kimi Code does not offer a terminal copy it cannot make', await page.locator('.tab-menu').getByText('Continue in terminal').count() === 0)
 } finally {
   await app.close().catch(() => {})
 }

@@ -15,6 +15,7 @@ import {
   type SetupStep,
   folderName,
   isScratchFolder,
+  acpExperimental,
   canStartAsChat,
   cleanCommitId,
   newSessionView,
@@ -465,6 +466,9 @@ export function NewSessionPage(props: {
             {starting && worktree ? t('Creating a worktree…') : chat ? viewLabel(primaryView) : t('Start')} {!starting && <kbd>{modifierSends ? keysForPlatform('Ctrl+↵') : '↵'}</kbd>}
           </button>
         </div>
+        {chat && acpExperimental(session.vendor) && (
+          <p className="new-experimental">{t('Experimental: the chat with {agent} is new and has not been tried with every release. The terminal is always there.', { agent: label })}</p>
+        )}
         <div className="new-foot">
           {chat ? (
             <button className="link-button" disabled={!ready || starting} onClick={() => start(alternateView)}>
