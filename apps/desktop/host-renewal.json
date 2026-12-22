@@ -1,7 +1,7 @@
 {
   "renewal": 2,
-  "why": "hiddenChild refuses a working folder of another machine (wsl://, ssh://). Nothing makes such a folder yet, and the app checks it before asking a host, so a running host without the check need not be replaced.",
-  "script": "01ba9944207c315b",
+  "why": "The host reads only 'session send' with the shared command parser; the new --on-pr option of 'schedule add' is answered by the app, so a running host needs nothing from it.",
+  "script": "4f4bb1e95762a01e",
   "terminalLibrary": "1.1.0, patch 18151dfd08c5191c, Windows part npm:node-pty@1.2.0-beta.13",
   "electron": "45.6.1"
 }
