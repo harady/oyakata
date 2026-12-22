@@ -8,8 +8,7 @@
 // The items are the chat's own (ChatItem): the user's words, the agent's replies, its tool calls
 // with their results, its plan as a task list, and notices.
 
-import type { AcpUpdate } from './acp.ts'
-import { CODEX_GUIDE_POINTER } from './agentGuide.ts'
+import { withoutAcpNote, type AcpUpdate } from './acp.ts'
 import { compactionNotice, isCompactCommand, isContextCommand, todoSummary, type ChatEntry, type ChatItem, type ChatTodo, type ChatTool } from './chat.ts'
 
 export interface AcpChat {
@@ -39,7 +38,7 @@ const RESULT_LIMIT = 4000
 const clip = (text: string) => (text.length > RESULT_LIMIT ? `${text.slice(0, RESULT_LIMIT)}\n… (${text.length - RESULT_LIMIT} more characters)` : text)
 
 // The note sent with a first message is not the person's words: a replayed message drops it.
-const withoutNote = (text: string) => text.split(CODEX_GUIDE_POINTER).join('')
+const withoutNote = withoutAcpNote
 
 /** Follows one change to the session. */
 export function reduceAcpChat(chat: AcpChat, update: AcpUpdate): AcpChat {
