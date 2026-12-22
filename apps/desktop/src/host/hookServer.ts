@@ -93,6 +93,15 @@ export function hookEndpoints(keys: HookKeys, close: () => void = () => {}): Hoo
   }
 }
 
+/** The address a request asks for; null for one that cannot be read. */
+function addressAsked(requestUrl: string | undefined): URL | null {
+  try {
+    return new URL(requestUrl ?? '/', 'http://127.0.0.1')
+  } catch {
+    return null
+  }
+}
+
 export async function startHookServer(
   onEvent: (event: AgentEvent) => void,
   holdPermission?: PermissionHolder,
@@ -116,9 +125,9 @@ export async function startHookServer(
       res.writeHead(403).end()
       return
     }
-    const url = new URL(req.url ?? '/', 'http://127.0.0.1')
-    const who = req.method === 'POST' ? readHookPath(url.pathname, url.searchParams, sharedKey, token, same, former) : null
-    if (!who) {
+    const url = addressAsked(req.url)
+    const who = url && req.method === 'POST' ? readHookPath(url.pathname, url.searchParams, sharedKey, token, same, former) : null
+    if (!url || !who) {
       res.writeHead(404).end()
       return
     }

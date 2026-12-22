@@ -16,7 +16,7 @@
 
 import { execFileHidden } from '../shared/hiddenChild'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { access, copyFile, mkdir, readFile, realpath, rm } from 'node:fs/promises'
+import { access, copyFile, mkdir, opendir, readFile, realpath, rm, rmdir } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, isNetworkPath, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
 import type { WorkLocation, WorkLocationPlan, CreateWorktreeResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
@@ -600,6 +600,18 @@ async function branchToWorkOn(root: string, ref: string): Promise<{ branch: stri
   return { branch: remote[2]!, from: ref }
 }
 
+/** Git accepts an empty directory. Only the request that creates it may clean it up on failure. */
+async function reserveWorktreeFolder(path: string): Promise<string | null> {
+  try {
+    await mkdir(dirname(path), { recursive: true })
+    await mkdir(path)
+    return null
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return `The name ${basename(path)} is taken. Please try again.`
+    return error instanceof Error ? error.message : String(error)
+  }
+}
+
 export async function createWorktree(folder: string, options: WorktreeOptions = {}, preferredBase?: (root: string) => string | undefined): Promise<CreateWorktreeResult> {
   const root = await repositoryRoot(folder)
   if (!root) return { ok: false, error: 'The folder is not in a git repository.' }
@@ -637,6 +649,8 @@ export async function createWorktree(folder: string, options: WorktreeOptions = 
   if (!(await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${from.base}^{commit}`], 10_000)).ok) {
     return { ok: false, error: 'This repository has no commits yet, so a worktree has nothing to start from. Make a first commit, then try again.' }
   }
+  const error = await reserveWorktreeFolder(path)
+  if (error !== null) return { ok: false, error }
   // Not tracking the remote's branch: a plain `git push` in the worktree pushes a branch of its own.
   // What follows the options is never read as one: the starting point may be the user's choice.
   const made = await git(root, ['worktree', 'add', '--no-track', '-b', branch, '--end-of-options', path, from.base], 120_000)
@@ -722,6 +736,8 @@ async function makeOnBranch(root: string, folder: string, chosen: { branch: stri
   let name = plain
   for (let n = 2; taken.includes(name) || existsSync(join(dir, name)); n++) name = `${plain.slice(0, 58)}-${n}`
   const path = join(dir, name)
+  const error = await reserveWorktreeFolder(path)
+  if (error !== null) return { ok: false, error }
   // A remote's branch with no local one of its name: made, following the remote's.
   const made = chosen.from
     ? await git(root, ['worktree', 'add', '--track', '-b', chosen.branch, '--end-of-options', path, chosen.from], 120_000)
@@ -765,8 +781,19 @@ const NAMED_FILES = 200
  */
 export async function worktreeState(root: string, path: string, branch: string): Promise<WorktreeState> {
   const state: WorktreeState = { changes: [], ignored: [], unmerged: null }
-  // Files left of one git has let go of are not looked at (git would read the main folder there).
-  if (existsSync(path) && (await registered(root, path)) !== false) {
+  const exists = existsSync(path)
+  if (exists && (await registered(root, path)) === false) {
+    // Git would report the parent repository here. Name what is actually left, including ignored files.
+    try {
+      for await (const entry of await opendir(path)) {
+        state.changes.push(entry.name + (entry.isDirectory() ? '/' : ''))
+        if (state.changes.length >= NAMED_FILES) break
+      }
+    } catch {
+      // An unreadable folder must never get partial consent. Only an empty folder can go without it.
+      state.changes = []
+    }
+  } else if (exists) {
     const status = await git(path, ['status', '--porcelain', '-z', '--ignored'], 30_000)
     const entries = status.out.split('\0')
     for (let i = 0; i < entries.length; i++) {
@@ -993,12 +1020,14 @@ async function removeWorktreeNow(root: string, path: string, branch: string, opt
     const removed = await removeByGit(root, path, options.discardChanges === true)
     if (!removed.ok) return removed
   }
-  // Left behind by git, now or an earlier time: what git had begun to delete (having found it
-  // clean, or been told to) goes. Still in use, it is said so, and the branch is kept for the next try.
+  // A file can arrive after the last check, even in a folder Git has already released.
+  // Without confirmation, let the filesystem remove only an empty folder.
   if (existsSync(path) && (await registered(root, path)) === false) {
     try {
-      await deleteFolder(path, 5, 500)
+      if (options.discardChanges === true) await deleteFolder(path, 5, 500)
+      else await rmdir(path)
     } catch (e) {
+      if (!options.discardChanges && (e as NodeJS.ErrnoException).code === 'ENOTEMPTY') return { ok: false, reason: 'changes' }
       if (e instanceof LinkHeld) return { ok: false, reason: 'link', error: e.path }
       return { ok: false, reason: 'error', error: `Some of its files are in use: ${e instanceof Error ? e.message : String(e)}` }
     }

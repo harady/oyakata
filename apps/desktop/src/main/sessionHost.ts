@@ -56,6 +56,7 @@ import {
   type HostTerminal,
   type ToHost,
 } from '../shared/hostProtocol'
+import { writePieces } from '../shared/pipeMessages'
 
 /** A running terminal, wherever it runs. */
 export interface Terminal {
@@ -204,7 +205,7 @@ class HostedTerminal implements Terminal {
   }
   write(data: string): void {
     if (this.ended) return
-    this.host.send({ t: 'write', id: this.id, data })
+    this.host.write(this.id, data)
     this.local?.input(data)
   }
   resize(cols: number, rows: number): void {
@@ -328,6 +329,11 @@ class HostConnection {
     })
     socket.on('error', () => socket.destroy())
     socket.on('close', () => this.close())
+  }
+
+  /** Writes to a session, however much it is. */
+  write(id: string, data: string): void {
+    for (const piece of writePieces(data)) this.send({ t: 'write', id, data: piece })
   }
 
   send(message: ToHost): void {
@@ -1015,7 +1021,7 @@ export async function foundTerminalOutput(id: string): Promise<RecentOutput | nu
 /** Type into a terminal still running in the host without opening a window or starting a session. */
 export function writeFoundTerminal(id: string, data: string): boolean {
   if (!connection || !foundTerminal(id)) return false
-  connection.send({ t: 'write', id, data })
+  connection.write(id, data)
   return true
 }
 
