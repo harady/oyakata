@@ -5,7 +5,8 @@
 //   pnpm build && pnpm e2e
 //
 // Runs hidden like layout.e2e.mjs. GitHub Copilot's command is set to a stand-in run with node,
-// so it is found; Muse Code, which has no Windows build, is not.
+// so it is found; Muse Code and Aider are given names nothing answers to, so they are not (a program
+// under its own default name is not looked up in a test run).
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
@@ -39,7 +40,7 @@ writeFileSync(
     workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_one' } }],
     activeWorkbenchId: 'wb',
     // A variable of its own, and one of the app's that it may not replace.
-    settings: { commands: { copilot: `node "${fake}"` }, agentEnv: { copilot: 'GREETING=hello-from-settings\nOYAKATA_HOOK_URL=nope' } },
+    settings: { commands: { copilot: `node "${fake}"`, muse: 'oyakata-muse-standin', aider: 'oyakata-aider-standin' }, agentEnv: { copilot: 'GREETING=hello-from-settings\nOYAKATA_HOOK_URL=nope' } },
   }),
 )
 
@@ -84,8 +85,8 @@ try {
   const next = draft.locator('.agent-next')
   check('choosing one says it is not installed here', await next.getByText('Muse Code is not installed here.').waitFor({ timeout: 20000 }).then(() => true, () => false))
   check('and offers to look again', await next.getByRole('button', { name: 'Check again' }).isVisible())
-  writeFileSync(join(bin, 'muse.cmd'), '@echo off\r\n')
-  writeFileSync(join(bin, 'muse'), '#!/bin/sh\n', { mode: 0o755 })
+  writeFileSync(join(bin, 'oyakata-muse-standin.cmd'), '@echo off\r\n')
+  writeFileSync(join(bin, 'oyakata-muse-standin'), '#!/bin/sh\n', { mode: 0o755 })
   await next.getByRole('button', { name: 'Check again' }).click()
   check('installed since, it is found at once, not left as not installed', await agents.getByRole('radio', { name: /Muse Code/ }).waitFor({ timeout: 20000 }).then(() => true, () => false))
   check('with no note that it is missing', await next.getByText('is not installed here.').count() === 0)
