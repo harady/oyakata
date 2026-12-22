@@ -283,7 +283,7 @@ try {
   await options.click()
   await historyOptions.getByRole('menuitemradio', { name: 'Last updated' }).click()
   await options.click()
-  for (const name of ['Claude', 'Grok Build', 'Antigravity', 'OpenCode']) {
+  for (const name of ['Claude', 'Grok Build', 'Antigravity', 'OpenCode', 'Kimi Code']) {
     await historyOptions.getByRole('menuitemcheckbox', { name, exact: true }).click()
   }
   check('the agent filter lists conversations older than the unfiltered page', await until(page, async () =>
@@ -291,7 +291,7 @@ try {
   await historyOptions.getByRole('menuitemcheckbox', { name: 'Codex', exact: true }).click()
   check('when all agents are deselected the list is empty', await until(page, async () => !(await rows.count()) &&
     await side.getByText('Select an agent in History options.').isVisible()))
-  for (const name of ['Claude', 'Codex', 'Grok Build', 'Antigravity', 'OpenCode']) {
+  for (const name of ['Claude', 'Codex', 'Grok Build', 'Antigravity', 'OpenCode', 'Kimi Code']) {
     await historyOptions.getByRole('menuitemcheckbox', { name, exact: true }).click()
   }
   await page.keyboard.press('Escape')
