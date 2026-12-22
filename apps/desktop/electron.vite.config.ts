@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { cpSync, existsSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 import { thirdPartyNotices } from './scripts/thirdPartyNotices.ts'
@@ -36,6 +37,27 @@ function windowsLauncher() {
   }
 }
 
+/**
+ * Puts the terminal library the session host uses on other machines beside the main process's code
+ * (see src/main/farParts.ts). It is node-pty 1.2.0-beta.13 (`node-pty-windows-part` in package.json),
+ * whole: the version the app itself runs on has no ready-made part for Linux, this one has, and
+ * its scripts belong to its part. Only read there, never loaded, so it may stay in the app's archive.
+ */
+function farTerminalLibrary() {
+  return {
+    name: 'oyakata-far-terminal-library',
+    writeBundle(output: { dir?: string }) {
+      if (!output.dir) return
+      const from = dirname(createRequire(join(__dirname, 'package.json')).resolve('node-pty-windows-part/package.json'))
+      const wanted = /^(package\.json|LICENSE|lib|lib\/.*(?<!\.map)(?<!\.test\.js)|prebuilds|prebuilds\/linux-(x64|arm64)(\/pty\.node)?)$/
+      cpSync(from, resolve(output.dir, 'far/node-pty'), { recursive: true, filter: (path) => path === from || wanted.test(relative(from, path).split(sep).join('/')) })
+      for (const arch of ['x64', 'arm64']) {
+        if (!existsSync(resolve(output.dir, `far/node-pty/prebuilds/linux-${arch}/pty.node`))) throw new Error(`The terminal library has no part for Linux on ${arch}`)
+      }
+    },
+  }
+}
+
 /** The licenses of the third-party code the builds take in, written beside the app's code. */
 const notices = thirdPartyNotices({
   appDir: __dirname,
@@ -62,7 +84,7 @@ function monacoCurrentDompurify() {
 
 export default defineConfig({
   main: {
-    plugins: [windowsLauncher(), notices()],
+    plugins: [windowsLauncher(), farTerminalLibrary(), notices()],
     define: {
       __USAGE_PROJECT_TOKEN__: JSON.stringify(process.env.OYAKATA_POSTHOG_PROJECT_TOKEN?.trim() ?? ''),
       __BUILD_COMMIT__: JSON.stringify(buildCommit()),
@@ -73,6 +95,7 @@ export default defineConfig({
         input: {
           index: resolve(__dirname, 'src/main/index.ts'),
           host: resolve(__dirname, 'src/host/index.ts'),
+          connect: resolve(__dirname, 'src/host/connect.ts'),
           'history-worker': resolve(__dirname, 'src/main/historyWorker.ts'),
           'chat-worker': resolve(__dirname, 'src/main/chatWorker.ts'),
           'usage-worker': resolve(__dirname, 'src/main/usageWorker.ts'),
