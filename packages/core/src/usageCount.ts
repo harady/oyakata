@@ -260,13 +260,13 @@ export function usageCostUsd(model: string, t: UsageTokens): number | undefined 
   const [name, variant] = model.split('@') as [string, string | undefined]
   const claude = priceModel(name, CLAUDE_PRICES)
   if (claude) {
-    const p = (variant === 'long' && CLAUDE_LONG_PRICES[claude]) || CLAUDE_PRICES[claude]
+    const p = (variant === 'long' && CLAUDE_LONG_PRICES[claude]) || CLAUDE_PRICES[claude]!
     const times = variant === 'fast' ? (CLAUDE_FAST[claude] ?? 1) : 1
     return (times * (t.input * p[0] + t.cacheWrite5m * p[1] + t.cacheWrite1h * p[2] + t.cacheRead * p[3] + t.output * p[4])) / 1e6 + t.webSearches * CLAUDE_WEB_SEARCH_USD
   }
   const codex = priceModel(name, CODEX_PRICES)
   if (codex) {
-    const p = (variant === 'long' && CODEX_LONG_PRICES[codex]) || CODEX_PRICES[codex]
+    const p = (variant === 'long' && CODEX_LONG_PRICES[codex]) || CODEX_PRICES[codex]!
     return (t.input * p[0] + t.cacheRead * p[1] + t.output * p[2]) / 1e6
   }
   return undefined
