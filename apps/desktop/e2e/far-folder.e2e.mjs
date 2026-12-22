@@ -122,11 +122,11 @@ try {
     await use.click()
     const chosen = draft.getByRole('radio', { name: /^my app/ })
     check('the folder is chosen, with its machine named', (await until(async () => (await chosen.getAttribute('aria-checked')) === 'true')) && /dev-box/.test(await chosen.innerText()), await draft.innerText())
-    check('what the agent needs there is said', await until(async () => /Claude Code is not signed in on dev-box/.test(await draft.innerText()), 40_000), await draft.innerText())
+    check('what the agent needs there is said', await until(async () => /Claude is not signed in on dev-box/.test(await draft.innerText()), 40_000), await draft.innerText())
     await shot('chosen')
 
     await draft.getByRole('radio', { name: /^Shell/ }).click()
-    await draft.getByRole('button', { name: 'Start in the terminal' }).click()
+    await draft.locator('button.start').click()
     const text = () => page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')
     await until(() => page.locator('.pane .xterm').count().then((n) => n > 0), 60_000)
     await page.waitForTimeout(1500)

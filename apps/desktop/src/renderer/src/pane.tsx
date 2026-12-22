@@ -109,6 +109,8 @@ type PaneProps = {
   onDraftCancel: (session: Session) => void
   /** Opens a terminal with the command that installs the draft's agent, or signs in to it. */
   onDraftSetup: (session: Session, step: SetupStep) => void
+  /** Opens a terminal of that title with a command typed, not entered, beside a draft. */
+  onDraftTerminal: (session: Session, title: string, line: string) => void
   /** Whether a session's folder is not there (its worktree taken away, a folder moved, a drive not connected). */
   folderGone: (session: Session) => boolean
   /** Asks, then removes a session (with its worktree when it was made for it). */

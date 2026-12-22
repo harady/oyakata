@@ -360,6 +360,7 @@ export function NewSessionPage(props: {
                   account={v.id === session.vendor ? account : undefined}
                   checked={v.id === session.vendor}
                   isDefault={v.id === props.defaultAgent}
+                  elsewhere={!!there}
                   onPick={() => props.onPickVendor(v.id)}
                   onMenu={(anchor) => setDefaultMenu({ vendor: v.id, anchor })}
                 />
@@ -490,7 +491,7 @@ export function NewSessionPage(props: {
             {/* Beside the choice it is about; an agent that is not here has its own guidance above, so the two do not compete. */}
             {!shell && shownFolder && <OtherFolders folder={shownFolder} folders={props.otherFoldersOf(shownFolder)} agent={label} givable={primaryView !== 'chat' || chatTakesFolders(session.vendor)} worktree={worktree} ownBranch={!choice.mode} />}
             {there && !shell && <FarAgentNote key={`${there.kind}:${there.name} ${session.vendor}`} machine={there} vendor={session.vendor} onSetup={props.onSetup} />}
-            {!folderReady && !missing && <p className="new-note" role="note">{t('Choose a folder to start in.')}</p>}
+            {!folderReady && !missing && !picksFar && <p className="new-note" role="note">{t('Choose a folder to start in.')}</p>}
           </section>
         </div>
       </div>
@@ -538,13 +539,13 @@ export function NewSessionPage(props: {
         <div className="new-foot">
           {chat ? (
             <span className="new-alternate">
-              <button className="link-button" disabled={!folderReady || programFor(alternateView).missing || starting}
-                title={programFor(alternateView).missing ? missingMessage(session.vendor) : undefined} onClick={() => start(alternateView)}>
+              <button className="link-button" disabled={!folderReady || (!there && programFor(alternateView).missing) || starting}
+                title={!there && programFor(alternateView).missing ? missingMessage(session.vendor) : undefined} onClick={() => start(alternateView)}>
                 {viewLabel(alternateView)} <kbd>{keysForPlatform(modifierSends ? 'Ctrl+Alt+↵' : 'Ctrl+↵')}</kbd>
               </button>
               {/* Only the other way's program is missing (an agent of one's own whose chat starts another one):
                   the note above says nothing, so it is looked for again from here once installed. */}
-              {!missing && programFor(alternateView).missing && (
+              {!missing && !there && programFor(alternateView).missing && (
                 <button className="link-button" disabled={checkingAgain.has(session.vendor)} title={missingMessage(session.vendor)} onClick={() => void checkAgain()}>
                   {checkingAgain.has(session.vendor) ? t('Checking…') : t('Check again')}
                 </button>
@@ -1141,14 +1142,15 @@ function FarAgentNote(props: { machine: Machine; vendor: VendorId; onSetup: (ste
 const setupAsked = new Map<VendorId, number>()
 
 /** One agent in the list, with whether it can be started now, in words. */
-function AgentOption(props: { vendor: VendorId; command: string; account?: string; checked: boolean; isDefault: boolean; onPick: () => void; onMenu: (anchor: HTMLButtonElement) => void }) {
+/** `elsewhere`: the folder chosen is on another machine, so what this computer has says nothing. */
+function AgentOption(props: { vendor: VendorId; command: string; account?: string; checked: boolean; isDefault: boolean; elsewhere: boolean; onPick: () => void; onMenu: (anchor: HTMLButtonElement) => void }) {
   const { check, reread } = useAgentCheck(props.vendor, props.command, undefined, true, props.account)
   useAskedOnceChosen(props.vendor, props.command, check?.notRun === true, props.checked, reread)
   const v = vendorById(props.vendor)
   const note =
     props.vendor === 'shell'
       ? t('A plain terminal')
-      : !hasLaunchOptions(props.vendor)
+      : !hasLaunchOptions(props.vendor) || props.elsewhere
         ? ''
         : check?.notRun
           ? // Its program is here and nothing more was asked yet: said only once chosen, while it is asked.
@@ -1156,7 +1158,7 @@ function AgentOption(props: { vendor: VendorId; command: string; account?: strin
           : READINESS_NOTE[check?.readiness ?? 'checking']()
   return (
     <button
-      className={`pick-item agent ${check?.installed === false && props.vendor !== 'shell' && hasLaunchOptions(props.vendor) ? 'missing' : ''}`}
+      className={`pick-item agent ${check?.installed === false && !props.elsewhere && props.vendor !== 'shell' && hasLaunchOptions(props.vendor) ? 'missing' : ''}`}
       role="radio"
       aria-checked={props.checked}
       data-vendor={props.vendor}
