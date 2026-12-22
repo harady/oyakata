@@ -15,6 +15,7 @@ import { Formula, looksLikeMath } from './math'
 import { fileExists, openFile, showChatImage } from './files'
 import { t } from './i18n'
 import { mediaType } from '../../shared/mediaType'
+import { videoPath } from './videoPath'
 import { useForAWhile } from './forAWhile'
 import { streamingBlocks } from './streamingBlocks'
 
