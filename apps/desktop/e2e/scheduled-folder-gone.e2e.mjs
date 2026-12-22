@@ -63,10 +63,10 @@ try {
 
   await app.evaluate((_e, at) => globalThis.oyakataLookAtScheduled(at), tomorrowAt(10, 0, 20))
   const first = (id) => runs(id).at(-1)
-  check('a task in a removed folder fails, saying so (background)', await until(() => first('t-bg')?.status === 'failed'), JSON.stringify(runs('t-bg')))
+  check('a task in a removed folder fails, saying so (background)', await until(() => first('t-bg')?.status === 'failed' && /folder is not there/i.test(first('t-bg')?.detail ?? '')), JSON.stringify(runs('t-bg')))
   check('and a plain shell task', await until(() => first('t-session')?.status === 'failed' && /folder/i.test(first('t-session')?.detail ?? '')), JSON.stringify(runs('t-session')))
   check('and an agent task', await until(() => first('t-claude')?.status === 'failed'), JSON.stringify(runs('t-claude')))
-  check('a check in a removed folder does not pass', await until(() => ['failed', 'skipped-check'].includes(first('t-check')?.status)), JSON.stringify(runs('t-check')))
+  check('a check in a removed folder fails the run, saying so', await until(() => first('t-check')?.status === 'failed' && /folder is not there/i.test(first('t-check')?.detail ?? '')), JSON.stringify(runs('t-check')))
   check('the one with its folder is not held up', await until(() => first('t-fine')?.status === 'completed'), JSON.stringify(runs('t-fine')))
   check('no session was made', sessions().length === 0, JSON.stringify(sessions().map((s) => s.title)))
   console.log('background failure detail:', JSON.stringify(first('t-bg')?.detail))
