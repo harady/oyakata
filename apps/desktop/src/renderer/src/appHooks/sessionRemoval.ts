@@ -63,6 +63,10 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
       return
     }
     const askChanges = async (files: string[]) => {
+      if (!files.length) {
+        alert(t('The worktree could not be deleted: {error}', { error: t('The changes could not be read from the computer.') }))
+        return false
+      }
       const question = t('The worktree of "{title}" has changes that are not committed ({files}). Delete them too?', { title: session.title, files: fileList(files) })
       // A link git does not ignore is a change too.
       const links = await linksNote(first)

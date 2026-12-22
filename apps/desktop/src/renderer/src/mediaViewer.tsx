@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { SHOW_MEDIA_EVENT, type ShownMedia } from './files'
 import { t } from './i18n'
+import { annotateVideoFrame, useFrameReady } from './videoFrame'
 
 export function MediaViewer() {
   const [media, setMedia] = useState<ShownMedia | null>(null)
@@ -16,6 +17,8 @@ function Player({ media, close }: { media: ShownMedia; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [url, setUrl] = useState('')
   const [failed, setFailed] = useState(false)
+  const player = useRef<HTMLVideoElement>(null)
+  const ready = useFrameReady(player, url)
   const name = media.path.split(/[\\/]/).pop() || media.path
   useEffect(() => {
     const element = dialog.current!
@@ -43,11 +46,15 @@ function Player({ media, close }: { media: ShownMedia; close: () => void }) {
         <button type="button" className="image-viewer-close" autoFocus aria-label={t('Close')} onClick={close}>×</button>
         <div className="media-viewer-body" onClick={(e) => { if (e.target === e.currentTarget) close() }}>
           {failed ? <p role="alert">{t('This file could not be played.')}</p> :
-            url && <Control controls preload="metadata" src={url} aria-label={name} onError={() => setFailed(true)} />}
+            url && <Control ref={player as never} controls preload="metadata" crossOrigin="anonymous" src={url} aria-label={name} onError={() => setFailed(true)} />}
         </div>
         <footer className="image-viewer-foot">
           <span className="image-viewer-name" title={media.path}>{name}</span>
           <span className="image-viewer-tools">
+            {Control === 'video' && media.sessionId && (
+              <button disabled={!ready} title={ready ? t('Mark this frame and send it to the chat') : t('Pause the video to mark a frame')}
+                onClick={() => { const video = player.current; if (video && annotateVideoFrame(video, media.path, media.cwd, media.sessionId)) close() }}>{t('Annotate')}</button>
+            )}
             <button onClick={() => { void window.oyakata.openFile(media.path, media.cwd); close() }}>{t('Open in another app')}</button>
           </span>
         </footer>

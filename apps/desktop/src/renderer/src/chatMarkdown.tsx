@@ -14,6 +14,9 @@ import { Diagram } from './diagram'
 import { Formula, looksLikeMath } from './math'
 import { fileExists, openFile, showChatImage } from './files'
 import { t } from './i18n'
+import { mediaType } from '../../shared/mediaType'
+import { annotateVideoFrame, useFrameReady } from './videoFrame'
+import { videoPath } from './videoPath'
 import { useForAWhile } from './forAWhile'
 import { streamingBlocks } from './streamingBlocks'
 
@@ -232,8 +235,63 @@ function showLinkMenu(e: React.MouseEvent, link: TerminalLink): void {
 }
 
 /** Keeps a link to a Windows drive (`C:\…`), which the default check takes for a scheme. */
-function chatUrl(url: string): string {
+function chatUrl(url: string, key?: string): string {
+  // A video the agent made, named as a file address: kept as written and read once, where it is drawn (see videoPath); only an image's address, a link's is dropped as any other.
+  if (key === 'src' && /^file:\/\//i.test(url) && mediaType(url)?.startsWith('video/')) return url
   return isDrivePath(url) ? url : defaultUrlTransform(url)
+}
+
+/**
+ * A video the agent made, written in its reply as an image with the path of a file on this computer.
+ * It plays where it is: a first frame and the player's controls, never by itself, and nothing is read
+ * until it comes into view. Right-click offers the file's path and folder, as for a path in a reply.
+ */
+function ChatVideo({ path, alt }: { path: string; alt: string }) {
+  const { folder, origin } = useContext(ChatLocation)
+  const box = useRef<HTMLSpanElement>(null)
+  const [near, setNear] = useState(typeof IntersectionObserver === 'undefined')
+  const [url, setUrl] = useState('')
+  // The phone has no player for a file on the computer: it shows the description alone.
+  const [failed, setFailed] = useState(isNetworkPath(path) || typeof window.oyakata.openMedia !== 'function')
+  const player = useRef<HTMLVideoElement>(null)
+  const ready = useFrameReady(player, url)
+  const name = path.split(/[\\/]/).pop() || path
+  useEffect(() => {
+    const element = box.current
+    if (near || !element) return
+    const watcher = new IntersectionObserver((seen) => { if (seen.some((s) => s.isIntersecting)) setNear(true) }, { rootMargin: '200px' })
+    watcher.observe(element)
+    return () => watcher.disconnect()
+  }, [near])
+  useEffect(() => {
+    if (!near || failed) return
+    let disposed = false
+    let address: string | null = null
+    void window.oyakata.openMedia(path, folder).catch(() => null).then((result) => {
+      address = result
+      if (disposed) {
+        if (result) window.oyakata.closeMedia(result)
+      } else if (result) setUrl(result)
+      else setFailed(true)
+    })
+    return () => {
+      disposed = true
+      if (address) window.oyakata.closeMedia(address)
+    }
+  }, [near, failed, path, folder])
+  return (
+    <span ref={box} className="chat-video" onContextMenu={(e) => showPathMenu(e, path, folder)}>
+      {failed ? <span className="chat-video-failed">{alt || name}{typeof window.oyakata.openMedia === 'function' && <> · {t('This file could not be played.')}</>}</span>
+        : url ? <>
+          <video ref={player} controls preload="metadata" crossOrigin="anonymous" src={url} aria-label={alt || name} onError={() => setFailed(true)}
+            // The first frame stands in for the picture before it is played.
+            onLoadedMetadata={(e) => { if (e.currentTarget.currentTime === 0) e.currentTarget.currentTime = 0.001 }} />
+          <button type="button" className="chat-video-mark" disabled={!ready} title={ready ? t('Mark this frame and send it to the chat') : t('Pause the video to mark a frame')}
+            onClick={() => { if (player.current) annotateVideoFrame(player.current, path, folder, origin?.sessionId) }}>{t('Annotate')}</button>
+        </>
+        : <span className="chat-video-wait" role="img" aria-label={alt || name} />}
+    </span>
+  )
 }
 
 const MARKDOWN: Components = {
@@ -282,7 +340,12 @@ const MARKDOWN: Components = {
       <code {...rest}>{children}</code>
     )
   },
-  img: ({ src, alt }) => (typeof src === 'string' && SAFE_IMAGE.test(src) ? <img src={src} alt={alt ?? ''} /> : null),
+  img: ({ src, alt }) => {
+    if (typeof src !== 'string') return null
+    if (SAFE_IMAGE.test(src)) return <img src={src} alt={alt ?? ''} />
+    const path = videoPath(src)
+    return path ? <ChatVideo path={path} alt={alt ?? ''} /> : null
+  },
   table: ({ children }) => <MessageTable>{children}</MessageTable>,
 }
 

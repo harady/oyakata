@@ -140,8 +140,8 @@ for (const [kind, make] of Object.entries(kinds)) {
   })
 }
 
-test('what git left of a worktree goes without what its links lead to', async () => {
-  const { removeWorktree } = await worktrees()
+test('what git left of a worktree goes only after confirmation, without what its links lead to', async () => {
+  const { removeWorktree, worktreeState } = await worktrees()
   const { root, path, branch } = repositoryWithWorktree()
   const target = elsewhere()
   mkdirSync(join(path, 'packages', 'one'), { recursive: true })
@@ -149,7 +149,12 @@ test('what git left of a worktree goes without what its links lead to', async ()
   // As after a first try with a file in use: off git's list, some of its files still there.
   await rm(join(root, '.git', 'worktrees', 'worktree'), { recursive: true })
   assert.doesNotMatch(git(root, 'worktree', 'list'), /\[work\]/)
-  assert.deepEqual(await removeWorktree(root, path, branch, {}), { ok: true, branch: 'deleted' })
+  const { changes } = await worktreeState(root, path, branch)
+  assert.ok(changes.includes('packages/') && changes.includes('file.txt'))
+  assert.deepEqual(await removeWorktree(root, path, branch, {}), { ok: false, reason: 'changes' })
+  assert.ok(there(join(path, 'packages', 'one', 'assets')) && existsSync(join(path, 'file.txt')))
+  target.kept()
+  assert.deepEqual(await removeWorktree(root, path, branch, { discardChanges: true }), { ok: true, branch: 'deleted' })
   assert.equal(existsSync(path), false)
   target.kept()
   // The test runs in Node, whose rmSync leaves them; the one of the app does not.

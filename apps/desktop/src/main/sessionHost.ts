@@ -56,6 +56,7 @@ import {
   type HostTerminal,
   type ToHost,
 } from '../shared/hostProtocol'
+import { writePieces } from '../shared/pipeMessages'
 
 /** A running terminal, wherever it runs. */
 export interface Terminal {
@@ -161,6 +162,12 @@ class HostedTerminal implements Terminal {
   readonly exit = new Listeners<TerminalExit>()
   private readonly statuses = new Listeners<TrackedStatus>()
   private readonly local: StatusTracker | null
+  /**
+   * What it printed, and its end, until somebody listens: with the app busy, they can come in the
+   * same piece as the word that it runs, before whoever asked for it has heard of it.
+   */
+  private early: (() => void)[] | null = []
+  private listened = false
   ended = false
   constructor(
     private readonly host: HostConnection,
@@ -175,7 +182,21 @@ class HostedTerminal implements Terminal {
   /** What it printed (`again`: what it printed lately, when taken up or drawn anew). */
   received(data: string, again: boolean, size?: TerminalSize): void {
     if (!again) this.local?.output(data)
-    this.data.emit({ data, again, size })
+    this.tell(() => this.data.emit({ data, again, size }))
+  }
+  private tell(what: () => void): void {
+    if (this.early) this.early.push(what)
+    else what()
+  }
+  /** Somebody listens: what came early is told, in its order, once all of theirs are on. */
+  private heard(): void {
+    if (this.listened) return
+    this.listened = true
+    setImmediate(() => {
+      const early = this.early ?? []
+      this.early = null
+      for (const what of early) what()
+    })
   }
   replay(viewOnly = false): boolean {
     if (this.ended) return false
@@ -204,7 +225,7 @@ class HostedTerminal implements Terminal {
   }
   write(data: string): void {
     if (this.ended) return
-    this.host.send({ t: 'write', id: this.id, data })
+    this.host.write(this.id, data)
     this.local?.input(data)
   }
   resize(cols: number, rows: number): void {
@@ -215,9 +236,11 @@ class HostedTerminal implements Terminal {
   }
   onData(listener: (data: string, again: boolean, size?: TerminalSize) => void): void {
     this.data.add(({ data, again, size }) => listener(data, again, size))
+    this.heard()
   }
   onExit(listener: (e: TerminalExit) => void): void {
     this.exit.add(listener)
+    this.heard()
   }
   end(exitCode: number, error?: string, tail?: string): void {
     if (this.ended) return
@@ -226,7 +249,7 @@ class HostedTerminal implements Terminal {
     this.local?.dispose()
     // Ended with the host, which can no longer say so.
     if (this.status?.status !== 'exited') this.setStatus({ status: 'exited', source: this.status?.source ?? 'none' })
-    this.exit.emit({ exitCode, error, tail })
+    this.tell(() => this.exit.emit({ exitCode, error, tail }))
   }
 }
 
@@ -313,14 +336,16 @@ class HostConnection {
     /** Whether it starts a shell after a terminal's first process (see HostSpawn.then); one of an earlier version does not. */
     readonly shellAfter: boolean,
     readonly reads: boolean,
-    private readonly onClose: () => void,
+    /** Told once it has closed, with the sessions whose terminals were not taken up yet. */
+    private readonly onClose: (untaken: string[]) => void,
   ) {
     for (const t of found) if (typeof t?.id === 'string' && typeof t.pid === 'number') this.found.set(t.id, t)
     // Told once the app has its listener on (it connects before it asks for anything).
     queueMicrotask(() => {
       for (const t of this.found.values()) if (t.status && t.source) foundStatusListener?.(t.id, { status: t.status, source: t.source })
     })
-    socket.setEncoding('utf8')
+    // Read as text since the greeting (see greet): said again here, the start of a character cut off
+    // at the end of that piece would be lost.
     socket.on('data', (piece: string) => {
       const messages = this.reader.read(piece)
       if (this.reader.pending > MAX_LINE) socket.destroy()
@@ -328,6 +353,13 @@ class HostConnection {
     })
     socket.on('error', () => socket.destroy())
     socket.on('close', () => this.close())
+    // Held since the host's greeting (see greet).
+    socket.resume()
+  }
+
+  /** Writes to a session, however much it is. */
+  write(id: string, data: string): void {
+    for (const piece of writePieces(data)) this.send({ t: 'write', id, data: piece })
   }
 
   send(message: ToHost): void {
@@ -491,11 +523,12 @@ class HostConnection {
     for (const done of [...this.reading.values()]) done(null)
     for (const terminal of this.running.values()) terminal.end(-1)
     this.running.clear()
+    const untaken = [...this.found.keys()]
     this.found.clear()
     // The prompts it held are let go with it: the agents ask in their own screens.
     for (const gone of this.prompts.values()) gone()
     this.prompts.clear()
-    this.onClose()
+    this.onClose(untaken)
     this.closedDone()
   }
 
@@ -712,21 +745,31 @@ function removeNote(pid: number): void {
   }
 }
 
-/** Says hello on a socket to the host and resolves with its answer, or null. */
+/**
+ * Says hello on a socket to the host and resolves with its answer, or null. What the host says after
+ * it (a status that changed, a prompt an agent holds) can come in the same piece: it is put back,
+ * and the socket waits for whoever goes on with it (see HostConnection).
+ */
 function greet(socket: Socket, token: string, ms: number): Promise<Extract<FromHost, { t: 'hello' }> | null> {
   return new Promise((resolve) => {
-    const reader = new MessageReader()
+    let got = ''
     const timer = setTimeout(() => finish(null), ms)
     const finish = (answer: Extract<FromHost, { t: 'hello' }> | null) => {
       clearTimeout(timer)
       socket.off('data', onData)
       resolve(answer)
     }
-    // The host says nothing more until it is asked, so nothing comes after its answer.
     const onData = (piece: string) => {
-      const answer = reader.read(piece)[0] as FromHost | undefined
-      if (!answer) return
-      finish(answer.t === 'hello' ? answer : null)
+      got += piece
+      for (let end = got.indexOf('\n'); end >= 0; end = got.indexOf('\n')) {
+        const answer = new MessageReader().read(got.slice(0, end + 1))[0] as FromHost | undefined
+        got = got.slice(end + 1)
+        if (!answer) continue
+        socket.pause()
+        if (got) socket.unshift(got, 'utf8')
+        finish(answer.t === 'hello' ? answer : null)
+        return
+      }
     }
     socket.setEncoding('utf8')
     socket.on('data', onData)
@@ -741,12 +784,14 @@ function connectionOn(socket: Socket, hello: Extract<FromHost, { t: 'hello' }>):
   // The hooks' addresses are made from these: never in the log.
   hideInLog(hooks?.secret)
   hideInLog(hooks?.sharedKey)
-  const c = new HostConnection(socket, hello.terminals ?? [], hooks, hello.keepsStatus === true, hello.shellAfter === true, hello.reads === true, () => {
+  const c = new HostConnection(socket, hello.terminals ?? [], hooks, hello.keepsStatus === true, hello.shellAfter === true, hello.reads === true, (untaken) => {
     // A host the app ends or leaves is let go of first (see endHost and leaveSessionHost): this
     // one went by itself, and took its terminals with it.
     if (connection !== c) return
     connection = null
     console.warn('The session host stopped on its own')
+    // Those no window took up ended with it too: nothing else says so.
+    for (const id of untaken) foundStatusListener?.(id, { status: 'exited', source: 'none' })
   })
   // How its sessions share the computer, as the settings say now (see sessionCpu.ts).
   c.send({ t: 'cpu', ...cpuShare() })
@@ -1015,7 +1060,7 @@ export async function foundTerminalOutput(id: string): Promise<RecentOutput | nu
 /** Type into a terminal still running in the host without opening a window or starting a session. */
 export function writeFoundTerminal(id: string, data: string): boolean {
   if (!connection || !foundTerminal(id)) return false
-  connection.send({ t: 'write', id, data })
+  connection.write(id, data)
   return true
 }
 

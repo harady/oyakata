@@ -245,7 +245,7 @@ export function ImageViewer() {
     try {
       const file = await renderMarked(image.url, image.path.split(/[\\/]/).pop() || 'image', marks)
       window.dispatchEvent(new CustomEvent(ATTACH_EVENT, { detail: { sessionId: chatId, files: [file] } }))
-      addToChatDraft(chatId, marksMessage(marks))
+      addToChatDraft(chatId, marksMessage(marks, image.frame))
       close()
     } catch {
       setSendFailed(true)

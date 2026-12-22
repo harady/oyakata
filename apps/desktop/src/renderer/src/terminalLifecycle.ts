@@ -694,6 +694,8 @@ let inTurnRunning = false
  * (see startTurnFor); the shells, which start quickly, go ahead of them.
  */
 export function startInTurn(sessions: readonly Session[]): void {
+  // Each window comes here as it opens: with no session shown in it, it still hears how they all are.
+  wireIpc()
   void (async () => {
     const runs = await Promise.all(sessions.map((s) => window.oyakata.adoptable(s.id).catch(() => false)))
     const next = sessions.filter((_, i) => !runs[i])

@@ -780,6 +780,8 @@ export const ja: Readonly<Record<string, string>> = {
   'Next image': '次の画像',
   'Scroll to zoom, drag to move, double-click to fit or zoom': 'ホイールで拡大・縮小、ドラッグで移動、ダブルクリックで全体 ⇄ 拡大',
   'Open in another app': 'ほかのアプリで開く',
+  'Mark this frame and send it to the chat': 'このコマに印を付けてチャットに送る',
+  'Pause the video to mark a frame': '動画を止めると、そのコマに印を付けられます',
   'This file could not be played.': 'このファイルは再生できませんでした。',
   'Click to fit the window': '押すとウィンドウに合わせます',
   'Click for the actual size': '押すと実寸で見ます',

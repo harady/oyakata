@@ -12,6 +12,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
+import { createHash, randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
@@ -1824,6 +1825,24 @@ try {
   await until(() => arrived().length === 3, 30_000)
   check('the agent gets each pasted picture byte for byte, with its own type',
     arrived().join() === pastedPictures.join(), JSON.stringify({ pasted: pastedPictures, arrived: arrived() }))
+  await until(async () => (await savedAttachments(again)).length === 0)
+
+  // Two large pictures, each small enough to go in the message, together longer than one line to the
+  // session host may be: they arrive whole, and the session goes on.
+  const largeBefore = received().length
+  const largePictures = ['large-1.png', 'large-2.png'].map((name) => {
+    const bytes = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), randomBytes(8 * 1024 * 1024)])
+    writeFileSync(join(work, name), bytes)
+    return `image/png ${createHash('sha256').update(bytes).digest('hex')}`
+  })
+  for (const name of ['large-1.png', 'large-2.png']) await attach(again, join(work, name))
+  check('two large pictures are attached', await until(async () => (await restored.locator('.composer-attachments .attachment').count()) === 2))
+  await restoredBox.fill('Look at both large pictures')
+  await restored.getByRole('button', { name: 'Send', exact: true }).click()
+  await until(() => received().length === largeBefore + 2, 30_000)
+  check('two large pictures in one message reach the agent whole', received().slice(largeBefore).sort().join() === largePictures.sort().join(),
+    JSON.stringify(received().slice(largeBefore)))
+  check('and it answers them', await until(async () => (await restored.locator('.chat-list').innerText()).includes('Got it: Look at both large pictures (with 2 image). This reply came in pieces'), 30_000))
   await until(async () => (await savedAttachments(again)).length === 0)
 
   // A picture over the size the chat puts in a message is said as it is attached, on its chip and

@@ -35,3 +35,24 @@ export class MessageReader {
     return messages
   }
 }
+
+/** The most characters written to a session in one message: written out as JSON, six times as long at worst, still under MAX_LINE. */
+export const WRITE_CHARS = 2 * 1024 * 1024
+
+/**
+ * What is written to a session, in pieces that each fit in a message. The host closes a connection
+ * whose line grows past MAX_LINE, and ends its sessions with it: a chat message with a few large
+ * pictures in it is longer than that. No piece ends inside a character.
+ */
+export function writePieces(data: string, most: number = WRITE_CHARS): string[] {
+  if (data.length <= most) return [data]
+  const pieces: string[] = []
+  for (let from = 0; from < data.length; ) {
+    let end = Math.min(from + most, data.length)
+    const last = data.charCodeAt(end - 1)
+    if (end < data.length && end - from > 1 && last >= 0xd800 && last <= 0xdbff) end--
+    pieces.push(data.slice(from, end))
+    from = end
+  }
+  return pieces
+}
