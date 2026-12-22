@@ -152,7 +152,7 @@ const check = async (label, test) => {
 await visit(async (page) => {
   await check('the chat shows its earlier answer', () => page.getByText(answer, { exact: true }).first().waitFor({ timeout: 60_000 }))
   await check('the unsent draft is in the box', () => until(async () => (await page.locator('.chat .composer-box textarea').inputValue()) === draft, 'The draft is not there', 30))
-  await check('the scheduled task is listed', async () => assert((await page.evaluate(() => window.oyakata.scheduledTasks())).tasks?.some((t) => t.name === 'Kept task') ?? JSON.stringify(await page.evaluate(() => window.oyakata.scheduledTasks())).includes('Kept task')))
+  await check('the scheduled task is listed', async () => assert(JSON.stringify(await page.evaluate(() => window.oyakata.scheduledTasks())).includes('Kept task')))
   if (hasBots) await check('the bot is listed', async () => assert(JSON.stringify(await page.evaluate(() => window.oyakata.bots())).includes('Keeper')))
   await check('the phone is still paired', async () => {
     const status = await page.evaluate(() => window.oyakata.mobileOpen(true))
@@ -161,6 +161,22 @@ await visit(async (page) => {
     assert.equal(sessions.status, 200)
   })
   await check('no saved file was found unreadable', async () => assert.deepEqual(await page.evaluate(() => window.oyakata.savedFileProblems?.() ?? []), []))
+  await check('the conversation goes on', async () => {
+    const box = page.locator('.chat .composer-box textarea')
+    await box.fill('Say hello')
+    await box.press('Enter')
+    await until(async () => (await page.getByText(answer, { exact: true }).count()) === 2, 'No second answer', 120)
+  })
+  await check('the shell takes a command', async () => {
+    await page.locator('.sidebar').getByText('Kept shell', { exact: true }).first().click()
+    const rows = page.locator('.pane .xterm-rows').first()
+    await rows.waitFor()
+    await until(async () => />\s*$/.test(await rows.innerText()), 'The shell shows no prompt', 60)
+    await page.locator('.pane .xterm').first().click()
+    await page.keyboard.type('echo ("still" + "-here")')
+    await page.keyboard.press('Enter')
+    await until(async () => (await rows.innerText()).includes('still-here'), 'The command did not answer', 30)
+  })
   await wait(3000)
 })
 

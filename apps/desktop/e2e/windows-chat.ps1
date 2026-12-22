@@ -32,6 +32,9 @@ while ($null -ne ($line = [Console]::ReadLine())) {
         }
         'thread/resume' {
             $thread = $request.params.threadId
+            # The same conversation goes on in the record it was written to.
+            $earlier = Get-ChildItem -LiteralPath (Join-Path $env:CODEX_HOME 'sessions') -Recurse -Filter "*$thread.jsonl" | Select-Object -First 1
+            if ($earlier) { $record = $earlier.FullName }
             $result = @{
                 thread = @{ id = $thread; cwd = $PWD.Path; turns = @() }
                 model = 'sample'
@@ -51,11 +54,11 @@ while ($null -ne ($line = [Console]::ReadLine())) {
     Write-Frame @{ method = 'turn/started'; params = @{ threadId = $thread; turn = $turn } }
     $answer = 'Hello from the sample chat!'
     Add-Record 'event_msg' @{ type = 'task_started'; turn_id = $turn.id }
-    Add-Record 'response_item' @{ type = 'message'; role = 'user'; id = 'u'; content = @(@{ type = 'input_text'; text = 'Say hello' }) }
-    Add-Record 'response_item' @{ type = 'message'; role = 'assistant'; id = 'a'; content = @(@{ type = 'output_text'; text = $answer }) }
+    Add-Record 'response_item' @{ type = 'message'; role = 'user'; id = "u-$($turn.id)"; content = @(@{ type = 'input_text'; text = 'Say hello' }) }
+    Add-Record 'response_item' @{ type = 'message'; role = 'assistant'; id = "a-$($turn.id)"; content = @(@{ type = 'output_text'; text = $answer }) }
     Add-Record 'event_msg' @{ type = 'task_complete'; turn_id = $turn.id }
-    Write-Frame @{ method = 'item/agentMessage/delta'; params = @{ threadId = $thread; turnId = $turn.id; itemId = 'a'; delta = $answer } }
-    Write-Frame @{ method = 'item/completed'; params = @{ threadId = $thread; turnId = $turn.id; item = @{ id = 'a'; type = 'agentMessage'; text = $answer } } }
+    Write-Frame @{ method = 'item/agentMessage/delta'; params = @{ threadId = $thread; turnId = $turn.id; itemId = "a-$($turn.id)"; delta = $answer } }
+    Write-Frame @{ method = 'item/completed'; params = @{ threadId = $thread; turnId = $turn.id; item = @{ id = "a-$($turn.id)"; type = 'agentMessage'; text = $answer } } }
     $turn.status = 'completed'
     Write-Frame @{ method = 'turn/completed'; params = @{ threadId = $thread; turn = $turn } }
 }
