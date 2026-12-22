@@ -558,6 +558,9 @@ export interface ProjectTools {
   plugins: { name: string; enabled: boolean }[]
 }
 
+/** A file that tells an agent how to work in a folder, or what Claude Code learned there. */
+export interface InstructionFile { scope: 'project' | 'user' | 'memory'; name: string; path: string; exists: boolean }
+
 /** A server of `claude mcp list`; `project` is declared in the folder's .mcp.json, and `off` is turned off there for this person. */
 export interface McpServerInfo extends McpServerRow { project: boolean; off: boolean }
 export type McpListResult = { ok: true; servers: McpServerInfo[] } | { ok: false; error: string }
@@ -580,6 +583,10 @@ export interface SessionAnnouncement {
 
 export interface OyakataApi {
   projectTools(folder: string): Promise<ProjectTools | null>
+  /** The instruction files and memory of a session's folder: those there, and the project's that can be made. */
+  instructionFiles(folder: string): Promise<InstructionFile[] | null>
+  /** Makes an empty AGENTS.md or CLAUDE.md in the folder. False when it was not made. */
+  createInstructionFile(folder: string, name: 'AGENTS.md' | 'CLAUDE.md'): Promise<boolean>
   /** Claude Code's MCP servers in a folder, as its own `claude mcp list` reports them (it checks each one). */
   mcpList(folder: string): Promise<McpListResult>
   mcpAdd(folder: string, request: McpAddRequest): Promise<McpResult>
