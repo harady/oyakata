@@ -95,14 +95,21 @@ test('a chat there is followed there, goes on after a cut from where it got to, 
   assert.deepEqual([ask.kind, ask.toolIds], ['detail', ['t1']])
   first!.cut()
   assert.deepEqual(await detail, [])
-  await wait(1100)
+  // Whatever starts the worker again, the chat is followed on.
+  const other = readToolDetail('claude', ID, ['t2'])
+  await wait()
   assert.equal(started.length, 2)
   const again = started[1]!.asked[0] as Extract<Request, { kind: 'watch' }>
   assert.deepEqual([again.kind, again.from, again.gen], ['watch', 120, watch.gen])
 
+  started[1]!.say({ kind: 'reply', id: (started[1]!.asked[1] as { id: number }).id, result: [] })
+  await other
+  await wait(1100)
+  assert.deepEqual([started.length, started[1]!.asked.length], [2, 2])
+
   const whole = readConversation('claude', ID)
   await wait()
-  const read = started[1]!.asked[1] as Extract<Request, { kind: 'read' }>
+  const read = started[1]!.asked[2] as Extract<Request, { kind: 'read' }>
   started[1]!.say({ kind: 'reply', id: read.id, result: { entries: [], path: '/home/me/.claude/x.jsonl' } })
   assert.deepEqual(await whole, { entries: [], path: null })
   unwatchAllChats()

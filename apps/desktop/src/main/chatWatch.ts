@@ -31,6 +31,8 @@ type Send = (entries: ChatEntry[], reset: boolean, at: number, caughtUp: boolean
 interface Watch {
   /** The reader of the machine its conversation is on. */
   reader: ChatReader
+  /** The worker told to follow it: one started since is told anew. */
+  link?: ChatLink
   /** Which following of the reader the worker's pieces are for: one let go of is not passed on. */
   gen: number
   vendor: ChatVendor
@@ -143,9 +145,13 @@ class ChatReader {
     if (this.link) return this.link
     if (this.failures >= FAILURES_MAX) return null
     const on: ChatLinkEvents = { message: (m) => this.received(m), stopped: (why) => this.stopped(why) }
-    if (!this.machine) return (this.link = hereLink(on))
-    const program = startFarWorker(this.machine)
-    return (this.link = program && farChatLink(program, on))
+    if (this.machine) {
+      const program = startFarWorker(this.machine)
+      this.link = program && farChatLink(program, on)
+    } else this.link = hereLink(on)
+    // Whatever it was started for, what was being followed goes on in it from where it got to.
+    if (this.link) this.followAll()
+    return this.link
   }
 
   private stopped(why: string): void {
@@ -155,8 +161,7 @@ class ChatReader {
     console.warn(`${this.label} stopped (${why})${over ? `; chats are not read until ${this.machine ? 'it is reached anew' : 'the app starts again'}` : ''}`)
     for (const answer of this.asked.values()) answer(null)
     this.asked.clear()
-    // What was being followed goes on from where it got to, in a worker started again.
-    if (!over && this.watching().length) setTimeout(() => this.link || this.followAll(), 1000)
+    if (!over && this.watching().length) setTimeout(() => this.followAll(), 1000)
   }
 
   private received(m: ChatWorkerMessage): void {
@@ -173,12 +178,8 @@ class ChatReader {
     try {
       w.send(m.entries, m.reset, m.at, m.caughtUp, m.before)
     } finally {
-      this.tell({ kind: 'taken', key: m.key, gen: m.gen })
+      this.note({ kind: 'taken', key: m.key, gen: m.gen })
     }
-  }
-
-  private tell(request: ChatWorkerRequest): void {
-    this.worker()?.post(request)
   }
 
   /** Tells the worker only if it runs: one started later is told all it needs then. */
@@ -186,9 +187,13 @@ class ChatReader {
     this.link?.post(request)
   }
 
+  /** Has the worker follow a chat, started for it if need be: once, however often it is called. */
   follow(key: string, w: Watch): void {
+    const link = this.worker()
+    if (!link || w.link === link) return
+    w.link = link
     w.folderTold = w.folder?.()
-    this.tell({ kind: 'watch', key, gen: w.gen, vendor: w.vendor, vendorSessionId: w.vendorSessionId, from: w.at, folder: pathOn(w.folderTold), fromEnd: w.fromEnd })
+    link.post({ kind: 'watch', key, gen: w.gen, vendor: w.vendor, vendorSessionId: w.vendorSessionId, from: w.at, folder: pathOn(w.folderTold), fromEnd: w.fromEnd })
   }
 
   private followAll(): void {
@@ -198,7 +203,7 @@ class ChatReader {
   /** Its machine is reached (again): what could not be read meanwhile is read on. */
   reached(): void {
     this.failures = 0
-    if (!this.link) this.followAll()
+    this.followAll()
   }
 
   /** Asks the worker; `none` when it cannot answer, or does not in time. */
