@@ -31,6 +31,11 @@ export async function pullRequestWatchCommand(sessionId: string, request: PullRe
   const root = await repositoryRoot(folder)
   if (!root) return refuse('this session\'s folder is not in a git repository')
   if (request.action === 'unwatch') {
+    // An address of another repository is not this repository's watch of the same number.
+    if (request.repo) {
+      const there = (await readWatchedPullRequests(root, [request.number])).get(request.number)
+      if (!there || pullRequestAsked(there.url)?.repo?.toLowerCase() !== request.repo.toLowerCase()) return refuse(`#${request.number} of ${request.repo} is not a pull request of this session's repository`)
+    }
     return watches.remove(by, root, request.number)
       ? { ok: true, message: `No longer watching #${request.number}.` }
       : refuse(`this bot does not watch #${request.number}`)
@@ -44,8 +49,8 @@ export async function pullRequestWatchCommand(sessionId: string, request: PullRe
   if (!read) return refuse(`#${request.number} was not found in this repository (is gh installed and signed in?)`)
   if (request.repo && pullRequestAsked(read.url)?.repo?.toLowerCase() !== request.repo.toLowerCase()) return refuse(`#${request.number} of ${request.repo} is not a pull request of this session's repository`)
   if (read.snapshot.state === 'merged' || read.snapshot.state === 'closed') return refuse(`#${request.number} is ${read.snapshot.state} already`)
-  const added = watches.add({ root, number: request.number, by, signals: request.signals, forMs: request.forMs, draft: read.snapshot.state === 'draft' })
+  const added = watches.add({ root, number: request.number, by, signals: request.signals, forMs: request.forMs, baseline: read.snapshot })
   if (!added.ok) return refuse(added.error.replace(/\.$/, '').replace(/^./, (c) => c.toLowerCase()))
   const w = added.watch
-  return { ok: true, message: `Watching #${w.number} (${w.signals.join(', ')}) for ${span(w.until - Date.now())}: you are woken in this conversation when it changes${w.draft ? ' (a draft is quiet until it is ready for review)' : ''}.` }
+  return { ok: true, message: `Watching #${w.number} (${w.signals.join(', ')}) for ${span(w.until - Date.now())}: you are woken in this conversation when it changes${read.snapshot.state === 'draft' ? ' (a draft is quiet until it is ready for review)' : ''}.` }
 }
