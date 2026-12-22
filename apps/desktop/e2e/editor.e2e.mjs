@@ -658,6 +658,7 @@ try {
   writeFileSync(other, '\uFEFFmine\n')
   const added = await page.evaluate((p) => window.oyakata.writeTextFile(p, 'next\n', 'mine\n', false), other)
   check('a save notices a byte order mark added outside the editor', added.error === 'changed' && disk(other) === '\uFEFFmine\n')
+  writeFileSync(other, '\uFEFFmine\n')
   const marked = await page.evaluate((p) => window.oyakata.writeTextFile(p, 'next\n', 'mine\n', true), other)
   check('a save keeps a known byte order mark', !marked.error && disk(other) === '\uFEFFnext\n')
   writeFileSync(other, 'next\n')

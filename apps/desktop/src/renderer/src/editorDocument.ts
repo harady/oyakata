@@ -346,7 +346,7 @@ export class EditorDocument {
         return
       }
       if (take && this.version !== version) return
-      if (!take && read.text === this.known) return
+      if (!take && read.text === this.known && (read.bom === true) === this.bom) return
       if (!take && this.dirty) {
         this.problem = 'changed'
         return
