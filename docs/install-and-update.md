@@ -47,6 +47,6 @@ Then neither is sandboxed. If that matters to you, install the .deb or .rpm inst
 
 ### What differs from Windows
 
-- Closing the last window quits Oyakata. A shell can close without a warning, and jobs started with `&` can keep running after it closes. Finish your work and stop any background jobs you no longer need before you close the window.
+- Closing the last window quits Oyakata. A shell closes without a warning, and so do jobs it started with `&`. Finish your work before you close the window.
 - Agents stop when Oyakata quits, and their conversations resume when it starts again. Restarting to update leaves them running, as on Windows.
 - **Update from** a folder of your own builds works on Windows only.
