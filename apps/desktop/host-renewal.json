@@ -1,7 +1,7 @@
 {
   "renewal": 1,
-  "why": "The host's script changed only in shared code it is built with: fields of Claude Code's answers that the app reads for itself (the permission mode, added folders, the model it runs), the settings a command passes, cloning an address, and the oyakata command's guide. The host reads Claude Code's output only for status, and its own files, pipe protocol and hooks are unchanged. Nothing running must move.",
-  "script": "4bb6bb205b206e96",
+  "why": "The host's script changed only in shared code it is built with: a new usage count module the app uses for its usage breakdown, reading which model and effort an Antigravity chat opened with, and whether fast mode makes a Claude model faster. The host does not call any of it, and its own files, pipe protocol and hooks are unchanged. Nothing running must move.",
+  "script": "220b7b4b44a903a0",
   "terminalLibrary": "1.1.0, patch 18151dfd08c5191c, Windows part npm:node-pty@1.2.0-beta.13",
   "electron": "45.6.1"
 }
