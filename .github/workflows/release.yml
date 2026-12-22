@@ -80,8 +80,8 @@ jobs:
     needs: draft
     strategy:
       fail-fast: false
-      # One at a time: each adds its files to the same draft.
-      max-parallel: 1
+      # Together: the draft is made above, before any of them, so each only adds its files to it, and
+      # no two add a file of the same name.
       matrix:
         include:
           - system: windows
