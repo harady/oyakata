@@ -1509,6 +1509,7 @@ button.p-branch:hover { text-decoration: underline; }
 .start kbd, .link-button kbd { font: inherit; font-size: 11px; opacity: .75; }
 /* In a narrow pane the chips go onto a line of their own, and then onto more, rather than each being cut (as at the foot of a pane). */
 .new-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.new-alternate { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
 .new-chips { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 4px; min-width: 0; }
 .new-note { font-size: 12px; color: var(--ask); }
 .new-card .new-note { margin: 8px 4px 0; }

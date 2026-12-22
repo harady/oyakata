@@ -65,7 +65,7 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
 )
 const chatCommand = real ?? `node '${fake}'`
 
-const writeState = (customAgents, commands) =>
+const writeState = (customAgents, commands, more = {}) =>
   writeFileSync(
     join(userData, 'state.json'),
     JSON.stringify({
@@ -74,7 +74,7 @@ const writeState = (customAgents, commands) =>
       sessions: [{ id: 's_talk', vendor: 'custom-talker', cwd: work, title: 'Talker chat', createdAt: 1, view: 'chat', chatOnly: true }],
       workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_talk' } }],
       activeWorkbenchId: 'wb_main',
-      settings: { customAgents, ...(commands ? { commands } : {}) },
+      settings: { customAgents, ...(commands ? { commands } : {}), ...more },
     }),
   )
 
@@ -182,10 +182,11 @@ try {
     check('without it, the session is not a chat', !saved().sessions.find((s) => s.id === 's_talk')?.chatOnly, JSON.stringify(saved().sessions))
 
     // Each start button looks for the program it starts: the terminal's, or the chat command's.
-    for (const [terminal, chat, chatHere] of [['oyakata-missing-terminal', chatCommand, true], ['node --version', 'oyakata-missing-chat acp', false]]) {
+    // The last starts in the terminal by default: only the chat's program, the other way, is missing.
+    for (const [terminal, chat, chatHere, startsIn] of [['oyakata-missing-terminal', chatCommand, true], ['node --version', 'oyakata-missing-chat acp', false], ['node --version', 'oyakata-missing-chat2 acp', false, 'terminal']]) {
       await app.close()
       // Set as its command in the settings: a test run does not look for an agent's own command.
-      writeState([{ id: 'custom-talker', label: 'Talker', command: 'talker', acp: chat }], { 'custom-talker': terminal })
+      writeState([{ id: 'custom-talker', label: 'Talker', command: 'talker', acp: chat }], { 'custom-talker': terminal }, startsIn ? { sessionViews: { 'custom-talker': startsIn } } : {})
       app = await launch()
       page = await app.firstWindow()
       await page.waitForSelector('.sidebar', { timeout: 40000 })
@@ -202,11 +203,13 @@ try {
       const enabled = async (b) => b.isEnabled({ timeout: 3000 }).catch(() => false)
       check(`a chat can start ${chatHere ? 'with only its chat program here' : 'only once its chat program is here'}`, await until(async () => (await enabled(chatButton)) === chatHere, 20000))
       check(`a terminal can start ${chatHere ? 'only once its terminal program is here' : 'with only its terminal program here'}`, await until(async () => (await enabled(terminalButton)) === !chatHere, 20000))
-      await captureWindow(app, join(shotsDir, `custom-acp-3-start-${chatHere ? 'chat' : 'terminal'}.png`))
+      await captureWindow(app, join(shotsDir, `custom-acp-3-start-${chatHere ? 'chat' : 'terminal'}${startsIn ? '-default' : ''}.png`))
       if (!chatHere) {
         // Installed while the page is open: checking again finds the chat's own program.
-        installChat('oyakata-missing-chat')
-        await draft.getByRole('button', { name: 'Check again' }).first().click()
+        installChat(chat.split(' ')[0])
+        const again = draft.getByRole('button', { name: 'Check again' }).first()
+        check(`it can be checked again${startsIn ? ' when it starts in the terminal' : ''}`, await again.waitFor({ timeout: 10000 }).then(() => true, () => false))
+        await again.click({ timeout: 5000 }).catch(() => {})
         check('checking again finds the chat program once it is installed', await until(async () => await enabled(chatButton), 20000))
       }
     }

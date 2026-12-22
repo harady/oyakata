@@ -479,10 +479,19 @@ export function NewSessionPage(props: {
         </div>
         <div className="new-foot">
           {chat ? (
-            <button className="link-button" disabled={!folderReady || programFor(alternateView).missing || starting}
-              title={programFor(alternateView).missing ? missingMessage(session.vendor) : undefined} onClick={() => start(alternateView)}>
-              {viewLabel(alternateView)} <kbd>{keysForPlatform(modifierSends ? 'Ctrl+Alt+↵' : 'Ctrl+↵')}</kbd>
-            </button>
+            <span className="new-alternate">
+              <button className="link-button" disabled={!folderReady || programFor(alternateView).missing || starting}
+                title={programFor(alternateView).missing ? missingMessage(session.vendor) : undefined} onClick={() => start(alternateView)}>
+                {viewLabel(alternateView)} <kbd>{keysForPlatform(modifierSends ? 'Ctrl+Alt+↵' : 'Ctrl+↵')}</kbd>
+              </button>
+              {/* Only the other way's program is missing (an agent of one's own whose chat starts another one):
+                  the note above says nothing, so it is looked for again from here once installed. */}
+              {!missing && programFor(alternateView).missing && (
+                <button className="link-button" disabled={checkingAgain.has(session.vendor)} title={missingMessage(session.vendor)} onClick={() => void checkAgain()}>
+                  {checkingAgain.has(session.vendor) ? t('Checking…') : t('Check again')}
+                </button>
+              )}
+            </span>
           ) : (
             <span />
           )}
