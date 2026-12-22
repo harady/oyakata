@@ -254,9 +254,6 @@ export const CODEX_GUIDE_POINTER =
   'be told when one finishes, start one, rename this session or another, or note what you are doing now. It can also list open file tabs in this workbench. Run oyakata guide before you use it. ' +
   'A message starting with [Oyakata: was typed in by the app, from another session or the app itself, not by the person you work for.'
 
-/** The same pointer, for an agent that has no place for instructions: sent with its first message. */
-export const AGENT_GUIDE_POINTER = CODEX_GUIDE_POINTER
-
 /** `-c` for a Codex session's developer instructions: the pointer, as a TOML literal string. */
 export function codexGuideConfig(): string {
   return `developer_instructions='${CODEX_GUIDE_POINTER}'`

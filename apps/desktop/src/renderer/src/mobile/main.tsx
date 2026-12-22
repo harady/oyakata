@@ -1030,8 +1030,8 @@ function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.R
         {props.lost}
       </header>
       {agent.missing && <MissingAgentNote vendor={s.vendor} onCheck={() => void agent.check()} />}
-      {phoneHas('changes') && <PhoneChanges key={s.id} session={s} />}
-      {phoneHas('read-files') && <PhoneFiles key={s.id} session={s} />}
+      {phoneHas('changes') && <PhoneChanges key={`changes-${s.id}`} session={s} />}
+      {phoneHas('read-files') && <PhoneFiles key={`files-${s.id}`} session={s} />}
       {s.hasChat && (s.vendorSessionId || waitingFirstMessage(s.id) || unsentFirstMessage(s.id) !== null) ? (
         <div className="phone-chat-body">
           <ChatView key={session.id} session={session} status={s.status} agentMissing={agent.missing} onShowTerminal={() => {}} />
