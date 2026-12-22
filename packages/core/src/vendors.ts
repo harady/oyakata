@@ -65,9 +65,9 @@ export interface Vendor {
   signIn?: string
   /**
    * The vendor's own command that installs its CLI, for PowerShell on Windows and a shell
-   * elsewhere. The app types it in a terminal and never presses Enter.
+   * elsewhere (one its page does not give is left out). The app types it in a terminal and never presses Enter.
    */
-  install?: { windows: string; others: string }
+  install?: { windows?: string; others?: string }
 }
 
 export const VENDORS: readonly Vendor[] = [
@@ -86,42 +86,58 @@ export const VENDORS: readonly Vendor[] = [
     // https://antigravity.google/docs/getting-started?tab=cli
     install: { windows: 'irm https://antigravity.google/cli/install.ps1 | iex', others: 'curl -fsSL https://antigravity.google/cli/install.sh | bash' } },
   { id: 'copilot', label: 'GitHub Copilot', command: 'copilot', extra: true, experimentalChat: true, signIn: 'copilot login',
-    setupUrl: 'https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli' },
+    setupUrl: 'https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli',
+    install: { windows: 'winget install GitHub.Copilot', others: 'curl -fsSL https://gh.io/copilot-install | bash' } },
   { id: 'opencode', label: 'OpenCode', command: 'opencode', extra: true, signIn: 'opencode auth login', setupUrl: 'https://opencode.ai/docs/cli/acp/' },
   // Its free sign-in moved to Antigravity (listed before the other CLIs); it keeps working with an API key.
-  { id: 'gemini', label: 'Gemini CLI', command: 'gemini', extra: true },
+  { id: 'gemini', label: 'Gemini CLI', command: 'gemini', extra: true, setupUrl: 'https://github.com/google-gemini/gemini-cli',
+    install: { windows: 'npm install -g @google/gemini-cli', others: 'npm install -g @google/gemini-cli' } },
   // Its maker's command-line agent has become Grok Build, so no setup page or install command is
   // offered: this entry is for a `cursor-agent` already here.
   { id: 'cursor', label: 'Cursor CLI', command: 'cursor-agent', extra: true },
-  { id: 'goose', label: 'Goose', command: 'goose', extra: true },
-  { id: 'kilo', label: 'Kilo Code', command: 'kilo', extra: true },
-  { id: 'qwen', label: 'Qwen Code', command: 'qwen', extra: true, experimentalChat: true, signIn: 'qwen', setupUrl: 'https://github.com/QwenLM/qwen-code' },
+  { id: 'goose', label: 'Goose', command: 'goose', extra: true, setupUrl: 'https://github.com/aaif-goose/goose',
+    install: { others: 'curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | bash' } },
+  { id: 'kilo', label: 'Kilo Code', command: 'kilo', extra: true, setupUrl: 'https://github.com/Kilo-Org/kilocode',
+    install: { windows: 'npm install -g @kilocode/cli', others: 'curl -fsSL https://kilo.ai/cli/install | bash' } },
+  { id: 'qwen', label: 'Qwen Code', command: 'qwen', extra: true, experimentalChat: true, signIn: 'qwen', setupUrl: 'https://github.com/QwenLM/qwen-code',
+    install: { windows: 'irm https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.ps1 | iex', others: 'curl -fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash' } },
   // Kimi Code CLI replaces the earlier kimi-cli; both start with `kimi`.
-  { id: 'kimi', label: 'Kimi Code', command: 'kimi', extra: true, experimentalChat: true, signIn: 'kimi login', setupUrl: 'https://moonshotai.github.io/kimi-code/en/guides/getting-started.html' },
+  { id: 'kimi', label: 'Kimi Code', command: 'kimi', extra: true, experimentalChat: true, signIn: 'kimi login', setupUrl: 'https://moonshotai.github.io/kimi-code/en/guides/getting-started.html',
+    install: { windows: 'irm https://code.kimi.com/kimi-code/install.ps1 | iex', others: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash' } },
   { id: 'amp', label: 'Amp', command: 'amp', extra: true },
-  { id: 'aider', label: 'Aider', command: 'aider', extra: true },
-  { id: 'crush', label: 'Crush', command: 'crush', extra: true },
-  { id: 'cline', label: 'Cline', command: 'cline', extra: true },
-  { id: 'droid', label: 'Droid', command: 'droid', extra: true },
-  { id: 'kiro', label: 'Kiro', command: 'kiro-cli chat --tui', extra: true },
+  { id: 'aider', label: 'Aider', command: 'aider', extra: true, setupUrl: 'https://aider.chat/docs/install.html',
+    install: { windows: 'powershell -ExecutionPolicy ByPass -c "irm https://aider.chat/install.ps1 | iex"', others: 'curl -LsSf https://aider.chat/install.sh | sh' } },
+  { id: 'crush', label: 'Crush', command: 'crush', extra: true, setupUrl: 'https://github.com/charmbracelet/crush',
+    install: { windows: 'winget install charmbracelet.crush', others: 'npm install -g @charmland/crush' } },
+  { id: 'cline', label: 'Cline', command: 'cline', extra: true, setupUrl: 'https://github.com/cline/cline',
+    install: { windows: 'npm install -g cline', others: 'npm install -g cline' } },
+  { id: 'droid', label: 'Droid', command: 'droid', extra: true, setupUrl: 'https://github.com/Factory-AI/factory',
+    install: { windows: 'irm https://app.factory.ai/cli/windows | iex', others: 'curl -fsSL https://app.factory.ai/cli | sh' } },
+  { id: 'kiro', label: 'Kiro', command: 'kiro-cli chat --tui', extra: true, setupUrl: 'https://kiro.dev/docs/getting-started/installation/',
+    install: { others: 'curl -fsSL https://cli.kiro.dev/install | bash' } },
   { id: 'auggie', label: 'Auggie', command: 'auggie', extra: true },
   { id: 'muse', label: 'Muse Code', command: 'muse', extra: true },
   // https://pi.dev/docs/latest/quickstart
   { id: 'pi', label: 'Pi', command: 'pi', extra: true },
   // https://docs.mistral.ai/vibe/code/cli/install-setup
-  { id: 'vibe', label: 'Mistral Vibe', command: 'vibe', extra: true },
+  { id: 'vibe', label: 'Mistral Vibe', command: 'vibe', extra: true, setupUrl: 'https://github.com/mistralai/mistral-vibe',
+    install: { others: 'curl -LsSf https://mistral.ai/vibe/install.sh | bash' } },
   // https://www.tencentcloud.com/document/product/1256/77266
-  { id: 'codebuddy', label: 'CodeBuddy Code', command: 'codebuddy', extra: true },
+  { id: 'codebuddy', label: 'CodeBuddy Code', command: 'codebuddy', extra: true, setupUrl: 'https://cnb.cool/codebuddy/codebuddy-code',
+    install: { windows: 'npm install -g @tencent-ai/codebuddy-code', others: 'npm install -g @tencent-ai/codebuddy-code' } },
   // https://docs.devin.ai/cli
   { id: 'devin', label: 'Devin CLI', command: 'devin', extra: true },
   // https://github.com/JetBrains/junie
-  { id: 'junie', label: 'Junie CLI', command: 'junie', extra: true },
+  { id: 'junie', label: 'Junie CLI', command: 'junie', extra: true, setupUrl: 'https://github.com/jetbrains/junie',
+    install: { windows: "powershell -NoProfile -ExecutionPolicy Bypass -Command \"iex (irm 'https://junie.jetbrains.com/install.ps1')\"", others: 'curl -fsSL https://junie.jetbrains.com/install.sh | bash' } },
   // https://docs.qoder.com/cli/installation
   { id: 'qoder', label: 'Qoder CLI', command: 'qoder', extra: true },
   // https://platform.minimax.io/docs/m-plan/minimax-code
-  { id: 'minimax', label: 'MiniMax Code', command: 'mcode', extra: true },
+  { id: 'minimax', label: 'MiniMax Code', command: 'mcode', extra: true, setupUrl: 'https://github.com/MiniMax-AI/minimax-code',
+    install: { windows: 'irm https://filecdn.minimax.chat/public/install.ps1 | iex', others: 'curl -fsSL https://filecdn.minimax.chat/public/install.sh | bash' } },
   // https://github.com/XiaomiMiMo/MiMo-Code
-  { id: 'mimo', label: 'MiMo Code', command: 'mimo', extra: true },
+  { id: 'mimo', label: 'MiMo Code', command: 'mimo', extra: true, setupUrl: 'https://github.com/XiaomiMiMo/MiMo-Code',
+    install: { windows: 'powershell -ep Bypass -c "irm https://mimo.xiaomi.com/install.ps1 | iex"', others: 'curl -fsSL https://mimo.xiaomi.com/install | bash' } },
   { id: 'shell', label: 'Shell', command: '' },
 ]
 

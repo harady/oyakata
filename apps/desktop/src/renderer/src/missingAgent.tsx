@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { setupUrlIn, vendorById, vendorCommand, vendorProgram, type AppState, type VendorId } from '@oyakata/core'
+import { setupLine, setupUrlIn, vendorById, vendorCommand, vendorProgram, type AppState, type VendorId } from '@oyakata/core'
 import { currentLanguage, t } from './i18n'
 
 /** A failed lookup is not evidence that an agent is absent. Never test a shell this way. */
@@ -14,7 +14,10 @@ export function missingMessage(vendor: VendorId): string {
 
 /** Before allocating a session or a worktree. Do not send the configured command to a phone. */
 export async function startProblem(settings: AppState['settings'], vendor: VendorId): Promise<string | null> {
-  return await missing(vendor, vendorCommand(settings, vendor)) ? missingMessage(vendor) : null
+  const command = vendorCommand(settings, vendor)
+  if (!(await missing(vendor, command))) return null
+  // It may have been installed since the app read its PATH: look again, with that read again, before saying no.
+  return (await missing(vendor, command, true)) ? missingMessage(vendor) : null
 }
 
 /** Recheck the executable, even for agents with no sign-in check. Ignore answers for an earlier selection. */
@@ -44,7 +47,7 @@ export function MissingAgentNote(props: { vendor: VendorId; onInstall?: () => vo
   return (
     <div className="agent-next" role="status">
       {missingMessage(props.vendor)}{' '}
-      {props.onInstall && v.install && (
+      {props.onInstall && setupLine(props.vendor, 'install', window.oyakata.platform, v.command) && (
         <button type="button" className="mini" title={t('Opens a terminal with the command typed. You press Enter.')} onClick={props.onInstall}>
           {t('Install')}
         </button>

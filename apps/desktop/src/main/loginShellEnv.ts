@@ -73,6 +73,7 @@ export function readShellEnv(shell: string, execPath: string, timeoutMs = SHELL_
 }
 
 let taken: Promise<boolean> | null = null
+let renewing: Promise<void> | null = null
 
 /** The shell's folders first, then those of `current` it does not have, each once. */
 export function mergePath(shell: string, current: string | undefined, delimiter = ':'): string {
@@ -84,6 +85,37 @@ export function mergePath(shell: string, current: string | undefined, delimiter 
     out.push(dir)
   }
   return out.join(delimiter)
+}
+
+/**
+ * Reads the person's shell's PATH again and adds the folders it has now: a program installed since
+ * the app started may be in one (an installer adds its folder to the shell's startup file). Not on
+ * Windows (see windowsPath.ts), nor when the first reading was not made.
+ */
+/**
+ * Takes the shell's PATH into `target`, with what version managers keep beside the PATH they made,
+ * which goes with it: mise's record of the folders it added (without it, a CLI it wraps can call
+ * itself again and again), fnm's.
+ */
+export function applyShellEnv(env: Record<string, string | undefined>, target: Record<string, string | undefined>): void {
+  if (!env.PATH) return
+  target.PATH = mergePath(env.PATH, target.PATH)
+  for (const name of WITH_PATH) if (env[name]) target[name] = env[name]
+}
+
+export function renewLoginShellPath(): Promise<void> {
+  if (!taken || process.platform === 'win32') return Promise.resolve()
+  renewing ??= (async () => {
+    try {
+      if (!(await taken)) return
+      const shell = process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash')
+      const env = await readShellEnv(shell, process.execPath)
+      if (env?.PATH) applyShellEnv(env, process.env)
+    } finally {
+      renewing = null
+    }
+  })()
+  return renewing
 }
 
 /**
@@ -102,10 +134,7 @@ export function takeLoginShellEnv(): Promise<boolean> {
       console.warn(`Oyakata could not read the environment of ${shell}: agent CLIs are looked for in ${process.env.PATH ?? ''}`)
       return false
     }
-    process.env.PATH = mergePath(env.PATH!, process.env.PATH)
-    // What version managers keep beside the PATH they made, which goes with it: mise's record of
-    // the folders it added (without it, a CLI it wraps can call itself again and again), fnm's.
-    for (const name of WITH_PATH) if (env[name]) process.env[name] = env[name]
+    applyShellEnv(env, process.env)
     return true
   })()
   return taken
