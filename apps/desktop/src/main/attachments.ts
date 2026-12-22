@@ -33,6 +33,25 @@ export function saveAttachment(userData: string, data: unknown, mime: unknown): 
   return file
 }
 
+/**
+ * Saves a file a phone sent, beside the pasted images, and returns its path. The name is the phone's, made
+ * safe by the caller, behind a stamp and a random part, so it names nothing that is there and writes over
+ * nothing (an existing file makes it fail). Null when it is empty or too big.
+ */
+export function saveFileAttachment(userData: string, data: unknown, safeName: string, largest = MAX_BYTES): string | null {
+  if (!(data instanceof Uint8Array) || data.byteLength === 0 || data.byteLength > largest) return null
+  const dir = folder(userData)
+  mkdirSync(dir, { recursive: true })
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-')
+  const file = join(dir, `phone-${stamp}-${randomBytes(3).toString('hex')}-${safeName}`)
+  try {
+    writeFileSync(file, data, { flag: 'wx' })
+  } catch {
+    return null
+  }
+  return file
+}
+
 /** Removes saved attachments older than a week. Called once at start. */
 export function cleanAttachments(userData: string, now = Date.now()): void {
   const dir = folder(userData)

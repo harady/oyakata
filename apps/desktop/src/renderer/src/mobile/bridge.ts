@@ -7,7 +7,7 @@ import { setChatTerminal } from '../chatTerminal'
 import type { ItemAnswerDone, ItemAnswerGiven } from '../itemAnswer'
 import { addToChatDraft } from '../chatDraft'
 import { firstMessageDone, firstMessageNotSent, firstMessageWaiting, forgetUnsent } from '../firstMessages'
-import { phonePhoto } from './phonePhoto'
+import { isPhotoFile, phoneFile, phonePhoto } from './phonePhoto'
 import { ANSWER_NOW_MS, LinkWatch, pause, tryNow } from './linkWatch'
 import { shrinkPhoto, toBase64 } from './photo'
 import { RelayUnreached, type RelayLink } from './relayLink'
@@ -143,6 +143,17 @@ export async function sendPhoto(data: Uint8Array, mime: string): Promise<{ id: s
     const res = await phoneFetch('/api/photo', { method: 'POST', headers: headers(true), body: JSON.stringify({ mime: fit.mime, data: base64 }) })
     const body = res.ok ? ((await res.json()) as { ok?: boolean; id?: string }) : null
     return body?.ok && typeof body.id === 'string' ? { id: body.id, preview: `data:${fit.mime};base64,${base64}` } : null
+  } catch {
+    return null
+  }
+}
+
+/** Sends a file that is not a picture, as it is (see MOBILE_FILE_BYTES): the id the app gives it, or null when it was refused. */
+export async function sendFile(data: Uint8Array, name: string): Promise<string | null> {
+  try {
+    const res = await phoneFetch('/api/file', { method: 'POST', headers: headers(true), body: JSON.stringify({ name, data: toBase64(data) }) })
+    const body = res.ok ? ((await res.json()) as { ok?: boolean; id?: string }) : null
+    return body?.ok && typeof body.id === 'string' ? body.id : null
   } catch {
     return null
   }
@@ -392,10 +403,10 @@ setChatTerminal({
   remote: true,
   can: phoneHas,
   quickCommands: (id) => composerList(id, 'quick-commands') as Promise<MobileQuickCommand[]>,
-  addPhoto: (file) => phonePhoto(file, sendPhoto),
-  // A photo's "path" here is the id sendPhoto gave it.
+  addPhoto: (file) => (isPhotoFile(file) ? phonePhoto(file, sendPhoto) : phoneFile(file, sendFile)),
+  // A photo's or file's "path" here is the id sendPhoto or sendFile gave it.
   sendMessage: async (sessionId, text, _vendor, attachments = []) => {
-    const photos = attachments.filter((a) => a.image).map((a) => a.path)
+    const photos = attachments.map((a) => a.path)
     if (!text.trim() && !photos.length) return false
     const status = statuses.get(sessionId) ?? 'not-started'
     const starts = phoneHas('start-stopped') && !starting.has(sessionId) && (status === 'not-started' || status === 'exited')
