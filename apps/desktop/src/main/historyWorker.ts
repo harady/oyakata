@@ -34,6 +34,7 @@ import {
   type PastConversationDetails,
   type PastTranscript,
 } from '@oyakata/core'
+import { searchBodies } from './historySearch.ts'
 import type { FileHandle } from 'node:fs/promises'
 import type { HistoryRequest, HistoryResponse, PastConversationList } from './history'
 import { claudeHome, claudeHomes, codexHome, codexHomes, grokHome, setAccountHomes, type AccountHomes } from './vendorHome.ts'
@@ -454,6 +455,12 @@ port.on('message', ({ id, request, homes }: { id: number; request: HistoryReques
   setAccountHomes(homes)
   const respond = (result: HistoryResponse) => port.postMessage({ id, result })
   const fail = () => port.postMessage({ id })
+  if (request.kind === 'search') {
+    const chosen = Array.isArray(request.vendors) ? request.vendors : HISTORY_VENDORS
+    const files = (last?.list.conversations ?? []).filter((c) => chosen.includes(c.vendor)).map((c) => c.file)
+    void searchBodies(files, request.word).then(respond, fail)
+    return
+  }
   if (request.kind === 'details') {
     void pastConversationDetails(request.file, request.vendor).then(respond, fail)
     return
