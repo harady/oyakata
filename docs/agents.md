@@ -65,6 +65,13 @@ Notes:
 
 Add any command-line agent under **Settings → Agents → Other agents**: a name and the command line it starts with. It then behaves as a terminal-only agent, started in the session's folder.
 
+If it speaks the [Agent Client Protocol](https://agentclientprotocol.com) (ACP), also fill in **Chat command (ACP, experimental)** in its row: the command line that starts it as an ACP agent, such as `mytool acp`. It can then start as a chat too, marked **Experimental** on the New session page. Oyakata knows nothing of such an agent but what it says over the protocol:
+
+- The models, modes and options it names are offered in the chat, and its slash commands in the `/` list. Nothing else is.
+- It keeps its own approval policy; Oyakata's permission modes are not offered.
+- Sign in to it in a terminal first. If it is not signed in, the chat shows what the agent answered.
+- Its conversation is loaded again when the app restarts only if the agent says it can load one; otherwise the chat starts a new conversation.
+
 A plain shell is always available as **Shell**.
 
 ## Prices and plans
