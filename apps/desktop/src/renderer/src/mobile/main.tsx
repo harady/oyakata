@@ -11,7 +11,7 @@ import { PhoneSettings, PushOffer } from './phoneSettings'
 import { ownPhoneName, tellPhoneName } from './phoneName'
 import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { isMobileTerminalLine, ITEM_DONE_SHOWN, PHONE_FEATURES, phoneMismatch, phoneTurns, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileItemDone, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
+import { isMobileTerminalLine, ITEM_DONE_SHOWN, NO_PROJECT_KEY, PHONE_FEATURES, phoneMismatch, phoneProjectGroups, phoneTurns, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileItemDone, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
 import { AgentMark, STATUS_ICON } from '../agentMark'
 import { MissingAgentNote, useMissingAgent } from '../missingAgent'
 import { ChatView } from '../chat'
@@ -693,9 +693,9 @@ function PhoneTurns(props: {
 
 function SessionList(props: { sessions: readonly MobileSession[]; onOpen: (id: string) => void }) {
   if (props.sessions.length === 0) return <p className="phone-note">{t('No sessions.')}</p>
-  return (
+  const rows = (sessions: readonly MobileSession[]) => (
     <ul className="phone-sessions">
-      {props.sessions.map((s) => (
+      {sessions.map((s) => (
         <li key={s.id}>
           <button className={`phone-session ${s.unread ? 'unread' : ''}`} data-vendor={s.vendor} onClick={() => props.onOpen(s.id)}>
             <AgentMark vendor={s.vendor} size={18} />
@@ -710,6 +710,19 @@ function SessionList(props: { sessions: readonly MobileSession[]; onOpen: (id: s
         </li>
       ))}
     </ul>
+  )
+  // By project, as the sidebar on the computer lists them, once there are two or more.
+  const groups = phoneProjectGroups(props.sessions)
+  if (!groups) return rows(props.sessions)
+  return (
+    <>
+      {groups.map((g) => (
+        <section key={g.key} className="phone-project">
+          <h3>{g.key === NO_PROJECT_KEY ? t('No project') : g.name}</h3>
+          {rows(g.sessions)}
+        </section>
+      ))}
+    </>
   )
 }
 

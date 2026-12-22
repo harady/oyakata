@@ -10,6 +10,8 @@
 import { turnSince } from './yourTurn.ts'
 import { folderName, hasChatView, recentFolders, vendorById, VENDORS, type AppState, type VendorId } from './index.ts'
 import type { SessionStatus } from './status.ts'
+import { isScratchFolder, NO_PROJECT_KEY, projectKey } from './projects.ts'
+import { projectFolder } from './worktrees.ts'
 import { itemAsks, itemsDoneUnseen, type Item } from './items.ts'
 import type { KeyStep } from './agentPrompts.ts'
 import { DENIAL_REASON_MAX, type ApprovalAnswer } from './approval.ts'
@@ -29,6 +31,10 @@ export interface MobileSession {
   /** The agent's name, as the app shows it. */
   agent: string
   folder: string
+  /** The project it belongs to (a worktree's repository), to list it with the others of the project. Missing from an older app. */
+  project?: string
+  /** The project's name; the same name as another project's is shown with its parent folder. */
+  projectName?: string
   status: SessionStatus
   unread: boolean
   /** With `unread`: what it finished was a turn another agent asked for. */
@@ -293,18 +299,66 @@ export function mobileStartFolder(state: AppState, start: MobileStart): string |
   return choices.folders.find((f) => f.path === start.folder)?.path ?? null
 }
 
+/** A folder's key for telling projects apart: the case folded when it is a Windows path. */
+function phoneProjectKey(folder: string): string {
+  return projectKey(folder, /^[A-Za-z]:|\\/.test(folder) ? 'win32' : 'linux')
+}
+
+/** The last `count` names of a folder's path. */
+function lastNames(folder: string, count: number): string {
+  return folder.split(/[\\/]/).filter(Boolean).slice(-count).join('/') || folder
+}
+
+/** Each project folder's key and name, as the sidebar names them (a name two projects share gets its parent folder too). */
+function projectNames(folders: readonly string[]): Map<string, { project: string; projectName: string }> {
+  const byKey = new Map<string, { folder: string; project: string; projectName: string }>()
+  for (const folder of folders) {
+    if (byKey.has(folder)) continue
+    const scratch = isScratchFolder(folder)
+    byKey.set(folder, { folder, project: scratch ? NO_PROJECT_KEY : phoneProjectKey(folder), projectName: scratch ? 'No project' : lastNames(folder, 1) })
+  }
+  const distinct = new Map<string, { folder: string; project: string; projectName: string }>()
+  for (const entry of byKey.values()) if (!distinct.has(entry.project)) distinct.set(entry.project, entry)
+  const count = new Map<string, number>()
+  for (const entry of distinct.values()) count.set(entry.projectName, (count.get(entry.projectName) ?? 0) + 1)
+  const out = new Map<string, { project: string; projectName: string }>()
+  for (const [folder, entry] of byKey) {
+    const named = entry.project !== NO_PROJECT_KEY && (count.get(entry.projectName) ?? 0) > 1 ? lastNames(distinct.get(entry.project)!.folder, 2) : entry.projectName
+    out.set(folder, { project: entry.project, projectName: named })
+  }
+  return out
+}
+
+/**
+ * The sessions a phone lists, a group for each project in the order the sessions come (the one last
+ * worked in first). Null, so the list stays flat, when there is one project or less, or the app is
+ * older and does not say the project.
+ */
+export function phoneProjectGroups(sessions: readonly MobileSession[]): { key: string; name: string; sessions: MobileSession[] }[] | null {
+  const groups = new Map<string, { key: string; name: string; sessions: MobileSession[] }>()
+  for (const s of sessions) {
+    if (!s.project || !s.projectName) return null
+    let group = groups.get(s.project)
+    if (!group) groups.set(s.project, (group = { key: s.project, name: s.projectName, sessions: [] }))
+    group.sessions.push(s)
+  }
+  return groups.size > 1 ? [...groups.values()] : null
+}
+
 /** The sessions a phone lists: those not put away, last active first. */
 export function mobileSnapshot(state: AppState, statusOf: (sessionId: string) => SessionStatus, language: 'en' | 'ja'): MobileSnapshot {
-  const sessions = state.sessions
+  const listed = state.sessions
     .filter((s) => !s.draft && !s.archived)
     .sort((a, b) => (b.lastActiveAt ?? b.createdAt) - (a.lastActiveAt ?? a.createdAt))
-    .map(
+  const projects = projectNames(listed.map((s) => projectFolder(s)))
+  const sessions = listed.map(
       (s): MobileSession => ({
         id: s.id,
         title: s.title,
         vendor: s.vendor,
         agent: vendorById(s.vendor).label,
         folder: folderName(s.cwd),
+        ...projects.get(projectFolder(s)),
         status: statusOf(s.id),
         unread: Boolean(s.unread),
         ...(s.unread && !s.personReply ? { forAgent: true as const } : {}),
@@ -312,7 +366,7 @@ export function mobileSnapshot(state: AppState, statusOf: (sessionId: string) =>
         hasChat: hasChatView(s.vendor),
         ...(s.vendorSessionId ? { vendorSessionId: s.vendorSessionId } : {}),
       }),
-    )
+  )
   return { sessions, language, start: startChoices(state), ...PHONE_SAYS }
 }
 
