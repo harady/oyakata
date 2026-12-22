@@ -210,7 +210,9 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
     setFocused(row?.path ?? '')
     const from = e.currentTarget
     // On a name of a compact row ("main" of "src/main/java"): that folder, as if it were a row of its own.
-    const segment = row?.parts.find((p) => p.path === (e.target as HTMLElement).closest<HTMLElement>('[data-segment]')?.dataset.segment)
+    // Off any name (the slash, the space beside it, a key press), it is the last folder, which the row's own path names.
+    const hit = (e.target as HTMLElement).closest<HTMLElement>('[data-segment]')?.dataset.segment
+    const segment = row && row.parts.length > 1 ? (row.parts.find((p) => p.path === hit) ?? row.parts[row.parts.length - 1]) : undefined
     const at = segment && row ? { ...row, path: segment.path, name: segment.name, parts: [segment] } : row
     const sub = dropTarget(at)
     const item = (kind: FileTreeAction, label: string) => ({ label, run: () => setAction({ kind, sub, from }) })
