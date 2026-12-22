@@ -54,7 +54,7 @@ export const usage: Readonly<Record<string, string>> = {
   Used: '使用済み',
   Left: '残り',
   'Read the usage again now': '今すぐ使用量を更新',
-  'Open the {name} usage page in your browser': '{name} の使用量のページをブラウザで開く',
+  'Open the {name} usage page in your browser': '{name} の使用量のページをブラウザーで開く',
   '{percent}% left': '残り {percent}%',
   'Reset since last reading': '前回の読み取りのあとにリセット',
   'Read {ago}': '{ago}に読み取り',

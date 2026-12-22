@@ -61,7 +61,7 @@ export const browser: Readonly<Record<string, string>> = {
   Desktop: 'デスクトップ',
   Browser: 'ブラウザー',
   Forward: '進む',
-  'Open in your browser': 'いつものブラウザで開く',
+  'Open in your browser': 'いつものブラウザーで開く',
   'New tab': '新規タブ',
   'Click a part of the page to note it for an agent (Esc stops)': 'ページの要素を押すと、エージェントへのメモになります（Esc で終了）',
   'Annotate: pick a part of the page to send to an agent': '注釈：ページの要素を選んで、エージェントに渡す',

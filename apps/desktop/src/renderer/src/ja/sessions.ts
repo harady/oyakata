@@ -342,7 +342,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'Setup guide': 'セットアップガイド',
   Install: 'インストール',
   Update: 'アップデート',
-  'Opens a terminal with the command typed. You press Enter.': '命令を打った状態のターミナルを開きます。Enter はご自分で押してください。',
+  'Opens a terminal with the command typed. You press Enter.': 'コマンドを入力した状態のターミナルを開きます。Enter はご自分で押してください。',
   'Run {command} in a terminal to sign in.': 'ターミナルで {command} を実行して、サインインしてください。',
   'Sign in to {program} in a terminal.': 'ターミナルで {program} にサインインしてください。',
   '{program} is not installed here.': 'この PC には {program} が入っていません。',
