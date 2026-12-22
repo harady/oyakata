@@ -600,6 +600,18 @@ async function branchToWorkOn(root: string, ref: string): Promise<{ branch: stri
   return { branch: remote[2]!, from: ref }
 }
 
+/** Git accepts an empty directory. Only the request that creates it may clean it up on failure. */
+async function reserveWorktreeFolder(path: string): Promise<string | null> {
+  try {
+    await mkdir(dirname(path), { recursive: true })
+    await mkdir(path)
+    return null
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return `The name ${basename(path)} is taken. Please try again.`
+    return error instanceof Error ? error.message : String(error)
+  }
+}
+
 export async function createWorktree(folder: string, options: WorktreeOptions = {}, preferredBase?: (root: string) => string | undefined): Promise<CreateWorktreeResult> {
   const root = await repositoryRoot(folder)
   if (!root) return { ok: false, error: 'The folder is not in a git repository.' }
@@ -637,6 +649,8 @@ export async function createWorktree(folder: string, options: WorktreeOptions = 
   if (!(await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${from.base}^{commit}`], 10_000)).ok) {
     return { ok: false, error: 'This repository has no commits yet, so a worktree has nothing to start from. Make a first commit, then try again.' }
   }
+  const error = await reserveWorktreeFolder(path)
+  if (error !== null) return { ok: false, error }
   // Not tracking the remote's branch: a plain `git push` in the worktree pushes a branch of its own.
   // What follows the options is never read as one: the starting point may be the user's choice.
   const made = await git(root, ['worktree', 'add', '--no-track', '-b', branch, '--end-of-options', path, from.base], 120_000)
@@ -722,6 +736,8 @@ async function makeOnBranch(root: string, folder: string, chosen: { branch: stri
   let name = plain
   for (let n = 2; taken.includes(name) || existsSync(join(dir, name)); n++) name = `${plain.slice(0, 58)}-${n}`
   const path = join(dir, name)
+  const error = await reserveWorktreeFolder(path)
+  if (error !== null) return { ok: false, error }
   // A remote's branch with no local one of its name: made, following the remote's.
   const made = chosen.from
     ? await git(root, ['worktree', 'add', '--track', '-b', chosen.branch, '--end-of-options', path, chosen.from], 120_000)

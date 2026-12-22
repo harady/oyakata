@@ -104,15 +104,18 @@ try {
   console.log('PASS A worktree made from the copy fetched earlier says so, until closed')
 
   // Two windows can start a session with the same worktree name at the same time.
-  const starts = await page.evaluate((folder) => {
-    const start = () => window.oyakata.createWorktree(folder, { name: 'parallel', from: 'main' })
-    return Promise.all([start(), start()])
-  }, repo)
-  assert.equal(starts.filter((s) => s.ok).length, 1, JSON.stringify(starts))
-  const created = starts.find((s) => s.ok)
-  assert.ok(git('worktree', 'list', '--porcelain').includes('branch refs/heads/' + created.branch))
-  assert.ok(readFileSync(join(created.path, '.git'), 'utf8').startsWith('gitdir:'))
-  console.log('PASS A concurrent start with the same name leaves the successful worktree in place')
+  git('branch', 'topic', 'main')
+  for (const options of [{ name: 'parallel', from: 'main' }, { name: 'parallel-topic', branch: 'topic' }]) {
+    const starts = await page.evaluate(({ folder, options }) => {
+      const start = () => window.oyakata.createWorktree(folder, options)
+      return Promise.all([start(), start()])
+    }, { folder: repo, options })
+    assert.equal(starts.filter((s) => s.ok).length, 1, JSON.stringify(starts))
+    const created = starts.find((s) => s.ok)
+    assert.ok(git('worktree', 'list', '--porcelain').split(/\r?\n/).includes('branch refs/heads/' + created.branch))
+    assert.ok(readFileSync(join(created.path, '.git'), 'utf8').startsWith('gitdir:'))
+    console.log('PASS Concurrent starts keep the successful worktree on ' + created.branch)
+  }
 } finally {
   await app.close().catch(() => {})
 }
