@@ -5,7 +5,9 @@ import {
   mobileChanges,
   mobileChangesPath,
   mobileFileDiff,
+  parseMobileCommit,
   parseMobileFileAsk,
+  uncommittedStamp,
   PHONE_DIFF_MAX,
   PHONE_FILES_MAX,
   PHONE_LINE_MAX,
@@ -75,4 +77,20 @@ test('a file outside the folder, or one half named, is not asked for', () => {
   assert.equal(asked('group=staged&path=a.ts'), null)
   assert.equal(asked('path=a.ts'), null)
   assert.equal(asked('group=committed'), null)
+})
+
+test('a phone commits only the list it was shown', () => {
+  const file = (path: string, added: number): BranchFile => ({ path, added, removed: 0 })
+  const shown = (files: BranchFile[]) => ({ uncommitted: files, total: { files: files.length, added: 0, removed: 0 } })
+  const a = uncommittedStamp(shown([file('a.ts', 1), file('b.ts', 2)]))
+  assert.equal(a, uncommittedStamp(shown([file('a.ts', 1), file('b.ts', 2)])))
+  assert.notEqual(a, uncommittedStamp(shown([file('a.ts', 1), file('b.ts', 3)])))
+  assert.notEqual(a, uncommittedStamp(shown([file('a.ts', 1), file('b.ts', 2), file('c.ts', 1)])))
+  assert.notEqual(a, uncommittedStamp({ ...shown([file('a.ts', 1), file('b.ts', 2)]), more: true }))
+  assert.match(a, /^[0-9a-z]{1,20}$/)
+  assert.deepEqual(parseMobileCommit({ message: '  Fix it ', stamp: a }), { message: 'Fix it', stamp: a })
+  assert.equal(parseMobileCommit({ message: ' ', stamp: a }), null)
+  assert.equal(parseMobileCommit({ message: 'x', stamp: '../x' }), null)
+  assert.equal(parseMobileCommit({ message: 'x'.repeat(2001), stamp: a }), null)
+  assert.equal(parseMobileCommit({ message: 'a\0b', stamp: a }), null)
 })
