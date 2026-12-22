@@ -343,7 +343,8 @@ class HostConnection {
     queueMicrotask(() => {
       for (const t of this.found.values()) if (t.status && t.source) foundStatusListener?.(t.id, { status: t.status, source: t.source })
     })
-    socket.setEncoding('utf8')
+    // Read as text since the greeting (see greet): said again here, the start of a character cut off
+    // at the end of that piece would be lost.
     socket.on('data', (piece: string) => {
       const messages = this.reader.read(piece)
       if (this.reader.pending > MAX_LINE) socket.destroy()
@@ -351,6 +352,8 @@ class HostConnection {
     })
     socket.on('error', () => socket.destroy())
     socket.on('close', () => this.close())
+    // Held since the host's greeting (see greet).
+    socket.resume()
   }
 
   /** Writes to a session, however much it is. */
@@ -740,21 +743,31 @@ function removeNote(pid: number): void {
   }
 }
 
-/** Says hello on a socket to the host and resolves with its answer, or null. */
+/**
+ * Says hello on a socket to the host and resolves with its answer, or null. What the host says after
+ * it (a status that changed, a prompt an agent holds) can come in the same piece: it is put back,
+ * and the socket waits for whoever goes on with it (see HostConnection).
+ */
 function greet(socket: Socket, token: string, ms: number): Promise<Extract<FromHost, { t: 'hello' }> | null> {
   return new Promise((resolve) => {
-    const reader = new MessageReader()
+    let got = ''
     const timer = setTimeout(() => finish(null), ms)
     const finish = (answer: Extract<FromHost, { t: 'hello' }> | null) => {
       clearTimeout(timer)
       socket.off('data', onData)
       resolve(answer)
     }
-    // The host says nothing more until it is asked, so nothing comes after its answer.
     const onData = (piece: string) => {
-      const answer = reader.read(piece)[0] as FromHost | undefined
-      if (!answer) return
-      finish(answer.t === 'hello' ? answer : null)
+      got += piece
+      for (let end = got.indexOf('\n'); end >= 0; end = got.indexOf('\n')) {
+        const answer = new MessageReader().read(got.slice(0, end + 1))[0] as FromHost | undefined
+        got = got.slice(end + 1)
+        if (!answer) continue
+        socket.pause()
+        if (got) socket.unshift(got, 'utf8')
+        finish(answer.t === 'hello' ? answer : null)
+        return
+      }
     }
     socket.setEncoding('utf8')
     socket.on('data', onData)
