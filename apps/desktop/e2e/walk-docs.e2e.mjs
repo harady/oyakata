@@ -112,7 +112,7 @@ try {
   })
 
   // 4. History: a past conversation to search
-  await step('right sidebar with Ctrl+Shift+L', async () => { await page.keyboard.press('Escape'); await page.getByRole('button', { name: 'Cancel' }).first().click({ timeout: 2000 }).catch(() => {}); await page.keyboard.press('Control+Shift+L'); await page.waitForTimeout(800) })
+  await step('right sidebar with Ctrl+Shift+L', async () => { await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await page.locator('[role=dialog]').getByRole('button', { name: 'Cancel' }).click({ timeout: 2000 }).catch(() => {}); await page.keyboard.press('Control+Shift+L'); await page.waitForTimeout(800) })
   await step('History tab and a search', async () => {
     await page.getByRole('tab', { name: /History/ }).click({ timeout: 4000 })
     await page.getByPlaceholder('Search conversations').fill('onboarding')
