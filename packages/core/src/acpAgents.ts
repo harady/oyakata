@@ -16,6 +16,8 @@ const ACP_COMMANDS: Partial<Record<VendorId, (options?: LaunchOptions) => string
   opencode: () => ['acp'],
   // Kimi Code CLI: `kimi acp` runs it as an ACP agent over stdio, as editors start it.
   kimi: () => ['acp'],
+  // Cline: `cline --acp` runs it as an ACP agent over stdio, as editors start it.
+  cline: () => ['--acp'],
   // Qwen Code: `qwen --acp` runs it as an ACP agent over stdio, as editors start it (`--experimental-acp` is its older name).
   qwen: () => ['--acp'],
   // Antigravity CLI 1.5.25: `agy acp` ("Start the Agent Client Protocol (ACP) stdio server").
@@ -116,6 +118,7 @@ const ACP_SIGN_IN: Partial<Record<VendorId, string>> = {
   copilot: 'GitHub Copilot is not signed in. Run copilot login in a terminal, then try again.',
   opencode: 'OpenCode is not signed in. Run opencode auth login in a terminal, then try again.',
   kimi: 'Kimi Code is not signed in. Run kimi login in a terminal, then try again.',
+  cline: 'Cline is not signed in. Run cline auth in a terminal, then try again.',
   qwen: 'Qwen Code is not signed in. Run qwen in a terminal and use /auth, then try again.',
   antigravity: 'Antigravity is not signed in. Run agy in a terminal and sign in, then try again.',
   grok: 'Grok Build is not signed in. Run grok in a terminal and sign in, then try again.',
@@ -262,6 +265,7 @@ const ACP_PERMISSIONS: Partial<Record<VendorId, readonly string[]>> = {
   copilot: [], // Keep the CLI’s own approval policy.
   opencode: [], // Its primary agents are advertised at runtime, independently of permissions.
   kimi: [], // It keeps its own approval policy; a request is answered in the chat.
+  cline: [], // It keeps its own approval setting; a request is answered in the chat.
   qwen: [], // It keeps its own approval mode; a request is answered in the chat.
   // Never asking is its flag, the others a session mode (acpSessionMode); it also asks by default.
   antigravity: ['acceptEdits', 'auto', 'plan', 'bypassPermissions'],

@@ -58,6 +58,7 @@ export function signInAfter(all: SignInNeeds, sessionId: string, vendor: VendorI
 export function signInCommand(vendor: VendorId, command: string): string | null {
   if (vendor === 'claude' || vendor === 'opencode') return `${command} auth login`
   if (vendor === 'codex' || vendor === 'copilot' || vendor === 'kimi') return `${command} login`
+  if (vendor === 'cline') return `${command} auth`
   return null
 }
 
