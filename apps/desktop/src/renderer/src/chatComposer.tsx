@@ -192,6 +192,7 @@ export function Composer(props: {
   }, [session.id])
   const stoppedError = running ? undefined : chatTerminal().exitError(session.id)
   const approval = approvals.useApproval(session.id, status === 'needs-approval')
+  const justAnswered = approvals.useJustAnswered(session.id)
   const secretRequest = useSecretRequest(session.id)
   const browserAccess = useBrowserAccess(session.id)
   const plan = approval?.plan === undefined ? props.plan : undefined
@@ -940,7 +941,7 @@ export function Composer(props: {
       ) : approval && !approval.answerInTerminal ? (
         <ApprovalCard key={approval.id} request={approval} label={label} onShowTerminal={props.onShowTerminal} />
       ) : (
-        status === 'needs-approval' && (
+        status === 'needs-approval' && !justAnswered && (
           <div className="composer-note ask" role="status">
             <span>
               !{' '}

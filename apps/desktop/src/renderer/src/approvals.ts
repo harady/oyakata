@@ -9,6 +9,13 @@ import { createListeners } from './listeners'
 const bySession = new Map<string, ApprovalRequest>()
 const listeners = createListeners()
 let started = false
+/**
+ * Sessions whose prompt was just answered here. The prompt goes at once, the status that says the
+ * agent works again a moment later: in between, there is nothing left to answer.
+ */
+const justAnswered = new Map<string, symbol>()
+/** After this long the session does wait for something else, with no prompt to show for it. */
+const ANSWER_SETTLES_MS = 5000
 /** A newer event for the chat takes precedence over an in-flight list from the main process. */
 const reading = new Map<string, symbol>()
 
@@ -22,6 +29,7 @@ function start(): void {
   window.oyakata.onApprovalRequest((request) => {
     reading.delete(request.sessionId)
     bySession.set(request.sessionId, request)
+    justAnswered.delete(request.sessionId)
     changed()
   })
   window.oyakata.onApprovalCleared((id, sessionId) => {
@@ -95,9 +103,27 @@ export function useApproval(sessionId: string, waiting: boolean): ApprovalReques
   return useSyncExternalStore(subscribe, () => bySession.get(sessionId))
 }
 
+/** Whether this session's prompt was answered here a moment ago, and its status has yet to follow. */
+export function useJustAnswered(sessionId: string): boolean {
+  return useSyncExternalStore(subscribe, () => justAnswered.has(sessionId))
+}
+
 /** Answers from the chat. The prompt disappears when the main process confirms it. */
 export async function answer(request: ApprovalRequest, a: ApprovalAnswer): Promise<boolean> {
-  const ok = await window.oyakata.answerApproval(request.id, a)
+  // Noted before it is sent: the prompt may be cleared before the answer to this call is back.
+  const token = Symbol()
+  justAnswered.set(request.sessionId, token)
+  const forget = () => {
+    if (justAnswered.get(request.sessionId) !== token) return
+    justAnswered.delete(request.sessionId)
+    changed()
+  }
+  const ok = await window.oyakata.answerApproval(request.id, a).catch((err) => {
+    forget()
+    throw err
+  })
+  if (ok) setTimeout(forget, ANSWER_SETTLES_MS)
+  else forget()
   if (ok) chatTerminal().approvalAnswered(request.sessionId)
   // Already answered in the terminal: drop the stale question.
   if (!ok && bySession.get(request.sessionId)?.id === request.id) {
