@@ -10,6 +10,7 @@
 import { createReadStream } from 'node:fs'
 import { readdir, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
+import { PassThrough, pipeline } from 'node:stream'
 import { createZstdDecompress } from 'node:zlib'
 import {
   addTokens,
@@ -164,6 +165,13 @@ export interface UsagePace {
   stopped(): boolean
 }
 
+/** A packed record, unpacked: an error at either end reaches the reader, and destroying it closes both. */
+function unpacked(path: string): PassThrough {
+  const out = new PassThrough()
+  pipeline(createReadStream(path), createZstdDecompress(), out, () => {})
+  return out
+}
+
 /**
  * Reads a record on from where it was read before (all of it, when it is new or was written anew),
  * at the pace given; the record as now read. Stopped, it is as far as it got.
@@ -176,7 +184,9 @@ export async function readUsageRecord(file: UsageRecordFile, before: UsageRecord
     : { ...before, used: structuredClone(before.used) }
   const claude = file.vendor === 'claude' ? new ClaudeRecordCounter(read.recent) : null
   const codex = file.vendor === 'codex' ? new CodexRecordCounter(read.codex) : null
-  const source = file.packed ? createReadStream(file.path).pipe(createZstdDecompress()) : createReadStream(file.path, { start: read.offset })
+  // Packed: through `pipeline`, so that a record gone before it is read fails the read, not the
+  // process, and that stopping closes the file as well.
+  const source = file.packed ? unpacked(file.path) : createReadStream(file.path, { start: read.offset })
   let skip = file.packed ? read.offset : 0
   let rest: Buffer = Buffer.alloc(0)
   const started = Date.now()
@@ -211,7 +221,7 @@ export async function readUsageRecord(file: UsageRecordFile, before: UsageRecord
       if (ahead > 0) await new Promise((r) => setTimeout(r, ahead))
     }
   } finally {
-    ;(source as NodeJS.ReadableStream & { destroy?: () => void }).destroy?.()
+    source.destroy()
   }
   if (claude) read.recent = claude.remembered()
   if (codex) read.codex = codex.state()

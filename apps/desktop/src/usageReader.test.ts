@@ -118,6 +118,20 @@ test('Codex: counted when its total moves; packed, it is the same record, read o
   }
 })
 
+test('a packed record gone before it is read fails the read, not the process', async () => {
+  const h = homes()
+  try {
+    const plain = join(h.codex, 'sessions', '2026', '12', '20', `rollout-2026-12-20T09-00-00-${THREAD}.jsonl`)
+    writeFileSync(plain + '.zst', zstdCompressSync(Buffer.from(codexStart)))
+    const [file] = await listUsageRecords({ claude: [], codex: [h.codex] }, 0)
+    assert.equal(file?.packed, true)
+    rmSync(plain + '.zst')
+    await assert.rejects(readUsageRecord(file!, undefined, fast), { code: 'ENOENT' })
+  } finally {
+    h.done()
+  }
+})
+
 test('Codex: unpacked and packed both there, the unpacked one is read', async () => {
   const h = homes()
   try {
