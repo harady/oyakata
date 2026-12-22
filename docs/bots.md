@@ -16,7 +16,7 @@ To make one from scratch, leave **Start from** on **No template** and write the 
 ## Wake a bot on a schedule
 
 1. Choose **Scheduled** in the sidebar, then **New task**.
-2. Next to **Agent**, choose the bot's name instead of an agent (it is the last chip).
+2. Next to **Agent**, open the list and choose the bot's name under its **Bots** heading, instead of an agent.
 3. Write **What to do**, then set **When** (every hour, every day, weekdays, chosen days, cron or manual) and choose **Save**.
 
 At each run the bot gets that text as if a message had come in for it. It wakes after thirty seconds, within its wake and usage limits, and no new session starts.
