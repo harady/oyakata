@@ -10,7 +10,7 @@
 // or the computer slept), it runs once, for the latest one, if that was within a week, and records
 // the older ones as skipped. A run still going when the next is due makes that one skipped too.
 
-import type { LaunchOptions } from './launch.ts'
+import { cleanLaunchOptions, type LaunchOptions } from './launch.ts'
 import type { VendorId } from './index.ts'
 
 export type Schedule =
@@ -320,4 +320,33 @@ export function cleanPrecheck(value: unknown): string | undefined {
 export function addRuns(runs: readonly ScheduledRun[], added: readonly ScheduledRun[]): ScheduledRun[] {
   const all = [...runs, ...added]
   return all.length > SCHEDULED_RUNS_KEPT ? all.slice(-SCHEDULED_RUNS_KEPT) : all
+}
+
+/** A task as saved or as the page gave it, checked; null when it is not one. */
+export function parseTask(value: unknown): ScheduledTask | null {
+  const t = value as Record<string, unknown> | null
+  if (!t || typeof t !== 'object') return null
+  const schedule = parseSchedule(t.schedule)
+  if (!schedule || typeof t.id !== 'string' || !/^[\w-]{1,64}$/.test(t.id)) return null
+  if (typeof t.vendor !== 'string' || typeof t.cwd !== 'string' || !t.cwd || typeof t.prompt !== 'string' || !t.prompt.trim()) return null
+  const botId = typeof t.botId === 'string' && /^[\w-]{1,64}$/.test(t.botId) && t.vendor !== 'shell' ? t.botId : undefined
+  const launch = t.vendor === 'shell' || botId ? undefined : cleanLaunchOptions(t.launch)
+  const catchUpMinutes = cleanCatchUpMinutes(t.catchUpMinutes)
+  return {
+    id: t.id,
+    name: typeof t.name === 'string' && t.name.trim() ? t.name.trim().slice(0, 120) : t.prompt.trim().slice(0, 60),
+    enabled: t.enabled !== false,
+    schedule,
+    vendor: t.vendor as ScheduledTask['vendor'],
+    cwd: t.cwd,
+    prompt: t.prompt.slice(0, 20_000),
+    ...(launch ? { launch } : {}),
+    ...(botId ? { botId } : {}),
+    ...(t.worktree === true && t.background !== true && !botId ? { worktree: true } : {}),
+    ...(t.background === true && t.vendor === 'shell' ? { background: true } : {}),
+    ...(t.reuseSession === true && t.vendor !== 'shell' && t.worktree !== true && !botId ? { reuseSession: true } : {}),
+    ...(cleanPrecheck(t.precheck) ? { precheck: cleanPrecheck(t.precheck) } : {}),
+    ...(catchUpMinutes !== undefined ? { catchUpMinutes } : {}),
+    createdAt: typeof t.createdAt === 'number' ? t.createdAt : Date.now(),
+  }
 }

@@ -169,7 +169,7 @@ function load(): void {
 
 function isEntry(v: unknown): v is BotInboxEntry {
   const e = v as Partial<BotInboxEntry> | null
-  return !!e && typeof e.at === 'number' && (e.kind === 'report' || e.kind === 'mail' || e.kind === 'item' || e.kind === 'schedule') && typeof e.text === 'string'
+  return !!e && typeof e.at === 'number' && (e.kind === 'report' || e.kind === 'mail' || e.kind === 'item' || e.kind === 'schedule' || e.kind === 'pull-request') && typeof e.text === 'string'
 }
 
 function save(): void {
@@ -384,7 +384,7 @@ export async function tick(now = Date.now()): Promise<void> {
     const kNow = owed.length ? keptOf(bot.id) : kept.get(bot.id)
     if (!kNow || kNow.inbox.length + owed.length === 0 || waking.has(bot.id)) continue
     // What the person asked for, or a schedule says is due now.
-    const urgent = [...owed, ...kNow.inbox.filter((e) => e.kind === 'schedule')]
+    const urgent = [...owed, ...kNow.inbox.filter((e) => e.kind === 'schedule' || e.kind === 'pull-request')]
     const decision = botWakeDecision({
       now,
       firstAt: Math.min(...[...kNow.inbox, ...owed].map((e) => e.at)),

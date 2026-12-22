@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addWorkbench, createInitialState, listedWorkbenches, moveWorkbench, parseState, setActiveWorkbench, sleepWorkbench, type AppState } from './index.ts'
+import { addWorkbench, behindMoreWorkbench, createInitialState, setWorkbenchFolded, listedWorkbenches, moveWorkbench, parseState, setActiveWorkbench, sleepWorkbench, type AppState } from './index.ts'
 import { updateSettings } from './settings.ts'
 
 const names = (state: AppState) => listedWorkbenches(state).map((w) => w.name).join(',')
@@ -43,4 +43,24 @@ test('the items added are read back, and data without them reads as before', () 
   for (const w of old.workbenches) delete w.usedAt
   assert.equal(names(parseState(old)!), 'Main,Zeta,Alpha')
   assert.equal(parseState({ ...old, settings: { workbenchSort: 'other' } })!.settings?.workbenchSort, undefined)
+})
+
+test('a workbench put behind "Show more" by hand keeps running, is listed last, and comes back', () => {
+  let state = three()
+  const main = idOf(state, 'Main')
+  state = setWorkbenchFolded(state, main, 5)
+  const tucked = state.workbenches.find((w) => w.id === main)!
+  assert.equal(tucked.foldedAt, 5)
+  assert.equal(tucked.asleep, undefined)
+  assert.equal(behindMoreWorkbench(tucked), true)
+  assert.equal(names(state), 'Zeta,Alpha,Main')
+  // Saved and read back; asked again, nothing changes.
+  assert.equal(names(parseState(JSON.parse(JSON.stringify(state)))!), 'Zeta,Alpha,Main')
+  assert.equal(parseState(JSON.parse(JSON.stringify(state)))!.workbenches.find((w) => w.id === main)!.foldedAt, 5)
+  assert.equal(setWorkbenchFolded(state, main, 5), state)
+  // Brought back to the list.
+  state = setWorkbenchFolded(state, main, null)
+  assert.equal(names(state), 'Main,Zeta,Alpha')
+  assert.equal('foldedAt' in state.workbenches.find((w) => w.id === main)!, false)
+  assert.equal(setWorkbenchFolded(state, main, null), state)
 })

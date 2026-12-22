@@ -140,6 +140,8 @@ export function WorkbenchRowMenu(props: {
   /** Put to sleep already. */
   asleep: boolean
   onSleep: () => void
+  /** Putting it behind "Show more" (or back in the list), its sessions running as before; not offered for one asleep, which is behind it already. */
+  more?: { behind: boolean; toggle: () => void }
   onOpen: () => void
   onRename: () => void
   color: WorkbenchColor | undefined
@@ -188,6 +190,7 @@ export function WorkbenchRowMenu(props: {
             />
           ))}
         </div>
+        {props.more && <MenuItem label={props.more.behind ? t('Return to the list') : t('Move to “Show more”')} onPick={pick(props.more.toggle)} />}
         {/* Not one a window shows: shown, it wakes. Opening it wakes it. */}
         {!props.asleep && (
           <MenuItem label={t('Sleep')} unavailable={props.here || props.elsewhere}

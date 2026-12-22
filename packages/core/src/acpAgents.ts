@@ -1,8 +1,5 @@
-// What differs per agent run over the Agent Client Protocol (acp.ts): how its CLI is started as an
-// ACP agent. Kept small, so the common part stays the same for every agent.
-//
-// Each is run as the user installed it, signed in as they signed it in: the app starts the CLI's
-// own ACP command in the session's folder and never touches its sign-in or its files.
+// What differs per agent run over the Agent Client Protocol (acp.ts), so the common part stays the
+// same for every agent. What one agent needs is in its own file (agents/).
 
 import type { VendorId } from './index.ts'
 import type { AcpSelectOption } from './acp.ts'
@@ -10,35 +7,9 @@ import type { AgentDefaults } from './agentDefaults.ts'
 import { splitAgyModel, type LaunchOptions } from './launch.ts'
 import { isCustomAgentId, vendorById } from './vendors.ts'
 
-/** How each vendor's CLI is started as an ACP agent, with the options chosen for the session. */
-const ACP_COMMANDS: Partial<Record<VendorId, (options?: LaunchOptions) => string[]>> = {
-  copilot: () => ['--acp'],
-  opencode: () => ['acp'],
-  // Kimi Code CLI: `kimi acp` runs it as an ACP agent over stdio, as editors start it.
-  kimi: () => ['acp'],
-  // Qwen Code: `qwen --acp` runs it as an ACP agent over stdio, as editors start it (`--experimental-acp` is its older name).
-  qwen: () => ['--acp'],
-  // Antigravity CLI 1.5.25: `agy acp` ("Start the Agent Client Protocol (ACP) stdio server").
-  // `--dangerously-skip-permissions` auto-approves every tool request. Plan, Accept edits and Auto
-  // are not flags of this command: the session lists them and `session/set_mode` sets one.
-  antigravity: (o) => ['acp', ...(o?.permission === 'bypassPermissions' ? ['--dangerously-skip-permissions'] : [])],
-  // Grok Build 1.0.92: `grok agent stdio` ("Run the agent over stdio"), the way its makers say to
-  // build it into other tools, with its own updates off (`--no-auto-update`, which they ask of a
-  // tool that starts it). `grok agent` takes the model, the effort, and `--always-approve` for a
-  // session that asks nothing; any other permission mode is its own default (it asks).
-  grok: (o) => [
-    '--no-auto-update',
-    'agent',
-    ...(o?.model ? ['-m', o.model] : []),
-    ...(o?.effort ? ['--reasoning-effort', o.effort] : []),
-    ...(o?.permission === 'bypassPermissions' ? ['--always-approve'] : []),
-    'stdio',
-  ],
-}
-
 /** The arguments after the CLI's own command that start it as an ACP agent; null when it is not run so. */
 export function acpAgentArgs(vendor: VendorId, options?: LaunchOptions): readonly string[] | null {
-  return ACP_COMMANDS[vendor]?.(options) ?? (customAcp(vendor) ? [] : null)
+  return vendorById(vendor).chat?.args(options) ?? (customAcp(vendor) ? [] : null)
 }
 
 /** The ACP command line of an agent added in the settings, when it has one (see CustomAgent). */
@@ -67,8 +38,6 @@ export interface AcpStart {
   env?: Readonly<Record<string, string>>
 }
 
-const ACP_STARTS: Partial<Record<VendorId, AcpStart>> = {}
-
 /** The command line an ACP chat runs: the program, its arguments, and what to add to its environment. */
 export interface AcpCommandLine {
   command: string
@@ -85,7 +54,8 @@ export function acpCommandLine(vendor: VendorId, command: string, options?: Laun
   const own = customAcp(vendor)
   if (own) return { command: own, args: [], env: {} }
   const args = acpAgentArgs(vendor, options)
-  return args ? acpCommandLineOf(ACP_STARTS[vendor], vendorById(vendor).command, command, args) : null
+  const known = vendorById(vendor)
+  return args ? acpCommandLineOf(known.chat?.start, known.command, command, args) : null
 }
 
 /** acpCommandLine for one agent's start: its own command is replaced by its ACP program, one set by the user is not. */
@@ -105,6 +75,8 @@ export function acpCommandLineOf(start: AcpStart | undefined, own: string, comma
  */
 export function acpSessionMode(vendor: VendorId, permission?: string): string | null {
   if (vendor === 'grok') return permission === 'plan' ? 'plan' : null
+  const own = vendorById(vendor).chat?.sessionMode
+  if (own) return own(permission)
   if (vendor !== 'antigravity' || !permission || permission === 'bypassPermissions') return null
   if (permission === 'acceptEdits') return 'accept-edits'
   if (permission === 'auto' || permission === 'plan') return permission
@@ -112,17 +84,13 @@ export function acpSessionMode(vendor: VendorId, permission?: string): string | 
 }
 
 /** What a chat says when its agent asks for a sign-in first (ACP's `auth_required`): the agent's own command that signs in. */
-const ACP_SIGN_IN: Partial<Record<VendorId, string>> = {
-  copilot: 'GitHub Copilot is not signed in. Run copilot login in a terminal, then try again.',
-  opencode: 'OpenCode is not signed in. Run opencode auth login in a terminal, then try again.',
-  kimi: 'Kimi Code is not signed in. Run kimi login in a terminal, then try again.',
-  qwen: 'Qwen Code is not signed in. Run qwen in a terminal and use /auth, then try again.',
-  antigravity: 'Antigravity is not signed in. Run agy in a terminal and sign in, then try again.',
-  grok: 'Grok Build is not signed in. Run grok in a terminal and sign in, then try again.',
+export function acpSignInWords(vendor: VendorId): string | undefined {
+  return vendorById(vendor).chat?.signInWords
 }
 
-export function acpSignInWords(vendor: VendorId): string | undefined {
-  return ACP_SIGN_IN[vendor]
+/** What a chat says when its agent could not start for want of set-up done outside the app, from the agent's own error. */
+export function acpSetupWords(vendor: VendorId, error: string): string | undefined {
+  return vendorById(vendor).chat?.setupWords?.(error)
 }
 
 /**
@@ -257,22 +225,10 @@ export function acpLiveModes(vendor: VendorId): readonly string[] {
   return vendor === 'antigravity' ? ['default', 'accept-edits', 'auto', 'plan'] : vendor === 'grok' ? ['agent', 'plan'] : []
 }
 
-/** The permission modes a chat of an ACP agent can really carry; one not listed here carries any. */
-const ACP_PERMISSIONS: Partial<Record<VendorId, readonly string[]>> = {
-  copilot: [], // Keep the CLI’s own approval policy.
-  opencode: [], // Its primary agents are advertised at runtime, independently of permissions.
-  kimi: [], // It keeps its own approval policy; a request is answered in the chat.
-  qwen: [], // It keeps its own approval mode; a request is answered in the chat.
-  // Never asking is its flag, the others a session mode (acpSessionMode); it also asks by default.
-  antigravity: ['acceptEdits', 'auto', 'plan', 'bypassPermissions'],
-  // Grok Build: it asks, plans (a mode), or never asks (its flag).
-  grok: ['default', 'plan', 'bypassPermissions'],
-}
-
 /** Whether a chat of an ACP agent can carry this permission mode (one it cannot is not offered). */
 export function acpCarriesPermission(vendor: VendorId, permission: string): boolean {
   // An agent added in the settings keeps its own approval policy.
-  const carried = customAcp(vendor) ? [] : ACP_PERMISSIONS[vendor]
+  const carried = customAcp(vendor) ? [] : vendorById(vendor).chat?.permissions
   return !carried || carried.includes(permission)
 }
 

@@ -188,7 +188,7 @@ try {
   const fits = await readme.locator('.diff').evaluate((el) => ({ across: el.scrollWidth <= el.clientWidth + 1, page: document.documentElement.scrollWidth <= window.innerWidth, tall: el.getBoundingClientRect().bottom > window.innerHeight * 0.9 }))
   check('a long line is wrapped to the phone, and the diff takes the rest of the screen', fits.across && fits.page && fits.tall, JSON.stringify(fits))
   check('one line number a line', (await readme.locator('.diff-line.ctx').first().locator('.diff-no:visible').count()) === 1 && (await readme.locator('.diff-line.del').first().locator('.diff-no:visible').innerText()) === '3')
-  check('nothing to stage, discard or commit', (await readme.getByRole('button').allInnerTexts()).concat(await list.getByRole('button').allInnerTexts()).every((b) => !/stage|discard|commit/i.test(b)))
+  check('nothing to stage or discard, and the only commit is of all changes at once', (await readme.getByRole('button').allInnerTexts()).concat(await list.getByRole('button').allInnerTexts()).every((b) => !/stage|discard/i.test(b) && (!/commit/i.test(b) || b.trim() === 'Commit all changes')))
   await shot('mobile-changes-3-diff.png')
 
   await phone.goBack().catch(() => {})

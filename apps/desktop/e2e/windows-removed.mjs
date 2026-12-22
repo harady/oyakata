@@ -2,6 +2,10 @@
 // An older published version, with a program running in a shell, updates itself by its Restart button
 // to the newest one, and is then uninstalled as it runs. Unlike windows-installed.mjs, the app uses its
 // everyday folders here: its session host runs from %LOCALAPPDATA%\Oyakata, which a test run does not touch.
+//
+// The session host goes on with the program, unless the newest version says that hosts as old as that
+// one must be replaced (HOST_RENEWAL in src/shared/hostRenewal.ts): then it is replaced once, and the
+// shell starts anew. Which of the two is to happen is read from the sources of the two versions.
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -25,6 +29,17 @@ const version = () => ask(`(Get-Item -LiteralPath '${exe}' -ErrorAction Silently
 const running = () => ask(`Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'Oyakata.exe', 'oyakata-host.exe', 'PING.EXE' -and $_.CommandLine -notlike '*--type=*' } | ForEach-Object { "$($_.Name) $($_.ProcessId)" }`).split(/\r?\n/).filter(Boolean)
 const idOf = (name) => running().find((line) => line.startsWith(`${name} `))
 const runKey = () => ask("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run').'io.github.harady.oyakata'")
+/** The number a version asks of a session host, from its sources; 0 for one from before there was one. */
+async function renewalOf(version) {
+  const [, tag] = /^(\d+\.\d+\.\d+)/.exec(version) ?? []
+  assert(tag, `Not a version: ${version}`)
+  const reply = await fetch(`https://raw.githubusercontent.com/harady/oyakata/v${tag}/apps/desktop/src/shared/hostRenewal.ts`)
+  if (reply.status === 404) return 0
+  assert(reply.ok, `The sources of ${tag} could not be read (${reply.status})`)
+  const [, number] = /export const HOST_RENEWAL = (\d+)/.exec(await reply.text()) ?? []
+  assert(number, `${tag} has no HOST_RENEWAL`)
+  return Number(number)
+}
 async function until(test, reason, seconds = 60) {
   for (const end = Date.now() + seconds * 1000; Date.now() < end; await wait(1000)) if (await test()) return
   throw Error(reason)
@@ -58,12 +73,25 @@ await page.getByRole('button', { name: /Restart/ }).click()
 await until(() => version() && version() !== before && idOf('Oyakata.exe') && idOf('Oyakata.exe') !== app, 'The update was not installed', 120)
 await wait(15000)
 const after = version()
-assert.equal(idOf('oyakata-host.exe'), host, 'The session host did not go on')
-assert.equal(idOf('PING.EXE'), program, 'The program in the shell did not go on')
+const [was, asked] = [await renewalOf(before), await renewalOf(after)]
+const replaced = was < asked
+if (replaced) {
+  const hosts = () => running().filter((line) => line.startsWith('oyakata-host.exe '))
+  const [next] = hosts()
+  assert(next && next !== host, `The session host was not replaced (${was} < ${asked})`)
+  assert(!idOf('PING.EXE'), 'The program of the old shell is still there')
+  await until(() => ask(`(Get-CimInstance Win32_Process -Filter 'ParentProcessId = ${next.split(' ')[1]}').Name`).split(/\r?\n/).some((name) => /^(pwsh|powershell|cmd)\.exe$/i.test(name)), 'The shell did not start anew')
+  await wait(10000)
+  assert.deepEqual(hosts(), [next], 'The session host was replaced more than once, or the old one is still there')
+  assert.equal(readFileSync(join(data, 'logs', 'main.log'), 'utf8').split('Replaced a session host').length - 1, 1, 'The log does not say once that the session host was replaced')
+} else {
+  assert.equal(idOf('oyakata-host.exe'), host, 'The session host did not go on')
+  assert.equal(idOf('PING.EXE'), program, 'The program in the shell did not go on')
+}
 // The updated app is started by the installer through the Windows shell, so it does not inherit this
 // job's environment. The counts file is written as soon as collection starts: a test must not be counted.
 assert(!existsSync(join(data, 'telemetry-counts.json')), 'The updated app collects usage counts')
-console.log(`Updated from ${before} to ${after}; the shell and the program in it went on`)
+console.log(`Updated from ${before} to ${after}; ${replaced ? `the session host was replaced once (${was} < ${asked}) and the shell started anew` : 'the shell and the program in it went on'}`)
 
 assert.equal(run(join(installed, 'Uninstall Oyakata.exe'), ['/S']), 0, 'Uninstaller failed')
 await until(() => !existsSync(exe) && running().length === 0, 'The app or what it ran is still there')

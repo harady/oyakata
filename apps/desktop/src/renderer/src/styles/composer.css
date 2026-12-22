@@ -1,0 +1,84 @@
+.composer-box { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); padding: 6px 6px 6px 10px; }
+.composer-box:focus-within { border-color: var(--focus); }
+.composer-box textarea { flex: 1; border: 0; outline: 0; background: transparent; resize: none; font: inherit; line-height: 1.5; max-height: 200px; padding: 2px 0; field-sizing: content; min-height: 1.5em; }
+/* In a pane it grows with a long message to half the pane's height (see halfPane.ts; no less than on a phone, which has no panes). */
+.pane .composer-box textarea { max-height: max(200px, var(--half-pane, 0px)); }
+.composer-box .send { border-radius: 8px; padding: 2px 10px; font-size: 14px; }
+.composer-box .send:disabled, .composer-box textarea:disabled { opacity: .45; cursor: default; }
+.composer-box .send.stop { font-size: 11px; }
+.codex-follow-ups { list-style: none; padding: 0; margin: 0 0 4px; }
+.codex-follow-ups li { display: flex; gap: 4px; align-items: center; padding: 3px 0; }
+.codex-follow-up-text { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* Keep room for the message. At split-pane widths the actions move below it and can wrap too. */
+.queued-message-row { flex-wrap: wrap; }
+.queued-message-row :is(.chat-sent-text, .codex-follow-up-text, textarea) { flex: 1 1 16ch; min-width: 0; }
+.queued-message-actions { display: flex; flex-wrap: wrap; align-items: center; gap: inherit; max-width: 100%; }
+/* The turn going on, at the end of the conversation: how long, and what the agent is doing now. */
+/* Of a set height: the mark's shapes come from whichever font has each, of different heights, and
+   a row that grew and shrank with them moved the whole conversation by a pixel back and forth. */
+/* The working line's room, kept when it goes (see chat.tsx). */
+.chat-tail { flex: none; min-height: 30px; }
+.chat-working { color: var(--muted); font-size: 12px; margin-top: 4px; margin-bottom: 8px; display: flex; gap: 6px; align-items: center; height: 18px; line-height: 18px; min-width: 0; }
+/* Its shapes are not all as wide: a fixed box keeps the time beside it still. */
+.chat-working-mark { flex: 0 0 auto; display: inline-block; width: 1em; height: 18px; line-height: 18px; text-align: center; overflow: hidden; }
+.chat-working-time { font-variant-numeric: tabular-nums; }
+.chat-working-doing { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+/* Option chips at the bottom right of a pane */
+.pane-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0 4px; padding: 2px 6px 4px; background: var(--panel); min-width: 0; }
+.chip-wrap { min-width: 0; }
+/* The folder and branch take the room the chips leave, and their own line in a narrow pane. */
+.pane-location { flex: 1 1 140px; min-width: 0; display: flex; align-items: center; gap: 10px; padding-left: 4px; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; }
+.pane-location > .loc-chip { border: 0; background: none; color: inherit; font: inherit; padding: 1px 4px; margin: 0 -4px; border-radius: 5px; cursor: pointer; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Short of room, the worktree's name gives way first (the branch often says the same), then the branch; a folder's name keeps 45% of the row, and takes more while there is room. */
+.pane-location > .loc-folder { flex: 1 0 45%; max-width: max-content; }
+.pane-location > .loc-kind { flex-shrink: 0; }
+.pane-location > .loc-tree { flex-shrink: 6; min-width: calc(4ch + 8px); }
+/* A branch with no room for even a few letters is its mark alone: the name wraps below, out of sight. */
+.pane-location > .loc-branch { display: flex; flex-wrap: wrap; column-gap: 4px; align-items: center; height: calc(1lh + 2px); min-width: 19px; }
+.pane-location > .loc-branch > svg { flex: none; height: 1lh; }
+.pane-location .loc-name { flex: 1 1 5ch; min-width: 0; max-width: max-content; overflow: hidden; text-overflow: ellipsis; text-align: start; }
+.loc-menu .menu-search { box-sizing: border-box; width: calc(100% - 8px); margin: 2px 4px 4px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); font: inherit; }
+.loc-menu .menu-scroll { max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; }
+.pane-location > .loc-chip:hover, .pane-location > .loc-chip[aria-expanded='true'] { background: var(--off-soft); color: var(--ink); }
+.options-chip { border: 1px solid transparent; background: transparent; color: var(--muted); border-radius: 6px; padding: 1px 8px; font-size: 12px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.options-chip:hover, .options-chip[aria-expanded='true'] { background: var(--off-soft); border-color: var(--line); color: var(--ink); }
+.pane[data-vendor] .options-chip.permission-chip { color: var(--muted); }
+/* The next start, beside the permission chip, when it differs from the mode the agent runs in. */
+.chip-note { font-size: 11px; color: var(--muted); white-space: nowrap; align-self: center; }
+.options-menu { position: fixed; z-index: 50; width: 260px; max-width: calc(100vw - 16px); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 4px; box-shadow: 0 8px 28px var(--shadow); }
+.options-menu.scrolls { overflow-y: auto; }
+/* Fixed rows stay; the list between them scrolls, so a submenu is never clipped. */
+.options-menu.fits > .menu-list { max-height: calc(var(--room) - 10px); }
+.menu-scroll { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; }
+.options-menu.submenu { position: absolute; right: calc(100% + 6px); bottom: -4px; width: 220px; }
+.submenu-anchor { position: relative; }
+/* A list beside its item (right-click menus): to the right, or to the left when the screen's edge is near. */
+.options-menu.submenu.side { left: 100%; right: auto; top: -4px; bottom: auto; }
+.options-menu.submenu.side.flip { left: auto; right: 100%; }
+.menu-list { display: flex; flex-direction: column; }
+.tab-menu.quick-commands-menu { width: 360px; max-height: calc(100vh - 16px); overflow: auto; }
+.quick-commands-head { padding: 6px 8px; font-size: 12px; font-weight: 600; }
+.quick-command-row { display: flex; align-items: center; gap: 4px; padding-right: 4px; }
+.quick-command-row .menu-item { min-width: 0; flex: 1; }
+.quick-command-row .mi-detail { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quick-command-form { display: grid; gap: 8px; padding: 4px 8px 8px; }
+.quick-command-form label { display: grid; gap: 3px; font-size: 12px; }
+.quick-command-form :is(input, select) { min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); color: var(--ink); }
+.quick-command-buttons { display: flex; justify-content: flex-end; gap: 6px; }
+.menu-list hr { border: 0; border-top: 1px solid var(--line); margin: 4px 6px; }
+.menu-item { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent; border-radius: 6px; padding: 6px 8px; text-align: left; }
+.menu-item:hover, .menu-item:focus-visible { background: var(--off-soft); outline: none; }
+.mi-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mi-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mi-detail { font-size: 11px; color: var(--muted); }
+.mi-hint { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.mi-check { color: var(--accent); font-weight: 800; }
+.mi-arrow { color: var(--muted); }
+.menu-note { margin: 4px 8px 4px; font-size: 11px; color: var(--muted); }
+.palette-input.pane-actions-query { display: block; box-sizing: border-box; width: calc(100% - 12px); margin: 6px; padding: 5px 8px; font-size: 13px; }
+.menu-form { display: flex; flex-direction: column; gap: 8px; padding: 6px; }
+.menu-form label { display: flex; flex-direction: column; gap: 3px; font-weight: 600; }
+.menu-search { margin: 4px 6px; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); font: inherit; }
+.menu-form input { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); font-family: Consolas, monospace; }
+

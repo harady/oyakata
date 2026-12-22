@@ -1,5 +1,19 @@
 // The agents the app knows, kept on their own so the command and its guide can list them
 // without waiting on the rest of the model (that file loads this one).
+import type { AcpChat } from './agents/acpVendor.ts'
+import { antigravity } from './agents/antigravity.ts'
+import { auggie } from './agents/auggie.ts'
+import { cline } from './agents/cline.ts'
+import { copilot } from './agents/copilot.ts'
+import { droid } from './agents/droid.ts'
+import { goose } from './agents/goose.ts'
+import { grok } from './agents/grok.ts'
+import { kilo } from './agents/kilo.ts'
+import { kimi } from './agents/kimi.ts'
+import { kiro } from './agents/kiro.ts'
+import { muse } from './agents/muse.ts'
+import { opencode } from './agents/opencode.ts'
+import { qwen } from './agents/qwen.ts'
 import type { Language } from './settings.ts'
 
 /** The agents Oyakata knows well (status, options, resume), then other well-known CLIs, and a shell. */
@@ -65,6 +79,8 @@ export interface Vendor {
   signIn?: string
   /** For an agent added in the settings: the command line that starts it as an ACP agent, for a chat. */
   acp?: string
+  /** How it runs as a chat over ACP, for an agent with a file of its own in agents/. */
+  chat?: AcpChat
   /**
    * The vendor's own command that installs its CLI, for PowerShell on Windows and a shell
    * elsewhere (one its page does not give is left out). The app types it in a terminal and never presses Enter.
@@ -72,6 +88,7 @@ export interface Vendor {
   install?: { windows?: string; others?: string }
 }
 
+/** In the order the lists show them. An agent run over ACP is in its own file in agents/; the rest are here. */
 export const VENDORS: readonly Vendor[] = [
   // Shown as Claude in either way it runs (a terminal, or chat only through the Agent SDK's
   // stream mode, whose branding guidelines keep the name Claude Code for Anthropic's own product).
@@ -81,44 +98,30 @@ export const VENDORS: readonly Vendor[] = [
   { id: 'codex', label: 'Codex', command: 'codex', setupUrl: 'https://learn.chatgpt.com/docs/codex/cli', setupUrlTranslated: { ja: 'https://learn.chatgpt.com/ja-JP/docs/codex/cli' }, usageUrl: 'https://chatgpt.com/settings/usage?tab=overview', signIn: 'codex login',
     // https://learn.chatgpt.com/docs/codex/cli
     install: { windows: 'powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"', others: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh' } },
-  { id: 'grok', label: 'Grok Build', command: 'grok', setupUrl: 'https://docs.grok.com/build/overview', usageUrl: 'https://grok.com/?_s=usage', signIn: 'grok',
-    // https://docs.grok.com/build/overview
-    install: { windows: 'irm https://x.ai/cli/unified/install.ps1 | iex', others: 'curl -fsSL https://x.ai/cli/unified/install.sh | bash' } },
-  { id: 'antigravity', label: 'Antigravity', command: 'agy', setupUrl: 'https://antigravity.google/docs/getting-started?tab=cli', signIn: 'agy',
-    // https://antigravity.google/docs/getting-started?tab=cli
-    install: { windows: 'irm https://antigravity.google/cli/install.ps1 | iex', others: 'curl -fsSL https://antigravity.google/cli/install.sh | bash' } },
-  { id: 'copilot', label: 'GitHub Copilot', command: 'copilot', extra: true, experimentalChat: true, signIn: 'copilot login',
-    setupUrl: 'https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli',
-    install: { windows: 'winget install GitHub.Copilot', others: 'curl -fsSL https://gh.io/copilot-install | bash' } },
-  { id: 'opencode', label: 'OpenCode', command: 'opencode', extra: true, signIn: 'opencode auth login', setupUrl: 'https://opencode.ai/docs/cli/acp/' },
+  grok,
+  antigravity,
+  copilot,
+  opencode,
   // Its free sign-in moved to Antigravity (listed before the other CLIs); it keeps working with an API key.
   { id: 'gemini', label: 'Gemini CLI', command: 'gemini', extra: true, setupUrl: 'https://github.com/google-gemini/gemini-cli',
     install: { windows: 'npm install -g @google/gemini-cli', others: 'npm install -g @google/gemini-cli' } },
   // Its maker's command-line agent has become Grok Build, so no setup page or install command is
   // offered: this entry is for a `cursor-agent` already here.
   { id: 'cursor', label: 'Cursor CLI', command: 'cursor-agent', extra: true },
-  { id: 'goose', label: 'Goose', command: 'goose', extra: true, setupUrl: 'https://github.com/aaif-goose/goose',
-    install: { others: 'curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | bash' } },
-  { id: 'kilo', label: 'Kilo Code', command: 'kilo', extra: true, setupUrl: 'https://github.com/Kilo-Org/kilocode',
-    install: { windows: 'npm install -g @kilocode/cli', others: 'curl -fsSL https://kilo.ai/cli/install | bash' } },
-  { id: 'qwen', label: 'Qwen Code', command: 'qwen', extra: true, experimentalChat: true, signIn: 'qwen', setupUrl: 'https://github.com/QwenLM/qwen-code',
-    install: { windows: 'irm https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.ps1 | iex', others: 'curl -fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash' } },
-  // Kimi Code CLI replaces the earlier kimi-cli; both start with `kimi`.
-  { id: 'kimi', label: 'Kimi Code', command: 'kimi', extra: true, experimentalChat: true, signIn: 'kimi login', setupUrl: 'https://moonshotai.github.io/kimi-code/en/guides/getting-started.html',
-    install: { windows: 'irm https://code.kimi.com/kimi-code/install.ps1 | iex', others: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash' } },
+  goose,
+  kilo,
+  qwen,
+  kimi,
   { id: 'amp', label: 'Amp', command: 'amp', extra: true },
   { id: 'aider', label: 'Aider', command: 'aider', extra: true, setupUrl: 'https://aider.chat/docs/install.html',
     install: { windows: 'powershell -ExecutionPolicy ByPass -c "irm https://aider.chat/install.ps1 | iex"', others: 'curl -LsSf https://aider.chat/install.sh | sh' } },
   { id: 'crush', label: 'Crush', command: 'crush', extra: true, setupUrl: 'https://github.com/charmbracelet/crush',
     install: { windows: 'winget install charmbracelet.crush', others: 'npm install -g @charmland/crush' } },
-  { id: 'cline', label: 'Cline', command: 'cline', extra: true, setupUrl: 'https://github.com/cline/cline',
-    install: { windows: 'npm install -g cline', others: 'npm install -g cline' } },
-  { id: 'droid', label: 'Droid', command: 'droid', extra: true, setupUrl: 'https://github.com/Factory-AI/factory',
-    install: { windows: 'irm https://app.factory.ai/cli/windows | iex', others: 'curl -fsSL https://app.factory.ai/cli | sh' } },
-  { id: 'kiro', label: 'Kiro', command: 'kiro-cli chat --tui', extra: true, setupUrl: 'https://kiro.dev/docs/getting-started/installation/',
-    install: { others: 'curl -fsSL https://cli.kiro.dev/install | bash' } },
-  { id: 'auggie', label: 'Auggie', command: 'auggie', extra: true },
-  { id: 'muse', label: 'Muse Code', command: 'muse', extra: true },
+  cline,
+  droid,
+  kiro,
+  auggie,
+  muse,
   // https://pi.dev/docs/latest/quickstart
   { id: 'pi', label: 'Pi', command: 'pi', extra: true },
   // https://docs.mistral.ai/vibe/code/cli/install-setup

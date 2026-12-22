@@ -236,6 +236,25 @@ export function commitStagedChanges(folder: unknown, revision: unknown, message:
   })
 }
 
+/** Stages the given changed files (every path of them, a moved file's old one too) and commits them as one (the hooks run as they do for any commit). */
+export function commitEverything(folder: unknown, message: unknown, paths: readonly string[]): Promise<PublishResult> {
+  if (typeof message !== 'string' || !message.trim() || message.includes('\0') || message.length > 16000) {
+    return Promise.resolve(failed('Write a commit message.'))
+  }
+  return inCheckout(folder, async (repo): Promise<PublishResult> => {
+    const state = await snapshot(repo)
+    if (!state || state.occupied) return stale()
+    // Only the files that were looked at, each as itself: a file written since is not taken in unseen.
+    const staged = await writeGit(repo, ['add', '-A', '--', ...paths.map((p) => `:(top,literal)${p}`)])
+    if (!staged.ok) return failed('Git could not stage the changes.')
+    const index = await stagedOf(repo)
+    if (!index || index.files.length !== new Set(index.files).size || index.files.some((f) => !paths.includes(f)) || paths.some((p) => !index.files.includes(p))) {
+      return failed('What is staged is not what was shown, so nothing was committed. Look at the changes on the computer.')
+    }
+    return commitIndex(repo, message, false)
+  })
+}
+
 async function commitIndex(repo: Repo, message: string, amend: boolean): Promise<PublishResult> {
   // Keep the configured hooks and pass no paths, so unstaged edits stay outside the commit.
   const args = ['commit', ...(amend ? ['--amend'] : [])]

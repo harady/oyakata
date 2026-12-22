@@ -11,6 +11,7 @@
 
 import { execFileHidden } from '../shared/hiddenChild.ts'
 import type { PhoneChangesAnswer } from './phoneChanges'
+import type { PhoneCommitResult } from './phoneCommit'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
@@ -24,11 +25,15 @@ import {
   mobileFileProblem,
   isMobileTerminalLine,
   mobileDeviceName,
+  parseMobileDevices,
+  PUSH_PER_DEVICE,
+  type StoredMobileDevice,
   renamedMobileDevice,
   newVapidKeys,
   parseMobileAct,
   parseMobileAnswer,
   parseItemAnswer,
+  parseMobileCommit,
   parseMobileFileAsk,
   parseMobilePathAsk,
   parseMobileStart,
@@ -56,20 +61,7 @@ import type { MobileDevice, MobilePairing, MobileStatus, TailscaleState } from '
 import { readJsonKeepingUnreadable, renameSyncInTime } from './fileInPlace.ts'
 import { pastedImageExtension, saveAttachment, saveFileAttachment } from './attachments.ts'
 
-interface Device {
-  id: string
-  name: string
-  /** The person typed this name: what the phone calls itself does not replace it. */
-  named?: true
-  tokenHash: string
-  createdAt: number
-  lastSeenAt?: number
-  /** Where to tell this phone that an agent needs the person: one for each address its page was opened at (at home, through the relay). */
-  push?: PushSubscriptionInfo[]
-}
-
-/** The most subscriptions a phone keeps; a new one beyond them takes the place of the oldest. */
-const PUSH_PER_DEVICE = 4
+type Device = StoredMobileDevice
 
 let server: Server | null = null
 let listening = { port: 0, error: '' }
@@ -118,6 +110,8 @@ export interface MobileHooks {
   composerList(sessionId: string, kind: 'commands' | 'files' | 'quick-commands'): Promise<unknown[]>
   /** What a session's folder has changed, or the diff of one file of it, to read (see phoneChanges.ts). */
   changes(sessionId: string, file?: MobileFileAsk): Promise<PhoneChangesAnswer>
+  /** All that a session's folder has changed, committed as one (see phoneCommit.ts), when it is still what the phone was shown (`stamp`). */
+  commit(sessionId: string, message: string, stamp: string): Promise<PhoneCommitResult>
   /** One folder of a session's folder (`path` from its top), or null when it cannot be read; to read only (see phoneFiles.ts). */
   readFolder(sessionId: string, path: string): Promise<MobileFolder | null>
   /** One file of a session's folder, as text or a picture. */
@@ -188,26 +182,7 @@ const token = () => randomBytes(32).toString('base64url')
 
 function loadDevices(): void {
   try {
-    const raw = readJsonKeepingUnreadable(devicesFile)
-    devices = Array.isArray(raw)
-      ? raw.flatMap((d): Device[] => {
-          const x = d as Partial<Device>
-          const push = Array.isArray(x.push) ? x.push.flatMap((p) => subscriptionOf(p) ?? []).slice(-PUSH_PER_DEVICE) : []
-          return typeof x.id === 'string' && typeof x.tokenHash === 'string' && typeof x.createdAt === 'number'
-            ? [
-                {
-                  id: x.id,
-                  name: mobileDeviceName(x.name),
-                  ...(x.named === true ? { named: true as const } : {}),
-                  tokenHash: x.tokenHash,
-                  createdAt: x.createdAt,
-                  ...(typeof x.lastSeenAt === 'number' ? { lastSeenAt: x.lastSeenAt } : {}),
-                  ...(push.length ? { push } : {}),
-                },
-              ]
-            : []
-        })
-      : []
+    devices = parseMobileDevices(readJsonKeepingUnreadable(devicesFile), subscriptionOf)
   } catch {
     devices = []
   }
@@ -567,6 +542,13 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const path = parseMobilePathAsk(query, asksFile)
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId) || path === null) return send(res, 400, { error: 'Not something a phone can ask.' })
     return send(res, 200, asksFile ? { file: await hooks.readFile(sessionId, path) } : { folder: await hooks.readFolder(sessionId, path) })
+  }
+  if (req.method === 'POST' && url === '/api/commit' && hooks) {
+    const body = (await bodyFrom(device, req, 64 * 1024)) as { session?: unknown } | null
+    const sessionId = typeof body?.session === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(body.session) ? body.session : ''
+    const asked = parseMobileCommit(body)
+    if (!sessionId || !asked) return send(res, 400, { error: 'Not something a phone can ask.' })
+    return send(res, 200, await hooks.commit(sessionId, asked.message, asked.stamp))
   }
   if (req.method === 'GET' && url === '/api/changes' && hooks) {
     const query = new URL(req.url ?? '/', 'http://phone').searchParams

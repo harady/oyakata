@@ -91,6 +91,7 @@ import { startScheduledTasks } from './scheduledTasks'
 import { allItems, answerKeptItem, cancelBotItems, itemAnswerSent, itemAnswerStarting, itemsSessionStartedWork, keptItemsGiven, onItemsChanged, seeKeptItem, startItems } from './items'
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
 import { botWakesRemoved, startBotWakes, tellBot } from './botWakes'
+import { pullRequestWatchesRemoved, startPullRequestWatches } from './pullRequestWatching'
 import { lookAroundOnce, stopLookAround } from './lookAround'
 import { stopMemoryTidy, tidyMemoryOnce } from './memoryTidy'
 import { agentInstalled } from './agentPresence'
@@ -99,6 +100,7 @@ import { initRelay, relayAfterSleep, relayPhonesChanged, relayStatus, setRelay }
 import { keepWindowsAway, windowsToOpen } from './windowPlace'
 import { OPENED_AT_LOGIN_ARG, openedAtLogin } from './openAtLogin'
 import { phoneChanges } from './phoneChanges'
+import { phoneCommit } from './phoneCommit'
 import { phoneFile, phoneFolder } from './phoneFiles'
 import { startTray } from './tray'
 import { startUpdater } from './updater'
@@ -859,6 +861,10 @@ app.whenReady().then(async () => {
         const session = sessionById(sessionId)
         return phoneChanges(session?.cwd, file, session?.worktree)
       },
+      commit: async (sessionId, message, stamp) => {
+        const session = sessionById(sessionId)
+        return session && !session.archived && !session.draft ? phoneCommit(session.cwd, stamp, message) : { ok: false, why: 'none' }
+      },
       readFolder: async (sessionId, path) => {
         const session = sessionById(sessionId)
         return session && !session.archived ? phoneFolder(session.cwd, path) : null
@@ -959,6 +965,10 @@ app.whenReady().then(async () => {
   onBotRemoved(botWakesRemoved)
   restoreBotWatches(join(app.getPath('userData'), 'bot-watches.json'))
   onBotRemoved(botWatchesRemoved)
+  // The pull requests bots asked to be woken for are looked at while there are any (see pullRequestWatches.ts).
+  startPullRequestWatches(join(app.getPath('userData'), 'pull-request-watches.json'), (id) => listBots().some((b) => b.id === id),
+    (botId, text) => tellBot(botId, { kind: 'pull-request', fromTitle: 'Pull request', text }))
+  onBotRemoved(pullRequestWatchesRemoved)
   onBotRemoved(stopLookAround)
   onBotRemoved(stopMemoryTidy)
   onWorkStarted(itemsSessionStartedWork)
