@@ -1097,6 +1097,8 @@ export interface OyakataApi {
   notePrompt(sessionId: string, source: TurnSource): void
   setUnread(sessionId: string, on: boolean, agentStart?: boolean): void
   clearUnread(): void
+  /** Whether this window shows Your turn, where an item's question is: the computer does not tell of one the person can see. */
+  turnShown(on: boolean): void
   /** The unread marks and each session's last activity, as the main process keeps them, on each change. */
   onAttention(listener: (marks: AttentionMarks) => void): () => void
   onSessionAnnouncements(listener: (changes: SessionAnnouncement[]) => void): () => void

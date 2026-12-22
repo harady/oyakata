@@ -102,10 +102,17 @@ try {
   await oyakata('item', 'add', 'Release 1.2')
   const asked = await oyakata('item', 'ask', '1', 'Publish today?', '--choice', 'Yes', '--choice', 'After the review', '--recommend', '2', '--detail', 'The checks passed; one review is open.')
   check('the question is asked', asked.ok, asked.message)
+  // Out of sight, the computer says so as it does for a session that needs the person; clicked, it opens Your turn.
+  const told = () => app.evaluate(() => globalThis.oyakataTestNotifications ?? [])
+  check('the computer is told of the question, as for a session that needs the person', await until(async () => (await told()).some((n) => n.title === 'Release 1.2 - asks you' && n.body === 'Publish today?' && n.sessionId === 'item:1')), JSON.stringify(await told()))
   check('an item’s question is counted in Your turn', await until(async () => (await turn.count()) === 1 && (await turn.innerText()).includes('1')), await turn.innerText().catch(() => 'none'))
 
-  await turn.click()
+  // The notification, clicked, opens Your turn with the question.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('notify:clicked', 'item:1'))
   const box = page.getByRole('dialog', { name: 'Your turn' })
+  check('clicking the notification opens Your turn', await box.waitFor({ timeout: 5000 }).then(() => true, () => false))
+  await page.keyboard.press('Escape')
+  await turn.click()
   const row = box.locator('.turn-list > li').first()
   check('it shows as the item, with the session that asked', await until(async () => (await row.locator('.turn-title').innerText()) === 'Release 1.2' && (await row.locator('.turn-meta').innerText()).includes('Release lead')), await row.innerText().catch(() => ''))
   check('with its question and what was added', (await box.locator('.item-question').innerText()) === 'Publish today?' && (await box.locator('.item-detail').innerText()).includes('one review is open'))
@@ -132,6 +139,15 @@ try {
   check('and is kept on the item', await until(() => items()[0]?.answer?.text === 'Neither: start with the breaking change'))
 
   // A question taken back by its session (the item moved on) is no longer offered.
+  // With Your turn open in front, the question is in sight: the computer says nothing more.
+  await page.keyboard.press('Control+Enter')
+  check('Your turn opens from the keyboard', await box.waitFor({ timeout: 5000 }).then(() => true, () => false))
+  const toldBefore = (await told()).length
+  await oyakata('item', 'ask', '1', 'Sign it first?', '--choice', 'Yes', '--choice', 'No')
+  check('the question is in sight', await box.locator('.item-question', { hasText: 'Sign it first?' }).waitFor({ timeout: 5000 }).then(() => true, () => false))
+  await new Promise((r) => setTimeout(r, 1000))
+  check('and the computer does not tell of it', (await told()).length === toldBefore, JSON.stringify((await told()).slice(toldBefore)))
+  await page.keyboard.press('Escape')
   await oyakata('item', 'ask', '1', 'Tag it now?', '--choice', 'Yes', '--choice', 'No')
   check('a new question shows again', await until(async () => (await turn.count()) === 1))
   await oyakata('item', 'set', '1', '--waiting', 'the tag to be signed')

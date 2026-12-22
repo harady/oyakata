@@ -68,6 +68,24 @@ export function inFront(w: BrowserWindow): boolean {
   return !w.isDestroyed() && w.isVisible() && !w.isMinimized() && (hiddenWindow || w.isFocused())
 }
 
+/** The windows whose page shows Your turn now. */
+const turnShown = new Set<BrowserWindow>()
+
+/** A page says it shows (or no longer shows) Your turn. */
+export function setTurnShown(w: BrowserWindow, on: boolean): void {
+  if (on) turnShown.add(w)
+  else turnShown.delete(w)
+}
+
+/** Whether the person has Your turn in front of them: shown, in a window that is in front. */
+export function turnInFront(): boolean {
+  for (const w of turnShown) {
+    if (w.isDestroyed()) turnShown.delete(w)
+    else if (inFront(w)) return true
+  }
+  return false
+}
+
 /** A detached terminal leaves a button in the opener's pane. An open chat still shows the session. */
 export function workbenchShowsSession(w: AppWindow, id: string): boolean {
   return w.shown.has(id) && (terminalWindows.get(id)?.opener !== w.pageId || w.chats.includes(id))

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { attentionMarks, delegated, goalChanged, notePrompt, noteState, noteStatus, seen, startAttention, turnEndedAt } from './main/attention.ts'
+import { attentionMarks, delegated, goalChanged, notePrompt, noteState, noteStatus, notifyItemAsk, seen, startAttention, turnEndedAt } from './main/attention.ts'
 
 test('session announcements batch changes once, even with notifications off, and repeat for a new turn', ({ mock }) => {
   mock.timers.enable({ apis: ['setTimeout'] })
@@ -207,3 +207,28 @@ test('the end of the person\'s turn is kept while unread, whatever another agent
   assert.equal(turnEndedAt('untimed'), undefined)
 })
 
+
+test('an item\'s question is told the way a session that needs the person is, and not while Your turn is in front', () => {
+  const told: string[] = []
+  let front = false
+  startAttention({
+    looking: () => false, changed: () => {}, language: () => 'en', turnShown: () => front,
+    notify: (note) => told.push(`${note.sessionId} ${note.title} | ${note.body}`), sound: () => told.push('sound'),
+  })
+  const sessions = [{ id: 'quiet', vendor: 'claude', cwd: '/code/quiet' }, { id: 'loud', vendor: 'claude', cwd: '/code/loud' }]
+  noteState({ sessions, settings: { repositoryPreferences: [{ folder: '/code/quiet', muted: true }] } })
+  notifyItemAsk({ n: 3, title: 'Release', question: 'Publish today?', askedBy: 'loud' })
+  assert.deepEqual(told.splice(0), ['item:3 Release - asks you | Publish today?'])
+  notifyItemAsk({ n: 4, title: 'Docs', question: 'Merge?', askedBy: 'quiet' })
+  assert.deepEqual(told.splice(0), [], 'a muted project is left alone')
+  front = true
+  notifyItemAsk({ n: 5, title: 'Docs', question: 'Merge?', askedBy: 'loud' })
+  assert.deepEqual(told.splice(0), [], 'Your turn in front shows it')
+  front = false
+  noteState({ sessions, settings: { notifyNeedsYou: 'sound' } })
+  notifyItemAsk({ n: 6, title: 'Docs', question: 'Merge?', askedBy: 'loud' })
+  assert.deepEqual(told.splice(0), ['sound'], 'the chosen sound, as for a session')
+  noteState({ sessions, settings: { notifyNeedsYou: false } })
+  notifyItemAsk({ n: 7, title: 'Docs', question: 'Merge?' })
+  assert.deepEqual(told.splice(0), [], 'switched off')
+})
