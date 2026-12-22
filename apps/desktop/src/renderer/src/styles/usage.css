@@ -1,0 +1,90 @@
+/* Usage bar along the bottom left of the window. */
+.usage-bar { position: relative; display: flex; justify-content: flex-start; align-items: center; gap: 8px; min-height: 24px; padding: 0 8px; border-top: 1px solid var(--line); background: var(--side); font-size: 11px; container-type: inline-size; }
+.usage-summary { display: flex; align-items: center; gap: 14px; min-width: 0; border: 0; background: transparent; padding: 2px 6px; border-radius: 5px; color: var(--muted); font-size: 11px; }
+.usage-summary:hover, .usage-summary.on { background: var(--panel); color: var(--ink); }
+.options-menu.usage-menu { position: absolute; bottom: calc(100% + 4px); }
+.usage-vendor { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.usage-vendor[data-vendor='claude'] { --agent: var(--v-claude); }
+.usage-vendor[data-vendor='codex'], .usage-card[data-vendor='codex'] { --agent: var(--v-codex); }
+.usage-card[data-vendor='claude'] { --agent: var(--v-claude); }
+.usage-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--agent, var(--muted)); flex: 0 0 auto; }
+.usage-name { font-weight: 600; color: var(--ink); }
+.usage-account { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.usage-summary.many { flex-wrap: wrap; row-gap: 0; }
+.usage-win { display: flex; align-items: center; gap: 4px; }
+.usage-win.stale, .usage-row.stale { opacity: .55; }
+.usage-win-label { color: var(--muted); }
+.usage-note { color: var(--muted); font-style: italic; }
+.usage-bar > .chip-wrap { margin-left: auto; }
+.options-chip.keep-awake { font-size: 11px; padding: 1px 6px; }
+.options-chip.keep-awake.active { color: var(--ink); }
+.usage-meter { position: relative; display: inline-block; width: 120px; height: 6px; border-radius: 3px; background: var(--line); }
+.usage-meter.small { width: 34px; height: 5px; }
+.usage-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--agent, var(--accent)); }
+.usage-meter.lv-warn > .usage-fill { background: var(--warn); }
+.usage-meter.lv-high > .usage-fill { background: var(--ask); }
+/* Where the window's time has got to: a thin tick over the bar, the bar cut either side of it. */
+.usage-tick { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); box-shadow: 0 0 0 1px var(--usage-gap, var(--side)); }
+.usage-panel { --usage-gap: var(--panel); }
+.usage-pct { font-variant-numeric: tabular-nums; color: var(--ink); }
+.usage-pct.lv-warn { color: var(--warn); font-weight: 700; }
+.usage-pct.lv-high { color: var(--ask); font-weight: 700; }
+/* Narrow windows: the small meters go first, then every window but the fullest. */
+@container (max-width: 620px) { .usage-meter.small { display: none; } }
+@container (max-width: 460px) { .usage-win:not(.top) { display: none; } .usage-vendor:not([data-vendor='antigravity']) .usage-win-label { display: none; } }
+.usage-panel { position: absolute; left: 8px; bottom: calc(100% + 4px); z-index: 50; width: 380px; max-width: calc(100vw - 16px); max-height: calc(100vh - 48px); overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px 10px; box-shadow: 0 8px 28px var(--shadow); font-size: 12px; }
+.usage-panel-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.usage-panel-head strong { flex: 1; }
+.usage-switch { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.usage-switch button { border: 0; background: var(--field); padding: 1px 8px; font-size: 12px; color: var(--muted); }
+.usage-switch button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.usage-card { border-top: 1px solid var(--line); padding: 8px 0 2px; }
+.usage-card-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+/* The usage breakdown by session: its entry at the foot of the usage panel, and the dialog it opens. */
+.usage-breakdown-open { display: flex; width: 100%; align-items: center; justify-content: space-between; margin-top: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: var(--text); font-size: 12px; text-align: left; }
+.usage-breakdown-open:hover { border-color: var(--accent); }
+.modal.usage-breakdown { width: min(900px, calc(100vw - 32px)); max-height: 85vh; display: flex; flex-direction: column; overflow: hidden; font-size: 12px; }
+.modal.usage-breakdown:focus { outline: none; }
+.usage-breakdown .modal-head { gap: 10px; }
+.usage-breakdown .modal-head h1 { flex: 1; min-width: 0; font-size: 16px; }
+.usage-breakdown-note, .usage-breakdown-foot { color: var(--muted); margin: 4px 0 8px; }
+.usage-breakdown-foot { margin: 8px 0 0; }
+.usage-breakdown-foot + .usage-breakdown-foot { margin-top: 2px; }
+.usage-breakdown-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.usage-breakdown-reading { color: var(--muted); }
+.usage-breakdown-total { margin-left: auto; font-weight: 600; }
+.usage-breakdown-table { overflow-y: auto; min-height: 0; flex: 1; }
+.usage-breakdown-row { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(80px, 1.4fr) 140px 70px 90px; align-items: center; gap: 12px; padding: 7px 6px; border-top: 1px solid var(--line); }
+.usage-breakdown-row.head { color: var(--muted); border-top: 0; position: sticky; top: 0; background: var(--panel); }
+.usage-breakdown-row.opens { cursor: pointer; }
+.usage-breakdown-row.opens:hover, .usage-breakdown-row.opens:focus-visible { background: var(--accent-soft); }
+.usage-breakdown-row .num { text-align: right; font-variant-numeric: tabular-nums; }
+.usage-breakdown-row .usage-meter { width: 100%; }
+.usage-breakdown-name { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.usage-breakdown-name > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.usage-breakdown-name .label, .usage-breakdown-name .detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.usage-breakdown-name .detail { color: var(--muted); }
+.usage-breakdown-unpriced { color: var(--muted); }
+.usage-breakdown-part { color: var(--muted); margin-left: 2px; }
+.usage-breakdown-empty { color: var(--muted); padding: 12px 6px; }
+.usage-plan { border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; font-size: 11px; color: var(--muted); }
+.usage-read { margin-left: auto; color: var(--muted); font-size: 11px; }
+.usage-page { border: 0; background: none; padding: 0 4px; border-radius: 4px; color: var(--muted); cursor: pointer; }
+.usage-page:hover { color: var(--ink); background: var(--line); }
+.usage-row { display: grid; grid-template-columns: 112px 1fr 74px; align-items: center; column-gap: 8px; row-gap: 1px; padding: 3px 0; }
+/* A window's name, and when it resets on a line of its own under its meter, never broken. */
+.usage-row-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.usage-row .usage-meter { width: 100%; }
+.usage-row-label { color: var(--muted); }
+.usage-reset { grid-column: 2 / -1; color: var(--muted); font-size: 11px; text-align: right; white-space: nowrap; }
+.usage-state { margin: 2px 0 4px; color: var(--muted); }
+/* A narrow pane: the header keeps its buttons whole and drops the folder name and long labels first. */
+.pane-head { container-type: inline-size; }
+.pane-head .chip-wrap { flex-shrink: 0; }
+.label-short { display: none; }
+@container (max-width: 640px) {
+  .pane-head .p-folder { display: none; }
+  .pane-head .label-long { display: none; }
+  .pane-head .label-short { display: inline; }
+}
+
