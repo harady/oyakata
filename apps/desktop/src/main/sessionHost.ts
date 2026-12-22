@@ -23,6 +23,7 @@ import { awakeTimeout } from '../shared/awakeTimer'
 import { randomBytes } from 'node:crypto'
 import { readFileSync, rmSync } from 'node:fs'
 import { connect, type Socket } from 'node:net'
+import type { Duplex } from 'node:stream'
 import { dirname, join, relative, sep } from 'node:path'
 import * as pty from 'node-pty'
 import { AGENT_ENDED_MARK, type CliReply } from '@oyakata/core'
@@ -30,6 +31,8 @@ import type { AgentEvent, StatusSource, TerminalSize } from '../shared/api'
 import type { PermissionHolder } from '../host/hookServer'
 import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
 import { whyReplaced } from '../shared/hostRenewal'
+import { CLI_FROM_MACHINE, openMachineHost } from './machineHost'
+import type { Machine } from './machineStart'
 import { copyHostFiles, copyOf, hostPipePath, pruneHostFiles, pruneHostSockets, runtimeFolder, type HostRuntime } from './hostFiles'
 import { hideInLog } from './appLog'
 import { StatusTracker, type TrackedStatus } from '../shared/statusTracker'
@@ -327,7 +330,7 @@ class HostConnection {
   })
 
   constructor(
-    private readonly socket: Socket,
+    private readonly socket: Duplex,
     found: HostTerminal[],
     /** The host's hooks' endpoint, if it runs one. */
     readonly hooks: HostHooks | null,
@@ -338,6 +341,8 @@ class HostConnection {
     readonly reads: boolean,
     /** Told once it has closed, with the sessions whose terminals were not taken up yet. */
     private readonly onClose: (untaken: string[]) => void,
+    /** The machine it runs on, as `wsl:<name>` or `ssh:<name>`; null for this computer's. */
+    readonly machine: string | null = null,
   ) {
     for (const t of found) if (typeof t?.id === 'string' && typeof t.pid === 'number') this.found.set(t.id, t)
     // Told once the app has its listener on (it connects before it asks for anything).
@@ -500,6 +505,11 @@ class HostConnection {
       }
       case 'cli': {
         const rid = m.rid
+        // Not from another machine yet: what a session there may ask for is not decided.
+        if (this.machine) {
+          this.send({ t: 'cli-answer', rid, reply: { ok: false, message: CLI_FROM_MACHINE } })
+          return
+        }
         const asked = hookHandlers && typeof m.sessionId === 'string' ? hookHandlers.cli(m.payload, m.sessionId) : Promise.resolve<CliReply>({ ok: false, message: 'oyakata: the app cannot take this request' })
         void asked
           .catch((err: unknown): CliReply => ({ ok: false, message: `oyakata: ${err instanceof Error ? err.message : String(err)}` }))
@@ -796,6 +806,34 @@ function connectionOn(socket: Socket, hello: Extract<FromHost, { t: 'hello' }>):
   // How its sessions share the computer, as the settings say now (see sessionCpu.ts).
   c.send({ t: 'cpu', ...cpuShare() })
   return c
+}
+
+/** The session hosts of other machines (see machineHost.ts), by machine. */
+const machineHosts = new Map<string, HostConnection>()
+
+/**
+ * The session host on another machine, reached through its connect (`command`, started there; see
+ * machineHost.ts). One for each machine, kept till it closes. What it says it runs is told as this
+ * computer's host's is. It is given no hooks' address here (its sessions' hooks are its own), and
+ * no share of this computer's processors. Null, with why, when it does not answer.
+ */
+export async function connectToMachine(machine: Machine, command: readonly string[], own: { fingerprint: string }): Promise<{ ok: true } | { ok: false; error: string }> {
+  const key = `${machine.kind}:${machine.name}`
+  const now = machineHosts.get(key)
+  if (now && !now.closed) return { ok: true }
+  const opened = await openMachineHost(machine, command, own)
+  if ('error' in opened) return { ok: false, error: opened.error }
+  const { stream, hello, run } = opened
+  const c = new HostConnection(stream, hello.terminals ?? [], null, hello.keepsStatus === true, hello.shellAfter === true, hello.reads === true, (untaken) => {
+    if (machineHosts.get(key) === c) machineHosts.delete(key)
+    run.stop()
+    console.warn(`The session host on ${key} went`)
+    for (const id of untaken) foundStatusListener?.(id, { status: 'exited', source: 'none' })
+  }, key)
+  machineHosts.set(key, c)
+  // Its connect ended (the machine shut down, the network went): so did the connection.
+  void run.ended.then(() => stream.destroy())
+  return { ok: true }
 }
 
 // The settings changed: the host changes its sessions at once.

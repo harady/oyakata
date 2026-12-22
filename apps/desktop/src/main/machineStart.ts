@@ -1,0 +1,65 @@
+// One command started on another machine: a distribution of WSL on this computer, or a computer
+// reached over SSH. What it reads and prints is its standard input and output here, as if it ran
+// here: the session host of that machine is spoken to through them (see sessionHost.ts). How it
+// is started is the only thing that differs between WSL and SSH.
+
+import type { ChildProcess } from 'node:child_process'
+import type { Readable, Writable } from 'node:stream'
+import { usableMachineName, type Machine } from '@oyakata/core'
+import { spawnHidden } from '../shared/hiddenChild'
+
+export type { Machine }
+
+/** A command running on another machine. */
+export interface MachineCommand {
+  input: Writable
+  output: Readable
+  errors: Readable
+  /** Once it has ended: its exit code (null when it was stopped), and why it could not start, if so. */
+  ended: Promise<{ code: number | null; why?: string }>
+  stop(): void
+}
+
+/** A word as a POSIX shell reads it: in single quotes, and a single quote in it as '\''. */
+export function shellWord(word: string): string {
+  return /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`
+}
+
+/**
+ * The program that starts `command` on `machine`, and its arguments. WSL runs it as it is, with no
+ * shell (`--exec`). SSH gives the remote computer's shell one line, every word quoted for it; it
+ * never asks anything (BatchMode: a key or agent must be set up already), and says when the other
+ * side has gone quiet.
+ */
+export function machineArgs(machine: Machine, command: readonly string[]): { file: string; args: string[] } {
+  if (!command.length) throw new Error('No command to start')
+  // Never read as one of the program's options, nor as more than one word.
+  if (!usableMachineName(machine.name)) throw new Error('Not a name of a machine')
+  if (machine.kind === 'wsl') return { file: 'wsl.exe', args: ['-d', machine.name, '--exec', ...command] }
+  return {
+    file: 'ssh',
+    args: ['-T', '-o', 'BatchMode=yes', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4', '--', machine.name, command.map(shellWord).join(' ')],
+  }
+}
+
+/** Starts `command` on `machine` (see machineArgs). */
+export function startOn(
+  machine: Machine, command: readonly string[],
+  spawn: (file: string, args: readonly string[]) => ChildProcess = (file, args) => spawnHidden(file, args, { stdio: ['pipe', 'pipe', 'pipe'] }),
+): MachineCommand {
+  const { file, args } = machineArgs(machine, command)
+  const child = spawn(file, args)
+  const ended = new Promise<{ code: number | null; why?: string }>((done) => {
+    child.once('error', (e) => done({ code: null, why: e.message }))
+    child.once('exit', (code) => done({ code }))
+  })
+  return {
+    input: child.stdin!,
+    output: child.stdout!,
+    errors: child.stderr!,
+    ended,
+    stop: () => {
+      if (child.exitCode === null && child.signalCode === null) child.kill()
+    },
+  }
+}
