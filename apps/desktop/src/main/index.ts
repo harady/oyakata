@@ -90,7 +90,7 @@ import { codexTurnEnded, startUsage, usageOf } from './usage'
 import { startScheduledTasks } from './scheduledTasks'
 import { allItems, answerKeptItem, cancelBotItems, itemAnswerSent, itemAnswerStarting, itemsSessionStartedWork, keptItemsGiven, onItemsChanged, seeKeptItem, startItems } from './items'
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
-import { botWakesRemoved, startBotWakes } from './botWakes'
+import { botWakesRemoved, startBotWakes, tellBot } from './botWakes'
 import { lookAroundOnce, stopLookAround } from './lookAround'
 import { agentInstalled } from './agentPresence'
 import { initMobile, mobileApproval, mobileChanged, mobilePaired, mobilePush, mobilePushItem, mobileStatus, startMobile } from './mobile'
@@ -953,7 +953,7 @@ app.whenReady().then(async () => {
   // Each page is told when the tasks or their runs change.
   startScheduledTasks(app.getPath('userData'), startScheduledRun, (sessionId) => workingNow.has(sessionId), () => {
     send('scheduled:changed')
-  })
+  }, (botId, taskName, prompt) => tellBot(botId, { kind: 'schedule', fromTitle: taskName, text: prompt }))
   // The windows open when the app last went, each where it was, showing its workbench. Opened at
   // login, it starts by its icon instead, its windows as if folded: they open when it is clicked.
   if (closesToTray && openedAtLogin(process.argv)) {
