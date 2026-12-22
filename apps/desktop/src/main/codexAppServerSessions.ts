@@ -27,6 +27,7 @@ import {
   codexServerApproval,
   codexServerDeclineLine,
   codexThreadAtRest,
+  codexOwnWritableRoots,
   codexThreadOptions,
   withCodexWritableRoots,
   codexUserInput,
@@ -89,6 +90,8 @@ interface CodexSession {
    * it starts: Codex takes them with a turn, and keeps them for the turns after.
    */
   nextTurn: Record<string, unknown>
+  /** Folders the user's own Codex settings let it write in, once read: kept when the session is given more. */
+  ownRoots: string[]
   /**
    * The turn whose requests the app allows as they come, as full access was chosen while it ran
    * ('starting': chosen before Codex named it). Codex takes the permission only with the next turn.
@@ -120,6 +123,14 @@ interface CodexSession {
 }
 
 const sessions = new Map<string, CodexSession>()
+
+/** How long a chat's start waits for Codex to say its own settings. */
+const OWN_ROOTS_WAIT_MS = 5000
+
+/** The folders a session was given to write in besides its own: its bot's, and its project's others. */
+function foldersGiven(sessionId: string): string[] {
+  return [...(botOfSession(sessionId)?.projects ?? []), ...givenFoldersOf(sessionId)]
+}
 
 export function isCodexServerSession(sessionId: string): boolean {
   return sessions.has(sessionId)
@@ -186,6 +197,7 @@ export function codexServerStarted(
     showQueued,
     replyItem: null,
     nextTurn: {},
+    ownRoots: [],
     permissions: {},
     reportPermissions: (info) => {
       Object.assign(s.permissions, info)
@@ -233,6 +245,21 @@ export function codexServerStarted(
   function reportFollowUps(): void {
     page('codex:follow-ups-changed', sessionId, s.followUps)
   }
+  /** Reads the user's own writable folders; a Codex that does not answer in time is taken to have none. */
+  function readOwnRoots(cwd: string, then: () => void): void {
+    let waiting = true
+    const go = () => {
+      if (!waiting) return
+      waiting = false
+      clearTimeout(timer)
+      then()
+    }
+    const timer = setTimeout(go, OWN_ROOTS_WAIT_MS)
+    quietRequest('config/read', { cwd, includeLayers: false }, (result) => {
+      s.ownRoots = codexOwnWritableRoots(result)
+      go()
+    })
+  }
   const compactFailed = (message: string) => report({ kind: 'compaction-failed', message })
   function compact(): void {
     if (s.compaction) return
@@ -276,7 +303,7 @@ export function codexServerStarted(
   if (start) {
     const initializeId = s.nextId++
     const [hello, ready] = codexInitializeLines(initializeId, start.version, true)
-    const thread = { ...codexThreadOptions(start.cwd, start.options, start.writableRoots), ...(start.developerInstructions ? { developerInstructions: start.developerInstructions } : {}) }
+    const threadOptions = () => ({ ...codexThreadOptions(start.cwd, start.options, start.writableRoots?.length ? [...new Set([...s.ownRoots, ...start.writableRoots])] : []), ...(start.developerInstructions ? { developerInstructions: start.developerInstructions } : {}) })
     const then = (result: unknown, error?: string) => {
       const openedThread = result as { thread?: { id?: unknown; cwd?: unknown }; model?: unknown; reasoningEffort?: unknown; approvalPolicy?: unknown; sandbox?: { type?: unknown } } | undefined
       const resumedThread = openedThread?.thread
@@ -293,6 +320,12 @@ export function codexServerStarted(
     }
     const openThread = () => {
       write(ready!)
+      // The folders it is given replace those of the user's own settings, which are read first and given with them.
+      if (start.writableRoots?.length) readOwnRoots(start.cwd, askForThread)
+      else askForThread()
+    }
+    const askForThread = () => {
+      const thread = threadOptions()
       // Without its history: the chat reads that from Codex's own file, and the whole of a long
       // conversation comes back as one line too long to read, its answer lost.
       if (start.resume) request('thread/resume', { ...thread, threadId: start.resume, excludeTurns: true }, then)
@@ -318,6 +351,7 @@ export function codexServerStarted(
     write(hello!)
     if (!start.beforeTurn) openThread()
   } else if (retained) {
+    if (foldersGiven(sessionId).length) readOwnRoots(retained.cwd, () => {})
     let recovering: Promise<void> | undefined
     s.recoverThread = () => recovering ??= readIdleThread(sessionId, s, retained.id, retained.cwd).then((idle) => {
       if (idle && !s.threadOpened) opened(retained.id)
@@ -891,7 +925,8 @@ function startTurn(
 export function codexServerSetTurnOptions(sessionId: string, overrides: Record<string, unknown>): boolean {
   const s = sessions.get(sessionId)
   if (!s) return false
-  s.nextTurn = { ...s.nextTurn, ...withCodexWritableRoots(overrides, [...(botOfSession(sessionId)?.projects ?? []), ...givenFoldersOf(sessionId)]) }
+  const folders = foldersGiven(sessionId)
+  s.nextTurn = { ...s.nextTurn, ...withCodexWritableRoots(overrides, folders.length ? [...new Set([...s.ownRoots, ...folders])] : []) }
   const next = overridePermission(overrides)
   if (next) {
     s.reportPermissions({ codexNextPermission: next })

@@ -50,6 +50,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     if (m.id === undefined) continue
     const id = '0a0b0c0d-2222-7222-8333-944455566677'
     const result = m.method === 'initialize' ? { protocolVersion: 1, agentCapabilities: { loadSession: true, sessionCapabilities: as === 'agy' ? { additionalDirectories: {} } : {} } }
+      : m.method === 'config/read' ? { config: { sandbox_workspace_write: { writable_roots: ['/data'] } } }
       : m.method === 'thread/start' ? { thread: { id, cwd: m.params.cwd } } : m.method === 'session/new' ? { sessionId: id } : {}
     out({ jsonrpc: '2.0', id: m.id, result })
   }
@@ -178,7 +179,7 @@ write([
 ;({ app, page } = await launch())
 try {
   check('Claude Code in a terminal is given the folder that is there, as one word', await until(() => started('claude').some((l) => same(l.args.filter((a) => a.startsWith('--add-dir')), [`--add-dir=${api}`])), 40000), JSON.stringify(started('claude')))
-  check('Codex may write in it', await until(() => same(sent('codex', 'thread/start')?.config?.['sandbox_workspace_write.writable_roots'], [api])), JSON.stringify(sent('codex', 'thread/start')))
+  check('Codex may write in it, and in the folders of the user’s own settings', await until(() => same(sent('codex', 'thread/start')?.config?.['sandbox_workspace_write.writable_roots'], ['/data', api])), JSON.stringify(sent('codex', 'thread/start')))
   check('Antigravity is given it as its session opens', await until(() => same(sent('agy', 'session/new')?.additionalDirectories, [api])), JSON.stringify(sent('agy', 'session/new')))
   check('an agent that takes none is sent none', await until(() => !!sent('grok', 'session/new')) && sent('grok', 'session/new').additionalDirectories === undefined, JSON.stringify(sent('grok', 'session/new')))
   const chips = async () => (await page.locator('.pane-location .loc-kind', { hasText: '+' }).allInnerTexts()).sort()
