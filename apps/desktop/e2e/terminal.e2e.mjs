@@ -315,11 +315,11 @@ try {
   check('Escape still dismisses the link menu', (await linkMenu.count()) === 0)
   // A link a program marks (OSC 8) shows other words than where it goes: the hint says where.
   await page.locator('.pane .pane-body:not(.hidden) .xterm-helper-textarea').focus()
-  await page.keyboard.type(`node -e "process.stdout.write('\\x1b]8;;https://example.org/real-target\\x07Click here\\x1b]8;;\\x07\\n')"\r`)
-  await until(page, async () => (await pointAt('Click', 'Click here')) !== null, 8000)
-  const markedPoint = await pointAt('Click', 'Click here')
+  await page.keyboard.type(`node -e "process.stdout.write('\\x1b]8;;https://example.org/real-target\\x07Manual\\x1b]8;;\\x07\\n')"\r`)
+  await until(page, async () => (await pointAt('Man', 'Manual')) !== null, 8000)
+  const markedPoint = await pointAt('Man', 'Manual')
   check('a marked link is drawn', markedPoint !== null,
-    await page.evaluate(() => [...document.querySelectorAll('.pane .pane-body:not(.hidden) .xterm-rows > div')].map((d) => d.textContent.trimEnd()).filter(Boolean).slice(-6).join(' / ') + ' // ' + (document.evaluate("//div[starts-with(normalize-space(.),'Click here')]", document, null, 9, null).singleNodeValue?.outerHTML ?? 'none').slice(0, 400)))
+    await page.evaluate(() => [...document.querySelectorAll('.pane .pane-body:not(.hidden) .xterm-rows > div')].map((d) => d.textContent.trimEnd()).filter(Boolean).slice(-6).join(' / ')))
   if (markedPoint) {
     await page.mouse.move(markedPoint.x, markedPoint.y)
     check('a link marked with other words says where it goes',
