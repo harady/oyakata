@@ -27,6 +27,7 @@ import {
   type SessionView,
   type LaunchOptions,
   cleanName,
+  acpAnnouncesOptions,
   rewindConversation,
   STATUS_LABEL,
   vendorById,
@@ -1205,7 +1206,7 @@ export function Pane(props: {
                 onAskAgent={(message) => props.onAskAgent(session, message)}
                 onOpenShell={canOpenShell ? () => props.onOpenShell(session.id) : undefined} />
               {session.account && <span className="pane-account" title={`${t('Account')}: ${session.account.folder}`}>{session.account.name}</span>}
-              {session.vendor === 'opencode' && session.chatOnly && <AcpSessionOptions sessionId={session.id} />}
+              {acpAnnouncesOptions(session.vendor) && session.chatOnly && <AcpSessionOptions sessionId={session.id} />}
               {hasLaunchOptions(session.vendor) && (
                 <SessionOptionsChips
                   onUpdate={() => props.draft.onDraftSetup(session, 'update')}

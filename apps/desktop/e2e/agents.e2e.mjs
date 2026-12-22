@@ -142,7 +142,7 @@ try {
   await add.getByLabel('Name').fill('Mine')
   await add.getByLabel('Command').fill(standIn)
   await add.getByRole('button').click()
-  check('it is listed with its command and found', (await row('Mine').locator('input:not([type=checkbox])').inputValue()) === '' && (await row('Mine').getByText('Found').waitFor({ timeout: 20000 }).then(() => true, () => false)))
+  check('it is listed with its command and found', (await row('Mine').locator('.setting-control input').inputValue()) === '' && (await row('Mine').getByText('Found').waitFor({ timeout: 20000 }).then(() => true, () => false)))
   await row('Mine').getByRole('button', { name: 'Remove' }).click()
   check('and removed again', (await row('Mine').count()) === 0)
 } finally {
