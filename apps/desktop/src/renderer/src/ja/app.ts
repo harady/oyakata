@@ -222,4 +222,7 @@ export const app: Readonly<Record<string, string>> = {
   'There is no pull request.': 'プルリクエストがありません。',
   'Its agent is not running: the message was copied, to paste once it runs.': 'エージェントが動いていないので、文をコピーしました。動いてから貼ってください。',
   'Dev': '開発版',
+  '{names} was damaged. The copy saved just before is in use, and the damaged file was kept beside it.': '{names} が壊れていました。直前に保存した控えを使い、壊れたファイルは同じ場所に残しています。',
+  '{names} was damaged and has no earlier copy. The damaged file was kept beside it.': '{names} が壊れていて、控えがありませんでした。壊れたファイルは同じ場所に残しています。',
+  '{names} could not be read, so it is left as it is and changes to it are not saved. Restart Oyakata to try again.': '{names} を読み込めなかったため、そのままにしています。このファイルへの変更は保存されません。Oyakata を再起動すると読み直します。',
 }

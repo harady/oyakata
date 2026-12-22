@@ -300,4 +300,5 @@ export const common: Readonly<Record<string, string>> = {
   Items: '案件',
   Bot: 'ボット',
   'The answer could not be sent. Try again.': '答えを送れませんでした。もう一度お試しください。',
+  Dismiss: '閉じる',
 }

@@ -177,7 +177,6 @@ export const chat: Readonly<Record<string, string>> = {
   '{agent} asks you': '{agent} からの質問',
   'Choose any': 'いくつでも選べます',
   'Something else…': 'ほかの答え…',
-  Dismiss: '閉じる',
   'Previous question': '前の質問',
   'Next question': '次の質問',
   '{n} of {all}': '{n} / {all}',

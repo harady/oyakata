@@ -243,6 +243,7 @@ import { usePhoneActs } from './appHooks/usePhoneActs'
 import { useCliRequests } from './appHooks/useCliRequests'
 import { useAgentNames } from './appHooks/useAgentNames'
 import { useStateSync } from './appHooks/useStateSync'
+import { SavedFilesBar } from './savedFilesBar'
 import { useAutoFix } from './autoFix'
 import { useCiResultWatch } from './ciResults'
 import { createSessionRemoval, type SessionUndo } from './appHooks/sessionRemoval'
@@ -1966,6 +1967,7 @@ export function App() {
         onShortcuts={() => setOverlay('shortcuts')}
         onSessionResources={() => setOverlay('resources')}
       />
+      <SavedFilesBar />
       <div className="body" style={{ gridTemplateColumns: side.open ? `${sidebarWidth}px 1fr ${sideWidth(side)}px` : `${sidebarWidth}px 1fr` }}>
         <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />
         <ErrorBoundary place="sidebar">
