@@ -16,6 +16,7 @@ import {
   folderName,
   isScratchFolder,
   canStartAsChat,
+  chatTakesFolders,
   cleanCommitId,
   newSessionView,
   hasLaunchOptions,
@@ -72,6 +73,8 @@ export function NewSessionPage(props: {
   defaultAgent: VendorId
   /** Folders of earlier sessions, most recent first. */
   folders: string[]
+  /** The other folders of the project a folder is, which its agent is given too. */
+  otherFoldersOf: (folder: string) => string[]
   commandFor: (vendor: VendorId) => string
   /** Whether an agent is in the list (one found here and not used can be left out in the settings). */
   shownFor: (vendor: VendorId) => boolean
@@ -451,6 +454,7 @@ export function NewSessionPage(props: {
               )}
             </div>
             {/* Beside the choice it is about; an agent that is not here has its own guidance above, so the two do not compete. */}
+            {!shell && shownFolder && <OtherFolders folders={props.otherFoldersOf(shownFolder)} agent={label} givable={primaryView !== 'chat' || chatTakesFolders(session.vendor)} worktree={worktree} />}
             {!folderReady && !missing && <p className="new-note" role="note">{t('Choose a folder to start in.')}</p>}
           </section>
         </div>
@@ -612,6 +616,18 @@ export function NewSessionPage(props: {
         </div>
       </div>
     </div>
+  )
+}
+
+/** The project's other folders, under the one the session starts in. */
+function OtherFolders(props: { folders: string[]; agent: string; givable: boolean; worktree: boolean }) {
+  if (!props.folders.length) return null
+  const folders = props.folders.map(folderName).join(', ')
+  return (
+    <p className="hint new-other-folders" role="note" title={props.folders.join('\n')}>
+      {props.givable ? t('Also works in: {folders}', { folders }) : t('A chat with {agent} cannot be given the project’s other folders: {folders}', { agent: props.agent, folders })}
+      {props.givable && props.worktree && <><br />{t('These are changed where they are: only the folder above gets a worktree.')}</>}
+    </p>
   )
 }
 
