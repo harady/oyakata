@@ -120,27 +120,31 @@ try {
   check('both windows have a page', (await until(async () => (await second.locator('.new-page').count()) === 1)) && (await until(async () => savedPages() === 2)))
 
   // Quit and started again: the page with a task on it is as it was left, the empty one is gone.
-  // The app opens on the workbench used last, which may be either window's.
-  await app.close()
-  app = await launch()
-  const again = await app.firstWindow()
-  await again.waitForSelector('.sidebar')
-  await again.locator('.workbench', { hasText: 'Main' }).first().click()
-  const back = again.locator('.new-page')
-  check('started again, the page is there with its task and its agent', await until(async () =>
-    (await back.count()) === 1 &&
-    (await back.getByRole('textbox').first().inputValue()) === 'half-written task' &&
-    (await back.getByRole('radio', { name: /Codex/ }).getAttribute('aria-checked')) === 'true'), JSON.stringify(await again.locator('.pane .tab-title').allInnerTexts()))
+  // Both windows open again, in either order.
+  const restart = async () => {
+    await app.close()
+    app = await launch()
+    check('both windows open again', await until(async () => app.windows().length === 2, 40_000))
+    await Promise.all(app.windows().map((w) => w.waitForSelector('.sidebar')))
+  }
+  const withPage = async () => {
+    const found = []
+    for (const w of app.windows()) if ((await w.locator('.new-page').count()) === 1) found.push(w.locator('.new-page'))
+    return found
+  }
+  await restart()
+  check('started again, the page is there with its task and its agent', await until(async () => {
+    const [back, ...others] = await withPage()
+    return !!back && !others.length &&
+      (await back.getByRole('textbox').first().inputValue()) === 'half-written task' &&
+      (await back.getByRole('radio', { name: /Codex/ }).getAttribute('aria-checked')) === 'true'
+  }))
   check('and the page left empty is gone', await until(async () => savedPages() === 1), String(savedPages()))
 
   // Its task taken out, it is not shown another time.
-  await back.getByRole('textbox').first().fill('')
-  await app.close()
-  app = await launch()
-  const last = await app.firstWindow()
-  await last.waitForSelector('.sidebar')
-  await last.locator('.workbench', { hasText: 'Main' }).first().click()
-  check('with its task taken out, the app opens without it', (await until(async () => savedPages() === 0)) && (await last.locator('.new-page').count()) === 0, JSON.stringify(await last.locator('.pane .tab-title').allInnerTexts()))
+  await (await withPage())[0].getByRole('textbox').first().fill('')
+  await restart()
+  check('with its task taken out, the app opens without it', (await until(async () => savedPages() === 0)) && (await withPage()).length === 0)
 } finally {
   await app.close().catch(() => {})
 }
