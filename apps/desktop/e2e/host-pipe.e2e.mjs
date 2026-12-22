@@ -171,6 +171,22 @@ try {
   app.send({ t: 'kill', id: 's_twice' })
   check('and ends when asked', !!(await app.until((m) => m.t === 'exit' && m.pid === twice[1], 'its exit')))
 
+  // The same with both asked for at once, the first not started yet as the second is taken: the one
+  // asked for last is the one that runs, a terminal or a pipe.
+  let rid = 30
+  for (const [first, last] of [['pipe', 'terminal'], ['terminal', 'pipe'], ['pipe', 'pipe']]) {
+    const id = `s_${first}_${last}`
+    const [one, two] = [++rid, ++rid]
+    const ask = (rid, kind) => JSON.stringify({ t: 'spawn', rid, id, kind, spawn: { file: process.execPath, args: waits, cwd: dataDir, env, cols: 80, rows: 24 } }) + '\n'
+    app.socket.write(ask(one, first) + ask(two, last))
+    const answers = [await app.until((m) => m.t === 'spawned' && m.rid === one, 'the first answer'), await app.until((m) => m.t === 'spawned' && m.rid === two, 'the last answer')]
+    const printedBy = (pid) => app.got.some((m) => m.t === 'data' && m.pid === pid && m.data.includes('here'))
+    check(`asked for at once, a ${first} then a ${last}: the last runs`, answers[1]?.ok === true && !!(await app.until(() => printedBy(answers[1].pid), 'its output')) && runs(answers[1].pid), JSON.stringify(answers))
+    check('and the first does not', answers[0]?.ok === false || !!(await app.until((m) => m.t === 'exit' && m.pid === answers[0]?.pid, 'its exit')), JSON.stringify(answers))
+    app.send({ t: 'kill', id })
+    check('ended when asked, none is left', !!(await app.until((m) => m.t === 'exit' && m.pid === answers[1]?.pid, 'its exit')) && !answers.some((a) => a?.pid && runs(a.pid)))
+  }
+
   // The app goes, asking the host to stay; one that comes again takes the pipe up.
   app.send({ t: 'keep', forMs: 60_000 })
   app.socket.end()
