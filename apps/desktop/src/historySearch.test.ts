@@ -76,3 +76,18 @@ test('a snippet is short and marks what it cut', () => {
   const s = snippetOf(text, 'target')!
   assert.ok(s.startsWith('…') && s.endsWith('…') && s.includes('target') && s.length < 110)
 })
+
+test('a search that stops early says why: enough found, or the time limit', () =>
+  withFiles(async (dir) => {
+    const files = Array.from({ length: 45 }, (_, i) => {
+      const f = join(dir, `${i}.jsonl`)
+      writeFileSync(f, line('user', `word ${i}`) + '\n')
+      return f
+    })
+    const many = await searchBodies(files, 'word')
+    assert.deepEqual([many.matches.length, many.complete, many.stopped], [40, false, 'matches'])
+    const late = await searchBodies(files, 'word', -1)
+    assert.deepEqual([late.complete, late.stopped], [false, 'time'])
+    const all = await searchBodies(files.slice(0, 3), 'word')
+    assert.deepEqual([all.complete, all.stopped], [true, undefined])
+  }))
