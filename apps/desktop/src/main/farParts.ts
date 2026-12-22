@@ -4,8 +4,9 @@
 // and named by what they hold, as the host's copy on this computer (see hostFiles.ts):
 //
 //   host/node-v<version>-linux-<processor>   the Node it runs on
-//   host/code-<mark>                         the host's script, connect.js (see src/host/connect.ts)
-//                                            and the terminal library
+//   host/code-<mark>                         the host's script, those that connect to it and help the
+//                                            app there (src/host/connect.ts, far.ts), and the
+//                                            terminal library
 //   data/<id>                                what the host started for this app keeps
 //
 // Node is not in the app's installer: it is downloaded from nodejs.org, the first time a machine needs
@@ -116,7 +117,7 @@ export interface FarCode {
 /** The code to send: from the folder of the built scripts, and that of the terminal library for other machines. */
 export function farCode(scripts: string, ptyDir: string, processor: FarProcessor): FarCode {
   const files: Record<string, string> = {}
-  for (const script of ['host.js', 'connect.js']) {
+  for (const script of ['host.js', 'connect.js', 'far.js']) {
     const own = hostScriptFiles(join(scripts, script))
     if (!own.length) throw new Error(`No ${script} to send`)
     for (const file of own) {
@@ -215,11 +216,12 @@ export async function nodeArchive(processor: FarProcessor, cache: string, get: G
 }
 
 /** The machine has this long to answer, and to go on taking what it is sent. */
-const QUIET_MS = 60_000
-const KEPT_CHARS = 16 * 1024
+export const QUIET_MS = 60_000
+/** The most of what a program said that is kept: its end. A person's whole environment fits. */
+const KEPT_CHARS = 512 * 1024
 
 /** Runs a program there to its end, with `body` as its input, and gives what it said. `taken`: how much of it has gone. */
-async function run(start: StartFar, command: string[], body: Readable | null, quietMs: number, taken?: (done: number) => void): Promise<{ code: number | null; said: string; wrong: string }> {
+export async function runFar(start: StartFar, command: string[], body: Iterable<string> | Readable | null, quietMs: number, taken?: (done: number) => void): Promise<{ code: number | null; said: string; wrong: string }> {
   const program = start(command)
   let said = ''
   let wrong = ''
@@ -235,17 +237,18 @@ async function run(start: StartFar, command: string[], body: Readable | null, qu
   heard()
   program.output.setEncoding('utf8').on('data', (text: string) => (said = (said + text).slice(-KEPT_CHARS)))
   program.errors.setEncoding('utf8').on('data', (text: string) => (wrong = (wrong + text).slice(-KEPT_CHARS)))
+  const source = body && (body instanceof Readable ? body : Readable.from(body))
   // Why it stopped taking its input is told by how it ends.
-  const given = body ? pipeline(body, counted((done) => (heard(), taken?.(done))), program.input).catch(() => {}) : Promise.resolve(void program.input.on('error', () => {}).end())
+  const given = source ? pipeline(source, counted((done) => (heard(), taken?.(done))), program.input).catch(() => {}) : Promise.resolve(void program.input.on('error', () => {}).end())
   const { code, why } = await program.ended
   clearTimeout(timer)
-  body?.destroy()
+  source?.destroy()
   await given
   return { code, said, wrong: quiet ? 'no answer' : [why, wrong.trim()].filter(Boolean).join(': ') }
 }
 
 /** What went wrong there, in one line. */
-function told(r: { code: number | null; wrong: string }): string {
+export function told(r: { code: number | null; wrong: string }): string {
   return r.wrong.split('\n').slice(-3).join(' ').trim() || `ended with ${r.code}`
 }
 
@@ -274,6 +277,10 @@ export interface FarReady {
   connect: string[]
   /** The mark of the host it starts. One that ran already may have another. */
   fingerprint: string
+  /** The program that does the app's other jobs there (see src/host/far.ts), to be given one. */
+  helper: string[]
+  /** The folder there that is this app's own. */
+  data: string
 }
 
 /**
@@ -282,7 +289,7 @@ export interface FarReady {
  */
 export async function prepareFar(o: {
   start: StartFar
-  /** The folder of the built scripts (host.js, connect.js). */
+  /** The folder of the built scripts (host.js, connect.js, far.js). */
   scripts: string
   /** The terminal library for other machines. */
   ptyDir: string
@@ -297,7 +304,7 @@ export async function prepareFar(o: {
   const quietMs = o.quietMs ?? QUIET_MS
   // The code's name has the processor's part in it, so both are asked for.
   const codes = { x64: farCode(o.scripts, o.ptyDir, 'x64'), arm64: farCode(o.scripts, o.ptyDir, 'arm64') }
-  const look = await run(o.start, ['sh', '-c', LOOK, 'sh', nodeName('x64'), nodeName('arm64'), codes.x64.folder, codes.arm64.folder], null, quietMs)
+  const look = await runFar(o.start, ['sh', '-c', LOOK, 'sh', nodeName('x64'), nodeName('arm64'), codes.x64.folder, codes.arm64.folder], null, quietMs)
   const machine = readLook(look.said)
   if (!machine) throw new FarError('unreachable', told(look))
   const node = nodeName(machine.processor)
@@ -308,15 +315,20 @@ export async function prepareFar(o: {
   if (!machine.has(node)) {
     const archive = await nodeArchive(machine.processor, o.cache, o.get, o.progress)
     const total = statSync(archive).size
-    const sent = await run(o.start, ['sh', '-c', TAKE_NODE, 'sh', node, part(node)], createReadStream(archive), quietMs, (done) => o.progress?.('send', done, total))
+    const sent = await runFar(o.start, ['sh', '-c', TAKE_NODE, 'sh', node, part(node)], createReadStream(archive), quietMs, (done) => o.progress?.('send', done, total))
     if (sent.code === DOES_NOT_RUN) throw new FarError('runtime', told(sent))
     if (sent.code !== 0 || !sent.said.includes('oyakata done')) throw new FarError('send', told(sent))
   }
   if (!machine.has(code.folder)) {
-    const sent = await run(o.start, [`${host}/${node}/node`, '-e', TAKE_CODE, code.folder, part(code.folder)], Readable.from([JSON.stringify(code.files)]), quietMs)
+    const sent = await runFar(o.start, [`${host}/${node}/node`, '-e', TAKE_CODE, code.folder, part(code.folder)], [JSON.stringify(code.files)], quietMs)
     if (sent.code !== 0 || !sent.said.includes('oyakata done')) throw new FarError('send', told(sent))
   }
-  return { connect: [`${host}/${node}/node`, `${host}/${code.folder}/connect.js`, o.id], fingerprint: code.fingerprint }
+  return {
+    connect: [`${host}/${node}/node`, `${host}/${code.folder}/connect.js`, o.id],
+    fingerprint: code.fingerprint,
+    helper: [`${host}/${node}/node`, `${host}/${code.folder}/far.js`],
+    data: `${machine.home.replace(/\/+$/, '')}/.oyakata/data/${o.id}`,
+  }
 }
 
 /**

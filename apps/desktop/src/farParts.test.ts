@@ -35,6 +35,7 @@ function built(dir: string): { scripts: string; ptyDir: string } {
   }
   put('host.js', 'require("./chunks/shared.js");"host"')
   put('connect.js', 'require("./chunks/shared.js");require("./chunks/own.js")')
+  put('far.js', '"far"')
   put('chunks/shared.js', '"shared"')
   put('chunks/own.js', '"own"')
   put('index.js', '"the app"')
@@ -58,6 +59,7 @@ test('the code holds the scripts of the host and of its connection, and the part
     'chunks/own.js',
     'chunks/shared.js',
     'connect.js',
+    'far.js',
     'host.js',
     'node_modules/node-pty/LICENSE',
     'node_modules/node-pty/lib/index.js',
@@ -158,6 +160,8 @@ test('a machine gets only what it does not have, and the program to connect with
   assert.deepEqual(ready, {
     connect: [`/home/me/.oyakata/host/${nodeFolder}/node`, `/home/me/.oyakata/host/${code.folder}/connect.js`, '0123456789abcdef'],
     fingerprint: code.fingerprint,
+    helper: [`/home/me/.oyakata/host/${nodeFolder}/node`, `/home/me/.oyakata/host/${code.folder}/far.js`],
+    data: '/home/me/.oyakata/data/0123456789abcdef',
   })
   assert.equal(far.commands.length, 2)
   assert.deepEqual(JSON.parse(taken), code.files)

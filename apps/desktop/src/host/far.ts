@@ -1,0 +1,62 @@
+// Runs on another machine, sent there with the host (see src/main/farParts.ts): what the app needs
+// done there besides connecting to it. One job, then it ends:
+//
+//   node far.js env <ms>        says the environment of the person's own shell, started as a
+//                               terminal starts it (its startup files have that long), and its own
+//   node far.js files <folder>  writes and removes sessions' files (FilesJob, on its input)
+//
+// The answer is one line marked as its own (farAnswer): a sign-in script may print others before it.
+// What goes wrong is told on the error output, and it ends with 1.
+
+import { mkdirSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
+import { userInfo } from 'node:os'
+import { join } from 'node:path'
+import { readShellEnv } from '../main/loginShellEnv'
+import { FAR_ANSWER, type FarEnvironments, type FilesJob } from '../shared/farJobs'
+
+function answer(value: unknown): void {
+  process.stdout.write(`\n${FAR_ANSWER}${JSON.stringify(value)}\n`)
+}
+
+function ownShell(): string {
+  try {
+    const { shell } = userInfo()
+    if (shell) return shell
+  } catch {
+    // Not in the list of users (a container started for any user, say).
+  }
+  return process.env.SHELL || '/bin/sh'
+}
+
+async function input(): Promise<string> {
+  let text = ''
+  for await (const piece of process.stdin.setEncoding('utf8')) text += piece as string
+  return text
+}
+
+async function files(folder: string): Promise<void> {
+  const job = JSON.parse(await input()) as FilesJob
+  mkdirSync(folder, { recursive: true, mode: 0o700 })
+  if (job.only) for (const name of readdirSync(folder)) if (!job.only.includes(name)) await rm(join(folder, name), { recursive: true, force: true })
+  if (!job.put) return
+  const to = join(folder, job.put.id)
+  mkdirSync(to, { recursive: true, mode: 0o700 })
+  for (const [name, file] of Object.entries(job.put.files)) {
+    // Whole or not at all: an agent may be reading the one before.
+    const part = join(to, `${name}.part`)
+    writeFileSync(part, file.text, { mode: file.run ? 0o700 : 0o600 })
+    renameSync(part, join(to, name))
+  }
+}
+
+async function main([job, what = '']: string[]): Promise<void> {
+  if (job === 'env') answer({ plain: process.env as Record<string, string>, shell: await readShellEnv(ownShell(), process.execPath, Number(what)) } satisfies FarEnvironments)
+  else if (job === 'files' && what) answer(await files(what).then(() => true))
+  else throw new Error('far.js is given one of its jobs')
+}
+
+main(process.argv.slice(2)).catch((err: unknown) => {
+  process.stderr.write(`oyakata: ${err instanceof Error ? err.message : String(err)}\n`)
+  process.exitCode = 1
+})

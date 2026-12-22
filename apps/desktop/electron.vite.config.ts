@@ -96,6 +96,7 @@ export default defineConfig({
           index: resolve(__dirname, 'src/main/index.ts'),
           host: resolve(__dirname, 'src/host/index.ts'),
           connect: resolve(__dirname, 'src/host/connect.ts'),
+          far: resolve(__dirname, 'src/host/far.ts'),
           'history-worker': resolve(__dirname, 'src/main/historyWorker.ts'),
           'chat-worker': resolve(__dirname, 'src/main/chatWorker.ts'),
           'usage-worker': resolve(__dirname, 'src/main/usageWorker.ts'),
