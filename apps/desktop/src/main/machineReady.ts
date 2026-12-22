@@ -42,6 +42,8 @@ interface Reached {
   far: FarReady
   /** Null till it is known. */
   env: Record<string, string> | null
+  /** Known, or why not. */
+  asked: Promise<Record<string, string>>
 }
 const reached = new Map<string, Reached>()
 
@@ -55,13 +57,15 @@ setStartFarWorker((machine) => {
 function noteReached(machine: Machine, far: FarReady): void {
   const key = machineName(machine)
   const known = reached.get(key)
-  if (known?.far === far && known.env) {
-    chatMachineReached(machine)
+  // Asked already: told once it is known.
+  if (known?.far === far) {
+    if (known.env) chatMachineReached(machine)
     return
   }
-  const r: Reached = { start: (command) => startOn(machine, command), far, env: null }
+  const start: StartFar = (command) => startOn(machine, command)
+  const r: Reached = { start, far, env: null, asked: farEnv(start, far) }
   reached.set(key, r)
-  farEnv(r.start, far).then(
+  r.asked.then(
     (env) => {
       if (reached.get(key) !== r) return
       r.env = env
@@ -72,6 +76,15 @@ function noteReached(machine: Machine, far: FarReady): void {
       console.warn(`The environment on another machine (${machine.kind}) could not be had: ${err instanceof Error ? err.message : String(err)}`)
     },
   )
+}
+
+/**
+ * The environment of the person's programs on `machine`, reached (see readyMachine): for a session's
+ * program started there without a shell, such as an agent run as a chat.
+ */
+export function machineEnv(machine: Machine): Promise<Record<string, string>> {
+  const r = reached.get(machineName(machine))
+  return r ? r.asked : Promise.reject(new Error(`${machine.name} is not reached`))
 }
 
 /**
