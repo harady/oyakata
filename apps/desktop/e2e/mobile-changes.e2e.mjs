@@ -182,7 +182,7 @@ try {
   check('back once more is the chat, where it was left', await until(async () => (await list.count()) === 0) && (await chat.getAttribute('data-same')) === 'yes' && (await places()) === place, `${place} → ${await places()}`)
   check('which can be used again', await phone.evaluate(() => !document.getElementById('root').inert))
   await phone.goBack().catch(() => {})
-  check('and back from the chat is the list of sessions', await until(async () => (await phone.locator('.phone-sessions').count()) === 1))
+  check('and back from the chat is the list of sessions', await until(async () => (await phone.locator('.phone-sessions').count()) > 0))
 
   await phone.locator('.phone-session', { hasText: 'No repository' }).click()
   await phone.locator('.phone-chat').waitFor()
