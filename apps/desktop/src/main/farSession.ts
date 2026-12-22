@@ -2,7 +2,8 @@
 // has there, and files of its own, such as the settings that give an agent the addresses of that
 // host's hooks. Done there by a helper sent with the host (src/host/far.ts).
 
-import { FAR_ANSWER, type FarEnvironments, type FarFile, type FarFolders, type FilesJob } from '../shared/farJobs'
+import { agentReadiness, parseSignIn, signInCheckArgs, vendorById, type AgentReadiness, type VendorId } from '@oyakata/core'
+import { FAR_ANSWER, type FarChecked, type FarCheckJob, type FarEnvironments, type FarFile, type FarFolders, type FilesJob } from '../shared/farJobs'
 import { QUIET_MS, runFar, told, type FarReady, type StartFar } from './farParts'
 
 /** Has the helper there do one of its jobs, and gives its answer. */
@@ -34,6 +35,24 @@ const SHELL_MS = 20_000
  */
 export async function farEnv(start: StartFar, far: Pick<FarReady, 'helper'>, shellMs = SHELL_MS): Promise<Record<string, string>> {
   return sessionEnvOf((await ask(start, far, ['env', String(shellMs)], undefined, shellMs + QUIET_MS)) as FarEnvironments)
+}
+
+/** An agent's own check has this long there, as here (see agentCheck.ts). */
+const CHECK_MS = 20_000
+
+/**
+ * Whether agents are on a machine and signed in there, as their own commands say (`claude auth
+ * status`, say). By their usual names: a command set in the settings is of this computer.
+ */
+export async function farAgents(start: StartFar, far: Pick<FarReady, 'helper'>, env: Record<string, string>, vendors: readonly VendorId[], ms = CHECK_MS): Promise<Partial<Record<VendorId, AgentReadiness>>> {
+  const commands = Object.fromEntries(vendors.map((v) => [v, [vendorById(v).command, ...(signInCheckArgs(v) ?? ['--version'])]]))
+  const checked = (await ask(start, far, ['check'], { env, commands, ms } satisfies FarCheckJob, ms + QUIET_MS)) as Record<string, FarChecked>
+  return Object.fromEntries(vendors.map((v) => {
+    const c = checked[v]
+    // 127: a launcher that is there without its program.
+    const installed = !c || c.timedOut || c.code === 127 ? null : !c.missing
+    return [v, agentReadiness(v, { installed, signIn: installed ? parseSignIn(v, c!.output) : 'unknown' })]
+  }))
 }
 
 /** A folder on a machine and those in it, to choose one to work in; the person's home folder without `path`. */

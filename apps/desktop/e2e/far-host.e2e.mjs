@@ -22,7 +22,7 @@ import { tempFolder } from './testData.mjs'
 
 loadAsBuilt()
 const { farCode, farId, prepareFar, FAR_NODE } = await import('../src/main/farParts.ts')
-const { farEnv, farFolders, keepFarFilesOf, putFarFiles } = await import('../src/main/farSession.ts')
+const { farAgents, farEnv, farFolders, keepFarFilesOf, putFarFiles } = await import('../src/main/farSession.ts')
 const { startFarChat } = await import('../src/main/farChat.ts')
 const { chatMachineReached, setStartFarWorker, unwatchAllChats, watchChat } = await import('../src/main/chatWatch.ts')
 const { serveChatImage, setChatImageFolder } = await import('../src/main/chatImages.ts')
@@ -194,6 +194,9 @@ async function checkWay(way, home, start) {
   const steps = new Set()
   const from = (command) => (commands.push(command), start(command))
   const o = { start: from, scripts, ptyDir, cache, get: (url, signal) => (downloads++, fetch(url, { signal })), id, progress: (step, done, total) => done === total && steps.add(step) }
+  const refused = await prepareFar({ ...o, agreed: false }).catch((err) => err.problem)
+  check(`${way}: nothing is put there before the person agrees`, refused === 'first' && !existsSync(join(home, '.oyakata')), String(refused))
+  commands.length = 0
   const began = Date.now()
   const ready = await prepareFar(o)
   check(`${way}: a machine with nothing gets all of it`, commands.length === 3 && steps.has('send'), `${commands.length} commands, ${[...steps]}`)
@@ -209,6 +212,11 @@ async function checkWay(way, home, start) {
   check(`${way}: a session's own program is put there`, spawnSync(join(folder, 'relay.sh'), { encoding: 'utf8' }).stdout === 'relayed\n', folder)
   await keepFarFilesOf(start, ready, [])
   check(`${way}: and removed with the session`, !existsSync(folder))
+  // Installed for this person only, in the folder their startup file adds.
+  mkdirSync(join(home, 'only-typed'), { recursive: true })
+  writeFileSync(join(home, 'only-typed', 'claude'), '#!/bin/sh\necho "{\\"loggedIn\\": false}"\n', { mode: 0o755 })
+  const agents = await farAgents(start, ready, env, ['claude', 'grok'])
+  check(`${way}: whether an agent is there and signed in is told`, agents.claude === 'needs-sign-in' && agents.grok === 'not-installed', JSON.stringify(agents))
   const project = join(home, "it's a project")
   mkdirSync(join(project, '.git'), { recursive: true })
   const top = await farFolders(start, ready)

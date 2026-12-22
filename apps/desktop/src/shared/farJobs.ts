@@ -25,6 +25,24 @@ export interface FilesJob {
   put?: { id: string; files: Record<string, FarFile> }
 }
 
+/** `check`: commands that only read, each run to its end with the person's environment. */
+export interface FarCheckJob {
+  env: Record<string, string>
+  /** By a name of the caller's: the program and what it is given. */
+  commands: Record<string, string[]>
+  /** Each has this long. */
+  ms: number
+}
+
+/** What one of them did. `missing`: there is no such program there. */
+export interface FarChecked {
+  missing?: true
+  timedOut?: true
+  code: number | null
+  /** What it printed, its errors too: its start. */
+  output: string
+}
+
 /** The most folders told of one folder. */
 export const FAR_FOLDERS_MAX = 2000
 
