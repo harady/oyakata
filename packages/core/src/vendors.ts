@@ -99,7 +99,7 @@ export const VENDORS: readonly Vendor[] = [
   { id: 'cursor', label: 'Cursor CLI', command: 'cursor-agent', extra: true },
   { id: 'goose', label: 'Goose', command: 'goose', extra: true, setupUrl: 'https://github.com/aaif-goose/goose',
     install: { others: 'curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | bash' } },
-  { id: 'kilo', label: 'Kilo Code', command: 'kilo', extra: true, setupUrl: 'https://github.com/Kilo-Org/kilocode',
+  { id: 'kilo', label: 'Kilo Code', command: 'kilo', extra: true, experimentalChat: true, signIn: 'kilo auth login', setupUrl: 'https://github.com/Kilo-Org/kilocode',
     install: { windows: 'npm install -g @kilocode/cli', others: 'curl -fsSL https://kilo.ai/cli/install | bash' } },
   { id: 'qwen', label: 'Qwen Code', command: 'qwen', extra: true, experimentalChat: true, signIn: 'qwen', setupUrl: 'https://github.com/QwenLM/qwen-code',
     install: { windows: 'irm https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.ps1 | iex', others: 'curl -fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash' } },

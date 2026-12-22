@@ -27,7 +27,7 @@ The list is in the order the app shows it (`packages/core/src/vendors.ts`).
 | Gemini CLI | `gemini` | Terminal only | [Repository](https://github.com/google-gemini/gemini-cli) |
 | Cursor CLI | `cursor-agent` | Terminal only | [Grok Build overview](https://docs.grok.com/build/overview) (see the note) |
 | Goose | `goose` | Terminal only | [Repository](https://github.com/aaif-goose/goose) |
-| Kilo Code | `kilo` | Terminal only | [CLI docs](https://kilo.ai/docs/code-with-ai/platforms/cli) |
+| Kilo Code | `kilo` | Chat (Experimental) or terminal | [CLI docs](https://kilo.ai/docs/code-with-ai/platforms/cli) · `kilo auth login` |
 | Qwen Code | `qwen` | Chat (Experimental) or terminal | [Repository](https://github.com/QwenLM/qwen-code) · sign in with `qwen` |
 | Kimi Code | `kimi` | Chat (Experimental) or terminal | [Getting started](https://moonshotai.github.io/kimi-code/en/guides/getting-started.html) · `kimi login` |
 | Amp | `amp` | Terminal only | [CLI docs](https://ampcode.com/docs/cli) |
@@ -55,6 +55,7 @@ Notes:
 - **Gemini CLI.** Its free sign-in moved to Antigravity, so Antigravity is listed first. Gemini CLI keeps working with an API key.
 - **Cursor CLI** has become Grok Build. For a new install, use Grok Build; this row is for a `cursor-agent` already on this computer.
 - **Kimi Code** replaces the earlier `kimi-cli`; both start with `kimi`. Its chat is experimental. Sign in from a terminal first (`kimi login`); a chat runs [`kimi acp`](https://moonshotai.github.io/kimi-code/en/reference/kimi-acp.html), shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
+- **Kilo Code.** Its chat is experimental. Add a provider from a terminal first (run `kilo auth login`, or `kilo` then `/connect`); a chat runs [`kilo acp`](https://kilo.ai/docs/code-with-ai/platforms/cli-reference), shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
 - **Qwen Code.** Sign in from a terminal first (run `qwen`, then `/auth`). A chat runs [`qwen --acp`](https://qwenlm.github.io/qwen-code-docs/en/users/integration-zed), shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
 - **Muse Code.** Another program is also named `muse`. If a different one starts, check which `muse` your path finds first.
 - **Mistral Vibe** runs on Windows, though its makers support Linux and macOS first.
