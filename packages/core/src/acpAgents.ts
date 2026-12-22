@@ -20,6 +20,10 @@ const ACP_COMMANDS: Partial<Record<VendorId, (options?: LaunchOptions) => string
   kiro: () => ['acp'],
   // Qwen Code: `qwen --acp` runs it as an ACP agent over stdio, as editors start it (`--experimental-acp` is its older name).
   qwen: () => ['--acp'],
+  // Augment's Auggie CLI: `auggie --acp` runs it as an ACP agent over stdio, as editors start it.
+  auggie: () => ['--acp'],
+  // Factory's Droid CLI: `droid exec --output-format acp` runs it as an ACP agent over stdio, as editors start it.
+  droid: () => ['exec', '--output-format', 'acp'],
   // Antigravity CLI 1.5.25: `agy acp` ("Start the Agent Client Protocol (ACP) stdio server").
   // `--dangerously-skip-permissions` auto-approves every tool request. Plan, Accept edits and Auto
   // are not flags of this command: the session lists them and `session/set_mode` sets one.
@@ -71,6 +75,9 @@ export interface AcpStart {
 
 const ACP_STARTS: Partial<Record<VendorId, AcpStart>> = {
   kiro: { program: 'kiro-cli' },
+  // Updates of its own off, as its ACP registry entry asks of an app that starts it.
+  auggie: { env: { AUGMENT_DISABLE_AUTO_UPDATE: '1' } },
+  droid: { env: { DROID_DISABLE_AUTO_UPDATE: 'true', FACTORY_DROID_AUTO_UPDATE_ENABLED: 'false' } },
 }
 
 /** The command line an ACP chat runs: the program, its arguments, and what to add to its environment. */
@@ -122,6 +129,8 @@ const ACP_SIGN_IN: Partial<Record<VendorId, string>> = {
   kimi: 'Kimi Code is not signed in. Run kimi login in a terminal, then try again.',
   kiro: 'Kiro is not signed in. Run kiro-cli login in a terminal, then try again.',
   qwen: 'Qwen Code is not signed in. Run qwen in a terminal and use /auth, then try again.',
+  auggie: 'Auggie is not signed in. Run auggie auth login in a terminal, then try again.',
+  droid: 'Droid is not signed in. Run droid in a terminal and sign in, then try again.',
   antigravity: 'Antigravity is not signed in. Run agy in a terminal and sign in, then try again.',
   grok: 'Grok Build is not signed in. Run grok in a terminal and sign in, then try again.',
 }
@@ -269,6 +278,8 @@ const ACP_PERMISSIONS: Partial<Record<VendorId, readonly string[]>> = {
   kimi: [], // It keeps its own approval policy; a request is answered in the chat.
   kiro: [], // It keeps its own agent and trust settings; a request is answered in the chat.
   qwen: [], // It keeps its own approval mode; a request is answered in the chat.
+  auggie: [], // It keeps its own approval policy; a request is answered in the chat.
+  droid: [], // It keeps its own approval policy; a request is answered in the chat.
   // Never asking is its flag, the others a session mode (acpSessionMode); it also asks by default.
   antigravity: ['acceptEdits', 'auto', 'plan', 'bypassPermissions'],
   // Grok Build: it asks, plans (a mode), or never asks (its flag).

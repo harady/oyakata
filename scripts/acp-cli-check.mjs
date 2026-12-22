@@ -32,6 +32,8 @@ const AGENTS = {
   kimi: { install: { unix: 'curl -fsSL https://code.kimi.ai/kimi-code/install.sh | bash', windows: 'irm https://code.kimi.ai/kimi-code/install.ps1 | iex' }, version: ['--version'], acp: ['kimi', 'acp'] },
   qwen: { install: 'npm install --global @qwen-code/qwen-code@latest', version: ['--version'], acp: ['qwen', '--acp'] },
   kiro: { install: { unix: 'curl -fsSL https://cli.kiro.dev/install | bash' }, version: ['--version'], acp: ['kiro-cli', 'acp'] },
+  auggie: { install: 'npm install --global @augmentcode/auggie', version: ['--version'], acp: ['auggie', '--acp'] },
+  droid: { install: 'npm install --global droid', version: ['--version'], acp: ['droid', 'exec', '--output-format', 'acp'] },
   goose: { install: { unix: 'curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | CONFIGURE=false bash' }, version: ['--version'], acp: ['goose', 'acp'] },
 }
 

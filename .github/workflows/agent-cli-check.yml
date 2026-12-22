@@ -18,7 +18,7 @@ on:
       agent:
         description: 'The agent to check'
         type: choice
-        options: [opencode, copilot, gemini, cursor, kimi, qwen, goose, kiro]
+        options: [opencode, copilot, gemini, cursor, kimi, qwen, goose, kiro, auggie, droid]
       os:
         description: 'The runner'
         type: choice

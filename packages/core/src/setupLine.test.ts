@@ -43,6 +43,14 @@ test('Kiro signs in through its own terminal command', () => {
   assert.equal(setupLine('kiro', 'sign-in', 'win32', 'kiro-cli chat --tui'), 'kiro-cli login')
 })
 
+test('Auggie signs in through its own terminal command', () => {
+  assert.equal(setupLine('auggie', 'sign-in', 'win32', 'auggie'), 'auggie auth login')
+})
+
+test('Droid signs in through its own terminal command', () => {
+  assert.equal(setupLine('droid', 'sign-in', 'win32', 'droid'), 'droid')
+})
+
 test('OpenCode offers terminal sign-in once installed', () => {
   assert.equal(setupLine('opencode', 'install', 'win32', 'opencode'), null)
   assert.equal(setupLine('opencode', 'sign-in', 'win32', 'opencode'), 'opencode auth login')

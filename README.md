@@ -47,6 +47,8 @@ The full list is in [docs/features.md](docs/features.md).
 | GitHub Copilot CLI | ✓ | ✓ | reported in a chat, estimated in a terminal |
 | Kimi Code (experimental chat) | ✓ | ✓ | reported in a chat, estimated in a terminal |
 | Kiro (experimental chat) | ✓ | ✓ | reported in a chat, estimated in a terminal |
+| Auggie (experimental chat) | ✓ | ✓ | reported in a chat, estimated in a terminal |
+| Droid (experimental chat) | ✓ | ✓ | reported in a chat, estimated in a terminal |
 | Qwen Code (experimental chat) | ✓ | ✓ | reported in a chat, estimated in a terminal |
 | Other agent CLIs found on your computer (Gemini CLI, Cursor, Goose, Aider and more) | ✓ | | estimated from its output |
 | A shell of your choice | ✓ | | |
