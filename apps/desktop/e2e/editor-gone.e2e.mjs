@@ -67,7 +67,19 @@ try {
   check('nothing writes it back by itself, Ctrl+S included', !existsSync(gone))
   check('there is no going back to a file that is not there', (await bar.getByRole('button', { name: 'Discard changes' }).count()) === 0)
   await captureWindow(app, join(shotsDir, 'editor-gone.png'))
-  await bar.getByRole('button', { name: 'Save it again', exact: true }).click()
+  // Each save takes a while, and Save it again is pressed twice.
+  await app.evaluate(({ ipcMain }) => {
+    const real = ipcMain._invokeHandlers.get('files:write')
+    ipcMain.removeHandler('files:write')
+    ipcMain.handle('files:write', async (...args) => {
+      await new Promise((r) => setTimeout(r, 1_000))
+      return real(...args)
+    })
+  })
+  const again = bar.getByRole('button', { name: 'Save it again', exact: true })
+  await again.click()
+  await page.waitForTimeout(200)
+  await again.click()
   check('Save it again writes it anew where it was, with the edits', await until(page, async () => existsSync(gone) && readFileSync(gone, 'utf8') === 'soon gone\ntyped after it went'), existsSync(gone) ? JSON.stringify(readFileSync(gone, 'utf8')) : 'not there')
   check('and the bar goes', await until(page, async () => (await bar.count()) === 0))
   await lines.click()

@@ -289,7 +289,12 @@ export class EditorDocument {
     this.addFinalNewline()
     const text = this.model.getValue()
     const at = this.model.getAlternativeVersionId()
-    this.enqueue(() => this.write(text, at, false, true))
+    // Pressed again while the first was on its way: once it is written, the file is there, and
+    // the edits since go as any save does.
+    this.enqueue(async () => {
+      if (this.problem === 'missing') await this.write(text, at, false, true)
+      else if (this.dirty) await this.write(this.model.getValue(), this.model.getAlternativeVersionId(), false)
+    })
   }
 
   private async write(text: string, at: number, overwrite: boolean, anew = false) {
