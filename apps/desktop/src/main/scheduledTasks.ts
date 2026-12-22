@@ -43,6 +43,8 @@ let file = ''
 let saved: Saved = { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
 let startRun: (task: ScheduledTask) => Promise<ScheduledStart> = async () => ({ ok: false, error: 'Not ready' })
 let isWorking: (sessionId: string) => boolean = () => false
+/** Gives a bot a task's prompt, as what came in for it; false when there is no such bot. */
+let giveBot: (botId: string, taskName: string, prompt: string) => boolean = () => false
 let changed: () => void = () => {}
 let timer: ReturnType<typeof setTimeout> | null = null
 let looking = false
@@ -79,7 +81,8 @@ export function parseTask(value: unknown): ScheduledTask | null {
   const schedule = parseSchedule(t.schedule)
   if (!schedule || typeof t.id !== 'string' || !/^[\w-]{1,64}$/.test(t.id)) return null
   if (typeof t.vendor !== 'string' || typeof t.cwd !== 'string' || !t.cwd || typeof t.prompt !== 'string' || !t.prompt.trim()) return null
-  const launch = t.vendor === 'shell' ? undefined : cleanLaunchOptions(t.launch)
+  const botId = typeof t.botId === 'string' && /^[\w-]{1,64}$/.test(t.botId) && t.vendor !== 'shell' ? t.botId : undefined
+  const launch = t.vendor === 'shell' || botId ? undefined : cleanLaunchOptions(t.launch)
   const catchUpMinutes = cleanCatchUpMinutes(t.catchUpMinutes)
   return {
     id: t.id,
@@ -90,9 +93,10 @@ export function parseTask(value: unknown): ScheduledTask | null {
     cwd: t.cwd,
     prompt: t.prompt.slice(0, 20_000),
     ...(launch ? { launch } : {}),
-    ...(t.worktree === true && t.background !== true ? { worktree: true } : {}),
+    ...(botId ? { botId } : {}),
+    ...(t.worktree === true && t.background !== true && !botId ? { worktree: true } : {}),
     ...(t.background === true && t.vendor === 'shell' ? { background: true } : {}),
-    ...(t.reuseSession === true && t.vendor !== 'shell' && t.worktree !== true ? { reuseSession: true } : {}),
+    ...(t.reuseSession === true && t.vendor !== 'shell' && t.worktree !== true && !botId ? { reuseSession: true } : {}),
     ...(cleanPrecheck(t.precheck) ? { precheck: cleanPrecheck(t.precheck) } : {}),
     ...(catchUpMinutes !== undefined ? { catchUpMinutes } : {}),
     createdAt: typeof t.createdAt === 'number' ? t.createdAt : Date.now(),
@@ -114,13 +118,14 @@ function save(): void {
  * `working` says whether a session's agent is still at work (a run still going); `onChange` is told
  * when the tasks or their runs change.
  */
-export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void): void {
+export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void, give: typeof giveBot = () => false): void {
   file = join(dataDir, 'scheduled-tasks.json')
   saved = existsSync(file) ? load() : { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
   stopping = false
   startRun = start
   isWorking = working
   changed = onChange
+  giveBot = give
   // Back from sleep: what came due meanwhile is looked at at once.
   powerMonitor.on('resume', () => void lookNow())
   void lookNow()
@@ -297,6 +302,15 @@ async function run(task: ScheduledTask, dueAt: number, check = false): Promise<S
     const skipped: ScheduledRun = { taskId: task.id, dueAt, at: Date.now(), status: 'skipped-check', detail: failed }
     saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [skipped])
     return skipped
+  }
+  // A task for a bot starts no session: the bot is given the prompt, and wakes as for anything that comes in for it.
+  if (task.botId) {
+    const given = giveBot(task.botId, task.name, task.prompt)
+    const record: ScheduledRun = given
+      ? { taskId: task.id, dueAt, at: Date.now(), status: 'completed', detail: 'Given to the bot', ...(check ? {} : { manual: true }) }
+      : { taskId: task.id, dueAt, at: Date.now(), status: 'failed', detail: 'The bot is not there any more' }
+    if (saved.tasks.some((x) => x.id === task.id)) saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [record])
+    return record
   }
   // A shell task kept in the background has no session: it is started here, and recorded when it ends.
   if (task.vendor === 'shell' && task.background) return runInBackground(task, dueAt, !check)
