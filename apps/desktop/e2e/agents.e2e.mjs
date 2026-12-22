@@ -124,10 +124,10 @@ try {
   const row = (name) => fold.locator('.agent-row', { hasText: name })
   check('settings list the other agents, each with its command', (await row('GitHub Copilot').locator('input:not([type=checkbox])').inputValue()).includes('fake-copilot'))
   check('saying which are found', await row('GitHub Copilot').getByText('Found').waitFor({ timeout: 20000 }).then(() => true, () => false))
-  check('and which are not', (await row('Pi').textContent()).includes('Not installed'))
+  check('and which are not', (await fold.locator('[data-setting="agent-pi"]').textContent()).includes('Not installed'))
   const env = row('GitHub Copilot').locator('details.agent-env')
   check('its variables are shown, unfolded once set', (await env.getAttribute('open')) !== null && (await env.locator('textarea').inputValue()).startsWith('GREETING=hello-from-settings'))
-  check('an agent with none keeps them folded', (await row('Pi').locator('details.agent-env').getAttribute('open')) === null)
+  check('an agent with none keeps them folded', (await fold.locator('[data-setting="agent-pi"]').locator('details.agent-env').getAttribute('open')) === null)
   await shot('agents-2-settings.png')
 
   // An agent of one's own: a name and a command (the stand-in again), found like the others.
