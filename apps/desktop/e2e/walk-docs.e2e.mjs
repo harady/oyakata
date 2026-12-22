@@ -82,11 +82,15 @@ try {
   await step('Other agents folded: open and Add your own', async () => {
     await page.locator('summary', { hasText: 'Other agents' }).first().click()
     await page.waitForTimeout(500)
-    await page.getByText('Add your own', { exact: true }).first().click({ timeout: 4000 })
-    await page.waitForTimeout(500)
+    const add = page.getByRole('button', { name: 'Add your own' })
+    console.log('Add your own disabled with empty fields:', await add.isDisabled())
+    await page.getByLabel('Name', { exact: true }).last().fill('Mytool')
+    await page.getByLabel('Command', { exact: true }).last().fill('mytool --flag')
+    await add.click({ timeout: 4000 })
+    await page.waitForTimeout(600)
     await shot('walk-03b-add-your-own.png')
   })
-  await dump('settings other agents open', 'details:has(summary:has-text("Other agents"))', 5000)
+  await dump('settings other agents after adding', 'details:has(summary:has-text("Other agents"))', 6000)
   await dump('after Add your own', 'details:has(summary:has-text("Other agents"))', 4000)
   await page.waitForTimeout(300)
   console.log('inputs after add:', await page.locator('details:has(summary:has-text("Other agents")) input').evaluateAll((els) => els.map((e) => (e.placeholder || e.getAttribute('aria-label') || e.name || e.type))))
@@ -108,7 +112,7 @@ try {
   })
 
   // 4. History: a past conversation to search
-  await step('right sidebar with Ctrl+Shift+L', async () => { await page.keyboard.press('Escape'); await page.keyboard.press('Control+Shift+L'); await page.waitForTimeout(800) })
+  await step('right sidebar with Ctrl+Shift+L', async () => { await page.keyboard.press('Escape'); await page.getByRole('button', { name: 'Cancel' }).first().click({ timeout: 2000 }).catch(() => {}); await page.keyboard.press('Control+Shift+L'); await page.waitForTimeout(800) })
   await step('History tab and a search', async () => {
     await page.getByRole('tab', { name: /History/ }).click({ timeout: 4000 })
     await page.getByPlaceholder('Search conversations').fill('onboarding')
