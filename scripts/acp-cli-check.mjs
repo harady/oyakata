@@ -16,28 +16,38 @@ import { appendFileSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { acpCommandLine, acpSignInWords } from '../packages/core/src/acpAgents.ts'
+import { VENDORS } from '../packages/core/src/vendors.ts'
 
 const windows = process.platform === 'win32'
 
 /**
- * How each CLI is installed, from its makers' own pages, and its ACP command as the ACP registry
- * (github.com/agentclientprotocol/registry) gives it, for an agent the app does not run in a chat yet.
- * An agent the app runs is checked with the app's own command (acpCommandLine) instead.
+ * How an agent is installed here, where it is not with the installer the app offers (its file in
+ * packages/core/src/agents/): one the app has none for on some system, or that asks a question or
+ * needs what a runner has not. From its makers' own pages.
  */
+const INSTALLS = {
+  copilot: 'npm install --global @github/copilot',
+  opencode: 'npm install --global opencode-ai',
+  qwen: 'npm install --global @qwen-code/qwen-code@latest',
+  kilo: 'npm install --global @kilocode/cli',
+  auggie: 'npm install --global @augmentcode/auggie',
+  droid: 'npm install --global droid',
+  goose: { others: 'curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | CONFIGURE=false bash' },
+}
+
+/**
+ * Agents the app does not run in a chat yet, with the ACP command the ACP registry
+ * (github.com/agentclientprotocol/registry) gives. One the app runs needs nothing here: it is
+ * installed and started as its file says.
+ */
+const NOT_YET = {
+  gemini: { install: 'npm install --global @google/gemini-cli', acp: ['gemini', '--acp'] },
+  cursor: { install: { others: 'curl https://cursor.com/install -fsS | bash' }, acp: ['cursor-agent', 'acp'] },
+}
+
 const AGENTS = {
-  copilot: { install: 'npm install --global @github/copilot', version: ['--version'], acp: ['copilot', '--acp'] },
-  opencode: { install: 'npm install --global opencode-ai', version: ['--version'], acp: ['opencode', 'acp'] },
-  gemini: { install: 'npm install --global @google/gemini-cli', version: ['--version'], acp: ['gemini', '--acp'] },
-  cursor: { install: { unix: 'curl https://cursor.com/install -fsS | bash' }, version: ['--version'], acp: ['cursor-agent', 'acp'] },
-  kimi: { install: { unix: 'curl -fsSL https://code.kimi.ai/kimi-code/install.sh | bash', windows: 'irm https://code.kimi.ai/kimi-code/install.ps1 | iex' }, version: ['--version'], acp: ['kimi', 'acp'] },
-  qwen: { install: 'npm install --global @qwen-code/qwen-code@latest', version: ['--version'], acp: ['qwen', '--acp'] },
-  kilo: { install: 'npm install --global @kilocode/cli', version: ['--version'], acp: ['kilo', 'acp'] },
-  cline: { install: 'npm install --global cline', version: ['--version'], acp: ['cline', '--acp'] },
-  muse: { install: { unix: 'curl -fsSL https://dev.meta.ai/install.sh | bash', windows: 'irm https://dev.meta.ai/install.ps1 | iex' }, version: ['--version'], acp: ['muse', 'acp'] },
-  kiro: { install: { unix: 'curl -fsSL https://cli.kiro.dev/install | bash' }, version: ['--version'], acp: ['kiro-cli', 'acp'] },
-  auggie: { install: 'npm install --global @augmentcode/auggie', version: ['--version'], acp: ['auggie', '--acp'] },
-  droid: { install: 'npm install --global droid', version: ['--version'], acp: ['droid', 'exec', '--output-format', 'acp'] },
-  goose: { install: { unix: 'curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | CONFIGURE=false bash' }, version: ['--version'], acp: ['goose', 'acp'] },
+  ...Object.fromEntries(VENDORS.filter((v) => v.chat).map((v) => [v.id, { install: INSTALLS[v.id] ?? v.install ?? {} }])),
+  ...NOT_YET,
 }
 
 const [agent, ...rest] = process.argv.slice(2)
@@ -65,7 +75,7 @@ let stderr = ''
 let ended = null
 
 if (rest.includes('--install')) {
-  const line = typeof spec.install === 'string' ? spec.install : spec.install[windows ? 'windows' : 'unix']
+  const line = typeof spec.install === 'string' ? spec.install : spec.install[windows ? 'windows' : 'others']
   if (!line) {
     report.install = { skipped: `no install for ${process.platform} on its makers' pages` }
     finish()
@@ -80,7 +90,7 @@ const command = inApp ? inApp.command : spec.acp[0]
 const args = inApp ? [...inApp.args] : spec.acp.slice(1)
 report.command = [command, ...args].join(' ')
 report.runByApp = !!inApp
-const version = run([command, ...spec.version].join(' '))
+const version = run([command, '--version'].join(' '))
 report.version = (version.stdout || version.stderr || '').trim().split(/\r?\n/)[0]?.slice(0, 120) ?? null
 
 const folder = mkdtempSync(join(tmpdir(), 'acp-check-'))

@@ -27,24 +27,15 @@ test('sign-in starts the command the agent is set to run', () => {
   assert.equal(setupLine('antigravity', 'sign-in', 'win32', 'agy'), 'agy')
 })
 
-test('Copilot signs in through its own terminal command', () => {
-  assert.equal(setupLine('copilot', 'sign-in', 'win32', 'copilot'), 'copilot login')
-})
-
-test('Cline signs in through its own terminal command', () => {
-  assert.equal(setupLine('cline', 'sign-in', 'win32', 'cline'), 'cline auth')
-})
-
-test('Kilo Code signs in through its own terminal command', () => {
-  assert.equal(setupLine('kilo', 'sign-in', 'win32', 'kilo'), 'kilo auth login')
-})
-
-test('Kimi Code signs in through its own terminal command', () => {
-  assert.equal(setupLine('kimi', 'sign-in', 'win32', 'kimi'), 'kimi login')
-})
-
-test('Qwen Code signs in through its own terminal command', () => {
-  assert.equal(setupLine('qwen', 'sign-in', 'win32', 'qwen'), 'qwen')
+test('an agent run over ACP signs in with the command its row names, started as the agent is set to run', () => {
+  const agents = VENDORS.filter((v) => v.chat)
+  assert.ok(agents.length >= 13)
+  for (const { id, command, signIn } of agents) {
+    assert.ok(signIn, id)
+    for (const system of ['win32', 'darwin', 'linux']) assert.equal(setupLine(id, 'sign-in', system, command), signIn, id)
+    // Kiro's terminal command is not the one that signs in (see the test below).
+    if (id !== 'kiro') assert.equal(setupLine(id, 'sign-in', 'linux', 'mine'), signIn.replace(command, 'mine'), id)
+  }
 })
 
 test('Muse Code installs with its makers\' script and signs in by running muse', () => {
@@ -55,14 +46,6 @@ test('Muse Code installs with its makers\' script and signs in by running muse',
 
 test('Kiro signs in through its own terminal command', () => {
   assert.equal(setupLine('kiro', 'sign-in', 'win32', 'kiro-cli chat --tui'), 'kiro-cli login')
-})
-
-test('Auggie signs in through its own terminal command', () => {
-  assert.equal(setupLine('auggie', 'sign-in', 'win32', 'auggie'), 'auggie auth login')
-})
-
-test('Droid signs in through its own terminal command', () => {
-  assert.equal(setupLine('droid', 'sign-in', 'win32', 'droid'), 'droid')
 })
 
 test('OpenCode offers terminal sign-in once installed', () => {
@@ -77,8 +60,4 @@ test('the agents with an update command offer it, on a single unsubmitted line',
   assert.equal(setupLine('codex', 'update', 'linux', 'my-codex'), 'my-codex update')
   assert.equal(setupLine('claude', 'update', 'linux', 'claude\n'), null)
   assert.equal(setupLine('grok', 'update', 'linux', 'grok'), null)
-})
-
-test('Goose is set up with its own configure command', () => {
-  assert.equal(setupLine('goose', 'sign-in', 'win32', 'goose'), 'goose configure')
 })
