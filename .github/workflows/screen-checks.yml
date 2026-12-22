@@ -27,6 +27,9 @@
 # Started by hand it could write main's caches, which the release builds read, so a fork's number is
 # refused there.
 #
+# Sessions in WSL are looked at only when asked for (`-f wsl=true`): a Windows machine sets up Ubuntu
+# in WSL first, which takes some minutes, as an ordinary user, and runs the checks that need it.
+#
 # Each group's summary says what failed, and what was unsteady (failed, and passed when run once
 # more). The pictures the checks take are kept with the run for a week. Both are public.
 name: Screen checks
@@ -45,6 +48,9 @@ on:
         default: ''
       linux:
         description: 'Also run the smallest set on Linux, when only some checks are asked for (true)'
+        default: ''
+      wsl:
+        description: 'Also run the checks of sessions in WSL, on a Windows machine with Ubuntu set up in it (true)'
         default: ''
       expect:
         description: 'fail: each named check is expected to fail (a break made on purpose); green when every one does, red otherwise. Needs 1 to 12 checks'
@@ -262,6 +268,71 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: pictures-linux
+          path: |
+            .scratch/e2e/
+            .scratch/e2e-first/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Sessions in WSL: Ubuntu set up in it as an ordinary user would have it (a user of their own as
+  # the default, systemd on), then the checks that start sessions there. Only when asked for.
+  wsl:
+    needs: groups
+    if: needs.groups.result == 'success' && inputs.expect == '' && inputs.wsl == 'true'
+    name: wsl
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      # wsl.exe writes UTF-16 unless told otherwise.
+      WSL_UTF8: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.groups.outputs.commit }}
+          fetch-depth: ${{ needs.groups.outputs.merge && '0' || '1' }}
+          persist-credentials: false
+      - name: Merge the pull request into main
+        if: needs.groups.outputs.merge
+        shell: bash
+        env:
+          HEAD: ${{ needs.groups.outputs.merge }}
+        run: *merge
+      - name: Set up Ubuntu in WSL
+        shell: pwsh
+        run: |
+          wsl --install -d Ubuntu-24.04 --no-launch
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          wsl -d Ubuntu-24.04 -u root -- useradd -m -s /bin/bash me
+          wsl -d Ubuntu-24.04 -u root -- sh -c "printf '[user]\ndefault=me\n[boot]\nsystemd=true\n' > /etc/wsl.conf"
+          wsl --terminate Ubuntu-24.04
+          wsl -d Ubuntu-24.04 -- sh -c 'echo "in WSL as $(id -un), home $HOME"'
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Fetch Electron
+        working-directory: apps/desktop
+        run: node -e "require('electron')"
+      - run: pnpm build
+        env:
+          OYAKATA_E2E_TURN: '0'
+      - name: Run the checks
+        working-directory: apps/desktop
+        shell: bash
+        env:
+          OYAKATA_E2E_TURN: '0'
+          OYAKATA_E2E_CHECK_MINUTES: '8'
+          OYAKATA_E2E_AGAIN: '2'
+          OYAKATA_E2E_WSL: Ubuntu-24.04
+        run: node e2e/run-all.mjs wsl-terminal
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pictures-wsl
           path: |
             .scratch/e2e/
             .scratch/e2e-first/
