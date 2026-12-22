@@ -12,7 +12,7 @@ Run Claude Code, Codex, Grok Build, Antigravity and other agent CLIs in one wind
 
 [Download for Windows or Linux](https://github.com/harady/oyakata/releases/latest) · [macOS](#macos) · [Features](docs/features.md) · [Troubleshooting](docs/troubleshooting.md)
 
-![The Oyakata window: a workbench for one job, with sessions from three projects and three vendors side by side; one is working, one waits for approval and one is done.](docs/images/workbench.png)
+[![Oyakata in use: four agents work side by side, and the one waiting for approval shows up in Your turn. Answered, the next one opens, and that one is answered from a phone.](docs/images/your-turn.gif)](https://oyakata.pages.dev/)
 
 ## Why
 
@@ -22,6 +22,9 @@ A single job can span agents, projects and worktrees. In Oyakata, put the sessio
 
 - **Your agents, your subscriptions.** Oyakata runs the official CLIs you've installed and signed in to. It never asks for an API key.
 - **Workbenches.** Save the tabs and pane layout for each job. Switch jobs while your agents keep working.
+
+  ![The Oyakata window: a workbench for one job, with sessions from three projects and three vendors side by side; one is working, one waits for approval and one is done.](docs/images/workbench.png)
+
 - **Chat or terminal.** Start a conversation with Claude Code or Codex in either view and continue in the other.
 - **Your turn.** Review approval requests, answer questions and catch up on replies in one place.
 - **Bots.** Give a Claude Code or Codex bot a role and choose the folders it works in. It carries what it learns into the next conversation.
