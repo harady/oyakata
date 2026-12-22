@@ -1955,6 +1955,8 @@ try {
   check('and on again', await soon(async () => (await changes.locator('.diff .diff-no').count()) === 58))
   await bar.getByRole('button', { name: 'Wrap long lines' }).click()
   check('wrapping turns off', await changes.locator('.diff').evaluate((el) => el.classList.contains('nowrap')))
+  // The stand-in never writes the messages it was sent into its conversation, so the ones the chat still holds as waiting would be brought back by a reload as if a restart had cut them off.
+  await page.evaluate(() => localStorage.removeItem('oyakata.sentCards'))
   await page.reload()
   await page.locator('.chat .turn-changes').last().waitFor({ timeout: 15_000 })
   const kept = await page.evaluate(() => localStorage.getItem('oyakata.diffView'))

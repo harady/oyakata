@@ -9,7 +9,7 @@ import { _electron as electron } from 'playwright-core'
 import { questionsOf } from './dialogs.mjs'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -42,7 +42,9 @@ writeFileSync(join(repo, 'notes.md'), 'new\n')
 mkdirSync(join(repo, 'out'))
 writeFileSync(join(repo, 'out', 'built.js'), '1\n')
 const plain = join(userData, 'plain')
-mkdirSync(plain)
+const target = join(userData, 'linked folder')
+mkdirSync(target)
+symlinkSync(target, plain, process.platform === 'win32' ? 'junction' : 'dir')
 writeFileSync(join(plain, 'todo.txt'), 'x\n')
 
 writeFileSync(
@@ -233,6 +235,18 @@ try {
 
   // Only a session's own folders, and nothing out of them.
   const listed = (folder, sub) => page.evaluate(([f, s]) => window.oyakata.folderEntries(f, s), [folder, sub])
+  // A session opened through a link must still recognize the paths returned by file operations.
+  const linked = await page.evaluate(async (folder) => {
+    const created = await window.oyakata.createFolderEntry(folder, '', 'new.txt', false)
+    const renamed = await window.oyakata.renameFolderEntry(folder, 'new.txt', 'done.txt')
+    const found = await window.oyakata.searchFolderText(folder, '', 'x')
+    return { created, renamed, match: found?.matches[0]?.path }
+  }, plain)
+  check('create, rename and search keep the linked session folder',
+    linked.created.path === join(plain, 'new.txt') && linked.renamed.path === join(plain, 'done.txt') &&
+    existsSync(join(target, 'done.txt')) && linked.match === join(plain, 'todo.txt'))
+  check('the editor can read the search result through the session folder',
+    await page.evaluate(async (path) => (await window.oyakata.readTextFile(path))?.text === 'x\n', linked.match))
   check('a path out of the folder is refused', (await listed(repo, '../plain')) === null)
   check('a folder that is no session’s is not read', (await listed(userData, '')) === null)
 

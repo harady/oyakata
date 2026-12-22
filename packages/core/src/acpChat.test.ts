@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { NEW_ACP_CHAT, acpChatChanges, acpChatTurnEnded, acpChatUserMessage, latestTodos, parseAcpLine, reduceAcpChat, reduceChat, type AcpChat } from './index.ts'
+import { NEW_ACP_CHAT, acpChatChanges, acpChatCutOff, acpChatTurnEnded, acpChatUserMessage, latestTodos, parseAcpLine, reduceAcpChat, reduceChat, type AcpChat } from './index.ts'
 
 // Lines as Antigravity CLI 1.5.20's `agy acp` wrote them for one turn, cut down.
 const TURN = [
@@ -46,6 +46,14 @@ test('a replayed history shows the user’s words and the replies, each in its c
       ['user', 'Again'],
     ],
   )
+})
+
+test('a turn cut off by a limit says so, and one that ended by itself does not', () => {
+  for (const [stopReason, words] of [['max_tokens', /cut off/], ['max_turn_requests', /limit of steps/]] as const) {
+    const last = acpChatCutOff(NEW_ACP_CHAT, { stopReason })?.items.at(-1)
+    assert.ok(last?.kind === 'notice' && words.test(last.text))
+  }
+  for (const result of [{ stopReason: 'end_turn' }, { stopReason: 'cancelled' }, { stopReason: 'constructor' }, { stopReason: ['max_tokens'] }, { stopReason: { toString: null } }, {}, null, undefined]) assert.equal(acpChatCutOff(NEW_ACP_CHAT, result), null)
 })
 
 test('a failed tool call is marked, and a stopped or failed turn says so', () => {

@@ -28,6 +28,7 @@ import {
   acpChatTurnEnded,
   acpForkSessionLine,
   acpChatUserMessage,
+  acpChatCutOff,
   acpDeclineLine,
   acpInitializeLine,
   acpLoadSessionLine,
@@ -38,6 +39,7 @@ import {
   acpSelectOptions,
   acpSetConfigLine,
   acpSetModeLine,
+  acpSignInWords,
   acpTurnEndStatus,
   chatInput,
   parseAcpLine,
@@ -326,7 +328,8 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
       (result, error) => {
         s.turn = false
         const end = acpTurnEndStatus(result, error)
-        s.chat = acpChatTurnEnded(s.chat, end.name, error, { text, listed: listedByAgent(sessionId, text), ...(s.context ? { context: s.context } : {}) })
+        // Cut off by a limit, a command such as /compact did not do what it was asked.
+        s.chat = acpChatCutOff(s.chat, result) ?? acpChatTurnEnded(s.chat, end.name, error, { text, listed: listedByAgent(sessionId, text), ...(s.context ? { context: s.context } : {}) })
         tell(s)
         // What the turn asked and was not answered goes with it.
         releaseSession(sessionId)
@@ -363,10 +366,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
           case 'response': {
             const then = s.answers.get(event.id)
             s.answers.delete(event.id)
-            const error = event.authRequired && start.vendor === 'opencode'
-              ? `${event.error}. Run opencode auth login in a terminal to sign in.`
-              : event.error
-            then?.(event.result, error)
+            then?.(event.result, (event.authRequired && acpSignInWords(start.vendor)) || event.error)
             break
           }
           case 'update':

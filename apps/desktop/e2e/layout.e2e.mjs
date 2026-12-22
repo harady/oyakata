@@ -61,21 +61,23 @@ const shape = (n) =>
     ? (n.sessionId ?? '_').replace('s_', '')
     : `${n.direction === 'row' ? 'row' : 'col'}(${n.children.map(shape).join(' ')})`
 const stateText = () => readFileSync(join(userData, 'state.json'), 'utf8')
-/** Waits until the panes, tabs and sidebar stand still and what is saved no longer changes, for five looks in a row (5 s at most). */
-const settle = async (page) => {
+/** Wait for stable bounds and saved state for five looks in a row (5 s at most). */
+const settle = async (page, selector = '.sidebar, .pane, .pane .tab') => {
   const look = async () =>
-    (await page.evaluate(() =>
-      [...document.querySelectorAll('.sidebar, .pane, .pane .tab')].map((el) => {
+    (await page.evaluate((selector) =>
+      [...document.querySelectorAll(selector)].map((el) => {
         const { x, y, width, height } = el.getBoundingClientRect()
         return [el.className, x, y, width, height].join()
-      }).join('\n'))) + stateText()
+      }).join('\n'), selector)) + stateText()
   let before = await look()
-  for (let same = 0, i = 0; same < 5 && i < 125; i++) {
+  let same = 0
+  for (let i = 0; same < 5 && i < 125; i++) {
     await page.waitForTimeout(40)
     const now = await look()
     same = now === before ? same + 1 : 0
     before = now
   }
+  return same === 5
 }
 /** The saved layout's shape once it matches `want`, or what it is after 5 s: the state file is written a moment after the screen changes, later on a busy computer. */
 const savedShape = (want) => savedAs(shape, (got) => got === want)
@@ -452,8 +454,14 @@ try {
   const win = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
   await alpha2.locator('.tab', { hasText: 'Shell alpha' }).evaluate((tab, at) => tab.dispatchEvent(new MouseEvent('contextmenu',
     { bubbles: true, cancelable: true, button: 2, clientX: at.width - 2, clientY: at.height - 2 })), win)
-  const cornerMenu = page.locator('.tab-menu[aria-label="Tab"]')
+  const cornerSelector = '.tab-menu[aria-label="Tab"]'
+  const cornerMenu = page.locator(cornerSelector)
   await cornerMenu.waitFor()
+  // The editor list can add a row after the menu opens. Let it grow and move back into view.
+  if (await page.evaluate(async () => (await window.oyakata.editors()).length > 0)) {
+    await cornerMenu.getByText('Open in', { exact: true }).waitFor()
+  }
+  check('the corner menu stops moving', await settle(page, cornerSelector))
   const cornerBox = await cornerMenu.boundingBox()
   check('a menu opened at the window corner shows whole, by the corner', !!cornerBox &&
     cornerBox.x + cornerBox.width <= win.width && cornerBox.y + cornerBox.height <= win.height &&

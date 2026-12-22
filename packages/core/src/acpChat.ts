@@ -108,6 +108,21 @@ export function acpChatChanges(sent: readonly ChatItem[], items: readonly ChatIt
   return changes
 }
 
+/** What a chat says of a turn the agent ended at a limit, by ACP's stop reason: what came before may break off anywhere. */
+const CUT_OFF: Readonly<Record<string, string>> = {
+  max_tokens: 'The reply reached its length limit and was cut off. Ask the agent to continue for the rest.',
+  max_turn_requests: 'The agent reached its limit of steps for one turn and stopped. Ask it to continue.',
+}
+
+/** The chat after a turn that a limit cut off, saying so; null when it ended any other way (`result` answers its prompt). */
+export function acpChatCutOff(chat: AcpChat, result: unknown): AcpChat | null {
+  const reason = typeof result === 'object' && result !== null && 'stopReason' in result ? result.stopReason : undefined
+  const text = typeof reason === 'string' && Object.hasOwn(CUT_OFF, reason) ? CUT_OFF[reason] : undefined
+  if (!text) return null
+  const n = chat.n + 1
+  return { items: [...chat.items, { kind: 'notice', id: `acp-cut-off-${n}`, text }], open: null, n }
+}
+
 /**
  * What the turn asked and the context then used (see the usage update), for a turn that ended
  * well: /compact says it compacted, and /context says how much is used, as these agents answer in

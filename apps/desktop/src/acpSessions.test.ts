@@ -49,6 +49,22 @@ test('OpenCode 1.19.6 stops before new or load and explains how to continue', ()
   }
 })
 
+test('an agent not signed in says which command signs in', () => {
+  for (const [vendor, command] of [['opencode', 'opencode auth login'], ['antigravity', 'agy'], ['grok', 'grok']] as const) {
+    const { terminal, sent } = fakeTerminal()
+    const id = `s_signed_out_${vendor}`
+    let failure = ''
+    const feed = acpStarted(id, terminal, { vendor, cwd: '/repo', version: '0.1.0' }, {
+      onSession: () => assert.fail(), onStatus: () => {}, onCommands: () => {}, onInfo: () => {},
+      onFailed: (message) => { failure = message },
+    })
+    feed(rpc({ id: sent().at(-1)!.id, result: { protocolVersion: 1 } }))
+    feed(rpc({ id: sent().at(-1)!.id, error: { code: -32000, message: 'Authentication required' } }))
+    assert.match(failure, new RegExp(`Run ${command} in a terminal`))
+    acpEnded(id, terminal)
+  }
+})
+
 test('OpenCode accepts only choices from this session and follows changes reported by the agent', () => {
   const { terminal, sent } = fakeTerminal()
   const id = 's_open'
@@ -355,6 +371,34 @@ function readBackWithMode(id: string, modeOptional: boolean) {
   feed(rpc({ id: sent().find((m) => m.method === 'session/set_mode')!.id, error: { code: -32602, message: 'unknown mode id' } }))
   return { failures, opened }
 }
+
+test('a silent command cut off by a limit does not say it was done, and any reason lets the turn end', () => {
+  const { terminal, sent } = fakeTerminal()
+  const statuses: string[] = []
+  const feed = acpStarted('s_cut', terminal, { vendor: 'antigravity', cwd: '/repo', version: '0.1.0' }, {
+    onSession: () => {}, onStatus: (e) => statuses.push(e.name), onInfo: () => {}, onCommands: () => {}, onFailed: (m) => assert.fail(m),
+  })
+  const answer = (result: unknown) => feed(rpc({ id: sent().at(-1)!.id, result }))
+  const shown = () => {
+    let all: ChatEntry[] = []
+    acpWatch('s_cut', 'page', (entries) => (all = entries))
+    return all
+  }
+  answer({ protocolVersion: 1 })
+  answer({ sessionId: 'acp-1' })
+  feed(rpc({ method: 'session/update', params: { sessionId: 'acp-1', update: { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: '' }] } } }))
+  for (const [stopReason, says] of [['end_turn', /compacted/], ['max_tokens', /cut off/], ['max_turn_requests', /limit of steps/], [['max_tokens'], /compacted/], [{ toString: null }, /compacted/]] as const) {
+    const before = shown().length
+    acpSend('s_cut', '/compact', [])
+    answer({ stopReason })
+    const notices = shown().slice(before).flatMap((i) => (i.kind === 'notice' ? [i.text] : []))
+    assert.equal(notices.length, 1)
+    assert.match(notices[0]!, says)
+    assert.equal(statuses.at(-1), 'Stop')
+  }
+  assert.equal(statuses.filter((n) => n === 'Stop').length, 5)
+  acpEnded('s_cut', terminal)
+})
 
 test('a mode the agent refuses fails the chat when it was chosen', () => {
   const r = readBackWithMode('s_mode_required', false)

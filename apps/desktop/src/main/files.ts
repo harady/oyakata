@@ -228,14 +228,20 @@ async function fileEditorBlame(path: unknown) {
   return repo ? fileBlame(folder, relative(repo.top, path).split(sep).join('/')) : null
 }
 
-/** The real location must stay inside the session, including all directory links on the way. */
-async function sessionSubfolder(folder: unknown, sub: unknown): Promise<string | null> {
+/** Use the checked real folder on disk, but keep the session's path for tabs and the file tree. */
+interface SessionSubfolder {
+  real: string
+  path: string
+}
+
+async function sessionSubfolder(folder: unknown, sub: unknown): Promise<SessionSubfolder | null> {
   if (!folderOk(folder) || typeof sub !== 'string' || (sub !== '' && !insidePath(sub)) ||
     sub.split(/[\\/]/).some((part) => part.toLowerCase() === '.git')) return null
-  const [root, real] = await Promise.all([realpath(folder), realpath(join(folder, sub))])
+  const path = join(folder, sub)
+  const [root, real] = await Promise.all([realpath(folder), realpath(path)])
   const under = relative(root, real)
   return !staysInsideFolder(under) ||
-    under.split(sep).some((part) => part.toLowerCase() === '.git') ? null : real
+    under.split(sep).some((part) => part.toLowerCase() === '.git') ? null : { real, path }
 }
 
 /** A name one entry can be given: one path part, nothing a file system or Windows refuses, never `.git`. */
@@ -249,14 +255,14 @@ function validEntryName(name: unknown): name is string {
  * An entry the tree shows (`path` from the session's top, with `/`): its folder and its place, as
  * for creating one, and only when it is there. A link is the entry itself, never what it points to.
  */
-async function existingEntry(folder: unknown, path: unknown): Promise<{ parent: string; name: string; full: string } | null> {
+async function existingEntry(folder: unknown, path: unknown): Promise<{ parent: SessionSubfolder; name: string; full: string } | null> {
   if (typeof path !== 'string' || !path || !insidePath(path)) return null
   const parts = path.split('/')
   const name = parts.pop()!
   if (!name || name.toLowerCase() === '.git') return null
   const parent = await sessionSubfolder(folder, parts.join('/'))
   if (!parent) return null
-  const full = join(parent, name)
+  const full = join(parent.real, name)
   return await lstat(full).then(() => true, () => false) ? { parent, name, full } : null
 }
 
@@ -266,16 +272,17 @@ async function renameFolderEntry(folder: unknown, path: unknown, name: unknown):
   try {
     const entry = await existingEntry(folder, path)
     if (!entry) return { error: 'unavailable' }
-    const to = join(entry.parent, name)
+    const to = join(entry.parent.real, name)
+    const renamed = join(entry.parent.path, name)
     if (isProtectedFile(to)) return { error: 'protected' }
     // Only the case of the letters differing: the same entry on a file system that ignores case.
     const sameEntry = name !== entry.name && name.toLowerCase() === entry.name.toLowerCase()
-    if (name === entry.name) return { path: entry.full }
+    if (name === entry.name) return { path: renamed }
     const there = await lstat(to, { bigint: true }).catch(() => null)
     // Another entry on that name (a file system that tells the letters' case apart can hold both) is never replaced.
     if (there && !(sameEntry && isSameEntry(there, await lstat(entry.full, { bigint: true })))) return { error: 'exists' }
     await rename(entry.full, to)
-    return { path: to }
+    return { path: renamed }
   } catch {
     return { error: 'unavailable' }
   }
@@ -299,11 +306,11 @@ async function createFolderEntry(folder: unknown, sub: unknown, name: unknown, d
   try {
     const parent = await sessionSubfolder(folder, sub)
     if (!parent) return { error: 'unavailable' }
-    const path = join(parent, name)
+    const path = join(parent.real, name)
     if (!directory && isProtectedFile(path)) return { error: 'protected' }
     if (directory) await mkdir(path)
     else await writeFile(path, '', { flag: 'wx' })
-    return { path }
+    return { path: join(parent.path, name) }
   } catch (error) {
     return { error: (error as NodeJS.ErrnoException).code === 'EEXIST' ? 'exists' : 'unavailable' }
   }
@@ -319,8 +326,9 @@ const SEARCH_TIME_MS = 5000
 async function searchFolderText(folder: unknown, sub: unknown, query: unknown): Promise<FolderTextSearch | null> {
   if (typeof query !== 'string' || !query.trim() || query.length > 200 || /[\r\n\0]/.test(query)) return null
   try {
-    const root = await sessionSubfolder(folder, sub)
-    if (!root) return null
+    const base = await sessionSubfolder(folder, sub)
+    if (!base) return null
+    const root = base.real
     const term = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu')
     const deadline = performance.now() + SEARCH_TIME_MS
     const matches: FolderTextSearch['matches'] = []
@@ -356,7 +364,7 @@ async function searchFolderText(folder: unknown, sub: unknown, query: unknown): 
           const hit = term.exec(line)
           if (!hit) continue
           const start = Math.max(0, hit.index - 48)
-          matches.push({ path, relative: name, line: index + 1, column: hit.index + 1,
+          matches.push({ path: join(base.path, name), relative: name, line: index + 1, column: hit.index + 1,
             preview: (start ? '…' : '') + line.slice(start, start + 160) + (start + 160 < line.length ? '…' : '') })
           if (matches.length >= SEARCH_MATCH_MAX) return { matches, limited: true }
         }

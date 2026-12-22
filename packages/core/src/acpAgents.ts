@@ -51,6 +51,17 @@ export function acpSessionMode(vendor: VendorId, permission?: string): string | 
   return null
 }
 
+/** What a chat says when its agent asks for a sign-in first (ACP's `auth_required`): the agent's own command that signs in. */
+const ACP_SIGN_IN: Partial<Record<VendorId, string>> = {
+  opencode: 'OpenCode is not signed in. Run opencode auth login in a terminal, then try again.',
+  antigravity: 'Antigravity is not signed in. Run agy in a terminal and sign in, then try again.',
+  grok: 'Grok Build is not signed in. Run grok in a terminal and sign in, then try again.',
+}
+
+export function acpSignInWords(vendor: VendorId): string | undefined {
+  return ACP_SIGN_IN[vendor]
+}
+
 /**
  * Whether an agent's chat can be copied into a new one (ACP `session/fork`): Antigravity says it
  * can in its hello; Grok Build does not.
