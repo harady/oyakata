@@ -897,6 +897,15 @@ try {
   await message.getByRole('button', { name: 'Try again' }).click()
   check('trying again loads it once it is there', await until(restored, async () =>
     (await message.count()) === 0 && (await inPage(lateAddress, 'document.title')) === 'Late page'))
+  // A page whose own process ends (a crash, out of memory) would otherwise stay a blank area.
+  await app.evaluate(({ webContents }, address) => {
+    webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === address)?.forcefullyCrashRenderer()
+  }, lateAddress)
+  check('a page whose process ended says so', await until(restored, async () =>
+    (await message.count()) === 1 && (await message.textContent()).includes('This page stopped working.')))
+  await message.getByRole('button', { name: 'Reload' }).click()
+  check('reloading brings the page back', await until(restored, async () =>
+    (await message.count()) === 0 && (await inPage(lateAddress, 'document.title')) === 'Late page'))
   late.close()
   late.closeAllConnections()
 } finally {
