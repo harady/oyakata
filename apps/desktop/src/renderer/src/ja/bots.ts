@@ -3,7 +3,7 @@
 
 export const bots: Readonly<Record<string, string>> = {
   'Start from': 'ひな形',
-  'No template': 'テンプレートなし',
+  'No template': 'ひな形なし',
   'Loose ends': '忘れもの係',
   'Find what was started and left unfinished in my folders. Tell me which are worth finishing, and start a session for one when I say so.': 'フォルダーの中で、始めたまま終わっていないものを探してください。仕上げる価値があるものを教え、私が頼んだらそのためのセッションを始めてください。',
   'TODO and FIXME notes, half-written code, and plans in notes that were never carried out.': 'TODO や FIXME の書き置き、書きかけのコード、メモにあるのに実行されていない計画。',
