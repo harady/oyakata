@@ -97,7 +97,7 @@ export const VENDORS: readonly Vendor[] = [
   { id: 'kilo', label: 'Kilo Code', command: 'kilo', extra: true },
   { id: 'qwen', label: 'Qwen Code', command: 'qwen', extra: true },
   // Kimi Code CLI replaces the earlier kimi-cli; both start with `kimi`.
-  { id: 'kimi', label: 'Kimi Code', command: 'kimi', extra: true },
+  { id: 'kimi', label: 'Kimi Code', command: 'kimi', extra: true, experimentalChat: true, signIn: 'kimi login', setupUrl: 'https://moonshotai.github.io/kimi-code/en/guides/getting-started.html' },
   { id: 'amp', label: 'Amp', command: 'amp', extra: true },
   { id: 'aider', label: 'Aider', command: 'aider', extra: true },
   { id: 'crush', label: 'Crush', command: 'crush', extra: true },

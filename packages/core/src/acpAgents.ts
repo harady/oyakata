@@ -13,6 +13,8 @@ import { splitAgyModel, type LaunchOptions } from './launch.ts'
 const ACP_COMMANDS: Partial<Record<VendorId, (options?: LaunchOptions) => string[]>> = {
   copilot: () => ['--acp'],
   opencode: () => ['acp'],
+  // Kimi Code CLI: `kimi acp` runs it as an ACP agent over stdio, as editors start it.
+  kimi: () => ['acp'],
   // Antigravity CLI 1.5.25: `agy acp` ("Start the Agent Client Protocol (ACP) stdio server").
   // `--dangerously-skip-permissions` auto-approves every tool request. Plan, Accept edits and Auto
   // are not flags of this command: the session lists them and `session/set_mode` sets one.
@@ -56,6 +58,7 @@ export function acpSessionMode(vendor: VendorId, permission?: string): string | 
 const ACP_SIGN_IN: Partial<Record<VendorId, string>> = {
   copilot: 'GitHub Copilot is not signed in. Run copilot login in a terminal, then try again.',
   opencode: 'OpenCode is not signed in. Run opencode auth login in a terminal, then try again.',
+  kimi: 'Kimi Code is not signed in. Run kimi login in a terminal, then try again.',
   antigravity: 'Antigravity is not signed in. Run agy in a terminal and sign in, then try again.',
   grok: 'Grok Build is not signed in. Run grok in a terminal and sign in, then try again.',
 }
@@ -200,6 +203,7 @@ export function acpLiveModes(vendor: VendorId): readonly string[] {
 const ACP_PERMISSIONS: Partial<Record<VendorId, readonly string[]>> = {
   copilot: [], // Keep the CLI’s own approval policy.
   opencode: [], // Its primary agents are advertised at runtime, independently of permissions.
+  kimi: [], // It keeps its own approval policy; a request is answered in the chat.
   // Never asking is its flag, the others a session mode (acpSessionMode); it also asks by default.
   antigravity: ['acceptEdits', 'auto', 'plan', 'bypassPermissions'],
   // Grok Build: it asks, plans (a mode), or never asks (its flag).

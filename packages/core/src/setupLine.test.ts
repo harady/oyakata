@@ -25,6 +25,10 @@ test('Copilot signs in through its own terminal command', () => {
   assert.equal(setupLine('copilot', 'sign-in', 'win32', 'copilot'), 'copilot login')
 })
 
+test('Kimi Code signs in through its own terminal command', () => {
+  assert.equal(setupLine('kimi', 'sign-in', 'win32', 'kimi'), 'kimi login')
+})
+
 test('OpenCode offers terminal sign-in once installed', () => {
   assert.equal(setupLine('opencode', 'install', 'win32', 'opencode'), null)
   assert.equal(setupLine('opencode', 'sign-in', 'win32', 'opencode'), 'opencode auth login')
