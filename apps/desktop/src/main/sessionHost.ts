@@ -162,6 +162,12 @@ class HostedTerminal implements Terminal {
   readonly exit = new Listeners<TerminalExit>()
   private readonly statuses = new Listeners<TrackedStatus>()
   private readonly local: StatusTracker | null
+  /**
+   * What it printed, and its end, until somebody listens: with the app busy, they can come in the
+   * same piece as the word that it runs, before whoever asked for it has heard of it.
+   */
+  private early: (() => void)[] | null = []
+  private listened = false
   ended = false
   constructor(
     private readonly host: HostConnection,
@@ -176,7 +182,21 @@ class HostedTerminal implements Terminal {
   /** What it printed (`again`: what it printed lately, when taken up or drawn anew). */
   received(data: string, again: boolean, size?: TerminalSize): void {
     if (!again) this.local?.output(data)
-    this.data.emit({ data, again, size })
+    this.tell(() => this.data.emit({ data, again, size }))
+  }
+  private tell(what: () => void): void {
+    if (this.early) this.early.push(what)
+    else what()
+  }
+  /** Somebody listens: what came early is told, in its order, once all of theirs are on. */
+  private heard(): void {
+    if (this.listened) return
+    this.listened = true
+    setImmediate(() => {
+      const early = this.early ?? []
+      this.early = null
+      for (const what of early) what()
+    })
   }
   replay(viewOnly = false): boolean {
     if (this.ended) return false
@@ -216,9 +236,11 @@ class HostedTerminal implements Terminal {
   }
   onData(listener: (data: string, again: boolean, size?: TerminalSize) => void): void {
     this.data.add(({ data, again, size }) => listener(data, again, size))
+    this.heard()
   }
   onExit(listener: (e: TerminalExit) => void): void {
     this.exit.add(listener)
+    this.heard()
   }
   end(exitCode: number, error?: string, tail?: string): void {
     if (this.ended) return
@@ -227,7 +249,7 @@ class HostedTerminal implements Terminal {
     this.local?.dispose()
     // Ended with the host, which can no longer say so.
     if (this.status?.status !== 'exited') this.setStatus({ status: 'exited', source: this.status?.source ?? 'none' })
-    this.exit.emit({ exitCode, error, tail })
+    this.tell(() => this.exit.emit({ exitCode, error, tail }))
   }
 }
 
