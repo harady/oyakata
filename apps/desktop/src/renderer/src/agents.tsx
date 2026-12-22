@@ -12,6 +12,7 @@ import {
   effortModel,
   findModel,
   hasFastMode,
+  ignoresFastMode,
   hasLaunchOptions,
   offersUpdate,
   isValidOptionValue,
@@ -351,7 +352,10 @@ export function SessionOptionsChips(props: {
   const effort = launch.effort ?? defaultEffort(findModel(models, modelId), defaults)?.effort
   // A model the lists do not name (one the agent switched to itself) goes by the name the agent gives it.
   const shownModel = !modelId ? t('Default model') : findModel(models, modelId) ? modelName(models, modelId) : (info?.model === modelId && info.modelName) || modelId
-  const fast = hasFastMode(session.vendor) && (launch.fast ?? info?.fast ?? false)
+  // Not beside a model that runs at standard speed all the same. The default is not taken for one: with
+  // fast mode on, Claude Code can start another model than its default, so only what it runs is.
+  const fast = hasFastMode(session.vendor) && (launch.fast ?? info?.fast ?? false) &&
+    !ignoresFastMode(findModel(models, launch.model ?? (running ? info?.model : undefined)))
   // Codex: the speed tier chosen, by the name the model's own list gives it ("Fast").
   const speedName = launch.speed ? t(speedChoices(models, modelId).find((s) => s.id === launch.speed)?.label ?? launch.speed) : undefined
   const permissionDefault = defaultPermissionName(session.vendor, defaults)
@@ -922,6 +926,8 @@ function ModelMenu(props: {
   }
   const update = useAgentUpdate(session.vendor, props.command, props.onUpdate ? check?.installed : false, 0)
   const fast = launch.fast ?? props.info?.fast ?? false
+  // The model chosen or running, when fast mode does nothing for it (see the chip).
+  const notFast = [findModel(all, launch.model ?? (props.running ? props.info?.model : undefined))].find(ignoresFastMode)
   const speeds = speedChoices(all, launch.model ?? defaults?.model)
   return (
     <MenuList>
@@ -1091,7 +1097,7 @@ function ModelMenu(props: {
       {hasFastMode(session.vendor) && (
         <MenuItem
           label={t('Fast mode')}
-          detail={t('Faster replies on models that support it')}
+          detail={notFast ? t('{model} runs at standard speed, even with this on', { model: t(notFast.label) }) : t('Faster replies on models that support it')}
           checked={fast}
           toggle
           onPick={() => apply({ ...launch, fast: !fast }) && close()}

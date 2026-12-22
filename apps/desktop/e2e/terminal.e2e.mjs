@@ -38,7 +38,8 @@ writeFileSync(
       surface: 'cc',
       config: {
         id: 'cc',
-        models: [entry('claude-fable-5-2', 'Fable 5.2', 'Fable', 'main'), entry('claude-opus-5-5', 'Opus 5.5', 'Opus', 'main'), entry('claude-sonnet-5-5', 'Sonnet 5.5', 'Sonnet', 'main'), entry('claude-haiku-5-5', 'Haiku 5.5', 'Haiku', 'main'), entry('claude-opus-4-6', 'Opus 4.6', 'Opus', 'overflow')],
+        // Fast mode works for the models with an entry for it: here, Fable alone.
+        models: [{ ...entry('claude-fable-5-2', 'Fable 5.2', 'Fable', 'main'), fast_mode: { type: 'toggle', name: 'Fast mode' } }, entry('claude-opus-5-5', 'Opus 5.5', 'Opus', 'main'), entry('claude-sonnet-5-5', 'Sonnet 5.5', 'Sonnet', 'main'), entry('claude-haiku-5-5', 'Haiku 5.5', 'Haiku', 'main'), entry('claude-opus-4-6', 'Opus 4.6', 'Opus', 'overflow')],
         provider_alias_targets: { fable: { default: 'claude-fable-5-2' }, opus: { default: 'claude-opus-5-5' }, sonnet: { default: 'claude-sonnet-5-5' }, haiku: { default: 'claude-haiku-5-5' } },
       },
       state: { id: 'cc', model: 'claude-opus-5-5' },
@@ -55,7 +56,7 @@ writeFileSync(
 const args = process.argv.slice(2)
 // The sign-in and version checks get an answer at once.
 if (args[0] === 'auth' || args.includes('--version')) {
-  console.log(args[0] === 'auth' ? '{"loggedIn":true}' : '2.1.0 (Claude Code)')
+  console.log(args[0] === 'auth' ? '{"loggedIn":true,"apiProvider":"firstParty"}' : '2.1.0 (Claude Code)')
   process.exit(0)
 }
 const arg = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
@@ -549,6 +550,20 @@ try {
   if (!ready) console.log(`NOTE the keyboard is not in the model menu: ${await page.evaluate(() => document.activeElement?.className ?? '')}`)
   await page.keyboard.press('2')
   check('2 in the model menu picks the second model', await until(page, async () => launchOf('s_claude').model === 'opus'), JSON.stringify(launchOf('s_claude')))
+  // Fast mode does nothing for this model: the switch stays on as set, and nothing says it is fast.
+  const switchFast = async (on) => {
+    const menu = await openByKey(command('Control+Shift+KeyI'), 'Model and effort')
+    const item = menu.locator('.menu-item', { hasText: 'Fast mode' })
+    const detail = await item.innerText()
+    await item.click()
+    await until(page, async () => launchOf('s_claude').fast === on)
+    return detail
+  }
+  const standard = await switchFast(true)
+  check('the fast mode switch says so for a model that runs at standard speed all the same', standard.includes('Opus 5.5 runs at standard speed, even with this on'), standard)
+  await settle(page, 600)
+  check('and the chip does not say Fast beside it', launchOf('s_claude').fast === true && (await modelChip.innerText()).startsWith('Opus 5.5') && !(await modelChip.innerText()).includes('Fast'), await modelChip.innerText())
+  await switchFast(false)
 
   check('the chosen model is saved first, up to five for its agent',
     await until(page, async () => JSON.stringify(saved().settings?.recentModels) ===
