@@ -347,7 +347,10 @@ export function SessionOptionsChips(props: {
   const models = check?.models ?? []
   const defaults = check?.defaults
   const info = useAgentInfo(session.id)
-  const modelId = launch.model ?? defaults?.model
+  // With no model chosen here, a running agent's chip names the model it says it runs: it may have been
+  // switched inside the agent (/model), which the default says nothing of. A model chosen here is what
+  // the chip shows at once (the agent says so only with its next reply). The next start is unchanged.
+  const modelId = launch.model ?? (running && !session.draft ? info?.model : undefined) ?? defaults?.model
   const effort = launch.effort ?? defaultEffort(findModel(models, modelId), defaults)?.effort
   // A model the lists do not name (one the agent switched to itself) goes by the name the agent gives it.
   const shownModel = !modelId ? t('Default model') : findModel(models, modelId) ? modelName(models, modelId) : (info?.model === modelId && info.modelName) || modelId

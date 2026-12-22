@@ -123,6 +123,7 @@ import {
   editorWordWrap,
   updateSettings,
   vendorCommand,
+  findModel,
   agentShown,
   type LaunchOptions,
   panesOf,
@@ -1427,7 +1428,16 @@ export function App() {
       // A chat-only session takes a new model or permission mode as it runs; it is not started again.
       const live = restart && usesClaudeStream(session) ? claudeStreamLiveChange(session.launch, launch) : null
       if (live) {
-        void window.oyakata.streamSetOptions(session.id, live).then((ok) => !ok && terminals.restart(next))
+        void window.oyakata.streamSetOptions(session.id, live).then(async (reply) => {
+          if (!reply.ok) return terminals.restart(next)
+          // An alias is read by the Claude Code that runs. One started before an update reads it as
+          // an older model: when it runs another than the list says the alias is now, start it again
+          // once the turn is over, so the newer program reads it.
+          if (!live.model || !reply.model) return
+          const check = await window.oyakata.checkAgent(session.vendor, vendorCommand(stateRef.current?.settings, session.vendor), false, session.cwd, false, session.account?.folder).catch(() => null)
+          const wanted = check ? findModel(check.models, live.model)?.model : undefined
+          if (wanted && wanted !== reply.model) terminals.restartAfterTurn(next)
+        })
         return
       }
       // A Codex chat takes them with its next turn: starting it again would end the turn under way.

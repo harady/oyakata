@@ -256,14 +256,24 @@ export function streamInputUnderWay(sessionId: string): boolean {
   return sessions.get(sessionId)?.input.underWay() ?? false
 }
 
-/** Changes its model or permission mode as it runs (see claudeStreamLiveChange). False when it does not run. */
-export function streamSetOptions(sessionId: string, change: { model?: string | null; permission?: string }): boolean {
+/**
+ * Changes its model or permission mode as it runs (see claudeStreamLiveChange). `ok` is false when it
+ * does not run. `model` is the model it says it runs now, when a model was set: an alias such as
+ * `opus` is read by the Claude Code that runs, which may be an older version than the one installed.
+ */
+export async function streamSetOptions(sessionId: string, change: { model?: string | null; permission?: string }): Promise<{ ok: boolean; model?: string }> {
   const s = sessions.get(sessionId)
-  if (!s) return false
-  for (const line of claudeStreamLiveChangeLines(change, () => `options-${randomBytes(6).toString('hex')}`)) s.p.write(line + '\n')
+  if (!s) return { ok: false }
+  const { model, ...rest } = change
+  // The model line is sent by askStream, with the ID it waits for, and its answer is read.
+  const asked = model !== undefined
+    ? askStream(s, 'options', (id) => claudeStreamLiveChangeLines({ model }, () => id)[0]!, 10_000) // a model change is always one line
+    : null
+  for (const line of claudeStreamLiveChangeLines(rest, () => `options-${randomBytes(6).toString('hex')}`)) s.p.write(line + '\n')
   const mode = claudePermissionFromHook(change.permission)
   if (mode) s.tellPermission(mode)
-  return true
+  const answer = await asked
+  return { ok: true, ...(answer?.ok && answer.model ? { model: answer.model } : {}) }
 }
 
 function askStream(s: StreamSession, prefix: string, line: (id: string) => string, timeout: number) {
