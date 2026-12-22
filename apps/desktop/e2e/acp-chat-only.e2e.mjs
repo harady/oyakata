@@ -119,7 +119,7 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
       }
     } else if (m.method === 'session/prompt') {
       // A file the agent can not take as a picture is named on a line above the words: only the last line is the message.
-      const text = m.params.prompt.filter((p) => p.type === 'text').map((p) => p.text).join('').split('\\n').pop()
+      const text = m.params.prompt.filter((p) => p.type === 'text').slice(0, 1).map((p) => p.text).join('').split('\\n').pop()
       remember('user', text)
       update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Thinking' } })
       if ((openCode || copilot || kimi || qwen) && text === 'sign-in test') {
