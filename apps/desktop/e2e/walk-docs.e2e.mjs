@@ -88,6 +88,11 @@ try {
     await page.getByLabel('Command', { exact: true }).last().fill('mytool --flag')
     await add.click({ timeout: 4000 })
     await page.waitForTimeout(600)
+    const row = page.locator('div', { has: page.getByText('Mytool', { exact: true }) }).last()
+    await page.getByLabel('Chat command (ACP, experimental)').last().fill('mytool acp')
+    await page.getByLabel('Chat command (ACP, experimental)').last().press('Enter')
+    await page.getByText('Mytool', { exact: true }).last().scrollIntoViewIfNeeded()
+    await page.waitForTimeout(500)
     await shot('walk-03b-add-your-own.png')
   })
   await dump('settings other agents after adding', 'details:has(summary:has-text("Other agents"))', 6000)
@@ -109,6 +114,10 @@ try {
     await page.waitForTimeout(600)
     await dump('template menu', 'body', 6000)
     await shot('walk-06b-templates.png')
+    await page.getByText('Docs keeper', { exact: true }).click()
+    await page.waitForTimeout(800)
+    await dump('after choosing Docs keeper', '[role=dialog]', 2500)
+    await shot('walk-06c-docs-keeper.png')
   })
 
   // 4. History: a past conversation to search
