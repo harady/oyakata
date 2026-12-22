@@ -32,6 +32,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 - A file changed on disk only in its UTF-8 byte order mark is noticed, and saving keeps the mark.
 - Removing a session whose former worktree still holds files asks first, and two sessions started with the same worktree name keep the one that was made.
 - The Files pane stays connected through a linked folder, and file lists stop being watched once no view shows them.
+- Oyakata starts when its saved state holds an empty or broken entry in a list, leaving that entry out.
 - Sessions' statuses update in a window that shows no session.
 - On Linux, the search hint in the new tab menu is shown whole. With the app in Japanese, the New session tab's close button is named in Japanese.
 
