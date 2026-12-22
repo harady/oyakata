@@ -306,7 +306,6 @@ export const chat: Readonly<Record<string, string>> = {
   'A photo or file could not be sent to the computer. Try again.': '写真やファイルをパソコンに送れませんでした。もう一度お試しください。',
   '{name} is over {size} KB, the most a phone sends.': '{name} は {size} KB を超えています。スマートフォンから送れるのは {size} KB までです。',
   '{name} is a kind of file a phone does not send.': '{name} は、スマートフォンから送れない種類のファイルです。',
-  'The folder could not be added.': 'フォルダーを追加できませんでした。',
   'Choose a local folder with a path the command can read.': 'コマンドで読み取れるパスのローカルフォルダーを選んでください。',
   'Mention a file': 'ファイルをメンション',
   'Mention a file or folder': 'ファイルやフォルダーを指定',

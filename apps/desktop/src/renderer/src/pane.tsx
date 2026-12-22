@@ -1,5 +1,6 @@
 // The panes: the layout of a workbench's panes, and a pane with its tabs and what a tab shows (a
 // session's terminal or chat, a file, a page, the new session page), with their drags and drops.
+import { chatTerminal } from './chatTerminal'
 import { useCallback, useEffect, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import {
   defaultSessionView,
@@ -1202,7 +1203,7 @@ export function Pane(props: {
           )}
           {!isDraft && !gone && session.vendor !== 'shell' && (
             <footer className="pane-foot">
-              <PaneLocation sessionId={session.id} folder={session.cwd} label={props.botNameOf?.(session)} nameOf={(folder) => placeName(session, folder)} busy={props.status === 'working'} focused={props.focused}
+              <PaneLocation sessionId={session.id} folder={session.cwd} label={props.botNameOf?.(session)} nameOf={(folder) => placeName(session, folder)} addedFolders={session.addedFolders} onRemoveFolder={(folder) => chatTerminal().removeFolder?.(session, folder)} busy={props.status === 'working'} focused={props.focused}
                 onNewSession={() => props.onNewLike(session)}
                 onAskAgent={(message) => props.onAskAgent(session, message)}
                 onOpenShell={canOpenShell ? () => props.onOpenShell(session.id) : undefined} />

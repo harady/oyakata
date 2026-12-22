@@ -13,6 +13,8 @@ import {
   shellLaunch,
   windowsShellPreset,
   trustFolder,
+  addSessionFolder,
+  removeSessionFolder,
   otherProjectFolders,
   placeName,
   aboutFolder,
@@ -545,6 +547,17 @@ export function App() {
     })
   }, [state?.sessions])
 
+  // Given to the agent only now: the app has the state (useStateSync's effect runs before this one),
+  // so it knows the folder is the session's and trusted.
+  const changedFolders = useRef(new Map<string, string | undefined>())
+  useEffect(() => {
+    for (const [id, added] of changedFolders.current) {
+      const session = state?.sessions.find((s) => s.id === id)
+      if (session) terminals.giveChangedFolders(session, added)
+    }
+    changedFolders.current.clear()
+  }, [state?.sessions, state?.settings])
+
   const hasUnstampedArchives = state?.sessions.some((session) => session.archived && session.archivedAt === undefined)
   useEffect(() => {
     if (hasUnstampedArchives) update((s) => stampArchived(s, Date.now()))
@@ -558,6 +571,10 @@ export function App() {
     terminals.setSettingsSource(() => stateRef.current?.settings)
     terminals.setFolderTrustSaver((folder) => update((s) => trustFolder(s, folder)))
     terminals.setSessionsSource(() => stateRef.current?.sessions ?? [])
+    terminals.setAddedFolderSaver((id, folder, add) => {
+      changedFolders.current.set(id, add ? folder : undefined)
+      update((s) => (add ? addSessionFolder(s, id, folder) : removeSessionFolder(s, id, folder)))
+    })
     const offs = [
       terminals.onVendorSession((id, vendorSessionId) => update((s) => setVendorSessionId(s, id, vendorSessionId))),
       terminals.onCleared((id) => update((s) => markCleared(s, id, Date.now()))),

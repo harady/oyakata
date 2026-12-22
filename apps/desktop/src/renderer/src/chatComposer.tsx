@@ -13,7 +13,10 @@ import {
   isCodexPlanCommand,
   isNetworkPath,
   pictureGoesByPath,
+  howFolderIsAdded,
   runsChatOnly,
+  usableProjectFolder,
+  usesClaudeStream,
   CHAT_IMAGE_MAX_BYTES,
   knownCommandIn,
   MOBILE_MAX_PHOTOS,
@@ -177,7 +180,8 @@ export function Composer(props: {
   const firstUnsent = useSyncExternalStore(onFirstMessage, () => unsentFirstMessage(session.id) !== null)
   const label = vendorById(session.vendor).label
   // An agent that said in its hello that it takes no images (see acpPromptImages).
-  const noImages = useAgentInfo(session.id)?.images === false
+  const agentInfo = useAgentInfo(session.id)
+  const noImages = agentInfo?.images === false
   // A picture over the size the app puts in a message goes by its path: said before it is sent.
   const pictureMb = CHAT_IMAGE_MAX_BYTES / 1024 / 1024
   const goesByPath = (a: PendingAttachment) => !noImages && a.image && a.size !== undefined && pictureGoesByPath(session, a.size)
@@ -445,14 +449,27 @@ export function Composer(props: {
   const hasMessage = Boolean(text.trim()) || attachments.length > 0 || props.attachmentsLoading
   // A chat with no terminal takes the folder as it runs; a terminal is given the command, in an empty box.
   const chatOnly = runsChatOnly(session)
-  const chooseWorkingFolder = running && session.vendor === 'claude' && (chatOnly ? !chatTerminal().remote : !hasMessage)
+  const claudeTerminal = session.vendor === 'claude' && !chatOnly
+  const takesFolder = howFolderIsAdded(
+    session.vendor,
+    !chatOnly ? 'terminal' : usesClaudeStream(session) ? 'stream' : usesCodexAppServer(session) ? 'codex' : 'acp',
+    { acpSays: agentInfo?.takesFolders, hasConversation: !!session.vendorSessionId },
+  )
+  const [askFolder, setAskFolder] = useState<string>()
+  const addFolder = (folder: string) => {
+    setAskFolder(undefined)
+    chatTerminal().addFolder?.(session, folder)
+    noteAddedFolder(session.id, folder)
+  }
+  const chooseWorkingFolder = running && (claudeTerminal ? !hasMessage : takesFolder && !chatTerminal().remote)
     ? async () => {
       const before = draftText(session.id)
       const folder = await window.oyakata.pickFolder().catch(() => null)
       if (!folder) return
-      if (chatOnly) {
-        if (await window.oyakata.streamAddDirectory(session.id, folder).catch(() => false)) noteAddedFolder(session.id, folder)
-        else window.alert(t('The folder could not be added.'))
+      if (!claudeTerminal) {
+        if (!usableProjectFolder(folder)) window.alert(t('Choose a folder on this computer.'))
+        else if (chatTerminal().folderTrusted?.(folder)) addFolder(folder)
+        else setAskFolder(folder)
         return
       }
       if (!ref.current || ref.current.disabled || draftText(session.id) !== before) return
@@ -981,6 +998,17 @@ export function Composer(props: {
           <button className="mini" disabled={!hasMessage} title={t('Sends the message although the terminal seems to be waiting')} onClick={() => send(true)}>
             {t('Send anyway')}
           </button>
+        </div>
+      )}
+      {askFolder && (
+        <div className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this folder?')}>
+          <strong>{t('Do you trust the files in this folder?')}</strong>
+          <code className="folder-trust-path">{askFolder}</code>
+          <span>{t('Agents read the instructions in this folder and can run what is in it. Trust it only if you know where it came from.')}</span>
+          <span className="folder-trust-answers">
+            <button type="button" onClick={() => setAskFolder(undefined)}>{t('Cancel')}</button>
+            <button type="button" className="primary" onClick={() => addFolder(askFolder)}>{t('Trust and add')}</button>
+          </span>
         </div>
       )}
       {!running && chatTerminal().needsFolderTrust?.(session.id) && (
