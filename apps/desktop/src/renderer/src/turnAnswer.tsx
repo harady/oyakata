@@ -49,6 +49,7 @@ export function TurnAnswer(props: {
   const [failed, setFailed] = useState(false)
   const modifierSends = useSendWithModifierEnter()
   const approval = approvals.useApproval(session.id, status === 'needs-approval')
+  const justAnswered = approvals.useJustAnswered(session.id)
   // The box shows this session's questions as its chat does, so those that wait for a chat come here.
   approvals.useChatShown(session.id)
   const secretRequest = useSecretRequest(session.id)
@@ -110,11 +111,13 @@ export function TurnAnswer(props: {
         <ApprovalCard key={approval.id} request={approval} label={label} onShowTerminal={props.onShowTerminal} />
       ) : secretRequest || browserAccess ? null : status === 'needs-approval' ? (
         <p className="turn-note" role="status">
-          {chatTerminal().remote
-            ? t('{agent} is asking for your approval. Answer it on the computer.', { agent: label })
-            : props.onShowTerminal
-              ? t('{agent} is asking for your approval. Answer it in the terminal.', { agent: label })
-              : t('{agent} is asking for your approval. Answer it in the chat.', { agent: label })}
+          {justAnswered
+            ? t('Answer sent.')
+            : chatTerminal().remote
+              ? t('{agent} is asking for your approval. Answer it on the computer.', { agent: label })
+              : props.onShowTerminal
+                ? t('{agent} is asking for your approval. Answer it in the terminal.', { agent: label })
+                : t('{agent} is asking for your approval. Answer it in the chat.', { agent: label })}
         </p>
       ) : (
         <div className="turn-write">
