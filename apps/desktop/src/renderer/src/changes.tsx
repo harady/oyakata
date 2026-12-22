@@ -446,6 +446,30 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   )
 }
 
+/** The changes of all the folders of a project, under a heading for each; a folder's own view, where it is committed, is a click on its heading. */
+export function AllChanges(props: { folders: readonly { path: string; name: string }[]; busy: boolean; onFolder: (folder: string) => void; onOpenFile: (path: string, keep: boolean) => void }) {
+  return (
+    <ChangesFindScope onKeyDown={() => {}}>
+      {props.folders.map((f) => <FolderChanges key={f.path} folder={f.path} name={f.name} busy={props.busy} onFolder={props.onFolder} onOpenFile={props.onOpenFile} />)}
+    </ChangesFindScope>
+  )
+}
+
+function FolderChanges(props: { folder: string; name: string; busy: boolean; onFolder: (folder: string) => void; onOpenFile: (path: string, keep: boolean) => void }) {
+  const { folder } = props
+  const changes = useChanges(folder)
+  useLookAgain(folder, props.busy)
+  return (
+    <section className="changes-place" aria-label={props.name}>
+      <h2><button type="button" title={t('Show only {folder}', { folder })} onClick={() => props.onFolder(folder)}>{props.name}</button></h2>
+      <ChangesTotal folder={folder} />
+      {!changes.uncommitted.length && !changes.committed.length && <p className="changes-none" role="status">{t('No changes')}</p>}
+      <ChangeGroupList folder={folder} group="uncommitted" title={t('Not committed')} files={changes.uncommitted} more={changes.more} onOpenFile={props.onOpenFile} />
+      <ChangeGroupList folder={folder} group="committed" title={changes.base ? t('Committed on this branch (since {base})', { base: changes.base }) : t('Committed on this branch')} files={changes.committed} onOpenFile={props.onOpenFile} />
+    </section>
+  )
+}
+
 function LastTurnChanges({ sessionId, folder, busy }: { sessionId: string; folder: string; busy: boolean }) {
   const [turn, setTurn] = useState<CodexTurnDiff | null>()
   useEffect(() => {

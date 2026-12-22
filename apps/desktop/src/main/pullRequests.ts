@@ -64,7 +64,12 @@ const changing = new Set<string>()
 async function listOf(root: string): Promise<string> {
   // The checks drive a stand-in list instead of gh.
   const stand = process.env.OYAKATA_E2E_PULL_REQUESTS
-  if (stand) return Promise.resolve(readFileSync(stand, 'utf8'))
+  if (stand) {
+    const text = readFileSync(stand, 'utf8')
+    const lists: unknown = JSON.parse(text)
+    // One list for every repository, or one for each by its folder's name.
+    return Array.isArray(lists) ? text : JSON.stringify((lists as Record<string, unknown>)[basename(root)] ?? [])
+  }
   const result = await gh(root, ['pr', 'list', '--state', 'all', '--limit', '100', '--json', PULL_REQUEST_FIELDS], 8 * 1024 * 1024)
   if (result.failed) throw new Error(result.err)
   return result.out
