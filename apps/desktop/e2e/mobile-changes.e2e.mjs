@@ -138,9 +138,19 @@ try {
   const chat = phone.locator('.phone-chat .chat')
   await until(async () => (await chat.innerText()).includes('Answer number 39'), 20_000)
 
+  // A press lands within 44px each way: a button's own box, or the unseen box a rule widens it by (mobile.css).
+  const tooSmall = () => phone.evaluate(() => [...document.querySelectorAll('button')].filter((b) => {
+    const r = b.getBoundingClientRect()
+    if (!r.width || !r.height || b.closest('[inert]') || getComputedStyle(b).visibility === 'hidden') return false
+    const after = getComputedStyle(b, '::after')
+    const w = Math.max(r.width, after.content === 'none' ? 0 : parseFloat(after.width) || 0)
+    const h = Math.max(r.height, after.content === 'none' ? 0 : parseFloat(after.height) || 0)
+    return w < 43.5 || h < 43.5
+  }).map((b) => `${b.className || b.tagName} "${(b.getAttribute('aria-label') || b.innerText).slice(0, 20)}"`))
   const bar = phone.locator('.phone-changes')
   check('above the chat, how many files changed, with the lines added and removed', await until(async () => /^4 changed files\s+\+1004 −1/.test((await bar.innerText()).replace(/\s+/g, ' '))), await bar.innerText().catch(() => 'none'))
   await shot('mobile-changes-1-chat.png')
+  check('the buttons of the chat take a finger: a press lands within 44px', (await tooSmall()).length === 0, (await tooSmall()).join(', '))
   // The line stays one line when the phone loses its connection and gets it back.
   const link = await phone.context().newCDPSession(phone)
   await link.send('Network.enable')
@@ -188,6 +198,7 @@ try {
   await refreshed(false)
   check('no file’s diff is asked for yet', asked.every((a) => a === '(list)'), asked.join())
   await shot('mobile-changes-2-files.png')
+  check('and those of the changes list', (await tooSmall()).length === 0, (await tooSmall()).join(', '))
 
   await list.locator('.phone-file', { hasText: 'README.md' }).click()
   const readme = phone.getByRole('dialog', { name: 'README.md' })
@@ -198,6 +209,7 @@ try {
   check('one line number a line', (await readme.locator('.diff-line.ctx').first().locator('.diff-no:visible').count()) === 1 && (await readme.locator('.diff-line.del').first().locator('.diff-no:visible').innerText()) === '3')
   check('nothing to stage or discard, and the only commit is of all changes at once', (await readme.getByRole('button').allInnerTexts()).concat(await list.getByRole('button').allInnerTexts()).every((b) => !/stage|discard/i.test(b) && (!/commit/i.test(b) || b.trim() === 'Commit all changes')))
   await shot('mobile-changes-3-diff.png')
+  check('and those of a file\'s changes', (await tooSmall()).length === 0, (await tooSmall()).join(', '))
 
   await phone.goBack().catch(() => {})
   check('back goes to the files', await until(async () => (await readme.count()) === 0 && (await list.count()) === 1))
