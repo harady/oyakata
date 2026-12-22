@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { BOT_LIMITS, BOT_PROJECTS_MAX, BOT_ROLE_MAX, botAgentsFile, botClaudePermissions, botFolderName, botOfSessionIn, changeBot, cleanBotDraft, newBot, parseBot, type Bot } from './index.ts'
+import { BOT_LIMITS, BOT_PROJECTS_MAX, BOT_ROLE_MAX, botAgentsFile, botClaudePermissions, botFolderName, botNamed, botOfSessionIn, changeBot, cleanBotDraft, newBot, parseBot, type Bot } from './index.ts'
 
 const ROOT = process.platform === 'win32' ? 'C:\\data' : '/data'
 
@@ -116,4 +116,22 @@ test('what a bot was made to look at is kept, and read back', () => {
   const kept = newBot(made.draft, { id: 'bot_c3', folder: `${ROOT}/bots/docs`, workbenchId: 'wb_3', homeSessionId: 's_3', now: 7 }, [])
   assert.equal(parseBot(JSON.parse(JSON.stringify(kept)))?.lookFocus, 'Docs out of date.')
   assert.equal(kept.lookAround, undefined)
+})
+
+test('a bot is told of the other bots: whom to hand work to, what for and where', () => {
+  const me = { name: 'Desk', role: 'Take requests.', folder: '/data/bots/desk', projects: [] }
+  assert.doesNotMatch(botAgentsFile(me), /The other bots/)
+  const text = botAgentsFile(me, [{ name: 'Shop', role: `Look after the shop.\nMore detail.`, projects: ['/work/shop', '/work/api'] }, { name: 'Posts', role: 'x'.repeat(300), projects: [] }])
+  assert.match(text, /- "Shop": Look after the shop\. \(folders: \/work\/shop, \/work\/api\)\n/)
+  assert.doesNotMatch(text, /More detail/)
+  assert.match(text, new RegExp(`- "Posts": ${'x'.repeat(120)}…\\n`))
+  assert.match(text, /oyakata session send --to "<name>"/)
+  const many = Array.from({ length: 23 }, (_, i) => ({ name: `B${i}`, role: '', projects: [] }))
+  assert.match(botAgentsFile(me, many), /- and 3 more/)
+})
+
+test('a message may name a bot by its own name', () => {
+  const list = [{ name: 'Shop' }, { name: 'Posts' }]
+  assert.equal(botNamed(list, ' shop ')?.name, 'Shop')
+  assert.equal(botNamed(list, 'Sho'), undefined)
 })

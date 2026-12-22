@@ -519,6 +519,11 @@ export function installPhoneBridge(): void {
   })
 }
 
+/** Puts a session away (as Archive does on the computer), or brings it back; whether the computer did. */
+export async function archivePhoneSession(sessionId: string, back = false): Promise<boolean> {
+  return phoneHas('archive') && (await post('/api/act', { session: sessionId, act: { kind: back ? 'unarchive' : 'archive' } }))?.ok === true
+}
+
 /** Commits all of a session's changes as one, with the words the person wrote and the stamp of the list they were shown (`changes.stamp`). */
 export async function commitPhoneChanges(sessionId: string, message: string, stamp: string): Promise<{ ok: true } | { ok: false; why: MobileCommitWhy; error?: string }> {
   const r = (await post('/api/commit', { session: sessionId, message, stamp })) as { ok?: boolean; why?: MobileCommitWhy; error?: string } | null

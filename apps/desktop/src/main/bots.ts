@@ -82,7 +82,7 @@ function isFolder(path: string): boolean {
  */
 function writeBotFiles(bot: Bot): void {
   mkdirSync(join(bot.folder, 'memory'), { recursive: true })
-  writeFileSync(join(bot.folder, 'AGENTS.md'), botAgentsFile(bot), 'utf8')
+  writeFileSync(join(bot.folder, 'AGENTS.md'), botAgentsFile(bot, bots.filter((b) => b.id !== bot.id)), 'utf8')
   writeFileSync(join(bot.folder, 'CLAUDE.md'), BOT_CLAUDE_FILE, 'utf8')
   const memory = join(bot.folder, 'MEMORY.md')
   if (!existsSync(memory)) writeFileSync(memory, BOT_MEMORY_FILE, 'utf8')

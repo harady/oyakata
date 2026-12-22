@@ -1,0 +1,107 @@
+{
+  "version": 2,
+  "activeWorkbenchId": "wb_mxz30bkwo3u26s",
+  "chosenPermissions": true,
+  "sessions": [
+    {
+      "id": "s_mxz30bltw7o3hp",
+      "vendor": "claude",
+      "cwd": "",
+      "title": "New session",
+      "createdAt": 1797966797249,
+      "draft": true
+    },
+    {
+      "id": "ses-shell",
+      "vendor": "shell",
+      "cwd": "/data/work",
+      "title": "A shell",
+      "createdAt": 1797966792706
+    },
+    {
+      "id": "ses-claude",
+      "vendor": "claude",
+      "cwd": "/data/work",
+      "title": "A Claude session",
+      "createdAt": 1797966793706,
+      "vendorSessionId": "11111111-2222-4333-8444-555555555555",
+      "launch": {
+        "model": "sonnet",
+        "effort": "low"
+      },
+      "chatOnly": true
+    },
+    {
+      "id": "ses-codex",
+      "vendor": "codex",
+      "cwd": "/data/work",
+      "title": "A Codex session",
+      "createdAt": 1797966794706,
+      "launch": {
+        "model": "gpt-5"
+      }
+    }
+  ],
+  "workbenches": [
+    {
+      "id": "wb_mxz30bkwo3u26s",
+      "name": "Main",
+      "layout": {
+        "kind": "split",
+        "id": "n_mxz30bkwgsxrfo",
+        "direction": "row",
+        "children": [
+          {
+            "kind": "pane",
+            "id": "p_mxz30bkwe62uzk",
+            "sessionId": "s_mxz30bltw7o3hp"
+          },
+          {
+            "kind": "pane",
+            "id": "p_mxz30bkwxotsr3",
+            "sessionId": null
+          }
+        ],
+        "sizes": [
+          0.5,
+          0.5
+        ]
+      },
+      "color": "orange",
+      "focusedPaneId": "p_mxz30bkwe62uzk"
+    },
+    {
+      "id": "wb-second",
+      "name": "Second",
+      "layout": {
+        "kind": "split",
+        "id": "sp1",
+        "direction": "row",
+        "sizes": [
+          0.5,
+          0.5
+        ],
+        "children": [
+          {
+            "kind": "pane",
+            "id": "p1",
+            "sessionId": "ses-claude"
+          },
+          {
+            "kind": "pane",
+            "id": "p2",
+            "sessionId": "ses-codex"
+          }
+        ]
+      }
+    }
+  ],
+  "settings": {
+    "theme": "dark",
+    "terminalFontSize": 17,
+    "terminalCursor": "bar",
+    "commands": {
+      "claude": "claude"
+    }
+  }
+}

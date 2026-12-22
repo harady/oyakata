@@ -172,6 +172,23 @@ try {
   await until(() => heard('s_plain').some((t) => t.includes('Three.')))
   await sleep(6_000)
   check('once: not for the turn after', told(second, WATCHED) === 2, String(told(second, WATCHED)))
+
+  // A bot is also named by its own name, once no session has it.
+  await later(61_000)
+  const renamed = await asPlain('session', 'rename', '--session', 'News', 'Morning read')
+  // The command is answered by the window; the main process reads the new name from the state saved just after.
+  const named = async (title) => (await asPlain('session', 'list')).message?.includes(title)
+  check('(the bot’s conversation is renamed)', renamed.ok === true && await until(() => named('Morning read')), JSON.stringify(renamed))
+  const itself = await asSecond('session', 'send', '--to', 'News', 'To myself.')
+  check('a bot cannot send to itself by its name', itself.ok === false && /cannot send to itself/.test(itself.message), JSON.stringify(itself))
+  const byName = await asPlain('session', 'send', '--to', 'News', 'By its name.')
+  check('a message to the bot’s name is kept for it', byName.ok === true && /^Kept for the bot "News"/.test(byName.message), JSON.stringify(byName))
+  check('and wakes it', await until(async () => heard((await workId()) ?? '-').some((t) => t.includes('By its name.')), 60_000))
+  const taken = await asPlain('session', 'rename', '--session', 'Kid', 'News')
+  check('(another session takes the name)', taken.ok === true && await until(async () => !(await named('Kid'))), JSON.stringify(taken))
+  await later(61_000)
+  const toSession = await asPlain('session', 'send', '--to', 'News', 'For the session.')
+  check('a session of that name gets it instead', toSession.ok === true && !/Kept for the bot/.test(toSession.message), JSON.stringify(toSession))
 } finally {
   await app.close().catch(() => {})
 }

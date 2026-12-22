@@ -1,0 +1,28 @@
+// The part of the bridge (see index.ts) that is about worktrees and where a session works.
+
+import { ipcRenderer, type IpcRendererEvent } from 'electron'
+import type { WorktreesApi } from '../shared/api'
+
+export const worktreesApi: WorktreesApi = {
+  sleepWorktree: (sessionId, path) => ipcRenderer.invoke('pty:sleep-worktree', sessionId, path),
+  onWorktreeSlept: (listener) => {
+    const handler = (_e: IpcRendererEvent, ids: string[]) => listener(ids)
+    ipcRenderer.on('pty:worktree-slept', handler)
+    return () => ipcRenderer.removeListener('pty:worktree-slept', handler)
+  },
+  createWorktree: (folder, options) => ipcRenderer.invoke('worktree:create', folder, options),
+  worktreeStartingPoints: (folder) => ipcRenderer.invoke('worktree:from', folder),
+  worktreePullRequest: (folder, text) => ipcRenderer.invoke('worktree:pull-request', folder, text),
+  worktreeState: (root, path, branch) => ipcRenderer.invoke('worktree:state', root, path, branch),
+  worktreeLinks: (root, path, branch) => ipcRenderer.invoke('worktree:links', root, path, branch),
+  archivedWorktreeCandidates: () => ipcRenderer.invoke('worktree:cleanup-preview'),
+  cleanArchivedWorktree: (id, head, days) => ipcRenderer.invoke('worktree:cleanup', id, head, days),
+  archivedWorktreeReport: (days) => ipcRenderer.invoke('worktree:cleanup-report', days),
+  worktreeHasChanges: (root, path) => ipcRenderer.invoke('worktree:has-changes', root, path),
+  listWorktrees: (folder) => ipcRenderer.invoke('worktree:list', folder),
+  worktreeOf: (folder) => ipcRenderer.invoke('worktree:of', folder),
+  workLocationPlan: (sessionId, target) => ipcRenderer.invoke('work-location:plan', sessionId, target),
+  changeWorkLocation: (sessionId, target, revision) => ipcRenderer.invoke('work-location:change', sessionId, target, revision),
+  removeWorktree: (root, path, branch, options) => ipcRenderer.invoke('worktree:remove', root, path, branch, options),
+  makeWorktreeAgain: (root, path, branch) => ipcRenderer.invoke('worktree:again', root, path, branch),
+}
