@@ -29,6 +29,7 @@ You do not have to wait for a turn to finish. What happens to a message sent in 
 ## Videos in a reply
 
 - When an agent writes a video it made into its reply as an image (`![description](clip.mp4)`, with the path of a file on this computer, in the session's folder or a full path), the reply shows the video where it is written: its first frame and the player's controls. It never starts by itself, and the file is read only once it is on screen. Right-click it for its path and folder. Only files on this computer play; a file that is missing or cannot be played says so. Links to a video still open it over the app, as before.
+- Pause a video and choose **Annotate** under it (or in the player that opens over the app) to mark that frame: the frame opens in the same marking view as a picture, and **Add to message** puts the marked frame in the box with your notes, the video's file and the time in it (such as 0:03.2). The video itself is not sent. Add as many frames as you like.
 
 ## Attach files and images
 

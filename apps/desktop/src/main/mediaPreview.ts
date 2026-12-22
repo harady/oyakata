@@ -60,7 +60,9 @@ export function registerMediaPreview(ipc: IpcMain): void {
         if (range !== null && !part) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } })
         const headers = new Headers({
           'Content-Type': grant.type, 'Content-Length': String(part ? part.end - part.start + 1 : size),
-          'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+          'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store',
+          // The page reads a paused frame of a video it played (to mark it); the address is made for that one file and lives only while it is shown.
+          'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff',
           'Content-Security-Policy': "default-src 'none'; sandbox",
         })
         if (part) headers.set('Content-Range', `bytes ${part.start}-${part.end}/${size}`)
