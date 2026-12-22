@@ -41,7 +41,7 @@ mkdirSync(shots, { recursive: true })
 
 async function checkGuidance(page, language) {
   const heading = page.locator('.new-page').getByRole('heading', { level: 2, name: language === 'ja'
-    ? 'エージェントと作業フォルダを選んで始めましょう。' : 'Pick an agent and a folder to start.' })
+    ? 'エージェントとフォルダーを選んで始めましょう。' : 'Pick an agent and a folder to start.' })
   await heading.waitFor()
   // Set the renderer viewport directly: a hidden runner's desktop may clamp native window sizes.
   const client = await page.context().newCDPSession(page)
