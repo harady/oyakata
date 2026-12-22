@@ -1,0 +1,59 @@
+// The part of the bridge (see index.ts) that is about bots, items and scheduled tasks.
+
+import { ipcRenderer } from 'electron'
+import type { Item } from '@oyakata/core'
+import type { BotsApi } from '../shared/api'
+
+export const botsApi: BotsApi = {
+  scheduledStarts: () => ipcRenderer.invoke('scheduled:starts'),
+  scheduledStarted: (n, result) => ipcRenderer.send('scheduled:started', n, result),
+  onScheduledExpired: (listener) => {
+    const handler = (_e: unknown, n: unknown) => {
+      if (typeof n === 'number') listener(n)
+    }
+    ipcRenderer.on('scheduled:expired', handler)
+    return () => ipcRenderer.removeListener('scheduled:expired', handler)
+  },
+  onScheduledWaiting: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('scheduled:waiting', handler)
+    return () => ipcRenderer.removeListener('scheduled:waiting', handler)
+  },
+  scheduledTasks: () => ipcRenderer.invoke('scheduled:list'),
+  items: () => ipcRenderer.invoke('items:list'),
+  answerItem: (n, answer, askedAt) => ipcRenderer.invoke('items:answer', n, answer, askedAt),
+  itemAnswerSent: (n, sent) => ipcRenderer.send('items:answer-sent', n, sent),
+  itemSeen: (n, closedAt) => ipcRenderer.send('items:seen', n, closedAt),
+  takeItem: (n) => ipcRenderer.invoke('items:take', n),
+  dismissItem: (n) => ipcRenderer.invoke('items:dismiss', n),
+  assignItem: (n, to, anyway) => ipcRenderer.invoke('items:assign', n, to, anyway),
+  onItemsChanged: (listener) => {
+    const handler = (_e: unknown, items: Item[]) => listener(items)
+    ipcRenderer.on('items:changed', handler)
+    return () => ipcRenderer.removeListener('items:changed', handler)
+  },
+  saveScheduledTask: (task, editing) => ipcRenderer.invoke('scheduled:save', task, editing),
+  removeScheduledTask: (id) => ipcRenderer.invoke('scheduled:remove', id),
+  runScheduledTaskNow: (id) => ipcRenderer.invoke('scheduled:run-now', id),
+  onScheduledChanged: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('scheduled:changed', handler)
+    return () => ipcRenderer.removeListener('scheduled:changed', handler)
+  },
+  bots: () => ipcRenderer.invoke('bots:list'),
+  createBot: (draft) => ipcRenderer.invoke('bots:create', draft),
+  updateBot: (id, change) => ipcRenderer.invoke('bots:update', id, change),
+  newBotConversation: (id) => ipcRenderer.invoke('bots:new-conversation', id),
+  removeBot: (id) => ipcRenderer.invoke('bots:remove', id),
+  botWakes: () => ipcRenderer.invoke('bots:wakes'),
+  botWorkInUse: (sessionId) => ipcRenderer.invoke('bots:work-in-use', sessionId),
+  allowMoreWakes: (id) => ipcRenderer.invoke('bots:allow-more', id),
+  botFailureSeen: (id, at) => ipcRenderer.send('bots:failure-seen', id, at),
+  lookFailureSeen: (id, at) => ipcRenderer.send('bots:look-failure-seen', id, at),
+  botFailureResume: (id, at) => ipcRenderer.invoke('bots:failure-resume', id, at),
+  onBotsChanged: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('bots:changed', handler)
+    return () => ipcRenderer.removeListener('bots:changed', handler)
+  },
+}
