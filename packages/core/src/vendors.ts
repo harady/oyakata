@@ -117,7 +117,7 @@ export const VENDORS: readonly Vendor[] = [
     install: { windows: 'irm https://app.factory.ai/cli/windows | iex', others: 'curl -fsSL https://app.factory.ai/cli | sh' } },
   { id: 'kiro', label: 'Kiro', command: 'kiro-cli chat --tui', extra: true, setupUrl: 'https://kiro.dev/docs/getting-started/installation/',
     install: { others: 'curl -fsSL https://cli.kiro.dev/install | bash' } },
-  { id: 'auggie', label: 'Auggie', command: 'auggie', extra: true },
+  { id: 'auggie', label: 'Auggie', command: 'auggie', extra: true, experimentalChat: true, signIn: 'auggie auth login', setupUrl: 'https://docs.augmentcode.com/cli/setup-auggie/install-auggie-cli' },
   { id: 'muse', label: 'Muse Code', command: 'muse', extra: true },
   // https://pi.dev/docs/latest/quickstart
   { id: 'pi', label: 'Pi', command: 'pi', extra: true },

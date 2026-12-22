@@ -26,6 +26,7 @@ import {
   parseAcpLine,
   usesAcp,
   acpSignInWords,
+  acpCommandLine,
   signInCommand,
   type AcpEvent,
 } from './index.ts'
@@ -137,6 +138,13 @@ test('what the app sends', () => {
     { type: 'text', text: 'Look' },
   ])
   assert.deepEqual(JSON.parse(acpCancelLine('s-1')), { jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: 's-1' } })
+})
+
+test('Auggie: how it starts, with its own updates off, and how to sign in', () => {
+  assert.deepEqual(acpCommandLine('auggie', ''), { command: 'auggie', args: ['--acp'], env: { AUGMENT_DISABLE_AUTO_UPDATE: '1' } })
+  assert.equal(usesAcp({ vendor: 'auggie', chatOnly: true }), true)
+  assert.equal(usesAcp({ vendor: 'auggie' }), false)
+  assert.match(acpSignInWords('auggie') ?? '', /auggie auth login in a terminal/)
 })
 
 test('which agents run over ACP, and how they start', () => {
