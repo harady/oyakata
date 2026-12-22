@@ -41,7 +41,7 @@ import { startHookServer, type HookKeys } from './hookServer'
 import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
 import { HOST_RENEWAL } from '../shared/hostRenewal'
 import { StatusTracker } from '../shared/statusTracker'
-import { killTreesSync } from '../shared/childEnd'
+import { killSessionMembersSync, killTreesSync } from '../shared/childEnd'
 import { spawnHidden } from '../shared/hiddenChild'
 import { changeTrees, coresForSessions, everyCore, keepToCores, setSessionsBelowNormal, startAsSession } from '../shared/sessionPriority'
 import {
@@ -320,7 +320,16 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
   const pid = p.pid
   // Told to the client, unless it has not taken the terminal up yet: it is told then (see attach).
   const status = new StatusTracker(spawn.statusSource ?? 'none', (s) => keepsStatus && send({ t: 'status', id, pid, ...s }))
-  const proc = (q: IPty): Proc => ({ pid: q.pid, write: (d) => q.write(d), resize: (c, w) => q.resize(c, w), kill: () => q.kill() })
+  const proc = (q: IPty): Proc => ({
+    pid: q.pid,
+    write: (d) => q.write(d),
+    resize: (c, w) => q.resize(c, w),
+    kill: () => {
+      // What the shell ran in the background is in groups of its own: ended with it.
+      killSessionMembersSync(q.pid)
+      q.kill()
+    },
+  })
   const r: Running = { pid, p: proc(p), kind: 'terminal', cols, rows, kept: new OutputTail(), agent: spawn.agent === true, agentEnded: false, markTail: '', status }
   // A new process: what the last one reported is not its.
   lastEvents.delete(id)
