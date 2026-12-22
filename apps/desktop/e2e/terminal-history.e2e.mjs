@@ -136,6 +136,12 @@ try {
 } finally {
   await restart(app, 'second run')
 }
+// What the second run kept, read from the file: if the third run lacks something, this says whether
+// it was not written (the main process) or not drawn again (the page).
+{
+  const text = existsSync(kept) ? JSON.parse(readFileSync(kept, 'utf8')).text : ''
+  check('what the second run printed was written as the app quit: the line, its output and the prompt after', /echo printed-in-between\r?\n(?:[^\n]*\n)*?printed-in-between\r?\n[^\n]*[>$#] ?$/.test(text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')), JSON.stringify(text.slice(-300)))
+}
 
 // Third run: what the second printed is there too, not lost behind the first one's full screen.
 app = await launch()
