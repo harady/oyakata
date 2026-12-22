@@ -7,6 +7,7 @@ import {
   cleanCatchUpMinutes,
   cleanLaunchOptions,
   folderName,
+  worktreeLabel,
   hasLaunchOptions,
   newId,
   nextDue,
@@ -371,7 +372,7 @@ export function ScheduledPage(props: {
                 ))}
                 {!!existingWorktrees.length && (
                   <optgroup label={t('Existing worktrees')}>
-                    {existingWorktrees.map((tree) => <option key={tree.path} value={tree.path} title={tree.path}>{tree.branch || folderName(tree.path)}</option>)}
+                    {existingWorktrees.map((tree) => <option key={tree.path} value={tree.path} title={tree.path}>{tree.branch || worktreeLabel(tree)}</option>)}
                   </optgroup>
                 )}
               </select>

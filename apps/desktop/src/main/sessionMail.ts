@@ -82,7 +82,7 @@ import {
 } from '@oyakata/core'
 import { defaultPermission } from './agentCheck'
 import { countUsage } from './telemetry'
-import { renameInTime, renameSyncInTime } from './fileInPlace'
+import { renameInTime, renameSyncInTime, writeWhole, writeWholeSync } from './fileInPlace'
 import { SendWaits } from './sendWait'
 import { botKeepingFor, botTakenReply, botTakes, botWakesStatusChanged, tellBot, toldFor } from './botWakes'
 import { SessionWatches } from './botWatches'
@@ -974,6 +974,32 @@ function tellOrKeep(to: string, about: Session, text: string): void {
   else if (!botTakes(to, entry)) tell(to, text)
 }
 
+/**
+ * Whether a session's agent waits now: at rest, with nothing held for it, being typed in, or typed in and not
+ * yet begun. The app's own words (Auto-fix) go only to one that does, never over its work.
+ */
+export function agentWaits(sessionId: string): boolean {
+  const p = parts
+  const receiver = p?.state()?.sessions.find((s) => s.id === sessionId)
+  if (!p || !ready || going || !receiver || receiver.vendor === 'shell') return false
+  if (restarting.has(sessionId) || waitsForStart.has(sessionId) || startsAgain.has(sessionId) || compactingStill(sessionId) || compactions.has(sessionId)) return false
+  return atRest(p.status(sessionId)) && !p.agentEnded(sessionId) && !mailOnItsWay(sessionId)
+}
+
+/**
+ * The app's own word to a session's agent that waits (see agentWaits), typed in as a message is; false
+ * when it did not go in, and then nothing stays held: it is asked anew when it matters again.
+ */
+export async function sendAppWord(sessionId: string, text: string): Promise<boolean> {
+  if (!agentWaits(sessionId)) return false
+  const mail: Held = { id: newMailId(), text, at: Date.now(), order: heldOrder++ }
+  held.set(sessionId, [...(held.get(sessionId) ?? []), mail])
+  keep()
+  const typed = await deliver(sessionId).catch(() => false)
+  if (!typed && (held.get(sessionId) ?? []).includes(mail)) takeOut(sessionId, [mail])
+  return typed
+}
+
 /** Types the app's own word into a session, held as a message is: only to an agent still running (in a shell, it would run as a command). */
 function tell(to: string, text: string): void {
   const receiver = parts?.state()?.sessions.find((s) => s.id === to)
@@ -1144,7 +1170,7 @@ async function writeKept(file: string): Promise<void> {
       const to = main ? file : sideFileOf(file)
       const part = `${to}.part`
       try {
-        await writeFile(part, keptMailFile(keptNow(), Date.now()), 'utf8')
+        await writeWhole(part, keptMailFile(keptNow(), Date.now()))
         // The one written as the app goes is the last (see keepMailForNextStart).
         if (going) return void (await unlink(part).catch(() => {}))
         await renameInTime(part, to, () => !going)
@@ -1187,7 +1213,7 @@ function removeSidesNow(file: string): void {
 /** Writes messages to a file at once (as the app goes): under another name, then put in its place. */
 function writeNow(file: string, messages: readonly KeptMail[]): void {
   const part = `${file}.last`
-  writeFileSync(part, keptMailFile(messages, Date.now()), 'utf8')
+  writeWholeSync(part, keptMailFile(messages, Date.now()))
   renameSyncInTime(part, file)
 }
 

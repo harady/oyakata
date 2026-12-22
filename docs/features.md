@@ -173,7 +173,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - In a file tab's menu, turn on **Inline Git blame** to see who last changed the line you are on, when and in which commit.
 - Select text in the editor or a preview and choose **Add to chat** to quote it with its filename and line numbers. You can review it before sending.
 - Read PDFs and play local MP3, WAV, MP4 and WebM files in the app. A PDF opens again at the page, zoom and place where you left it, after a restart too.
-- Search and resume past Claude Code and Codex conversations across accounts in **History**. The search looks in what was said inside the conversations too, shows the words around the match, and says when it could not look in them all.
+- Search and resume past Claude Code and Codex conversations across accounts in **History**. The search looks in what was said inside the conversations too, shows the words around the match, and says when it could not look in them all. See [Searching past conversations](history.md).
 - You can remove a conversation that no session holds. Claude Code conversations go to the Trash, while Codex conversations are deleted permanently.
 
 ### Browser tabs
@@ -198,7 +198,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 - Start in an existing worktree or create one on a new branch, an existing branch or a pull request branch. If fetching the base fails, Oyakata warns you when it uses an earlier copy.
 - Right-click a Claude Code or Codex chat's tab and choose **Change working location…** to continue the same conversation in an existing worktree or back in the repository's own folder. Both folders must be on the same commit with no uncommitted changes (see [Move a chat to a worktree](chat.md#move-a-chat-to-a-worktree)).
-- Add other folders to a project, such as the repository of its server, and the agents that start in it can read and change them too; a new worktree is made in each repository. See [Other folders of a project](settings.md#other-folders-of-a-project).
+- Add other folders to a project, such as the repository of its server, and the agents that start in it can read and change them too; a new worktree is made in each repository, side by side when they are in one folder. See [Other folders of a project](settings.md#other-folders-of-a-project).
 - Define a setup command for new worktrees in the project settings. Oyakata asks before running one supplied by a repository's `oyakata.yaml`.
 - Click the branch name to copy it or open it on GitHub. Choosing another branch drafts a switch request for the agent, which you can review and send.
 - Removing a session can remove the worktree created for it, with a prompt about uncommitted changes. Removing a session in an ordinary folder leaves the folder and branch alone.
@@ -230,7 +230,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Where GitHub allows it, enable auto-merge while you wait for required reviews or checks. A clock shows that the merge is pending.
 - When a run of checks finishes, the chat shows one line with its result (passed, or failed with the checks that did); choosing it opens the pull request. It goes when you write your next message or a new run starts.
 - **Fix failing checks** puts the failures in your message box for review.
-- **Auto-fix** sends failing checks and new review comments to an idle chat agent. It turns off when you restart Oyakata.
+- **Auto-fix** sends failing checks and new review comments to an idle agent, up to five messages per pull request. Oyakata does it itself, even with no window open, and keeps it on across a restart until the pull request ends or you turn it off.
 - Auto-fix accepts comments from owners, members, collaborators and bots, excluding your account.
 - A bot's conversation can run `oyakata pr watch <number>` to be woken when the pull request's checks fail, someone reviews or comments, or it is merged or closed. A watch lasts 2 hours unless `--for` says otherwise (up to 7 days), and ends if someone else pushes to the branch.
 - An agent can add `--on-pr <number>` to `oyakata schedule add` (with `--manual` to run only then) so a task also runs when that pull request's checks fail, someone reviews or comments, or it is merged or closed; what came is added to its prompt as written by others, and the wait ends with the pull request (or after 7 days).
@@ -258,14 +258,14 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 ## Bots
 
-- A bot keeps a role and memory across conversations. Choose **New bot** in the Bots group of the sidebar and give it a name, a role and folders to work in, or start from a template (such as one that keeps the docs true or one that takes requests) and change what it filled in.
+- A bot keeps a role and memory across conversations. Choose **New bot** in the Bots group of the sidebar and give it a name, a role and folders to work in, or start from a template (such as **Docs keeper** or **Front desk**) and change what it filled in. See [Bots](bots.md).
 - Choose Claude Code or Codex and set its model, effort and permissions. The bot has access to the folders you assign.
 - Each bot works in `bots/<name>` under Oyakata's data folder. A Claude Code chat asks once whether you trust that folder.
 - At each conversation start, Oyakata restores the role you set in `AGENTS.md` so the bot cannot change it permanently. It rewrites `CLAUDE.md` to load that file and the bot's notes in `MEMORY.md`.
 - Between 3:00 and 8:00, once a day, a Claude Code bot whose `MEMORY.md` has 40 or more entries has its memory tidied: its agent, with no tools, says which entries to merge, retire or move into `memory/<topic>.md`. A tidy counts as one of the bot's wakes toward its daily and usage limits.
 - In a tidy, Oyakata only removes or moves whole entries (a quarter at most) and never rewrites them. The memory as it was is kept in `memory/.history` (the latest ten); copy one back to undo.
 - A Claude Code bot can run `oyakata item`, `oyakata session list` and `oyakata session read` without a prompt when it runs each command separately.
-- The **Bots** group is in the sidebar before you make a bot, with a **New bot** line. Hide it in **Settings** if you have no use for bots.
+- The **Bots** group is in the sidebar before you make a bot, with a **New bot** line. Hide it with **Hide this group** if you have no use for bots.
 - Open a bot from the **Bots** group to see its workbench, where the sessions it starts appear beside your conversation.
 - To have a bot's conversation in another workbench too, drag the bot's row onto a pane there, or choose **Show in this workbench** from its menu. A new conversation takes its place there.
 - A bot knows the other bots (what each is for and its folders) and hands work to one by sending it to the bot's name, so the one that does it keeps what it learns.
@@ -316,6 +316,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - If Claude Code or Codex has no record of a conversation, its pane says so and offers **New conversation** in the same tab.
 - Use **Run agents at low priority** to give your other work priority. On Windows, **Keep processors free for using the computer** limits which processors agents can use.
 - If sessions stop responding, **Restart session host** in the Resource manager restarts all sessions it runs. The rest of the app stays open.
+- A crash or a power cut while saving loses at most the last change. A damaged saved file is replaced by the copy saved before it and is kept beside it, and one that cannot be read is left as it is; a line under the top bar says which.
 
 ## Usage and settings
 

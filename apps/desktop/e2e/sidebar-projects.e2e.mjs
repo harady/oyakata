@@ -75,6 +75,13 @@ try {
   await menuOf('gamma').getByRole('menuitem', { name: 'Unpin', exact: true }).click()
   check('Unpin puts it back in its place', await until(async () => (await headings()) === before), await headings())
 
+  // Project settings, from the project's menu, open the repository preferences at that project.
+  await head('beta').click({ button: 'right' })
+  await menuOf('beta').getByRole('menuitem', { name: 'Project settings', exact: true }).click()
+  const pickedProject = page.locator('.settings').getByRole('combobox', { name: 'Project', exact: true })
+  check('Project settings opens that project’s repository preferences', await until(async () => (await pickedProject.evaluate((el) => el.selectedOptions[0]?.textContent).catch(() => '')) === 'beta'))
+  await page.keyboard.press('Escape')
+
   // A project's mark can be letters or an emoji, without moving the name or the rows.
   const settings = page.locator('.settings')
   const chooseMark = async (act) => {

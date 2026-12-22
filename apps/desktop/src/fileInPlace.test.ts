@@ -1,9 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { readJsonKeepingUnreadable, renameInTime, renameSyncInTime, writeFileInPlaceSync } from './main/fileInPlace.ts'
+import { pathToFileURL } from 'node:url'
+import { isUnread, readJsonKeepingUnreadable, renameInTime, renameSyncInTime, savedFileProblems, writeFileInPlaceSync } from './main/fileInPlace.ts'
 
 const busy = (): Error => Object.assign(new Error('busy'), { code: 'EPERM' })
 
@@ -112,4 +114,76 @@ test('a write that fails (the folder is gone) says so and leaves no half file', 
   withFolder((dir) => {
     assert.throws(() => writeFileInPlaceSync(join(dir, 'missing', 'state.json'), '{}'))
   })
+})
+
+test('a damaged file is read from the copy saved before it, and both are kept', () => {
+  withFolder((dir) => {
+    const file = join(dir, 'items.json')
+    writeFileInPlaceSync(file, '{"n":1}')
+    writeFileInPlaceSync(file, '{"n":2}')
+    assert.equal(readFileSync(`${file}.bak`, 'utf8'), '{"n":1}')
+    // What a power cut leaves of a file that never reached the disk.
+    rmSync(file)
+    writeFileSync(file, '\0\0\0\0')
+    assert.deepEqual(readJsonKeepingUnreadable(file), { n: 1 })
+    assert.equal(readFileSync(`${file}.unreadable`, 'utf8'), '\0\0\0\0')
+    // In place again: the next start reads it without any further save.
+    assert.equal(readFileSync(file, 'utf8'), '{"n":1}')
+    assert.ok(savedFileProblems().some((p) => p.name === 'items.json' && p.what === 'restored'))
+  })
+})
+
+test('a second damaged file does not replace the one put aside before', () => {
+  withFolder((dir) => {
+    const file = join(dir, 'bots.json')
+    writeFileSync(file, 'first')
+    readJsonKeepingUnreadable(file)
+    writeFileSync(file, 'second')
+    readJsonKeepingUnreadable(file)
+    assert.equal(readFileSync(`${file}.unreadable`, 'utf8'), 'first')
+    assert.equal(readdirSync(dir).filter((n) => n.startsWith('bots.json.unreadable')).length, 2)
+  })
+})
+
+test('a file that cannot be read is never written over', () => {
+  withFolder((dir) => {
+    // A folder in the file's place: there, and not readable as a file, on every system.
+    const file = join(dir, 'state.json')
+    mkdirSync(file)
+    writeFileSync(`${file}.bak`, '{"from":"before"}')
+    assert.deepEqual(readJsonKeepingUnreadable(file), { from: 'before' })
+    assert.equal(isUnread(file), true)
+    assert.throws(() => writeFileInPlaceSync(file, '{}'), /could not be read/)
+    assert.ok(savedFileProblems().some((p) => p.name === 'state.json' && p.what === 'held'))
+  })
+})
+
+test('a process stopped while saving leaves a whole file', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-inplace-'))
+  try {
+    const file = join(dir, 'state.json')
+    const script = join(dir, 'save.mjs')
+    const helper = pathToFileURL(join(import.meta.dirname, 'main', 'fileInPlace.ts')).href
+    writeFileSync(
+      script,
+      `import { writeFileInPlaceSync } from ${JSON.stringify(helper)}
+for (let n = 0; ; n++) {
+  writeFileInPlaceSync(process.argv[2], JSON.stringify({ n, text: 'x'.repeat(200_000) }))
+  if (n === 3) process.stdout.write('saving')
+}
+`,
+    )
+    const child = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', script, file], { stdio: ['ignore', 'pipe', 'inherit'] })
+    const ended = new Promise((done) => child.once('exit', done))
+    await new Promise((started) => child.stdout.once('data', started))
+    await new Promise((later) => setTimeout(later, 100))
+    child.kill('SIGKILL')
+    await ended
+    const read = readJsonKeepingUnreadable(file) as { n: number; text: string }
+    assert.ok(read.n >= 2)
+    assert.equal(read.text.length, 200_000)
+    assert.equal(existsSync(`${file}.unreadable`), false)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

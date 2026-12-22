@@ -3,7 +3,7 @@
 
 import type { LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
 import type { StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, SecretRequest, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, ChatAttachment, ClaudeContextBreakdown, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PastTurn, ChatItem } from '@oyakata/core'
-import type { TurnSource, AgentGoal, CodexGoalChange, SystemRoom, UpdateChannel, UpdateMode } from '@oyakata/core'
+import type { TurnSource, AgentGoal, CodexGoalChange, SavedFileProblem, SystemRoom, UpdateChannel, UpdateMode } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
 import type { ChatOutline } from './chatOutline'
 import type { BotsApi } from './api/bots'
@@ -339,6 +339,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Phone
   /** Sets it; the answer is what the system has after. */
   setOpenAtLogin(on: boolean): Promise<boolean | null>
   loadState(): Promise<unknown>
+  /** Saved files found damaged or unreadable, to be said once the window has its state. */
+  savedFileProblems(): Promise<SavedFileProblem[]>
   /** The New session pages in the state that an earlier run of the app left. */
   newPagesFromBefore(): Promise<string[]>
   rememberModel(vendor: VendorId, model: string): void

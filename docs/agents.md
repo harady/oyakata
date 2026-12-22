@@ -69,7 +69,14 @@ Notes:
 
 ## An agent that is not listed
 
-Add any command-line agent under **Settings → Agents → Other agents**: a name and the command line it starts with. It then behaves as a terminal-only agent, started in the session's folder.
+Add any command-line agent under **Settings → Agents → Other agents**. It then behaves as a terminal-only agent, started in the session's folder.
+
+![A program of your own added under Other agents, with its Chat command row](images/agent-add-your-own.png)
+
+1. Open **Settings** (Ctrl+,), choose **Agents**, and open **Other agents** (it is folded; its last line holds the form).
+2. Type a **Name** and the **Command** it starts with (for example `mytool --flag`), then choose **Add your own**. The button stays off until both are filled in.
+3. If it speaks ACP, type the command that starts it as one (for example `mytool acp`) in **Chat command (ACP, experimental)** in its row, then press Enter.
+4. Once the program is found, it is on the **New session** page, under **Other agents**.
 
 If it speaks the [Agent Client Protocol](https://agentclientprotocol.com) (ACP), also fill in **Chat command (ACP, experimental)** in its row: the command line that starts it as an ACP agent, such as `mytool acp`. It can then start as a chat too, marked **Experimental** on the New session page. Oyakata knows nothing of such an agent but what it says over the protocol:
 

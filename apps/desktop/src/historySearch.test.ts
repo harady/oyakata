@@ -91,3 +91,11 @@ test('a search that stops early says why: enough found, or the time limit', () =
     const all = await searchBodies(files.slice(0, 3), 'word')
     assert.deepEqual([all.complete, all.stopped], [true, undefined])
   }))
+
+test('a word is found after lines whose capital dotted I lengthens when lower-cased', () =>
+  withFiles(async (dir) => {
+    const file = join(dir, 'a.jsonl')
+    // "İ" is one character, but two once lower-cased: positions in the lower-cased text must not be used on the original.
+    writeFileSync(file, [line('user', 'İ'.repeat(200)), line('assistant', 'the needle is here')].join('\n') + '\n')
+    assert.ok((await searchConversationFile(file, 'needle', () => false))?.includes('needle'))
+  }))

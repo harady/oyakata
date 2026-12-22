@@ -243,6 +243,7 @@ import { usePhoneActs } from './appHooks/usePhoneActs'
 import { useCliRequests } from './appHooks/useCliRequests'
 import { useAgentNames } from './appHooks/useAgentNames'
 import { useStateSync } from './appHooks/useStateSync'
+import { SavedFilesBar } from './savedFilesBar'
 import { useAutoFix } from './autoFix'
 import { useCiResultWatch } from './ciResults'
 import { createSessionRemoval, type SessionUndo } from './appHooks/sessionRemoval'
@@ -326,7 +327,13 @@ export function App() {
       completeEditorJump(editorJump)
     }
   }, [completeEditorJump, editorJump, state])
-  const [showSettings, setShowSettings] = useState(false)
+  const [showSettings, setShowSettingsRaw] = useState(false)
+  // Opened from a project's menu, the settings show that project's repository preferences.
+  const [settingsFolder, setSettingsFolder] = useState<string>()
+  const setShowSettings = useCallback((show: boolean) => {
+    setShowSettingsRaw(show)
+    setSettingsFolder(undefined)
+  }, [])
   const bots = useBots()
   const botWakes = useBotWakes()
   const items = useItems()
@@ -785,16 +792,10 @@ export function App() {
   }, [shown, update])
 
   useArchiveFinishedPullRequests({ enabled: archivesFinishedPullRequests(state?.settings), sessions: state?.sessions, pullRequestOf, pullRequestsOf, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking, archive: (sessions) => archiveFinishedRef.current(sessions) })
-  // Auto-fix: the sessions it is on for (kept until the app closes, not saved: a person turns it on again).
+  // Auto-fix: the sessions it is on for (the app keeps them: see autoFix.ts).
   const [autoFixIds, setAutoFixIds] = useState<ReadonlySet<string>>(new Set())
   useCiResultWatch(state?.sessions, pullRequestOf, checksOf)
-  useAutoFix({
-    on: autoFixIds, sessions: state?.sessions, pullRequestOf, checksOf, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking,
-    send: async (s, text) => {
-      const status = terminals.statusOf(s.id)
-      return terminals.drawsHere(s.id) && status !== 'not-started' && status !== 'exited' && !!(await terminals.sendMessage(s.id, text, s.vendor, [], 'background'))
-    },
-  })
+  useAutoFix({ on: autoFixIds, setOn: setAutoFixIds, sessions: state?.sessions, pullRequestOf })
   // For the side panel: a session's folder may hold repositories and be in none.
   const besidePane = state?.sessions.find((s) => s.id === activePane?.sessionId && !s.draft)
   const besideStatus = besidePane ? (statuses[besidePane.id] ?? terminals.statusOf(besidePane.id)) : 'idle'
@@ -1955,6 +1956,7 @@ export function App() {
         update={update}
         showSettings={showSettings}
         setShowSettings={setShowSettings}
+        settingsFolder={settingsFolder}
         workbench={{ name: wb.name, color: wb.color }}
         onNewSession={() => openNew()}
         onJump={() => setOverlay('jump')}
@@ -1965,6 +1967,7 @@ export function App() {
         onShortcuts={() => setOverlay('shortcuts')}
         onSessionResources={() => setOverlay('resources')}
       />
+      <SavedFilesBar />
       <div className="body" style={{ gridTemplateColumns: side.open ? `${sidebarWidth}px 1fr ${sideWidth(side)}px` : `${sidebarWidth}px 1fr` }}>
         <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />
         <ErrorBoundary place="sidebar">
@@ -2037,6 +2040,7 @@ export function App() {
             onRemoveBot={(id) => void removeBotAsked(id)}
             onNewBot={() => setCreatingBot(true)}
             onSettings={() => setShowSettings(true)}
+            onProjectSettings={(folder) => { setSettingsFolder(folder); setShowSettingsRaw(true) }}
           />
         </ErrorBoundary>
         <main className="layout-root">

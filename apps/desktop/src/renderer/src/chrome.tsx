@@ -157,6 +157,8 @@ export function TopBar(props: {
   update: (fn: (s: AppState) => AppState) => void
   showSettings: boolean
   setShowSettings: (show: boolean) => void
+  /** Settings opened from a project's menu: that project's folder. */
+  settingsFolder?: string
   onNewSession: () => void
   onJump: () => void
   onAgentActivity: () => void
@@ -195,7 +197,7 @@ export function TopBar(props: {
       </span>
       <span className="topbar-spacer" />
       <SideToggle />
-      {showSettings && <SettingsDialog state={state} update={update} onClose={() => setShowSettings(false)} />}
+      {showSettings && <SettingsDialog state={state} update={update} folder={props.settingsFolder} onClose={() => setShowSettings(false)} />}
       {window.oyakata.platform === 'linux' && <WindowButtons />}
     </header>
   )

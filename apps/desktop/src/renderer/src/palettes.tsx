@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import {
   commandKey,
   folderName,
+  worktreeLabel,
   isFolderIn,
   isMac,
   jumpItems,
@@ -553,10 +554,10 @@ export function JumpPalette(props: {
   const existing = searchWorktrees && projectTrees && worktreeResultsReady ? projectTrees.worktrees.filter((tree) => {
     const path = projectKey(tree.path, platform)
     return !represented.has(path) && !resolved?.has(path) &&
-      [folderName(tree.path), tree.branch].some((part) => part.normalize('NFC').toLowerCase().includes(needle))
+      [worktreeLabel(tree), tree.branch].some((part) => part.normalize('NFC').toLowerCase().includes(needle))
   }).slice(0, RECENT_JUMPS) : []
   const create = searchWorktrees && projectTrees && name && worktreeResultsReady &&
-    !projectTrees.worktrees.some((tree) => folderName(tree.path).toLowerCase() === name.toLowerCase() || tree.branch.toLowerCase() === needle)
+    !projectTrees.worktrees.some((tree) => worktreeLabel(tree).toLowerCase() === name.toLowerCase() || tree.branch.toLowerCase() === needle)
     ? { root: projectTrees.root, name }
     : undefined
   const firstTab = items.length + recentTrees.length + past.length
@@ -757,7 +758,7 @@ export function JumpPalette(props: {
           return (
             <li key={tree.path} role="option" aria-selected={i === at} className={i === at ? 'on' : ''} title={tree.path}
               onMouseEnter={() => setIndex(i)} onMouseDown={(e) => { e.preventDefault(); choose(i) }}>
-              <span className="palette-title">{folderName(tree.path)}</span>
+              <span className="palette-title">{worktreeLabel(tree)}</span>
               <span className="palette-meta">{tree.branch || t('Detached HEAD')} · {tree.path}</span>
             </li>
           )

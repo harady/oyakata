@@ -74,9 +74,13 @@ export async function searchConversationFile(file: string, word: string, stop: (
       carry = text.slice(end)
       if (carry.length > LINE_MAX) carry = ''
       const whole = text.slice(0, end)
-      const lowered = whole.toLowerCase()
+      // Looked for in the text as it is, case apart: lower-casing the block first would move every
+      // position after a letter that grows when lower-cased (a capital dotted I), and the loop below
+      // would then find the same place again for ever.
+      const finder = new RegExp(plain.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')
       for (let from = 0; ; ) {
-        const hit = lowered.indexOf(plain, from)
+        finder.lastIndex = from
+        const hit = finder.exec(whole)?.index ?? -1
         if (hit < 0) break
         const start = whole.lastIndexOf('\n', hit) + 1
         const stopAt = whole.indexOf('\n', hit)

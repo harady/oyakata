@@ -18,9 +18,9 @@ import { execFileHidden } from '../shared/hiddenChild'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { access, copyFile, mkdir, opendir, readFile, realpath, rm, rmdir } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
-import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, isFolderIn, isNetworkPath, sameFolderIn, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
+import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, isFolderIn, isNetworkPath, isWorktreeName, sameFolderIn, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
 import type { WorkLocation, WorkLocationPlan, CreateWorktreeResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
-import { renameSyncInTime } from './fileInPlace'
+import { renameSyncInTime, writeWholeSync } from './fileInPlace'
 import { LinkHeld, outsideLinks, putLinksBack, takeLinksAway, type OutsideLink } from './outsideLinks'
 import { isInRealDirectory } from './realDirectory'
 
@@ -172,7 +172,7 @@ export async function listWorktrees(folder: string): Promise<WorktreeList | null
   // Git lists the main checkout first, even when the caller reached it through an alias.
   const worktrees = (await registeredWorktrees(root)).slice(1)
     .filter((entry) => !entry.bare && !entry.prunable && existsSync(entry.path))
-    .map(({ path, branch }) => ({ path, branch }))
+    .map(({ path, branch }) => ({ path, branch, ...named(path) }))
   return { root, worktrees }
 }
 
@@ -186,7 +186,7 @@ export async function listRepositoryCheckouts(folder: string): Promise<WorktreeL
   if (!root || isNetworkPath(root)) return null
   const worktrees = entries
     .filter((entry) => !entry.bare && !entry.prunable && !isNetworkPath(entry.path) && existsSync(entry.path))
-    .map(({ path, branch }) => ({ path, branch }))
+    .map(({ path, branch }) => ({ path, branch, ...named(path) }))
   return { root, worktrees }
 }
 
@@ -202,7 +202,7 @@ export async function worktreeOf(folder: string): Promise<SessionWorktree | null
   const path = normalize(top.out.trim())
   if (sameFolder(path, root)) return null
   const head = await git(path, ['symbolic-ref', '--quiet', '--short', 'HEAD'], 10_000)
-  return { root, path, branch: head.ok ? head.out.trim() : '', existing: true }
+  return { root, path, branch: head.ok ? head.out.trim() : '', existing: true, ...named(path) }
 }
 
 async function handoffLocation(path: string, cwd: string): Promise<WorkLocation | null> {
@@ -498,6 +498,13 @@ interface Made {
   branch: string
   /** Its branch was there already: it is never deleted with the worktree. */
   keepBranch?: true
+  /** Its name, when its folder is called as its repository is (made side by side, see besidePlace). */
+  name?: string
+  /**
+   * The folder of its name that it was made in with the others (see besidePlace): taken away, once
+   * empty, after the last of them. Never anything in it but theirs.
+   */
+  container?: string
 }
 let madeFile = ''
 let made: Made[] = []
@@ -519,7 +526,7 @@ function saveMade(): void {
   if (!madeFile) return
   try {
     const tmp = `${madeFile}.tmp`
-    writeFileSync(tmp, JSON.stringify(made, null, 2), 'utf8')
+    writeWholeSync(tmp, JSON.stringify(made, null, 2))
     renameSyncInTime(tmp, madeFile)
   } catch {
     // Kept in memory; written with the next change.
@@ -535,6 +542,40 @@ function forgetMade(path: string): void {
   const before = made.length
   made = made.filter((x) => folderKey(x.path) !== folderKey(path))
   if (made.length !== before) saveMade()
+}
+
+/** The name of a worktree the app made side by side, whose folder is called as its repository is (see Made). */
+function named(path: string): { name?: string } {
+  const name = made.find((x) => folderKey(x.path) === folderKey(path))?.name
+  return name && isWorktreeName(name) ? { name } : {}
+}
+
+/** The folder a worktree was made in with the others, when it is one (see Made). */
+function containerOf(path: string): string | null {
+  const container = made.find((x) => folderKey(x.path) === folderKey(path))?.container
+  return container && isAbsolute(container) && isFolderIn(path, container) && !sameFolder(path, container) ? container : null
+}
+
+/**
+ * Takes away the folders between a worktree that went and the folder of its name, and that one,
+ * each only when empty: never one with anything in it, never the folder they are all in (`.worktrees`).
+ */
+async function dropEmptyFolders(from: string, container: string): Promise<void> {
+  for (let folder = from; isFolderIn(folder, container); folder = dirname(folder)) {
+    try {
+      await rmdir(folder)
+    } catch {
+      return
+    }
+    if (sameFolder(folder, container)) return
+  }
+}
+
+/** A worktree the app made went: off the list, and the folder of its name too once it is empty. */
+async function forgetGone(path: string): Promise<void> {
+  const container = containerOf(path)
+  forgetMade(path)
+  if (container) await dropEmptyFolders(dirname(path), container)
 }
 
 /** Where and as the app has always made them: in the repository's worktree folder, on a worktree-* branch. */
@@ -646,6 +687,64 @@ async function otherRepositories(root: string, folders: readonly string[]): Prom
   return roots
 }
 
+/** Where one of a session's worktrees goes, made side by side with the others (see besidePlace). */
+interface Together {
+  path: string
+  name: string
+  container: string
+}
+
+/**
+ * Where a session's worktrees go side by side, laid out as their repositories are, so that from
+ * one of them `../api` finds the other as it does from the repositories: in a folder of their
+ * name in `.worktrees` in the folder the repositories are in (`parent`), or with a folder of the
+ * user's own for worktrees (`chosen`), in that, under the session's repository's name. Only when
+ * every other repository is in that folder too, and none is in another. In the repositories'
+ * folder, only when that is not the top of a drive and is in no repository itself: `.worktrees`
+ * must be in none, or tools that look in the folders above would find that repository's files.
+ * Null when they cannot be: each goes where it would alone.
+ */
+export async function besidePlace(root: string, roots: readonly string[], chosen: string | null): Promise<{ parent: string; base: string } | null> {
+  const parent = dirname(root)
+  if (!roots.length || sameFolder(parent, root)) return null
+  const all = [root, ...roots]
+  if (roots.some((r) => !isFolderIn(r, parent) || sameFolder(r, parent))) return null
+  if (all.some((a, i) => all.some((b, j) => i !== j && isFolderIn(a, b)))) return null
+  // A file of its name there: not a place for them.
+  const usable = (base: string) => !existsSync(base) || statSync(base).isDirectory()
+  if (chosen) {
+    const base = join(chosen, basename(root))
+    return usable(base) ? { parent, base } : null
+  }
+  // In any repository, its submodules' and a bare one's too.
+  if (sameFolder(dirname(parent), parent) || (await commonGitDir(parent)) !== null) return null
+  const base = join(parent, '.worktrees')
+  return usable(base) ? { parent, base } : null
+}
+
+/**
+ * What the new session page says of a project's other folders before its worktrees are made, of
+ * those `../` from the worktrees does not reach: where the worktrees go side by side (`base`, null
+ * when they cannot), the folders whose worktrees are not side by side with it (`apart`), and those
+ * that get none, in no repository with a commit (`noTree`).
+ */
+export async function worktreesTogether(folder: string, others: readonly string[], chosen: string | null): Promise<{ base: string | null; apart: string[]; noTree: string[] }> {
+  const root = await repositoryRoot(folder)
+  if (!root) return { base: null, apart: [], noTree: [] }
+  const roots = await otherRepositories(root, others)
+  const place = await besidePlace(root, roots, chosen)
+  const apart: string[] = []
+  const noTree: string[] = []
+  // A folder in the session's own repository is in its worktree.
+  for (const other of others.filter((o) => !isFolderIn(o, root))) {
+    const found = await repositoryRoot(other)
+    if (found && roots.some((r) => sameFolder(r, found))) {
+      if (!place) apart.push(other)
+    } else noTree.push(other)
+  }
+  return { base: place?.base ?? null, apart, noTree }
+}
+
 /**
  * A worktree for a new session started in `folder`, and one of the same name and branch in each
  * repository of its project's other folders. All of them, or none: when one cannot be made, those
@@ -655,14 +754,21 @@ export async function createWorktrees(folder: string, others: readonly string[],
   const root = await repositoryRoot(folder)
   const roots = root && !options.branch ? await otherRepositories(root, others) : []
   if (!root || !roots.length) return createWorktree(folder, options, preferredBase)
-  const { folder: place, branchPrefix } = options
+  const chosen = typeof options.folder === 'string' && isAbsolute(options.folder) ? normalize(options.folder) : null
+  if (chosen && !existsSync(chosen)) return { ok: false, error: `The folder for worktrees is not there: ${chosen}` }
+  const place = await besidePlace(root, roots, chosen)
+  if (place) {
+    const together = await createTogether(folder, root, roots, place, options, preferredBase)
+    if (together) return together
+  }
+  const { folder: placeOf, branchPrefix } = options
   // Two repositories may have one name: the second gets a folder of its own beside the first's.
   const names = [basename(root).toLowerCase()]
   const planned = roots.map((r) => {
     let repositoryFolder = basename(r)
     for (let n = 2; names.includes(repositoryFolder.toLowerCase()); n++) repositoryFolder = `${basename(r)}-${n}`
     names.push(repositoryFolder.toLowerCase())
-    return { root: r, options: { ...(place !== undefined ? { folder: place } : {}), ...(branchPrefix !== undefined ? { branchPrefix } : {}), repositoryFolder } }
+    return { root: r, options: { ...(placeOf !== undefined ? { folder: placeOf } : {}), ...(branchPrefix !== undefined ? { branchPrefix } : {}), repositoryFolder } }
   })
   // One name for all of them, free in each.
   const taken = await Promise.all([{ root, options }, ...planned].map((p) => placeForWorktree(p.root, p.options)))
@@ -685,16 +791,84 @@ export async function createWorktrees(folder: string, others: readonly string[],
   return { ...own, others: made, ...(olderBase ? { olderBase } : {}) }
 }
 
-export async function createWorktree(folder: string, options: WorktreeOptions = {}, preferredBase?: (root: string) => string | undefined): Promise<CreateWorktreeResult> {
+/**
+ * The worktrees of createWorktrees, side by side in a folder of their name (see besidePlace). That
+ * folder is made first, and only when nothing of that name is there (an empty folder too): what
+ * is in `.worktrees` already is never read, listed or taken away. Null when it cannot be made
+ * there (a folder the user cannot write in): they go where they would alone.
+ */
+async function createTogether(
+  folder: string, root: string, roots: readonly string[], place: { parent: string; base: string },
+  options: WorktreeOptions, preferredBase?: (root: string) => string | undefined,
+): Promise<CreateWorktreeResult | null> {
+  const prefix = { ...(options.branchPrefix !== undefined ? { branchPrefix: options.branchPrefix } : {}) }
+  // A name whose branch is in any of them is not used.
+  const each = await Promise.all([root, ...roots].map((r) => placeForWorktree(r, prefix)))
+  if (options.name) {
+    const held = each.findIndex((p) => p.taken.includes(options.name!))
+    if (held === 0) return { ok: false, error: `The name ${options.name} is taken. Please choose another.` }
+    if (held > 0) return { ok: false, error: `The name ${options.name} is taken in ${basename(roots[held - 1]!)}. Please choose another.` }
+  }
+  const taken = each.flatMap((p) => p.taken)
+  let name = options.name ?? worktreeName(taken)
+  let container = join(place.base, name)
+  try {
+    await mkdir(place.base, { recursive: true })
+  } catch {
+    // Not a folder that can be made (or a file of its name there): they go where they would alone.
+    return null
+  }
+  for (let tries = 1; ; tries++) {
+    try {
+      await mkdir(container)
+      break
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') return null
+      if (options.name || tries >= 10) return { ok: false, error: `The name ${name} is taken. Please choose another.` }
+      taken.push(name)
+      name = worktreeName(taken)
+      container = join(place.base, name)
+    }
+  }
+  const at = (r: string): Together => ({ path: join(container, relative(place.parent, r)), name, container })
+  const own = await createWorktree(folder, { ...options, name }, preferredBase, at(root))
+  if (!own.ok) {
+    await dropEmptyFolders(dirname(at(root).path), container)
+    return own
+  }
+  const made: { root: string; path: string; branch: string }[] = []
+  let olderBase = own.olderBase
+  for (const other of roots) {
+    const next = await createWorktree(other, { ...prefix, name }, preferredBase, at(other))
+    if (!next.ok) {
+      // Nothing is left: those made go, then the folders made for them, each only when empty.
+      await dropEmptyFolders(dirname(at(other).path), container)
+      for (const tree of [...made, own]) await removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: true, dropBranch: true })
+      await dropEmptyFolders(container, container)
+      return { ok: false, error: `${basename(other)}: ${next.error}` }
+    }
+    made.push({ root: next.root, path: next.path, branch: next.branch })
+    olderBase ??= next.olderBase
+  }
+  return { ...own, others: made, ...(olderBase ? { olderBase } : {}) }
+}
+
+/**
+ * `at`: where it goes, made side by side with others (see besidePlace), in place of where it would go
+ * alone. Only createWorktrees says so, never the page.
+ */
+export async function createWorktree(folder: string, options: WorktreeOptions = {}, preferredBase?: (root: string) => string | undefined, at?: Together): Promise<CreateWorktreeResult> {
   const root = await repositoryRoot(folder)
   if (!root) return { ok: false, error: 'The folder is not in a git repository.' }
   if (options.branch) return createWorktreeOnBranch(root, folder, options.branch, options)
-  const { outside, dir, prefix, taken } = await placeForWorktree(root, options)
-  if (outside && !existsSync(outside)) return { ok: false, error: `The folder for worktrees is not there: ${outside}` }
+  const { outside, dir, prefix, taken } = at
+    ? { outside: at.container, dir: '', prefix: cleanBranchPrefix(options.branchPrefix) ?? DEFAULT_BRANCH_PREFIX, taken: [] }
+    : await placeForWorktree(root, options)
+  if (!at && outside && !existsSync(outside)) return { ok: false, error: `The folder for worktrees is not there: ${outside}` }
   // A name the user chose is used as it is, or refused when it is taken; else one is chosen.
   if (options.name && taken.includes(options.name)) return { ok: false, error: `The name ${options.name} is taken. Please choose another.` }
-  const name = options.name ?? worktreeName(taken)
-  const path = join(dir, name)
+  const name = at?.name ?? options.name ?? worktreeName(taken)
+  const path = at ? at.path : join(dir, name)
   const branch = worktreeBranch(name, prefix)
   if (existsSync(path) || (await git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], 10_000)).ok) {
     return { ok: false, error: `The name ${name} is taken. Please try again.` }
@@ -731,8 +905,8 @@ export async function createWorktree(folder: string, options: WorktreeOptions = 
   const copied = await copyIncluded(root, path)
   const inside = relative(root, resolve(folder))
   const cwd = inside && !inside.startsWith('..') && !isAbsolute(inside) && existsSync(join(path, inside)) ? join(path, inside) : path
-  rememberMade({ root, path, branch })
-  return { ok: true, root, path, branch, cwd, copied, ...(from.olderBase ? { olderBase: from.olderBase } : {}) }
+  rememberMade({ root, path, branch, ...(at ? { name, container: at.container } : {}) })
+  return { ok: true, root, path, branch, cwd, copied, ...(at ? { name } : {}), ...(from.olderBase ? { olderBase: from.olderBase } : {}) }
 }
 
 /**
@@ -954,7 +1128,7 @@ export async function cleanArchivedWorktree(
     const dropping = await branchWentIn(tree, expectedHead, mergedHeads)
     const removed = await git(tree.root, ['worktree', 'remove', '--', tree.path], 60_000)
     if (!removed.ok) return { removed: false, branchDeleted: false }
-    forgetMade(tree.savedPath)
+    await forgetGone(tree.savedPath)
     if (!dropping) return { removed: true, branchDeleted: false }
     // Only while the branch is still at the commit that went in.
     const at = await git(tree.root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `refs/heads/${tree.branch}`], 10_000)
@@ -993,7 +1167,7 @@ async function sameAsIn(root: string, worktree: string, file: string): Promise<b
  * when it was first made. Why it cannot be (no branch any more, a branch checked out elsewhere,
  * the folder back already) is said. With `own`, it is one of the app's, which it may take away again.
  */
-export async function makeWorktreeAgain(root: string, path: string, branch: string, own?: { keepBranch: boolean }): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function makeWorktreeAgain(root: string, path: string, branch: string, own?: { keepBranch: boolean; name?: string; container?: string }): Promise<{ ok: true } | { ok: false; error: string }> {
   if (!isAbsolute(root) || !isAbsolute(path)) return { ok: false, error: 'Not a worktree.' }
   if (!branch) return { ok: false, error: 'It was on no branch.' }
   if (existsSync(path)) return { ok: false, error: 'Its folder is there already.' }
@@ -1009,7 +1183,13 @@ export async function makeWorktreeAgain(root: string, path: string, branch: stri
   }
   await copyIncluded(root, path)
   // Cleaning it up took it off the list; one taken away outside the app is on it still.
-  if (own) rememberMade({ root, path, branch, ...(own.keepBranch || madeWorktree(root, path, branch)?.keepBranch ? { keepBranch: true } : {}) })
+  if (own) {
+    const known = madeWorktree(root, path, branch)
+    const name = own.name ?? known?.name
+    const container = own.container ?? known?.container
+    const together = name && container && isAbsolute(container) && basename(container) === name && isFolderIn(path, container) && !sameFolder(path, container)
+    rememberMade({ root, path, branch, ...(own.keepBranch || known?.keepBranch ? { keepBranch: true } : {}), ...(together ? { name, container } : {}) })
+  }
   return { ok: true }
 }
 
@@ -1029,7 +1209,7 @@ export async function removeWorktree(
   try {
     await gitIdle(path)
     const removed = await removeWorktreeNow(root, path, branch, options)
-    if (removed.ok) forgetMade(path)
+    if (removed.ok) await forgetGone(path)
     return removed
   } finally {
     closing.delete(folderKey(path))

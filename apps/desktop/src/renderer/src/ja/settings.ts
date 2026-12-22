@@ -179,7 +179,7 @@ export const settings: Readonly<Record<string, string>> = {
   'Environment variables for {agent}': '{agent} の環境変数',
   'One NAME=value a line. New sessions start with them. They are saved as plain text: keep secrets such as API keys out.': '1 行に 1 つ、名前=値 で。新しいセッションから効きます。そのまま保存されるので、API キーなどの秘密は入れないでください。',
   Found: 'あり',
-  'They run in a terminal, and their status is read from it. Once found, they appear on the New session page.': 'ターミナルで動かし、状態は画面の動きから見ます。入っていると分かれば、新しいセッションの画面に出ます。',
+  'Agents with a chat view open in it; the rest run in a terminal. Once found, they appear on the New session page.': 'チャットのあるものはチャットで、ないものはターミナルで動きます。入っていると分かれば、新しいセッションの画面に出ます。',
   'Type this in a terminal:': 'ターミナルで次を入力してください：',
   'Copy command': 'コマンドをコピー',
   General: '一般',

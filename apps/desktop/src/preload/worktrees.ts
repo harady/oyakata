@@ -10,6 +10,7 @@ export const worktreesApi: WorktreesApi = {
     ipcRenderer.on('pty:worktree-slept', handler)
     return () => ipcRenderer.removeListener('pty:worktree-slept', handler)
   },
+  worktreesTogether: (folder, others) => ipcRenderer.invoke('worktree:together', folder, others),
   createWorktree: (folder, options) => ipcRenderer.invoke('worktree:create', folder, options),
   worktreeStartingPoints: (folder) => ipcRenderer.invoke('worktree:from', folder),
   worktreePullRequest: (folder, text) => ipcRenderer.invoke('worktree:pull-request', folder, text),

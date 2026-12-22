@@ -226,10 +226,11 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
 const settingTarget = (name: string) => ({ 'data-setting': name, tabIndex: -1 })
 const searchText = (text: string) => text.normalize('NFKC').toLowerCase().trim()
 
-export function SettingsDialog(props: { state: AppState; update: Update; onClose: () => void }) {
-  const [group, setGroup] = useState<GroupId>('general')
+/** `folder`: opened from a project's menu, at that project's repository preferences. */
+export function SettingsDialog(props: { state: AppState; update: Update; onClose: () => void; folder?: string }) {
+  const [group, setGroup] = useState<GroupId>(props.folder ? 'new-sessions' : 'general')
   const [query, setQuery] = useState('')
-  const [target, setTarget] = useState<string | null>(null)
+  const [target, setTarget] = useState<string | null>(props.folder ? 'repository-preferences' : null)
   const page = useRef<HTMLDivElement>(null)
   const words = searchText(query).split(/\s+/).filter(Boolean)
   const searching = words.length > 0
@@ -352,7 +353,7 @@ export function SettingsDialog(props: { state: AppState; update: Update; onClose
             ) : <p className="hint" role="status">{t('No settings found')}</p>)}
             <div hidden={searching}>
               {group === 'general' && <GeneralGroup settings={settings} shareUsageCounts={props.state.shareUsageCounts} update={props.update} />}
-              {group === 'new-sessions' && <NewSessionsGroup state={props.state} settings={settings} update={props.update} />}
+              {group === 'new-sessions' && <NewSessionsGroup state={props.state} settings={settings} update={props.update} folder={props.folder} />}
               {group === 'agents' && <AgentsGroup state={props.state} settings={settings} update={props.update} />}
               {group === 'terminal' && <TerminalGroup settings={settings} update={props.update} />}
               {group === 'phone' && <PhoneGroup settings={settings} update={props.update} />}
@@ -870,7 +871,7 @@ function UpdateSettings(props: { settings: AppSettings | undefined; update: Upda
   )
 }
 
-function NewSessionsGroup(props: { state: AppState; settings: AppSettings | undefined; update: Update }) {
+function NewSessionsGroup(props: { state: AppState; settings: AppSettings | undefined; update: Update; folder?: string }) {
   return (
     <>
       <h2>{t('New sessions')}</h2>
@@ -904,7 +905,7 @@ function NewSessionsGroup(props: { state: AppState; settings: AppSettings | unde
       <WorktreeSettings settings={props.settings} update={props.update} />
       <GitHubBudgetSetting />
       <WorktreeSetupSettings state={props.state} update={props.update} />
-      <RepositoryPreferencesSettings state={props.state} update={props.update} />
+      <RepositoryPreferencesSettings state={props.state} update={props.update} folder={props.folder} />
     </>
   )
 }
@@ -987,14 +988,14 @@ function WorktreeSettings(props: { settings: AppSettings | undefined; update: Up
   )
 }
 
-function RepositoryPreferencesSettings(props: { state: AppState; update: Update }) {
+function RepositoryPreferencesSettings(props: { state: AppState; update: Update; folder?: string }) {
   const platform = window.oyakata.platform
   const folders = new Map<string, string>()
   for (const folder of [...props.state.sessions.map(projectFolder), ...(props.state.settings?.repositoryPreferences ?? []).map((entry) => entry.folder)]) {
     if (folder) folders.set(projectKey(folder, platform), folder)
   }
   const sorted = [...folders.values()].sort((a, b) => folderName(a).localeCompare(folderName(b)))
-  const [picked, setPicked] = useState('')
+  const [picked, setPicked] = useState(props.folder ? projectKey(props.folder, platform) : '')
   const folder = folders.get(picked) ?? sorted[0] ?? ''
   type Points = NonNullable<Awaited<ReturnType<typeof window.oyakata.worktreeStartingPoints>>>
   const [points, setPoints] = useState<{ folder: string; result: Points }>()
@@ -1291,7 +1292,7 @@ function OtherAgentRows(props: { settings: AppSettings | undefined; update: Upda
   return (
     <details className="other-agents">
       <summary data-setting="other-agents">{t('Other agents')}</summary>
-      <p className="hint">{t('They run in a terminal, and their status is read from it. Once found, they appear on the New session page.')}</p>
+      <p className="hint">{t('Agents with a chat view open in it; the rest run in a terminal. Once found, they appear on the New session page.')}</p>
       <ul className="agent-rows">
         {extras.map((v, i) => (
           <ExtraAgentRow

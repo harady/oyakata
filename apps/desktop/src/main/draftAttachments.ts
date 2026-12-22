@@ -4,6 +4,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { copyFile, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
+import { writeWhole } from './fileInPlace.ts'
 import { isImageFile } from '@oyakata/core'
 import { DRAFT_ATTACHMENT_MAX_BYTES, type DraftAttachment, type PreparedDraftAttachment } from '../shared/api'
 import { pastedImageExtension } from './attachments'
@@ -101,7 +102,7 @@ export class DraftAttachments {
       const temporary = join(dir, id + '.tmp')
       await mkdir(temporary, { recursive: true, mode: 0o700 })
       try {
-        await writeFile(join(temporary, name), content, { mode: 0o600, flag: 'wx' })
+        await writeWhole(join(temporary, name), content, 0o600)
         await rename(temporary, join(dir, id))
       } finally {
         await rm(temporary, { recursive: true, force: true }).catch(() => {})
