@@ -27,12 +27,12 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ### Changed
 - The model menu lists only the newest model of each family, stays inside the window, and its search results scroll. Claude Code's effort settings are read as it reads them for newer models.
-- The permission button of a Claude Code chat shows the mode Claude Code reports. A command that would run in a permission mode that Settings do not allow is not started.
+- The permission button of a Claude Code chat shows the mode Claude Code reports. A command that would start it in Bypass permissions when Settings do not allow that is not started, and a session that reports a mode Settings do not allow is stopped.
 - The settings a Claude Code command passes with `--settings`, including a path starting with `~/`, are kept alongside the app's own, and the session's settings file is readable only by you.
 - A reason given when you decline a request reaches the agent.
 - The shortcut sheet shows one set of keys for each shortcut.
 - The file tab's diff is named for what it compares with.
-- The README walks through the first two sessions and covers macOS; the docs describe installing, updating and removing the macOS app.
+- The README walks through the first two sessions and covers macOS; the docs describe installing, updating and removing the macOS app, and Windows memory that shrinks with some AMD graphics drivers.
 
 ### Fixed
 - The model button of a running session shows the model its agent reports, also after `/model` inside the agent, instead of the model chosen for the next start.
