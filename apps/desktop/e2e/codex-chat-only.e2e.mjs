@@ -897,8 +897,9 @@ try {
   await settled(page)
   check('and sends it only once', goneOn().length === 1)
   const startsWith = (text) => sent().filter((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === text))
+  const turnTexts = () => sent().filter((m) => m.method === 'turn/start').flatMap((m) => m.params.input.map((x) => x.text))
   check('the follow-up kept through the limit goes after the continuation, once', await until(async () => startsWith('wait behind the limit').length === 1 &&
-    sent().indexOf(startsWith('wait behind the limit')[0]) > sent().indexOf(goneOn()[0]) && (await pausedRow.count()) === 0, 20_000))
+    turnTexts().indexOf('wait behind the limit') > turnTexts().indexOf('Continue where you left off.') && (await pausedRow.count()) === 0, 20_000))
   check('the one taken back is never sent', startsWith('taken back before the reset').length === 0)
   await settled(page)
 
