@@ -45,7 +45,7 @@ const launch = async (data, extra = {}) => {
   let browser = null
   await until(async () => !!(browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => null)), 30_000)
   let page = null
-  await until(() => (page = browser?.contexts()[0]?.pages()[0] ?? null))
+  await until(() => (page = browser?.contexts()[0]?.pages().find((p) => !p.url().endsWith('previous.html')) ?? null))
   return { proc, browser, page }
 }
 const quit = async ({ proc, browser, page }) => {

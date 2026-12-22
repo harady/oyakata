@@ -99,6 +99,7 @@ export default defineConfig({
         // The app's window, and the page it serves to a phone (see src/main/mobile.ts).
         input: {
           index: resolve(__dirname, 'src/renderer/index.html'),
+          previous: resolve(__dirname, 'src/renderer/previous.html'),
           mobile: resolve(__dirname, 'src/renderer/mobile.html'),
         },
       },

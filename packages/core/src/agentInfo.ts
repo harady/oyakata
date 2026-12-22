@@ -44,6 +44,8 @@ export interface AgentInfo {
   title?: string
   /** Whether the agent takes images in a prompt, when it says so (an ACP agent does in its hello). */
   images?: boolean
+  /** An ACP agent says in its hello that it takes more folders and can load a conversation again. */
+  takesFolders?: boolean
   /** The other folders of its project it was started with, and those it was not given. */
   folders?: import('./projectFolders.ts').GivenFolders
 }

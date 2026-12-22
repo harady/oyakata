@@ -515,7 +515,7 @@ async function checkAdoptedHandoff() {
       return !!browser
     }, 30000))) throw new Error('Could not reach the app with a retained host')
     let first
-    if (!(await until(() => first = browser.contexts()[0]?.pages()[0], 20000))) throw new Error('No first window')
+    if (!(await until(() => first = browser.contexts()[0]?.pages().find((p) => !p.url().endsWith('previous.html')), 20000))) throw new Error('No first window')
     await first.waitForSelector('.chat')
     if (!(await until(() => session()?.vendorSessionId === THREAD && host()))) throw new Error('The original chat did not open')
     const hostPid = host()

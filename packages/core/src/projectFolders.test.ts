@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { acpLoadSessionLine, acpNewSessionLine, acpTakesFolders } from './acp.ts'
-import { createInitialState } from './index.ts'
-import { aboutFolder, folderArgs, foldersToGive, otherProjectFolders, viewableFolders, withoutFolders } from './projectFolders.ts'
+import { createInitialState, parseState } from './index.ts'
+import { aboutFolder, addSessionFolder, folderArgs, foldersToGive, howFolderIsAdded, isNewSessionFolder, otherProjectFolders, removeSessionFolder, viewableFolders, withoutFolders } from './projectFolders.ts'
 import { PROJECT_FOLDERS_MAX, cleanProjectFolders, setRepositoryPreference } from './repositoryPreferences.ts'
 import { parseSettings, trustFolder } from './settings.ts'
 
@@ -44,6 +44,35 @@ test('the side panel can show a session its own folder and the trusted ones of i
   const state = trustFolder(setRepositoryPreference(createInitialState(), '/work/web', { folders: ['/work/api', '/strange'] }, 'linux'), '/work/api')
   assert.deepEqual(viewableFolders(state.settings, { cwd: '/work/web' }), ['/work/web', '/work/api'])
   assert.deepEqual(viewableFolders(undefined, { cwd: '/work/web' }), ['/work/web'])
+})
+
+test('a folder added to a session is kept with it, given once, and can be taken away', () => {
+  const start = { ...createInitialState(), sessions: [{ id: 's', vendor: 'codex' as const, cwd: '/work/web', title: 's', createdAt: 1 }] }
+  const state = addSessionFolder(addSessionFolder(addSessionFolder(start, 's', '/work/api'), 's', '/work/api/'), 's', '/work/web')
+  assert.deepEqual(state.sessions[0]!.addedFolders, ['/work/api'])
+  assert.deepEqual(otherProjectFolders(state.settings, state.sessions[0]!), ['/work/api'])
+  // Saved and read again, and gone from the session when it was the last one.
+  assert.deepEqual(parseState(JSON.parse(JSON.stringify(state)))!.sessions[0]!.addedFolders, ['/work/api'])
+  assert.equal('addedFolders' in removeSessionFolder(state, 's', '/work/api').sessions[0]!, false)
+})
+
+test('a folder the session already works in is not one to add', () => {
+  const state = setRepositoryPreference(createInitialState(), '/work/web', { folders: ['/work/api'] }, 'linux')
+  const session = { cwd: '/work/web', addedFolders: ['/work/docs'] }
+  for (const folder of ['/work/web', '/work/web/src', '/work/api/', '/work/docs']) assert.equal(isNewSessionFolder(state.settings, session, folder), false, folder)
+  assert.equal(isNewSessionFolder(state.settings, session, '/work/other'), true)
+})
+
+test('a folder reaches a running session at once, or with a restart that keeps its conversation', () => {
+  const has = { hasConversation: true }
+  assert.equal(howFolderIsAdded('claude', 'stream', has), 'live')
+  assert.equal(howFolderIsAdded('codex', 'codex', has), 'restart')
+  assert.equal(howFolderIsAdded('codex', 'terminal', has), 'restart')
+  assert.equal(howFolderIsAdded('codex', 'terminal', { hasConversation: false }), null)
+  assert.equal(howFolderIsAdded('antigravity', 'acp', { ...has, acpSays: true }), 'restart')
+  assert.equal(howFolderIsAdded('antigravity', 'acp', has), null)
+  assert.equal(howFolderIsAdded('grok', 'acp', { ...has, acpSays: true }), null)
+  assert.equal(howFolderIsAdded('opencode', 'terminal', has), null)
 })
 
 test('a message about another folder says which, and one about the agent’s own does not', () => {

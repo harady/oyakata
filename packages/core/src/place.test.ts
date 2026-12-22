@@ -78,3 +78,15 @@ test('a project keeps its other folders on another machine, and another machine 
   for (const path of ['wsl://Ubuntu/home/me', 'ssh://box/x', '\\\\host\\share']) assert.equal(isNetworkPath(path), true, path)
   for (const path of ['C:\\work', '/home/me', 'src/app.ts']) assert.equal(isNetworkPath(path), false, path)
 })
+
+test('another machine\'s folders are not shown in the side panel, and its case is its own', async () => {
+  const { viewableFolders } = await import('./projectFolders.ts')
+  const { projectKey } = await import('./projects.ts')
+  assert.deepEqual(viewableFolders({ trustedFolders: ['/home/me'], repositoryPreferences: [{ folder: '/home/me/web', folders: ['/home/me/api', 'wsl://Ubuntu/home/me/api'] }] }, { cwd: '/home/me/web' }), ['/home/me/web', '/home/me/api'])
+  assert.deepEqual(viewableFolders(undefined, { cwd: 'wsl://Ubuntu/home/me/web' }), [])
+  // Linux keeps case, from Windows too; a Windows machine folds it, from Linux too.
+  assert.notEqual(projectKey('wsl://Ubuntu/home/me/App', 'win32'), projectKey('wsl://Ubuntu/home/me/app', 'win32'))
+  assert.equal(projectKey('ssh://pc/C:/Users/Me/App', 'linux'), projectKey('ssh://pc/C:/Users/me/app', 'linux'))
+  assert.equal(projectKey('C:\\Work\\App', 'win32'), 'c:/work/app')
+  assert.equal(projectKey('/home/me/App', 'linux'), '/home/me/App')
+})
