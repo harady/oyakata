@@ -5,7 +5,7 @@
 // each time it starts, by the option its CLI has for it. One nobody trusted, or that is not there, is not
 // given; the pane says so.
 
-import type { Session, VendorId } from './index.ts'
+import { folderName, type Session, type VendorId } from './index.ts'
 import { cleanProjectFolders } from './repositoryPreferences.ts'
 import { folderTrustedHere, projectPreference, type AppSettings } from './settings.ts'
 import { isFolderIn, projectFolder, sameFolderIn } from './worktrees.ts'
@@ -21,6 +21,13 @@ function whereItWorks(session: Place, folder: string): string {
   if (!tree || tree.existing) return folder
   const [found] = [tree, ...(tree.others ?? [])].filter((o) => isFolderIn(folder, o.root)).sort((a, b) => b.root.length - a.root.length)
   return found && !isFolderIn(folder, found.path) ? sameFolderIn(folder, found.root, found.path) : folder
+}
+
+/** What a folder a session works in is shown as: in a worktree made for it, by the folder of the repository, as all of them have the worktree's name. */
+export function placeName(session: Place, folder: string): string {
+  const tree = session.worktree
+  const found = tree && [tree, ...(tree.others ?? [])].find((o) => isFolderIn(folder, o.path))
+  return folderName(found ? sameFolderIn(folder, found.path, found.root) : folder)
 }
 
 /** The other folders of the project a session belongs to, but for those it runs in already. */

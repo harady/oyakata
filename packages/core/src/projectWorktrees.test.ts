@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { cleanWorktree, createInitialState, parseState, savedState, withoutOtherWorktrees, worktreesToDelete, type AppState, type Session } from './index.ts'
-import { otherProjectFolders, viewableFolders } from './projectFolders.ts'
+import { otherProjectFolders, placeName, viewableFolders } from './projectFolders.ts'
 import { setRepositoryPreference } from './repositoryPreferences.ts'
 import { trustFolder } from './settings.ts'
 
@@ -23,6 +23,11 @@ test('an agent is given the worktree of a repository in place of its main folder
   const { settings } = setRepositoryPreference(createInitialState(), '/work/web', { folders: ['/work/api', '/work/api/docs', '/notes'] }, 'linux')
   assert.deepEqual(otherProjectFolders(settings, { cwd: web.path, worktree: web }), [web.others[0]!.path, `${web.others[0]!.path}/docs`, '/notes'])
   assert.deepEqual(otherProjectFolders(settings, { cwd: '/work/web' }), ['/work/api', '/work/api/docs', '/notes'])
+})
+
+test('folders in worktrees of one name are told apart by their repositories', () => {
+  const session = { cwd: web.path, worktree: web }
+  assert.deepEqual([web.path, web.others[0]!.path, `${web.others[0]!.path}/docs`, '/notes'].map((folder) => placeName(session, folder)), ['web', 'api', 'docs', 'notes'])
 })
 
 test('another folder of the session’s own repository is the one in its worktree', () => {

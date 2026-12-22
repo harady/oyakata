@@ -14,6 +14,7 @@ import {
   windowsShellPreset,
   trustFolder,
   otherProjectFolders,
+  placeName,
   aboutFolder,
   viewableFolders,
   type WindowsShellPreset,
@@ -2031,7 +2032,7 @@ export function App() {
         {side.open && <ErrorBoundary place="right-sidebar">
           <RightSidebar
             folder={sideFolder}
-            folders={sideChoices}
+            folders={sideChoices.map((path) => ({ path, name: shownSession ? placeName(shownSession, path) : path }))}
             onFolder={(folder) => shownSession && showFolderBeside(shownSession.id, folder)}
             busy={sideBusy}
             workingFolders={() => (stateRef.current?.sessions ?? [])
