@@ -171,6 +171,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 - Choose **View → New browser tab** or **Open in Oyakata** on a link to view a page beside your agent.
 - Pick elements on a page and send notes to an agent. **Include page details** adds each element's size, styles and HTML.
+- Press **Adjust** on a note to try an element's text size, weight, colors and padding on the page. The values you tried go with the note, and the page is put back when it is sent or deleted.
 - Use **Draw on the page** to annotate a screenshot with a pen, arrows or rectangles.
 - Click the speaker on a tab to mute just that tab.
 - [Memory Saver](settings.md#built-in-browser) frees memory from idle tabs after four hours out of view. Select a tab to reload its page at the same zoom and, where possible, scroll position.
