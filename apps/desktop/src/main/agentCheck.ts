@@ -38,6 +38,7 @@ import type { AgentCheck } from '../shared/api'
 import { canStart, isTestRun, runHidden } from './hiddenRun'
 import { agentInstalled } from './agentPresence'
 import { keptAnswers } from './keptAnswers'
+import { ownDefaultsOf } from './agentOwnDefaults'
 import { lookupLine, readLookup } from './programLookup'
 import { claudeHome, codexHome, grokHome } from './vendorHome.ts'
 
@@ -72,20 +73,6 @@ const MODELS_OLD_MS = 30 * 60_000
 /** Whether a new answer says more than the one kept: a failed or empty one leaves the models there were. */
 function tellsOfModels(probe: Probe): boolean {
   return probe.installed === false || probe.signIn === 'signed-out' || parseAgyModels(probe.output).length > 0
-}
-
-/**
- * What an agent ran when a new chat gave it no model or effort: its own default, which its files do
- * not say and which changes on its side, so each new chat writes it again. Kept while the app runs.
- */
-const ownDefaults = new Map<VendorId, AgentDefaults>()
-
-/** Keeps what a new chat found the agent running by default, in place of the last one; nothing leaves what was kept. */
-export function rememberAgentDefaults(vendor: VendorId, defaults: AgentDefaults | undefined): void {
-  if (!defaults) return
-  // A chat that chose the model leaves the model as it was, and the other way round.
-  const before = ownDefaults.get(vendor)
-  ownDefaults.set(vendor, { ...before, ...defaults })
 }
 
 /**
@@ -141,7 +128,7 @@ export async function checkAgent(vendor: VendorId, command: string, force = fals
   const codexModels = vendor === 'codex' && probe.installed !== false ? await codexCommandModels(command || vendorById('codex').command, account) : []
   const read = readVendorFiles(vendor, probe.output, cwd, codexModels, account)
   const { models } = read
-  const defaults = { ...read.defaults, ...ownDefaults.get(vendor) }
+  const defaults = { ...read.defaults, ...ownDefaultsOf(vendor) }
   const check: AgentCheck = { vendor, command, installed: probe.installed, signIn: probe.signIn, readiness: agentReadiness(vendor, probe), models, defaults }
   if (probe.detail) check.detail = probe.detail
   const loginExpiresAt = parseLoginExpiry(vendor, probe.output)

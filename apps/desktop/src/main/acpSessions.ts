@@ -55,7 +55,7 @@ import {
 } from '@oyakata/core'
 import { holdStreamApproval, releaseSession } from './approvals.ts'
 import { acpImageAddresses } from './chatImages.ts'
-import { rememberAgentDefaults } from './agentCheck.ts'
+import { rememberAgentDefaults } from './agentOwnDefaults.ts'
 import type { Terminal } from './sessionHost.ts'
 
 interface AcpSession {

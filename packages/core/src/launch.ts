@@ -505,6 +505,12 @@ export function parseCodexModelsCache(text: string): ModelChoice[] {
 /** Grok Build's `$GROK_HOME/models_cache.json`. */
 const AGY_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 
+/** Antigravity names a model with its effort on the end (`gemini-4-neon-high`): the model, and the effort when it has one. */
+export function splitAgyModel(value: string): { id: string; effort?: string } {
+  const effort = AGY_EFFORTS.find((e) => value.endsWith(`-${e}`))
+  return effort ? { id: value.slice(0, -effort.length - 1), effort } : { id: value }
+}
+
 /**
  * The models `agy models` lists, one a line as "<id><tab><name>" (Antigravity CLI 1.5.20), after
  * a line saying it is fetching them. It lists a model once for each effort it takes
@@ -512,12 +518,6 @@ const AGY_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
  * refused, so a model is offered once, by its name without the effort, with the efforts it
  * listed, and the effort goes with `--effort`.
  */
-/** Antigravity names a model with its effort on the end (`gemini-4-neon-high`): the model, and the effort when it has one. */
-export function splitAgyModel(value: string): { id: string; effort?: string } {
-  const effort = AGY_EFFORTS.find((e) => value.endsWith(`-${e}`))
-  return effort ? { id: value.slice(0, -effort.length - 1), effort } : { id: value }
-}
-
 export function parseAgyModels(output: string): ModelChoice[] {
   const out: ModelChoice[] = []
   for (const line of output.split(/\r?\n/)) {
