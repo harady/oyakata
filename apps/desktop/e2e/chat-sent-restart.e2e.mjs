@@ -135,6 +135,18 @@ try {
   check('after a restart, what the agent had not read shows as not delivered', shown)
   check('with its way back into the box', (await lost.getByRole('button', { name: 'Put back in the box' }).count()) === 1)
   check('what it had read shows nothing more', (await page.locator('.chat-sent-card', { hasText: 'read before the restart' }).filter({ hasNotText: 'not read' }).count()) === 0)
+} finally {
+  await closeApp(app)
+}
+
+// Left as it was, it is shown again at the next restart too (the conversation is not read yet when it is kept again).
+;({ app, page } = await start())
+try {
+  const lost = page.locator('.chat-sent-card', { hasText: 'not read before the restart' })
+  check('left alone, it shows as not delivered after another restart', await until(async () => {
+    await page.clock.fastForward(2_000)
+    return (await lost.count()) === 1 && (await lost.innerText()).includes('Not delivered?')
+  }, 30000))
   await lost.getByRole('button', { name: 'Put back in the box' }).click()
   check('put back, it is in the box and the card is gone', (await page.locator('.composer textarea').inputValue()).includes('not read before the restart') && (await lost.count()) === 0)
 } finally {

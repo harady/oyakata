@@ -156,8 +156,8 @@ export function ChatView(props: {
     if (sent.length) sentCards.set(session.id, sent)
     else sentCards.delete(session.id)
     // Kept beyond a restart too: what the agent had not read goes with its process (see sentCards.ts).
-    // Of the messages it was sent after, only those of the same words matter: an earlier one of them must not be taken for it.
-    keepSentCards(session.id, sent.map((m) => ({ ...m, before: m.before.filter((id) => { const i = itemsNow.current.find((x) => x.id === id && x.kind === 'user'); return !!i && !undelivered({ ...m, before: [] }, [i]) }) })))
+    // Of the messages it was sent after, only those of the same words matter: an earlier one of them must not be taken for it. One not loaded yet is kept: the conversation is not read when a page opens.
+    keepSentCards(session.id, sent.map((m) => ({ ...m, before: m.before.filter((id) => { const i = itemsNow.current.find((x) => x.id === id && x.kind === 'user'); return !i || (i.kind === 'user' && !undelivered({ ...m, before: [] }, [i])) }) })))
   }, [session.id, sent])
   const nextSent = useRef(Math.max(0, ...sent.map((m) => m.id)) + 1)
   // Messages typed while the agent works, kept back by the app (heldMessages.ts) until its turn ends.
