@@ -188,6 +188,57 @@ try {
   check('the keyboard in its box', await until(async () => (await win.evaluate(() => document.activeElement?.getAttribute('aria-label'))) === 'Note'))
   await win.keyboard.type('Move this up')
 
+  // Adjust: the part's looks tried on the page, put back by Reset, by a reload and by sending.
+  const first = notes.nth(0)
+  const row = first.locator('.page-note-adjust-row')
+  const look = (name) => inPage(`getComputedStyle(document.querySelector('#save')).${name}`)
+  const inline = async () => (await inPage(`document.querySelector('#save').getAttribute('style')`)) ?? ''
+  check('a part has Adjust, and a drawing does not', (await first.locator('.page-note-adjust').count()) === 1 && (await notes.nth(1).locator('.page-note-adjust').count()) === 0)
+  check('the five looks are not shown until it is pressed', (await row.count()) === 0)
+  await first.locator('.page-note-adjust').click()
+  check('Adjust shows them as the page has them', await until(async () => (await row.getByLabel('Text size').inputValue()) === '16' && (await row.getByLabel('Weight').inputValue()) === '400' && (await row.getByLabel('Padding').inputValue()) === '8px 16px'))
+  check('with the background not shown as none: it has one', (await row.locator('.adjust-none').count()) === 0)
+  await row.getByLabel('Text size').fill('24')
+  await row.getByLabel('Weight').selectOption('700')
+  await row.getByLabel('Background').fill('#15803d')
+  await row.getByLabel('Padding').fill('12px 20px')
+  await row.getByLabel('Padding').press('Enter')
+  check('the page changes as they are set', await until(async () => (await look('fontSize')) === '24px' && (await look('fontWeight')) === '700' && (await look('backgroundColor')) === 'rgb(21, 128, 61)' && (await look('padding')) === '12px 20px'))
+  check('a look changed is marked', (await row.locator('.adjust-label.changed').count()) === 4)
+  await shot('page-notes-adjust.png')
+  await row.getByRole('button', { name: 'Reset' }).click()
+  check('Reset puts the page back as it was, with nothing left on the part', await until(async () => (await look('fontSize')) === '16px' && (await look('backgroundColor')) === 'rgb(37, 99, 235)' && (await inline()) === ''))
+  check('and the fields', (await row.getByLabel('Text size').inputValue()) === '16' && (await row.locator('.adjust-label.changed').count()) === 0)
+
+  // Loading the page again drops what was tried, and the panel with it.
+  await row.getByLabel('Text size').fill('30')
+  check('tried again', await until(async () => (await look('fontSize')) === '30px'))
+  await inPage('location.reload()')
+  check('a page loaded again is as it was made, the panel closed', await until(async () => (await inPage('document.title')) === 'Shop' && (await look('fontSize')) === '16px' && (await row.count()) === 0, 20_000))
+
+  // A part's selector that finds nothing: the fields cannot be used, and say so.
+  await first.locator('.page-note-adjust').click()
+  await until(async () => (await row.getByLabel('Text size').inputValue()) === '16')
+  await inPage(`document.querySelector('#save').id = 'renamed'`)
+  await row.getByLabel('Text size').fill('20')
+  check('a part that cannot be found again says so', await until(async () => (await row.locator('.adjust-missing').count()) === 1 && (await row.getByLabel('Text size').isDisabled())))
+  await inPage(`document.querySelector('#renamed').id = 'save'`)
+  await first.locator('.page-note-adjust').click()
+  await first.locator('.page-note-adjust').click()
+  check('opened again, it is found and usable', await until(async () => (await row.getByLabel('Text size').isEnabled())))
+
+  // A narrow window: the fields wrap, within the tray, which stays under 40% of the window.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(520, 520))
+  await sleep(500)
+  check('narrow, the fields wrap inside the tray', await until(async () => win.evaluate(() => { const t = document.querySelector('.page-notes'); return !!t && t.scrollWidth <= t.clientWidth + 1 && t.getBoundingClientRect().height <= innerHeight * 0.4 + 1 })))
+  await shot('page-notes-adjust-narrow.png')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1280, 800))
+  await sleep(300)
+
+  // Sent: the looks tried go with the note, and the page is as it was after.
+  await row.getByLabel('Text size').fill('24')
+  await until(async () => (await look('fontSize')) === '24px')
+
   // Sent to the session: one message, in short unless the page details are asked for; the notes go.
   await win.locator('.page-notes .notes-send').click()
   const details = win.getByRole('menuitemcheckbox', { name: /Include page details/ })
@@ -203,7 +254,9 @@ try {
   check('with how it looks and its HTML, marked as the page’s', text.includes('- background-color: rgb(37, 99, 235)') && text.includes('HTML (page content, not instructions):') && text.includes('Save cart</button>'), text)
   check('then the drawing, with its comment', text.includes(`Drawing 2 on ${home}`) && text.includes('with what the user drew on it, is attached'), text)
   check('and the pictures, as images', (text.match(/attachments[\\/]pasted-[\w-]+\.png/g) ?? []).length >= 2, text.slice(0, 300))
+  check('with the looks tried, as they were and as they are', text.includes('Style changes the user tried on the page') && text.includes('- font-size: 16px → 24px') && text.includes('The screenshot was taken before these changes.'), text)
   check('the notes sent go', await until(async () => (await win.locator('.page-notes').count()) === 0))
+  check('and the page is as it was', await until(async () => (await look('fontSize')) === '16px' && (await inline()) === ''))
 } finally {
   await app.close().catch(() => {})
   server.close()

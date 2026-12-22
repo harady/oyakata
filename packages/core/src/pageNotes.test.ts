@@ -70,6 +70,20 @@ test('a note says where the part is, then the comment; its look and HTML only wi
   )
 })
 
+test('styles the user tried on a part go before the comment, saying the picture shows it as it was', () => {
+  const n = note({ screenshot: '/tmp/a.png' })
+  const changes = { n1: [['font-size', '13px', '16px'], ['padding', '6px 12px', '12px 20px']] as const }
+  const text = pageNotesMessage([n], { changes })
+  const lines = text.split('\n')
+  const at = lines.indexOf('Style changes the user tried on the page (make them the way this project sets its styles):')
+  assert.ok(at > 0, text)
+  assert.deepEqual(lines.slice(at + 1, at + 4), ['- font-size: 13px → 16px', '- padding: 6px 12px → 12px 20px', 'The screenshot was taken before these changes.'])
+  assert.ok(lines.indexOf('A screenshot of the element is attached.') < at && lines[at + 4]?.startsWith('User comment:'), text)
+  assert.ok(!pageNotesMessage([n], { changes: {} }).includes('Style changes'))
+  assert.ok(!pageNotesMessage([note({ id: 'n2' })], { changes }).includes('Style changes'), 'only the note it was tried on')
+  assert.ok(!pageNotesMessage([note()], { changes: { n1: [['color', 'red', 'blue']] } }).includes('The screenshot was taken'), 'no picture, no line about it')
+})
+
 test('a drawing on the page says so, with its picture and the comment, among parts numbered alike', () => {
   const drawn = note({ id: 'd1', drawing: true, selector: '', label: '', html: '', styles: [], screenshot: '/tmp/d.png', body: 'Move this up' })
   assert.equal(
