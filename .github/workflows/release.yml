@@ -429,7 +429,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.draft.outputs.tag }}
         working-directory: apps/desktop/dist
-        run: gh release upload "$TAG" *.deb *.rpm *.AppImage latest-linux*.yml --clobber
+        shell: bash
+        # What this system built: on Arm there is no AppImage, and a pattern that matches nothing would be passed on as it is.
+        run: |
+          shopt -s nullglob
+          gh release upload "$TAG" *.deb *.rpm *.AppImage latest-linux*.yml --clobber
       - if: steps.chosen.outputs.run == 'true' && needs.draft.outputs.publish != 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
