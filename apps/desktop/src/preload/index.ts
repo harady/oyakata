@@ -240,6 +240,7 @@ const api: OyakataApi = {
   workingAtStart: () => ipcRenderer.invoke('working:atStart'),
   goOnTurn: (sessionId: string, shown: boolean, since?: number) => ipcRenderer.invoke('go-on:turn', sessionId, shown, since),
   startTurn: (sessionId: string, since: number) => ipcRenderer.invoke('start:turn', sessionId, since),
+  pageStorageChanged: () => ipcRenderer.send('page-storage:changed'),
   setFileEdits: (dirty, saving) => ipcRenderer.send('editor:dirty', dirty, saving),
   setShownSessions: (ids) => ipcRenderer.send('attention:shown', ids),
   notePrompt: (id, source) => ipcRenderer.send('attention:prompt', id, source),

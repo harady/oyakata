@@ -6,6 +6,7 @@ import { App } from './App'
 import { ErrorBoundary } from './errorBoundary'
 import { watchPageProblems } from './pageProblems'
 import { startSpinning } from './spin'
+import { onKept } from './storage'
 
 // The first paint, before the saved state is read, in the theme the window was made in (it
 // follows the saved theme, and the main process passes it), so a dark app does not draw a
@@ -33,6 +34,7 @@ if (params.get('test') === '1') {
 
 watchPageProblems()
 startSpinning()
+onKept(() => window.oyakata.pageStorageChanged())
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary place="app">

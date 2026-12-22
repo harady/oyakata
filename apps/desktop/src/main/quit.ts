@@ -204,6 +204,13 @@ export function restartOnceEnded(ending: Promise<unknown>, restart: () => void):
  */
 export const hostState = { keepSessionsOnQuit: process.env.OYAKATA_KEEP_SESSIONS === '1', left: false }
 
+/** Windows is shutting down or signing out, and ends the app next: what waits to be written is written at once. */
+export function writeAsSessionEnds(): void {
+  keepMailForNextStart()
+  writeStateNow()
+  saveTerminalHistoryNow()
+}
+
 /**
  * What quitting does once it was agreed to: what is held and written goes first, then the sessions
  * stop (or are left to the session host) and what the app runs is stopped. Set up as the app starts,
