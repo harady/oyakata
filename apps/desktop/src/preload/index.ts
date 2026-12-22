@@ -393,7 +393,7 @@ const api: OyakataApi = {
   trashFolderEntry: (folder, path) => ipcRenderer.invoke('files:trash-entry', folder, path),
   searchFolderText: (folder, sub, query) => ipcRenderer.invoke('files:find-text', folder, sub, query),
   changeFilePath: (folder, path) => ipcRenderer.invoke('files:change-path', folder, path),
-  writeTextFile: (path, text, expected, bom) => ipcRenderer.invoke('files:write', path, text, expected, bom),
+  writeTextFile: (path, text, expected, bom, anew) => ipcRenderer.invoke('files:write', path, text, expected, bom, anew === true),
   watchFolder: (folder) => ipcRenderer.invoke('files:watch', folder),
   unwatchFolder: (folder) => ipcRenderer.send('files:unwatch', folder),
   onFolderChanged: (listener) => {

@@ -282,11 +282,21 @@ export class EditorDocument {
     })
   }
 
-  private async write(text: string, at: number, overwrite: boolean) {
-    if (this.held() && !overwrite) return
+  /** A file gone from disk, saved again where it was: never over one that is there again (that is a change on disk). */
+  saveAgain() {
+    if (this.problem !== 'missing') return
+    clearTimeout(this.timer)
+    this.addFinalNewline()
+    const text = this.model.getValue()
+    const at = this.model.getAlternativeVersionId()
+    this.enqueue(() => this.write(text, at, false, true))
+  }
+
+  private async write(text: string, at: number, overwrite: boolean, anew = false) {
+    if (this.held() && !overwrite && !anew) return
     // Nothing to write: a save by hand of a file that was saved and needed no formatting.
-    if (!this.dirty && !overwrite && text === this.known) return
-    const result = await window.oyakata.writeTextFile(this.path, text, overwrite ? null : this.known, this.bom)
+    if (!this.dirty && !overwrite && !anew && text === this.known) return
+    const result = await window.oyakata.writeTextFile(this.path, text, overwrite ? null : this.known, this.bom, anew)
     if ('error' in result) {
       this.problem = result.error
       return

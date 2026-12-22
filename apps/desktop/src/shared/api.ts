@@ -911,8 +911,11 @@ export interface OyakataApi {
   /** Moves the entry at `path` to the trash; false when it could not. */
   trashFolderEntry(folder: string, path: string): Promise<boolean>
   searchFolderText(folder: string, sub: string, query: string): Promise<FolderTextSearch | null>
-  /** Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same). */
-  writeTextFile(path: string, text: string, expected: string | null, bom: boolean): Promise<SavedFile>
+  /**
+   * Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same).
+   * A file not there is written only `anew`, and then only while nothing is there.
+   */
+  writeTextFile(path: string, text: string, expected: string | null, bom: boolean, anew?: boolean): Promise<SavedFile>
   /** The two image versions for one file in this changes view. */
   changeImages(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<ImageChange | null>
   changeConflict(folder: string, path: string): Promise<ChangeConflict | null>

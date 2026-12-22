@@ -74,6 +74,22 @@ try {
   await page.keyboard.press(command('Control+End'))
   await page.keyboard.type(' more')
   check('it is saved by itself again from then on', await until(page, async () => readFileSync(gone, 'utf8').includes('typed after it went more'), 6000), JSON.stringify(readFileSync(gone, 'utf8')))
+
+  // Gone, then written again by someone else before the press: theirs is never written over.
+  rmSync(gone)
+  await page.waitForTimeout(1_500)
+  await lines.click()
+  await page.keyboard.type(' mine')
+  await until(page, async () => (await bar.innerText()).includes('This file was deleted on disk.'))
+  writeFileSync(gone, 'theirs\n')
+  const anew = await page.evaluate((p) => window.oyakata.writeTextFile(p, 'mine\n', null, false, true), gone)
+  check('a save written anew finds a file there again: a change on disk, not written over', 'error' in anew && anew.error === 'changed' && readFileSync(gone, 'utf8') === 'theirs\n', JSON.stringify(anew))
+  check('the editor then asks, with the edits kept and the file as they wrote it', await until(page, async () => (await bar.innerText()).includes('This file was changed on disk.'), 8000) &&
+    (await lines.innerText()).replace(/\u00a0/g, ' ').includes('mine') && readFileSync(gone, 'utf8') === 'theirs\n', await bar.innerText().catch(() => ''))
+  // A save asked to write over, of a file not there, does not write it back either.
+  rmSync(gone)
+  const over = await page.evaluate((p) => window.oyakata.writeTextFile(p, 'mine\n', null, false), gone)
+  check('only a save asked to write anew writes a gone file back', 'error' in over && over.error === 'missing' && !existsSync(gone), JSON.stringify(over))
 } finally {
   await app.close().catch(() => {})
 }

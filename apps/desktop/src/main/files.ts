@@ -483,22 +483,26 @@ export async function chatEditorPath(path: string | null, folder: unknown): Prom
  * text, not its time on disk: a time read just as an agent wrote is the agent's. `expected` null
  * writes it all the same (the person chose to overwrite).
  */
-export async function writeTextFile(path: unknown, text: unknown, expected: unknown, bom: unknown): Promise<SavedFile> {
+export async function writeTextFile(path: unknown, text: unknown, expected: unknown, bom: unknown, anew: unknown = false): Promise<SavedFile> {
   if (typeof text !== 'string' || (expected !== null && typeof expected !== 'string')) return { error: 'failed' }
   const real = await fileInSession(path)
-  if (!real) {
-    // Gone from disk (removed by an agent, say): the edits are not lost for it. It is written anew,
-    // where it was, only when asked to keep them over it; never by a save on its own.
+  // Written anew (a file gone from disk, saved again): only where nothing is now. A file there
+  // again, written by someone else meanwhile, is a change on disk, never written over.
+  if (anew === true) {
+    if (real) return { error: 'changed', mtimeMs: (await stat(real)).mtimeMs }
     const gone = await goneFileInSession(path)
     if (!gone) return { error: 'failed' }
-    if (expected !== null) return { error: 'missing' }
     try {
       await writeFile(gone, bom === true ? BOM + text : text, { encoding: 'utf8', flag: 'wx' })
       return { mtimeMs: (await stat(gone)).mtimeMs }
-    } catch {
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'EEXIST') return { error: 'changed', mtimeMs: (await stat(gone)).mtimeMs }
       return { error: 'failed' }
     }
   }
+  // Gone from disk (removed by an agent, say): the edits are not lost for it, and no save writes
+  // it back, not even one asked to write over; only a save asked to write it anew does.
+  if (!real) return (await goneFileInSession(path)) ? { error: 'missing' } : { error: 'failed' }
   try {
     // Read and compared here, right before writing, with no step back to the page in between: an
     // agent writing the file while the page waited on the disk is never written over.
@@ -595,7 +599,7 @@ export function registerFileIpc(ipcMain: IpcMain): void {
   ipcMain.handle('files:rename-entry', (_e, folder, path, name) => renameFolderEntry(folder, path, name))
   ipcMain.handle('files:trash-entry', (_e, folder, path) => trashFolderEntry(folder, path))
   ipcMain.handle('files:find-text', (_e, folder, sub, query) => searchFolderText(folder, sub, query))
-  ipcMain.handle('files:write', (_e, path: unknown, text: unknown, expected: unknown, bom: unknown) => writeTextFile(path, text, expected, bom))
+  ipcMain.handle('files:write', (_e, path: unknown, text: unknown, expected: unknown, bom: unknown, anew: unknown) => writeTextFile(path, text, expected, bom, anew))
   ipcMain.handle('files:list', (_e, folder: unknown, sub: unknown) => folderEntries(folder, sub))
   ipcMain.handle('files:status', (_e, folder: unknown) => folderStatus(folder))
   ipcMain.handle('files:watch', (e, folder: unknown) => watchFolder(folder, e.sender))

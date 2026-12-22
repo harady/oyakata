@@ -555,7 +555,7 @@ export function FileEditor(props: {
       {doc && (problem || (!automatic && dirty)) && (
         <div className="file-editor-bar" role={problem ? 'alert' : 'status'}>
           <span>{message}</span>
-          <button className="mini" onClick={() => doc.saveByHand(conflict || problem === 'missing')}>
+          <button className="mini" onClick={() => (problem === 'missing' ? doc.saveAgain() : doc.saveByHand(conflict))}>
             {conflict ? t('Keep my edits (overwrite)') : problem === 'missing' ? t('Save it again') : t('Save')}
           </button>
           {/* A file gone from disk has nothing to go back to. */}
