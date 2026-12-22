@@ -1010,6 +1010,11 @@ button.p-branch:hover { text-decoration: underline; }
 /* A command's report in Markdown (/context): in the chat's own face, its tables as tables. */
 .chat-command-output.report { font-family: inherit; font-size: inherit; white-space: normal; color: var(--ink); border-left: 2px solid var(--line); padding-left: 10px; }
 .chat-command-output.report .md > :first-child { margin-top: 0; }
+/* A video the agent made, played in its reply: not larger than a screen's share, never taller than this. */
+.chat-video { display: block; margin: 6px 0; }
+.chat-video video { display: block; max-width: min(100%, 560px); max-height: 320px; border-radius: 6px; background: #000; }
+.chat-video-wait { display: block; width: min(100%, 560px); height: 180px; border-radius: 6px; background: rgba(128, 128, 128, 0.15); }
+.chat-video-failed { color: var(--muted, inherit); }
 .md { line-height: var(--chat-leading, 1.6); overflow-wrap: anywhere; }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }

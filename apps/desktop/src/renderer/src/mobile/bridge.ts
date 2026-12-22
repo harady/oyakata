@@ -494,6 +494,8 @@ const known: Record<string, unknown> = {
   imagePreview: async () => null,
   openFile: async () => '',
   fileExists: async () => false,
+  // The phone has no player for a file on the computer (a video in a reply shows its description there; see ChatVideo).
+  openMedia: undefined,
   editors: async () => [],
   // Asked of the computer (it knows the session's folder) when the box first needs the list.
   composerCommands: async (_vendor: string, _cwd: string, sessionId?: string) => (sessionId && phoneHas('composer') ? ((await composerList(sessionId, 'commands')) as CommandItem[]) : []),
