@@ -57,10 +57,11 @@ export function reduceAcpChat(chat: AcpChat, update: AcpUpdate): AcpChat {
       const was = at >= 0 ? (chat.items[at] as ChatTool) : null
       const name = update.kind ? (TOOL_NAMES[update.kind] ?? 'Tool') : (was?.name ?? 'Tool')
       const summary = update.title ?? update.paths?.[0] ?? was?.summary ?? ''
-      const { stopped: _stopped, ...before } = was ?? {}
-      const tool: ChatTool = { ...before, kind: 'tool', id: update.toolCallId, name, summary }
+      const tool: ChatTool = { ...was, kind: 'tool', id: update.toolCallId, name, summary }
       if (update.status === 'completed' || update.status === 'failed') {
         tool.result = clip(update.text ?? was?.result ?? '')
+        // It ended after all. Anything less said of a stopped call (a new title) leaves it stopped.
+        delete tool.stopped
         if (update.status === 'failed') tool.isError = true
         // By now the app has given each image as an address (see acpSessions.ts in the app).
         if (update.images?.length) tool.images = update.images

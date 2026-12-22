@@ -6,7 +6,7 @@
 //   pnpm build && node e2e/acp-chat-ended.e2e.mjs
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeApp, tempFolder } from './testData.mjs'
@@ -17,6 +17,8 @@ const userData = tempFolder('acp-ended-')
 const work = join(userData, 'work')
 mkdirSync(work)
 
+// While this is there, the agent refuses to load a session.
+const refuses = join(userData, 'refuses')
 const script = join(userData, 'stand-in.mjs')
 writeFileSync(script, `import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 if (process.argv.includes('--version')) { console.log('1.0.0'); process.exit(0) }
@@ -35,6 +37,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     const m = JSON.parse(rest.slice(0, i))
     if (m.method === 'initialize') out({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } })
     else if (m.method === 'session/new') out({ id: m.id, result: { sessionId } })
+    else if (m.method === 'session/load' && existsSync(${JSON.stringify(refuses)})) out({ id: m.id, error: { code: -32000, message: 'Refused to load' } })
     else if (m.method === 'session/load') {
       for (const h of history) update({ sessionUpdate: h.role + '_message_chunk', content: { type: 'text', text: h.text } })
       out({ id: m.id, result: null })
@@ -116,6 +119,13 @@ try {
   await until(async () => (await page.locator('.composer-stopped').count()) === 0)
   await page.locator('.workbench', { hasText: 'Main' }).first().click()
   check('it is there after another workbench was shown', await until(async () => whole(await chatOf(page)) && (await page.locator('.composer-stopped').count()) === 1), await chatOf(page))
+
+  // Started again, but the conversation cannot be loaded: the one shown stays.
+  writeFileSync(refuses, '')
+  await page.getByRole('button', { name: 'Restart', exact: true }).first().click()
+  check('a restart that fails says why', await until(async () => (await page.locator('.composer-error').innerText()).includes('Refused to load')))
+  check('and leaves the conversation', whole(await chatOf(page)), await chatOf(page))
+  rmSync(refuses)
 
   // Started again, it loads the conversation in place of the one shown.
   await page.getByRole('button', { name: 'Restart', exact: true }).first().click()
