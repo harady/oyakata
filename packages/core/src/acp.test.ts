@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   acpAgentArgs,
+  acpSetupWords,
   acpStartLaunch,
   acpCarriesPermission,
   acpLiveChange,
@@ -342,4 +343,23 @@ test('a Grok chat read back in is told to leave Plan, which it remembers with th
   assert.deepEqual(acpLoadMode('grok', undefined), { mode: 'agent', required: false })
   assert.deepEqual(acpLoadMode('antigravity', 'plan'), { mode: 'plan', required: true })
   assert.equal(acpLoadMode('antigravity', 'default'), null)
+})
+
+test('Goose: how it starts, how it asks, and what it says when no provider is set up', () => {
+  assert.deepEqual(acpAgentArgs('goose'), ['acp'])
+  assert.equal(usesAcp({ vendor: 'goose', chatOnly: true }), true)
+  assert.equal(usesAcp({ vendor: 'goose' }), false)
+  // It starts approving everything: the chat asks, unless never asking was chosen.
+  assert.equal(acpSessionMode('goose', undefined), 'approve')
+  assert.equal(acpSessionMode('goose', 'default'), 'approve')
+  assert.equal(acpSessionMode('goose', 'bypassPermissions'), 'auto')
+  assert.equal(acpCarriesPermission('goose', 'plan'), false)
+  assert.equal(acpCarriesPermission('goose', 'bypassPermissions'), true)
+  assert.equal(signInCommand('goose', 'goose'), 'goose configure')
+  assert.equal(acpSetupWords('goose', 'Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER'), 'Goose has no model provider set up. Run goose configure in a terminal, then try again.')
+  // Ordinary errors that mention a provider or a model are left as they are.
+  assert.equal(acpSetupWords('goose', 'The model is overloaded, try again later'), undefined)
+  assert.equal(acpSetupWords('goose', 'Rate limit exceeded for provider openai'), undefined)
+  assert.equal(acpSetupWords('goose', 'The folder is not there'), undefined)
+  assert.equal(acpSetupWords('opencode', 'No model'), undefined)
 })

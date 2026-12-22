@@ -27,6 +27,9 @@ const ACP_COMMANDS: Partial<Record<VendorId, (options?: LaunchOptions) => string
   kiro: () => ['acp'],
   // Qwen Code: `qwen --acp` runs it as an ACP agent over stdio, as editors start it (`--experimental-acp` is its older name).
   qwen: () => ['--acp'],
+  // Goose 1.64: `goose acp` runs it as an ACP agent over stdio. The model's provider is set up
+  // beforehand with `goose configure`; a session started without one fails (see acpSetupWords).
+  goose: () => ['acp'],
   // Augment's Auggie CLI: `auggie --acp` runs it as an ACP agent over stdio, as editors start it.
   auggie: () => ['--acp'],
   // Factory's Droid CLI: `droid exec --output-format acp` runs it as an ACP agent over stdio, as editors start it.
@@ -124,6 +127,9 @@ export function acpCommandLineOf(start: AcpStart | undefined, own: string, comma
  */
 export function acpSessionMode(vendor: VendorId, permission?: string): string | null {
   if (vendor === 'grok') return permission === 'plan' ? 'plan' : null
+  // Goose starts in `auto`, which approves every tool call: the chat asks (`approve`) unless
+  // never asking was chosen.
+  if (vendor === 'goose') return permission === 'bypassPermissions' ? 'auto' : 'approve'
   if (vendor !== 'antigravity' || !permission || permission === 'bypassPermissions') return null
   if (permission === 'acceptEdits') return 'accept-edits'
   if (permission === 'auto' || permission === 'plan') return permission
@@ -148,6 +154,18 @@ const ACP_SIGN_IN: Partial<Record<VendorId, string>> = {
 
 export function acpSignInWords(vendor: VendorId): string | undefined {
   return ACP_SIGN_IN[vendor]
+}
+
+/**
+ * What a chat says when its agent could not start for want of set-up done outside the app, from the
+ * agent's own error. Goose answers a session started with no model provider with an internal error
+ * rather than a request to sign in.
+ */
+export function acpSetupWords(vendor: VendorId, error: string): string | undefined {
+  // Only what Goose says when it has no provider (its data: "Failed to resolve provider and model: ... GOOSE_PROVIDER"):
+  // an overloaded model or a rate limit mentions a provider or a model too, and is shown as it is.
+  if (vendor === 'goose' && /GOOSE_PROVIDER|Failed to resolve provider and model/i.test(error)) return 'Goose has no model provider set up. Run goose configure in a terminal, then try again.'
+  return undefined
 }
 
 /**
@@ -292,6 +310,7 @@ const ACP_PERMISSIONS: Partial<Record<VendorId, readonly string[]>> = {
   muse: [], // It keeps its own approval policy; a request is answered in the chat.
   kiro: [], // It keeps its own agent and trust settings; a request is answered in the chat.
   qwen: [], // It keeps its own approval mode; a request is answered in the chat.
+  goose: ['default', 'bypassPermissions'], // It asks (`approve`), or never asks (`auto`); both are session modes.
   auggie: [], // It keeps its own approval policy; a request is answered in the chat.
   droid: [], // It keeps its own approval policy; a request is answered in the chat.
   // Never asking is its flag, the others a session mode (acpSessionMode); it also asks by default.
