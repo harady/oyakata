@@ -31,6 +31,7 @@ import {
   acpInitializeLine,
   acpLoadSessionLine,
   acpNewSessionLine,
+  acpOwnDefaults,
   acpPromptImages,
   acpPromptLine,
   acpSelectOptions,
@@ -54,6 +55,7 @@ import {
 } from '@oyakata/core'
 import { holdStreamApproval, releaseSession } from './approvals.ts'
 import { acpImageAddresses } from './chatImages.ts'
+import { rememberAgentDefaults } from './agentOwnDefaults.ts'
 import type { Terminal } from './sessionHost.ts'
 
 interface AcpSession {
@@ -214,7 +216,11 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     }
   }
   const opened = (acpSessionId: string, result: unknown) => {
-    s.reportOptions?.(acpSelectOptions((result as { configOptions?: unknown } | null)?.configOptions))
+    const listed = acpSelectOptions((result as { configOptions?: unknown } | null)?.configOptions)
+    s.reportOptions?.(listed)
+    // What the agent runs when told nothing (Antigravity's own default, which moves on its side):
+    // from a new session only, as a resumed or copied one runs what its conversation had.
+    if (!start.resume && !start.fork) rememberAgentDefaults(start.vendor, acpOwnDefaults(start.vendor, listed, start.config))
     const go = () => {
       s.acpSessionId = acpSessionId
       on.onSession(acpSessionId)

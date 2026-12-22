@@ -38,6 +38,7 @@ import type { AgentCheck } from '../shared/api'
 import { canStart, isTestRun, runHidden } from './hiddenRun'
 import { agentInstalled } from './agentPresence'
 import { keptAnswers } from './keptAnswers'
+import { ownDefaultsOf } from './agentOwnDefaults'
 import { lookupLine, readLookup } from './programLookup'
 import { claudeHome, codexHome, grokHome } from './vendorHome.ts'
 
@@ -125,7 +126,9 @@ export async function checkAgent(vendor: VendorId, command: string, force = fals
   const probe = await result
   // Codex's list is the CLI's own, not the file shared with other Codex programs (see codexCommandModels).
   const codexModels = vendor === 'codex' && probe.installed !== false ? await codexCommandModels(command || vendorById('codex').command, account) : []
-  const { models, defaults } = readVendorFiles(vendor, probe.output, cwd, codexModels, account)
+  const read = readVendorFiles(vendor, probe.output, cwd, codexModels, account)
+  const { models } = read
+  const defaults = { ...read.defaults, ...ownDefaultsOf(vendor) }
   const check: AgentCheck = { vendor, command, installed: probe.installed, signIn: probe.signIn, readiness: agentReadiness(vendor, probe), models, defaults }
   if (probe.detail) check.detail = probe.detail
   const loginExpiresAt = parseLoginExpiry(vendor, probe.output)

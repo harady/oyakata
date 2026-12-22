@@ -5,7 +5,9 @@
 // own ACP command in the session's folder and never touches its sign-in or its files.
 
 import type { VendorId } from './index.ts'
-import type { LaunchOptions } from './launch.ts'
+import type { AcpSelectOption } from './acp.ts'
+import type { AgentDefaults } from './agentDefaults.ts'
+import { splitAgyModel, type LaunchOptions } from './launch.ts'
 
 /** How each vendor's CLI is started as an ACP agent, with the options chosen for the session. */
 const ACP_COMMANDS: Partial<Record<VendorId, (options?: LaunchOptions) => string[]>> = {
@@ -86,6 +88,23 @@ export interface AcpConfigChange {
 
 const ACP_CONFIG: Partial<Record<VendorId, { model: string; effort: string }>> = {
   antigravity: { model: 'model', effort: 'thought_level' },
+}
+
+/**
+ * What an agent runs when no model or effort was chosen for it, from the options its new session
+ * answered with: its own default, which its settings do not say and which changes on its side. A
+ * value chosen here is not the agent's, so it is left out.
+ */
+export function acpOwnDefaults(vendor: VendorId, options: readonly AcpSelectOption[], chosen: readonly AcpConfigChange[] = []): AgentDefaults | undefined {
+  const ids = ACP_CONFIG[vendor]
+  if (!ids) return undefined
+  const current = (id: string) => options.find((o) => o.id === id)?.current
+  const set = (id: string) => chosen.some((c) => c.configId === id)
+  const model = set(ids.model) ? undefined : current(ids.model)
+  const split = model ? splitAgyModel(model) : undefined
+  const effort = set(ids.effort) ? undefined : (current(ids.effort) ?? split?.effort)
+  if (!split && !effort) return undefined
+  return { ...(split ? { model: split.id } : {}), ...(effort ? { efforts: { '*': effort } } : {}) }
 }
 
 /** The config options to set once the session is open: the model, then the effort. */
