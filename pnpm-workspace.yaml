@@ -25,6 +25,8 @@ overrides:
   'semver@>=7.0.0 <7.8.6': ^7.8.6
   # remark-math still asks for katex 0.16; the app already ships this version.
   'katex@<0.18.2': 0.18.10
+  # plist 3 is brought in by the Mac signing tools in electron-builder (packaging only, not shipped).
+  'plist@<5.0.1': 5.0.1
 
 patchedDependencies:
   # node-pty on Windows, patched in two places (and one compiled part of it is replaced after the
