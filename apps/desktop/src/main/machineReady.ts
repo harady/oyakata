@@ -4,14 +4,22 @@
 
 import { app, net } from 'electron'
 import { join } from 'node:path'
-import { FarError, farId, prepareFar, type FarReady } from './farParts'
+import { FarError, farId, prepareFar, type FarProgress, type FarReady } from './farParts'
 import { startOn, type Machine } from './machineStart'
 import { connectToMachine, type MachineReached } from './sessionHost'
 
 const ready = new Map<string, Promise<FarReady>>()
+/** Those that have all they need, as far as this run of the app knows. */
+const have = new Set<string>()
 
-/** Sent once; asked again after it failed. */
-function prepared(machine: Machine): Promise<FarReady> {
+/** Whether a machine was made ready since the app started: what is asked of it then connects to no new one. */
+export const partsReady = (machine: Machine): boolean => have.has(`${machine.kind}:${machine.name}`)
+
+/**
+ * Its parts, sent once; asked again after it failed. `agreed` false: nothing is put on one that has
+ * none yet (see prepareFar). `progress` tells of this sending only, not of one that runs already.
+ */
+export function machineParts(machine: Machine, o: { agreed?: boolean; progress?: FarProgress } = {}): Promise<FarReady> {
   const key = `${machine.kind}:${machine.name}`
   const known = ready.get(key)
   if (known) return known
@@ -22,11 +30,13 @@ function prepared(machine: Machine): Promise<FarReady> {
     cache: join(app.getPath('userData'), 'far-node'),
     get: (url, signal) => net.fetch(url, { signal }),
     id: farId(app.getPath('userData')),
+    ...o,
   })
   ready.set(key, asked)
-  asked.catch(() => {
-    if (ready.get(key) === asked) ready.delete(key)
-  })
+  asked.then(
+    () => have.add(key),
+    () => ready.get(key) === asked && ready.delete(key),
+  )
   return asked
 }
 
@@ -37,7 +47,7 @@ function prepared(machine: Machine): Promise<FarReady> {
 export async function readyMachine(machine: Machine, replace = false): Promise<MachineReached> {
   let far: FarReady
   try {
-    far = await prepared(machine)
+    far = await machineParts(machine)
   } catch (e) {
     return { ok: false, error: e instanceof FarError || e instanceof Error ? e.message : String(e) }
   }

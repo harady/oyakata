@@ -214,6 +214,8 @@ export const common: Readonly<Record<string, string>> = {
   Agent: 'エージェント',
   'Choose a folder…': 'フォルダーを選択…',
   'Clone from URL…': 'URL からクローン…',
+  'Folder over SSH or in WSL…': 'SSH・WSL のフォルダー…',
+  'Folder over SSH…': 'SSH のフォルダー…',
   'No project': 'プロジェクト無し',
   Start: '開始',
   Shell: 'シェル',

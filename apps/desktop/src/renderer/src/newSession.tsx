@@ -30,6 +30,8 @@ import {
   worktreeNameFrom,
   type AgentReadiness,
   type LaunchOptions,
+  type Machine,
+  parsePlace,
   type PullRequestToWorkOn,
   githubWorkItem,
   type Session,
@@ -45,6 +47,7 @@ import { AgentMark, BranchIcon } from './agentMark'
 import { openFile } from './files'
 import { AttachmentList, namedImage, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { CloneFromUrl } from './cloneFromUrl'
+import { FarFolder, farFolderLabel } from './farFolder'
 import { useHalfPane } from './halfPane'
 import { useMissingGitHint } from './gitHead'
 import { nameInside, useRepositoriesInside } from './appHooks/useRepositoriesInside'
@@ -91,6 +94,8 @@ export function NewSessionPage(props: {
   onStart: (message: string, view: SessionView, attachments: readonly PendingAttachment[], useWorktree: boolean, choice?: WorktreeChoiceValue) => Promise<string | null>
   onToggleWorktree: (on: boolean) => void
   onSetup: (step: SetupStep) => void
+  /** Opens a terminal beside the page with a command typed, which the person enters. */
+  onTerminal: (title: string, line: string) => void
 }) {
   const { session, attempt } = props
   const [defaultMenu, setDefaultMenu] = useState<{ vendor: VendorId; anchor: HTMLButtonElement } | null>(null)
@@ -134,9 +139,12 @@ export function NewSessionPage(props: {
   const chatProgram = useMissingAgent(session.vendor, chatCommand ?? command, ownChat ? undefined : noLookup)
   const programFor = (view: SessionView) => (view === 'chat' && ownChat ? chatProgram : program)
   // Only a fresh program lookup can block a start. The sign-in answer may predate installation.
-  const missing = programFor(primaryView).missing
+  const place = session.cwd ? parsePlace(session.cwd) : null
+  const there = place?.machine ?? null
+  // On another machine, whether the program is here says nothing.
+  const missing = !there && programFor(primaryView).missing
   // Either way's program, when only the other way's is missing (see the Check again beside it).
-  const someMissing = missing || (chat && programFor(alternateView).missing)
+  const someMissing = missing || (!there && chat && programFor(alternateView).missing)
   // Chosen though not installed, and installed in a terminal meanwhile: coming back to the window
   // looks again (not more than every ten seconds), as the note's Check again does.
   const checkAgainRef = useRef(checkAgain)
@@ -172,6 +180,7 @@ export function NewSessionPage(props: {
   const ready = folderReady && !missing
   const [folderQuery, setFolderQuery] = useState('')
   const [cloning, setCloning] = useState(false)
+  const [picksFar, setPicksFar] = useState(false)
   const asSearchText = (path: string) => path.replace(/\\/g, '/').toLowerCase()
   const folderNeedle = asSearchText(folderQuery.trim())
   // Files for the agent to start with. A plain shell takes none (a pasted path would run as a
@@ -225,9 +234,9 @@ export function NewSessionPage(props: {
     if (session.cwd) void window.oyakata.worktreeStartingPoints(session.cwd).then(setPoints)
   }
   const repository = trees === undefined ? undefined : (trees?.root ?? null)
-  const gitHint = useMissingGitHint(!!session.cwd && repository === null)
+  const gitHint = useMissingGitHint(!!session.cwd && !there && repository === null)
   // A folder that only holds repositories has no worktree of its own: the menu says so and leads to one that has.
-  const { [session.cwd]: inside = [] } = useRepositoriesInside(repository === null && session.cwd ? [session.cwd] : [], true, false)
+  const { [session.cwd]: inside = [] } = useRepositoriesInside(repository === null && session.cwd && !there ? [session.cwd] : [], true, false)
   const worktree = Boolean(session.useWorktree) && typeof repository === 'string'
   // A folder outside git switches it off: it would read as off, yet be tried on starting.
   const { useWorktree } = session
@@ -285,7 +294,7 @@ export function NewSessionPage(props: {
     if (checking || (loading && !shell)) return setQueued(view)
     setFailed(null)
     setStarting(true)
-    void programFor(view).check().then((absent) => absent ? null : props.onStart(text, view, files, worktree, worktree ? choice : undefined)).then((error) => {
+    void (there ? Promise.resolve(false) : programFor(view).check()).then((absent) => absent ? null : props.onStart(text, view, files, worktree, worktree ? choice : undefined)).then((error) => {
       setStarting(false)
       if (error) setFailed(error)
     })
@@ -356,7 +365,8 @@ export function NewSessionPage(props: {
                 />
               ))}
             </div>
-            <AgentNextStep
+            {/* For a folder on another machine, what its agent needs there is said under the folder. */}
+            {!there && <AgentNextStep
               key={`${session.vendor} ${props.commandFor(session.vendor)} ${account ?? ''} ${checkedAgain[session.vendor] ?? 0}`}
               vendor={session.vendor}
               command={command}
@@ -365,7 +375,7 @@ export function NewSessionPage(props: {
               checking={checkingAgain.has(session.vendor)}
               onCheckAgain={checkAgain}
               onSetup={props.onSetup}
-            />
+            />}
             {/* Other well-known agents not found here, out of the way: a long list would only be in the way. */}
             {missingExtras.length > 0 && (
               <details className="other-agents">
@@ -407,7 +417,9 @@ export function NewSessionPage(props: {
               />
             )}
             <div className="pick-list" role="radiogroup" aria-label={t('Folder')}>
-              {matchingFolders.map((f) => (
+              {matchingFolders.map((f) => {
+                const far = parsePlace(f)
+                return (
                 <button
                   key={f}
                   className="pick-item"
@@ -418,15 +430,17 @@ export function NewSessionPage(props: {
                 >
                   <span className="pi-text">
                     <span className="pi-label">{folderName(f)}</span>
-                    <span className="pi-detail">{f}</span>
+                    <span className="pi-detail">{far?.path ?? f}</span>
                   </span>
+                  {far?.machine && <span className="pi-hint">{far.machine.name}</span>}
                   {f === shownFolder && (
                     <span className="pi-check" aria-hidden="true">
                       ✓
                     </span>
                   )}
                 </button>
-              ))}
+                )
+              })}
               {folderNeedle && matchingFolders.length === 0 && <p className="hint" role="status">{t('No matching folders')}</p>}
               <button className="pick-item more" role="radio" aria-checked={scratchSelected} disabled={makingScratch} onClick={startWithoutProject}>
                 <span className="pi-text">
@@ -440,7 +454,7 @@ export function NewSessionPage(props: {
                   <span className="pi-label">{t('Choose a folder…')}</span>
                 </span>
               </button>
-              <button className="pick-item more" aria-expanded={cloning} onClick={() => setCloning((open) => !open)}>
+              <button className="pick-item more" aria-expanded={cloning} onClick={() => { setCloning((open) => !open); setPicksFar(false) }}>
                 <span className="pi-text">
                   <span className="pi-label">{t('Clone from URL…')}</span>
                 </span>
@@ -456,9 +470,26 @@ export function NewSessionPage(props: {
                   }}
                 />
               )}
+              <button className="pick-item more" aria-expanded={picksFar} onClick={() => { setPicksFar((open) => !open); setCloning(false) }}>
+                <span className="pi-text">
+                  <span className="pi-label">{farFolderLabel()}</span>
+                </span>
+              </button>
+              {picksFar && (
+                <FarFolder
+                  onClose={() => setPicksFar(false)}
+                  onDone={(folder) => {
+                    setPicksFar(false)
+                    props.onPickFolder(folder)
+                    setFolderQuery('')
+                  }}
+                  onTerminal={props.onTerminal}
+                />
+              )}
             </div>
             {/* Beside the choice it is about; an agent that is not here has its own guidance above, so the two do not compete. */}
             {!shell && shownFolder && <OtherFolders folder={shownFolder} folders={props.otherFoldersOf(shownFolder)} agent={label} givable={primaryView !== 'chat' || chatTakesFolders(session.vendor)} worktree={worktree} ownBranch={!choice.mode} />}
+            {there && !shell && <FarAgentNote key={`${there.kind}:${there.name} ${session.vendor}`} machine={there} vendor={session.vendor} onSetup={props.onSetup} />}
             {!folderReady && !missing && <p className="new-note" role="note">{t('Choose a folder to start in.')}</p>}
           </section>
         </div>
@@ -1064,6 +1095,46 @@ function AgentNextStep(props: { vendor: VendorId; command: string; account?: str
     )
   }
   return update ? <p className="agent-next" role="note">{update}</p> : null
+}
+
+/**
+ * Under the folder, when it is on another machine: what the chosen agent needs there before it can
+ * start. Asked again when the window is come back to, as after signing in.
+ */
+function FarAgentNote(props: { machine: Machine; vendor: VendorId; onSetup: (step: SetupStep) => void }) {
+  const { machine, vendor } = props
+  const [readiness, setReadiness] = useState<AgentReadiness | null>(null)
+  const needs = readiness === 'not-installed' ? 'install' : readiness === 'needs-sign-in' ? 'sign-in' : null
+  useEffect(() => {
+    let live = true
+    let asked = 0
+    const ask = (): void => {
+      if (Date.now() - asked < 10_000) return
+      asked = Date.now()
+      void window.oyakata.machineAgent(machine, vendor).then((r) => live && setReadiness(r)).catch(() => undefined)
+    }
+    ask()
+    window.addEventListener('focus', ask)
+    return () => {
+      live = false
+      window.removeEventListener('focus', ask)
+    }
+    // The machine by its name: the object is made anew each time the page draws.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [machine.kind, machine.name, vendor])
+  if (!needs) return null
+  const { name } = machine
+  const agent = vendorById(vendor).label
+  return (
+    <p className="agent-next" role="note">
+      {needs === 'install' ? t('{agent} is not installed on {name}.', { agent, name }) : t('{agent} is not signed in on {name}.', { agent, name })}{' '}
+      {setupLine(vendor, needs, 'linux', vendorById(vendor).command) && (
+        <button type="button" className="mini" title={t('Opens a terminal on {name} with the command typed. You press Enter.', { name })} onClick={() => props.onSetup(needs)}>
+          {needs === 'install' ? t('Install') : t('Sign in')}
+        </button>
+      )}
+    </p>
+  )
 }
 
 /** The agents whose setup was started from this page, and when each was last asked about. */

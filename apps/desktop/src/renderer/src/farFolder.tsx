@@ -1,0 +1,205 @@
+// "Folder over SSH or in WSL…" in the New session page's folder list: picks a machine (a name of the
+// person's own ssh settings, a WSL distribution, or an address typed), connects to it, and then a
+// folder there, which is given back as the one chosen. Nothing is put on a machine before the
+// person agrees to it, and no password is asked for: `ssh` itself asks, in a terminal.
+
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { placeText, usableMachineName, type Machine } from '@oyakata/core'
+import type { FarFolders, MachineConnected, MachineList, MachineProgress } from '../../shared/api'
+import { t } from './i18n'
+
+type Problem = Extract<MachineConnected, { ok: false }>
+type Shown = Extract<FarFolders, { path: string }>
+
+/** What the entry in the list is called: WSL is only on Windows. */
+export const farFolderLabel = (): string => (window.oyakata.platform === 'win32' ? t('Folder over SSH or in WSL…') : t('Folder over SSH…'))
+
+/** The machine an address typed names (`user@host`, a name, or the whole `ssh …`); null for none. */
+export function typedMachine(text: string): Machine | null {
+  const name = text.trim().replace(/^ssh\s+/, '')
+  return usableMachineName(name) ? { kind: 'ssh', name } : null
+}
+
+function problemText(name: string, p: Problem): string {
+  if (p.problem === 'system') return t('Sessions run on Linux (x64 or arm64) only for now. {name} is {system}.', { name, system: p.message })
+  if (p.problem === 'download') return t('What {name} needs could not be downloaded: {error}', { name, error: p.message })
+  if (p.problem === 'send') return t('Oyakata could not put its parts on {name}: {error}', { name, error: p.message })
+  if (p.problem === 'runtime') return t('Oyakata’s parts do not run on {name}: {error}', { name, error: p.message })
+  if (p.problem === 'sessions') return t('An earlier Oyakata still runs sessions on {name}. Close them, then connect again.', { name })
+  return t('Could not connect to {name}: {error}', { name, error: p.message })
+}
+
+const parentOf = (path: string): string | null => (path === '/' ? null : path.replace(/\/[^/]+$/, '') || '/')
+
+export function FarFolder(props: {
+  onDone: (folder: string) => void
+  onClose: () => void
+  /** Opens a terminal with a command typed, which the person enters. */
+  onTerminal: (title: string, line: string) => void
+}) {
+  const [machines, setMachines] = useState<MachineList | null>(null)
+  const [typed, setTyped] = useState('')
+  const [picked, setPicked] = useState<Machine | null>(null)
+  const [step, setStep] = useState<'pick' | 'first' | 'connecting' | 'folders'>('pick')
+  const [progress, setProgress] = useState<MachineProgress | null>(null)
+  const [problem, setProblem] = useState<Problem | null>(null)
+  const [shown, setShown] = useState<Shown | null>(null)
+  const [path, setPath] = useState('')
+  const [reading, setReading] = useState(false)
+  const [folderProblem, setFolderProblem] = useState<string | null>(null)
+  // What was asked before the panel closed, or before another question, is not shown.
+  const asked = useRef(0)
+  useEffect(() => () => void asked.current++, [])
+  useEffect(() => {
+    let live = true
+    void window.oyakata.listMachines().catch(() => ({ wsl: [], ssh: [] })).then((list) => live && setMachines(list))
+    return () => { live = false }
+  }, [])
+  useEffect(() => window.oyakata.onMachineProgress(setProgress), [])
+
+  const all: Machine[] = machines ? [...machines.wsl.map((name): Machine => ({ kind: 'wsl', name })), ...machines.ssh.map((name): Machine => ({ kind: 'ssh', name }))] : []
+  const machine = typed.trim() ? typedMachine(typed) : picked
+
+  const open = (at: Machine, folder: string) => {
+    const mine = ++asked.current
+    setReading(true)
+    setFolderProblem(null)
+    void window.oyakata.machineFolders(at, folder).catch((err: unknown) => ({ problem: 'failed' as const, message: String(err) })).then((answer) => {
+      if (mine !== asked.current) return
+      setReading(false)
+      setStep('folders')
+      if ('path' in answer) {
+        setShown(answer)
+        setPath(answer.path)
+      } else {
+        setFolderProblem(answer.problem === 'missing' ? t('There is no such folder.') : answer.problem === 'denied' ? t('That folder cannot be opened.') : answer.message)
+      }
+    })
+  }
+  const connect = (agreed: boolean) => {
+    if (!machine) return
+    const mine = ++asked.current
+    setPicked(machine)
+    setProblem(null)
+    setProgress(null)
+    setStep('connecting')
+    void window.oyakata.connectMachine(machine, agreed).catch((err: unknown): MachineConnected => ({ ok: false, problem: 'unreachable', message: String(err) })).then((answer) => {
+      if (mine !== asked.current) return
+      if (answer.ok) return open(machine, '')
+      if (answer.problem === 'first') return setStep('first')
+      setProblem(answer)
+      setStep('pick')
+    })
+  }
+  const back = () => {
+    asked.current++
+    setStep('pick')
+    setShown(null)
+  }
+  const keys = (enter: () => void) => (e: KeyboardEvent) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return
+    if (e.key === 'Enter') { e.preventDefault(); enter() }
+    if (e.key === 'Escape') { e.preventDefault(); props.onClose() }
+  }
+
+  const name = machine?.name ?? ''
+  return (
+    <div className="clone-form far-folder" role="group" aria-label={farFolderLabel()}>
+      {step === 'pick' && (
+        <>
+          {all.length > 0 && (
+            <div className="pick-list" role="radiogroup" aria-label={t('Connect to')}>
+              {all.map((m) => (
+                <button key={`${m.kind}:${m.name}`} type="button" className="pick-item" role="radio" aria-checked={m.kind === machine?.kind && m.name === machine.name} onClick={() => { setPicked(m); setTyped(''); setProblem(null) }}>
+                  <span className="pi-text">
+                    <span className="pi-label">{m.name}</span>
+                    <span className="pi-detail">{m.kind === 'wsl' ? 'WSL' : 'SSH'}</span>
+                  </span>
+                  {m.kind === machine?.kind && m.name === machine.name && <span className="pi-check" aria-hidden="true">✓</span>}
+                </button>
+              ))}
+            </div>
+          )}
+          {machines && !all.length && <p className="hint">{t('No names were found in your SSH settings (~/.ssh/config). Type where to connect, as user@host.')}</p>}
+          <input
+            className="pick-filter"
+            aria-label={t('SSH address')}
+            placeholder="user@host"
+            spellCheck={false}
+            autoComplete="off"
+            value={typed}
+            onChange={(e) => { setTyped(e.target.value); setProblem(null) }}
+            onKeyDown={keys(() => connect(false))}
+          />
+          {typed.trim() && !machine && <p className="hint clone-problem" role="status">{t('That is not an SSH address. For a port or a key, give it a name in ~/.ssh/config.')}</p>}
+          {problem && <p className="hint clone-error" role="alert">{problemText(name, problem)}</p>}
+          <div className="clone-actions">
+            {problem?.problem === 'unreachable' && machine?.kind === 'ssh' ? (
+              <>
+                <button type="button" className="primary" title={t('Opens a terminal with the command typed. You press Enter.')} onClick={() => props.onTerminal(t('Connect to {name}', { name }), `ssh ${name}`)}>{t('Try it in a terminal')}</button>
+                <button type="button" onClick={() => connect(false)}>{t('Try again')}</button>
+              </>
+            ) : (
+              <button type="button" className="primary" disabled={!machine} onClick={() => connect(false)}>{t('Connect')}</button>
+            )}
+            <button type="button" onClick={props.onClose}>{t('Cancel')}</button>
+          </div>
+        </>
+      )}
+      {step === 'first' && (
+        <>
+          <p className="hint">
+            {t('Oyakata puts its parts (about 130 MB) in the .oyakata folder of your home on {name}, and downloads some of them from nodejs.org first. Agents are those installed on {name}.', { name })}
+          </p>
+          <div className="clone-actions">
+            <button type="button" className="primary" autoFocus onClick={() => connect(true)}>{t('Put them there and connect')}</button>
+            <button type="button" onClick={back}>{t('Cancel')}</button>
+          </div>
+        </>
+      )}
+      {step === 'connecting' && (
+        <>
+          <p className="hint" role="status">
+            {progress ? `${progress.step === 'download' ? t('Downloading…') : t('Sending to {name}…', { name })}${progress.percent === null ? '' : ` ${progress.percent}%`}` : t('Connecting to {name}…', { name })}
+          </p>
+          <div className="clone-actions"><button type="button" onClick={back}>{t('Cancel')}</button></div>
+        </>
+      )}
+      {step === 'folders' && machine && (
+        <>
+          <input
+            className="pick-filter"
+            aria-label={t('Folder on {name}', { name })}
+            spellCheck={false}
+            autoComplete="off"
+            value={path}
+            onChange={(e) => setPath(e.target.value)}
+            onKeyDown={keys(() => open(machine, path.trim()))}
+          />
+          {folderProblem && <p className="hint clone-error" role="alert">{folderProblem}</p>}
+          {shown && (
+            <div className="pick-list" role="group" aria-label={t('Folders in {folder}', { folder: shown.path })} aria-busy={reading}>
+              {parentOf(shown.path) && (
+                <button type="button" className="pick-item" onClick={() => open(machine, parentOf(shown.path)!)}>
+                  <span className="pi-text"><span className="pi-label">{t('Up one folder')}</span></span>
+                </button>
+              )}
+              {shown.folders.map((f) => (
+                <button key={f.name} type="button" className="pick-item" onClick={() => open(machine, `${shown.path === '/' ? '' : shown.path}/${f.name}`)}>
+                  <span className="pi-text"><span className="pi-label">{f.name}</span></span>
+                  {f.git && <span className="pi-hint">Git</span>}
+                </button>
+              ))}
+              {!shown.folders.length && <p className="hint">{t('No folders in it')}</p>}
+            </div>
+          )}
+          <div className="clone-actions">
+            {/* The folder shown, not one typed and not opened yet. */}
+            <button type="button" className="primary" disabled={!shown || reading || path.trim() !== shown.path} onClick={() => shown && props.onDone(placeText(machine, shown.path))}>{t('Use this folder')}</button>
+            <button type="button" onClick={back}>{t('Back')}</button>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}

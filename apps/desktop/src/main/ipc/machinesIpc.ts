@@ -1,0 +1,75 @@
+// What the New session page asks about other machines: which there are, to connect to one, its
+// folders, and whether an agent is there and signed in.
+
+import type { IpcMain } from 'electron'
+import { hasLaunchOptions, MACHINE_KINDS, usableMachineName, type AgentReadiness, type Machine, type VendorId } from '@oyakata/core'
+import type { MachineConnected, MachineList, MachineProgress } from '../../shared/api'
+import { machineName } from '../farConversations'
+import { FarError } from '../farParts'
+import { farAgents, farEnv, farFolders } from '../farSession'
+import { machineParts, partsReady, readyMachine } from '../machineReady'
+import { startOn } from '../machineStart'
+import { sshHosts } from '../sshHosts'
+import { wslDistributions } from '../wslDistributions'
+
+function machineIn(value: unknown): Machine | null {
+  const { kind, name } = (value ?? {}) as Partial<Machine>
+  return (MACHINE_KINDS as readonly unknown[]).includes(kind) && typeof name === 'string' && usableMachineName(name) ? { kind: kind!, name } : null
+}
+
+const wordsOf = (err: unknown): string => (err instanceof Error ? err.message : String(err))
+
+/** Each agent's answer, till it is asked again: its command takes a second or two there. */
+const agents = new Map<string, Promise<AgentReadiness>>()
+
+function agentOn(machine: Machine, vendor: VendorId, force: boolean): Promise<AgentReadiness> {
+  const key = `${machineName(machine)}\n${vendor}`
+  const known = agents.get(key)
+  if (known && !force) return known
+  const start = (command: string[]) => startOn(machine, command)
+  const asked = machineParts(machine)
+    // The environment too is read again: an agent just installed may have added its folder to PATH.
+    .then(async (far) => (await farAgents(start, far, await farEnv(start, far), [vendor]))[vendor] ?? 'unknown')
+    .catch((): AgentReadiness => 'unknown')
+  agents.set(key, asked)
+  // Only what will stay so is kept: one missing, not signed in or not answering may be put right meanwhile.
+  void asked.then((readiness) => readiness !== 'ready' && agents.get(key) === asked && agents.delete(key))
+  return asked
+}
+
+export function registerMachinesIpc(ipcMain: IpcMain): void {
+  ipcMain.handle('machines:list', async (): Promise<MachineList> => ({ wsl: (await wslDistributions()).map((d) => d.name), ssh: sshHosts() }))
+  ipcMain.handle('machines:connect', async (e, value: unknown, agreed: unknown): Promise<MachineConnected> => {
+    const machine = machineIn(value)
+    if (!machine) return { ok: false, problem: 'unreachable', message: 'Not a name of a machine' }
+    let percent: number | null | undefined
+    const progress = (step: MachineProgress['step'], done: number, total: number): void => {
+      const now = total ? Math.floor((done / total) * 100) : null
+      if (now === percent || e.sender.isDestroyed()) return
+      percent = now
+      e.sender.send('machines:progress', { step, percent: now } satisfies MachineProgress)
+    }
+    try {
+      await machineParts(machine, { agreed: agreed === true, progress })
+    } catch (err) {
+      return { ok: false, problem: err instanceof FarError ? err.problem : 'unreachable', message: wordsOf(err) }
+    }
+    const reached = await readyMachine(machine)
+    if (reached.ok) return { ok: true }
+    return reached.replacing ? { ok: false, problem: 'sessions', message: reached.replacing.why } : { ok: false, problem: 'unreachable', message: reached.error }
+  })
+  ipcMain.handle('machines:folders', async (_e, value: unknown, path: unknown) => {
+    const machine = machineIn(value)
+    if (!machine || typeof path !== 'string' || path.length > 4096 || path.includes('\0')) return { problem: 'missing' }
+    try {
+      return await farFolders((command) => startOn(machine, command), await machineParts(machine), path)
+    } catch (err) {
+      return { problem: 'failed', message: wordsOf(err) }
+    }
+  })
+  ipcMain.handle('machines:agent', async (_e, value: unknown, vendor: unknown, force: unknown) => {
+    const machine = machineIn(value)
+    if (!machine || typeof vendor !== 'string' || !hasLaunchOptions(vendor as VendorId) || !partsReady(machine)) return null
+    return agentOn(machine, vendor as VendorId, force === true)
+  })
+}
