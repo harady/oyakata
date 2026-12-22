@@ -864,6 +864,10 @@ try {
   await box.press(command('Control+Enter'))
   const pausedRow = page.locator('.codex-follow-ups li').filter({ hasText: 'wait behind the limit' })
   await pausedRow.waitFor()
+  await box.fill('taken back before the reset')
+  await box.press(command('Control+Enter'))
+  const takenRow = page.locator('.codex-follow-ups li').filter({ hasText: 'taken back before the reset' })
+  await takenRow.waitFor()
   const limitedAt = await pageTime()
   writeFileSync(finishLimit, '')
   const limitBar = page.locator('.usage-limit')
@@ -872,8 +876,8 @@ try {
   await resumeQueue.waitFor()
   check('the failed turn explains why the follow-up is still queued', await pausedRow.isVisible() &&
     !sent().some((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === 'wait behind the limit')))
-  await pausedRow.getByRole('button', { name: 'Delete' }).click()
-  await resumeQueue.waitFor({ state: 'hidden' })
+  await takenRow.getByRole('button', { name: 'Delete' }).click()
+  await takenRow.waitFor({ state: 'hidden' })
   await limitBar.getByRole('button', { name: 'Continue when it resets' }).click()
   const goneOn = () => sent().filter((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === 'Continue where you left off.'))
   // It resets three seconds after it was reached, and the app sends five seconds after that.
@@ -892,6 +896,12 @@ try {
   check('at the reset the app sends the one message, and the bar goes', await until(async () => goneOn().length === 1 && (await limitBar.count()) === 0, 20_000))
   await settled(page)
   check('and sends it only once', goneOn().length === 1)
+  const startsWith = (text) => sent().filter((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === text))
+  const turnTexts = () => sent().filter((m) => m.method === 'turn/start').flatMap((m) => m.params.input.map((x) => x.text))
+  check('the follow-up kept through the limit goes after the continuation, once', await until(async () => startsWith('wait behind the limit').length === 1 &&
+    turnTexts().indexOf('wait behind the limit') > turnTexts().indexOf('Continue where you left off.') && (await pausedRow.count()) === 0, 20_000))
+  check('the one taken back is never sent', startsWith('taken back before the reset').length === 0)
+  await settled(page)
 
   const permissionCard = page.getByRole('alertdialog', { name: 'Codex requests additional permissions' })
   const permissionReply = (id) => sent().find((m) => m.id === id && m.result)
