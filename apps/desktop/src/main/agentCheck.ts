@@ -125,7 +125,17 @@ export async function checkAgent(vendor: VendorId, command: string, force = fals
   }
   const probe = await result
   // Codex's list is the CLI's own, not the file shared with other Codex programs (see codexCommandModels).
-  const codexModels = vendor === 'codex' && probe.installed !== false ? await codexCommandModels(command || vendorById('codex').command, account) : []
+  // It takes a few seconds, so what the check says of sign-in does not wait for it: a row of a list shows
+  // no models and does not ask for them, and a menu that does is given the file's list and asked again
+  // shortly (`renewing`), by which time the CLI's list is in.
+  let codexModels: ModelChoice[] = []
+  let codexComing = false
+  if (vendor === 'codex' && probe.installed !== false && !light) {
+    const asked = codexCommandModels(command || vendorById('codex').command, account)
+    const soon = await Promise.race([asked, new Promise<null>((resolve) => setTimeout(() => resolve(null), CODEX_LIST_WAIT_MS).unref())])
+    codexModels = soon ?? []
+    codexComing = soon === null
+  }
   const read = readVendorFiles(vendor, probe.output, cwd, codexModels, account)
   const { models } = read
   const defaults = { ...read.defaults, ...ownDefaultsOf(vendor) }
@@ -134,7 +144,7 @@ export async function checkAgent(vendor: VendorId, command: string, force = fals
   const loginExpiresAt = parseLoginExpiry(vendor, probe.output)
   if (loginExpiresAt !== undefined) check.loginExpiresAt = loginExpiresAt
   if (probe.timedOut) check.timedOut = true
-  if (renewing) check.renewing = true
+  if (renewing || codexComing) check.renewing = true
   // Its program is here but it was not asked about sign-in: that is "not asked yet", not "could not tell".
   if (notRun && probe.installed !== false) check.notRun = true
   return check
@@ -304,6 +314,8 @@ function readJson(file: string): unknown {
  * is asked behind the screen, and one that could not be had leaves the file's list to be used.
  */
 const CODEX_LIST_OLD_MS = 15 * 60_000
+/** How long a check that needs the list waits for it before it answers with the file's list. */
+const CODEX_LIST_WAIT_MS = 300
 const codexLists = keptAnswers<ModelChoice[]>()
 
 /** An account's plan decides its models, so each has a list of its own. */
