@@ -1,6 +1,6 @@
 // A project's other folders in the settings: listed, added (asking once whether each is trusted) and removed.
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   cleanProjectFolders,
   folderName,
@@ -36,6 +36,11 @@ export function ProjectFoldersSetting(props: { state: AppState; folder: string; 
     props.update((s) => change(trustFolder(s, picked), (now) => [...now, picked]))
   }
   const asked = asking?.project === folder ? asking.folder : undefined
+  // Asked under the row, which may be the last in sight.
+  const card = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (asked) card.current?.scrollIntoView({ block: 'nearest' })
+  }, [asked])
   return (
     <SettingRow
       className="project-folders"
@@ -54,7 +59,7 @@ export function ProjectFoldersSetting(props: { state: AppState; folder: string; 
             </div>
           )}
           {asked && (
-            <div className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this folder?')}>
+            <div ref={card} className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this folder?')}>
               <strong>{t('Do you trust the files in this folder?')}</strong>
               <code className="folder-trust-path">{asked}</code>
               <span>{t('Agents read the instructions in this folder and can run what is in it. Trust it only if you know where it came from.')}</span>

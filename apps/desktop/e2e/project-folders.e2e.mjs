@@ -58,7 +58,8 @@ const commands = { claude: `node "${stand}" claude`, codex: `node "${stand}" cod
 const session = (id, vendor, more) => ({ id, vendor, cwd: web, title: id, createdAt: 1, ...more })
 const write = (sessions, settings) => {
   const pane = (s) => ({ kind: 'pane', id: `p_${s.id}`, sessionId: s.id })
-  const layout = sessions.length === 1 ? pane(sessions[0]) : { kind: 'split', id: 'sp', dir: 'row', sizes: sessions.map(() => 1 / sessions.length), children: sessions.map(pane) }
+  const split = (id, direction, children) => ({ kind: 'split', id, direction, sizes: [0.5, 0.5], children })
+  const layout = sessions.length === 1 ? pane(sessions[0]) : split('sp', 'column', [0, 2].map((i) => split(`sp_${i}`, 'row', sessions.slice(i, i + 2).map(pane))))
   writeFileSync(stateFile, JSON.stringify({ version: 2, chosenPermissions: true, sessions, workbenches: [{ id: 'wb_main', name: 'Main', layout }], activeWorkbenchId: 'wb_main', settings }))
 }
 const saved = () => JSON.parse(readFileSync(stateFile, 'utf8'))
@@ -106,6 +107,11 @@ try {
   await row.getByRole('button', { name: 'Add folder…' }).click()
   const ask = row.getByRole('alertdialog', { name: 'Trust this folder?' })
   check('a folder not trusted yet is asked about, by its path', await until(async () => (await ask.innerText()).includes(api)))
+  const inSight = () => ask.getByRole('button', { name: 'Trust and add' }).evaluate((button) => {
+    const at = button.getBoundingClientRect()
+    return document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2) === button
+  })
+  check('in sight', await until(inSight))
   await captureWindow(app, join(shotsDir, 'project-folders-trust.png'))
   await ask.getByRole('button', { name: 'Cancel' }).click()
   await page.waitForTimeout(700)

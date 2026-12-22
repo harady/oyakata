@@ -609,7 +609,7 @@ function OtherFolders(props: { folders: string[]; agent: string; givable: boolea
   return (
     <p className="hint new-other-folders" role="note" title={props.folders.join('\n')}>
       {props.givable ? t('Also works in: {folders}', { folders }) : t('A chat with {agent} cannot be given the project’s other folders: {folders}', { agent: props.agent, folders })}
-      {props.givable && props.worktree && <> {t('These are changed where they are: only the folder above gets a worktree.')}</>}
+      {props.givable && props.worktree && <><br />{t('These are changed where they are: only the folder above gets a worktree.')}</>}
     </p>
   )
 }
