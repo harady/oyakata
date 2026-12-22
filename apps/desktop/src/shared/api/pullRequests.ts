@@ -1,6 +1,7 @@
 // The part of the bridge (see ../api.ts) that is about pull requests and issues on GitHub.
 
 import type { GitHubBudgetRow, GithubReference, MergeMethod, ProjectPullRequest, PullRequest, PullRequestActivity, PullRequestCheck, PullRequestCommit, PullRequestFile, PullRequestToMerge } from '@oyakata/core'
+import type { GITHUB_REACTIONS } from '../api'
 
 export type PullRequestStateReply = { ok: true; pullRequest: PullRequest } | { ok: false; error: string }
 
