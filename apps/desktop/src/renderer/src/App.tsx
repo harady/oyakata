@@ -1248,7 +1248,6 @@ export function App() {
     onDraftWorktree: (session: Session, on: boolean) => update((s) => updateDraft(s, session.id, { useWorktree: on })),
     onDraftStart: createDraftStart({ stateRef, update, worktreeAttempts, keepWorktreeAttempt }),
     onDraftCancel: (session: Session) => update((s) => removeSession(s, session.id)),
-    onNewBot: () => setCreatingBot(true),
     // A step of setting the agent up, in a terminal tab beside the page: typed, never entered.
     onDraftSetup: async (session: Session, step: SetupStep) => {
       const line = setupLine(session.vendor, step, window.oyakata.platform, vendorCommand(stateRef.current?.settings, session.vendor))
