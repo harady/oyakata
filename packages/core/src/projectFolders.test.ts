@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { acpLoadSessionLine, acpNewSessionLine, acpTakesFolders } from './acp.ts'
 import { createInitialState, parseState } from './index.ts'
-import { aboutFolder, addSessionFolder, folderArgs, foldersToGive, howFolderIsAdded, otherProjectFolders, removeSessionFolder, viewableFolders, withoutFolders } from './projectFolders.ts'
+import { aboutFolder, addSessionFolder, folderArgs, foldersToGive, howFolderIsAdded, isNewSessionFolder, otherProjectFolders, removeSessionFolder, viewableFolders, withoutFolders } from './projectFolders.ts'
 import { PROJECT_FOLDERS_MAX, cleanProjectFolders, setRepositoryPreference } from './repositoryPreferences.ts'
 import { parseSettings, trustFolder } from './settings.ts'
 
@@ -54,6 +54,13 @@ test('a folder added to a session is kept with it, given once, and can be taken 
   // Saved and read again, and gone from the session when it was the last one.
   assert.deepEqual(parseState(JSON.parse(JSON.stringify(state)))!.sessions[0]!.addedFolders, ['/work/api'])
   assert.equal('addedFolders' in removeSessionFolder(state, 's', '/work/api').sessions[0]!, false)
+})
+
+test('a folder the session already works in is not one to add', () => {
+  const state = setRepositoryPreference(createInitialState(), '/work/web', { folders: ['/work/api'] }, 'linux')
+  const session = { cwd: '/work/web', addedFolders: ['/work/docs'] }
+  for (const folder of ['/work/web', '/work/web/src', '/work/api/', '/work/docs']) assert.equal(isNewSessionFolder(state.settings, session, folder), false, folder)
+  assert.equal(isNewSessionFolder(state.settings, session, '/work/other'), true)
 })
 
 test('a folder reaches a running session at once, or with a restart that keeps its conversation', () => {

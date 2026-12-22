@@ -60,6 +60,16 @@ export function howFolderIsAdded(
   return vendor !== 'claude' && terminalTakesFolders(vendor) && now.hasConversation ? 'restart' : null
 }
 
+/**
+ * Whether a session does not already work in a folder: not within its own, nor among the others it is
+ * given. Adding one it has would start its agent again for nothing, and leave a line to remove that
+ * takes nothing away.
+ */
+export function isNewSessionFolder(settings: AppSettings | undefined, session: Place, folder: string): boolean {
+  if (isFolderIn(folder, session.cwd)) return false
+  return !otherProjectFolders(settings, session).some((f) => isFolderIn(f, folder) && isFolderIn(folder, f))
+}
+
 /** Keeps one more folder with a session, which its agent is given every time it starts. */
 export function addSessionFolder(state: AppState, id: string, folder: string): AppState {
   return changeSessionFolders(state, id, (folders) => [...folders, folder])
