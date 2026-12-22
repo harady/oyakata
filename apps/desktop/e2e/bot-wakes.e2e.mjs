@@ -187,6 +187,8 @@ try {
   writeFileSync(failFlag, '')
   const desk = (await page.evaluate(() => window.oyakata.createBot({ name: 'Desk', role: '', projects: [], vendor: 'claude' }))).bot
   check('(another bot, opened)', await openBot('Desk') && await known('Desk'))
+  const deskRole = readFileSync(join(desk.folder, 'AGENTS.md'), 'utf8')
+  check('its role file lists the other bot, and how to hand work to it', deskRole.includes('- "News": Read the news.') && deskRole.includes('oyakata session send --to'), deskRole)
   await sleep(3_000)
   rmSync(desk.folder, { recursive: true, force: true, maxRetries: 10 })
   check('(its folder removed)', !existsSync(desk.folder))
