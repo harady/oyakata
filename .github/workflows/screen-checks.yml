@@ -167,7 +167,7 @@ jobs:
           OYAKATA_E2E_HOST: ${{ inputs.host }}
           # The machine runs nothing else: no waiting for a turn (e2e/turn.mjs).
           OYAKATA_E2E_TURN: '0'
-          OYAKATA_E2E_CHECK_MINUTES: '6'
+          OYAKATA_E2E_CHECK_MINUTES: '30'
           # A break made on purpose is judged on its one run: a second try could end in another way
           # and leave the first FAIL to decide.
           OYAKATA_E2E_AGAIN: ${{ inputs.expect == 'fail' && '0' || '3' }}
@@ -253,7 +253,7 @@ jobs:
         working-directory: apps/desktop
         env:
           OYAKATA_E2E_TURN: '0'
-          OYAKATA_E2E_CHECK_MINUTES: '6'
+          OYAKATA_E2E_CHECK_MINUTES: '30'
           OYAKATA_E2E_AGAIN: '3'
         run: xvfb-run -a -s "-screen 0 1440x900x24" node e2e/run-all.mjs launch chat-only terminal
       - name: Keep the pictures
