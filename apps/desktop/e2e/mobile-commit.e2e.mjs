@@ -77,6 +77,7 @@ try {
   const phone = await opened
   await phone.waitForLoadState('domcontentloaded')
   await phone.locator('.phone-session', { hasText: 'Repo work' }).click()
+  await phone.locator('.phone-changes').waitFor()
   await phone.locator('.phone-changes').click()
   const screen = phone.getByRole('dialog', { name: 'Changes' })
   await screen.waitFor()
@@ -91,7 +92,8 @@ try {
   await screen.getByRole('button', { name: 'Commit all changes' }).click()
   const box = screen.getByRole('textbox', { name: 'Commit message' })
   const send = screen.getByRole('button', { name: 'Commit', exact: true })
-  check('with no words it cannot be sent', await send.isDisabled())
+  check('a box for the words opens', await until(async () => (await box.count()) === 1), (await screen.innerText()).slice(0, 300))
+  check('with no words it cannot be sent', await send.isDisabled({ timeout: 3000 }).catch(() => false))
   await box.fill('Change the readme and add notes')
   await send.click()
   check('the commit is made, with those words', await until(async () => git('log', '-1', '--format=%s') === 'Change the readme and add notes'), git('log', '--format=%s'))
