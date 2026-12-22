@@ -2,7 +2,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -69,24 +69,27 @@ test('a phone removed stays out', async (t) => {
     assert.equal(await asked(phone.token), 401)
   })
 
-  await t.test('trying again does not hold up the app while the file cannot be replaced', async () => {
+  await t.test('trying again does not hold up the app while the file cannot be replaced', async (t) => {
     const phone = await pair()
     const file = join(dir, 'mobile-devices.json')
     // A folder by the file's name: on Windows replacing it fails as replacing a busy file does.
     rmSync(file)
     mkdirSync(file)
+    // What holds up the app is Atomics.wait (see renameSyncInTime): its calls are counted, as a
+    // busy machine makes any measure of time come out long.
+    const waits = t.mock.method(Atomics, 'wait').mock
     removeMobileDevice(phone.device)
     assert.equal(mobileStatus().removalUnsaved, true)
-    let last = performance.now()
-    let longest = 0
-    const beat = setInterval(() => {
-      longest = Math.max(longest, performance.now() - last)
-      last = performance.now()
-    }, 20)
-    await new Promise((r) => setTimeout(r, 6_000))
-    clearInterval(beat)
+    // The removal itself waits a little for a busy file, on Windows.
+    if (process.platform === 'win32') assert.ok(waits.callCount() > 0)
+    waits.resetCalls()
+    // The first try cleans up the file it wrote; one that waits for nothing leaves it.
+    const written = `${file}.tmp`
+    rmSync(written, { force: true })
+    for (let i = 0; i < 300 && !existsSync(written) && !waits.callCount(); i++) await new Promise((r) => setTimeout(r, 100))
+    assert.equal(waits.callCount(), 0, 'trying again held up the app')
+    assert.ok(existsSync(written), 'it was not tried again')
     assert.equal(mobileStatus().removalUnsaved, true)
-    assert.ok(longest < 500, `held up for ${Math.round(longest)} ms`)
     rmdirSync(file)
     for (let i = 0; i < 100 && mobileStatus().removalUnsaved; i++) await new Promise((r) => setTimeout(r, 100))
     assert.ok(!(JSON.parse(readFileSync(file, 'utf8')) as { id: string }[]).some((d) => d.id === phone.device))
