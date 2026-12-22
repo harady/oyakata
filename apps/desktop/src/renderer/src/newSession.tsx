@@ -22,6 +22,7 @@ import {
   isFolderIn,
   pullRequestAsked,
   allVendors,
+  setupUrlIn,
   vendorById,
   vendorProgram,
   worktreeNameFrom,
@@ -43,7 +44,7 @@ import { AttachmentList, namedImage, useAttachments, useFileDrop, type PendingAt
 import { CloneFromUrl } from './cloneFromUrl'
 import { useHalfPane } from './halfPane'
 import { useMissingGitHint } from './gitHead'
-import { t } from './i18n'
+import { currentLanguage, t } from './i18n'
 import { useSendWithModifierEnter } from './sendKeyChoice'
 import { MissingAgentNote, useMissingAgent, missingMessage } from './missingAgent'
 import type { WorktreeList } from '../../shared/api'
@@ -891,8 +892,9 @@ function AgentNextStep(props: { vendor: VendorId; command: string; account?: str
       </button>
     </>
   )
-  const page = v.setupUrl ? (
-    <a href={v.setupUrl} target="_blank" rel="noreferrer">
+  const guide = setupUrlIn(v, currentLanguage())
+  const page = guide ? (
+    <a href={guide} target="_blank" rel="noreferrer">
       {t('Setup guide')}
     </a>
   ) : null

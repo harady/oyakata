@@ -1,5 +1,6 @@
 // The agents the app knows, kept on their own so the command and its guide can list them
 // without waiting on the rest of the model (that file loads this one).
+import type { Language } from './settings.ts'
 
 /** The agents Oyakata knows well (status, options, resume), then other well-known CLIs, and a shell. */
 export type VendorId =
@@ -54,6 +55,8 @@ export interface Vendor {
   extra?: true
   /** The vendor's own page on installing its CLI and signing in, for someone who has not yet. */
   setupUrl?: string
+  /** That page in another of the app's languages, only where the vendor publishes one; read it with `setupUrlIn`. */
+  setupUrlTranslated?: Partial<Record<Exclude<Language, 'en'>, string>>
   /** The vendor's own web page showing the account's use; none for a vendor that has no such page. */
   usageUrl?: string
   /** What a person types in a terminal to sign in (the app never runs it). */
@@ -68,10 +71,10 @@ export interface Vendor {
 export const VENDORS: readonly Vendor[] = [
   // Shown as Claude in either way it runs (a terminal, or chat only through the Agent SDK's
   // stream mode, whose branding guidelines keep the name Claude Code for Anthropic's own product).
-  { id: 'claude', label: 'Claude', program: 'Claude Code', command: 'claude', setupUrl: 'https://code.claude.com/docs/en/setup', usageUrl: 'https://claude.ai/code#settings/usage', signIn: 'claude',
+  { id: 'claude', label: 'Claude', program: 'Claude Code', command: 'claude', setupUrl: 'https://code.claude.com/docs/en/setup', setupUrlTranslated: { ja: 'https://code.claude.com/docs/ja/setup' }, usageUrl: 'https://claude.ai/code#settings/usage', signIn: 'claude',
     // https://code.claude.com/docs/en/setup
     install: { windows: 'irm https://claude.ai/install.ps1 | iex', others: 'curl -fsSL https://claude.ai/install.sh | bash' } },
-  { id: 'codex', label: 'Codex', command: 'codex', setupUrl: 'https://learn.chatgpt.com/docs/codex/cli', usageUrl: 'https://chatgpt.com/settings/usage?tab=overview', signIn: 'codex login',
+  { id: 'codex', label: 'Codex', command: 'codex', setupUrl: 'https://learn.chatgpt.com/docs/codex/cli', setupUrlTranslated: { ja: 'https://learn.chatgpt.com/ja-JP/docs/codex/cli' }, usageUrl: 'https://chatgpt.com/settings/usage?tab=overview', signIn: 'codex login',
     // https://learn.chatgpt.com/docs/codex/cli
     install: { windows: 'powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"', others: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh' } },
   { id: 'grok', label: 'Grok Build', command: 'grok', setupUrl: 'https://docs.grok.com/build/overview', usageUrl: 'https://grok.com/?_s=usage', signIn: 'grok',
@@ -176,6 +179,11 @@ export function isCustomAgentId(id: string): id is CustomAgentId {
 
 export function vendorById(id: VendorId): Vendor {
   return VENDORS.find((v) => v.id === id) ?? customVendors.find((v) => v.id === id) ?? VENDORS[VENDORS.length - 1]!
+}
+
+/** The vendor's setup page in the app's language, or its English one where it has no other. */
+export function setupUrlIn(vendor: Vendor, language: Language): string | undefined {
+  return (language === 'en' ? undefined : vendor.setupUrlTranslated?.[language]) ?? vendor.setupUrl
 }
 
 /** The vendor's program by its own name (see `Vendor.program`). */

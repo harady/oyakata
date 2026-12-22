@@ -43,6 +43,20 @@ async function checkGuidance(page, language) {
   const heading = page.locator('.new-page').getByRole('heading', { level: 2, name: language === 'ja'
     ? 'エージェントと作業フォルダを選んで始めましょう。' : 'Pick an agent and a folder to start.' })
   await heading.waitFor()
+  // An agent not ready links to its maker's setup page, in the app's language where the maker has one.
+  const agents = page.locator('.new-page').getByRole('radiogroup').first()
+  for (const [name, english, japanese] of [
+    ['Claude', 'https://code.claude.com/docs/en/setup', 'https://code.claude.com/docs/ja/setup'],
+    ['Codex', 'https://learn.chatgpt.com/docs/codex/cli', 'https://learn.chatgpt.com/ja-JP/docs/codex/cli'],
+  ]) {
+    await agents.getByRole('radio', { name: new RegExp(name) }).click()
+    const link = page.locator('.new-page .agent-next').getByRole('link')
+    const expected = language === 'ja' ? japanese : english
+    const href = await link.and(page.locator(`[href="${expected}"]`)).waitFor({ timeout: 40000 })
+      .then(() => expected, () => link.getAttribute('href', { timeout: 1000 }).catch(() => 'no link'))
+    check(`${name}'s setup guide opens in the app's language (${language})`, href === expected, href)
+  }
+  await agents.getByRole('radio', { name: /Claude/ }).click()
   // Set the renderer viewport directly: a hidden runner's desktop may clamp native window sizes.
   const client = await page.context().newCDPSession(page)
   try {
