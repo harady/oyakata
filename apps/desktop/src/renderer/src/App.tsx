@@ -436,7 +436,7 @@ export function App() {
     if (loaded) void window.oyakata.pendingNotificationClick().then((id) => id && setToShow({ id, highlight: false }))
   }, [loaded])
   useEffect(() => {
-    if (!toShow || !state?.sessions.some((s) => s.id === toShow.id)) return
+    if (!toShow || !state || (!toShow.id.startsWith('item:') && !state.sessions.some((s) => s.id === toShow.id))) return
     setToShow(null)
     showSessionRef.current(toShow.id, toShow.highlight)
   }, [toShow, state])
@@ -1487,6 +1487,8 @@ export function App() {
   const turnCount = turns.length + itemAsks.length + itemsDone.length + pausedBots.length
 
   showSessionRef.current = (id, highlight = false) => {
+    // A notification about an item's question names no session: it opens Your turn, where the question is.
+    if (id.startsWith('item:')) return setOverlay('turn')
     // A bot's conversation opens as its row opens it, also one made only now (asked from another
     // window, which may have told of it before this one has heard).
     const home = bots.find((b) => b.homeSessionId === id)

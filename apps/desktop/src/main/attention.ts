@@ -58,6 +58,8 @@ let hooks: {
   /** Whether the person can see the session now (shown, with the window in front). */
   looking: (sessionId: string) => boolean
   notify: (note: AttentionNote) => void
+  /** Whether the person has a window of the app in front: they see Your turn's count change. */
+  windowInFront?: () => boolean
   announce?: (changes: SessionAnnouncement[]) => void
   /** The phones that asked are told too (see mobilePush in mobile.ts). */
   push?: (note: AttentionNote) => void
@@ -244,6 +246,24 @@ function notifyOf(sessionId: string, session: SessionFacts, reason: Attention): 
   hooks.push?.(note)
   if (delivery === 'sound') hooks.sound()
   else hooks.notify(note)
+}
+
+/** The id a notification about an item's question carries in place of a session's: clicked, it opens Your turn. */
+export const itemNoteId = (n: number): string => `item:${n}`
+
+/**
+ * An item asks the person something: the computer says so the way it does for a session that needs
+ * them (the same setting, sound and muted projects), unless a window of the app is in front. The
+ * phones are told by mobilePushItem. Clicked, it opens Your turn.
+ */
+export function notifyItemAsk(note: { n: number; title: string; question: string; askedBy?: string }): void {
+  const delivery = notificationDelivery(settings, 'needs-you')
+  if (!hooks || delivery === 'unread' || hooks.windowInFront?.()) return
+  const asking = note.askedBy ? sessions.get(note.askedBy) : undefined
+  if (asking && projectMuted(settings, asking, process.platform)) return
+  const ja = hooks.language() === 'ja'
+  if (delivery === 'sound') hooks.sound()
+  else hooks.notify({ sessionId: itemNoteId(note.n), title: `${note.title} - ${ja ? '質問があります' : 'asks you'}`, body: note.question })
 }
 
 /** A new session can be unread for its caller. Marked by hand, it belongs to the person. */

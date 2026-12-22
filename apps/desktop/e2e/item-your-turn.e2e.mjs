@@ -102,10 +102,17 @@ try {
   await oyakata('item', 'add', 'Release 1.2')
   const asked = await oyakata('item', 'ask', '1', 'Publish today?', '--choice', 'Yes', '--choice', 'After the review', '--recommend', '2', '--detail', 'The checks passed; one review is open.')
   check('the question is asked', asked.ok, asked.message)
+  // Out of sight, the computer says so as it does for a session that needs the person; clicked, it opens Your turn.
+  const told = () => app.evaluate(() => globalThis.oyakataTestNotifications ?? [])
+  check('the computer is told of the question, as for a session that needs the person', await until(async () => (await told()).some((n) => n.title === 'Release 1.2 - asks you' && n.body === 'Publish today?' && n.sessionId === 'item:1')), JSON.stringify(await told()))
   check('an item’s question is counted in Your turn', await until(async () => (await turn.count()) === 1 && (await turn.innerText()).includes('1')), await turn.innerText().catch(() => 'none'))
 
-  await turn.click()
+  // The notification, clicked, opens Your turn with the question.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('notify:clicked', 'item:1'))
   const box = page.getByRole('dialog', { name: 'Your turn' })
+  check('clicking the notification opens Your turn', await box.waitFor({ timeout: 5000 }).then(() => true, () => false))
+  await page.keyboard.press('Escape')
+  await turn.click()
   const row = box.locator('.turn-list > li').first()
   check('it shows as the item, with the session that asked', await until(async () => (await row.locator('.turn-title').innerText()) === 'Release 1.2' && (await row.locator('.turn-meta').innerText()).includes('Release lead')), await row.innerText().catch(() => ''))
   check('with its question and what was added', (await box.locator('.item-question').innerText()) === 'Publish today?' && (await box.locator('.item-detail').innerText()).includes('one review is open'))

@@ -79,7 +79,7 @@ import { startHookServer } from '../host/hookServer'
 import { startTelemetry } from './telemetry'
 import { proxyFromEnv } from './proxyFromEnv'
 import { startKeepAwake } from './keepAwake'
-import { delegated, noteStatus, sendPhoneLine, setUnread, startAttention, turnEndedAt } from './attention'
+import { delegated, noteStatus, notifyItemAsk, sendPhoneLine, setUnread, startAttention, turnEndedAt } from './attention'
 import { handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
 import { shownLines, terminalReadCommand } from './terminalRead'
@@ -282,7 +282,10 @@ function itemsChangedForPhones(items: readonly Item[]): void {
   for (const { n, title, ask } of itemAsks(items)) {
     const key = `${n} ${ask.at}`
     now.add(key)
-    if (!pushedAsks.has(key)) mobilePushItem({ n, title, body: ask.question })
+    if (!pushedAsks.has(key)) {
+      mobilePushItem({ n, title, body: ask.question })
+      notifyItemAsk({ n, title, question: ask.question, askedBy: ask.by })
+    }
   }
   for (const item of itemsDoneUnseen(items)) {
     const key = doneKey(item)
@@ -719,6 +722,7 @@ app.whenReady().then(async () => {
       return (terminal !== undefined && inFront(terminal.win)) || openWindows().some((w) => workbenchShowsSession(w, id) && inFront(w.win))
     },
     notify: showNotification,
+    windowInFront: () => openWindows().some((w) => inFront(w.win)),
     announce: (changes) => {
       // Every workbench sees the same statuses. Only the foreground window should speak.
       const front = openWindows().find(w => inFront(w.win))
