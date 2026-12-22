@@ -124,7 +124,7 @@ export function createSessionRuntime() {
       return { ok: false, error: SKIPPING_NOT_ALLOWED }
     }
     // The user's own variables for this agent, under the app's (its command, the terminal's).
-    const env = { ...(req.vendor === 'claude' && folders.length ? CLAUDE_FOLDERS_MEMORY_ENV : {}), ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)), ...terminalEnv(app.getVersion()) }
+    const env: Record<string, string> = { ...(req.vendor === 'claude' && folders.length ? CLAUDE_FOLDERS_MEMORY_ENV : {}), ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)), ...terminalEnv(app.getVersion()) }
     const stopped = stops.get(req.sessionId) ?? 0
     if (req.vendor === 'shell' && req.worktreeSetup) {
       const made = await worktreeForSetup(cwd, req.worktreeSetup)

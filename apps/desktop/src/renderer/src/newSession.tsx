@@ -16,6 +16,7 @@ import {
   folderName,
   isScratchFolder,
   canStartAsChat,
+  chatTakesFolders,
   cleanCommitId,
   newSessionView,
   hasLaunchOptions,
