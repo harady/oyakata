@@ -23,6 +23,7 @@ import { readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import {
   atRest,
+  botNamed,
   botSendPermission,
   findSession,
   findWorkbench,
@@ -85,6 +86,7 @@ import { renameInTime, renameSyncInTime } from './fileInPlace'
 import { SendWaits } from './sendWait'
 import { botKeepingFor, botTakenReply, botTakes, botWakesStatusChanged, tellBot, toldFor } from './botWakes'
 import { SessionWatches } from './botWatches'
+import { botOfSession, listBots } from './bots'
 import { lastAnswer, newAnswerReader, readSession } from './sessionRead'
 
 export interface MailParts {
@@ -506,12 +508,15 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   const caller = state.sessions.find((s) => s.id === callerId)
   if (!caller) return { ok: false, message: 'oyakata: this session is no longer in the app' }
   const found = findSession(state, request.to)
-  if ('error' in found) return { ok: false, message: found.error }
-  const target = found.session
+  // A bot is also named by its own name, where no session is: its conversation may have been renamed or removed.
+  const namedBot = 'error' in found ? botNamed(listBots(), request.to) : undefined
+  if ('error' in found && !namedBot) return { ok: false, message: found.error }
+  const target = 'error' in found ? { id: namedBot!.homeSessionId ?? namedBot!.id, vendor: namedBot!.vendor, title: namedBot!.name, ...(namedBot!.launch ? { launch: namedBot!.launch } : {}) } as Session : found.session
   // Each one's agent runs in the default its settings set, when none is passed to it.
   const [callerDefault, targetDefault] = await Promise.all([defaultPermission(caller.vendor, caller.cwd, caller.account?.folder), defaultPermission(target.vendor, target.cwd, target.account?.folder)])
   // A bot keeps what is sent to it whether its conversation runs or not: it is woken for it.
-  const bot = botKeepingFor(target.id, caller.id)
+  const bot = namedBot ? (botOfSession(caller.id)?.id === namedBot.id ? null : namedBot) : botKeepingFor(target.id, caller.id)
+  if (namedBot && !bot) return { ok: false, message: 'oyakata: a session cannot send to itself' }
   const toBot = !!bot
   const callerEnded = p.agentEnded(callerId) || p.status(callerId) === 'exited'
   const refusal =
@@ -528,7 +533,8 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   const at = Date.now()
   recent.splice(0, recent.length, ...recent.filter((r) => at - r.at < 60_000), { at, by: callerId })
   // To a bot's conversation: kept, and given to its work conversation with what else comes in (counted as any message).
-  const forBot = toBot ? botTakes(target.id, { kind: 'mail', from: caller.id, fromTitle: caller.title, text: request.message }) : null
+  const entry = { kind: 'mail' as const, from: caller.id, fromTitle: caller.title, text: request.message }
+  const forBot = !bot ? null : namedBot ? (tellBot(bot.id, entry) ? bot : null) : botTakes(target.id, entry)
   if (forBot) return { ok: true, message: botTakenReply(forBot) }
   const queue = held.get(target.id) ?? []
   const ahead = queue.length
