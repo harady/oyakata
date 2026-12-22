@@ -3,6 +3,14 @@ import { activeWorkbench, panesOf, type AppState, type PullRequest, type PullReq
 import { CHECKS_RUNNING_LOOK_MS, openPullRequests, PULL_REQUEST_LOOK_MS } from '../appHelpers'
 import { firstScreen } from '../firstScreen'
 
+/** One repository a session works in, with the pull request of its branch there. */
+export interface RepositoryPullRequest {
+  root: string
+  path: string
+  branch: string
+  pr: PullRequest | undefined
+}
+
 export function usePullRequests(state: AppState | null, stateRef: RefObject<AppState | null>) {
   // The pull requests of the sessions' branches (sessions in a worktree, which know their branch):
   // looked up once the first screen is there (see firstScreen.ts), every two minutes and when the
@@ -14,7 +22,7 @@ export function usePullRequests(state: AppState | null, stateRef: RefObject<AppS
   const linksKey = JSON.stringify(links)
   const linksRef = useRef(links)
   linksRef.current = links
-  const pullRoots = state ? [...new Set(state.sessions.flatMap((s) => (s.worktree?.branch && !s.draft ? [s.worktree.root] : [])))].sort().join('\n') : ''
+  const pullRoots = state ? [...new Set(state.sessions.flatMap((s) => (s.worktree?.branch && !s.draft ? [s.worktree.root, ...(s.worktree.others ?? []).map((o) => o.root)] : [])))].sort().join('\n') : ''
   useEffect(() => {
     if (!pullRoots) return
     const roots = pullRoots.split('\n')
@@ -48,6 +56,11 @@ export function usePullRequests(state: AppState | null, stateRef: RefObject<AppS
     }
   }, [pullRoots, linksKey])
   const pullRequestOf = useCallback((s: Session) => (s.worktree?.branch ? pulls[s.worktree.root]?.[s.worktree.branch] : undefined), [pulls])
+  /** The pull request in each repository of a session that works in several, its own first; none for any other session. */
+  const pullRequestsOf = useCallback((s: Session): RepositoryPullRequest[] => {
+    const own = s.worktree
+    return own?.branch && own.others?.length ? [own, ...own.others].map(({ root, path, branch }) => ({ root, path, branch, pr: pulls[root]?.[branch] })) : []
+  }, [pulls])
   // The checks (CI) of the open ones, read with them; while some run and the session is shown in a
   // pane here, every minute too. Never while the window is hidden.
   const [checks, setChecks] = useState<Record<string, PullRequestCheck[]>>({})
@@ -58,6 +71,7 @@ export function usePullRequests(state: AppState | null, stateRef: RefObject<AppS
     const pr = pullRequestOf(s)
     return pr && s.worktree ? checks[`${s.worktree.root}\n${pr.number}`] : undefined
   }, [pullRequestOf, checks])
+  const checksAt = useCallback((root: string, number: number) => checks[`${root}\n${number}`], [checks])
   const shownHereIds = state ? new Set(panesOf(activeWorkbench(state).layout).flatMap((pane) => (pane.sessionId ? [pane.sessionId] : []))) : new Set<string>()
   const runningChecks = state
     ? openPullRequests(state.sessions, pulls, shownHereIds)
@@ -75,5 +89,5 @@ export function usePullRequests(state: AppState | null, stateRef: RefObject<AppS
     }, CHECKS_RUNNING_LOOK_MS)
     return () => clearInterval(timer)
   }, [runningChecks, readChecks])
-  return { setPulls, pullRequestOf, checksOf, readChecks }
+  return { setPulls, pullRequestOf, pullRequestsOf, checksOf, checksAt, readChecks }
 }

@@ -217,6 +217,7 @@ export * from './botState.ts'
 export * from './botWakes.ts'
 export * from './mobile.ts'
 export * from './mobileChanges.ts'
+export * from './mobileFiles.ts'
 export * from './relay.ts'
 export * from './webPush.ts'
 export * from './devData.ts'
@@ -951,6 +952,20 @@ function usableLayout(raw: unknown): LayoutNode | null {
   }
   walk(layout)
   return new Set(ids).size === ids.length && panesOf(layout).length > 0 ? layout : null
+}
+
+/** The session no longer has these worktrees made with its own (by their path): they were deleted. */
+export function withoutOtherWorktrees(state: AppState, id: string, paths: readonly string[]): AppState {
+  if (!paths.length) return state
+  return {
+    ...state,
+    sessions: state.sessions.map((s) => {
+      if (s.id !== id || !s.worktree?.others) return s
+      const { others, ...tree } = s.worktree
+      const left = others.filter((o) => !paths.includes(o.path))
+      return { ...s, worktree: left.length ? { ...tree, others: left } : tree }
+    }),
+  }
 }
 
 /** A saved session's worktree, under whichever key it was written (see savedState); undefined unless it is whole. */

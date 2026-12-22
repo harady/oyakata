@@ -454,7 +454,7 @@ export function NewSessionPage(props: {
               )}
             </div>
             {/* Beside the choice it is about; an agent that is not here has its own guidance above, so the two do not compete. */}
-            {!shell && shownFolder && <OtherFolders folders={props.otherFoldersOf(shownFolder)} agent={label} givable={primaryView !== 'chat' || chatTakesFolders(session.vendor)} worktree={worktree} />}
+            {!shell && shownFolder && <OtherFolders folders={props.otherFoldersOf(shownFolder)} agent={label} givable={primaryView !== 'chat' || chatTakesFolders(session.vendor)} worktree={worktree} ownBranch={!choice.mode} />}
             {!folderReady && !missing && <p className="new-note" role="note">{t('Choose a folder to start in.')}</p>}
           </section>
         </div>
@@ -620,13 +620,13 @@ export function NewSessionPage(props: {
 }
 
 /** The project's other folders, under the one the session starts in. */
-function OtherFolders(props: { folders: string[]; agent: string; givable: boolean; worktree: boolean }) {
+function OtherFolders(props: { folders: string[]; agent: string; givable: boolean; worktree: boolean; ownBranch: boolean }) {
   if (!props.folders.length) return null
   const folders = props.folders.map(folderName).join(', ')
   return (
     <p className="hint new-other-folders" role="note" title={props.folders.join('\n')}>
       {props.givable ? t('Also works in: {folders}', { folders }) : t('A chat with {agent} cannot be given the project’s other folders: {folders}', { agent: props.agent, folders })}
-      {props.givable && props.worktree && <><br />{t('These are changed where they are: only the folder above gets a worktree.')}</>}
+      {props.givable && props.worktree && <><br />{t(props.ownBranch ? 'Those in a repository of their own get a worktree of the same name.' : 'These are changed where they are: only the folder above gets a worktree.')}</>}
     </p>
   )
 }

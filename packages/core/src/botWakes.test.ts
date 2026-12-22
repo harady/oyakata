@@ -53,6 +53,12 @@ test('what the person asked for waits only thirty seconds, and with it all that 
   assert.deepEqual(botWakeDecision({ ...fresh, urgentAt: null }), { kind: 'gather', until: NOON - 20_000 + BOT_GATHER_MS })
 })
 
+test('a scheduled task is given to the bot under its name', () => {
+  const { text } = botWakeMessage([{ at: NOON, kind: 'schedule', fromTitle: 'Morning check', text: 'Look at the open items.' }])
+  assert.match(text, /Scheduled task "Morning check"/)
+  assert.match(text, /Look at the open items\./)
+})
+
 test('once half of the day’s wakes are used, what comes in waits fifteen minutes', () => {
   assert.deepEqual(botWakeDecision({ ...base, wakes: 14 }), { kind: 'now' })
   assert.deepEqual(botWakeDecision({ ...base, wakes: 15 }), { kind: 'gather', until: base.firstAt! + BOT_GATHER_SLOW_MS })

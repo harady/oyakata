@@ -30,6 +30,7 @@ import {
   parseMobileAnswer,
   parseItemAnswer,
   parseMobileFileAsk,
+  parseMobilePathAsk,
   parseMobileStart,
   parsePushSubscription,
   phoneHostAllowed,
@@ -43,7 +44,9 @@ import {
   type ApprovalRequest,
   type ChatEntry,
   type MobileAct,
+  type MobileFile,
   type MobileFileAsk,
+  type MobileFolder,
   type MobileSnapshot,
   type MobileItemDone,
   type MobileStart,
@@ -115,6 +118,10 @@ export interface MobileHooks {
   composerList(sessionId: string, kind: 'commands' | 'files' | 'quick-commands'): Promise<unknown[]>
   /** What a session's folder has changed, or the diff of one file of it, to read (see phoneChanges.ts). */
   changes(sessionId: string, file?: MobileFileAsk): Promise<PhoneChangesAnswer>
+  /** One folder of a session's folder (`path` from its top), or null when it cannot be read; to read only (see phoneFiles.ts). */
+  readFolder(sessionId: string, path: string): Promise<MobileFolder | null>
+  /** One file of a session's folder, as text or a picture. */
+  readFile(sessionId: string, path: string): Promise<MobileFile>
 }
 /** The most a phone is sent of one list: about 1 MB of paths, a few seconds on a mobile network. */
 const COMPOSER_FILES_MOST = 20_000
@@ -552,6 +559,14 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const kind = query.get('kind')
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId) || (kind !== 'commands' && kind !== 'files' && kind !== 'quick-commands')) return send(res, 400, { error: 'Not a list.' })
     return send(res, 200, { items: (await hooks.composerList(sessionId, kind)).slice(0, kind === 'files' ? COMPOSER_FILES_MOST : COMPOSER_COMMANDS_MOST) })
+  }
+  if (req.method === 'GET' && (url === '/api/read-folder' || url === '/api/read-file') && hooks) {
+    const query = new URL(req.url ?? '/', 'http://phone').searchParams
+    const sessionId = query.get('session') ?? ''
+    const asksFile = url === '/api/read-file'
+    const path = parseMobilePathAsk(query, asksFile)
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId) || path === null) return send(res, 400, { error: 'Not something a phone can ask.' })
+    return send(res, 200, asksFile ? { file: await hooks.readFile(sessionId, path) } : { folder: await hooks.readFolder(sessionId, path) })
   }
   if (req.method === 'GET' && url === '/api/changes' && hooks) {
     const query = new URL(req.url ?? '/', 'http://phone').searchParams

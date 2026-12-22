@@ -90,7 +90,7 @@ import { codexTurnEnded, startUsage, usageOf } from './usage'
 import { startScheduledTasks } from './scheduledTasks'
 import { allItems, answerKeptItem, cancelBotItems, itemAnswerSent, itemAnswerStarting, itemsSessionStartedWork, keptItemsGiven, onItemsChanged, seeKeptItem, startItems } from './items'
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
-import { botWakesRemoved, startBotWakes } from './botWakes'
+import { botWakesRemoved, startBotWakes, tellBot } from './botWakes'
 import { lookAroundOnce, stopLookAround } from './lookAround'
 import { agentInstalled } from './agentPresence'
 import { initMobile, mobileApproval, mobileChanged, mobilePaired, mobilePush, mobilePushItem, mobileStatus, startMobile } from './mobile'
@@ -98,6 +98,7 @@ import { initRelay, relayAfterSleep, relayPhonesChanged, relayStatus, setRelay }
 import { keepWindowsAway, windowsToOpen } from './windowPlace'
 import { OPENED_AT_LOGIN_ARG, openedAtLogin } from './openAtLogin'
 import { phoneChanges } from './phoneChanges'
+import { phoneFile, phoneFolder } from './phoneFiles'
 import { startTray } from './tray'
 import { startUpdater } from './updater'
 import {
@@ -857,6 +858,14 @@ app.whenReady().then(async () => {
         const session = sessionById(sessionId)
         return phoneChanges(session?.cwd, file, session?.worktree)
       },
+      readFolder: async (sessionId, path) => {
+        const session = sessionById(sessionId)
+        return session && !session.archived ? phoneFolder(session.cwd, path) : null
+      },
+      readFile: async (sessionId, path) => {
+        const session = sessionById(sessionId)
+        return session && !session.archived ? phoneFile(session.cwd, path) : { kind: 'none', why: 'missing' }
+      },
       answerItem: async (n, answer, askedAt) => {
         const kept = answerKeptItem(n, answer, askedAt)
         if (!kept.ok) return kept
@@ -953,7 +962,7 @@ app.whenReady().then(async () => {
   // Each page is told when the tasks or their runs change.
   startScheduledTasks(app.getPath('userData'), startScheduledRun, (sessionId) => workingNow.has(sessionId), () => {
     send('scheduled:changed')
-  })
+  }, (botId, taskName, prompt) => tellBot(botId, { kind: 'schedule', fromTitle: taskName, text: prompt }))
   // The windows open when the app last went, each where it was, showing its workbench. Opened at
   // login, it starts by its icon instead, its windows as if folded: they open when it is clicked.
   if (closesToTray && openedAtLogin(process.argv)) {

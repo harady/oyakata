@@ -3,9 +3,9 @@
 // Opened and closed from the top bar; closed, nothing of it shows and nothing of it runs. Whether
 // it is open, its tab and its width are view preferences of this window, like the left sidebar's.
 
-import { folderName, keysForPlatform } from '@oyakata/core'
+import { keysForPlatform } from '@oyakata/core'
 import { useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react'
-import { ChangesView } from './changes'
+import { AllChanges, ChangesView } from './changes'
 import { FileTree } from './fileTree'
 import { HistoryView } from './history'
 import type { FileLinkPosition, PastConversation, VendorId } from '@oyakata/core'
@@ -16,6 +16,9 @@ import { loadJson, saveJson } from './storage'
 import { createListeners } from './listeners'
 
 export type SideTab = 'files' | 'changes' | 'history'
+
+/** Chosen in place of a folder: the changes of all of them. */
+export const ALL_FOLDERS = '*'
 
 const KEY = 'oyakata.rightSidebar'
 const WIDTH_DEFAULT = 300
@@ -99,7 +102,10 @@ export function SideToggle() {
 export function RightSidebar(props: {
   folder: string | null
   /** The folders it can show for this session, when its project has others: the session's own first. */
-  folders?: readonly string[]
+  folders?: readonly { path: string; name: string }[]
+  /** The Changes tab shows all of those folders. */
+  allFolders?: boolean
+  /** One of them chosen, or ALL_FOLDERS. */
   onFolder?: (folder: string) => void
   busy: boolean
   onOpenFile: (path: string, keep: boolean, position?: FileLinkPosition) => void
@@ -122,14 +128,17 @@ export function RightSidebar(props: {
 }) {
   const s = useSide()
   const { folder } = props
+  // Files are one folder's; only the changes can be all of them.
+  const all = props.allFolders === true && s.tab === 'changes' && !!folder && !!props.folders && props.folders.length > 1
   const name = folder ? folder.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || folder : ''
   return (
     <aside className="right-side" aria-label={t('Files, changes and history')}>
       <SideResizer width={sideWidth(s)} />
       <header className="right-side-head">
-        {folder && props.folders && props.folders.length > 1 && props.folders.includes(folder) ? (
-          <select className="right-side-folder" aria-label={t('Folder')} title={folder} value={folder} onChange={(e) => props.onFolder?.(e.currentTarget.value)}>
-            {props.folders.map((path) => <option key={path} value={path} title={path}>{folderName(path)}</option>)}
+        {folder && props.folders && props.folders.length > 1 && props.folders.some((f) => f.path === folder) ? (
+          <select className="right-side-folder" aria-label={t('Folder')} title={all ? undefined : folder} value={all ? ALL_FOLDERS : folder} onChange={(e) => props.onFolder?.(e.currentTarget.value)}>
+            {s.tab === 'changes' && <option value={ALL_FOLDERS}>{t('All folders')}</option>}
+            {props.folders.map((f) => <option key={f.path} value={f.path} title={f.path}>{f.name}</option>)}
           </select>
         ) : (
           <span className="right-side-folder" title={folder ?? ''}>
@@ -154,6 +163,8 @@ export function RightSidebar(props: {
           <p className="changes-none">{t('Open a session to see its files')}</p>
         ) : s.tab === 'files' ? (
           <FileTree key={folder} folder={folder} onOpen={props.onOpenFile} />
+        ) : all ? (
+          <AllChanges folders={props.folders!} busy={props.busy} onFolder={(path) => props.onFolder?.(path)} onOpenFile={props.onOpenFile} />
         ) : (
           <ChangesView folder={folder} busy={props.busy} notes={props.notes} reviewSessionId={props.reviewSessionId} draftSessionId={props.draftSessionId} onAskToResolve={props.onAskToResolve} onAskAgent={props.onAskAgent}
             workingFolders={props.workingFolders}
