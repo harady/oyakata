@@ -86,8 +86,8 @@ test('a draft is left alone until it is ready, unless the watch asks for drafts'
   const mem = newWatchMemory()
   lookAtWatch(watch, mem, snap({ state: 'draft' }), now)
   assert.deepEqual(lookAtWatch(watch, mem, snap({ state: 'draft', checks: fail('2') }), now + 1).events, [])
-  // What it missed as a draft is not told when it turns ready: it was read.
-  assert.deepEqual(lookAtWatch(watch, mem, snap({ state: 'open', checks: fail('2') }), now + 2).events, [])
+  // What it missed as a draft is told when it turns ready.
+  assert.deepEqual(lookAtWatch(watch, mem, snap({ state: 'open', checks: fail('2') }), now + 2).events.map((e) => e.kind), ['checks'])
   const drafts = newWatchMemory()
   lookAtWatch({ ...watch, draft: true }, drafts, snap({ state: 'draft' }), now)
   assert.equal(lookAtWatch({ ...watch, draft: true }, drafts, snap({ state: 'draft', checks: fail('2') }), now + 1).events.length, 1)

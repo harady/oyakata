@@ -141,8 +141,9 @@ export function lookAtWatch(watch: PullRequestWatch, mem: PullRequestWatchMemory
       mem.commentWakes++
     }
   }
-  // What was read is seen, told or not: a comment held back by a cap or a draft is not told later.
-  for (const c of snap.comments ?? []) if (!mem.seen.includes(c.id)) mem.seen.push(c.id)
+  // What was read is seen, told or not: a comment held back by a cap is not told later. A draft's is kept
+  // for when it is ready.
+  if (!quiet) for (const c of snap.comments ?? []) if (!mem.seen.includes(c.id)) mem.seen.push(c.id)
   if (mem.seen.length > 2000) mem.seen = mem.seen.slice(-1000)
   return { events, end: now >= watch.until ? 'expired' : undefined }
 }
