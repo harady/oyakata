@@ -234,9 +234,9 @@ function showLinkMenu(e: React.MouseEvent, link: TerminalLink): void {
 }
 
 /** Keeps a link to a Windows drive (`C:\…`), which the default check takes for a scheme. */
-function chatUrl(url: string): string {
-  // A video the agent made, named as a file address: kept as written and read once, where it is drawn (see videoPath).
-  if (/^file:\/\//i.test(url) && mediaType(url)?.startsWith('video/')) return url
+function chatUrl(url: string, key?: string): string {
+  // A video the agent made, named as a file address: kept as written and read once, where it is drawn (see videoPath); only an image's address, a link's is dropped as any other.
+  if (key === 'src' && /^file:\/\//i.test(url) && mediaType(url)?.startsWith('video/')) return url
   return isDrivePath(url) ? url : defaultUrlTransform(url)
 }
 
