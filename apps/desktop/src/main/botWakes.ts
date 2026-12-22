@@ -20,6 +20,7 @@ import {
   localDayKey,
   cleanBotLookAround,
   lookAroundDue,
+  memoryTidyHour,
   nextLookAt,
   owedKey,
   owedToBot,
@@ -54,6 +55,8 @@ interface BotKept {
   failedSeen?: true
   /** When it last looked around. */
   lookedAt?: number
+  /** When its memory was last tidied (or looked at to be: too short to be worth it). */
+  tidiedAt?: number
   /** Looks that failed in a row. */
   lookFailures?: number
   /** Why its last look failed, while it does not look for that; when it stopped, and whether the person has seen that in Your turn. */
@@ -87,6 +90,8 @@ export interface BotWakeParts {
   pause(botId: string): void
   /** Has the bot look around once (main/lookAround.ts): false when it did not run, the error when the look failed, null when it was cut short (the app going, the bot removed: neither a failure nor a success), else true. */
   look(bot: Bot): Promise<boolean | string | null>
+  /** Tidies the bot's memory once (main/memoryTidy.ts): false when it did not run, null when it was cut short, else true. */
+  tidy?(bot: Bot): Promise<boolean | null>
   /** The bot stops looking around (its other wakes go on). */
   stopLooking(botId: string): void
   changed(): void
@@ -110,6 +115,7 @@ let told = new Set<string>()
 let given = new Set<string>()
 const waking = new Set<string>()
 const looking = new Set<string>()
+const tidying = new Set<string>()
 /** Each bot's last work conversation while a new one is made ready in its place: still the bot's, as it goes on if it is in use. */
 const replacing = new Map<string, string>()
 let lastQuietLook = 0
@@ -146,6 +152,7 @@ function load(): void {
       ...(typeof b.failed === 'string' ? { failedAt: typeof b.failedAt === 'number' ? b.failedAt : Date.now() } : {}),
       ...(typeof b.failed === 'string' && b.failedSeen === true ? { failedSeen: true as const } : {}),
       ...(typeof b.lookedAt === 'number' ? { lookedAt: b.lookedAt } : {}),
+      ...(typeof b.tidiedAt === 'number' ? { tidiedAt: b.tidiedAt } : {}),
       ...(typeof b.lookFailures === 'number' && b.lookFailures > 0 ? { lookFailures: b.lookFailures } : {}),
       ...(typeof b.lookFailed === 'string' ? { lookFailed: b.lookFailed, lookFailedAt: typeof b.lookFailedAt === 'number' ? b.lookFailedAt : Date.now() } : {}),
       ...(typeof b.lookFailed === 'string' && b.lookFailedSeen === true ? { lookFailedSeen: true as const } : {}),
@@ -366,6 +373,7 @@ export async function tick(now = Date.now()): Promise<void> {
       save()
     }
     lookAroundIfDue(bot, now)
+    tidyIfDue(bot, now)
     // Read again: a look begun just now has taken one of its wakes.
     const owed = owedTo(bot.id)
     const kNow = owed.length ? keptOf(bot.id) : kept.get(bot.id)
@@ -428,6 +436,37 @@ function lookAroundIfDue(bot: Bot, now: number): void {
     })
     .catch((err) => console.warn('Oyakata: a bot could not look around:', err))
     .finally(() => looking.delete(bot.id))
+}
+
+/**
+ * In the small hours, once a day, a bot's memory is tidied (Claude Code only, for now). It counts as a
+ * wake, as its agent's usage counts toward the limit, taken and kept before it starts, as a look's is;
+ * given back when it did not run (a memory too short to be worth it is looked at once a day, no more).
+ */
+function tidyIfDue(bot: Bot, now: number): void {
+  const p = parts
+  if (!p?.tidy || stopped || bot.vendor !== 'claude' || tidying.has(bot.id) || looking.has(bot.id) || waking.has(bot.id)) return
+  const k = kept.get(bot.id)
+  if (!memoryTidyHour(now, k?.tidiedAt)) return
+  const wakes = wakesToday(k?.wakes ?? [], now)
+  if (botStop({ now, wakes, allowed: wakesAllowedToday(bot.limits, k?.extra, now), limits: bot.limits, paused: !!bot.paused, usage: p.usage(bot) })) return
+  const mine = keptOf(bot.id)
+  mine.tidiedAt = now
+  mine.wakes = [...mine.wakes, now]
+  tidying.add(bot.id)
+  save()
+  p.changed()
+  void p
+    .tidy(bot)
+    .then((ran) => {
+      if (ran !== false || stopped) return
+      const at = mine.wakes.lastIndexOf(now)
+      if (at >= 0) mine.wakes = [...mine.wakes.slice(0, at), ...mine.wakes.slice(at + 1)]
+      save()
+      p.changed()
+    })
+    .catch((err) => console.warn('Oyakata: a bot could not tidy its memory:', err))
+    .finally(() => tidying.delete(bot.id))
 }
 
 /** A look went through: the failed ones in a row count from none again. */
