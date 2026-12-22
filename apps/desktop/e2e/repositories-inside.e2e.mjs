@@ -72,8 +72,16 @@ try {
   check('the folder itself, which has none, is not offered there', (await names()).join() === 'All folders,services/api,web', JSON.stringify(await names()))
   await captureWindow(app, join(shotsDir, 'repositories-inside.png'))
 
+  // While the one repository is being read, its changes must not be said to be none.
+  await page.evaluate(() => {
+    window.saidNone = false
+    new MutationObserver(() => {
+      if ([...document.querySelectorAll('.changes-none')].some((p) => p.textContent === 'No changes' && !p.closest('.changes-place'))) window.saidNone = true
+    }).observe(document.body, { childList: true, subtree: true, characterData: true })
+  })
   await places.nth(0).getByRole('button', { name: 'services/api', exact: true }).click()
   check('one alone, to commit there', await until(async () => (await choice.inputValue()) === api && (await side.getByRole('button', { name: 'Commit', exact: true }).count()) === 1), await side.innerText())
+  check('it was never said to have no changes while being read', !(await page.evaluate(() => window.saidNone)))
   await side.locator('.changes-name', { hasText: 'server.js' }).click()
   await side.getByRole('button', { name: 'Open file', exact: true }).click()
   check('a file opened from it leaves its changes shown', await until(async () => (await page.locator('.pane .file-editor').count()) > 0 && (await side.locator('.right-side-folder').innerText()).trim() === 'api' && (await side.locator('.changes-name', { hasText: 'server.js' }).count()) === 1), await side.innerText())
