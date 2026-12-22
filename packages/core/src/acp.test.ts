@@ -26,6 +26,7 @@ import {
   parseAcpLine,
   usesAcp,
   acpSignInWords,
+  acpCommandLine,
   signInCommand,
   type AcpEvent,
 } from './index.ts'
@@ -137,6 +138,14 @@ test('what the app sends', () => {
     { type: 'text', text: 'Look' },
   ])
   assert.deepEqual(JSON.parse(acpCancelLine('s-1')), { jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: 's-1' } })
+})
+
+test('Muse Code: how it starts, with the variable that turns ACP on, and what it says when signed out', () => {
+  assert.deepEqual(acpAgentArgs('muse'), ['acp'])
+  assert.equal(usesAcp({ vendor: 'muse', chatOnly: true }), true)
+  assert.equal(usesAcp({ vendor: 'muse' }), false)
+  assert.deepEqual(acpCommandLine('muse', ''), { command: 'muse', args: ['acp'], env: { MUSE_EXPERIMENTAL_ACP: 'on' } })
+  assert.match(acpSignInWords('muse') ?? '', /Run muse in a terminal/)
 })
 
 test('which agents run over ACP, and how they start', () => {

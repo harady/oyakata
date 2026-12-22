@@ -118,7 +118,8 @@ export const VENDORS: readonly Vendor[] = [
   { id: 'kiro', label: 'Kiro', command: 'kiro-cli chat --tui', extra: true, setupUrl: 'https://kiro.dev/docs/getting-started/installation/',
     install: { others: 'curl -fsSL https://cli.kiro.dev/install | bash' } },
   { id: 'auggie', label: 'Auggie', command: 'auggie', extra: true },
-  { id: 'muse', label: 'Muse Code', command: 'muse', extra: true },
+  { id: 'muse', label: 'Muse Code', command: 'muse', extra: true, experimentalChat: true, signIn: 'muse', setupUrl: 'https://dev.meta.ai/docs/muse-code',
+    install: { windows: 'irm https://dev.meta.ai/install.ps1 | iex', others: 'curl -fsSL https://dev.meta.ai/install.sh | bash' } },
   // https://pi.dev/docs/latest/quickstart
   { id: 'pi', label: 'Pi', command: 'pi', extra: true },
   // https://docs.mistral.ai/vibe/code/cli/install-setup

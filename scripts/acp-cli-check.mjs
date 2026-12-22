@@ -31,6 +31,7 @@ const AGENTS = {
   cursor: { install: { unix: 'curl https://cursor.com/install -fsS | bash' }, version: ['--version'], acp: ['cursor-agent', 'acp'] },
   kimi: { install: { unix: 'curl -fsSL https://code.kimi.ai/kimi-code/install.sh | bash', windows: 'irm https://code.kimi.ai/kimi-code/install.ps1 | iex' }, version: ['--version'], acp: ['kimi', 'acp'] },
   qwen: { install: 'npm install --global @qwen-code/qwen-code@latest', version: ['--version'], acp: ['qwen', '--acp'] },
+  muse: { install: { unix: 'curl -fsSL https://dev.meta.ai/install.sh | bash', windows: 'irm https://dev.meta.ai/install.ps1 | iex' }, version: ['--version'], acp: ['muse', 'acp'] },
   goose: { install: { unix: 'curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | CONFIGURE=false bash' }, version: ['--version'], acp: ['goose', 'acp'] },
 }
 

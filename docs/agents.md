@@ -37,7 +37,7 @@ The list is in the order the app shows it (`packages/core/src/vendors.ts`).
 | Droid | `droid` | Terminal only | [Quickstart](https://docs.factory.com/droid-cli/quickstart) |
 | Kiro | `kiro-cli chat --tui` | Terminal only | [Setup](https://kiro.dev/docs/cli/setup/) |
 | Auggie | `auggie` | Terminal only | [Install](https://docs.augmentcode.com/cli/setup-auggie/install-auggie-cli) |
-| Muse Code | `muse` | Terminal only | [Docs](https://dev.meta.ai/docs/muse-code) |
+| Muse Code | `muse` | Chat (Experimental) or terminal | [Docs](https://dev.meta.ai/docs/muse-code) · sign in with `muse` |
 | Pi | `pi` | Terminal only | [Quickstart](https://pi.dev/docs/latest/quickstart) · `/login` inside Pi |
 | Mistral Vibe | `vibe` | Terminal only | [Install and setup](https://docs.mistral.ai/vibe/code/cli/install-setup) |
 | CodeBuddy Code | `codebuddy` | Terminal only | [Installation](https://www.tencentcloud.com/document/product/1256/77266) · `/login` inside CodeBuddy |
@@ -56,7 +56,7 @@ Notes:
 - **Cursor CLI** has become Grok Build. For a new install, use Grok Build; this row is for a `cursor-agent` already on this computer.
 - **Kimi Code** replaces the earlier `kimi-cli`; both start with `kimi`. Its chat is experimental. Sign in from a terminal first (`kimi login`); a chat runs [`kimi acp`](https://moonshotai.github.io/kimi-code/en/reference/kimi-acp.html), shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
 - **Qwen Code.** Sign in from a terminal first (run `qwen`, then `/auth`). A chat runs [`qwen --acp`](https://qwenlm.github.io/qwen-code-docs/en/users/integration-zed), shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
-- **Muse Code.** Another program is also named `muse`. If a different one starts, check which `muse` your path finds first.
+- **Muse Code.** Another program is also named `muse`. If a different one starts, check which `muse` your path finds first. Its chat is experimental. Sign in from a terminal first (run `muse`); a chat runs `muse acp` with `MUSE_EXPERIMENTAL_ACP=on` set for the chat only, shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
 - **Mistral Vibe** runs on Windows, though its makers support Linux and macOS first.
 - **CodeBuddy Code** asks at sign-in whether to use its China or international site.
 - Settings → Agents shows whether Claude Code, Codex, Grok Build and Antigravity are installed and signed in; under **Other agents** it shows only whether each program is found. Oyakata never runs a sign-in for you; run the command above in a terminal.

@@ -39,6 +39,12 @@ test('Qwen Code signs in through its own terminal command', () => {
   assert.equal(setupLine('qwen', 'sign-in', 'win32', 'qwen'), 'qwen')
 })
 
+test('Muse Code installs with its makers\' script and signs in by running muse', () => {
+  assert.match(setupLine('muse', 'install', 'win32', 'muse') ?? '', /dev\.meta\.ai\/install\.ps1/)
+  assert.match(setupLine('muse', 'install', 'darwin', 'muse') ?? '', /dev\.meta\.ai\/install\.sh/)
+  assert.equal(setupLine('muse', 'sign-in', 'win32', 'muse'), 'muse')
+})
+
 test('OpenCode offers terminal sign-in once installed', () => {
   assert.equal(setupLine('opencode', 'install', 'win32', 'opencode'), null)
   assert.equal(setupLine('opencode', 'sign-in', 'win32', 'opencode'), 'opencode auth login')
