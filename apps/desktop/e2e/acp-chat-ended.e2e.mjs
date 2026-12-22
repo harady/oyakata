@@ -112,10 +112,14 @@ try {
   check('and nothing waits as still being sent', await until(async () => (await page.locator('.chat-sent').count()) === 0))
 
   // A window opened later shows it too.
-  const opened = app.waitForEvent('window')
   await page.locator('.workbench', { hasText: 'Docs' }).first().click()
-  await page.evaluate(() => window.oyakata.openWindow('wb'))
-  const later = await opened
+  // Until the app has heard that this window left the workbench, opening it only brings this window forward.
+  await until(async () => {
+    if (app.windows().length < 2) await page.evaluate(() => window.oyakata.openWindow('wb'))
+    return until(async () => app.windows().length > 1, 2_000)
+  })
+  const later = app.windows().find((w) => w !== page)
+  check('the workbench opens in a second window', !!later)
   check('a window opened later shows the conversation', await until(async () => whole(await chatOf(later)) && (await chatOf(later)).includes('Got it: hello')), await later.locator('.pane').first().innerText().catch(() => ''))
 
   // Started again, it loads the conversation.
