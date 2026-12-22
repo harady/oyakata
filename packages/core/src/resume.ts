@@ -16,23 +16,27 @@
 
 import type { AppState, Session, VendorId } from './index.ts'
 import { isCustomAgentId, vendorById } from './index.ts'
-import { vendorSupports } from './vendorAbilities.ts'
+import { vendorAbilities, vendorSupports } from './vendorAbilities.ts'
 import { launchOptionArgs, startLaunchOptions } from './launch.ts'
 import type { AgentHookEvent } from './status.ts'
 
-/** Most agents use UUIDs. Check the format before using an ID on the command line. */
+/** A UUID, the form of an ID that goes on a command line. */
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export function isValidVendorSessionId(id: unknown): id is string {
   return typeof id === 'string' && SESSION_ID.test(id)
 }
 
-/** The conversation ID in saved sessions and ACP requests. Other vendors use UUIDs. */
+const PLAIN_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/
+
+/** The conversation ID in saved sessions and ACP requests. */
 export function isSessionConversationId(vendor: VendorId, id: unknown): id is string {
   if (vendor === 'opencode') return typeof id === 'string' && /^ses_[A-Za-z0-9]{1,100}$/.test(id)
-  // An agent added in the settings names its sessions as it likes: kept when it is one plain word.
-  if (isCustomAgentId(vendor)) return typeof id === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(id)
-  return isValidVendorSessionId(id)
+  // Agents the app resumes or reads by ID on their own terms use UUIDs.
+  if (!isCustomAgentId(vendor) && vendorAbilities(vendor)) return isValidVendorSessionId(id)
+  // The others only get it back over ACP and name their sessions as they like (Kimi Code
+  // `session_<uuid>`, goose `20260101_1`): kept when it is one plain word.
+  return typeof id === 'string' && PLAIN_ID.test(id)
 }
 
 export function canResume(vendor: VendorId): boolean {
