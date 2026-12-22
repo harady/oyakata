@@ -11,6 +11,7 @@ import { splitAgyModel, type LaunchOptions } from './launch.ts'
 
 /** How each vendor's CLI is started as an ACP agent, with the options chosen for the session. */
 const ACP_COMMANDS: Partial<Record<VendorId, (options?: LaunchOptions) => string[]>> = {
+  copilot: () => ['--acp'],
   opencode: () => ['acp'],
   // Kimi Code CLI: `kimi acp` runs it as an ACP agent over stdio, as editors start it.
   kimi: () => ['acp'],
@@ -55,6 +56,7 @@ export function acpSessionMode(vendor: VendorId, permission?: string): string | 
 
 /** What a chat says when its agent asks for a sign-in first (ACP's `auth_required`): the agent's own command that signs in. */
 const ACP_SIGN_IN: Partial<Record<VendorId, string>> = {
+  copilot: 'GitHub Copilot is not signed in. Run copilot login in a terminal, then try again.',
   opencode: 'OpenCode is not signed in. Run opencode auth login in a terminal, then try again.',
   kimi: 'Kimi Code is not signed in. Run kimi login in a terminal, then try again.',
   antigravity: 'Antigravity is not signed in. Run agy in a terminal and sign in, then try again.',
@@ -199,6 +201,7 @@ export function acpLiveModes(vendor: VendorId): readonly string[] {
 
 /** The permission modes a chat of an ACP agent can really carry; one not listed here carries any. */
 const ACP_PERMISSIONS: Partial<Record<VendorId, readonly string[]>> = {
+  copilot: [], // Keep the CLI’s own approval policy.
   opencode: [], // Its primary agents are advertised at runtime, independently of permissions.
   kimi: [], // It keeps its own approval policy; a request is answered in the chat.
   // Never asking is its flag, the others a session mode (acpSessionMode); it also asks by default.
