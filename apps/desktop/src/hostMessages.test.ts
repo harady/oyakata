@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { MessageReader } from './shared/pipeMessages.ts'
+import { MessageReader, WRITE_CHARS, writePieces } from './shared/pipeMessages.ts'
 
 // (hostProtocol.ts cannot be loaded here: lines are made as its messageLine makes them.)
 const lineOf = (message: unknown): string => `${JSON.stringify(message)}\n`
@@ -43,4 +43,19 @@ test("a terminal's whole output sent again, in small pieces, comes out as it was
   assert.equal(read.length, 1)
   assert.equal((read[0] as { data: string }).data, output)
   assert.equal(reader.pending, 0)
+})
+
+test('what is written to a session goes in pieces the host takes, and comes out as it was', () => {
+  assert.deepEqual(writePieces('hello\n'), ['hello\n'])
+  assert.deepEqual(writePieces(''), [''])
+  // No piece ends inside a character, wherever the cut would fall.
+  for (const text of ['ab😀cd😀', '😀😀😀', 'a😀b']) {
+    for (const most of [1, 2, 3, 4]) assert.equal(writePieces(text, most).join(''), text)
+    for (const most of [2, 3, 4]) for (const piece of writePieces(text, most)) assert.ok(piece.length <= most && piece.isWellFormed(), JSON.stringify(piece))
+  }
+  // The host gives up a line longer than this (MAX_LINE in hostProtocol.ts, which cannot be loaded here).
+  const longest = 16 * 1024 * 1024
+  const pieces = writePieces('\x1b'.repeat(WRITE_CHARS + 1))
+  assert.equal(pieces.length, 2)
+  for (const piece of pieces) assert.ok(lineOf({ t: 'write', id: 's_1', data: piece }).length < longest)
 })
