@@ -373,6 +373,8 @@ export async function tick(now = Date.now()): Promise<void> {
     const decision = botWakeDecision({
       now,
       firstAt: Math.min(...[...kNow.inbox, ...owed].map((e) => e.at)),
+      // What the person asked for (an item taken up from its suggestion) does not wait as long.
+      ...(owed.length ? { urgentAt: Math.min(...owed.map((e) => e.at)) } : {}),
       wakes: wakesToday(kNow.wakes, now),
       allowed: wakesAllowedToday(bot.limits, kNow.extra, now),
       limits: bot.limits,

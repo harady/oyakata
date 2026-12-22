@@ -60,6 +60,20 @@ export function HistoryView(props: {
   const [loading, setLoading] = useState(false)
   const [open, setOpen] = useState<string | null>(null)
   const asked = useRef(0)
+  // Conversations whose text (not only the title) has the search word, from a search in the background.
+  const [bodies, setBodies] = useState<{ word: string; snippets: ReadonlyMap<string, string>; complete: boolean } | null>(null)
+  useEffect(() => {
+    const word = query.trim()
+    if (word.length < 2) { setBodies(null); return }
+    let live = true
+    const timer = setTimeout(() => {
+      void window.oyakata.searchPastConversations(word, vendors).then((r) => {
+        if (live) setBodies({ word, snippets: new Map(r.matches.map((m) => [m.file, m.snippet])), complete: r.complete })
+      })
+    }, 400)
+    return () => { live = false; clearTimeout(timer) }
+  }, [query, vendors, list])
+  const snippets = bodies && bodies.word === query.trim() ? bodies.snippets : null
   const load = useCallback(
     (fresh: boolean) => {
       const n = ++asked.current
@@ -76,10 +90,10 @@ export function HistoryView(props: {
   const foldersKey = folders === null ? '*' : folders.join('\n')
   const shown = useMemo(
     () => (list?.conversations ?? [])
-      .filter((c) => vendors.includes(c.vendor) && pastConversationIn(c, folders) && pastConversationMatches(c, query))
+      .filter((c) => vendors.includes(c.vendor) && pastConversationIn(c, folders) && (pastConversationMatches(c, query) || snippets?.has(c.file) === true))
       .sort((a, b) => b[sort] - a[sort]),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [list, foldersKey, query, sort, vendors],
+    [list, foldersKey, query, sort, vendors, snippets],
   )
   const now = Date.now()
   // Runs of scheduled tasks are one group of rows (a row a task), unless a search is looking for them.
@@ -106,6 +120,7 @@ export function HistoryView(props: {
       depth={depth}
       now={now}
       time={c[sort]}
+      snippet={pastConversationMatches(c, query) ? undefined : snippets?.get(c.file)}
       open={open === c.file}
       inApp={props.inApp.has(conversationKey(c.vendor, c.id))}
       onToggle={() => setOpen(open === c.file ? null : c.file)}
@@ -233,7 +248,7 @@ export function HistoryView(props: {
 }
 
 function HistoryRow(props: {
-  c: PastConversation; depth: number; now: number; time: number; open: boolean; inApp: boolean
+  c: PastConversation; depth: number; now: number; time: number; open: boolean; inApp: boolean; snippet?: string
   onToggle: () => void; onResume: (view?: 'terminal') => void; onDeleted: () => void; commandFor: (vendor: VendorId) => string
 }) {
   const { c } = props
@@ -274,6 +289,7 @@ function HistoryRow(props: {
           {meta}
           {props.inApp && <span className="history-in-app">{t('In the app')}</span>}
         </span>
+        {props.snippet && <span className="history-snippet">{props.snippet}</span>}
       </button>
       {props.open && <HistoryDetails c={c} inApp={props.inApp} onResume={props.onResume} />}
       {at && <HistoryMenu conversation={c} at={at} command={props.commandFor(c.vendor)} close={close}

@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { cancelBodySearch, searchBodies, searchConversationFile, snippetOf } from './main/historySearch.ts'
+
+const line = (role: string, text: string) => JSON.stringify({ type: role, message: { role, content: text } })
+
+function withFiles(body: (dir: string) => Promise<void>): Promise<void> {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-hist-search-'))
+  return body(dir).finally(() => rmSync(dir, { recursive: true, force: true }))
+}
+
+test('a word in the text of a conversation is found, with the words around it', () =>
+  withFiles(async (dir) => {
+    const file = join(dir, 'a.jsonl')
+    writeFileSync(file, [line('user', 'hello'), line('assistant', 'The Release Notes page is in docs/changes.md, as you asked.')].join('\n') + '\n')
+    const snippet = await searchConversationFile(file, 'release notes', () => false)
+    assert.ok(snippet?.includes('Release Notes page'))
+    assert.equal(await searchConversationFile(file, 'nothing like it', () => false), null)
+  }))
+
+test('a word that is only a field name is not a match', () =>
+  withFiles(async (dir) => {
+    const file = join(dir, 'a.jsonl')
+    writeFileSync(file, line('user', 'hello') + '\n')
+    assert.equal(await searchConversationFile(file, 'content', () => false), null)
+  }))
+
+test('Japanese text and a quoted word are found', () =>
+  withFiles(async (dir) => {
+    const file = join(dir, 'a.jsonl')
+    writeFileSync(file, line('user', '履歴の検索を直したい。"quoted word" もある') + '\n')
+    assert.ok(await searchConversationFile(file, '検索', () => false))
+    assert.ok(await searchConversationFile(file, '"quoted word"', () => false))
+  }))
+
+test('a line across two blocks is read whole', () =>
+  withFiles(async (dir) => {
+    const file = join(dir, 'a.jsonl')
+    const filler = line('user', 'x'.repeat(900_000))
+    const lines: string[] = []
+    for (let i = 0; i < 6; i++) lines.push(filler)
+    lines.push(line('assistant', 'the needle-word sits late in a big file'))
+    writeFileSync(file, lines.join('\n') + '\n')
+    assert.ok(await searchConversationFile(file, 'needle-word', () => false))
+  }))
+
+test('a search stops when told to, and a newer search stops the older', () =>
+  withFiles(async (dir) => {
+    const file = join(dir, 'a.jsonl')
+    writeFileSync(file, line('user', 'found me') + '\n')
+    assert.equal(await searchConversationFile(file, 'found me', () => true), null)
+    const result = searchBodies([file, file], 'found me')
+    cancelBodySearch()
+    const done = await result
+    assert.equal(done.complete, false)
+  }))
+
+test('files are searched in the order given and the matches keep it', () =>
+  withFiles(async (dir) => {
+    const a = join(dir, 'a.jsonl')
+    const b = join(dir, 'b.jsonl')
+    const c = join(dir, 'c.jsonl')
+    writeFileSync(a, line('user', 'alpha word') + '\n')
+    writeFileSync(b, line('user', 'beta') + '\n')
+    writeFileSync(c, line('user', 'gamma word') + '\n')
+    const { matches, complete } = await searchBodies([c, b, a], 'word')
+    assert.deepEqual(matches.map((m) => m.file), [c, a])
+    assert.equal(complete, true)
+  }))
+
+test('a snippet is short and marks what it cut', () => {
+  const text = 'a'.repeat(100) + ' target ' + 'b'.repeat(100)
+  const s = snippetOf(text, 'target')!
+  assert.ok(s.startsWith('…') && s.endsWith('…') && s.includes('target') && s.length < 110)
+})
