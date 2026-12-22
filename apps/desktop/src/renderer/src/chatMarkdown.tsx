@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
+import { remarkLineBreaks } from './remarkLineBreaks'
 import { fileLinkPosition, fileLinkTarget, isDrivePath, isNetworkPath, pathPieces, type FileLinkPosition } from '@oyakata/core'
 import { chatTerminal, LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
 import { ChatLocation } from './chatContexts'
@@ -305,7 +306,7 @@ function MessageTable({ children }: { children: ReactNode }) {
   )
 }
 
-const REMARK_PLUGINS = [remarkGfm, remarkMath, remarkFilePaths]
+const REMARK_PLUGINS = [remarkGfm, remarkMath, remarkLineBreaks, remarkFilePaths]
 
 /**
  * How many messages are kept read (see readMarkdown): those in view in about ten chats, with the
@@ -353,7 +354,7 @@ export const MessageText = memo(function MessageText(props: { text: string; quot
     drawn.current = true
   }, [])
   return (
-    <div className="md md-lines" data-quotable={props.quotable ? '' : undefined} data-chat-find-current={props.findCurrent ? '' : undefined}>
+    <div className="md" data-quotable={props.quotable ? '' : undefined} data-chat-find-current={props.findCurrent ? '' : undefined}>
       {props.streaming
         // The line break react-markdown puts between two blocks, between two parts too.
         ? streamingBlocks(props.text).map((block, i) => <Fragment key={i}>{i > 0 && '\n'}<StreamingBlock text={block} /></Fragment>)
