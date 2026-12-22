@@ -20,6 +20,7 @@ import { tempFolder } from './testData.mjs'
 
 loadAsBuilt()
 const { farCode, farId, prepareFar, FAR_NODE } = await import('../src/main/farParts.ts')
+const { farEnv, keepFarFilesOf, putFarFiles } = await import('../src/main/farSession.ts')
 
 const scripts = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'out', 'main')
 const ptyDir = join(scripts, 'far', 'node-pty')
@@ -161,6 +162,13 @@ async function checkWay(way, home, start) {
   check(`${way}: one that has it gets nothing again`, commands.length === 1, `${commands.length} commands`)
   check(`${way}: only its user can look into it`, (statSync(join(home, '.oyakata')).mode & 0o077) === 0)
 
+  const env = await farEnv(start)
+  check(`${way}: the environment is that of a shell the person types in`, env.PATH?.startsWith(`${home}/only-typed:`) && env.HOME === home && !env.SSH_CONNECTION && !env.TERM, JSON.stringify(env).slice(0, 500))
+  const folder = await putFarFiles(start, ready, 's1', { 'relay.sh': { text: '#!/bin/sh\necho relayed\n', run: true } })
+  check(`${way}: a session's own program is put there`, spawnSync(join(folder, 'relay.sh'), { encoding: 'utf8' }).stdout === 'relayed\n', folder)
+  await keepFarFilesOf(start, ready, [])
+  check(`${way}: and removed with the session`, !existsSync(folder))
+
   const first = connection(start, ready.connect)
   const hello = await first.hello()
   check(`${way}: the host starts and answers`, hello?.protocol === 1 && hello.fingerprint === ready.fingerprint, JSON.stringify(hello))
@@ -212,8 +220,10 @@ async function checkWay(way, home, start) {
 const homes = ['shell', 'ssh'].map((name) => {
   const home = join(root, `home ${name}`)
   mkdirSync(home)
-  // As sign-in scripts do, though they should not: bash reads this one when started over SSH.
-  writeFileSync(join(home, '.bashrc'), 'echo "Welcome!"\n')
+  // Prints words of its own, as such files do though they should not: bash reads it when started
+  // over SSH too. It adds a folder to PATH only for a shell someone types in, as Ubuntu's own does.
+  writeFileSync(join(home, '.bashrc'), 'echo "Welcome!"\ncase $- in *i*) ;; *) return;; esac\nPATH=$HOME/only-typed:$PATH\n')
+  writeFileSync(join(home, '.bash_profile'), '. ~/.bashrc\n')
   return home
 })
 await checkWay('through a shell', homes[0], throughShell(homes[0]))

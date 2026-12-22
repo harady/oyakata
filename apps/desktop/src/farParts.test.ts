@@ -158,6 +158,8 @@ test('a machine gets only what it does not have, and the program to connect with
   assert.deepEqual(ready, {
     connect: [`/home/me/.oyakata/host/${nodeFolder}/node`, `/home/me/.oyakata/host/${code.folder}/connect.js`, '0123456789abcdef'],
     fingerprint: code.fingerprint,
+    node: `/home/me/.oyakata/host/${nodeFolder}/node`,
+    data: '/home/me/.oyakata/data/0123456789abcdef',
   })
   assert.equal(far.commands.length, 2)
   assert.deepEqual(JSON.parse(taken), code.files)
