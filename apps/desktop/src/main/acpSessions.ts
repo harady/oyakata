@@ -71,7 +71,9 @@ interface AcpSession {
   /** A prompt is being answered (a turn is under way). */
   turn: boolean
   chat: AcpChat
-  /** The chat its agent left when it ended before, shown until this one has loaded the conversation: loading may fail. */
+  /** Whether `chat` is the conversation: not while a session to go on with is still loading it, which may fail halfway. */
+  loaded: boolean
+  /** The chat its agent left when it ended before, shown until this one has loaded. */
   before: readonly ChatItem[] | null
   /** The context the agent last said it had used. */
   context?: { used: number; size: number; percent: number }
@@ -176,6 +178,11 @@ export interface AcpCallbacks {
   onFailed: (message: string) => void
 }
 
+/** What a running session's chat shows; null while it loads one that nothing is left of. */
+function itemsOf(s: AcpSession): readonly ChatItem[] | null {
+  return s.loaded ? s.chat.items : s.before
+}
+
 /**
  * Sends the page's chat what changed: the items added, and those written again (a reply that grew)
  * as revisions; everything afresh only when the items cannot be followed (see acpChatChanges).
@@ -187,7 +194,7 @@ function tell(s: AcpSession): void {
 function tellNow(s: AcpSession): void {
   if (s.flush) clearTimeout(s.flush)
   s.flush = null
-  if (s.before) return
+  if (!s.loaded) return
   for (const w of s.watchers.values()) {
     // Nothing yet, and it may never open: what the page shows stays.
     if (!w.sent && !s.chat.items.length && !s.acpSessionId) continue
@@ -200,7 +207,7 @@ function tellNow(s: AcpSession): void {
 
 /** A session's ACP agent started: returns what to do with what it prints. */
 export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: AcpCallbacks): (data: string) => void {
-  const s: AcpSession = { p, lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), acpSessionId: null, queued: [], turn: false, chat: NEW_ACP_CHAT, before: (start.resume && endedChats.get(sessionId)) || null, watchers: new Map(), commands: [], onQueued: on.onQueued, flush: null, aside: null, askAside: () => Promise.resolve(null) }
+  const s: AcpSession = { p, lines: new JsonLineSplitter(), nextId: 1, answers: new Map(), acpSessionId: null, queued: [], turn: false, chat: NEW_ACP_CHAT, loaded: !start.resume && !start.fork, before: (start.resume && endedChats.get(sessionId)) || null, watchers: new Map(), commands: [], onQueued: on.onQueued, flush: null, aside: null, askAside: () => Promise.resolve(null) }
   for (const [key, send] of waitingWatchers.get(sessionId) ?? []) s.watchers.set(key, { send, sent: null })
   waitingWatchers.delete(sessionId)
   endedChats.delete(sessionId)
@@ -227,6 +234,11 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     }
   }
   const opened = (acpSessionId: string, result: unknown) => {
+    // A call its history left unfinished is not going on: nothing runs yet.
+    s.chat = acpChatStopped(s.chat)
+    s.loaded = true
+    s.before = null
+    tell(s)
     const listed = acpSelectOptions((result as { configOptions?: unknown } | null)?.configOptions)
     s.reportOptions?.(listed)
     // What the agent runs when told nothing (Antigravity's own default, which moves on its side):
@@ -234,9 +246,6 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     if (!start.resume && !start.fork) rememberAgentDefaults(start.vendor, acpOwnDefaults(start.vendor, listed, start.config))
     const go = () => {
       s.acpSessionId = acpSessionId
-      // A call its history left unfinished is not going on: nothing runs yet.
-      s.chat = acpChatStopped(s.chat)
-      s.before = null
       tell(s)
       on.onSession(acpSessionId)
       // The model and effort, told before any prompt (the agent reads its lines in order). An
@@ -412,8 +421,8 @@ export function acpEnded(sessionId: string, p: Terminal): void {
   if (s?.p !== p) return
   s.chat = acpChatStopped(s.chat)
   tellNow(s)
-  const left = s.before ?? s.chat.items
-  if (left.length) {
+  const left = itemsOf(s)
+  if (left?.length) {
     endedChats.delete(sessionId)
     endedChats.set(sessionId, left)
     if (endedChats.size > ENDED_CHATS) endedChats.delete(endedChats.keys().next().value!)
@@ -527,16 +536,16 @@ export function acpWatch(sessionId: string, key: string, send: ChatSend): boolea
     waitingWatchers.set(sessionId, waiting)
     return true
   }
-  const items = s.before ?? s.chat.items
-  send([...items], true, items.length)
-  s.watchers.set(key, { send, sent: s.before ? null : s.chat.items })
+  const items = itemsOf(s)
+  if (items) send([...items], true, items.length)
+  s.watchers.set(key, { send, sent: s.loaded ? s.chat.items : null })
   return true
 }
 
 /** The conversation of a chat run over ACP, as built while it ran (and replayed when it was loaded); null when it has not run. */
 export function acpChatItems(sessionId: string): readonly ChatItem[] | null {
   const s = sessions.get(sessionId)
-  return s?.before ?? s?.chat.items ?? endedChats.get(sessionId) ?? null
+  return s ? itemsOf(s) : (endedChats.get(sessionId) ?? null)
 }
 
 /** A window closed or loaded its page anew, which says nothing of the chats it followed. */

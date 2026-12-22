@@ -444,6 +444,7 @@ test('a restart that fails to load the conversation leaves the one shown, until 
 
   const refused = chat.start('acp-1')
   const second = chat.page('win-2')
+  refused.says('agent', 'Half')
   refused.answer({ error: { code: -32000, message: 'Authentication required' } })
   refused.end()
   assert.equal(refused.failures.length, 1)
@@ -473,11 +474,14 @@ test('a page that has gone follows no chat, and one whose chat was let go of get
   const [shown, before] = [stays.texts(), goes.times()]
   assert.deepEqual(shown, ['Old words.'])
 
-  // Refused, it has nothing to give: the page keeps what it shows.
+  // Refused partway, it has nothing whole to give: the page keeps what it shows.
   const refused = chat.start('acp-1')
+  refused.says('agent', 'Half')
+  assert.equal(acpChatItems('s_let_go'), null)
   refused.answer({ error: { code: -32000, message: 'Authentication required' } })
   refused.end()
   assert.deepEqual(stays.texts(), ['Old words.'])
+  assert.equal(acpChatItems('s_let_go'), null)
 
   const loaded = chat.start('acp-1')
   const live = chat.page('win-3')
