@@ -4,7 +4,7 @@
 
 import { open } from 'node:fs/promises'
 import { StringDecoder } from 'node:string_decoder'
-import { BODY_MATCH_MAX, BODY_SEARCH_SECONDS } from '../shared/api'
+import { BODY_MATCH_MAX, BODY_SEARCH_SECONDS } from '../shared/api.ts'
 
 const BLOCK = 4 * 1024 * 1024
 /** A line longer than this (an image, a huge tool result) is passed over. */
