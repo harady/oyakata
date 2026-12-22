@@ -138,7 +138,7 @@ export const common: Readonly<Record<string, string>> = {
   'New worktree': '新規ワークツリー',
   'Pull request': 'プルリクエスト',
   'Enter a pull request number (#42) or URL.': 'プルリクエストの番号（#42）か URL を入れてください。',
-  'The GitHub request failed.': 'GitHub からデータを取得できませんでした。',
+  'The GitHub request failed.': 'GitHub からデータを取得できませんでした。接続を確かめて、もう一度お試しください。',
   weekly: '週間',
   usage: '利用',
   'Open on GitHub': 'GitHub で開く',
