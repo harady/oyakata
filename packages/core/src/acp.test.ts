@@ -26,6 +26,7 @@ import {
   parseAcpLine,
   usesAcp,
   acpSignInWords,
+  acpCommandLine,
   signInCommand,
   type AcpEvent,
 } from './index.ts'
@@ -137,6 +138,13 @@ test('what the app sends', () => {
     { type: 'text', text: 'Look' },
   ])
   assert.deepEqual(JSON.parse(acpCancelLine('s-1')), { jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: 's-1' } })
+})
+
+test('Droid: how it starts, with its own updates off, and how to sign in', () => {
+  assert.deepEqual(acpCommandLine('droid', ''), { command: 'droid', args: ['exec', '--output-format', 'acp'], env: { DROID_DISABLE_AUTO_UPDATE: 'true', FACTORY_DROID_AUTO_UPDATE_ENABLED: 'false' } })
+  assert.equal(usesAcp({ vendor: 'droid', chatOnly: true }), true)
+  assert.equal(usesAcp({ vendor: 'droid' }), false)
+  assert.match(acpSignInWords('droid') ?? '', /droid in a terminal/)
 })
 
 test('which agents run over ACP, and how they start', () => {
