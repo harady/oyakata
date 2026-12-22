@@ -216,7 +216,7 @@ import { ImageViewer } from './imageViewer'
 import { MediaViewer } from './mediaViewer'
 import { RequestedChangeContext } from './requestedChange'
 import { ALL_FOLDERS, RightSidebar, sideWidth, toggleSide, toggleSideTab, useSide, type SideFolder } from './rightSidebar'
-import { useRepositoriesInside } from './appHooks/useRepositoriesInside'
+import { nameInside, useRepositoriesInside } from './appHooks/useRepositoriesInside'
 import { hasFileEdits, setEditorFinalNewline, setEditorFormatter } from './editorDocument'
 import { formattingChanges } from './editorFormat'
 import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
@@ -958,20 +958,22 @@ export function App() {
     const holding = [...new Set(state.sessions.flatMap((s) => viewableFolders(state.settings, s)))].filter((cwd) => cwd && (file.startsWith(`${lower(cwd)}\\`) || file.startsWith(`${lower(cwd)}/`)))
     return holding.sort((a, b) => b.length - a.length)[0] ?? null
   }
+  /** The repository a file is in, when the session's folder holds it and is in none: its changes are there. */
+  const repositoryOfFile = (path: string) => (repositoriesInside[folderOfFile(path) ?? ''] ?? []).find((repository) => isFolderIn(path, repository)) ?? null
   // (A file shown: the session's folder it is in.)
   const shownFolders = shownSession && !shownSession.draft && !folderGone(shownSession) ? viewableFolders(state.settings, shownSession) : []
   const sideChoices: SideFolder[] = shownFolders.flatMap((path) => {
     const inside = repositoriesInside[path] ?? []
     return [
       { path, name: shownSession ? placeName(shownSession, path) : path, ...(inside.length ? { holds: true } : {}) },
-      ...inside.map((repository) => ({ path: repository, name: repository.slice(path.length).replace(/^[\\/]+/, '').replaceAll('\\', '/') })),
+      ...inside.map((repository) => ({ path: repository, name: nameInside(repository, path) })),
     ]
   })
   const sideChosen = shownSession ? sideFolders.get(shownSession.id) : undefined
   const chosenFolder = sideChoices.find((f) => f.path === sideChosen)?.path
   const shownFile = shownHere && isHtmlPreviewTab(shownHere) ? htmlPreviewPath(shownHere) : shownHere && isFileTab(shownHere) ? fileTabPath(shownHere) : null
   const sideFolder =
-    shownFile !== null ? (chosenFolder && isFolderIn(shownFile, chosenFolder) ? chosenFolder : folderOfFile(shownFile))
+    shownFile !== null ? ((side.tab === 'changes' ? repositoryOfFile(shownFile) : null) ?? folderOfFile(shownFile))
       : shownSession && !shownSession.draft && !folderGone(shownSession) ? (chosenFolder ?? shownSession.cwd) : null
   const sideStatus = shownSession ? (statuses[shownSession.id] ?? terminals.statusOf(shownSession.id)) : 'idle'
   const requestedChange = shownSession ? cliChanges.get(shownSession.id) : undefined

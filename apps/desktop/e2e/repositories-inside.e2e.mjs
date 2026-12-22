@@ -76,7 +76,22 @@ try {
   check('one alone, to commit there', await until(async () => (await choice.inputValue()) === api && (await side.getByRole('button', { name: 'Commit', exact: true }).count()) === 1), await side.innerText())
   await side.locator('.changes-name', { hasText: 'server.js' }).click()
   await side.getByRole('button', { name: 'Open file', exact: true }).click()
-  check('a file opened from it leaves it shown', await until(async () => (await page.locator('.file-view, .cm-editor').count()) > 0 && (await choice.inputValue()) === api), await side.innerText())
+  check('a file opened from it leaves its changes shown', await until(async () => (await page.locator('.cm-editor').count()) > 0 && (await side.locator('.right-side-folder').innerText()).trim() === 'api' && (await side.locator('.changes-name', { hasText: 'server.js' }).count()) === 1), await side.innerText())
+  await side.getByRole('tab', { name: 'Files' }).click()
+  check('and its files those of the whole folder', await until(async () => (await side.getByText('notes.txt').count()) === 1), await side.innerText())
+
+  // A new worktree cannot be made for such a folder: the page says why, and leads to a repository.
+  await page.locator('.sidebar .project-head', { hasText: 'shop' }).hover()
+  await page.getByRole('button', { name: 'New session in shop', exact: true }).click()
+  const chip = page.locator('.new-page .worktree-chip')
+  await until(() => chip.isEnabled())
+  await chip.click()
+  check('the worktree menu says why there is none', await until(async () => /shop is in no git repository/.test(await page.locator('.worktree-elsewhere').innerText())))
+  await captureWindow(app, join(shotsDir, 'repositories-inside-worktree.png'))
+  await page.getByRole('menuitem', { name: /^web/ }).or(page.getByRole('menuitemradio', { name: /^web/ })).click()
+  await until(async () => (await chip.isEnabled()) && !(await page.locator('.worktree-elsewhere').count()))
+  await chip.click()
+  check('in the repository chosen there is one', await until(async () => (await page.getByRole('menuitemradio', { name: /^New worktree/ }).count()) === 1))
 } finally {
   check('the app closes by itself', await closeApp(app, 'run'))
 }

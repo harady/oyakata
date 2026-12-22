@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react'
 
 const NONE: Readonly<Record<string, string[]>> = {}
 
+/** What a repository in a folder is shown as: where it is in the folder. */
+export const nameInside = (repository: string, folder: string) => repository.slice(folder.length).replace(/^[\\/]+/, '').replaceAll('\\', '/')
+
 /**
  * The repositories in those of `folders` that are in none themselves, by the folder: looked for while
  * the side panel is open, and again when the agent starts or ends a turn, as it may have made one.

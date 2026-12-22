@@ -4,6 +4,7 @@
 import { access, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { folderOk, noteRepositoriesInside } from './changes'
+import { isLocalPath } from './pathChecks'
 import { git } from './worktrees'
 
 /** With more than these, a folder is a place that holds projects (a home folder), not one project. */
@@ -42,13 +43,13 @@ export async function findRepositoriesInside(folder: string): Promise<string[]> 
   return found
 }
 
-/** The same for each of these folders that the side panel may show; those with none are left out. */
+/** The same for each of these folders; those with none are left out. In a session's folder, the changes of what was found can then be read. */
 export async function repositoriesInside(folders: unknown): Promise<Record<string, string[]>> {
   const found: Record<string, string[]> = {}
   for (const folder of Array.isArray(folders) ? folders.slice(0, 50) : []) {
-    if (!folderOk(folder)) continue
+    if (!isLocalPath(folder)) continue
     const inside = await findRepositoriesInside(folder)
-    noteRepositoriesInside(folder, inside)
+    if (folderOk(folder)) noteRepositoriesInside(folder, inside)
     if (inside.length) found[folder] = inside
   }
   return found

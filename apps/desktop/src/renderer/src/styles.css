@@ -1304,6 +1304,7 @@ button.p-branch:hover { text-decoration: underline; }
 .workbench-list li.project-drop-after { box-shadow: inset 0 -2px var(--focus); }
 .wb-sessions .sessions { margin: 0 0 2px; }
 .wb-edit { flex: 1; min-width: 0; border: 1px solid var(--focus); border-radius: 6px; padding: 4px 7px; background: var(--field); }
+.worktree-elsewhere { max-width: 320px; margin: 6px 8px; }
 .menu-heading { margin: 4px 8px 2px; font-size: 11px; font-weight: 700; color: var(--muted); }
 /* A new worktree's name and the branch it starts from, in the worktree menu. */
 .worktree-choice { display: flex; flex-direction: column; gap: 4px; margin: 2px 8px 6px 28px; font-size: 12px; }
