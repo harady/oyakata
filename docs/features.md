@@ -243,7 +243,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 - An agent can use `oyakata item` to record a goal and track its progress. Open **Items** in the sidebar to see questions, linked sessions and a log for each item.
 - Answer an item's question in **Items** or **Your turn**. Choose an option or write your own answer to send it to the session that asked. A new question also sends the computer's notification, sound or phone alert a session that needs you does, unless **Your turn** is open in front or the project is muted; clicking it opens **Your turn**.
-- Choose an open item's **Owner** to move it to another bot or take it yourself. Its links, question and log stay; a bot it moves to is woken for it within its limits, and an answer to its open question goes to that bot.
+- Choose an open item's **Owner** to move it to another bot or take it yourself. Its links, question and log stay; a bot it moves to is woken for it within its limits, and an answer to its open question goes to that bot. Taking an item yourself drops its open question.
 - `oyakata session new --item <n>` links a new session to the item. Closed items remain available for reference.
 
 ## Bots

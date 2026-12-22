@@ -268,14 +268,20 @@ export function changeItem(items: readonly Item[], n: number, change: ItemChange
     if (same) return refuse(`item ${n} is ${change.name}’s already`)
     // Its state, links and question stay; a bot it goes to is owed the news of it.
     const { owed: _owed, moved: _moved, ...kept } = was
+    // An open question goes with it only where its answer can reach the new owner. Else it is dropped
+    // (kept in the log): answered, it would go back to the one told to leave the item.
+    const { ask: open, ...rest } = kept
+    const goes = open && change.to !== 'person' && change.askTo ? { ...open, by: change.askTo } : undefined
     const item: Item = {
-      ...kept,
+      ...rest,
       owner: change.to,
+      ...(goes ? { ask: goes } : {}),
+      ...(open && !goes ? { state: 'active' as const } : {}),
       ...(change.to !== 'person' ? { owed: now, moved: true as const } : {}),
-      ...(kept.ask && change.askTo ? { ask: { ...kept.ask, by: change.askTo } } : {}),
     }
     const next = [...items]
-    next[index] = logged(item, actor, `Moved to ${change.name}`, now)
+    const at = logged(item, actor, `Moved to ${change.name}`, now)
+    next[index] = open && !goes ? logged(at, actor, `The open question was dropped: ${open.question}`, now) : at
     return { ok: true, items: next, item: next[index]!, said: `Item ${n} moved to ${change.name}` }
   }
   if (change.kind === 'answer' && actor !== 'person') return refuse('only the person answers an item’s question')

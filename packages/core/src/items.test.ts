@@ -281,6 +281,12 @@ test('the person moves an item to a bot or to themselves: its state, links and q
   assert.equal(moved.log.at(-1)?.what, 'Moved to Shop')
   assert.deepEqual(parseItem(JSON.parse(JSON.stringify(moved))), moved)
   assert.match(refusal(items, 1, { kind: 'assign', to: { bot: 'bot_b' }, name: 'Shop' }, 'person'), /already/)
+  // To the person, or to a bot with no conversation to answer in, the question is dropped: no answer goes to the old bot.
+  for (const to of ['person', { bot: 'bot_c' }] as const) {
+    const gone = run(items, 1, { kind: 'assign', to, name: 'Other' }, 'person')[0]!
+    assert.deepEqual([gone.state, gone.ask], ['active', undefined])
+    assert.equal(gone.log.at(-1)?.what, 'The open question was dropped: Ship it?')
+  }
   items = run(items, 1, { kind: 'assign', to: 'person', name: 'the person' }, 'person')
   assert.deepEqual([items[0]!.owner, items[0]!.owed, items[0]!.moved], ['person', undefined, undefined])
   items = run(items, 1, { kind: 'cancel', reason: 'No need' }, 'person')
