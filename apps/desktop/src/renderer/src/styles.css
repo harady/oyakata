@@ -1206,6 +1206,9 @@ button.p-branch:hover { text-decoration: underline; }
 .chip-note { font-size: 11px; color: var(--muted); white-space: nowrap; align-self: center; }
 .options-menu { position: fixed; z-index: 50; width: 260px; max-width: calc(100vw - 16px); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 4px; box-shadow: 0 8px 28px var(--shadow); }
 .options-menu.scrolls { overflow-y: auto; }
+/* Fixed rows stay; the list between them scrolls, so a submenu is never clipped. */
+.options-menu.fits > .menu-list { max-height: calc(var(--room) - 10px); }
+.menu-scroll { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; }
 .options-menu.submenu { position: absolute; right: calc(100% + 6px); bottom: -4px; width: 220px; }
 .submenu-anchor { position: relative; }
 /* A list beside its item (right-click menus): to the right, or to the left when the screen's edge is near. */

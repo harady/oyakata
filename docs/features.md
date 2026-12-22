@@ -64,6 +64,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - If a turn fails, unsent messages stay in the queue. Choose **Resume** to send them or let the next successful turn release them.
 - Use `/goal` in a Claude Code or Codex chat to keep the agent working toward a goal across turns. Edit or clear the goal above the message box, or pause and resume it in Codex.
 - Use the controls at the bottom of the pane to change the model, effort or permission mode. For Codex models with speed options, choose one under **Speed**.
+- The model menu lists the newest model of each family and keeps older ones under **Other model**. It scrolls inside a short window.
 - Codex's **∞ persistent** effort can keep it working for hours and use a large share of your allowance.
 - In a Claude Code chat without a terminal, choose **＋ → Add working folder…** to let it work in another folder. The folder stays added until the session's agent is restarted.
 - The context ring shows how much of the context window is in use. In Claude Code and Codex you can also compact the conversation from its menu.
