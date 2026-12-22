@@ -157,6 +157,15 @@ export function PlusIcon() {
   )
 }
 
+/** A small arrow, down to show more and up to show less, drawn like the plus. */
+export function ArrowIcon(props: { up?: boolean }) {
+  return (
+    <svg className="more-arrow" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+      <path d={props.up ? 'M2 6.5 5 3.5l3 3' : 'M2 3.5l3 3 3-3'} fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
 /** A clock: the scheduled tasks' mark, in the sidebar and on their page's tab. */
 export function ClockIcon(props: { className?: string }) {
   return (

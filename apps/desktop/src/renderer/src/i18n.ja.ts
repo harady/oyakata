@@ -319,7 +319,7 @@ export const ja: Readonly<Record<string, string>> = {
   Approved: '承認済み',
   'Not approved': '却下',
   'Show more': 'もっと見る',
-  'Show less': '閉じる',
+  'Show less': '表示を減らす',
   'Message from {name}': '{name} からのメッセージ',
   'sent a message': 'から',
   'Handoff from {name}': '{name} からの引き継ぎ',

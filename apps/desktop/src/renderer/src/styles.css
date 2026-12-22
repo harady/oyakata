@@ -240,7 +240,9 @@ button { cursor: pointer; }
 .sessions li { display: flex; align-items: stretch; gap: 2px; border-radius: 8px; }
 .sessions li:hover { background: var(--panel); }
 .sessions li.more-sessions:hover { background: transparent; }
-.more-sessions button { border: 0; background: transparent; color: var(--muted); font-size: 12px; padding: 2px 6px 2px 22px; border-radius: 8px; cursor: pointer; }
+.more-sessions button { border: 0; background: transparent; color: var(--muted); font-size: 12px; padding: 2px 6px 2px 22px; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.more-sessions button + button { padding-left: 6px; }
+.more-sessions .more-arrow { flex: none; }
 .more-sessions button:hover { color: var(--ink); text-decoration: underline; }
 .sessions li.started-here { margin-left: calc(var(--depth, 1) * 14px); }
 .session { flex: 1; min-width: 0; text-align: left; border: 0; background: transparent; border-radius: 8px; padding: 5px 6px; display: flex; align-items: center; gap: 6px; }
