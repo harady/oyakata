@@ -136,9 +136,9 @@ try {
   const { page } = second
   const status = (title) => page.locator('.sidebar .session', { hasText: title }).first().locator('.status').getAttribute('title')
   // Found by the app, and not shown yet, their agents end.
-  await until(async () => (await status('In a terminal')) !== 'Not started' && (await status('As a chat')) !== 'Not started')
+  check('the app finds both running', await until(async () => await page.evaluate(async () => (await window.oyakata.adoptable('s_terminal')) && (await window.oyakata.adoptable('s_chat')))))
   for (const kind of ['terminal', 'chat']) writeFileSync(join(folders[kind], 'end1'), '')
-  await until(() => !alive(runs('terminal')[0]) && !alive(runs('chat')[0]))
+  check('both end before they are shown', await until(() => !alive(runs('terminal')[0]) && !alive(runs('chat')[0])))
   await sleep(500)
 
   const again = async (bench, kind) => {

@@ -205,17 +205,35 @@ const lastStatusLines = new Map<string, unknown>()
  * closed while the host runs leaves its last reports behind.
  */
 function forget(id: string): void {
+  startingPipes.delete(id)
   terminals.delete(id)
   lastEvents.delete(id)
   lastStatusLines.delete(id)
 }
 
 /**
+ * The start of a pipe asked for last under each ID, until its program has started: it is listed only
+ * then, and another start may be asked for meanwhile. One no longer here has been overtaken.
+ */
+const startingPipes = new Map<string, number>()
+
+/**
  * A new process starts under this ID: what the last one reported is not its, nor is it one the
  * client has still to take up, as the last one may have been. The client asked for it, so its
  * output goes there from the start.
+ *
+ * One still running under the ID ends: a start answered so late that the app had given it up, say,
+ * and asked again. Left, it would run on unseen beside the new one, in the same conversation.
  */
 function startsAnew(id: string): void {
+  startingPipes.delete(id)
+  const last = terminals.get(id)
+  terminals.delete(id)
+  try {
+    last?.p.kill()
+  } catch {
+    // Ended already.
+  }
   lastEvents.delete(id)
   lastStatusLines.delete(id)
   notTakenUp.delete(id)
@@ -411,6 +429,7 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
  * the end of it is kept, and told with its end when it fails, to say why.
  */
 function spawnPipe(id: string, rid: number, spawn: HostSpawn): void {
+  startingPipes.set(id, rid)
   let child: ReturnType<typeof spawnHidden>
   try {
     child = startAsSession(() =>
@@ -424,6 +443,7 @@ function spawnPipe(id: string, rid: number, spawn: HostSpawn): void {
     )
     keptToCores(child.pid)
   } catch (err) {
+    startingPipes.delete(id)
     send({ t: 'spawned', rid, ok: false, error: err instanceof Error ? err.message : String(err) })
     return
   }
@@ -432,6 +452,14 @@ function spawnPipe(id: string, rid: number, spawn: HostSpawn): void {
     child.once('error', () => resolve(null))
   })
   void started.then((pid) => {
+    const overtaken = startingPipes.get(id) !== rid
+    if (!overtaken) startingPipes.delete(id)
+    // Asked for again, or to end, before it had started: the one asked for last is the session's.
+    if (overtaken && pid !== null) {
+      killTreesSync([pid])
+      send({ t: 'spawned', rid, ok: false, error: 'Started again before it had started' })
+      return
+    }
     if (pid === null) {
       send({ t: 'spawned', rid, ok: false, error: `Could not start ${spawn.file}` })
       return
