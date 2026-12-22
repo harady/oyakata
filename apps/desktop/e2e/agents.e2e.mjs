@@ -89,7 +89,7 @@ try {
   writeFileSync(join(bin, 'oyakata-muse-standin'), '#!/bin/sh\n', { mode: 0o755 })
   await next.getByRole('button', { name: 'Check again' }).click()
   check('installed since, it is found at once, not left as not installed', await agents.getByRole('radio', { name: /Muse Code/ }).waitFor({ timeout: 20000 }).then(() => true, () => false))
-  check('with no note that it is missing', await next.getByText('is not installed here.').count() === 0)
+  check('with no note that it is missing', await next.getByText('is not installed here.').waitFor({ state: 'detached', timeout: 20000 }).then(() => true, () => false))
   await shot('agents-1b-other-agent-chosen.png')
   // One with an official install line and guide: choosing it offers both (the button only types the command).
   const aider = others.locator('li', { hasText: 'Aider' })
@@ -124,10 +124,10 @@ try {
   const row = (name) => fold.locator('.agent-row', { hasText: name })
   check('settings list the other agents, each with its command', (await row('GitHub Copilot').locator('input:not([type=checkbox])').inputValue()).includes('fake-copilot'))
   check('saying which are found', await row('GitHub Copilot').getByText('Found').waitFor({ timeout: 20000 }).then(() => true, () => false))
-  check('and which are not', (await row('Muse Code').textContent()).includes('Not installed'))
+  check('and which are not', (await row('Pi').textContent()).includes('Not installed'))
   const env = row('GitHub Copilot').locator('details.agent-env')
   check('its variables are shown, unfolded once set', (await env.getAttribute('open')) !== null && (await env.locator('textarea').inputValue()).startsWith('GREETING=hello-from-settings'))
-  check('an agent with none keeps them folded', (await row('Muse Code').locator('details.agent-env').getAttribute('open')) === null)
+  check('an agent with none keeps them folded', (await row('Pi').locator('details.agent-env').getAttribute('open')) === null)
   await shot('agents-2-settings.png')
 
   // An agent of one's own: a name and a command (the stand-in again), found like the others.
