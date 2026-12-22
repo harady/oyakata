@@ -59,7 +59,9 @@ const AGY_ID = '44444444-2222-4333-8444-555555555555'
 const agyLogs = join(agyHome, 'brain', AGY_ID, '.system_generated', 'logs')
 mkdirSync(agyLogs, { recursive: true })
 mkdirSync(join(agyHome, 'cache'), { recursive: true })
-writeFileSync(join(agyLogs, 'transcript.jsonl'), JSON.stringify({ step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: ago(2 * HOUR), model: 'gemini-4-hydrogen-high', input_tokens: 10, cache_read_tokens: 90, output_tokens: 5 }) + '\n')
+writeFileSync(join(agyLogs, 'transcript.jsonl'), JSON.stringify({ step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: ago(2 * HOUR), model: 'gemini-4-hydrogen-high', input_tokens: 10, cache_read_tokens: 90, output_tokens: 5 }) + '\n' +
+  // A checkpoint keeps tokens but names no model.
+  JSON.stringify({ step_index: 2, source: 'MODEL', type: 'CHECKPOINT', created_at: ago(2 * HOUR), input_tokens: 15, cache_read_tokens: 0, output_tokens: 5 }) + '\n')
 writeFileSync(join(agyHome, 'cache', 'conversation_metadata.json'), JSON.stringify({ conversations: { [AGY_ID]: { summary: { ID: AGY_ID, Title: 'A plan', WorkspaceURIs: [pathToFileURL(work('web')).href], AppDataDir: 'antigravity-cli' } } } }))
 
 const fixture = join(userData, 'usage-fixture.json')
@@ -134,7 +136,7 @@ try {
   let rows = await rowsOf(dialog)
   check(
     'by session: named after its session (its subagent in it), a conversation with none by its folder, one with no price last',
-    JSON.stringify(rows) === JSON.stringify(['Search rebuild frontend |  | $70 | 3.5M | 1 h ago', 'api |  | $20 | 2M | 30 min ago', 'docs | Not in the total or the share | No price | 1K | 3 h ago', 'web | Not in the total or the share | Price not published | 105 | 2 h ago']),
+    JSON.stringify(rows) === JSON.stringify(['Search rebuild frontend |  | $70 | 3.5M | 1 h ago', 'api |  | $20 | 2M | 30 min ago', 'docs | Not in the total or the share | No price | 1K | 3 h ago', 'web | Not in the total or the share | Price not published | 125 | 2 h ago']),
     JSON.stringify(rows),
   )
   check('the total is of those with a price', (await dialog.locator('.usage-breakdown-total').textContent()) === 'Total $90 estimated API cost')
@@ -154,7 +156,7 @@ try {
   check('by project folder', rows.map((r) => r.split(' | ')[0] + ' ' + r.split(' | ')[2]).join(', ') === 'frontend $70, api $20, docs No price, web Price not published', JSON.stringify(rows))
   await dialog.getByRole('button', { name: 'Model' }).click()
   rows = await rowsOf(dialog)
-  check('by model', rows.map((r) => r.split(' | ')[0] + ' ' + r.split(' | ')[2]).join(', ') === 'claude-opus-5-5 $70, gpt-6.2-sol $20, some-new-model No price, gemini-4-hydrogen-high Price not published', JSON.stringify(rows))
+  check('by model', rows.map((r) => r.split(' | ')[0] + ' ' + r.split(' | ')[2]).join(', ') === 'claude-opus-5-5 $70, gpt-6.2-sol $20, some-new-model No price, gemini-4-hydrogen-high Price not published, Model not recorded Price not published', JSON.stringify(rows))
   await dialog.getByRole('button', { name: 'Session' }).click()
 
   await dialog.getByRole('row', { name: /Search rebuild/ }).click()

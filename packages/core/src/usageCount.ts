@@ -77,7 +77,7 @@ export function claudeUsageLine(line: string): { id: string; request: UsageReque
   const message = o?.message
   const u = message?.usage
   if (o.type !== 'assistant' || !u || typeof u !== 'object') return undefined
-  const model = typeof message.model === 'string' && message.model ? message.model : '?'
+  const model = typeof message.model === 'string' && message.model ? message.model : ''
   if (model === '<synthetic>') return undefined
   const id = [message.id, o.requestId, o.uuid].find((v): v is string => typeof v === 'string' && v.length > 0)
   if (!id || typeof o.timestamp !== 'string') return undefined
@@ -140,7 +140,8 @@ export class AntigravityRecordCounter {
     // Written again from its start: a step seen is not counted twice.
     if (o.step_index <= this.step) return undefined
     this.step = o.step_index
-    const model = typeof o.model === 'string' && o.model ? o.model : '?'
+    // A CHECKPOINT step keeps tokens but no model: counted under no model, which the screen names.
+    const model = typeof o.model === 'string' && o.model ? o.model : ''
     return {
       at: o.created_at,
       model: ANTIGRAVITY_MODEL + model,
@@ -191,7 +192,7 @@ export class CodexRecordCounter {
     if (!last) return undefined
     const input = count(last.input_tokens)
     const cached = Math.min(input, count(last.cached_input_tokens))
-    const model = this.at.model ?? '?'
+    const model = this.at.model ?? ''
     const long = input > (CODEX_LONG_PROMPT[priceModel(model, CODEX_PRICES) ?? ''] ?? Infinity)
     return {
       at: o.timestamp,

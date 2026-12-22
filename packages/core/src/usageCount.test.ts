@@ -170,6 +170,15 @@ test('an Antigravity step is counted once, and never priced', () => {
   assert.equal(all(new AntigravityRecordCounter(c.lastStep()), [agyStep(3), agyStep(4)]).length, 1)
 })
 
+test('an Antigravity step that names no model is counted under no model', () => {
+  const checkpoint = JSON.stringify({ step_index: 2, source: 'MODEL', type: 'CHECKPOINT', created_at: '2026-12-20T10:01:00Z', input_tokens: 40, cache_read_tokens: 0, output_tokens: 8 })
+  const got = all(new AntigravityRecordCounter(), [agyStep(1), checkpoint])
+  assert.equal(got.length, 2)
+  assert.equal(usageModelName(got[1]!.model), '')
+  const { rows } = usageBreakdown([{ vendor: 'antigravity', id: 'g', models: { [got[1]!.model]: got[1]!.tokens } }], 'model')
+  assert.deepEqual(rows.map((r) => [r.label, r.tokens]), [['', 48]])
+})
+
 test('the breakdown says an Antigravity row has no published price, and keeps its models apart', () => {
   const conversations: UsageConversation[] = [
     { vendor: 'antigravity', id: 'g', cwd: '/work/api', models: { 'antigravity:claude-opus-5-5': out(1_000) } },

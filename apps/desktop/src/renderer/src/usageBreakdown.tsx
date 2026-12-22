@@ -185,7 +185,7 @@ export function UsageBreakdown(props: { onClose: () => void; onOpenSession: (id:
                 <span role="cell" className="usage-breakdown-name">
                   {r.vendor && <span className="usage-dot" aria-hidden="true" />}
                   <span>
-                    <span className="label" title={by === 'project' ? r.detail : undefined}>{r.label || t('Unknown folder')}</span>
+                    <span className="label" title={by === 'project' ? r.detail : undefined}>{r.label || (by === 'model' ? t('Model not recorded') : t('Unknown folder'))}</span>
                     {by === 'session' && r.detail && <span className="detail">{r.detail}</span>}
                   </span>
                 </span>
