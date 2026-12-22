@@ -313,7 +313,8 @@ class HostConnection {
     /** Whether it starts a shell after a terminal's first process (see HostSpawn.then); one of an earlier version does not. */
     readonly shellAfter: boolean,
     readonly reads: boolean,
-    private readonly onClose: () => void,
+    /** Told once it has closed, with the sessions whose terminals were not taken up yet. */
+    private readonly onClose: (untaken: string[]) => void,
   ) {
     for (const t of found) if (typeof t?.id === 'string' && typeof t.pid === 'number') this.found.set(t.id, t)
     // Told once the app has its listener on (it connects before it asks for anything).
@@ -493,11 +494,12 @@ class HostConnection {
     for (const done of [...this.reading.values()]) done(null)
     for (const terminal of this.running.values()) terminal.end(-1)
     this.running.clear()
+    const untaken = [...this.found.keys()]
     this.found.clear()
     // The prompts it held are let go with it: the agents ask in their own screens.
     for (const gone of this.prompts.values()) gone()
     this.prompts.clear()
-    this.onClose()
+    this.onClose(untaken)
     this.closedDone()
   }
 
@@ -753,12 +755,14 @@ function connectionOn(socket: Socket, hello: Extract<FromHost, { t: 'hello' }>):
   // The hooks' addresses are made from these: never in the log.
   hideInLog(hooks?.secret)
   hideInLog(hooks?.sharedKey)
-  const c = new HostConnection(socket, hello.terminals ?? [], hooks, hello.keepsStatus === true, hello.shellAfter === true, hello.reads === true, () => {
+  const c = new HostConnection(socket, hello.terminals ?? [], hooks, hello.keepsStatus === true, hello.shellAfter === true, hello.reads === true, (untaken) => {
     // A host the app ends or leaves is let go of first (see endHost and leaveSessionHost): this
     // one went by itself, and took its terminals with it.
     if (connection !== c) return
     connection = null
     console.warn('The session host stopped on its own')
+    // Those no window took up ended with it too: nothing else says so.
+    for (const id of untaken) foundStatusListener?.(id, { status: 'exited', source: 'none' })
   })
   // How its sessions share the computer, as the settings say now (see sessionCpu.ts).
   c.send({ t: 'cpu', ...cpuShare() })
