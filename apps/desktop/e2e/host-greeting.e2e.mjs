@@ -5,7 +5,8 @@
 //   pnpm build && node e2e/host-greeting.e2e.mjs
 //
 // The host is a stand-in, a process of its own: it answers the app's hello with its greeting and
-// the change of status in one piece, runs nothing, and ends when asked to.
+// the change of status in one piece, runs nothing (the shell in front stays starting), and ends when
+// asked to.
 import { _electron as electron } from 'playwright-core'
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -65,12 +66,15 @@ writeFileSync(
   JSON.stringify({
     version: 2,
     chosenPermissions: true,
-    activeWorkbenchId: 'wb_empty',
+    activeWorkbenchId: 'wb_front',
     workbenches: [
-      { id: 'wb_empty', name: 'Empty', layout: { kind: 'pane', id: 'p_1', sessionId: null } },
+      { id: 'wb_front', name: 'Front', layout: { kind: 'pane', id: 'p_1', sessionId: 's_front' } },
       { id: 'wb_behind', name: 'Behind', layout: { kind: 'pane', id: 'p_2', sessionId: 's_behind' } },
     ],
-    sessions: [{ id: 's_behind', vendor: 'claude', cwd: work, title: 'Not shown yet', createdAt: 1, view: 'terminal' }],
+    sessions: [
+      { id: 's_front', vendor: 'shell', cwd: work, title: 'In front', createdAt: 1 },
+      { id: 's_behind', vendor: 'claude', cwd: work, title: 'Not shown yet', createdAt: 2, view: 'terminal' },
+    ],
   }),
 )
 
