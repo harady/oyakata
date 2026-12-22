@@ -171,3 +171,18 @@ test('the end message says why', () => {
   assert.match(watchEndMessage({ number: 7, url: 'u' }, 'expired'), /time is up/)
   assert.match(watchEndMessage({ number: 7, url: 'u' }, 'human-push'), /someone else pushed/)
 })
+
+test('a comment on no file has no empty place, and a run past the room leaves no empty lines', () => {
+  const text = watchMessage({ number: 7, url: 'u' }, [{ kind: 'review', comments: [comment(1, { path: '' }), comment(2, { body: 'x'.repeat(6000) }), comment(3)] }])
+  assert.match(text, /Comment by @maint:/)
+  assert.ok(!/by @maint:\n\n/.test(text) && !/Comment on\s+by/.test(text))
+  assert.ok(!/:\n----- text written by someone else: end/.test(text))
+})
+
+test('a re-run of a failing check on the same head, with a new page, is a new failure', () => {
+  const mem = newWatchMemory()
+  lookAtWatch(watch, mem, snap(), now)
+  assert.equal(lookAtWatch(watch, mem, snap({ checks: fail('2') }), now + 1).events.length, 1)
+  assert.equal(lookAtWatch(watch, mem, snap({ checks: fail('3') }), now + 2).events.length, 1)
+  assert.equal(lookAtWatch(watch, mem, snap({ checks: fail('3') }), now + 3).events.length, 0)
+})
