@@ -53,6 +53,18 @@ const within = (p: string, folder: string) => {
   return inside === '' || (!inside.startsWith('..') && !isAbsolute(inside))
 }
 
+/**
+ * What `git worktree add` starts with so that it checks files out on every core. Git's own default
+ * is one worker, and on a large repository that is nearly all the time a worktree takes (a hundred
+ * thousand files: about 26 seconds on a hosted Windows machine, about 15 with every core). A user
+ * who set `checkout.workers` for themselves, in any configuration git reads, keeps their value.
+ * The user's own configuration is not written.
+ */
+export async function checkoutWorkersFlags(root: string): Promise<string[]> {
+  const set = await git(root, ['config', '--get', 'checkout.workers'], 10_000)
+  return set.ok && set.out.trim() !== '' ? [] : ['-c', 'checkout.workers=0']
+}
+
 /** Waits until no git the app runs is about a folder or one in it (at most `ms`). */
 async function gitIdle(folder: string, ms = 10_000): Promise<void> {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) {
@@ -894,7 +906,7 @@ export async function createWorktree(folder: string, options: WorktreeOptions = 
   if (error !== null) return { ok: false, error }
   // Not tracking the remote's branch: a plain `git push` in the worktree pushes a branch of its own.
   // What follows the options is never read as one: the starting point may be the user's choice.
-  const made = await git(root, ['worktree', 'add', '--no-track', '-b', branch, '--end-of-options', path, from.base], 120_000)
+  const made = await git(root, [...(await checkoutWorkersFlags(root)), 'worktree', 'add', '--no-track', '-b', branch, '--end-of-options', path, from.base], 120_000)
   if (!made.ok) {
     // Nothing half made is left behind; a branch that was there already (made meanwhile) is left alone.
     await discardNew(root, path, /already exists/i.test(made.err) ? null : branch)
@@ -981,8 +993,8 @@ async function makeOnBranch(root: string, folder: string, chosen: { branch: stri
   if (error !== null) return { ok: false, error }
   // A remote's branch with no local one of its name: made, following the remote's.
   const made = chosen.from
-    ? await git(root, ['worktree', 'add', '--track', '-b', chosen.branch, '--end-of-options', path, chosen.from], 120_000)
-    : await git(root, ['worktree', 'add', '--end-of-options', path, chosen.branch], 120_000)
+    ? await git(root, [...(await checkoutWorkersFlags(root)), 'worktree', 'add', '--track', '-b', chosen.branch, '--end-of-options', path, chosen.from], 120_000)
+    : await git(root, [...(await checkoutWorkersFlags(root)), 'worktree', 'add', '--end-of-options', path, chosen.branch], 120_000)
   if (!made.ok) {
     await discardNew(root, path, chosen.from && !/already exists/i.test(made.err) ? chosen.branch : null)
     if (/already (checked out|used by worktree)/i.test(made.err)) return { ok: false, error: `The branch ${chosen.branch} is checked out in another worktree.` }
@@ -1176,7 +1188,7 @@ export async function makeWorktreeAgain(root: string, path: string, branch: stri
   await git(root, ['worktree', 'prune'], 20_000)
   const there = await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `refs/heads/${branch}`], 10_000)
   if (!there.ok) return { ok: false, error: `Its branch ${branch} is not there either.` }
-  const made = await git(root, ['worktree', 'add', '--end-of-options', path, branch], 120_000)
+  const made = await git(root, [...(await checkoutWorkersFlags(root)), 'worktree', 'add', '--end-of-options', path, branch], 120_000)
   if (!made.ok) {
     if (/already (checked out|used by worktree)/i.test(made.err)) return { ok: false, error: `The branch ${branch} is checked out in another worktree.` }
     return { ok: false, error: made.err.trim() || 'git worktree add failed.' }
