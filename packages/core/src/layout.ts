@@ -275,6 +275,35 @@ export function moveTab(node: LayoutNode, sessionId: string, targetPaneId: strin
   return next
 }
 
+/** Where a tab is in a layout: its pane, its place among the pane's tabs, and whether it is shown and pinned. */
+export interface TabPlace {
+  paneId: string
+  index: number
+  shown: boolean
+  pinned: boolean
+}
+
+/** Where a session is held in a layout (see TabPlace), or null when it is in none of its panes. */
+export function tabPlace(node: LayoutNode, sessionId: string): TabPlace | null {
+  const p = paneHolding(node, sessionId)
+  if (!p) return null
+  return { paneId: p.id, index: tabsOf(p).indexOf(sessionId), shown: p.sessionId === sessionId, pinned: !!p.pinnedTabs?.includes(sessionId) }
+}
+
+/**
+ * Puts a session back where it was (see tabPlace): in its pane at its place, shown and pinned as it
+ * was. When that pane has gone, it is placed as a session shown anew is (see placeSession).
+ */
+export function putTabBack(node: LayoutNode, sessionId: string, place: TabPlace): LayoutNode {
+  if (paneHolding(node, sessionId)) return node
+  const holder = findPane(node, place.paneId)
+  if (!holder) return placeSession(node, sessionId)
+  const tabs = [...tabsOf(holder)]
+  tabs.splice(Math.max(0, Math.min(place.index, tabs.length)), 0, sessionId)
+  const pins = place.pinned ? [...(holder.pinnedTabs ?? []), sessionId] : holder.pinnedTabs
+  return mapPanes(node, (p) => (p.id === holder.id ? withTabs(place.shown ? expanded(p) : p, tabs, place.shown ? sessionId : p.sessionId, pins) : p))
+}
+
 /** Takes a session out of every pane (the panes stay, possibly empty). */
 export function clearSession(node: LayoutNode, sessionId: string): LayoutNode {
   return mapPanes(node, (p) => withoutTab(p, sessionId))
