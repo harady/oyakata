@@ -101,7 +101,7 @@ export const TAKE_CODE =
   'let s="";process.stdin.setEncoding("utf8").on("data",(d)=>{s+=d}).on("end",()=>{' +
   'const files=Object.entries(JSON.parse(s));' +
   'for(const [name,text] of files){const at=p.join(part,name);f.mkdirSync(p.dirname(at),{recursive:true,mode:0o700});f.writeFileSync(at,Buffer.from(text,"base64"),{mode:0o600})}' +
-  'if(f.existsSync(to))f.rmSync(part,{recursive:true});else f.renameSync(part,to);' +
+  'if(f.existsSync(to))void f.promises.rm(part,{recursive:true});else f.renameSync(part,to);' +
   'console.log("oyakata done")})'
 
 export interface FarCode {
