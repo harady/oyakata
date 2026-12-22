@@ -475,6 +475,7 @@ export function FileEditor(props: {
 
   const conflict = problem === 'changed'
   const message = conflict ? t('This file was changed on disk. Your edits are kept here until you choose.')
+    : problem === 'missing' ? t('This file was deleted on disk. Your edits are kept here.')
     : problem === 'failed' ? t('This file could not be saved.')
     : problem === 'unreadable' ? t('This file cannot be read.') : t('Unsaved changes')
 
@@ -554,12 +555,15 @@ export function FileEditor(props: {
       {doc && (problem || (!automatic && dirty)) && (
         <div className="file-editor-bar" role={problem ? 'alert' : 'status'}>
           <span>{message}</span>
-          <button className="mini" onClick={() => doc.saveByHand(conflict)}>
-            {conflict ? t('Keep my edits (overwrite)') : t('Save')}
+          <button className="mini" onClick={() => doc.saveByHand(conflict || problem === 'missing')}>
+            {conflict ? t('Keep my edits (overwrite)') : problem === 'missing' ? t('Save it again') : t('Save')}
           </button>
-          <button className="mini" onClick={() => doc.refresh(true)}>
-            {conflict ? t('Use the file on disk') : t('Discard changes')}
-          </button>
+          {/* A file gone from disk has nothing to go back to. */}
+          {problem !== 'missing' && (
+            <button className="mini" onClick={() => doc.refresh(true)}>
+              {conflict ? t('Use the file on disk') : t('Discard changes')}
+            </button>
+          )}
         </div>
       )}
       {state !== 'ready' && state !== 'loading' && (

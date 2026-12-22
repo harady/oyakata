@@ -7,7 +7,7 @@ import { formatterFor, type TextChange } from './formatEdits.ts'
 import { loadItem, saveItem } from './storage.ts'
 
 type Contents = Extract<TextFile, { text: string }>
-type Problem = 'changed' | 'failed' | 'unreadable' | null
+type Problem = 'changed' | 'missing' | 'failed' | 'unreadable' | null
 const documents = new Map<string, EditorDocument>()
 const preference = 'oyakata.editor.autoSave'
 let automatic = loadItem(preference) !== 'off'
@@ -195,7 +195,7 @@ export class EditorDocument {
    */
   saveByHand(overwrite = false) {
     const formatter = format
-    if (!formatter || !formatterFor(this.path) || isProtectedFile(this.path) || (this.problem === 'changed' && !overwrite)) return this.save(overwrite)
+    if (!formatter || !formatterFor(this.path) || isProtectedFile(this.path) || (this.held() && !overwrite)) return this.save(overwrite)
     const pressed = this.model.getVersionId()
     if (this.byHand && this.byHandVersion === pressed) return
     clearTimeout(this.timer)
@@ -264,10 +264,15 @@ export class EditorDocument {
     this.model.pushStackElement()
   }
 
+  /** Not saved by itself: changed on disk (until the person chooses), or gone from it (until asked to write it anew). */
+  private held(): boolean {
+    return this.problem === 'changed' || this.problem === 'missing'
+  }
+
   save(overwrite = false) {
     clearTimeout(this.timer)
     // A save by hand is on its way; it sees to what is left when it is done.
-    if (this.byHand || !this.dirty || (this.problem === 'changed' && !overwrite)) return
+    if (this.byHand || !this.dirty || (this.held() && !overwrite)) return
     this.addFinalNewline()
     clearTimeout(this.timer)
     const text = this.model.getValue()
@@ -278,7 +283,7 @@ export class EditorDocument {
   }
 
   private async write(text: string, at: number, overwrite: boolean) {
-    if (this.problem === 'changed' && !overwrite) return
+    if (this.held() && !overwrite) return
     // Nothing to write: a save by hand of a file that was saved and needed no formatting.
     if (!this.dirty && !overwrite && text === this.known) return
     const result = await window.oyakata.writeTextFile(this.path, text, overwrite ? null : this.known, this.bom)

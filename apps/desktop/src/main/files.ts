@@ -179,6 +179,30 @@ async function fileInSession(path: unknown, fromFolder?: string): Promise<string
   }
 }
 
+/**
+ * A file of a session's folder that is not there now, in a folder that is: where it is written anew
+ * (through the folder's real path, which must be inside the session's). Null for anything else.
+ */
+async function goneFileInSession(path: unknown): Promise<string | null> {
+  if (typeof path !== 'string' || !isAbsolute(path)) return null
+  const folder = sessionFolderHolding(path)
+  if (!folder) return null
+  try {
+    await lstat(path)
+    return null
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') return null
+  }
+  try {
+    const [root, parent] = await Promise.all([realpath(folder), realpath(dirname(path))])
+    const inside = relative(root, parent)
+    if (inside && !staysInsideFolder(inside)) return null
+    return (await stat(parent)).isDirectory() ? join(parent, basename(path)) : null
+  } catch {
+    return null
+  }
+}
+
 /** A diff names a file from the repository root; open only a live file in this session's folder. */
 export async function changeFilePath(folder: unknown, path: unknown): Promise<string | null> {
   if (!folderOk(folder) || typeof path !== 'string' || !insidePath(path)) return null
@@ -462,7 +486,19 @@ export async function chatEditorPath(path: string | null, folder: unknown): Prom
 export async function writeTextFile(path: unknown, text: unknown, expected: unknown, bom: unknown): Promise<SavedFile> {
   if (typeof text !== 'string' || (expected !== null && typeof expected !== 'string')) return { error: 'failed' }
   const real = await fileInSession(path)
-  if (!real) return { error: 'failed' }
+  if (!real) {
+    // Gone from disk (removed by an agent, say): the edits are not lost for it. It is written anew,
+    // where it was, only when asked to keep them over it; never by a save on its own.
+    const gone = await goneFileInSession(path)
+    if (!gone) return { error: 'failed' }
+    if (expected !== null) return { error: 'missing' }
+    try {
+      await writeFile(gone, bom === true ? BOM + text : text, { encoding: 'utf8', flag: 'wx' })
+      return { mtimeMs: (await stat(gone)).mtimeMs }
+    } catch {
+      return { error: 'failed' }
+    }
+  }
   try {
     // Read and compared here, right before writing, with no step back to the page in between: an
     // agent writing the file while the page waited on the disk is never written over.
