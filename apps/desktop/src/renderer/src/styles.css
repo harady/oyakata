@@ -1407,11 +1407,12 @@ button.p-branch:hover { text-decoration: underline; }
 .usage-breakdown .modal-head h1 { flex: 1; min-width: 0; font-size: 16px; }
 .usage-breakdown-note, .usage-breakdown-foot { color: var(--muted); margin: 4px 0 8px; }
 .usage-breakdown-foot { margin: 8px 0 0; }
+.usage-breakdown-foot + .usage-breakdown-foot { margin-top: 2px; }
 .usage-breakdown-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
 .usage-breakdown-reading { color: var(--muted); }
 .usage-breakdown-total { margin-left: auto; font-weight: 600; }
 .usage-breakdown-table { overflow-y: auto; min-height: 0; flex: 1; }
-.usage-breakdown-row { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(80px, 1.6fr) 90px 70px 90px; align-items: center; gap: 12px; padding: 7px 6px; border-top: 1px solid var(--line); }
+.usage-breakdown-row { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(80px, 1.4fr) 140px 70px 90px; align-items: center; gap: 12px; padding: 7px 6px; border-top: 1px solid var(--line); }
 .usage-breakdown-row.head { color: var(--muted); border-top: 0; position: sticky; top: 0; background: var(--panel); }
 .usage-breakdown-row.opens { cursor: pointer; }
 .usage-breakdown-row.opens:hover, .usage-breakdown-row.opens:focus-visible { background: var(--accent-soft); }

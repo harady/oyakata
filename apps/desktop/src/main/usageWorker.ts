@@ -3,7 +3,9 @@
 // in a file of the app's own, so the next time only what is new is read.
 
 import { readFile, rename, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { parentPort } from 'node:worker_threads'
+import { antigravityListed } from '@oyakata/core'
 import {
   emptyUsageCache,
   listUsageRecords,
@@ -14,7 +16,7 @@ import {
   USAGE_READ_BYTES_PER_SECOND,
   type UsageReadCache,
 } from './usageReader'
-import { claudeHomes, codexHomes, setAccountHomes, type AccountHomes } from './vendorHome'
+import { antigravityHome, claudeHomes, codexHomes, setAccountHomes, type AccountHomes } from './vendorHome'
 import type { UsageWorkerReply, UsageWorkerRequest } from './usageBreakdown'
 
 /** How far back records are read: the longest time the breakdown shows. */
@@ -45,19 +47,33 @@ async function save(): Promise<void> {
   await rename(part, file)
 }
 
+/** Antigravity's conversations' folders, by their IDs: its records do not say them, its own list does. */
+async function antigravityFolders(): Promise<Map<string, string>> {
+  try {
+    const listed = antigravityListed(await readFile(join(antigravityHome(), 'cache', 'conversation_metadata.json'), 'utf8'))
+    return new Map(listed.map((c) => [c.id, c.cwd]))
+  } catch {
+    return new Map()
+  }
+}
+
 async function readAll(homes: AccountHomes): Promise<void> {
   setAccountHomes(homes)
   cache ??= await load(file)
   const now = Date.now()
-  const records = await listUsageRecords({ claude: claudeHomes(), codex: codexHomes() }, now - READ_BACK_MS)
+  const records = await listUsageRecords({ claude: claudeHomes(), codex: codexHomes(), antigravity: [antigravityHome()] }, now - READ_BACK_MS)
   const due = records.filter((r) => usageRecordChanged(r, cache!.records[r.key]))
+  const folders = await antigravityFolders()
+  // Those read before the list named them, too.
+  for (const read of Object.values(cache.records)) if (read.vendor === 'antigravity') read.cwd ??= folders.get(read.session)
   Object.assign(progress, { done: 0, total: due.length, reading: true })
   let savedAt = Date.now()
   const pace = { bytesPerSecond: USAGE_READ_BYTES_PER_SECOND, stopped: () => stopped }
   for (const record of due) {
     if (stopped) break
     try {
-      cache.records[record.key] = await readUsageRecord(record, cache.records[record.key], pace)
+      const read = (cache.records[record.key] = await readUsageRecord(record, cache.records[record.key], pace))
+      if (read.vendor === 'antigravity') read.cwd ??= folders.get(read.session)
     } catch {
       // Gone or unreadable as it was read: left for next time.
     }

@@ -1,4 +1,4 @@
-// What each conversation on this computer used, counted from the records Claude Code and Codex keep
+// What each conversation on this computer used, counted from the records Claude Code, Codex and Antigravity keep
 // (see usageCount.ts in core), for the usage breakdown. Read only when the breakdown is open, off the
 // main process (usageWorker.ts), newest record first and at a set pace.
 //
@@ -13,16 +13,18 @@ import { join } from 'node:path'
 import { createZstdDecompress } from 'node:zlib'
 import {
   addTokens,
+  AntigravityRecordCounter,
   ClaudeRecordCounter,
   CodexRecordCounter,
   noTokens,
   recordCwd,
   type CodexCounterState,
+  type UsageCountedVendor,
   type UsageRequest,
   type UsageTokens,
 } from '@oyakata/core'
 
-export type UsageVendor = 'claude' | 'codex'
+export type UsageVendor = UsageCountedVendor
 
 /** One record, as found on disk. */
 export interface UsageRecordFile {
@@ -51,9 +53,10 @@ export interface UsageRecordRead {
   /** The record's size and time when it was read last; a packed one's size is that on disk. */
   size: number
   mtimeMs: number
-  /** Claude Code: the replies last seen, to count each once; Codex: where its counting was. */
+  /** Claude Code: the replies last seen, to count each once; Codex: where its counting was; Antigravity: its last step counted. */
   recent?: string[]
   codex?: CodexCounterState
+  lastStep?: number
   /** When it was last used, in milliseconds since the epoch. */
   lastAt?: number
   /** Start of the hour, or of the day once older, in milliseconds → model → tokens. */
@@ -86,7 +89,7 @@ async function entries(dir: string): Promise<import('node:fs').Dirent[]> {
 }
 
 /** The records changed since `since`, of every folder given, newest first. */
-export async function listUsageRecords(homes: { claude: readonly string[]; codex: readonly string[] }, since: number): Promise<UsageRecordFile[]> {
+export async function listUsageRecords(homes: { claude: readonly string[]; codex: readonly string[]; antigravity?: readonly string[] }, since: number): Promise<UsageRecordFile[]> {
   const found: UsageRecordFile[] = []
   const add = async (path: string, key: string, vendor: UsageVendor, session: string, packed = false) => {
     try {
@@ -129,6 +132,13 @@ export async function listUsageRecords(homes: { claude: readonly string[]; codex
     await walk(join(home, 'sessions'), 0)
     await walk(join(home, 'archived_sessions'), 0)
     for (const [key, r] of records) await add(r.path, key, 'codex', r.id, r.packed)
+  }
+  // Antigravity: a record for each conversation, in a folder named after it.
+  for (const home of homes.antigravity ?? []) {
+    const brain = join(home, 'brain')
+    for (const e of await entries(brain)) {
+      if (e.isDirectory()) await add(join(brain, e.name, '.system_generated', 'logs', 'transcript.jsonl'), `antigravity:${home}:${e.name}`, 'antigravity', e.name)
+    }
   }
   return found.sort((a, b) => b.mtimeMs - a.mtimeMs)
 }
@@ -176,6 +186,7 @@ export async function readUsageRecord(file: UsageRecordFile, before: UsageRecord
     : { ...before, used: structuredClone(before.used) }
   const claude = file.vendor === 'claude' ? new ClaudeRecordCounter(read.recent) : null
   const codex = file.vendor === 'codex' ? new CodexRecordCounter(read.codex) : null
+  const antigravity = file.vendor === 'antigravity' ? new AntigravityRecordCounter(read.lastStep) : null
   const source = file.packed ? createReadStream(file.path).pipe(createZstdDecompress()) : createReadStream(file.path, { start: read.offset })
   let skip = file.packed ? read.offset : 0
   let rest: Buffer = Buffer.alloc(0)
@@ -200,7 +211,7 @@ export async function readUsageRecord(file: UsageRecordFile, before: UsageRecord
       for (let end = all.indexOf(10); end !== -1; end = all.indexOf(10, from)) {
         const line = all.toString('utf8', from, end)
         read.cwd ??= recordCwd(line)
-        const request = claude ? claude.line(line) : codex!.line(line)
+        const request = (claude ?? codex ?? antigravity!).line(line)
         if (request) noteRequest(read, request, now)
         read.offset += end + 1 - from
         from = end + 1
@@ -215,6 +226,7 @@ export async function readUsageRecord(file: UsageRecordFile, before: UsageRecord
   }
   if (claude) read.recent = claude.remembered()
   if (codex) read.codex = codex.state()
+  if (antigravity) read.lastStep = antigravity.lastStep()
   // Read to its end: not again till it changes. Stopped short: read on next time.
   if (!stopped) {
     read.size = file.size

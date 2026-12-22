@@ -33,7 +33,7 @@ Your sessions, workbenches, settings and logs stay in Oyakata's data folder (`%A
 
 The browser pane's cookies (your sign-ins to sites) are kept there too, encrypted with a key your system keeps for you: Windows's data protection for your account, the keychain on macOS, and the desktop's store of secrets on Linux when it has one. Versions from before this encryption cannot read them, so going back to one signs you out of those sites.
 
-**Usage by session** reads the conversation records Claude Code and Codex keep on your computer, only while it is open, and keeps just what it counted from them (each conversation's ID and folder, and its tokens by model and hour; never what was said) in `usage-by-session.json` in Oyakata's data folder, readable by your account alone. Counts older than 90 days are dropped. Nothing of it is sent anywhere.
+**Usage by session** reads the conversation records Claude Code, Codex and Antigravity keep on your computer, only while it is open, and keeps just what it counted from them (each conversation's ID and folder, and its tokens by model and hour; never what was said) in `usage-by-session.json` in Oyakata's data folder, readable by your account alone. Counts older than 90 days are dropped. Nothing of it is sent anywhere.
 
 A problem report (**Help → Copy problem report template**) is only copied to your clipboard. **Help → Report a problem…** opens a new issue of the public repository in your browser with the version, build and agent versions filled into its form; nothing is posted until you submit it. You choose what to share, and where.
 

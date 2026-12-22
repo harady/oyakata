@@ -77,7 +77,7 @@ export function stopUsageReading(): void {
 function sessionsByConversation(): Map<string, { id: string; title: string }> {
   const map = new Map<string, { id: string; title: string }>()
   for (const s of parseState(appState())?.sessions ?? []) {
-    if (s.vendor !== 'claude' && s.vendor !== 'codex') continue
+    if (s.vendor !== 'claude' && s.vendor !== 'codex' && s.vendor !== 'antigravity') continue
     for (const id of [s.vendorSessionId, ...(s.earlierVendorSessionIds ?? [])]) if (id) map.set(`${s.vendor}:${id}`, { id: s.id, title: s.title })
   }
   return map

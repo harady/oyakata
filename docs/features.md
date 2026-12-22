@@ -289,7 +289,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 ### Subscription limits
 
 - The bottom bar shows usage and reset times for Claude Code, Codex, Grok Build and Antigravity when available. Accounts have separate readings.
-- **Usage by session**, at the foot of the usage panel, shows what each session, project folder or model of Claude Code and Codex used over the last day, week or month, as what it would cost on the API. It is counted from the agents' records on this computer while it is open, so it can be lower than the vendors' own figures; see [Privacy](privacy.md#what-stays-on-your-computer).
+- **Usage by session**, at the foot of the usage panel, shows what each session, project folder or model of Claude Code, Codex and Antigravity used over the last day, week or month, as what it would cost on the API (Antigravity in tokens only, as its prices are not published; Grok Build keeps no count to read). It is counted from the agents' records on this computer while it is open, so it can be lower than the vendors' own figures; see [Privacy](privacy.md#what-stays-on-your-computer).
 - If Claude Code or Codex hits a usage limit in chat, choose **Continue when it resets** to resume work automatically. Resuming the queue yourself cancels that scheduled continuation.
 - Use the bottom bar to keep the computer awake while agents work.
 

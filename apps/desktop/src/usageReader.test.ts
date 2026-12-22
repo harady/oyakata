@@ -197,3 +197,30 @@ test('hours become days after two days, and what is older than kept goes', () =>
   // From an hour ago: only the last hour.
   assert.equal(usageBySession(cache, hour(2))[0]?.models.m?.output, 2)
 })
+
+test('Antigravity: a record for each conversation, counted on after its last step', async () => {
+  const h = homes()
+  try {
+    const agy = join(h.root, 'agy')
+    const logs = join(agy, 'brain', 'conv-1', '.system_generated', 'logs')
+    mkdirSync(logs, { recursive: true })
+    mkdirSync(join(agy, 'brain', 'empty'))
+    const step = (n: number) => JSON.stringify({ step_index: n, created_at: '2026-12-20T10:00:00Z', model: 'gemini-4-hydrogen-high', input_tokens: 1, cache_read_tokens: 2, output_tokens: 3 }) + '\n'
+    writeFileSync(join(logs, 'transcript.jsonl'), step(1))
+    const list = () => listUsageRecords({ claude: [], codex: [], antigravity: [agy] }, 0)
+    assert.deepEqual((await list()).map((f) => [f.vendor, f.session]), [['antigravity', 'conv-1']])
+    const cache = emptyUsageCache()
+    const read = async () => {
+      for (const f of await list()) if (usageRecordChanged(f, cache.records[f.key])) cache.records[f.key] = await readUsageRecord(f, cache.records[f.key], fast, NOW)
+    }
+    await read()
+    // Written anew from its start, with one more step.
+    writeFileSync(join(logs, 'transcript.jsonl'), step(1) + step(2))
+    await read()
+    const [s] = usageBySession(cache, 0)
+    assert.equal(s?.vendor, 'antigravity')
+    assert.equal(s?.models['antigravity:gemini-4-hydrogen-high']?.calls, 2)
+  } finally {
+    h.done()
+  }
+})

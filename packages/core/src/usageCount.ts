@@ -8,6 +8,11 @@
 // - Codex writes, after each request, that request's tokens and its running total for the
 //   conversation, and at times the same count again (only the rate limits changed): a request is
 //   counted when the running total moves.
+// - Antigravity writes each step of a conversation once, a model's step with its tokens (input
+//   apart from what was read from the cache). Its models go by names with no public price, so its
+//   tokens are counted and given no cost.
+// - Grok Build keeps no count of each request in its records (its log keeps only some), so it is
+//   not counted.
 //
 // Only counts are kept, never what was said. The cost is worked out from the counts when shown, so a
 // corrected price applies to what was counted before too.
@@ -121,6 +126,40 @@ export class ClaudeRecordCounter {
     return [...this.recent]
   }
 }
+
+/** Counts each model step of one Antigravity record once, line by line; `lastStep` carries on from a read before. */
+export class AntigravityRecordCounter {
+  private step: number
+  constructor(lastStep = -1) {
+    this.step = lastStep
+  }
+  line(line: string): UsageRequest | undefined {
+    if (!line.includes('"input_tokens"')) return undefined
+    const o = parse(line)
+    if (!o || typeof o.step_index !== 'number' || typeof o.created_at !== 'string') return undefined
+    // Written again from its start: a step seen is not counted twice.
+    if (o.step_index <= this.step) return undefined
+    this.step = o.step_index
+    const model = typeof o.model === 'string' && o.model ? o.model : '?'
+    return {
+      at: o.created_at,
+      model: ANTIGRAVITY_MODEL + model,
+      tokens: { input: count(o.input_tokens), cacheWrite5m: 0, cacheWrite1h: 0, cacheRead: count(o.cache_read_tokens), output: count(o.output_tokens), webSearches: 0, calls: 1 },
+    }
+  }
+  lastStep(): number {
+    return this.step
+  }
+}
+
+/**
+ * Antigravity's models, as counted: its own names (`gemini-4-hydrogen-high`, `claude-sonnet-5-5-high`)
+ * are not those of a public price list, so they are kept apart from the priced ones and never priced.
+ */
+const ANTIGRAVITY_MODEL = 'antigravity:'
+
+/** Whether a model as counted is Antigravity's, whose price is not published. */
+export const usagePriceUnpublished = (model: string): boolean => model.startsWith(ANTIGRAVITY_MODEL)
 
 /** Where a reader of one Codex record was: the model in use and the running total last seen. */
 export interface CodexCounterState {
@@ -257,6 +296,7 @@ function priceModel(model: string, table: Record<string, unknown>): string | und
  * price here (it is shown so, and left out of totals: never as nothing).
  */
 export function usageCostUsd(model: string, t: UsageTokens): number | undefined {
+  if (usagePriceUnpublished(model)) return undefined
   const [name, variant] = model.split('@') as [string, string | undefined]
   const claude = priceModel(name, CLAUDE_PRICES)
   if (claude) {
@@ -273,11 +313,14 @@ export function usageCostUsd(model: string, t: UsageTokens): number | undefined 
 }
 
 /** A model's name as shown, without how it was priced. */
-export const usageModelName = (model: string): string => model.split('@')[0]!
+export const usageModelName = (model: string): string => model.replace(ANTIGRAVITY_MODEL, '').split('@')[0]!
+
+/** The agents whose use is counted. */
+export type UsageCountedVendor = 'claude' | 'codex' | 'antigravity'
 
 /** One conversation's use in a time, as the breakdown is given it: named after its session here, if it has one. */
 export interface UsageConversation {
-  vendor: 'claude' | 'codex'
+  vendor: UsageCountedVendor
   /** The conversation's ID with its agent. */
   id: string
   /** The session here it belongs to, and that session's name. */
@@ -298,13 +341,15 @@ export interface UsageBreakdownRow {
   label: string
   /** Under a session's name: its folder. (A conversation with no session here is named after its folder.) */
   detail?: string
-  vendor?: 'claude' | 'codex'
+  vendor?: UsageCountedVendor
   /** The session to open, for a row that is one. */
   sessionId?: string
   /** What it would cost on the API, of the tokens with a price; none when no token of it has a price. */
   costUsd?: number
   /** Some of its tokens have no price, and are not in its cost. */
   partlyUnpriced: boolean
+  /** It has no cost because its agent's prices are not published (Antigravity), not for a model missing from the prices here. */
+  unpublished?: true
   tokens: number
   lastAt?: number
   /** Its part of the total cost, 0 to 1; none without a cost. */
@@ -329,7 +374,8 @@ export function usageBreakdown(conversations: readonly UsageConversation[], by: 
     for (const [model, t] of Object.entries(c.models)) {
       const r =
         by === 'model'
-          ? row('model:' + usageModelName(model), () => ({ key: 'model:' + usageModelName(model), label: usageModelName(model), vendor: c.vendor, partlyUnpriced: false, tokens: 0 }))
+          ? // Antigravity's models apart from those of the same name elsewhere: they are priced differently.
+            row('model:' + model.split('@')[0], () => ({ key: 'model:' + model.split('@')[0], label: usageModelName(model), vendor: c.vendor, partlyUnpriced: false, tokens: 0 }))
           : by === 'project'
             ? row('project:' + (c.cwd ?? ''), () => ({ key: 'project:' + (c.cwd ?? ''), label: usageFolderLabel(c.cwd), detail: c.cwd, partlyUnpriced: false, tokens: 0 }))
             : row(c.sessionId ? 'session:' + c.sessionId : `${c.vendor}:${c.id}`, () => ({
@@ -342,6 +388,7 @@ export function usageBreakdown(conversations: readonly UsageConversation[], by: 
                 tokens: 0,
               }))
       const cost = usageCostUsd(model, t)
+      if (usagePriceUnpublished(model)) r.unpublished = true
       if (cost === undefined) r.partlyUnpriced = true
       else {
         r.costUsd = (r.costUsd ?? 0) + cost
@@ -356,6 +403,7 @@ export function usageBreakdown(conversations: readonly UsageConversation[], by: 
   for (const r of all) {
     // Unpriced only: not "partly".
     if (!r.priced) r.partlyUnpriced = false
+    else delete r.unpublished
     if (r.costUsd !== undefined && totalUsd > 0) r.share = r.costUsd / totalUsd
   }
   all.sort((a, b) => (b.costUsd ?? -1) - (a.costUsd ?? -1) || b.tokens - a.tokens)
