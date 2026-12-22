@@ -1934,6 +1934,8 @@ export const ja: Readonly<Record<string, string>> = {
   '{name} is at work now and may still be on this item. Move it anyway?': '{name} は作業中で、この案件を進めているかもしれません。それでも移しますか？',
   'There is no such item.': 'その案件はありません。',
   'Kimi Code is not signed in. Run kimi login in a terminal, then try again.': 'Kimi Code にサインインしていません。ターミナルで kimi login を実行してから、もう一度お試しください。',
+  'Auggie is not signed in. Run auggie auth login in a terminal, then try again.': 'Auggie にサインインしていません。ターミナルで auggie auth login を実行してから、もう一度お試しください。',
+  'Droid is not signed in. Run droid in a terminal and sign in, then try again.': 'Droid にサインインしていません。ターミナルで droid を起動してサインインしてから、もう一度お試しください。',
   'Qwen Code is not signed in. Run qwen in a terminal and use /auth, then try again.': 'Qwen Code にサインインしていません。ターミナルで qwen を起動して /auth を実行してから、もう一度お試しください。',
   'GitHub Copilot is not signed in. Run copilot login in a terminal, then try again.': 'GitHub Copilot にサインインしていません。ターミナルで copilot login を実行してから、もう一度お試しください。',
   'OpenCode is not signed in. Run opencode auth login in a terminal, then try again.': 'OpenCode にサインインしていません。ターミナルで opencode auth login を実行してから、もう一度お試しください。',
