@@ -253,7 +253,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - At each conversation start, Oyakata restores the role you set in `AGENTS.md` so the bot cannot change it permanently. It rewrites `CLAUDE.md` to load that file and the bot's notes in `MEMORY.md`.
 - A Claude Code bot can run `oyakata item`, `oyakata session list` and `oyakata session read` without a prompt when it runs each command separately.
 - The **Bots** group is in the sidebar before you make a bot, with a **New bot** line; hide it in **Settings** if you have no use for bots. Open a bot from it to see its workbench. Sessions it starts appear beside your conversation.
-- A bot handles messages and reports from other sessions in a separate work conversation. If repeated failures pause it, **Your turn** tells you why and lets you resume it.
+- A bot handles messages and reports from other sessions in a separate work conversation. What comes in is gathered for about three minutes (fifteen once half of the day's wakes are used) first, and a suggestion you took up waits only thirty seconds. If repeated failures pause it, **Your turn** tells you why and lets you resume it.
 - A bot can follow sessions it starts and check on stalled items. It keeps watching across conversations and app restarts.
 - Turn on **Looking around** for a Claude Code bot to have it look for work on a schedule using read-only tools. Review its suggestions in **Items** and choose **Do it** or **Not this one**.
 - Right-click a bot for **Bot settings…** or **New conversation**. A new conversation keeps the bot's role and memory.
