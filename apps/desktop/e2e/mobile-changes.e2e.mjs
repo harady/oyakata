@@ -46,6 +46,15 @@ writeFileSync(join(repo, 'notes.md'), 'first note\n')
 writeFileSync(join(repo, 'long.txt'), 'a line\n'.repeat(1000))
 writeFileSync(join(repo, '.env'), 'SECRET=1\n')
 const plain = join(userData, 'plain')
+// Its branch has an open pull request, as a stand-in list says, with one check of each kind.
+const pulls = join(userData, 'pulls.json')
+writeFileSync(pulls, JSON.stringify([{ number: 7, title: 'Home page', state: 'OPEN', isDraft: false, url: 'https://github.com/example/web/pull/7', headRefName: 'feature/page', baseRefName: 'main' }]))
+const pullChecks = join(userData, 'checks.json')
+writeFileSync(pullChecks, JSON.stringify({ 7: [
+  { name: 'build', bucket: 'pass' },
+  { name: 'screen checks', bucket: 'fail', link: 'https://github.com/example/web/actions/runs/1/job/2' },
+  { name: 'unit tests', bucket: 'pending' },
+] }))
 mkdirSync(plain)
 
 // A conversation long enough to scroll, as Claude Code keeps it; its CLI is not started here.
@@ -65,7 +74,7 @@ writeFileSync(
     version: 2,
     chosenPermissions: true,
     sessions: [
-      { id: 's_page', vendor: 'claude', cwd: repo, title: 'Home page', createdAt: 1, lastActiveAt: RECENT + 30, vendorSessionId: conversation },
+      { id: 's_page', vendor: 'claude', cwd: repo, title: 'Home page', createdAt: 1, lastActiveAt: RECENT + 30, vendorSessionId: conversation, worktree: { root: repo, path: repo, branch: 'feature/page' } },
       { id: 's_plain', vendor: 'shell', cwd: plain, title: 'No repository', createdAt: 2, lastActiveAt: RECENT + 20 },
     ],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }],
@@ -94,6 +103,8 @@ const app = await electron.launch({
     OYAKATA_LANGUAGE: 'en',
     OYAKATA_MOBILE_PORT: String(port),
     CLAUDE_CONFIG_DIR: claudeHome,
+    OYAKATA_E2E_PULL_REQUESTS: pulls,
+    OYAKATA_E2E_PULL_REQUEST_CHECKS: pullChecks,
   },
 })
 const shot = async (name) => {
@@ -144,8 +155,16 @@ try {
   const rows = async () => (await list.locator('.phone-file').allInnerTexts()).map((r) => r.replace(/\s+/g, ' ').trim())
   check('it opens the files: not committed yet, then committed on the branch', await until(async () => (await rows()).length === 4), (await rows()).join(' | '))
   check('each with its lines added and removed', (await rows()).includes('README.md +1 −1') && (await rows()).includes('home.ts src/pages/ New +2 −0') && (await rows()).includes('long.txt New +1000 −0'), (await rows()).join(' | '))
-  check('in two groups, saying what the branch is compared with', (await list.locator('.phone-heading').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ')).join(' | ') === 'Not committed 3 | Committed on this branch (since main) 1', (await list.locator('.phone-heading').allInnerTexts()).join(' | '))
+  check('in two groups, saying what the branch is compared with', (await list.locator('section:not(.phone-checks) .phone-heading').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ')).join(' | ') === 'Not committed 3 | Committed on this branch (since main) 1', (await list.locator('section:not(.phone-checks) .phone-heading').allInnerTexts()).join(' | '))
   check('a file git ignores is not listed', !(await list.innerText()).includes('.env'))
+  // What the computer has read of the pull request; asked again until it has.
+  const pr = list.getByRole('region', { name: 'Checks of pull request #7' })
+  check('over the files, the pull request’s checks as the computer read them', await until(async () => {
+    if ((await pr.count()) === 0) await list.getByRole('button', { name: 'Refresh' }).click()
+    return (await pr.innerText()).includes('1 failed, 1 running, 1 passed')
+  }, 30_000), (await list.innerText()).replace(/\s+/g, ' ').slice(0, 300))
+  check('those not passed are named, the failed one a link to its page', (await pr.locator('li').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim()).join(' | ') === '✕ screen checks | ● unit tests' && (await pr.getByRole('link', { name: 'screen checks' }).getAttribute('href')) === 'https://github.com/example/web/actions/runs/1/job/2')
+  check('nothing to merge or run again', (await pr.getByRole('button').count()) === 0)
   check('no file’s diff is asked for yet', asked.every((a) => a === '(list)'), asked.join())
   await shot('mobile-changes-2-files.png')
 

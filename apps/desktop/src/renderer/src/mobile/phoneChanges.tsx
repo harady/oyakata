@@ -7,15 +7,16 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { mobileChangesPath, type BranchFile, type ChangeGroup, type MobileChanges, type MobileFileAsk, type MobileFileDiff, type MobileSession } from '@oyakata/core'
+import { mobileChangesPath, type BranchFile, type ChangeGroup, type MobileChanges, type MobileChecks, type MobileFileAsk, type MobileFileDiff, type MobileSession } from '@oyakata/core'
 import { DiffView } from '../chatDiff'
 import { t } from '../i18n'
+import { agoText } from '../usage'
 import { readFromComputer } from './bridge'
 import './phoneChanges.css'
 
 /** Asks for a session's changes, or with `file` the diff of that one; undefined when the computer did not answer. */
 const ask = (sessionId: string, file?: MobileFileAsk) =>
-  readFromComputer(mobileChangesPath(sessionId, file)) as Promise<{ changes?: MobileChanges; diff?: MobileFileDiff | null } | undefined>
+  readFromComputer(mobileChangesPath(sessionId, file)) as Promise<{ changes?: MobileChanges; checks?: MobileChecks; diff?: MobileFileDiff | null } | undefined>
 
 /** How many of these screens are open over the chat now. */
 let screens = 0
@@ -56,6 +57,7 @@ function Over(props: { title: string; detail?: string; right?: ReactNode; inert?
 export function PhoneChanges(props: { session: MobileSession }) {
   const { id, status } = props.session
   const [changes, setChanges] = useState<MobileChanges | null>(null)
+  const [checks, setChecks] = useState<MobileChecks>()
   const [looking, setLooking] = useState(false)
   const [failed, setFailed] = useState(false)
   const [open, setOpen] = useState(false)
@@ -75,7 +77,10 @@ export function PhoneChanges(props: { session: MobileSession }) {
       now.again = false
       const answer = await ask(id)
       if (now.gone) return
-      if (answer?.changes) setChanges(answer.changes)
+      if (answer?.changes) {
+        setChanges(answer.changes)
+        setChecks(answer.checks)
+      }
       setFailed(!answer?.changes)
     } while (now.again)
     now.busy = false
@@ -128,6 +133,7 @@ export function PhoneChanges(props: { session: MobileSession }) {
           <div className="phone-files">
             {failed && <p className="phone-note" role="status">{t('The changes could not be read from the computer.')}</p>}
             {changes && !changes.total.files && <p className="phone-note">{t('No changes')}</p>}
+            {checks && <Checks checks={checks} />}
             {changes && (['uncommitted', 'committed'] as const).map((group) => (
               <FileGroup key={group} group={group} changes={changes} onOpen={(chosen) => {
                 history.pushState({ changes: id, file: chosen.path }, '')
@@ -139,6 +145,31 @@ export function PhoneChanges(props: { session: MobileSession }) {
       )}
       {open && file && <FileDiff key={JSON.stringify(file)} sessionId={id} file={file} changes={changes} />}
     </>
+  )
+}
+
+/** The pull request's checks as the computer last saw them; each not passed opens its page on GitHub. */
+function Checks({ checks }: { checks: MobileChecks }) {
+  const summary = ([
+    [checks.failed, '{n} failed'],
+    [checks.running, '{n} running'],
+    [checks.passed, '{n} passed'],
+    [checks.skipped, '{n} skipped'],
+  ] as const).flatMap(([n, words]) => (n ? [t(words, { n })] : [])).join(', ')
+  const title = t('Checks of pull request #{number}', { number: String(checks.number) })
+  return (
+    <section className="phone-checks" aria-label={title}>
+      <h2 className="phone-heading"><a href={checks.url} target="_blank" rel="noreferrer">{title}</a></h2>
+      <p>{summary} · {agoText(checks.at, Date.now())}</p>
+      <ul>
+        {checks.listed.map((c, i) => (
+          <li key={`${c.name}\n${i}`} className={`check-${c.state}`}>
+            <span className="check-icon" aria-hidden="true">{c.state === 'pending' ? '●' : '✕'}</span>
+            {c.link ? <a href={c.link} target="_blank" rel="noreferrer">{c.name}</a> : <span>{c.name}</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 

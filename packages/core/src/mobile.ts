@@ -8,6 +8,7 @@
 // This is what the page is sent, and the rules the app holds it to.
 
 import { turnSince } from './yourTurn.ts'
+import type { PullRequestCheck } from './pullRequestChecks.ts'
 import { folderName, hasChatView, recentFolders, vendorById, VENDORS, type AppState, type VendorId } from './index.ts'
 import type { SessionStatus } from './status.ts'
 import { isScratchFolder, NO_PROJECT_KEY, projectKey } from './projects.ts'
@@ -424,4 +425,38 @@ export function renamedMobileDevice(device: { name: string; named?: boolean }, s
 export function tailscaleCallerAllowed(callerLogin: string | undefined, ownerLogin: string | null): boolean {
   if (callerLogin === undefined) return true
   return ownerLogin !== null && callerLogin.toLowerCase() === ownerLogin.toLowerCase()
+}
+
+/** Checks named to the phone, at most: the relay carries small pieces. */
+const MOBILE_CHECKS_LISTED = 10
+
+/** A pull request's checks as the computer last read them: how many stand how, and those not passed. */
+export interface MobileChecks {
+  number: number
+  url: string
+  /** When the computer read them: it does not while its window is hidden. */
+  at: number
+  failed: number
+  running: number
+  passed: number
+  skipped: number
+  /** Failed, cancelled and running ones, as GitHub's list is sorted (see parsePullRequestChecks). */
+  listed: { name: string; state: 'fail' | 'cancelled' | 'pending'; link?: string }[]
+}
+
+export function mobileChecks(held: { number: number; url: string; at: number; checks: readonly PullRequestCheck[] }): MobileChecks {
+  const { number, url, at, checks } = held
+  const count = (...states: PullRequestCheck['state'][]) => checks.filter((c) => states.includes(c.state)).length
+  return {
+    number,
+    url,
+    at,
+    failed: count('fail', 'cancelled'),
+    running: count('pending'),
+    passed: count('pass'),
+    skipped: count('skipped'),
+    listed: checks
+      .flatMap(({ name, state, link }) => (state === 'fail' || state === 'cancelled' || state === 'pending' ? [{ name, state, ...(link ? { link } : {}) }] : []))
+      .slice(0, MOBILE_CHECKS_LISTED),
+  }
 }
