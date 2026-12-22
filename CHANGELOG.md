@@ -4,6 +4,35 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.27] - 2026-12-23
+
+### Added
+- The phone's changes screen shows the open pull request's checks, as the computer last read them, with how long ago.
+- **Hand off to** works from Grok Build, Antigravity and OpenCode chats too.
+- In the browser, **Adjust** on a note tries a part's text size, weight, colors and padding on the page, and the note says what was tried. **Reset** puts the page back.
+- A guide to using Oyakata from a phone (`docs/phone.md`).
+
+### Changed
+- A New session page keeps what was typed on it while another tab is shown, and one with a task typed on it is shown again after a restart.
+- Half-written messages are written to disk a second after a change, and at once when Windows shuts down.
+- Messages waiting to be read are kept through a restart: one the agent had not read shows as **Not delivered?**. The first message of a conversation waits thirty seconds instead of eight before it can be called not delivered.
+- The list of agents no longer waits for Codex's model list, so its sign-in check answers sooner.
+- On Linux and macOS, ending a terminal also ends what its shell ran in the background.
+- The Linux install steps name the FUSE 2 and Japanese font packages, and say that closing the last window quits Oyakata.
+- Five guides now match the app's controls, and the README no longer links to the X account while it is not available.
+
+### Fixed
+- A session started in a new worktree that no window shows (from the phone, a scheduled task or `oyakata session new`) now starts its agent.
+- The chat keeps the line breaks an agent writes in a paragraph.
+- After a restart, a tool call that never got a result shows as stopped instead of running.
+- A file that is not UTF-8 text is not opened for editing, so saving cannot damage it.
+- A file deleted on disk while open can be saved again with **Save it again**, and is never written back by itself.
+- A worktree asked of a repository with no commits says so instead of showing Git's error.
+- A browser page that stops working says so and offers **Reload**.
+- A scheduled task whose folder was removed records "The folder is not there".
+- The phone says an unavailable terminal can be used by opening it on the computer.
+- Codex's terminal hooks are kept when the data folder's path has a space.
+
 ## [0.1.26] - 2026-12-22
 
 ### Added
