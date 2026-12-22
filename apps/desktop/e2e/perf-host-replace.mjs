@@ -97,7 +97,7 @@ const launch = async (extra = {}) => {
   let browser = null
   await until(async () => !!(browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => null)), 30_000)
   let page = null
-  await until(() => !!(page = browser?.contexts()[0]?.pages()[0] ?? null), 20_000)
+  await until(() => !!(page = browser?.contexts()[0]?.pages().find((p) => !p.url().endsWith('previous.html')) ?? null), 20_000)
   if (!page) throw new Error('The app did not open its window')
   return { proc, browser, page }
 }
