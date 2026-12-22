@@ -14,7 +14,7 @@ const { chatMachineReached, readConversation, readToolDetail, refreshChatFolders
 const { machineOfConversation, noteFarConversations } = await import('./main/farConversations.ts')
 const { serveChatImage, chatImageFile, setChatImageFolder } = await import('./main/chatImages.ts')
 const { eachLine, FAR_ANSWER } = await import('./shared/farJobs.ts')
-const { startFarChat } = await import('./main/farChat.ts')
+const { farChatLink, startFarChat } = await import('./main/farChat.ts')
 type FarProgram = import('./main/farParts.ts').FarProgram
 type Request = import('./main/chatWorker.ts').ChatWorkerRequest
 
@@ -116,6 +116,35 @@ test('a chat there is followed there, goes on after a cut from where it got to, 
   await wait()
   assert.equal(started[1]!.asked.at(-1)?.kind, 'unwatch')
   started[1]!.cut()
+  await wait()
+})
+
+test('of the images a machine names, only its own are taken', async () => {
+  const s = standIn()
+  const got: unknown[] = []
+  farChatLink(s.program, box, { message: (m) => got.push(m), stopped: () => {} })
+  const own = 'oyakata-image://far/ssh%3Abox/chat/a.png'
+  const data = 'data:image/png;base64,AAAA'
+  const result = (images: unknown[]) => ({ kind: 'reply', id: 1, result: [{ kind: 'tool-result', images }] })
+  s.say(result([own, 'oyakata-image://chat/a.png', 'oyakata-image://far/ssh%3Aother/chat/a.png', 'https://example.com/a.png', 7, data]))
+  await wait()
+  assert.deepEqual(got, [result([own, data])])
+})
+
+test('a chat opened over and over waits, also when the worker starts for something else', async () => {
+  const s = standIn()
+  let there = false
+  setStartFarWorker(() => (there ? s.program : null))
+  for (let i = 0; i < 11; i++) watchChat('again', 'claude', ID, () => {}, 0, () => 'ssh://box/home/me/app')
+  there = true
+  chatMachineReached(box)
+  void readToolDetail('claude', ID, ['t1'])
+  await wait()
+  assert.deepEqual(s.asked.map((r) => r.kind), ['detail'])
+  await wait(1100)
+  assert.deepEqual(s.asked.map((r) => r.kind), ['detail', 'watch'])
+  unwatchAllChats()
+  s.cut()
   await wait()
 })
 
