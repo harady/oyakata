@@ -26,6 +26,7 @@ import {
   parseAcpLine,
   usesAcp,
   acpSignInWords,
+  acpCommandLine,
   signInCommand,
   type AcpEvent,
 } from './index.ts'
@@ -137,6 +138,18 @@ test('what the app sends', () => {
     { type: 'text', text: 'Look' },
   ])
   assert.deepEqual(JSON.parse(acpCancelLine('s-1')), { jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: 's-1' } })
+})
+
+test('Kiro: how it starts, in its own program, and what it says when signed out', () => {
+  assert.deepEqual(acpAgentArgs('kiro'), ['acp'])
+  assert.equal(usesAcp({ vendor: 'kiro', chatOnly: true }), true)
+  assert.equal(usesAcp({ vendor: 'kiro' }), false)
+  // Its terminal command (`kiro-cli chat --tui`) is not run for the chat.
+  assert.deepEqual(acpCommandLine('kiro', ''), { command: 'kiro-cli', args: ['acp'], env: {} })
+  assert.deepEqual(acpCommandLine('kiro', 'kiro-cli chat --tui'), { command: 'kiro-cli', args: ['acp'], env: {} })
+  assert.equal(acpCommandLine('kiro', 'my-kiro')?.command, 'my-kiro')
+  assert.match(acpSignInWords('kiro') ?? '', /kiro-cli login in a terminal/)
+  assert.equal(signInCommand('kiro', 'kiro-cli chat --tui'), 'kiro-cli login')
 })
 
 test('which agents run over ACP, and how they start', () => {
