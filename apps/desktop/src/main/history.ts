@@ -11,9 +11,16 @@ export interface PastConversationList {
   more: boolean
 }
 
-export type HistoryResponse = { launchParent: string | null } | PastConversationList | PastConversationDetails | PastTranscript | PastConversation | { target: { file: string; vendor: HistoryVendor } | null } | { forgotten: true } | null
+export interface PastBodySearch {
+  matches: { file: string; snippet: string }[]
+  /** False when it stopped before the last conversation (a newer search, or the time limit). */
+  complete: boolean
+}
+
+export type HistoryResponse = { launchParent: string | null } | PastConversationList | PastConversationDetails | PastTranscript | PastConversation | { target: { file: string; vendor: HistoryVendor } | null } | { forgotten: true } | PastBodySearch | null
 export type HistoryRequest =
   | { kind: 'list'; limit: unknown; fresh: unknown; vendors?: unknown }
+  | { kind: 'search'; word: string; vendors: unknown }
   | { kind: 'details'; file: unknown; vendor: unknown }
   | { kind: 'transcript'; file: unknown; vendor: unknown }
   | { kind: 'removable'; file: unknown; vendor: unknown }
@@ -88,6 +95,13 @@ async function ask(request: HistoryRequest): Promise<HistoryResponse | undefined
 export async function listPastConversations(limit: unknown, fresh: unknown, vendors?: unknown): Promise<PastConversationList> {
   const result = await ask({ kind: 'list', limit, fresh, vendors })
   return result && 'conversations' in result ? result : { conversations: [], more: false }
+}
+
+/** The listed conversations (of the agents chosen) with  in their text, newest first, each with a snippet. */
+export async function searchPastConversations(word: unknown, vendors: unknown): Promise<PastBodySearch> {
+  if (typeof word !== 'string' || word.trim().length < 2 || word.length > 200) return { matches: [], complete: true }
+  const result = await ask({ kind: 'search', word, vendors })
+  return result && 'matches' in result ? result : { matches: [], complete: false }
 }
 
 export async function pastConversationDetails(file: unknown, vendor: unknown): Promise<PastConversationDetails | null> {

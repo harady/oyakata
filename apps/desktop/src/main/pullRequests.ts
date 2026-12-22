@@ -7,7 +7,9 @@
 
 import { execFileHidden } from '../shared/hiddenChild'
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
+import { basename } from 'node:path'
 import {
+  type GithubReference,
   actionsJobOf,
   failingChecks,
   FIX_LOG_CHECKS,
@@ -44,7 +46,7 @@ import {
 } from '@oyakata/core'
 import { isFullPath, isLocalPath } from './pathChecks'
 import { repositoryRoot, SAFE_GIT_ENV } from './worktrees'
-import { GITHUB_REACTIONS, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestMergeView, type PullRequestPartsReply, type PullRequestReviewers, type ProjectPullRequestsReply, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type RepositoryDraft, type ReviewCommentWrite } from '../shared/api'
+import { GITHUB_REACTIONS, type GithubReferencesReply, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestMergeView, type PullRequestPartsReply, type PullRequestReviewers, type ProjectPullRequestsReply, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type RepositoryDraft, type ReviewCommentWrite } from '../shared/api'
 
 /** After a failed lookup (no gh, signed out, offline, rate limited), the repository is left alone this long. */
 const RETRY_AFTER_MS = 10 * 60_000
@@ -64,7 +66,12 @@ const changing = new Set<string>()
 async function listOf(root: string): Promise<string> {
   // The checks drive a stand-in list instead of gh.
   const stand = process.env.OYAKATA_E2E_PULL_REQUESTS
-  if (stand) return Promise.resolve(readFileSync(stand, 'utf8'))
+  if (stand) {
+    const text = readFileSync(stand, 'utf8')
+    const lists: unknown = JSON.parse(text)
+    // One list for every repository, or one for each by its folder's name.
+    return Array.isArray(lists) ? text : JSON.stringify((lists as Record<string, unknown>)[basename(root)] ?? [])
+  }
   const result = await gh(root, ['pr', 'list', '--state', 'all', '--limit', '100', '--json', PULL_REQUEST_FIELDS], 8 * 1024 * 1024)
   if (result.failed) throw new Error(result.err)
   return result.out
@@ -915,6 +922,66 @@ export async function githubIssues(folder: unknown): Promise<{ ok: true; issues:
   } catch {
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   }
+}
+
+const REFERENCE_LIMIT = 40
+/** The list for the `#` picker is read again no sooner than this; one that failed, no sooner than the second. */
+const REFERENCES_FRESH_MS = 60_000
+const REFERENCES_FAILED_MS = 5 * 60_000
+const referencesRead = new Map<string, { at: number; reply: GithubReferencesReply }>()
+const referencesReading = new Map<string, Promise<GithubReferencesReply>>()
+
+/** A page address of this repository's pull requests and issues, as `gh` gives it; the title cut, the body never read. */
+function referenceRow(kind: 'pull' | 'issue', row: unknown): GithubReference | null {
+  const r = row as { number?: unknown; title?: unknown; state?: unknown; url?: unknown } | null
+  if (!r || !Number.isSafeInteger(r.number) || (r.number as number) <= 0 || typeof r.title !== 'string' || typeof r.url !== 'string') return null
+  const url = new RegExp(`^https://github\\.com/[\\w.-]+/[\\w.-]+/${kind === 'pull' ? 'pull' : 'issues'}/(\\d+)$`, 'i').exec(r.url)
+  if (!url || Number(url[1]) !== r.number) return null
+  const state = r.state === 'MERGED' ? 'merged' : r.state === 'CLOSED' ? 'closed' : r.state === 'OPEN' ? 'open' : null
+  return state ? { kind, number: r.number as number, title: r.title.slice(0, 250), state, url: r.url } : null
+}
+
+/**
+ * The repository's latest pull requests and issues for the `#` in a message box: two light `gh`
+ * reads (number, title, state, address), at most once a minute for a repository, and nothing at
+ * all while the last read failed (a folder not on GitHub, no `gh`, offline). Never read on a timer.
+ */
+export async function githubReferences(folder: unknown): Promise<GithubReferencesReply> {
+  if (!isLocalPath(folder)) return { ok: false, error: 'There is no folder.' }
+  const root = await repositoryRoot(folder)
+  if (!root) return { ok: false, error: 'The folder is not in a git repository.' }
+  const had = referencesRead.get(root)
+  if (had && Date.now() - had.at < (had.reply.ok ? REFERENCES_FRESH_MS : REFERENCES_FAILED_MS)) return had.reply
+  const running = referencesReading.get(root)
+  if (running) return running
+  const reading = (async (): Promise<GithubReferencesReply> => {
+    try {
+      const stand = process.env.OYAKATA_E2E_GITHUB_REFERENCES
+      const fields = 'number,title,state,url'
+      const [pulls, issues] = stand
+        ? [{ out: JSON.stringify((JSON.parse(readFileSync(stand, 'utf8')) as { pulls?: unknown }).pulls ?? []), failed: false } as const, { out: JSON.stringify((JSON.parse(readFileSync(stand, 'utf8')) as { issues?: unknown }).issues ?? []), failed: false } as const]
+        : await Promise.all([
+            gh(root, ['pr', 'list', '--state', 'all', '--limit', String(REFERENCE_LIMIT), '--json', fields], 512 * 1024),
+            gh(root, ['issue', 'list', '--state', 'all', '--limit', String(REFERENCE_LIMIT), '--json', fields], 512 * 1024),
+          ])
+      if (pulls.failed && issues.failed) return { ok: false, error: /none of the git remotes|no git remotes/i.test(pulls.err) ? 'This repository is not on GitHub.' : GITHUB_READ_MESSAGES[pulls.kind] }
+      const rows = (kind: 'pull' | 'issue', result: { out: string; failed: boolean }): GithubReference[] => {
+        if (result.failed) return []
+        const list: unknown = JSON.parse(result.out)
+        return Array.isArray(list) ? list.flatMap((row) => referenceRow(kind, row) ?? []) : []
+      }
+      // Newest first: gh lists each by the latest change, so the two are joined by number, the higher first.
+      const references = [...rows('pull', pulls), ...rows('issue', issues)].sort((a, b) => b.number - a.number)
+      return { ok: true, references }
+    } catch {
+      return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+    }
+  })().then((reply) => {
+    referencesRead.set(root, { at: Date.now(), reply })
+    return reply
+  }).finally(() => referencesReading.delete(root))
+  referencesReading.set(root, reading)
+  return reading
 }
 
 /** The signed-in login, asked of GitHub once; it marks which pull requests are one's own or ask for one's review. */

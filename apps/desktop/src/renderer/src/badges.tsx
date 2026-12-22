@@ -1,4 +1,4 @@
-import { isEmojiText, STATUS_LABEL, STATUS_SHORT_LABEL, type PullRequest, type RepositoryPreference, type Session, type SessionStatus } from '@oyakata/core'
+import { folderName, isEmojiText, STATUS_LABEL, STATUS_SHORT_LABEL, type PullRequest, type RepositoryPreference, type Session, type SessionStatus } from '@oyakata/core'
 import * as terminals from './terminalPool'
 import { STATUS_ICON } from './agentMark'
 import { t } from './i18n'
@@ -79,22 +79,7 @@ export function PullRequestBadge(props: { pr: PullRequest | undefined }) {
   const label = t('Pull request #{number}: {state}', { number: String(pr.number), state })
   return (
     <span className={`s-pr pr-${pr.state}`} title={label} aria-label={label}>
-      {/* Two branches: one coming back to the other (a pull request), or joined into it (merged). */}
-      <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <circle cx="4" cy="3.5" r="1.75" />
-        <circle cx="4" cy="12.5" r="1.75" />
-        {pr.state === 'merged' ? (
-          <>
-            <circle cx="12" cy="9" r="1.75" />
-            <path d="M4 5.25v5.5M4 5.25c0 2.5 2.5 3.75 6.25 3.75" />
-          </>
-        ) : (
-          <>
-            <circle cx="12" cy="12.5" r="1.75" />
-            <path d="M4 5.25v5.5M12 10.75V6.5a2 2 0 0 0-2-2H7.5M9 3 7.5 4.5 9 6" />
-          </>
-        )}
-      </svg>
+      <PullRequestIcon merged={pr.state === 'merged'} />
       #{pr.number}
       {pr.review && (
         <span className={`pr-review pr-review-${pr.review}`} aria-hidden="true">
@@ -104,6 +89,46 @@ export function PullRequestBadge(props: { pr: PullRequest | undefined }) {
       {/* Waiting to be merged by GitHub: a clock, as for anything that happens later by itself. */}
       {auto && <ClockIcon className="pr-auto-merge" />}
     </span>
+  )
+}
+
+/** The state several pull requests are shown in together: open while any of them is. */
+export function togetherState(states: readonly PullRequest['state'][]): PullRequest['state'] | undefined {
+  return (['open', 'draft', 'merged', 'closed'] as const).find((state) => states.includes(state))
+}
+
+/** For a session that works in several repositories: in how many of them its branch has a pull request ("2/3"). */
+export function PullRequestsBadge(props: { of: readonly { root: string; pr: PullRequest | undefined }[] }) {
+  const found = props.of.filter((o) => o.pr)
+  const state = togetherState(found.map((o) => o.pr!.state))
+  if (!state) return null
+  const lines = props.of.map(({ root, pr }) => `${folderName(root)}: ${pr ? `#${pr.number} ${t(PULL_REQUEST_STATE_LABEL[pr.state])}` : t('No pull request')}`)
+  return (
+    <span className={`s-pr pr-${state}`} title={lines.join('\n')} aria-label={[t('Pull requests in {count} of {total} repositories', { count: found.length, total: props.of.length }), ...lines].join('. ')}>
+      <PullRequestIcon merged={state === 'merged'} />
+      {found.length}/{props.of.length}
+    </span>
+  )
+}
+
+/** Two branches: one coming back to the other (a pull request), or joined into it (merged). */
+function PullRequestIcon({ merged }: { merged: boolean }) {
+  return (
+    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="4" cy="3.5" r="1.75" />
+      <circle cx="4" cy="12.5" r="1.75" />
+      {merged ? (
+        <>
+          <circle cx="12" cy="9" r="1.75" />
+          <path d="M4 5.25v5.5M4 5.25c0 2.5 2.5 3.75 6.25 3.75" />
+        </>
+      ) : (
+        <>
+          <circle cx="12" cy="12.5" r="1.75" />
+          <path d="M4 5.25v5.5M12 10.75V6.5a2 2 0 0 0-2-2H7.5M9 3 7.5 4.5 9 6" />
+        </>
+      )}
+    </svg>
   )
 }
 

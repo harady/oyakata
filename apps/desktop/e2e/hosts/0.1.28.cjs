@@ -1,4 +1,4 @@
-// The session host of Oyakata 0.1.11, bundled by itself from its sources (see README.md beside it).
+// The session host of Oyakata 0.1.28, bundled by itself from its sources (see README.md beside it).
 // rolldown/runtime.js
 var __create = Object.create;
 var __defProp = Object.defineProperty;
@@ -37,6 +37,7 @@ var VENDORS = [
 		program: "Claude Code",
 		command: "claude",
 		setupUrl: "https://code.claude.com/docs/en/setup",
+		setupUrlTranslated: { ja: "https://code.claude.com/docs/ja/setup" },
 		usageUrl: "https://claude.ai/code#settings/usage",
 		signIn: "claude",
 		install: {
@@ -49,6 +50,7 @@ var VENDORS = [
 		label: "Codex",
 		command: "codex",
 		setupUrl: "https://learn.chatgpt.com/docs/codex/cli",
+		setupUrlTranslated: { ja: "https://learn.chatgpt.com/ja-JP/docs/codex/cli" },
 		usageUrl: "https://chatgpt.com/settings/usage?tab=overview",
 		signIn: "codex login",
 		install: {
@@ -83,19 +85,33 @@ var VENDORS = [
 		id: "copilot",
 		label: "GitHub Copilot",
 		command: "copilot",
-		extra: true
+		extra: true,
+		experimentalChat: true,
+		signIn: "copilot login",
+		setupUrl: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli",
+		install: {
+			windows: "winget install GitHub.Copilot",
+			others: "curl -fsSL https://gh.io/copilot-install | bash"
+		}
 	},
 	{
 		id: "opencode",
 		label: "OpenCode",
 		command: "opencode",
-		extra: true
+		extra: true,
+		signIn: "opencode auth login",
+		setupUrl: "https://opencode.ai/docs/cli/acp/"
 	},
 	{
 		id: "gemini",
 		label: "Gemini CLI",
 		command: "gemini",
-		extra: true
+		extra: true,
+		setupUrl: "https://github.com/google-gemini/gemini-cli",
+		install: {
+			windows: "npm install -g @google/gemini-cli",
+			others: "npm install -g @google/gemini-cli"
+		}
 	},
 	{
 		id: "cursor",
@@ -107,25 +123,46 @@ var VENDORS = [
 		id: "goose",
 		label: "Goose",
 		command: "goose",
-		extra: true
+		extra: true,
+		setupUrl: "https://github.com/aaif-goose/goose",
+		install: { others: "curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | bash" }
 	},
 	{
 		id: "kilo",
 		label: "Kilo Code",
 		command: "kilo",
-		extra: true
+		extra: true,
+		setupUrl: "https://github.com/Kilo-Org/kilocode",
+		install: {
+			windows: "npm install -g @kilocode/cli",
+			others: "curl -fsSL https://kilo.ai/cli/install | bash"
+		}
 	},
 	{
 		id: "qwen",
 		label: "Qwen Code",
 		command: "qwen",
-		extra: true
+		extra: true,
+		experimentalChat: true,
+		signIn: "qwen",
+		setupUrl: "https://github.com/QwenLM/qwen-code",
+		install: {
+			windows: "irm https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.ps1 | iex",
+			others: "curl -fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash"
+		}
 	},
 	{
 		id: "kimi",
 		label: "Kimi Code",
 		command: "kimi",
-		extra: true
+		extra: true,
+		experimentalChat: true,
+		signIn: "kimi login",
+		setupUrl: "https://moonshotai.github.io/kimi-code/en/guides/getting-started.html",
+		install: {
+			windows: "irm https://code.kimi.com/kimi-code/install.ps1 | iex",
+			others: "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash"
+		}
 	},
 	{
 		id: "amp",
@@ -137,31 +174,53 @@ var VENDORS = [
 		id: "aider",
 		label: "Aider",
 		command: "aider",
-		extra: true
+		extra: true,
+		setupUrl: "https://aider.chat/docs/install.html",
+		install: {
+			windows: "powershell -ExecutionPolicy ByPass -c \"irm https://aider.chat/install.ps1 | iex\"",
+			others: "curl -LsSf https://aider.chat/install.sh | sh"
+		}
 	},
 	{
 		id: "crush",
 		label: "Crush",
 		command: "crush",
-		extra: true
+		extra: true,
+		setupUrl: "https://github.com/charmbracelet/crush",
+		install: {
+			windows: "winget install charmbracelet.crush",
+			others: "npm install -g @charmland/crush"
+		}
 	},
 	{
 		id: "cline",
 		label: "Cline",
 		command: "cline",
-		extra: true
+		extra: true,
+		setupUrl: "https://github.com/cline/cline",
+		install: {
+			windows: "npm install -g cline",
+			others: "npm install -g cline"
+		}
 	},
 	{
 		id: "droid",
 		label: "Droid",
 		command: "droid",
-		extra: true
+		extra: true,
+		setupUrl: "https://github.com/Factory-AI/factory",
+		install: {
+			windows: "irm https://app.factory.ai/cli/windows | iex",
+			others: "curl -fsSL https://app.factory.ai/cli | sh"
+		}
 	},
 	{
 		id: "kiro",
 		label: "Kiro",
 		command: "kiro-cli chat --tui",
-		extra: true
+		extra: true,
+		setupUrl: "https://kiro.dev/docs/getting-started/installation/",
+		install: { others: "curl -fsSL https://cli.kiro.dev/install | bash" }
 	},
 	{
 		id: "auggie",
@@ -185,13 +244,20 @@ var VENDORS = [
 		id: "vibe",
 		label: "Mistral Vibe",
 		command: "vibe",
-		extra: true
+		extra: true,
+		setupUrl: "https://github.com/mistralai/mistral-vibe",
+		install: { others: "curl -LsSf https://mistral.ai/vibe/install.sh | bash" }
 	},
 	{
 		id: "codebuddy",
 		label: "CodeBuddy Code",
 		command: "codebuddy",
-		extra: true
+		extra: true,
+		setupUrl: "https://cnb.cool/codebuddy/codebuddy-code",
+		install: {
+			windows: "npm install -g @tencent-ai/codebuddy-code",
+			others: "npm install -g @tencent-ai/codebuddy-code"
+		}
 	},
 	{
 		id: "devin",
@@ -203,7 +269,12 @@ var VENDORS = [
 		id: "junie",
 		label: "Junie CLI",
 		command: "junie",
-		extra: true
+		extra: true,
+		setupUrl: "https://github.com/jetbrains/junie",
+		install: {
+			windows: "powershell -NoProfile -ExecutionPolicy Bypass -Command \"iex (irm 'https://junie.jetbrains.com/install.ps1')\"",
+			others: "curl -fsSL https://junie.jetbrains.com/install.sh | bash"
+		}
 	},
 	{
 		id: "qoder",
@@ -215,13 +286,23 @@ var VENDORS = [
 		id: "minimax",
 		label: "MiniMax Code",
 		command: "mcode",
-		extra: true
+		extra: true,
+		setupUrl: "https://github.com/MiniMax-AI/minimax-code",
+		install: {
+			windows: "irm https://filecdn.minimax.chat/public/install.ps1 | iex",
+			others: "curl -fsSL https://filecdn.minimax.chat/public/install.sh | bash"
+		}
 	},
 	{
 		id: "mimo",
 		label: "MiMo Code",
 		command: "mimo",
-		extra: true
+		extra: true,
+		setupUrl: "https://github.com/XiaomiMiMo/MiMo-Code",
+		install: {
+			windows: "powershell -ep Bypass -c \"irm https://mimo.xiaomi.com/install.ps1 | iex\"",
+			others: "curl -fsSL https://mimo.xiaomi.com/install | bash"
+		}
 	},
 	{
 		id: "shell",
@@ -229,6 +310,14 @@ var VENDORS = [
 		command: ""
 	}
 ];
+var CUSTOM_AGENT_ID = /^custom-[a-z0-9]+(?:-[a-z0-9]+)*$/;
+var customVendors = [];
+function isCustomAgentId(id) {
+	return CUSTOM_AGENT_ID.test(id);
+}
+function vendorById(id) {
+	return VENDORS.find((v) => v.id === id) ?? customVendors.find((v) => v.id === id) ?? VENDORS[VENDORS.length - 1];
+}
 // packages/core/src/vendorAbilities.ts
 var ABILITIES = {
 	claude: {
@@ -515,6 +604,155 @@ function isPersonsPrompt(prompt) {
 	if (text.startsWith("[Oyakata: a message sent with oyakata session send from the shell session ")) return true;
 	return text !== "" && !text.startsWith("[Oyakata:") && !AGENTS_OWN_BLOCK.test(text) && !GO_ON_REQUEST.test(text);
 }
+// packages/core/src/launch.ts
+var permissionMode = (id, label, detail) => ({
+	id,
+	label,
+	detail,
+	args: ["--permission-mode", id]
+});
+var LAUNCH_SPECS = {
+	claude: {
+		modelArgs: (m) => ["--model", m],
+		effortArgs: (e) => ["--effort", e],
+		efforts: [
+			"low",
+			"medium",
+			"high",
+			"xhigh",
+			"max"
+		],
+		models: [
+			{
+				id: "fable",
+				label: "Fable (latest)"
+			},
+			{
+				id: "opus",
+				label: "Opus (latest)"
+			},
+			{
+				id: "sonnet",
+				label: "Sonnet (latest)"
+			},
+			{
+				id: "haiku",
+				label: "Haiku (latest)"
+			}
+		],
+		permissions: [
+			permissionMode("manual", "Ask permissions", "Asks before edits and commands"),
+			permissionMode("acceptEdits", "Accept edits", "Edits files without asking"),
+			permissionMode("plan", "Plan mode", "Explores and plans, changes nothing"),
+			permissionMode("auto", "Auto", "Decides itself which actions need asking"),
+			permissionMode("bypassPermissions", "Bypass permissions", "Never asks. Use only in a sandbox")
+		]
+	},
+	codex: {
+		modelArgs: (m) => ["-m", m],
+		effortArgs: (e) => ["-c", `model_reasoning_effort=${e}`],
+		efforts: [
+			"low",
+			"medium",
+			"high",
+			"xhigh"
+		],
+		models: [],
+		permissions: [
+			{
+				id: "read-only",
+				label: "Read only",
+				detail: "Reads files; asks before editing or running anything",
+				args: [
+					"-s",
+					"read-only",
+					"-a",
+					"on-request"
+				]
+			},
+			{
+				id: "workspace-write",
+				label: "Workspace",
+				detail: "Edits and runs commands in this folder; asks for more",
+				args: [
+					"-s",
+					"workspace-write",
+					"-a",
+					"on-request"
+				]
+			},
+			{
+				id: "full-access",
+				label: "Full access",
+				detail: "No sandbox, never asks. Use only in a sandbox",
+				args: [
+					"-s",
+					"danger-full-access",
+					"-a",
+					"never"
+				]
+			}
+		]
+	},
+	grok: {
+		modelArgs: (m) => ["-m", m],
+		effortArgs: (e) => ["--reasoning-effort", e],
+		efforts: [
+			"low",
+			"medium",
+			"high",
+			"xhigh"
+		],
+		models: [],
+		permissions: [
+			permissionMode("default", "Ask permissions", "Asks before edits and commands"),
+			permissionMode("acceptEdits", "Accept edits", "Edits files without asking"),
+			permissionMode("plan", "Plan mode", "Explores and plans, changes nothing"),
+			permissionMode("auto", "Auto", "Decides itself which actions need asking"),
+			permissionMode("bypassPermissions", "Bypass permissions", "Never asks. Use only in a sandbox")
+		]
+	},
+	antigravity: {
+		modelArgs: (m) => ["--model", m],
+		effortArgs: (e) => ["--effort", e],
+		efforts: [
+			"low",
+			"medium",
+			"high",
+			"xhigh"
+		],
+		models: [],
+		permissions: [
+			{
+				id: "acceptEdits",
+				label: "Accept edits",
+				detail: "Edits files without asking",
+				args: ["--mode", "accept-edits"]
+			},
+			{
+				id: "auto",
+				label: "Auto",
+				detail: "Edits and safe commands without asking",
+				args: ["--mode", "auto"]
+			},
+			{
+				id: "plan",
+				label: "Plan mode",
+				detail: "Explores and plans, changes nothing",
+				args: ["--mode", "plan"]
+			},
+			{
+				id: "bypassPermissions",
+				label: "Bypass permissions",
+				detail: "Never asks. Use only in a sandbox",
+				args: ["--dangerously-skip-permissions"]
+			}
+		]
+	}
+};
+function hasLaunchOptions(vendor) {
+	return vendor in LAUNCH_SPECS;
+}
 var OPTION_VALUE = /^[A-Za-z0-9][A-Za-z0-9._:/@[\]-]{0,79}$/;
 function isValidOptionValue(value) {
 	return typeof value === "string" && OPTION_VALUE.test(value);
@@ -650,6 +888,10 @@ function parseAskQuestions(input) {
 }
 // packages/core/src/acpAgents.ts
 var ACP_COMMANDS = {
+	copilot: () => ["--acp"],
+	opencode: () => ["acp"],
+	kimi: () => ["acp"],
+	qwen: () => ["--acp"],
 	antigravity: (o) => ["acp", ...o?.permission === "bypassPermissions" ? ["--dangerously-skip-permissions"] : []],
 	grok: (o) => [
 		"--no-auto-update",
@@ -661,7 +903,10 @@ var ACP_COMMANDS = {
 	]
 };
 function acpAgentArgs(vendor, options) {
-	return ACP_COMMANDS[vendor]?.(options) ?? null;
+	return ACP_COMMANDS[vendor]?.(options) ?? (customAcp(vendor) ? [] : null);
+}
+function customAcp(vendor) {
+	return isCustomAgentId(vendor) ? vendorById(vendor).acp : void 0;
 }
 // packages/core/src/claudeTasks.ts
 var record = (item) => typeof item === "object" && item !== null && !Array.isArray(item);
@@ -737,6 +982,262 @@ function claudeTaskShellFile(value) {
 	}
 	return [];
 }
+// packages/core/src/agentInfo.ts
+var LOOSENESS = {
+	plan: 0,
+	manual: 1,
+	default: 1,
+	acceptEdits: 2,
+	auto: 3,
+	bypassPermissions: 4
+};
+function claudePermissionFromHook(mode) {
+	if (!mode) return void 0;
+	if (mode === "default") return "manual";
+	return mode in LOOSENESS ? mode : void 0;
+}
+function cleanNote(raw) {
+	return [...raw.split(/\r\n|[\r\n\u2028\u2029]/).map((line) => line.replace(/\p{Cc}+/gu, " ").replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 3).join("\n")].slice(0, 300).join("").trim();
+}
+function cleanName(raw) {
+	return [...raw.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").replace(/\s+/g, " ").trim()].slice(0, 200).join("").trim();
+}
+// packages/core/src/sessionSend.ts
+var DEFAULT_SEND_WAIT_SECONDS = 1800;
+var MAX_SEND_WAIT_SECONDS = Math.floor((2 ** 31 - 1 - 6e4) / 1e3);
+var SESSION_SEND_MESSAGE_MAX = 2e4;
+var TERMINAL_READ_MAX_LINES = 2e3;
+vendorsWith("read");
+var SESSION_SEND_HELP = [
+	"  session list [--json]     List the sessions, with their names, statuses and IDs",
+	"                            (--json: as JSON, for a script).",
+	"                            Where one is named below, its name or its ID will do",
+	"  workbench list [--json]   List the workbenches and the sessions each one shows",
+	"  status [--json]           Check the app answers; say how many sessions are in what state",
+	"  session send --to <name> <message>",
+	"                            Send a message to another session's agent, saying it came from",
+	"                            this session. Claude Code and a Codex chat take it into the turn",
+	"                            they are working on; others once their turn is over",
+	"      --message <text>      The message (or give it as the last words)",
+	"      --file <path>         Read the message from a file (UTF-8)",
+	"      --wait                Print the final answer when the receiving turn ends",
+	"      --timeout <seconds>   With --wait: default 1800. Exit 0 on completion, 1 on failure, 2 on timeout",
+	"      --compact             For work unlike what it did: if its conversation is large,",
+	"                            compact it first, and type the message in once that is over",
+	"  session read <name> [--last <n>]",
+	"                            Print the latest turns of a session's conversation (Claude Code,",
+	"                            Codex, Grok Build, Antigravity): what it was asked and answered",
+	`                            (default 6)`,
+	"  session watch <name>      Be told once, the next time a session finishes its turn",
+	"                            (with its answer) or waits for a person",
+	"  session compact <name> [<what to keep>]",
+	"                            Compact a session's conversation (Claude Code, Codex), as",
+	"                            /compact there does, once its turn is over; no other command"
+];
+function readNamed(rest, command, usage, options) {
+	const given = new Map();
+	const words = [];
+	const named = [];
+	for (let i = 0; i < rest.length; i++) {
+		const word = rest[i];
+		if (word === "--") {
+			words.push(...rest.slice(i + 1));
+			break;
+		}
+		if (!word.startsWith("--")) {
+			words.push(word);
+			continue;
+		}
+		const eq = word.indexOf("=");
+		const flag = eq >= 0 ? word.slice(2, eq) : word.slice(2);
+		const names = flag === "to" || flag === "name";
+		if (!names && !options.includes(flag)) return {
+			ok: false,
+			message: `oyakata: unknown option "--${flag}" for ${command.includes(" ") ? command : `session ${command}`}; ${usage}`
+		};
+		const value = eq >= 0 ? word.slice(eq + 1) : rest[++i];
+		if (value === void 0) return {
+			ok: false,
+			message: `oyakata: --${flag} needs a value, ${usage}`
+		};
+		if (names) named.push(value);
+		else if (given.has(flag)) return {
+			ok: false,
+			message: `oyakata: give --${flag} once`
+		};
+		else given.set(flag, value);
+	}
+	if (named.length + (words.length ? 1 : 0) > 1) return {
+		ok: false,
+		message: `oyakata: give the name once, ${usage}`
+	};
+	const name = (named[0] ?? words.join(" ")).trim();
+	if (!name) return {
+		ok: false,
+		message: `oyakata: give the session to ${command} (its name or ID; see oyakata session list), ${usage}`
+	};
+	return {
+		name,
+		given
+	};
+}
+function parseSessionWatch(rest) {
+	const read = readNamed(rest, "watch", "as in: oyakata session watch \"Docs\"", []);
+	return "ok" in read ? read : {
+		kind: "session-watch",
+		name: read.name
+	};
+}
+function parseSessionRead(rest) {
+	const read = readNamed(rest, "read", "as in: oyakata session read \"Docs\" --last 4", ["last"]);
+	if ("ok" in read) return read;
+	const { name, given } = read;
+	const last = given.get("last");
+	let turns = 6;
+	if (last !== void 0) {
+		const n = Number(last);
+		if (!/^\d+$/.test(last) || n < 1 || n > 40) return {
+			ok: false,
+			message: `oyakata: --last is a number of turns, 1 to 40`
+		};
+		turns = n;
+	}
+	return {
+		kind: "session-read",
+		name,
+		last: turns
+	};
+}
+function parseTerminalRead(rest) {
+	const read = readNamed(rest, "terminal read", "as in: oyakata terminal read \"Dev server\" --lines 200", ["lines"]);
+	if ("ok" in read) return read;
+	const typed = read.given.get("lines");
+	const lines = typed === void 0 ? 120 : Number(typed);
+	if (typed !== void 0 && !/^\d+$/.test(typed) || lines < 1 || lines > 2e3) return {
+		ok: false,
+		message: `oyakata: --lines is a number of lines, 1 to ${TERMINAL_READ_MAX_LINES}`
+	};
+	return {
+		kind: "terminal-read",
+		name: read.name,
+		lines
+	};
+}
+function parseSessionSend(rest) {
+	const usage = "as in: oyakata session send --to \"Docs\" \"The tests pass now\"";
+	const given = {};
+	const words = [];
+	let compact = false;
+	let wait = false;
+	for (let i = 0; i < rest.length; i++) {
+		const word = rest[i];
+		if (word === "--") {
+			words.push(...rest.slice(i + 1));
+			break;
+		}
+		if (!word.startsWith("--")) {
+			words.push(word);
+			continue;
+		}
+		if (word === "--wait") {
+			if (wait) return {
+				ok: false,
+				message: "oyakata: give --wait once"
+			};
+			wait = true;
+			continue;
+		}
+		if (word === "--compact") {
+			if (compact) return {
+				ok: false,
+				message: "oyakata: give --compact once"
+			};
+			compact = true;
+			continue;
+		}
+		const eq = word.indexOf("=");
+		const flag = eq >= 0 ? word.slice(2, eq) : word.slice(2);
+		if (![
+			"to",
+			"message",
+			"file",
+			"timeout"
+		].includes(flag)) return {
+			ok: false,
+			message: `oyakata: unknown option "--${flag}" for session send; ${usage}`
+		};
+		const value = eq >= 0 ? word.slice(eq + 1) : rest[++i];
+		if (value === void 0) return {
+			ok: false,
+			message: `oyakata: --${flag} needs a value, ${usage}`
+		};
+		if (given[flag] !== void 0) return {
+			ok: false,
+			message: `oyakata: give --${flag} once`
+		};
+		given[flag] = value;
+	}
+	if (!wait && given.timeout !== void 0) return {
+		ok: false,
+		message: "oyakata: --timeout requires --wait"
+	};
+	const seconds = given.timeout === void 0 ? DEFAULT_SEND_WAIT_SECONDS : Number(given.timeout);
+	if (given.timeout !== void 0 && (!/^\d+$/.test(given.timeout) || seconds < 1 || seconds > MAX_SEND_WAIT_SECONDS)) return {
+		ok: false,
+		message: `oyakata: --timeout must be a whole number of seconds from 1 to ${MAX_SEND_WAIT_SECONDS}`
+	};
+	const options = {
+		...wait ? { waitSeconds: seconds } : {},
+		...compact ? { compact: true } : {}
+	};
+	const to = given.to?.trim();
+	if (!to) return {
+		ok: false,
+		message: `oyakata: give the session to send to with --to (its name; see oyakata session list), ${usage}`
+	};
+	if ([
+		given.message !== void 0,
+		given.file !== void 0,
+		words.length > 0
+	].filter(Boolean).length > 1) return {
+		ok: false,
+		message: "oyakata: give the message once: as words, after --message, or in a file with --file"
+	};
+	if (given.file !== void 0) {
+		if (!given.file.trim() || /[\0\r\n]/.test(given.file)) return {
+			ok: false,
+			message: "oyakata: --file needs a file"
+		};
+		return {
+			kind: "session-send",
+			to,
+			file: given.file,
+			...options
+		};
+	}
+	const message = checkedMessage(given.message ?? words.join(" "));
+	return typeof message === "string" ? {
+		kind: "session-send",
+		to,
+		message,
+		...options
+	} : message;
+}
+function checkedMessage(raw) {
+	const message = raw.replace(/^﻿/, "").trim();
+	if (!message) return {
+		ok: false,
+		message: "oyakata: give the message, as in: oyakata session send --to \"Docs\" \"The tests pass now\""
+	};
+	if (message.length > 2e4) return {
+		ok: false,
+		message: `oyakata: the message is longer than ${SESSION_SEND_MESSAGE_MAX} characters`
+	};
+	return message;
+}
+var JSON_STRING = "\"(?:[^\"\\\\]|\\\\.)*\"";
+new RegExp(`^\\[Oyakata: a message from the session (${JSON_STRING}) \\(([^)]*)\\), another agent, not the person you work for\\.[^\\]]*\\]\\n\\n([\\s\\S]*)$`);
+new RegExp(`^\\[Oyakata: a message sent with oyakata session send from the shell session (${JSON_STRING})\\.\\]\\n\\n([\\s\\S]*)$`);
 // packages/core/src/composerPicker.ts
 var NOT_OFFERED_SCREENS = {
 	claude: [
@@ -1040,8 +1541,15 @@ function parseClaudeStreamLine(line) {
 			if (o.subtype === "compact_boundary") return compactedEvent(o);
 			return o.subtype === "init" ? initEvent(o) : claudeTaskSystemEvents(o);
 		case "stream_event": return o.parent_tool_use_id ? [] : streamEvent(o.event);
-		case "user": return claudeTaskShellFile(o);
+		case "user": return [...hasToolResult(o) ? [{ kind: "tools-done" }] : [], ...claudeTaskShellFile(o)];
 		case "control_request": return controlRequest(o);
+		case "control_cancel_request": {
+			const requestId = str$1(o.request_id);
+			return requestId ? [{
+				kind: "ask-withdrawn",
+				requestId
+			}] : [];
+		}
 		case "control_response": return controlResponse(o.response);
 		case "result": return [turnEnd(o)];
 		case "rate_limit_event": return rateLimit(o.rate_limit_info);
@@ -1054,6 +1562,9 @@ function parseClaudeStreamLine(line) {
 			return o.parent_tool_use_id ? claudeTaskAgentText(o) : contextEvent(o);
 		default: return [];
 	}
+}
+function hasToolResult(o) {
+	return !o.parent_tool_use_id && isRecord$1(o.message) && Array.isArray(o.message.content) && o.message.content.some((c) => isRecord$1(c) && c.type === "tool_result");
 }
 function initEvent(o) {
 	const sessionId = str$1(o.session_id);
@@ -1106,10 +1617,15 @@ function controlRequest(o) {
 	const input = isRecord$1(r.input) ? r.input : {};
 	if (!toolName) return [];
 	const toolUseId = str$1(r.tool_use_id);
+	const agentId = str$1(r.agent_id);
+	const from = {
+		...toolUseId ? { toolUseId } : {},
+		...agentId ? { agentId } : {}
+	};
 	if (toolName === "ExitPlanMode" && typeof input.plan === "string") return [{
 		kind: "plan",
 		requestId,
-		...toolUseId ? { toolUseId } : {},
+		...from,
 		input,
 		plan: input.plan
 	}];
@@ -1118,7 +1634,7 @@ function controlRequest(o) {
 		if (questions.length) return [{
 			kind: "question",
 			requestId,
-			...toolUseId ? { toolUseId } : {},
+			...from,
 			input,
 			questions
 		}];
@@ -1128,7 +1644,7 @@ function controlRequest(o) {
 		kind: "permission",
 		requestId,
 		toolName,
-		...toolUseId ? { toolUseId } : {},
+		...from,
 		input,
 		suggestions
 	}];
@@ -1159,32 +1675,75 @@ function claudeMcpServers(list) {
 	}
 	return out;
 }
+function claudeContextPercent({ used, size }) {
+	return Math.min(100, Math.round(used / size * 100));
+}
+function contextBreakdown(reply, size) {
+	if (!isRecord$1(reply) || !Array.isArray(reply.categories)) return;
+	const used = num$1(reply.totalTokens);
+	if (used === void 0 || used < 0) return;
+	const categories = [];
+	for (const row of reply.categories.slice(0, 100)) {
+		if (!isRecord$1(row)) continue;
+		const name = str$1(row.name)?.trim().slice(0, 120);
+		const tokens = num$1(row.tokens);
+		if (name && tokens && tokens > 0) categories.push({
+			name,
+			tokens,
+			deferred: row.isDeferred === true
+		});
+	}
+	if (!categories.length) return;
+	categories.sort((a, b) => b.tokens - a.tokens);
+	return {
+		used,
+		size,
+		percent: claudeContextPercent({
+			used,
+			size
+		}),
+		categories
+	};
+}
 function controlResponse(r) {
 	if (!isRecord$1(r)) return [];
 	const requestId = str$1(r.request_id);
 	if (!requestId) return [];
+	const open = Array.isArray(r.pending_permission_requests) ? r.pending_permission_requests.flatMap((o) => isRecord$1(o) ? controlRequest(o) : []) : [];
 	if (r.subtype === "success") {
-		const window = isRecord$1(r.response) && num$1(r.response.rawMaxTokens) ? num$1(r.response.maxTokens) : void 0;
+		const raw = isRecord$1(r.response) ? num$1(r.response.rawMaxTokens) : void 0;
+		const max = isRecord$1(r.response) ? num$1(r.response.maxTokens) : void 0;
+		const fullWindow = raw && raw > 0 ? raw : void 0;
+		const size = fullWindow ?? max;
 		const mcpServers = isRecord$1(r.response) && Array.isArray(r.response.mcpServers) ? claudeMcpServers(r.response.mcpServers) : void 0;
+		const breakdown = size && size > 0 ? contextBreakdown(r.response, size) : void 0;
+		const permissionMode = isRecord$1(r.response) ? streamPermissionMode(r.response.current_permission_mode) : void 0;
+		const flagDirectories = isRecord$1(r.response) && Array.isArray(r.response.sources) ? flagSettingsDirectories(r.response.sources) : void 0;
+		const model = isRecord$1(r.response) ? str$1(r.response.model) : void 0;
 		const answered = [{
 			kind: "control-response",
 			requestId,
 			ok: true,
-			...window ? { autoCompactWindow: window } : {},
-			...mcpServers ? { mcpServers } : {}
+			...fullWindow || breakdown ? { fullWindow: size } : {},
+			...fullWindow && max && max > 0 ? { autoCompactWindow: max } : {},
+			...breakdown ? { breakdown } : {},
+			...mcpServers ? { mcpServers } : {},
+			...permissionMode ? { permissionMode } : {},
+			...flagDirectories ? { flagDirectories } : {},
+			...model ? { model } : {}
 		}];
 		if (isRecord$1(r.response) && Array.isArray(r.response.commands)) answered.push({
 			kind: "commands",
 			commands: claudeSessionCommands(r.response.commands)
 		});
-		return answered;
+		return [...answered, ...open];
 	}
 	return [{
 		kind: "control-response",
 		requestId,
 		ok: false,
 		error: str$1(r.error) ?? "Failed"
-	}];
+	}, ...open];
 }
 var COMMANDS_LIMIT = 1e3;
 var DESCRIPTION_LIMIT = 1e3;
@@ -1331,6 +1890,15 @@ function claudeStreamStatusEvent(event) {
 	};
 	return null;
 }
+function flagSettingsDirectories(sources) {
+	const flags = sources.find((s) => isRecord$1(s) && s.source === "flagSettings");
+	const settings = isRecord$1(flags) && isRecord$1(flags.settings) ? flags.settings : void 0;
+	const list = settings && isRecord$1(settings.permissions) ? settings.permissions.additionalDirectories : void 0;
+	return Array.isArray(list) ? list.filter((d) => typeof d === "string") : [];
+}
+function streamPermissionMode(mode) {
+	return typeof mode === "string" && /^[A-Za-z]{1,40}$/.test(mode) ? claudePermissionFromHook(mode) : void 0;
+}
 // packages/core/src/codexAppServer.ts
 var MAX_LINE$1 = 4e6;
 var MAX_TURN_DIFF = 524288;
@@ -1383,6 +1951,7 @@ function parseCodexServerLine(line) {
 			if (questions.length) return [{
 				kind: "question",
 				rpcId: id,
+				threadId: str(p.threadId),
 				itemId: str(p.itemId) ?? "",
 				questions
 			}];
@@ -1588,6 +2157,7 @@ function itemEvents(ended, p) {
 	return events;
 }
 function approval(id, method, p) {
+	const threadId = str(p.threadId);
 	const itemId = str(p.itemId) ?? str(p.callId) ?? "";
 	if (method === "item/fileChange/requestApproval" || method === "applyPatchApproval") {
 		const reason = str(p.reason);
@@ -1596,6 +2166,7 @@ function approval(id, method, p) {
 		return [{
 			kind: "approval",
 			rpcId: id,
+			threadId,
 			method,
 			itemId,
 			toolName: "Edit",
@@ -1606,15 +2177,36 @@ function approval(id, method, p) {
 	const raw = p.command;
 	const command = typeof raw === "string" ? raw : Array.isArray(raw) ? raw.filter((c) => typeof c === "string").join(" ") : "";
 	const shown = command ? codexToolSummary("shell", JSON.stringify({ command })).summary || command : "A command";
+	const reason = str(p.reason);
+	const detail = clip((str(p.approvalId) ? [reason, command] : [command, reason]).filter(Boolean).join("\n\n") || shown);
+	if (p.availableDecisions != null && (!Array.isArray(p.availableDecisions) || !p.availableDecisions.includes("accept"))) return [{
+		kind: "unsupported-request",
+		rpcId: id,
+		method
+	}];
 	return [{
 		kind: "approval",
 		rpcId: id,
+		threadId,
 		method,
 		itemId,
 		toolName: "Shell",
 		summary: shown,
-		detail: clip([command, str(p.reason)].filter(Boolean).join("\n\n") || shown)
+		detail,
+		choices: Array.isArray(p.availableDecisions) ? commandChoices(p.availableDecisions, p.proposedExecpolicyAmendment) : void 0
 	}];
+}
+function commandChoices(decisions, proposed) {
+	const choices = [];
+	for (const decision of decisions) {
+		if (decision === "acceptForSession") choices.push(decision);
+		if (!isRecord(decision) || !isRecord(decision.acceptWithExecpolicyAmendment)) continue;
+		const prefix = decision.acceptWithExecpolicyAmendment.execpolicy_amendment;
+		if (!Array.isArray(prefix) || !prefix.length || !prefix.every((arg) => typeof arg === "string" && arg.trim() !== "" && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(arg))) continue;
+		if (proposed != null && (!Array.isArray(proposed) || proposed.length !== prefix.length || prefix.some((arg, i) => arg !== proposed[i]))) continue;
+		choices.push({ acceptWithExecpolicyAmendment: { execpolicy_amendment: prefix } });
+	}
+	return choices;
 }
 var clip = (text) => text.length > DETAIL_LIMIT ? `${text.slice(0, DETAIL_LIMIT)}\n… (${text.length - DETAIL_LIMIT} more characters)` : text;
 function permissionPath(value) {
@@ -1716,16 +2308,11 @@ function codexServerStatusEvent(event) {
 	};
 	return null;
 }
-function cleanNote(raw) {
-	return [...raw.split(/\r\n|[\r\n\u2028\u2029]/).map((line) => line.replace(/\p{Cc}+/gu, " ").replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 3).join("\n")].slice(0, 300).join("").trim();
-}
-function cleanName(raw) {
-	return [...raw.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").replace(/\s+/g, " ").trim()].slice(0, 200).join("").trim();
-}
 STATUS_LABEL["needs-approval"], STATUS_LABEL.working, STATUS_LABEL.background, STATUS_LABEL.waiting, STATUS_LABEL.running;
 STATUS_LABEL.working;
 new Set("exe com bat cmd ps1 psm1 psd1 ps1xml psc1 vbs vbe js jse wsf wsh wsc hta msi msp mst msc cpl scr pif lnk url reg inf scf sct shb shs jar application appref-ms gadget settingcontent-ms library-ms search-ms website xll chm msu msix msixbundle appx appxbundle appinstaller diagcab rdp theme themepack deskthemepack searchconnector-ms jnlp xbap iso img vhd vhdx wsb ins isp hlp cnt hpj mde mdb accde ade adp udl ps2 ps2xml psc2 psdm1 msh msh1 msh2 mshxml msh1xml msh2xml vb vbp ws bas grp mcf prf printerexport xnk appcontent-ms vsmacros py pyw pyz pyzw pyc pyo rb rbw pl plx php phar ahk au3 a3x tcl sh bash zsh fish csh ksh command tool app pkg mpkg dmg webloc inetloc fileloc mobileconfig prefpane action saver osax kext desktop appimage run deb rpm flatpakref snap workflow terminal".split(" "));
-var NAME = String.raw`[\w.@~+-]+`;
+var NAME_CHAR = String.raw`[\w.@~+$-]`;
+var NAME = String.raw`(?:${NAME_CHAR}|!(?=${NAME_CHAR})|\[${NAME_CHAR}+\])+`;
 var SEP = String.raw`[\\/]`;
 var PATH = [
 	String.raw`[A-Za-z]:${SEP}(?:${NAME}${SEP})*${NAME}`,
@@ -1734,6 +2321,7 @@ var PATH = [
 	String.raw`\.{1,2}${SEP}${NAME}\.\w+`
 ].join("|");
 new RegExp(String.raw`(?<path>${PATH})(?::(?<line>\d+)(?::(?<column>\d+))?)?`, "g");
+new RegExp(String.raw`^(?:${PATH}|${NAME}\.\w+|\.{1,2}${SEP}${NAME})$`);
 // packages/core/src/agentDefaults.ts
 var TOML_KEY_PART = String.raw`(?:[A-Za-z0-9_-]+|"[^"]*"|'[^']*')`;
 var TOML_KEY = String.raw`${TOML_KEY_PART}(?:\s*\.\s*${TOML_KEY_PART})*`;
@@ -1767,9 +2355,49 @@ var BRIGHT_NAMES = [
 function canStartAsChat(vendor) {
 	return hasChatView(vendor) || acpAgentArgs(vendor) !== null;
 }
+Object.fromEntries(Object.keys({
+	"gpt-6.3-astra": [
+		16,
+		.8,
+		60
+	],
+	"gpt-6.2-astra": [
+		16,
+		.8,
+		60
+	],
+	"gpt-6-astra": [
+		20,
+		2,
+		75
+	],
+	"gpt-6.2-sol": [
+		4,
+		.2,
+		15
+	],
+	"gpt-6.1-sol": [
+		4,
+		.2,
+		15
+	],
+	"gpt-6-sol": [
+		4,
+		.4,
+		15
+	],
+	"gpt-6.1-terra": [
+		2,
+		.1,
+		7.5
+	],
+	"gpt-6-luna": [
+		.2,
+		.02,
+		.75
+	]
+}).map((k) => [k, 272e3]));
 vendorsWith("history");
-new TextEncoder();
-new TextEncoder();
 // packages/core/src/ask.ts
 var ASK_AGENTS = vendorsWith("ask");
 var ASK_QUESTION_MAX = 2e4;
@@ -1876,6 +2504,15 @@ easier one for a long name, and the only one when two share a name). \`oyakata s
 prints the same as JSON for a script; \`oyakata workbench list\` shows which sessions each workbench
 holds, and \`oyakata status\` checks that the app answers.
 
+## Set sessions out on a workbench
+
+    oyakata workbench new --name "<name>" [--session "<name or ID>"]...
+    oyakata workbench add "<workbench>" --session "<name or ID>" [--session ...]
+
+Makes a workbench with those sessions, or shows more sessions on one (up to 12 at once); one that
+is there already stays. The person's screen does not change. If this session runs commands without
+asking, it cannot move a session that may do more than it may. Nothing is taken off a workbench.
+
 ## Send another session a message
 
     oyakata session send --to "<name>" --message "<text>"
@@ -1918,9 +2555,12 @@ over (one at work, or with little in it, gets the message as usual).
 ## Start another session
 
     oyakata session new --agent <${VENDORS.map((vendor) => vendor.id).join("|")}> [--cwd <folder>] [--name <name>]
-        [--message <text>] [--view <chat|terminal>] [--worktree <new|name>] [--permission <mode>] [--report]
+        [--message <text>] [--view <chat|terminal>] [--worktree <new|name>] [--model <model>]
+        [--effort <level>] [--permission <mode>] [--report]
 
-A tab beside this session, for any agent the new session page offers. With --report, it tells
+A tab beside this session, for any agent the new session page offers. With no --model or --effort
+it starts as the app starts that agent; a name the agent does not have starts nothing, and the
+answer lists the names it has. With --report, it tells
 this session each time it finishes a turn, with its answer. Never looser than this session's own
 permission mode. --permission is one of that agent's own modes; an agent with none takes no
 --permission, and a first message for one, as for a shell, is only from a session that never
@@ -1953,7 +2593,22 @@ It reads files but changes none, and its answer is printed.
 The same tasks as the app's Scheduled page: an agent started at set times (--hourly, --daily,
 --weekdays, --weekly, --cron or --manual) while the app runs. A task never gets a looser permission
 mode than this session's; a --precheck command, and a task for a shell, are only from
-a session that never asks. Add one only when the person asked for work to be repeated or done later.
+a session that never asks. The same holds for pausing, resuming, removing or running one that is
+there. Add one only when the person asked for work to be repeated or done later.
+
+## Keep work the person cares about as an item
+
+    oyakata item add "<title>" --goal "<what done is>" --link <session|URL>
+    oyakata item set <n> --waiting "<what it waits for>" --until 2h
+    oyakata item ask <n> "<question>" --choice "<choice>" --choice "<choice>" --recommend 1
+    oyakata item done <n> --result "<what came of it>"
+    oyakata item list
+
+An item is a piece of work that outlives one turn: a release, a fix someone waits for. Add one
+when the person hands you such work, and keep its state true as you go. When you need the person
+to decide, ask on the item with choices rather than in your reply: the question waits for them in
+Your turn, and their answer comes to this session as a message. A session you start for an item
+(session new ... --item <n>) is linked to it. Do not add items for small steps.
 
 ## Say what you are doing now
 
@@ -1963,7 +2618,22 @@ a session that never asks. Add one only when the person asked for work to be rep
 Shown with this session in the app's list of sessions, for the person and the other agents.
 Update it when you finish a part, change course, or are stuck waiting.
 
-## Show the person a file
+## Rename a session
+
+    oyakata session rename "<new name>"
+    oyakata session rename --session "<name or ID>" "<new name>"
+
+The first renames this session, the second another one; the name shows on its tab and in the
+list of sessions. Neither takes a name another session has. If this session runs commands without
+asking, it cannot rename a session that may do more than it may. \`oyakata workbench rename "<new name>"\` renames the workbench that shows this session.
+
+## List or show files
+
+    oyakata file list [--json]
+
+Lists the file tabs in this session's workbench. Each entry gives only the path, whether the
+tab is selected in its pane (active) and whether it has unsaved edits (unsaved). No file
+contents are returned.
 
     oyakata open <file>
 
@@ -2013,242 +2683,6 @@ it asks for an answer.
 
 Run \`oyakata help\` for every option.
 `;
-// packages/core/src/sessionSend.ts
-var DEFAULT_SEND_WAIT_SECONDS = 1800;
-var MAX_SEND_WAIT_SECONDS = Math.floor((2 ** 31 - 1 - 6e4) / 1e3);
-var SESSION_SEND_MESSAGE_MAX = 2e4;
-var TERMINAL_READ_MAX_LINES = 2e3;
-vendorsWith("read");
-var SESSION_SEND_HELP = [
-	"  session list [--json]     List the sessions, with their names, statuses and IDs",
-	"                            (--json: as JSON, for a script).",
-	"                            Where one is named below, its name or its ID will do",
-	"  workbench list [--json]   List the workbenches and the sessions each one shows",
-	"  status [--json]           Check the app answers; say how many sessions are in what state",
-	"  session send --to <name> <message>",
-	"                            Send a message to another session's agent, saying it came from",
-	"                            this session. Claude Code and a Codex chat take it into the turn",
-	"                            they are working on; others once their turn is over",
-	"      --message <text>      The message (or give it as the last words)",
-	"      --file <path>         Read the message from a file (UTF-8)",
-	"      --wait                Print the final answer when the receiving turn ends",
-	"      --timeout <seconds>   With --wait: default 1800. Exit 0 on completion, 1 on failure, 2 on timeout",
-	"      --compact             For work unlike what it did: if its conversation is large,",
-	"                            compact it first, and type the message in once that is over",
-	"  session read <name> [--last <n>]",
-	"                            Print the latest turns of a session's conversation (Claude Code,",
-	"                            Codex, Grok Build, Antigravity): what it was asked and answered",
-	`                            (default 6)`,
-	"  session watch <name>      Be told once, the next time a session finishes its turn",
-	"                            (with its answer) or waits for a person",
-	"  session compact <name> [<what to keep>]",
-	"                            Compact a session's conversation (Claude Code, Codex), as",
-	"                            /compact there does, once its turn is over; no other command"
-];
-function readNamed(rest, command, usage, options) {
-	const given = new Map();
-	const words = [];
-	const named = [];
-	for (let i = 0; i < rest.length; i++) {
-		const word = rest[i];
-		if (word === "--") {
-			words.push(...rest.slice(i + 1));
-			break;
-		}
-		if (!word.startsWith("--")) {
-			words.push(word);
-			continue;
-		}
-		const eq = word.indexOf("=");
-		const flag = eq >= 0 ? word.slice(2, eq) : word.slice(2);
-		const names = flag === "to" || flag === "name";
-		if (!names && !options.includes(flag)) return {
-			ok: false,
-			message: `oyakata: unknown option "--${flag}" for ${command.includes(" ") ? command : `session ${command}`}; ${usage}`
-		};
-		const value = eq >= 0 ? word.slice(eq + 1) : rest[++i];
-		if (value === void 0) return {
-			ok: false,
-			message: `oyakata: --${flag} needs a value, ${usage}`
-		};
-		if (names) named.push(value);
-		else if (given.has(flag)) return {
-			ok: false,
-			message: `oyakata: give --${flag} once`
-		};
-		else given.set(flag, value);
-	}
-	if (named.length + (words.length ? 1 : 0) > 1) return {
-		ok: false,
-		message: `oyakata: give the name once, ${usage}`
-	};
-	const name = (named[0] ?? words.join(" ")).trim();
-	if (!name) return {
-		ok: false,
-		message: `oyakata: give the session to ${command} (its name or ID; see oyakata session list), ${usage}`
-	};
-	return {
-		name,
-		given
-	};
-}
-function parseSessionWatch(rest) {
-	const read = readNamed(rest, "watch", "as in: oyakata session watch \"Docs\"", []);
-	return "ok" in read ? read : {
-		kind: "session-watch",
-		name: read.name
-	};
-}
-function parseSessionRead(rest) {
-	const read = readNamed(rest, "read", "as in: oyakata session read \"Docs\" --last 4", ["last"]);
-	if ("ok" in read) return read;
-	const { name, given } = read;
-	const last = given.get("last");
-	let turns = 6;
-	if (last !== void 0) {
-		const n = Number(last);
-		if (!/^\d+$/.test(last) || n < 1 || n > 40) return {
-			ok: false,
-			message: `oyakata: --last is a number of turns, 1 to 40`
-		};
-		turns = n;
-	}
-	return {
-		kind: "session-read",
-		name,
-		last: turns
-	};
-}
-function parseTerminalRead(rest) {
-	const read = readNamed(rest, "terminal read", "as in: oyakata terminal read \"Dev server\" --lines 200", ["lines"]);
-	if ("ok" in read) return read;
-	const typed = read.given.get("lines");
-	const lines = typed === void 0 ? 120 : Number(typed);
-	if (typed !== void 0 && !/^\d+$/.test(typed) || lines < 1 || lines > 2e3) return {
-		ok: false,
-		message: `oyakata: --lines is a number of lines, 1 to ${TERMINAL_READ_MAX_LINES}`
-	};
-	return {
-		kind: "terminal-read",
-		name: read.name,
-		lines
-	};
-}
-function parseSessionSend(rest) {
-	const usage = "as in: oyakata session send --to \"Docs\" \"The tests pass now\"";
-	const given = {};
-	const words = [];
-	let compact = false;
-	let wait = false;
-	for (let i = 0; i < rest.length; i++) {
-		const word = rest[i];
-		if (word === "--") {
-			words.push(...rest.slice(i + 1));
-			break;
-		}
-		if (!word.startsWith("--")) {
-			words.push(word);
-			continue;
-		}
-		if (word === "--wait") {
-			if (wait) return {
-				ok: false,
-				message: "oyakata: give --wait once"
-			};
-			wait = true;
-			continue;
-		}
-		if (word === "--compact") {
-			if (compact) return {
-				ok: false,
-				message: "oyakata: give --compact once"
-			};
-			compact = true;
-			continue;
-		}
-		const eq = word.indexOf("=");
-		const flag = eq >= 0 ? word.slice(2, eq) : word.slice(2);
-		if (![
-			"to",
-			"message",
-			"file",
-			"timeout"
-		].includes(flag)) return {
-			ok: false,
-			message: `oyakata: unknown option "--${flag}" for session send; ${usage}`
-		};
-		const value = eq >= 0 ? word.slice(eq + 1) : rest[++i];
-		if (value === void 0) return {
-			ok: false,
-			message: `oyakata: --${flag} needs a value, ${usage}`
-		};
-		if (given[flag] !== void 0) return {
-			ok: false,
-			message: `oyakata: give --${flag} once`
-		};
-		given[flag] = value;
-	}
-	if (!wait && given.timeout !== void 0) return {
-		ok: false,
-		message: "oyakata: --timeout requires --wait"
-	};
-	const seconds = given.timeout === void 0 ? DEFAULT_SEND_WAIT_SECONDS : Number(given.timeout);
-	if (given.timeout !== void 0 && (!/^\d+$/.test(given.timeout) || seconds < 1 || seconds > MAX_SEND_WAIT_SECONDS)) return {
-		ok: false,
-		message: `oyakata: --timeout must be a whole number of seconds from 1 to ${MAX_SEND_WAIT_SECONDS}`
-	};
-	const options = {
-		...wait ? { waitSeconds: seconds } : {},
-		...compact ? { compact: true } : {}
-	};
-	const to = given.to?.trim();
-	if (!to) return {
-		ok: false,
-		message: `oyakata: give the session to send to with --to (its name; see oyakata session list), ${usage}`
-	};
-	if ([
-		given.message !== void 0,
-		given.file !== void 0,
-		words.length > 0
-	].filter(Boolean).length > 1) return {
-		ok: false,
-		message: "oyakata: give the message once: as words, after --message, or in a file with --file"
-	};
-	if (given.file !== void 0) {
-		if (!given.file.trim() || /[\0\r\n]/.test(given.file)) return {
-			ok: false,
-			message: "oyakata: --file needs a file"
-		};
-		return {
-			kind: "session-send",
-			to,
-			file: given.file,
-			...options
-		};
-	}
-	const message = checkedMessage(given.message ?? words.join(" "));
-	return typeof message === "string" ? {
-		kind: "session-send",
-		to,
-		message,
-		...options
-	} : message;
-}
-function checkedMessage(raw) {
-	const message = raw.replace(/^﻿/, "").trim();
-	if (!message) return {
-		ok: false,
-		message: "oyakata: give the message, as in: oyakata session send --to \"Docs\" \"The tests pass now\""
-	};
-	if (message.length > 2e4) return {
-		ok: false,
-		message: `oyakata: the message is longer than ${SESSION_SEND_MESSAGE_MAX} characters`
-	};
-	return message;
-}
-var JSON_STRING = "\"(?:[^\"\\\\]|\\\\.)*\"";
-new RegExp(`^\\[Oyakata: a message from the session (${JSON_STRING}) \\(([^)]*)\\), another agent, not the person you work for\\.[^\\]]*\\]\\n\\n([\\s\\S]*)$`);
-new RegExp(`^\\[Oyakata: a message sent with oyakata session send from the shell session (${JSON_STRING})\\.\\]\\n\\n([\\s\\S]*)$`);
 vendorsWith("compact");
 var SESSION_COMPACT_KEEP_MAX = 1e3;
 function parseSessionCompact(rest) {
@@ -2439,7 +2873,7 @@ var VALUE_FLAGS = [
 	"precheck",
 	...WHEN_FLAGS
 ];
-var refuse = (message) => ({
+var refuse$1 = (message) => ({
 	ok: false,
 	message: `oyakata: ${message}`
 });
@@ -2477,7 +2911,7 @@ function scheduleFrom(flag, value) {
 }
 function parseScheduleCommand(action, rest) {
 	if (action === "list") {
-		if (rest.some((w) => w !== "--json") || rest.length > 1) return refuse("schedule list takes only --json");
+		if (rest.some((w) => w !== "--json") || rest.length > 1) return refuse$1("schedule list takes only --json");
 		return {
 			kind: "schedule",
 			action,
@@ -2486,14 +2920,14 @@ function parseScheduleCommand(action, rest) {
 	}
 	if (action === "pause" || action === "resume" || action === "remove" || action === "run") {
 		const task = rest.length === 1 ? rest[0].trim() : "";
-		if (!task || task.startsWith("--")) return refuse(`give one task by its name or ID, as in: oyakata schedule ${action} "Morning check"`);
+		if (!task || task.startsWith("--")) return refuse$1(`give one task by its name or ID, as in: oyakata schedule ${action} "Morning check"`);
 		return {
 			kind: "schedule",
 			action,
 			task
 		};
 	}
-	if (action !== "add") return refuse("use schedule list, add, pause, resume, remove or run");
+	if (action !== "add") return refuse$1("use schedule list, add, pause, resume, remove or run");
 	return parseAdd(rest);
 }
 function parseAdd(rest) {
@@ -2503,28 +2937,28 @@ function parseAdd(rest) {
 	for (let i = 0; i < rest.length; i++) {
 		const word = rest[i];
 		if (word === "--manual") {
-			if (manual) return refuse("give --manual once");
+			if (manual) return refuse$1("give --manual once");
 			manual = true;
 			continue;
 		}
-		if (!word.startsWith("--")) return refuse(`unexpected "${word}"; give each option after its flag, ${usage}`);
+		if (!word.startsWith("--")) return refuse$1(`unexpected "${word}"; give each option after its flag, ${usage}`);
 		const eq = word.indexOf("=");
 		const flag = eq >= 0 ? word.slice(2, eq) : word.slice(2);
-		if (!VALUE_FLAGS.includes(flag)) return refuse(`unknown option "--${flag}" for schedule add; ${usage}`);
+		if (!VALUE_FLAGS.includes(flag)) return refuse$1(`unknown option "--${flag}" for schedule add; ${usage}`);
 		const value = eq >= 0 ? word.slice(eq + 1) : rest[++i];
-		if (value === void 0) return refuse(`--${flag} needs a value, ${usage}`);
-		if (given[flag] !== void 0) return refuse(`give --${flag} once`);
+		if (value === void 0) return refuse$1(`--${flag} needs a value, ${usage}`);
+		if (given[flag] !== void 0) return refuse$1(`give --${flag} once`);
 		given[flag] = value;
 	}
 	const name = cleanName(given.name ?? "")?.slice(0, 120);
-	if (!name) return refuse(`give the task a name with --name, ${usage}`);
+	if (!name) return refuse$1(`give the task a name with --name, ${usage}`);
 	const agent = given.agent;
-	if (!agent || !SCHEDULE_AGENTS.includes(agent)) return refuse(`give the agent with --agent (${SCHEDULE_AGENTS.join(", ")}), ${usage}`);
+	if (!agent || !SCHEDULE_AGENTS.includes(agent)) return refuse$1(`give the agent with --agent (${SCHEDULE_AGENTS.join(", ")}), ${usage}`);
 	const whens = WHEN_FLAGS.filter((flag) => given[flag] !== void 0);
-	if (whens.length + (manual ? 1 : 0) !== 1) return refuse(`say when it runs with one of --hourly, --daily, --weekdays, --weekly, --cron or --manual, ${usage}`);
+	if (whens.length + (manual ? 1 : 0) !== 1) return refuse$1(`say when it runs with one of --hourly, --daily, --weekdays, --weekly, --cron or --manual, ${usage}`);
 	const schedule = manual ? { kind: "manual" } : scheduleFrom(whens[0], given[whens[0]]);
-	if (!schedule) return refuse(`--${whens[0]} "${given[whens[0]]}" is not a time it can take (see oyakata help)`);
-	if (given.prompt === void 0 === (given.file === void 0)) return refuse(`give the prompt with --prompt or --file, ${usage}`);
+	if (!schedule) return refuse$1(`--${whens[0]} "${given[whens[0]]}" is not a time it can take (see oyakata help)`);
+	if (given.prompt === void 0 === (given.file === void 0)) return refuse$1(`give the prompt with --prompt or --file, ${usage}`);
 	const request = {
 		kind: "schedule",
 		action: "add",
@@ -2533,14 +2967,14 @@ function parseAdd(rest) {
 		schedule
 	};
 	if (given.prompt !== void 0) {
-		if (!given.prompt.trim()) return refuse(`--prompt is empty, ${usage}`);
-		if (given.prompt.length > 2e4) return refuse(`--prompt is longer than ${SCHEDULE_PROMPT_MAX} characters`);
+		if (!given.prompt.trim()) return refuse$1(`--prompt is empty, ${usage}`);
+		if (given.prompt.length > 2e4) return refuse$1(`--prompt is longer than ${SCHEDULE_PROMPT_MAX} characters`);
 		request.prompt = given.prompt;
 	}
 	for (const flag of ["file", "cwd"]) {
 		const value = given[flag];
 		if (value === void 0) continue;
-		if (!value.trim() || /[\0\r\n]/.test(value)) return refuse(`--${flag} needs a path`);
+		if (!value.trim() || /[\0\r\n]/.test(value)) return refuse$1(`--${flag} needs a path`);
 		request[flag] = value;
 	}
 	for (const flag of [
@@ -2550,18 +2984,250 @@ function parseAdd(rest) {
 	]) {
 		const value = given[flag];
 		if (value === void 0) continue;
-		if (agent === "shell") return refuse(`a shell takes no --${flag}`);
+		if (agent === "shell") return refuse$1(`a shell takes no --${flag}`);
 		const clean = cleanLaunchOptions({ [flag]: value })?.[flag];
-		if (!clean) return refuse(`--${flag} "${value}" is not a value it can take`);
+		if (!clean) return refuse$1(`--${flag} "${value}" is not a value it can take`);
 		request[flag] = clean;
 	}
 	if (given.precheck !== void 0) {
-		if (given.precheck.length > 1e3) return refuse(`--precheck is longer than ${SCHEDULED_PRECHECK_MAX} characters`);
+		if (given.precheck.length > 1e3) return refuse$1(`--precheck is longer than ${SCHEDULED_PRECHECK_MAX} characters`);
 		const precheck = cleanPrecheck(given.precheck);
-		if (!precheck) return refuse("--precheck is empty");
+		if (!precheck) return refuse$1("--precheck is empty");
 		request.precheck = precheck;
 	}
 	return request;
+}
+// packages/core/src/itemCommand.ts
+var ITEM_HELP = [
+	"  item add \"<title>\" [--goal \"<what done is>\"] [--link <session|URL>]...",
+	"                            Add an item: a piece of work the person cares about, owned by this session",
+	"  item list [--all] [--json] The open items (--all: the closed ones too)",
+	"  item show <n> [--json]    One item, with its question, links and log",
+	"  item set <n> --active | --planned | --waiting \"<what it waits for>\" [--until <when>]",
+	"                            Move an item; <when> is a date and time, or 30m, 2h, 3d from now",
+	"  item ask <n> \"<question>\" --choice \"<choice>\" --choice \"<choice>\"... [--recommend <number>] [--detail \"<text>\"]",
+	"                            Ask the person a question, with 2 to 6 choices; it shows",
+	"                            in Your turn, and the answer comes to this session as a message",
+	"  item note <n> \"<text>\"    Add a line to an item's log",
+	"  item link <n> <session|URL>...  Link sessions or addresses to an item",
+	"  item done <n> [--result \"<text>\"] [--force --reason \"<why>\"]",
+	"  item cancel <n> --reason \"<why>\""
+];
+var refuse = (message) => ({
+	ok: false,
+	message: `oyakata: ${message}`
+});
+function readOptions(rest, valued, bare, many = []) {
+	const values = {};
+	const flags = new Set();
+	const words = [];
+	for (let i = 0; i < rest.length; i++) {
+		const word = rest[i];
+		if (word === "--") {
+			words.push(...rest.slice(i + 1));
+			break;
+		}
+		if (!word.startsWith("--")) {
+			words.push(word);
+			continue;
+		}
+		const eq = word.indexOf("=");
+		const flag = eq >= 0 ? word.slice(2, eq) : word.slice(2);
+		if (bare.includes(flag) && eq < 0) {
+			if (flags.has(flag)) return refuse(`give --${flag} once`);
+			flags.add(flag);
+			continue;
+		}
+		if (!valued.includes(flag)) return refuse(`unknown option "--${flag}"; see oyakata help`);
+		const value = eq >= 0 ? word.slice(eq + 1) : rest[++i];
+		if (value === void 0) return refuse(`--${flag} needs a value`);
+		if (values[flag] && !many.includes(flag)) return refuse(`give --${flag} once`);
+		(values[flag] ??= []).push(value);
+	}
+	return {
+		values,
+		flags,
+		words
+	};
+}
+function itemNumber(word, action) {
+	const n = word !== void 0 && /^#?\d{1,9}$/.test(word) ? Number(word.replace("#", "")) : NaN;
+	return n >= 1 ? n : refuse(`give the item's number, as in: oyakata item ${action} 12`);
+}
+function parseItemCommand(action, rest) {
+	if (action === "list") {
+		const read = readOptions(rest, [], ["all", "json"]);
+		if ("ok" in read) return read;
+		if (read.words.length) return refuse("item list takes only --all and --json");
+		return {
+			kind: "item",
+			action: "list",
+			all: read.flags.has("all"),
+			json: read.flags.has("json")
+		};
+	}
+	if (action === "show") {
+		const read = readOptions(rest, [], ["json"]);
+		if ("ok" in read) return read;
+		if (read.words.length !== 1) return refuse("give one item, as in: oyakata item show 12");
+		const n = itemNumber(read.words[0], "show");
+		return typeof n === "number" ? {
+			kind: "item",
+			action: "show",
+			n,
+			json: read.flags.has("json")
+		} : n;
+	}
+	if (action === "add") {
+		const read = readOptions(rest, ["goal", "link"], [], ["link"]);
+		if ("ok" in read) return read;
+		if (read.words.length !== 1) return refuse("give the title as one quoted text, as in: oyakata item add \"Release 1.2\" --goal \"Published on the site\"");
+		return {
+			kind: "item",
+			action: "change",
+			n: 0,
+			change: {
+				kind: "add",
+				title: read.words[0],
+				...read.values.goal ? { goal: read.values.goal[0] } : {}
+			},
+			...read.values.link ? { links: read.values.link } : {}
+		};
+	}
+	if (action === "set") {
+		const read = readOptions(rest, ["waiting", "until"], ["active", "planned"]);
+		if ("ok" in read) return read;
+		const n = itemNumber(read.words[0], "set");
+		if (typeof n !== "number") return n;
+		if (read.words.length !== 1) return refuse(`give the item and one of --active, --planned or --waiting "<what it waits for>"`);
+		if ([
+			read.flags.has("active"),
+			read.flags.has("planned"),
+			!!read.values.waiting
+		].filter(Boolean).length !== 1) return refuse(`give one of --active, --planned or --waiting "<what it waits for>"`);
+		if (read.values.until && !read.values.waiting) return refuse("--until goes with --waiting");
+		if (read.values.waiting) {
+			const until = read.values.until?.[0];
+			return {
+				kind: "item",
+				action: "change",
+				n,
+				change: {
+					kind: "set",
+					to: "waiting",
+					text: read.values.waiting[0]
+				},
+				...until !== void 0 ? { until } : {}
+			};
+		}
+		return {
+			kind: "item",
+			action: "change",
+			n,
+			change: {
+				kind: "set",
+				to: read.flags.has("active") ? "active" : "planned"
+			}
+		};
+	}
+	if (action === "ask") {
+		const read = readOptions(rest, [
+			"choice",
+			"recommend",
+			"detail"
+		], [], ["choice"]);
+		if ("ok" in read) return read;
+		const n = itemNumber(read.words[0], "ask");
+		if (typeof n !== "number") return n;
+		if (read.words.length !== 2) return refuse(`give the item and the question as one quoted text, as in: oyakata item ask ${n} "Ship it today?" --choice Yes --choice "Wait for the review"`);
+		const choices = read.values.choice ?? [];
+		let recommended;
+		if (read.values.recommend) {
+			const r = read.values.recommend[0];
+			if (!/^\d{1,2}$/.test(r) || Number(r) < 1) return refuse("--recommend gives the number of a choice, from 1");
+			recommended = Number(r) - 1;
+		}
+		return {
+			kind: "item",
+			action: "change",
+			n,
+			change: {
+				kind: "ask",
+				question: read.words[1],
+				choices,
+				...recommended !== void 0 ? { recommended } : {},
+				...read.values.detail ? { detail: read.values.detail[0] } : {}
+			}
+		};
+	}
+	if (action === "note") {
+		const n = itemNumber(rest[0], "note");
+		if (typeof n !== "number") return n;
+		if (rest.length !== 2) return refuse(`give the item and the note as one quoted text, as in: oyakata item note ${n} "Waiting on the CI fix"`);
+		return {
+			kind: "item",
+			action: "change",
+			n,
+			change: {
+				kind: "note",
+				text: rest[1]
+			}
+		};
+	}
+	if (action === "link") {
+		const n = itemNumber(rest[0], "link");
+		if (typeof n !== "number") return n;
+		const targets = rest.slice(1);
+		if (!targets.length || targets.some((t) => !t.trim() || t.startsWith("--"))) return refuse(`give sessions (by name or ID) or addresses, as in: oyakata item link ${n} "Release check" https://example.com/pr/4`);
+		return {
+			kind: "item",
+			action: "change",
+			n,
+			change: {
+				kind: "link",
+				sessions: [],
+				urls: []
+			},
+			links: targets
+		};
+	}
+	if (action === "done") {
+		const read = readOptions(rest, ["result", "reason"], ["force"]);
+		if ("ok" in read) return read;
+		const n = itemNumber(read.words[0], "done");
+		if (typeof n !== "number") return n;
+		if (read.words.length !== 1) return refuse("give the result with --result \"<text>\"");
+		if (read.flags.has("force") !== !!read.values.reason) return refuse("--force goes with --reason \"<why>\", and --reason with --force");
+		const result = read.values.result?.[0];
+		const reason = read.values.reason?.[0];
+		return {
+			kind: "item",
+			action: "change",
+			n,
+			change: {
+				kind: "done",
+				...result !== void 0 ? { result } : {},
+				...reason !== void 0 ? { force: { reason } } : {}
+			}
+		};
+	}
+	if (action === "cancel") {
+		const read = readOptions(rest, ["reason"], []);
+		if ("ok" in read) return read;
+		const n = itemNumber(read.words[0], "cancel");
+		if (typeof n !== "number") return n;
+		if (read.words.length !== 1 || !read.values.reason) return refuse(`say why with --reason, as in: oyakata item cancel ${n} --reason "Not needed after the redesign"`);
+		return {
+			kind: "item",
+			action: "change",
+			n,
+			change: {
+				kind: "cancel",
+				reason: read.values.reason[0]
+			}
+		};
+	}
+	return refuse("use item add, list, show, set, ask, note, link, done or cancel");
 }
 // packages/core/src/cli.ts
 var CLI_TOKENS_DIR = "cli-tokens";
@@ -2586,13 +3252,19 @@ var CLI_HELP = [
 	"",
 	"Commands:",
 	"  session rename <name>     Rename the session this command runs in; with --session <name or ID>,",
-	"                            another one (not one that may do more than this session, and not to a",
-	"                            name another session has)",
+	"                            another one (not to a name another session has; if this session runs",
+	"                            commands without asking, not one that may do more than it may)",
 	"  session note <text>       Say what this session is doing now, shown with it in the",
 	`                            list of sessions (a few lines, up to 300 characters;`,
 	"                            --clear takes it away)",
 	"  workbench rename <name>   Rename the workbench that shows this session",
 	"                            (the one on screen, if it shows the session)",
+	"  workbench new --name <name> [--session <name or ID>]...",
+	"                            Make a workbench with those sessions; the screen does not change",
+	"  workbench add <workbench> --session <name or ID> [--session ...]",
+	"                            Show more sessions on a workbench (one already there stays; if this",
+	"                            session runs commands without asking, not one that may do more than",
+	"                            it may)",
 	`  session new --agent <${SESSION_NEW_AGENTS.join("|")}> [options]`,
 	"                            Start another session, as a tab beside this one",
 	"      --cwd <folder>        Its folder (default: this session's); it must be there",
@@ -2602,12 +3274,17 @@ var CLI_HELP = [
 	"                            a session that never asks, as a shell does",
 	"      --view <chat|terminal> How to start it (default: the app setting; a shell and terminal-only agents: terminal)",
 	"      --worktree <new|name> A new worktree of the folder's repository, or one there already",
+	"      --model <model>       Its model, and its effort level, as the new session page offers",
+	"      --effort <level>      them for the agent (a name it does not have is refused, with the",
+	"                            names it has)",
 	"      --permission <mode>   Its permission mode; never looser than this session's",
 	"      --report              Tell this session each time it finishes a turn (with its",
 	"                            answer) or waits for a person",
+	"      --item <n>            Link it to item n, as oyakata item link does",
 	...SESSION_SEND_HELP,
 	...ASK_HELP,
 	...SCHEDULE_HELP,
+	...ITEM_HELP,
 	"  debug profile [--seconds <n>]",
 	"                            Measure where the app's time goes for a while (default",
 	`                            60 s, at most 300): CPU by function, file reads and`,
@@ -2627,6 +3304,7 @@ var CLI_HELP = [
 	"  agent installed [--json]   List installed agents available to session new",
 	"  reference list [--worktree <current|active|path:PATH|branch:NAME>] [--json]",
 	"                            List saved GitHub links for a checkout in this repository",
+	"  file list [--json]         List file tabs in this session’s workbench",
 	"  file diff <file> [--staged] [--json]",
 	"                            Open the file’s unstaged or staged diff in Changes",
 	"  file open-changed [--json] Open changed files as tabs beside this session",
@@ -2656,7 +3334,8 @@ function parseCliArgs(args) {
 		"terminal",
 		"agent",
 		"reference",
-		"schedule"
+		"schedule",
+		"item"
 	].includes(target) && action === "help" && !rest.length) return {
 		ok: true,
 		message: CLI_HELP
@@ -2675,6 +3354,7 @@ function parseCliArgs(args) {
 	if (target === "worktree") return parseWorktree(action, rest);
 	if (target === "file") return parseFileCommand(action, rest);
 	if (target === "schedule") return parseScheduleCommand(action, rest);
+	if (target === "item") return parseItemCommand(action, rest);
 	if (target === "session" && action === "new") return parseSessionNew(rest);
 	if (target === "session" && action === "list") return parseListing("session list", rest, void 0);
 	if (target === "workbench" && action === "list") return parseListing("workbench list", rest, "workbenches");
@@ -2688,6 +3368,7 @@ function parseCliArgs(args) {
 	if (target === "secret") return parseSecretCommand(action, rest);
 	if (target === "browser") return parseBrowserCommand(action, rest);
 	if (target === "debug" && action === "profile") return parseDebugProfile(rest);
+	if (target === "workbench" && (action === "new" || action === "add")) return parseWorkbenchWrite(action, rest);
 	if (target !== "session" && target !== "workbench" || action !== "rename") return {
 		ok: false,
 		message: `oyakata: unknown command "${words.join(" ")}"\n\n${CLI_HELP}`
@@ -2712,6 +3393,66 @@ function parseCliArgs(args) {
 	return {
 		kind: target === "session" ? "session-rename" : "workbench-rename",
 		name
+	};
+}
+function parseWorkbenchWrite(action, rest) {
+	const usage = action === "new" ? "as in: oyakata workbench new --name \"Release\" --session \"Docs\"" : "as in: oyakata workbench add \"Release\" --session \"Docs\"";
+	const sessions = [];
+	const names = [];
+	const words = [];
+	for (let i = 0; i < rest.length; i++) {
+		const word = rest[i];
+		const flag = /^--(session|name)(=|$)/.exec(word);
+		if (!flag) {
+			if (word.startsWith("--")) return {
+				ok: false,
+				message: `oyakata: unknown option "${word}" for workbench ${action}, ${usage}`
+			};
+			words.push(word);
+			continue;
+		}
+		const value = (flag[2] ? word.slice(flag[0].length) : rest[++i] ?? "").trim();
+		if (!value) return {
+			ok: false,
+			message: `oyakata: --${flag[1]} needs a value, ${usage}`
+		};
+		(flag[1] === "session" ? sessions : names).push(value);
+	}
+	if (sessions.length > 12) return {
+		ok: false,
+		message: `oyakata: give up to 12 sessions at once`
+	};
+	if (action === "add") {
+		if (names.length) return {
+			ok: false,
+			message: `oyakata: name the workbench as a word, not --name, ${usage}`
+		};
+		const to = cleanName(words.join(" "));
+		if (!to || !sessions.length) return {
+			ok: false,
+			message: `oyakata: give the workbench and at least one --session, ${usage}`
+		};
+		return {
+			kind: "workbench-write",
+			action,
+			to,
+			sessions
+		};
+	}
+	if (names.length > 1 || names.length && words.length) return {
+		ok: false,
+		message: `oyakata: give the name once, ${usage}`
+	};
+	const name = cleanName(names[0] ?? words.join(" "));
+	if (!name) return {
+		ok: false,
+		message: `oyakata: give the new workbench a name, ${usage}`
+	};
+	return {
+		kind: "workbench-write",
+		action,
+		name,
+		sessions
 	};
 }
 function takeSessionFlag(rest) {
@@ -2821,11 +3562,17 @@ function parseFileCommand(action, rest) {
 		ok: false,
 		message: "oyakata: each option can be given once"
 	};
-	if (action === "open-changed" && separator < 0 && paths.length === 0 && flags.every((flag) => flag === "--json")) return {
-		kind: "file-command",
-		action,
-		json
-	};
+	if (separator < 0 && paths.length === 0 && flags.every((flag) => flag === "--json")) {
+		if (action === "list") return {
+			kind: "file-list",
+			json
+		};
+		if (action === "open-changed") return {
+			kind: "file-command",
+			action,
+			json
+		};
+	}
 	if (action === "diff" && paths.length === 1 && paths[0] && !paths[0].includes("\0") && flags.every((flag) => flag === "--json" || flag === "--staged")) return {
 		kind: "file-command",
 		action,
@@ -2835,7 +3582,7 @@ function parseFileCommand(action, rest) {
 	};
 	return {
 		ok: false,
-		message: "oyakata: use file diff <file> [--staged] [--json] or file open-changed [--json]"
+		message: "oyakata: use file list [--json], file diff <file> [--staged] [--json] or file open-changed [--json]"
 	};
 }
 function parseDebugProfile(rest) {
@@ -2907,7 +3654,10 @@ var SESSION_NEW_FLAGS = [
 	"message",
 	"view",
 	"worktree",
-	"permission"
+	"model",
+	"effort",
+	"permission",
+	"item"
 ];
 function parseSessionNew(rest) {
 	const usage = "as in: oyakata session new --agent claude --cwd ../docs --name \"Docs\"";
@@ -3000,12 +3750,32 @@ function parseSessionNew(rest) {
 		};
 		request.worktree = given.worktree.trim();
 	}
+	for (const flag of ["model", "effort"]) {
+		const value = given[flag]?.trim();
+		if (value === void 0) continue;
+		if (!hasLaunchOptions(agent)) return {
+			ok: false,
+			message: `oyakata: ${agent === "shell" ? "a shell" : agent} takes no --${flag}`
+		};
+		if (!isValidOptionValue(value)) return {
+			ok: false,
+			message: `oyakata: --${flag} needs the name of ${flag === "model" ? "a model" : "an effort level"}`
+		};
+		request[flag] = value;
+	}
 	if (given.permission !== void 0) {
 		if (!/^[\w-]{1,40}$/.test(given.permission)) return {
 			ok: false,
 			message: "oyakata: --permission needs a permission mode"
 		};
 		request.permission = given.permission;
+	}
+	if (given.item !== void 0) {
+		if (!/^[1-9]\d{0,8}$/.test(given.item)) return {
+			ok: false,
+			message: "oyakata: --item needs the number of an item, as in --item 3"
+		};
+		request.item = Number(given.item);
 	}
 	return request;
 }
@@ -3016,6 +3786,8 @@ function nameFrom(rest) {
 	if (rest[0] === "--name") return rest.length === 2 ? rest[1] : null;
 	return rest.length === 1 ? rest[0].slice(7) : null;
 }
+new TextEncoder();
+new TextEncoder();
 // packages/core/src/hookPaths.ts
 var KINDS = new Set([
 	"hook",
@@ -3052,6 +3824,10 @@ function isLocalHost(host) {
 }
 SESSION_SEND_MESSAGE_MAX + 1e3;
 SESSION_SEND_MESSAGE_MAX * 2;
+// packages/core/src/cloneAddress.ts
+var HOST = "[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?";
+new RegExp(`^(https|ssh)://(?:([^\\s/@:]+)(?::([^\\s/@]*))?@)?(${HOST}|\\[[0-9A-Fa-f:.]+\\])(?::([0-9]{1,5}))?/([^\\s]+)$`);
+new RegExp(`^([A-Za-z0-9._-]+)@(${HOST}):(?!/)([^\\s]+)$`);
 // packages/core/src/index.ts
 function hasChatView(vendor) {
 	return vendorSupports(vendor, "chat");
@@ -3089,6 +3865,13 @@ function hookEndpoints(keys, close = () => {}) {
 		close
 	};
 }
+function addressAsked(requestUrl) {
+	try {
+		return new URL(requestUrl ?? "/", "http://127.0.0.1");
+	} catch {
+		return null;
+	}
+}
 async function startHookServer(onEvent, holdPermission, onStatusLine, onCli, cliTokensDir) {
 	const secret = (0, node_crypto.randomBytes)(32).toString("hex");
 	const sharedKey = (0, node_crypto.randomBytes)(16).toString("hex");
@@ -3099,9 +3882,9 @@ async function startHookServer(onEvent, holdPermission, onStatusLine, onCli, cli
 			res.writeHead(403).end();
 			return;
 		}
-		const url = new URL(req.url ?? "/", "http://127.0.0.1");
-		const who = req.method === "POST" ? readHookPath(url.pathname, url.searchParams, sharedKey, token, same$1, former) : null;
-		if (!who) {
+		const url = addressAsked(req.url);
+		const who = url && req.method === "POST" ? readHookPath(url.pathname, url.searchParams, sharedKey, token, same$1, former) : null;
+		if (!url || !who) {
 			res.writeHead(404).end();
 			return;
 		}
@@ -3519,9 +4302,77 @@ function killTreesSync(pids) {
 		});
 		return;
 	}
-	for (const pid of pids) for (const target of [-pid, pid]) try {
-		process.kill(target, "SIGKILL");
+	const members = sessionMembers(pids);
+	for (const pid of pids) signalOne(pid, "SIGHUP");
+	for (const pid of members) signalOne(pid, "SIGKILL");
+	waitUntilEnded(pids, SHELL_HANGUP_WAIT_MS);
+	for (const pid of pids) for (const target of [-pid, pid]) signalOne(target, "SIGKILL");
+}
+var SHELL_HANGUP_WAIT_MS = 300;
+function signalOne(target, signal) {
+	try {
+		process.kill(target, signal);
 	} catch {}
+}
+function ended(pid) {
+	try {
+		process.kill(pid, 0);
+	} catch {
+		return true;
+	}
+	return processState(pid) === "Z";
+}
+function waitUntilEnded(pids, ms) {
+	const pause = new Int32Array(new SharedArrayBuffer(4));
+	for (const end = Date.now() + ms; Date.now() < end && !pids.every(ended);) Atomics.wait(pause, 0, 0, 20);
+}
+function processState(pid) {
+	if (process.platform !== "linux") return null;
+	const rest = linuxStatFields(pid);
+	return rest ? rest[0] ?? null : null;
+}
+function linuxStatFields(pid) {
+	try {
+		const stat = (0, node_fs.readFileSync)(`/proc/${pid}/stat`, "utf8");
+		return stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+	} catch {
+		return null;
+	}
+}
+function sessionMembers(roots) {
+	const found = new Set();
+	const wanted = new Set(roots);
+	if (process.platform === "linux") {
+		let names;
+		try {
+			names = (0, node_fs.readdirSync)("/proc");
+		} catch {
+			return [];
+		}
+		for (const name of names) {
+			if (!/^\d+$/.test(name)) continue;
+			const pid = Number(name);
+			const session = linuxStatFields(pid)?.[3];
+			if (session !== void 0 && wanted.has(Number(session)) && !wanted.has(pid) && pid !== process.pid) found.add(pid);
+		}
+	} else if (process.platform === "darwin") {
+		const table = spawnSyncHidden("ps", [
+			"-A",
+			"-o",
+			"pid=,tty="
+		], {
+			encoding: "utf8",
+			timeout: 5e3
+		});
+		const rows = String(table.stdout ?? "").split("\n").map((line) => line.trim().split(/\s+/)).filter((row) => row.length === 2);
+		const ttys = new Set(rows.filter(([pid, tty]) => wanted.has(Number(pid)) && tty !== "??" && tty !== "?").map(([, tty]) => tty));
+		for (const [pid, tty] of rows) if (ttys.has(tty) && !wanted.has(Number(pid)) && Number(pid) !== process.pid) found.add(Number(pid));
+	}
+	return [...found];
+}
+function killSessionMembersSync(root) {
+	if (process.platform === "win32") return;
+	for (const pid of sessionMembers([root])) signalOne(pid, "SIGKILL");
 }
 // apps/desktop/src/shared/sessionPriority.ts
 var BELOW_NORMAL = node_os.constants.priority.PRIORITY_BELOW_NORMAL;
@@ -3770,6 +4621,8 @@ var CLI_ANSWER_MS = 17e4;
 var infoFile = (0, node_path.join)(dataDir, HOST_INFO_FILE);
 var fingerprint = process.env.OYAKATA_HOST_FINGERPRINT || hostFingerprint(__filename, ptyVersion(), runtimeLabel(process.versions));
 delete process.env.OYAKATA_HOST_FINGERPRINT;
+var renewal = Number(process.env.OYAKATA_HOST_RENEWAL ?? 2);
+delete process.env.OYAKATA_HOST_RENEWAL;
 var keepsStatus = process.env.OYAKATA_HOST_NO_STATUS !== "1";
 delete process.env.OYAKATA_HOST_NO_STATUS;
 var terminals = new Map();
@@ -3819,9 +4672,22 @@ var hooks = null;
 var lastEvents = new Map();
 var lastStatusLines = new Map();
 function forget(id) {
+	startingPipes.delete(id);
 	terminals.delete(id);
 	lastEvents.delete(id);
 	lastStatusLines.delete(id);
+}
+var startingPipes = new Map();
+function startsAnew(id) {
+	startingPipes.delete(id);
+	const last = terminals.get(id);
+	terminals.delete(id);
+	try {
+		last?.p.kill();
+	} catch {}
+	lastEvents.delete(id);
+	lastStatusLines.delete(id);
+	notTakenUp.delete(id);
 }
 var nextRid = 1;
 var heldPrompts = new Map();
@@ -3958,7 +4824,10 @@ function spawnTerminal(id, rid, spawn) {
 		pid: q.pid,
 		write: (d) => q.write(d),
 		resize: (c, w) => q.resize(c, w),
-		kill: () => q.kill()
+		kill: () => {
+			killSessionMembersSync(q.pid);
+			q.kill();
+		}
 	});
 	const r = {
 		pid,
@@ -3972,8 +4841,7 @@ function spawnTerminal(id, rid, spawn) {
 		markTail: "",
 		status
 	};
-	lastEvents.delete(id);
-	lastStatusLines.delete(id);
+	startsAnew(id);
 	terminals.set(id, r);
 	const printed = (data) => {
 		r.kept.add(r.cursorAsked ? data.split(CURSOR_QUESTION).join("") : data);
@@ -4044,6 +4912,7 @@ function spawnTerminal(id, rid, spawn) {
 	status.started();
 }
 function spawnPipe(id, rid, spawn) {
+	startingPipes.set(id, rid);
 	let child;
 	try {
 		child = startAsSession(() => spawnHidden(spawn.file, spawn.args, {
@@ -4058,6 +4927,7 @@ function spawnPipe(id, rid, spawn) {
 		}));
 		keptToCores(child.pid);
 	} catch (err) {
+		startingPipes.delete(id);
 		send({
 			t: "spawned",
 			rid,
@@ -4070,6 +4940,18 @@ function spawnPipe(id, rid, spawn) {
 		child.once("spawn", () => resolve(child.pid ?? null));
 		child.once("error", () => resolve(null));
 	}).then((pid) => {
+		const overtaken = startingPipes.get(id) !== rid;
+		if (!overtaken) startingPipes.delete(id);
+		if (overtaken && pid !== null) {
+			killTreesSync([pid]);
+			send({
+				t: "spawned",
+				rid,
+				ok: false,
+				error: "Started again before it had started"
+			});
+			return;
+		}
 		if (pid === null) {
 			send({
 				t: "spawned",
@@ -4106,8 +4988,7 @@ function spawnPipe(id, rid, spawn) {
 			markTail: "",
 			status
 		};
-		lastEvents.delete(id);
-		lastStatusLines.delete(id);
+		startsAnew(id);
 		terminals.set(id, r);
 		const lines = new JsonLineSplitter();
 		const statusOf = spawn.protocol === "acp" ? () => [] : spawn.protocol === "codex-app-server" ? (line) => parseCodexServerLine(line).flatMap((e) => codexServerStatusEvent(e) ?? []) : (line) => parseClaudeStreamLine(line).flatMap((e) => claudeStreamStatusEvent(e) ?? []);
@@ -4241,6 +5122,7 @@ function handle(socket, raw) {
 			pid: process.pid,
 			terminals: running,
 			fingerprint,
+			renewal,
 			execPath: process.execPath,
 			keepsStatus,
 			shellAfter: true,
