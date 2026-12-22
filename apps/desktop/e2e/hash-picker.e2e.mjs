@@ -84,9 +84,8 @@ const app = await electron.launch({
 })
 try {
   const page = await app.firstWindow()
-  await page.waitForSelector('.sidebar-list', { timeout: 40_000 })
-  await page.locator('.sidebar-list').getByText('Plain chat', { exact: true }).first().dispatchEvent('click')
-  const box = page.locator('.pane-body:not(.hidden) .composer textarea, .pane-body:not(.hidden) textarea').first()
+  await page.waitForSelector('.chat', { timeout: 40_000 })
+  const box = page.locator('.chat .composer textarea').first()
   await box.waitFor({ timeout: 30_000 })
   const list = page.getByRole('listbox', { name: 'Pull requests and issues' })
   const rows = async () => (await list.getByRole('option').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim())
