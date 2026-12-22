@@ -138,6 +138,10 @@ test('what the app sends', () => {
 })
 
 test('which agents run over ACP, and how they start', () => {
+  assert.deepEqual(acpAgentArgs('copilot', { permission: 'bypassPermissions' }), ['--acp'])
+  assert.equal(usesAcp({ vendor: 'copilot', chatOnly: true }), true)
+  assert.equal(usesAcp({ vendor: 'copilot' }), false)
+  assert.deepEqual(acpStartLaunch({ vendor: 'copilot', chatOnly: true }, { permission: 'bypassPermissions' }), {})
   assert.deepEqual(acpAgentArgs('opencode'), ['acp'])
   assert.equal(usesAcp({ vendor: 'opencode', chatOnly: true }), true)
   assert.equal(usesAcp({ vendor: 'opencode' }), false)

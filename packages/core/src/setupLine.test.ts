@@ -21,6 +21,10 @@ test('sign-in starts the command the agent is set to run', () => {
   assert.equal(setupLine('antigravity', 'sign-in', 'win32', 'agy'), 'agy')
 })
 
+test('Copilot signs in through its own terminal command', () => {
+  assert.equal(setupLine('copilot', 'sign-in', 'win32', 'copilot'), 'copilot login')
+})
+
 test('OpenCode offers terminal sign-in once installed', () => {
   assert.equal(setupLine('opencode', 'install', 'win32', 'opencode'), null)
   assert.equal(setupLine('opencode', 'sign-in', 'win32', 'opencode'), 'opencode auth login')

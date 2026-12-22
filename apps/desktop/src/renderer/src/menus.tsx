@@ -6,6 +6,7 @@ import {
   WINDOWS_SHELL_PRESETS,
   type WindowsShellPreset,
   acpForksChat,
+  canContinueInTerminal,
   usesClaudeStream,
   usesCodexAppServer,
   runsChatOnly,
@@ -643,7 +644,7 @@ export function TabMenu(props: {
         {!props.session.draft && vendor === 'claude' && (view === 'chat' || runsChatOnly(props.session)) && (
           <TranscriptViewItems session={props.session} onClose={onClose} />
         )}
-        {!props.session.draft && runsChatOnly(props.session) && !!props.session.vendorSessionId && (
+        {!props.session.draft && runsChatOnly(props.session) && !!props.session.vendorSessionId && canContinueInTerminal(vendor) && (
           <>
             {acpForksChat(props.session.vendor) && (
               <MenuItem

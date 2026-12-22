@@ -53,6 +53,8 @@ export interface Vendor {
    * A CLI offered once its program is found on this computer.
    */
   extra?: true
+  /** Mark chat support as experimental in the New session agent picker. */
+  experimentalChat?: true
   /** The vendor's own page on installing its CLI and signing in, for someone who has not yet. */
   setupUrl?: string
   /** That page in another of the app's languages, only where the vendor publishes one; read it with `setupUrlIn`. */
@@ -83,7 +85,8 @@ export const VENDORS: readonly Vendor[] = [
   { id: 'antigravity', label: 'Antigravity', command: 'agy', setupUrl: 'https://antigravity.google/docs/getting-started?tab=cli', signIn: 'agy',
     // https://antigravity.google/docs/getting-started?tab=cli
     install: { windows: 'irm https://antigravity.google/cli/install.ps1 | iex', others: 'curl -fsSL https://antigravity.google/cli/install.sh | bash' } },
-  { id: 'copilot', label: 'GitHub Copilot', command: 'copilot', extra: true },
+  { id: 'copilot', label: 'GitHub Copilot', command: 'copilot', extra: true, experimentalChat: true, signIn: 'copilot login',
+    setupUrl: 'https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli' },
   { id: 'opencode', label: 'OpenCode', command: 'opencode', extra: true, signIn: 'opencode auth login', setupUrl: 'https://opencode.ai/docs/cli/acp/' },
   // Its free sign-in moved to Antigravity (listed before the other CLIs); it keeps working with an API key.
   { id: 'gemini', label: 'Gemini CLI', command: 'gemini', extra: true },
