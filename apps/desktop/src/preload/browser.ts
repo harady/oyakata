@@ -1,0 +1,61 @@
+// The part of the bridge (see index.ts) that is about the browser tabs.
+
+import { ipcRenderer, type IpcRendererEvent } from 'electron'
+import type { BrowserAccessRequest } from '@oyakata/core'
+import type { BrowserApi, BrowserDownload, BrowserShortcut } from '../shared/api'
+
+export const browserApi: BrowserApi = {
+  picturePagePart: (webContentsId, rect) => ipcRenderer.invoke('browser:picture-part', webContentsId, rect),
+  picturePage: (webContentsId, size) => ipcRenderer.invoke('browser:picture-page', webContentsId, size),
+  onBrowserOpen: (cb) => {
+    const listener = (_e: unknown, url: string) => cb(url)
+    ipcRenderer.on('browser:open', listener)
+    return () => ipcRenderer.removeListener('browser:open', listener)
+  },
+  onBrowserShortcut: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, guestId: number, action: BrowserShortcut) => cb(guestId, action)
+    ipcRenderer.on('browser:shortcut', listener)
+    return () => ipcRenderer.removeListener('browser:shortcut', listener)
+  },
+  onBrowserAudible: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, guestId: number, audible: boolean) => cb(guestId, audible)
+    ipcRenderer.on('browser:audible', listener)
+    return () => ipcRenderer.removeListener('browser:audible', listener)
+  },
+  setBrowserShortcutKeys: (choices) => ipcRenderer.send('browser:shortcut-keys', choices),
+  onBrowserReopen: (cb) => {
+    const listener = () => cb()
+    ipcRenderer.on('browser:reopen', listener)
+    return () => ipcRenderer.removeListener('browser:reopen', listener)
+  },
+  browserDownloads: (guestId) => ipcRenderer.invoke('browser:downloads', guestId),
+  onBrowserDownloads: (cb) => {
+    const listener = (_e: IpcRendererEvent, guestId: number, rows: BrowserDownload[]) => cb(guestId, rows)
+    ipcRenderer.on('browser:downloads-changed', listener)
+    return () => ipcRenderer.removeListener('browser:downloads-changed', listener)
+  },
+  actOnBrowserDownload: (guestId, id, action) => ipcRenderer.invoke('browser:download-action', guestId, id, action),
+  idleBrowserPosition: (guestId, url) => ipcRenderer.invoke('browser:idle-position', guestId, url),
+  pdfReadingPlace: (guestId) => ipcRenderer.invoke('browser:pdf-view', guestId),
+  clearBrowserSiteData: (guestId, origin, cookies) => ipcRenderer.invoke('browser:clear-site-data', guestId, origin, cookies),
+  clearBrowserStorage: (range, types) => ipcRenderer.invoke('browser:clear-storage', range, types),
+  forgetBrowserProfile: (profile) => ipcRenderer.invoke('browser:forget-profile', profile),
+  pendingBrowserAccess: () => ipcRenderer.invoke('browser-access:pending'),
+  answerBrowserAccess: (id, allow) => ipcRenderer.invoke('browser-access:answer', id, allow),
+  onBrowserAccessRequest: (listener) => {
+    const handler = (_e: IpcRendererEvent, request: BrowserAccessRequest) => listener(request)
+    ipcRenderer.on('browser-access:request', handler)
+    return () => ipcRenderer.removeListener('browser-access:request', handler)
+  },
+  onBrowserAccessCleared: (listener) => {
+    const handler = (_e: IpcRendererEvent, id: string, sessionId: string) => listener(id, sessionId)
+    ipcRenderer.on('browser-access:cleared', handler)
+    return () => ipcRenderer.removeListener('browser-access:cleared', handler)
+  },
+  onAgentBrowserOpen: (listener) => {
+    const handler = (_e: IpcRendererEvent, id: string, sessionId: string, url: string) => listener(id, sessionId, url)
+    ipcRenderer.on('agentbrowser:open', handler)
+    return () => ipcRenderer.removeListener('agentbrowser:open', handler)
+  },
+  answerAgentBrowserOpen: (id, guestId) => ipcRenderer.send('agentbrowser:opened', id, guestId),
+}
