@@ -28,6 +28,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Choose whether sessions start as a chat or in a terminal, for all agents in **Settings → New sessions** or for each one in **Settings → Agents**.
 - Start a chat with Claude Code, Codex, Grok Build, Antigravity or OpenCode. You can also run these and other installed agents in a terminal.
 - With OpenCode 1.19.6, use the terminal or update to 2.6.1 or later for chat.
+- Run an agent of your own that speaks ACP as a chat (experimental) by giving it a [chat command](agents.md#an-agent-that-is-not-listed). The chat offers only the models, modes and commands the agent names.
 - Type a first message, optionally with images or files attached, or start with an empty conversation.
 
 ### Choose where to work

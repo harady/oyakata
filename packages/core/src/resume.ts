@@ -15,7 +15,7 @@
 // Vendors without a resume command always start fresh.
 
 import type { AppState, Session, VendorId } from './index.ts'
-import { vendorById } from './index.ts'
+import { isCustomAgentId, vendorById } from './index.ts'
 import { vendorSupports } from './vendorAbilities.ts'
 import { launchOptionArgs, startLaunchOptions } from './launch.ts'
 import type { AgentHookEvent } from './status.ts'
@@ -29,7 +29,10 @@ export function isValidVendorSessionId(id: unknown): id is string {
 
 /** The conversation ID in saved sessions and ACP requests. Other vendors use UUIDs. */
 export function isSessionConversationId(vendor: VendorId, id: unknown): id is string {
-  return vendor === 'opencode' ? typeof id === 'string' && /^ses_[A-Za-z0-9]{1,100}$/.test(id) : isValidVendorSessionId(id)
+  if (vendor === 'opencode') return typeof id === 'string' && /^ses_[A-Za-z0-9]{1,100}$/.test(id)
+  // An agent added in the settings names its sessions as it likes: kept when it is one plain word.
+  if (isCustomAgentId(vendor)) return typeof id === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(id)
+  return isValidVendorSessionId(id)
 }
 
 export function canResume(vendor: VendorId): boolean {

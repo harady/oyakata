@@ -40,6 +40,8 @@ import {
   acpSetConfigLine,
   acpSetModeLine,
   acpSignInWords,
+  isCustomAgentId,
+  acpAnnouncesOptions,
   acpTurnEndStatus,
   chatInput,
   parseAcpLine,
@@ -129,6 +131,10 @@ function withImageAddresses(update: AcpUpdate): AcpUpdate {
   const addresses = acpImageAddresses(imageFiles, images)
   return addresses.length ? { ...rest, images: addresses } : rest
 }
+
+/** Whether an agent's hello (`initialize`) says it loads a session it had (`session/load`). */
+const acpLoadsSessions = (hello: unknown): boolean =>
+  (hello as { agentCapabilities?: { loadSession?: unknown } } | null)?.agentCapabilities?.loadSession === true
 
 export function isAcpSession(sessionId: string): boolean {
   return sessions.has(sessionId)
@@ -229,7 +235,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     prompt(sessionId, m.text, m.images)
     return true
   }
-  if (start.vendor === 'opencode') {
+  if (acpAnnouncesOptions(start.vendor)) {
     s.reportOptions = (options) => {
       s.options = options
       on.onInfo({ acpOptions: options })
@@ -290,7 +296,9 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
             )
           },
         )
-      } else if (start.resume) {
+      } else if (start.resume && (!isCustomAgentId(start.vendor) || acpLoadsSessions(hello))) {
+        // An agent added in the settings is asked to load its conversation only when it says it
+        // can; else its chat starts a new one.
         const resume = start.resume
         // Loading replays the history as updates, which fill the chat; then the answer comes.
         request(

@@ -8,7 +8,7 @@ import type { VendorId } from './index.ts'
 import type { AcpSelectOption } from './acp.ts'
 import type { AgentDefaults } from './agentDefaults.ts'
 import { splitAgyModel, type LaunchOptions } from './launch.ts'
-import { vendorById } from './vendors.ts'
+import { isCustomAgentId, vendorById } from './vendors.ts'
 
 /** How each vendor's CLI is started as an ACP agent, with the options chosen for the session. */
 const ACP_COMMANDS: Partial<Record<VendorId, (options?: LaunchOptions) => string[]>> = {
@@ -33,7 +33,20 @@ const ACP_COMMANDS: Partial<Record<VendorId, (options?: LaunchOptions) => string
 
 /** The arguments after the CLI's own command that start it as an ACP agent; null when it is not run so. */
 export function acpAgentArgs(vendor: VendorId, options?: LaunchOptions): readonly string[] | null {
-  return ACP_COMMANDS[vendor]?.(options) ?? null
+  return ACP_COMMANDS[vendor]?.(options) ?? (customAcp(vendor) ? [] : null)
+}
+
+/** The ACP command line of an agent added in the settings, when it has one (see CustomAgent). */
+function customAcp(vendor: VendorId): string | undefined {
+  return isCustomAgentId(vendor) ? vendorById(vendor).acp : undefined
+}
+
+/**
+ * Whether the app shows a chat's model, mode and effort only as its agent names them once the
+ * session opens (OpenCode, and any agent added in the settings), rather than from what it knows of it.
+ */
+export function acpAnnouncesOptions(vendor: VendorId): boolean {
+  return vendor === 'opencode' || !!customAcp(vendor)
 }
 
 /**
@@ -63,6 +76,9 @@ export interface AcpCommandLine {
  * Settings, or empty for its own); null when it is not run so.
  */
 export function acpCommandLine(vendor: VendorId, command: string, options?: LaunchOptions): AcpCommandLine | null {
+  // An agent added in the settings starts its chat with its own ACP command line, whole.
+  const own = customAcp(vendor)
+  if (own) return { command: own, args: [], env: {} }
   const args = acpAgentArgs(vendor, options)
   return args ? acpCommandLineOf(ACP_STARTS[vendor], vendorById(vendor).command, command, args) : null
 }
@@ -224,7 +240,7 @@ export function acpLiveChange(vendor: VendorId, before: LaunchOptions | undefine
 /** The config option IDs a running ACP chat may be told (see acpLiveChange), to check what the page asks for. */
 export function acpLiveConfigIds(vendor: VendorId): readonly string[] {
   const ids = ACP_CONFIG[vendor]
-  if (vendor === 'opencode') return ['model', 'mode', 'effort']
+  if (acpAnnouncesOptions(vendor)) return ['model', 'mode', 'effort']
   return ids ? [ids.model, ids.effort] : []
 }
 
@@ -244,7 +260,8 @@ const ACP_PERMISSIONS: Partial<Record<VendorId, readonly string[]>> = {
 
 /** Whether a chat of an ACP agent can carry this permission mode (one it cannot is not offered). */
 export function acpCarriesPermission(vendor: VendorId, permission: string): boolean {
-  const carried = ACP_PERMISSIONS[vendor]
+  // An agent added in the settings keeps its own approval policy.
+  const carried = customAcp(vendor) ? [] : ACP_PERMISSIONS[vendor]
   return !carried || carried.includes(permission)
 }
 

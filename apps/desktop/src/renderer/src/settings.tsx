@@ -1447,6 +1447,7 @@ function ExtraAgentRow(props: { vendor: VendorId; settings: AppSettings | undefi
         below={<>
           {props.found && <ShownInList vendor={vendor} settings={props.settings} update={props.update} />}
           {props.found && <AgentSessionView vendor={vendor} settings={props.settings} update={props.update} />}
+          {props.onRemove && <ChatCommandField vendor={vendor} settings={props.settings} update={props.update} />}
           <EnvField vendor={vendor} settings={props.settings} update={props.update} />
         </>}>
         <div className="update-row">
@@ -1455,6 +1456,37 @@ function ExtraAgentRow(props: { vendor: VendorId; settings: AppSettings | undefi
         </div>
       </SettingRow>
     </li>
+  )
+}
+
+/**
+ * An agent of the person's own that also speaks the Agent Client Protocol: the command line that
+ * starts it so (`mytool acp`), which lets it open as a chat. Experimental: the app shows only what
+ * the agent says of itself.
+ */
+function ChatCommandField(props: { vendor: VendorId; settings: AppSettings | undefined; update: Update }) {
+  const custom = props.settings?.customAgents ?? []
+  const own = custom.find((a) => a.id === props.vendor)
+  const [draft, setDraft] = useState(own?.acp ?? '')
+  useEffect(() => setDraft(own?.acp ?? ''), [own?.acp])
+  if (!own) return null
+  const save = () => {
+    const acp = draft.trim()
+    if (acp === (own.acp ?? '')) return
+    props.update((s) => updateSettings(s, { customAgents: custom.map((a) => {
+      if (a.id !== own.id) return a
+      const { acp: _old, ...rest } = a
+      return acp ? { ...rest, acp } : rest
+    }) }))
+  }
+  const id = `agent-acp-${props.vendor}`
+  return (
+    <div className="agent-acp">
+      <label htmlFor={id}>{t('Chat command (ACP, experimental)')}</label>
+      <input id={id} value={draft} placeholder={t('For example mytool acp')} spellCheck={false} maxLength={512}
+        onChange={(e) => setDraft(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === 'Enter' && save()} />
+      <p className="hint">{t('For an agent that speaks the Agent Client Protocol: it can then open as a chat. Sign in to it in a terminal first.')}</p>
+    </div>
   )
 }
 
