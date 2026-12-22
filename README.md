@@ -44,8 +44,9 @@ The full list is in [docs/features.md](docs/features.md).
 | Grok Build | ✓ | ✓ | reported by the agent |
 | Antigravity | ✓ | ✓ | reported in a chat, estimated in a terminal |
 | OpenCode | ✓ | ✓ | reported in a chat, estimated in a terminal |
+| GitHub Copilot CLI | ✓ | ✓ | reported in a chat, estimated in a terminal |
 | Qwen Code (experimental chat) | ✓ | ✓ | reported in a chat, estimated in a terminal |
-| Other agent CLIs found on your computer (GitHub Copilot, Gemini CLI, Cursor, Goose, Aider and more) | ✓ | | estimated from its output |
+| Other agent CLIs found on your computer (Gemini CLI, Cursor, Goose, Aider and more) | ✓ | | estimated from its output |
 | A shell of your choice | ✓ | | |
 
 The agent CLIs are not bundled. Install and sign in to the ones you want: for Claude Code, Codex, Grok Build and Antigravity, the New session page has an **Install** or **Sign in** button that opens a terminal with the vendor's own command typed, for you to run. [Supported agents](docs/agents.md) lists each one, how to install and sign in to it, and what Oyakata shows for it.

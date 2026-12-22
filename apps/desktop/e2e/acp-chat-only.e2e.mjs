@@ -33,6 +33,7 @@ const sentLog = join(userData, 'sent.log')
 const finishRefusal = join(userData, 'finish-refusal')
 const askAgain = join(userData, 'ask-again')
 const historyFile = join(userData, 'history.json')
+const COPILOT_SESSION = '0a0b0c0d-4444-4444-8444-055566677788'
 const QWEN_SESSION = '0a0b0c0d-6666-4666-8666-277788899900'
 const OPEN_COPY = 'ses_sampleCopy123'
 const OPEN_SESSION = 'ses_sampleOpenCode123'
@@ -55,11 +56,12 @@ writeFileSync(
   fake,
   `import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 const args = process.argv.slice(2)
+const copilot = args.includes('--acp') && !args.includes('--qwen')
 const qwen = args.includes('--qwen')
 const openCode = args.includes('--opencode')
 const agentInfo = openCode ? { name: 'OpenCode', version: existsSync(${JSON.stringify(oldVersion)}) ? '1.19.6' : '2.6.1' } : undefined
-const sessionId = qwen ? '${QWEN_SESSION}' : openCode ? '${OPEN_SESSION}' : '${SESSION}'
-const historyPath = ${JSON.stringify(historyFile)} + (qwen ? '.qwen' : openCode ? '.open' : '')
+const sessionId = copilot ? '${COPILOT_SESSION}' : qwen ? '${QWEN_SESSION}' : openCode ? '${OPEN_SESSION}' : '${SESSION}'
+const historyPath = ${JSON.stringify(historyFile)} + (copilot ? '.copilot' : qwen ? '.qwen' : openCode ? '.open' : '')
 const configOptions = [
   { id: 'model', name: 'Model', type: 'select', currentValue: 'sample/small', options: [{ group: 'sample', name: 'Sample', options: [{ value: 'sample/small', name: 'Small model' }, { value: 'sample/large', name: 'Large model' }] }] },
   { id: 'mode', name: 'Mode', type: 'select', currentValue: 'build', options: [{ value: 'build', name: 'Build' }, { value: 'plan', name: 'Plan' }] },
@@ -96,7 +98,7 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
     else if ((m.method === 'session/new' || m.method === 'session/load') && existsSync(${JSON.stringify(signedOut)})) out({ id: m.id, error: { code: -32000, message: 'Authentication required' } })
     else if (m.method === 'session/new') {
       out({ id: m.id, result: { sessionId, ...(openCode ? { configOptions } : {}) } })
-      update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Summarize the conversation so far' }, { name: 'context', description: 'Show the context used' }, { name: '/review', description: 'Review the changes' }] })
+      update({ sessionUpdate: 'available_commands_update', availableCommands: copilot ? [{ name: 'usage', description: 'Show usage' }] : [{ name: 'compact', description: 'Summarize the conversation so far' }, { name: 'context', description: 'Show the context used' }, { name: '/review', description: 'Review the changes' }] })
     }
     else if (m.method === 'session/fork') out({ id: m.id, result: { sessionId: openCode ? '${OPEN_COPY}' : '${COPY}' } })
     else if (openCode && m.method === 'session/set_config_option') {
@@ -118,8 +120,10 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
       const text = m.params.prompt.filter((p) => p.type === 'text').map((p) => p.text).join('').split('\\n').pop()
       remember('user', text)
       update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Thinking' } })
-      if ((openCode || qwen) && text === 'sign-in test') {
+      if ((openCode || copilot || qwen) && text === 'sign-in test') {
         out({ id: m.id, error: { code: -32000, message: 'Authentication required' } })
+      } else if (copilot && text === '/usage') {
+        await reply(m.id, 'Usage from Copilot')
       } else if (text === 'run' || text === 'run again') {
         const id = text === 'run' ? 50 : 51
         if (id === 51) while (!existsSync(${JSON.stringify(askAgain)})) await new Promise((r) => setTimeout(r, 50))
@@ -174,7 +178,7 @@ const writeState = (extra = {}) =>
       sessions: [{ id: 's_agy', vendor: 'antigravity', cwd: work, title: 'Antigravity chat only', createdAt: 1, view: 'chat', chatOnly: true, ...extra }],
       workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_agy' } }],
       activeWorkbenchId: 'wb_main',
-      settings: { commands: { antigravity: `node '${fake}'`, opencode: `node '${fake}' --opencode`, qwen: `node '${fake}' --qwen` } },
+      settings: { commands: { copilot: `node '${fake}'`, antigravity: `node '${fake}'`, opencode: `node '${fake}' --opencode`, qwen: `node '${fake}' --qwen` } },
     }),
   )
 writeState({ launch: { model: 'm-low', effort: 'low', permission: 'plan' } })
@@ -629,6 +633,14 @@ try {
   await captureWindow(app, join(shotsDir, 'acp-signed-out.png'))
 
   await app.close()
+  writeState({ vendor: 'copilot', title: 'Copilot chat' })
+  app = await launch()
+  page = await app.firstWindow()
+  check('Copilot explains how to sign in when session/new requires authentication', await until(async () =>
+    (await page.locator('.composer-error').innerText({ timeout: 1000 })).includes('GitHub Copilot is not signed in. Run copilot login in a terminal, then try again.'), 40000))
+  await captureWindow(app, join(shotsDir, 'copilot-signed-out.png'))
+
+  await app.close()
   rmSync(signedOut)
   writeFileSync(oldVersion, '')
   writeState({ vendor: 'opencode', title: 'OpenCode chat' })
@@ -638,6 +650,43 @@ try {
     /OpenCode 1\.19\.6.*2\.6\.1.*terminal/.test(await page.locator('.composer-error').innerText({ timeout: 1000 })), 40000))
   await captureWindow(app, join(shotsDir, 'opencode-upgrade.png'))
 
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
+  const copilotDraft = page.locator('.new-page')
+  await copilotDraft.getByRole('radio', { name: /GitHub Copilot/ }).click()
+  await copilotDraft.locator('[aria-label="Folder"] .pick-item').first().click()
+  await captureWindow(app, join(shotsDir, 'copilot-new-session.png'))
+  await copilotDraft.getByRole('textbox').fill('hello Copilot')
+  await copilotDraft.getByRole('button', { name: /Start chat/ }).click()
+  const copilotChat = page.locator('.chat-list')
+  const copilotBox = page.locator('.composer textarea')
+  check('Copilot starts over stdio and replies', await until(async () =>
+    runs().some((args) => args.join(' ') === '--acp') && (await copilotChat.innerText()).includes('Got it: hello Copilot.')))
+  await idle(page)
+  await copilotBox.fill('run')
+  await copilotBox.press('Enter')
+  const approval = page.locator('.composer .approval')
+  check('Copilot waits for approval', await until(async () => approval.isVisible()))
+  await approval.getByRole('button', { name: 'Yes', exact: true }).click()
+  check('Copilot continues after approval', await until(async () => (await copilotChat.innerText()).includes('Ran it: allow.')))
+  await idle(page)
+  await copilotBox.fill('/usage')
+  await copilotBox.press('Enter')
+  check('the advertised usage command shows the CLI response', await until(async () => (await copilotChat.innerText()).includes('Usage from Copilot')))
+  await idle(page)
+  await captureWindow(app, join(shotsDir, 'copilot-acp-chat.png'))
+  await copilotBox.fill('sign-in test')
+  await copilotBox.press('Enter')
+  check('Copilot explains terminal sign-in after an authentication error', await until(async () => (await copilotChat.innerText()).includes('copilot login')))
+  await app.close()
+  app = await launch()
+  page = await app.firstWindow()
+  check('Copilot reloads its own conversation after restart', await until(async () =>
+    sent().some((m) => m.method === 'session/load' && m.params.sessionId === COPILOT_SESSION) &&
+    (await page.locator('.chat-list').innerText()).includes('Got it: hello Copilot.'), 40000))
+  await page.locator('.pane .tab[aria-selected="true"]').click({ button: 'right' })
+  await page.locator('.tab-menu').waitFor()
+  check('Copilot does not offer a terminal copy it cannot make', await page.locator('.tab-menu').getByText('Continue in terminal').count() === 0)
+  await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'New session', exact: true }).click()
   const qwenDraft = page.locator('.new-page')
   await qwenDraft.getByRole('radio', { name: /Qwen Code/ }).click()
