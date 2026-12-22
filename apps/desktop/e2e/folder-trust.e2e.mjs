@@ -207,7 +207,7 @@ try {
   await card.getByRole('button', { name: 'Trust this folder' }).click()
   const lost = page.locator('.chat-sent-card', { hasText: 'Not delivered?' })
   check('the undelivered card keeps the first message after trusting', await until(async () =>
-    await lost.isVisible() && await lost.locator('.chat-sent-text').innerText() === message))
+    await lost.isVisible() && await lost.locator('.chat-sent-text').innerText() === message, 45_000)) // a first message is given 30 s before it counts as not delivered
   const setup = page.locator('.setup-ask', { hasText: 'is not installed here' })
   const error = page.locator('.composer-error')
   check('the failed start shows setup guidance or a reason', await until(async () =>
