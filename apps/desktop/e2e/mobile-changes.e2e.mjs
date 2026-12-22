@@ -189,6 +189,10 @@ try {
   await phone.waitForTimeout(1500)
   check('a session whose folder is in no repository has no such line', (await bar.count()) === 0)
   check('a shell not started says where it can be used', await until(async () => (await phone.locator('.phone-terminal').innerText()).includes('This terminal is unavailable. Open it on the computer to use it.')), await phone.locator('.phone-chat').innerText())
+  // The computer not answering is not a shell to open.
+  await phone.route('**/api/terminal**', (route) => route.abort())
+  check('with no answer from the computer it says no more than that', await until(async () => (await phone.locator('.phone-terminal .phone-note').innerText()).trim() === 'This terminal is unavailable.'), await phone.locator('.phone-terminal').innerText())
+  await phone.unroute('**/api/terminal**')
 
   // What the page never asks for, asked all the same.
   const token = await phone.evaluate(() => localStorage.getItem('oyakata-phone-token'))
