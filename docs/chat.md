@@ -26,6 +26,10 @@ You do not have to wait for a turn to finish. What happens to a message sent in 
 
 ![A queued message above the box, with actions to copy, cancel or send it](images/chat-queued.png)
 
+## Videos in a reply
+
+- When an agent writes a video it made into its reply as an image (`![description](clip.mp4)`, with the path of a file on this computer, in the session's folder or a full path), the reply shows the video where it is written: its first frame and the player's controls. It never starts by itself, and the file is read only once it is on screen. Right-click it for its path and folder. Only files on this computer play; a file that is missing or cannot be played says so. Links to a video still open it over the app, as before.
+
 ## Attach files and images
 
 - Drop files or images anywhere on the chat, or paste them into the box. Choose **＋ › Add files or photos…** to pick them from a dialog.
