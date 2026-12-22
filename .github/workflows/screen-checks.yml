@@ -4,6 +4,16 @@
 #   gh workflow run screen-checks.yml --ref <branch>                            every check, on a branch
 #   gh workflow run screen-checks.yml --ref <branch> -f checks="chat files"     only these
 #   gh workflow run screen-checks.yml -f pr=123 -f checks="chat files"          a pull request, merged into main
+#   gh workflow run screen-checks.yml --ref <branch> -f checks="chat" -f expect=fail
+#                                                                               a break made on purpose (see below)
+#
+# `expect=fail` is for a run that breaks something on purpose, to see that the checks notice. The run is
+# green when a check says `FAIL` about itself and the run ends in failure, and red when they all pass.
+# A run that ends some other way stays red, as it showed nothing about the checks: the build, a name that
+# is not a check, the machine, and a check that crashed, hung or left a console window or an uncaught
+# error behind (the lines run-all.mjs and appEnd.mjs add). Name only the checks that are broken, one to
+# twelve of them: each gets a group of its own and is judged alone, so a check named by mistake that
+# passes turns the run red. It needs `checks`, and does not run Linux.
 #
 # The smallest set (the app starting, one round of a chat with a stand-in agent, one terminal) also runs
 # on GitHub's Linux machines, under a virtual screen, whenever every check is run and when the label is
@@ -34,6 +44,9 @@ on:
         default: ''
       linux:
         description: 'Also run the smallest set on Linux, when only some checks are asked for (true)'
+        default: ''
+      expect:
+        description: 'fail: each named check is expected to fail (a break made on purpose); green when every one does, red otherwise. Needs 1 to 12 checks'
         default: ''
   pull_request:
     types: [labeled]
@@ -94,9 +107,18 @@ jobs:
         id: split
         env:
           CHECKS: ${{ inputs.checks }}
+          EXPECT: ${{ inputs.expect }}
           HEAD: ${{ steps.pr.outputs.head }}
           MAIN: ${{ steps.pr.outputs.main }}
         run: |
+          case "$EXPECT" in
+            '') ;;
+            fail)
+              # Counted as groups.mjs splits them: on any white space (a line break, a lone CR).
+              count="$(node -e 'console.log((process.env.CHECKS ?? "").split(/\s+/).filter(Boolean).length)')"
+              [ "$count" -ge 1 ] && [ "$count" -le 12 ] || { echo "expect=fail needs one to twelve checks, each in a group of its own"; exit 1; } ;;
+            *) echo "expect is empty or fail"; exit 1 ;;
+          esac
           echo "commit=${MAIN:-$(git rev-parse HEAD)}" >> "$GITHUB_OUTPUT"
           said="$(git log -1 --format='Checking %H: %s' "${HEAD:-HEAD}")"
           echo "$said${MAIN:+ (merged into main $MAIN)}" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -141,11 +163,14 @@ jobs:
         shell: bash
         env:
           CHECKS: ${{ matrix.checks }}
+          EXPECT: ${{ inputs.expect }}
           OYAKATA_E2E_HOST: ${{ inputs.host }}
           # The machine runs nothing else: no waiting for a turn (e2e/turn.mjs).
           OYAKATA_E2E_TURN: '0'
           OYAKATA_E2E_CHECK_MINUTES: '6'
-          OYAKATA_E2E_AGAIN: '3'
+          # A break made on purpose is judged on its one run: a second try could end in another way
+          # and leave the first FAIL to decide.
+          OYAKATA_E2E_AGAIN: ${{ inputs.expect == 'fail' && '0' || '3' }}
         run: |
           # These machines name their temporary folder in the short way (C:\Users\RUNNER~1\...), while
           # Git and the system answer with the long one: a check would see two folders where one is.
@@ -155,7 +180,24 @@ jobs:
           TEMP="$(cygpath -w "$(cd "$GITHUB_WORKSPACE/../../temp" && pwd)")"
           export TEMP TMP="$TEMP"
           read -ra names <<< "$CHECKS"
-          node e2e/run-all.mjs "${names[@]}"
+          if [ "$EXPECT" != fail ]; then
+            node e2e/run-all.mjs "${names[@]}"
+            exit
+          fi
+          # A break made on purpose: green only if the check said FAIL about itself and the run ended in
+          # failure (exit 1). A timeout, a crashed app or page, a console window and an uncaught error
+          # also print FAIL or `Failed:`, but they say nothing about what the check looks for.
+          mkdir -p "$RUNNER_TEMP/expect"
+          log="$RUNNER_TEMP/expect/checks.log"
+          code=0
+          node e2e/run-all.mjs "${names[@]}" 2>&1 | tee "$log" || code=${PIPESTATUS[0]}
+          if [ "$code" = 1 ] && grep -qE '^FAIL' "$log" \
+            && ! grep -qE '^FAIL (.* was still running after |a console window showed|the app had an error nothing caught)|The app crashed|A page of the app crashed' "$log"; then
+            echo "Expected: the checks failed ($CHECKS)" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Expected a check to fail, and it did not (exit $code): $CHECKS" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -173,7 +215,7 @@ jobs:
   # screen is the only difference. A failure here is a Linux matter and does not stop the Windows groups.
   linux:
     needs: groups
-    if: needs.groups.result == 'success' && (github.event_name == 'pull_request' || inputs.checks == '' || inputs.linux == 'true')
+    if: needs.groups.result == 'success' && inputs.expect == '' && (github.event_name == 'pull_request' || inputs.checks == '' || inputs.linux == 'true')
     name: linux
     runs-on: ubuntu-latest
     timeout-minutes: 30

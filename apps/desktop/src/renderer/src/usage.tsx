@@ -7,6 +7,7 @@ import {
   currentWindows,
   formatAgo,
   formatResetIn,
+  antigravityBarWindows,
   fullestWindow,
   keepAwakeMode,
   orderVendorsByUse,
@@ -347,9 +348,10 @@ function VendorSummary(props: { usage: VendorUsage; account?: string; now: numbe
   const label = vendorById(u.vendor).label
   const all = currentWindows(u, now)
   const top = fullestWindow(u, now)
-  // Many windows (Antigravity's groups of models): the bar shows the one with the least left;
-  // the list shows them all.
-  const windows = top && (agy || display === 'compact' || all.length > 2) ? [top] : all
+  // Many windows (Antigravity's groups of models): the bar shows Gemini's, and a group past normal beside
+  // it; the list shows them all.
+  const windows = agy ? antigravityBarWindows(u, now) : top && (display === 'compact' || all.length > 2) ? [top] : all
+  const lead = agy ? windows[0] : top
   const warn = top && usageLevel(top.usedPercent) !== 'normal'
   return (
     <span className={`usage-vendor ${warn ? 'warn' : ''}`} data-vendor={u.vendor} data-account={props.account}>
@@ -359,7 +361,7 @@ function VendorSummary(props: { usage: VendorUsage; account?: string; now: numbe
       {u.state === 'ok' || (u.state === 'unavailable' && windows.length > 0) ? (
         windows.length > 0 ? (
           windows.map((w) => (
-            <span key={w.label} className={`usage-win ${w === top ? 'top' : ''} ${u.state !== 'ok' ? 'stale' : ''}`} title={windowPaceText(w, now, show)}>
+            <span key={w.label} className={`usage-win ${w === lead ? 'top' : ''} ${u.state !== 'ok' ? 'stale' : ''}`} title={windowPaceText(w, now, show)}>
               <span className="usage-win-label">{agy ? w.label.split(' · ')[0] : windowName(w.label)}</span>
               <Meter window={w} show={show} now={now} small />
               <span className={`usage-pct lv-${usageLevel(w.usedPercent)}`}>

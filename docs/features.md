@@ -26,7 +26,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - **Install** and **Sign in** open a terminal with the agent's own command ready for you to run. [Supported agents](agents.md) lists the options for each agent.
 - If Oyakata finds just one of Claude Code, Codex, Grok Build and Antigravity on first launch, it selects that agent. Change the default in **Settings → New sessions**.
 - Choose whether sessions start as a chat or in a terminal, for all agents in **Settings → New sessions** or for each one in **Settings → Agents**.
-- Start a chat with Claude Code, Codex, Grok Build, Antigravity or OpenCode. You can also run these and other installed agents in a terminal.
+- Start a chat with Claude Code, Codex, Grok Build, Antigravity, OpenCode or GitHub Copilot CLI, or, experimentally, Kimi Code or Qwen Code. You can also run these and other installed agents in a terminal.
 - With OpenCode 1.19.6, use the terminal or update to 2.6.1 or later for chat.
 - Run an agent of your own that speaks ACP as a chat (experimental) by giving it a [chat command](agents.md#an-agent-that-is-not-listed). The chat offers only the models, modes and commands the agent names.
 - Type a first message, optionally with images or files attached, or start with an empty conversation.
@@ -295,7 +295,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 ### Subscription limits
 
-- The bottom bar shows usage and reset times for Claude Code, Codex, Grok Build and Antigravity when available. Accounts have separate readings.
+- The bottom bar shows usage and reset times for Claude Code, Codex, Grok Build and Antigravity when available. Accounts have separate readings. For Antigravity it leads with the Gemini limits, and adds the Claude/GPT ones once they run high.
 - **Usage by session**, at the foot of the usage panel, shows what each session, project folder or model of Claude Code, Codex and Antigravity used over the last day, week or month, as what it would cost on the API (Antigravity in tokens only, as its prices are not published; Grok Build keeps no count to read). It is counted from the agents' records on this computer while it is open, so it can be lower than the vendors' own figures; see [Privacy](privacy.md#what-stays-on-your-computer).
 - If Claude Code or Codex hits a usage limit in chat, choose **Continue when it resets** to resume work automatically. Resuming the queue yourself cancels that scheduled continuation.
 - Use the bottom bar to keep the computer awake while agents work.

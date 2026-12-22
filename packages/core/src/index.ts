@@ -549,6 +549,11 @@ export function removeTaskShell(state: AppState, id: string): AppState {
   return removeSession({ ...state, workbenches }, id)
 }
 
+/** A terminal needs its own copy. Resuming the live chat in two processes would share writes. */
+export function canContinueInTerminal(vendor: VendorId): boolean {
+  return vendor === 'claude' || vendor === 'codex' || vendor === 'grok' || acpCopiesForTerminal(vendor)
+}
+
 /**
  * Continues a chat-only session's conversation in a terminal: a new session, as a tab beside it,
  * that starts from a copy of the conversation (as Claude Code's `--fork-session` and `codex fork`
@@ -558,7 +563,7 @@ export function removeTaskShell(state: AppState, id: string): AppState {
  */
 export function continueInTerminal(state: AppState, fromSessionId: string, id: string = newId('s'), copy?: string): { state: AppState; session: Session } | null {
   const from = state.sessions.find((s) => s.id === fromSessionId)
-  if (!from?.chatOnly) return null
+  if (!from?.chatOnly || !canContinueInTerminal(from.vendor)) return null
   if (!acpCopiesForTerminal(from.vendor)) return copyConversationToTab(state, from, id)
   return isSessionConversationId(from.vendor, copy) && copy !== from.vendorSessionId ? copyConversationToTab(state, from, id, undefined, undefined, copy) : null
 }
@@ -1012,10 +1017,15 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   if (!raw || typeof raw !== 'object') return null
   const s = raw as { version?: unknown; sessions?: unknown; workbenches?: unknown; activeWorkbenchId?: unknown; chosenPermissions?: unknown; shareUsageCounts?: unknown }
   if ((s.version !== 1 && s.version !== 2) || !Array.isArray(s.sessions) || !Array.isArray(s.workbenches)) return null
-  if (s.workbenches.length === 0) return null
+  // An entry that is not an object (a `null` where a session was, from a list with a hole in it when it was
+  // written), or a session with no ID, would stop every read of the state, the app's start too: it is left out.
+  const entries = <T,>(list: unknown[], keep: (x: object) => boolean): T[] => list.filter((x): x is T => !!x && typeof x === 'object' && keep(x))
+  const savedSessions = entries<Session>(s.sessions, (x) => typeof (x as { id?: unknown }).id === 'string')
+  const savedWorkbenches = entries<{ id: string; name: string; layout: unknown; asleep?: unknown; usedAt?: unknown; recentLocalPages?: unknown; recentLocalPageTimes?: unknown; color?: unknown; focusedPaneId?: unknown; from?: unknown }>(s.workbenches, () => true)
+  if (savedWorkbenches.length === 0) return null
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
-  const sessions = (s.sessions as Session[]).filter((x) => options.drafts || !x.draft).map((x) => {
+  const sessions = savedSessions.filter((x) => options.drafts || !x.draft).map((x) => {
     const { vendorSessionId, clearedAt, account, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, foldedAt, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, yourTurnAt, askedByAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, chosenPermission, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
@@ -1081,7 +1091,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   })
   // Archived sessions are in no workbench (an older version that knew no archive may have put one back).
   const ids = new Set(sessions.filter((x) => !x.archived).map((x) => x.id))
-  const workbenches = withWorkbenchColors((s.workbenches as { id: string; name: string; layout: unknown; asleep?: unknown; usedAt?: unknown; recentLocalPages?: unknown; recentLocalPageTimes?: unknown; color?: unknown; focusedPaneId?: unknown; from?: unknown }[]).map((w): Workbench => {
+  const workbenches = withWorkbenchColors(savedWorkbenches.map((w): Workbench => {
     const layout = keepKnownSessions((s.version === 1 ? migrateGrid(w.layout) : usableLayout(w.layout)) ?? gridLayout(2, 1), ids)
     return {
       id: w.id,

@@ -65,6 +65,7 @@ try {
   const agents = draft.getByRole('radiogroup', { name: 'Agent' })
   const copilot = agents.getByRole('radio', { name: /GitHub Copilot/ })
   check('an agent found here is offered with the others', await copilot.waitFor({ timeout: 20000 }).then(() => true, () => false))
+  check('Copilot is marked experimental in the agent picker', await copilot.getByText('Experimental', { exact: true }).isVisible())
   const names = await agents.locator('.pi-label').allTextContents()
   check('after the agents known well, before Shell', names.indexOf('GitHub Copilot') > names.indexOf('Antigravity') && names.indexOf('GitHub Copilot') < names.indexOf('Shell'), names.join(','))
   const others = draft.locator('details.other-agents')
@@ -79,7 +80,8 @@ try {
   await copilot.click()
   await draft.locator('[aria-label="Folder"] .pick-item').first().click()
   await draft.getByRole('textbox').first().fill('hello copilot')
-  await page.locator('.new-page .start').click()
+  check('Copilot offers chat alongside the terminal', await draft.getByRole('button', { name: /Start chat/ }).isVisible())
+  await draft.getByRole('button', { name: /Start in the terminal/ }).click()
   const rows = () => page.evaluate(() => [...document.querySelectorAll('.pane .xterm-rows > div')].map((d) => d.textContent.trim()).filter(Boolean).join('\n'))
   let screen = ''
   for (let i = 0; i < 40 && !screen.includes('got: hello copilot'); i++) {

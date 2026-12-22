@@ -53,6 +53,8 @@ export interface Vendor {
    * A CLI offered once its program is found on this computer.
    */
   extra?: true
+  /** Mark chat support as experimental in the New session agent picker. */
+  experimentalChat?: true
   /** The vendor's own page on installing its CLI and signing in, for someone who has not yet. */
   setupUrl?: string
   /** That page in another of the app's languages, only where the vendor publishes one; read it with `setupUrlIn`. */
@@ -85,7 +87,8 @@ export const VENDORS: readonly Vendor[] = [
   { id: 'antigravity', label: 'Antigravity', command: 'agy', setupUrl: 'https://antigravity.google/docs/getting-started?tab=cli', signIn: 'agy',
     // https://antigravity.google/docs/getting-started?tab=cli
     install: { windows: 'irm https://antigravity.google/cli/install.ps1 | iex', others: 'curl -fsSL https://antigravity.google/cli/install.sh | bash' } },
-  { id: 'copilot', label: 'GitHub Copilot', command: 'copilot', extra: true },
+  { id: 'copilot', label: 'GitHub Copilot', command: 'copilot', extra: true, experimentalChat: true, signIn: 'copilot login',
+    setupUrl: 'https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli' },
   { id: 'opencode', label: 'OpenCode', command: 'opencode', extra: true, signIn: 'opencode auth login', setupUrl: 'https://opencode.ai/docs/cli/acp/' },
   // Its free sign-in moved to Antigravity (listed before the other CLIs); it keeps working with an API key.
   { id: 'gemini', label: 'Gemini CLI', command: 'gemini', extra: true },
@@ -94,9 +97,9 @@ export const VENDORS: readonly Vendor[] = [
   { id: 'cursor', label: 'Cursor CLI', command: 'cursor-agent', extra: true },
   { id: 'goose', label: 'Goose', command: 'goose', extra: true },
   { id: 'kilo', label: 'Kilo Code', command: 'kilo', extra: true },
-  { id: 'qwen', label: 'Qwen Code', command: 'qwen', extra: true },
+  { id: 'qwen', label: 'Qwen Code', command: 'qwen', extra: true, experimentalChat: true, signIn: 'qwen', setupUrl: 'https://github.com/QwenLM/qwen-code' },
   // Kimi Code CLI replaces the earlier kimi-cli; both start with `kimi`.
-  { id: 'kimi', label: 'Kimi Code', command: 'kimi', extra: true },
+  { id: 'kimi', label: 'Kimi Code', command: 'kimi', extra: true, experimentalChat: true, signIn: 'kimi login', setupUrl: 'https://moonshotai.github.io/kimi-code/en/guides/getting-started.html' },
   { id: 'amp', label: 'Amp', command: 'amp', extra: true },
   { id: 'aider', label: 'Aider', command: 'aider', extra: true },
   { id: 'crush', label: 'Crush', command: 'crush', extra: true },

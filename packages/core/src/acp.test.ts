@@ -25,6 +25,8 @@ import {
   nextStatus,
   parseAcpLine,
   usesAcp,
+  acpSignInWords,
+  signInCommand,
   type AcpEvent,
 } from './index.ts'
 
@@ -138,6 +140,21 @@ test('what the app sends', () => {
 })
 
 test('which agents run over ACP, and how they start', () => {
+  assert.deepEqual(acpAgentArgs('copilot', { permission: 'bypassPermissions' }), ['--acp'])
+  assert.equal(usesAcp({ vendor: 'copilot', chatOnly: true }), true)
+  assert.equal(usesAcp({ vendor: 'copilot' }), false)
+  assert.deepEqual(acpStartLaunch({ vendor: 'copilot', chatOnly: true }, { permission: 'bypassPermissions' }), {})
+  assert.deepEqual(acpAgentArgs('kimi', { permission: 'bypassPermissions' }), ['acp'])
+  assert.equal(usesAcp({ vendor: 'kimi', chatOnly: true }), true)
+  assert.equal(usesAcp({ vendor: 'kimi' }), false)
+  assert.deepEqual(acpStartLaunch({ vendor: 'kimi', chatOnly: true }, { permission: 'bypassPermissions' }), {})
+  assert.match(acpSignInWords('kimi') ?? '', /kimi login in a terminal/)
+  assert.equal(signInCommand('kimi', 'kimi'), 'kimi login')
+  assert.deepEqual(acpAgentArgs('qwen', { permission: 'bypassPermissions' }), ['--acp'])
+  assert.equal(usesAcp({ vendor: 'qwen', chatOnly: true }), true)
+  assert.equal(usesAcp({ vendor: 'qwen' }), false)
+  assert.deepEqual(acpStartLaunch({ vendor: 'qwen', chatOnly: true }, { permission: 'bypassPermissions' }), {})
+  assert.match(acpSignInWords('qwen') ?? '', /qwen in a terminal and use \/auth/)
   assert.deepEqual(acpAgentArgs('opencode'), ['acp'])
   assert.equal(usesAcp({ vendor: 'opencode', chatOnly: true }), true)
   assert.equal(usesAcp({ vendor: 'opencode' }), false)

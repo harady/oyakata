@@ -2,10 +2,9 @@
 //
 //   pnpm build && pnpm e2e
 //
-// The app runs with OYAKATA_HIDDEN=1: its window stays off screen, out of the
-// taskbar, and never takes focus, and input goes straight to the page (the
-// real mouse is not used). So it can run while you work. Screenshots are saved
-// to .scratch/e2e/ at the repository root.
+// With OYAKATA_HIDDEN=1 the window is transparent on macOS and off screen elsewhere.
+// It stays out of the taskbar and never takes focus. Input goes straight to the page
+// without moving the real mouse. Screenshots go to .scratch/e2e/ at the repository root.
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
@@ -251,15 +250,16 @@ try {
 
   check('every pane still has its terminal', (await page.locator('.pane .xterm').count()) === 4)
   check(
-    'the window stayed off screen and never took focus',
+    'the window stayed invisible and never took focus',
     await app.evaluate(({ BrowserWindow }) => {
       const w = BrowserWindow.getAllWindows()[0]
-      return BrowserWindow.getFocusedWindow() === null && w.getBounds().x < -10000 && !w.isFocusable()
+      const hidden = process.platform === 'darwin' ? w.getOpacity() === 0 : w.getBounds().x < -10000
+      return hidden && BrowserWindow.getFocusedWindow() === null && !w.isFocusable()
     }),
   )
 
   // The window's size is saved for the next launch.
-  // (A test run does not restore it: it always starts off screen at the default size.)
+  // A test run always starts hidden at the default size.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1000, 700))
   const placeSaved = () => JSON.parse(readFileSync(join(userData, 'window.json'), 'utf8')).windows?.[0] ?? {}
   for (let i = 0; i < 100 && !(existsSync(join(userData, 'window.json')) && placeSaved().width === 1000); i++) await page.waitForTimeout(50)

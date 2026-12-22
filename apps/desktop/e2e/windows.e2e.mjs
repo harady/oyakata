@@ -6,7 +6,7 @@
 //
 //   pnpm build && node e2e/windows.e2e.mjs
 //
-// Runs hidden like layout.e2e.mjs: every window stays off screen and never takes the focus.
+// Runs hidden like layout.e2e.mjs: every window stays invisible and never takes the focus.
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
@@ -76,6 +76,18 @@ const launch = () =>
     env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeHome },
   })
 let app = await launch()
+const checkHiddenOnMac = async (page, name) => {
+  if (process.platform !== 'darwin') return
+  const window = await app.browserWindow(page)
+  try {
+    const state = await window.evaluate((w) => ({
+      opacity: w.getOpacity(), focusable: w.isFocusable(), focused: w.isFocused(),
+    }))
+    check(`the ${name} is invisible and cannot take focus on macOS`, state.opacity === 0 && !state.focusable && !state.focused, JSON.stringify(state))
+  } finally {
+    await window.dispose()
+  }
+}
 const nativeTitle = async (page) => {
   const window = await app.browserWindow(page)
   try {
@@ -99,6 +111,7 @@ try {
   const first = await app.firstWindow()
   const wbRow = (page, name) => page.locator('.workbench-list li', { hasText: name })
   await first.waitForSelector('.sidebar')
+  await checkHiddenOnMac(first, 'first window')
   // The app's page runs in a sandboxed process: its preload uses only the electron module, so a page that went wrong could not reach Node.
   check('the app page runs sandboxed, isolated and without Node', await app.evaluate(({ BrowserWindow }) => { const p = BrowserWindow.getAllWindows()[0].webContents.getLastWebPreferences(); return p.sandbox === true && p.contextIsolation === true && !p.nodeIntegration }))
   // The main process listens only to the app's page, in the top frame of one of its windows: a
@@ -147,6 +160,7 @@ try {
   const terminalWindow = await openTerminalWindow()
   const body = terminalWindow.locator('.terminal-window .xterm')
   await body.waitFor({ timeout: 15_000 })
+  await checkHiddenOnMac(terminalWindow, 'terminal window')
   // The terminal is there a moment before its words are drawn in the new window.
   check('the terminal leaves its pane and keeps its output', await until(async () => (await first.locator('.pane .xterm').count()) === 0 &&
     (await terminalWindow.locator('.xterm-rows').innerText()).includes('shell-ready s_one')))
@@ -188,6 +202,7 @@ try {
   await first.evaluate(() => window.oyakata.openWindow('wb_docs'))
   const second = await opened
   await second.waitForSelector('.sidebar')
+  await checkHiddenOnMac(second, 'second workbench window')
   check('opening a workbench in a new window makes a second window', app.windows().length === 2)
   check('which shows that workbench’s session', await until(async () => (await termText(second)).includes('shell-ready s_two')))
   check('while the first shows its own still', (await first.locator('.pane .tab-title').first().innerText()) === 'One' && (await second.locator('.pane .tab-title').first().innerText()) === 'Two')

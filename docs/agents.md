@@ -7,10 +7,10 @@ How much Oyakata can show for an agent depends on the agent. There are three lev
 | Level | What you get |
 | --- | --- |
 | **Chat and terminal** | The session starts as a chat or in a terminal. A terminal session can also be shown as a chat, and a chat continues in a terminal in a new tab ([Using the chat](chat.md#move-between-chat-and-terminal)). Its status, model, permission mode and usage are read from the agent itself. A restart goes on with the same conversation. |
-| **Chat or terminal** | The session starts in a terminal, or as a chat with no terminal, using the agent's own protocol for editors (the Agent Client Protocol). Its status is shown (a chat is told by the agent; in a terminal, Grok Build's is read from its conversation record and Antigravity's and OpenCode's are estimated). Grok Build and Antigravity also report subscription usage. What a restart continues depends on the agent. |
+| **Chat or terminal** | The session starts in a terminal, or as a chat with no terminal, using the agent's own protocol for editors (the Agent Client Protocol). In chat, the agent reports its status. In a terminal, Oyakata reads Grok Build's conversation record and estimates the other agents' status from output. Grok Build and Antigravity also report subscription usage. What a restart continues depends on the agent. |
 | **Terminal only** | The session runs in a terminal. Its status is a guess from the terminal output (**Working** after you press Enter, **Done** once the output stops for a few seconds), a restart does not continue the conversation, and there is no chat view or model options. |
 
-OpenCode or a program in the third level is offered in the new session list once it is found on this computer, unless you cleared **Show on the New session page** for it in **Settings → Agents**. One that is not found is listed under **Other agents** there as **Not installed**.
+GitHub Copilot CLI, OpenCode and the programs in the third level are offered in the new session list once found on this computer, unless you cleared **Show on the New session page** for it in **Settings → Agents**. One that is not found is listed under **Other agents** there as **Not installed**.
 
 ## The agents
 
@@ -22,14 +22,14 @@ The list is in the order the app shows it (`packages/core/src/vendors.ts`).
 | Codex | `codex` | Chat and terminal | [Codex CLI](https://learn.chatgpt.com/docs/codex/cli) · `codex login` |
 | Grok Build | `grok` | Chat or terminal | [Overview](https://docs.grok.com/build/overview) · sign in with `grok` |
 | Antigravity | `agy` | Chat or terminal | [Get started](https://antigravity.google/docs/getting-started?tab=cli) · sign in with `agy` |
-| GitHub Copilot | `copilot` | Terminal only | [Install](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) |
+| GitHub Copilot CLI | `copilot` | Chat (Experimental) or terminal | [Install](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) · [`copilot login`](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli) |
 | OpenCode | `opencode` | Chat or terminal | [ACP setup](https://opencode.ai/docs/cli/acp/) · `opencode auth login` |
 | Gemini CLI | `gemini` | Terminal only | [Repository](https://github.com/google-gemini/gemini-cli) |
 | Cursor CLI | `cursor-agent` | Terminal only | [Grok Build overview](https://docs.grok.com/build/overview) (see the note) |
 | Goose | `goose` | Terminal only | [Repository](https://github.com/aaif-goose/goose) |
 | Kilo Code | `kilo` | Terminal only | [CLI docs](https://kilo.ai/docs/code-with-ai/platforms/cli) |
-| Qwen Code | `qwen` | Terminal only | [Repository](https://github.com/QwenLM/qwen-code) |
-| Kimi Code | `kimi` | Terminal only | [Getting started](https://moonshotai.github.io/kimi-code/en/guides/getting-started.html) |
+| Qwen Code | `qwen` | Chat (Experimental) or terminal | [Repository](https://github.com/QwenLM/qwen-code) · sign in with `qwen` |
+| Kimi Code | `kimi` | Chat (Experimental) or terminal | [Getting started](https://moonshotai.github.io/kimi-code/en/guides/getting-started.html) · `kimi login` |
 | Amp | `amp` | Terminal only | [CLI docs](https://ampcode.com/docs/cli) |
 | Aider | `aider` | Terminal only | [Install](https://aider.chat/docs/install.html) |
 | Crush | `crush` | Terminal only | [Repository](https://github.com/charmbracelet/crush) |
@@ -50,10 +50,12 @@ The list is in the order the app shows it (`packages/core/src/vendors.ts`).
 
 Notes:
 
+- **GitHub Copilot CLI.** Sign in from a terminal first. Chat runs [`copilot --acp`](https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server) and reloads the conversation on restart. If the CLI offers `/usage`, send it in the chat to see the CLI’s own report. Start a separate terminal session to use interactive commands such as `/login`.
 - **OpenCode.** For a provider that needs sign-in, run `opencode auth login` in a terminal first. A chat runs `opencode acp` and loads the conversation on restart. Choose the model, mode and effort from the options the running agent offers. **Continue in terminal** opens a copy with `opencode --session <id>`.
 - **Gemini CLI.** Its free sign-in moved to Antigravity, so Antigravity is listed first. Gemini CLI keeps working with an API key.
 - **Cursor CLI** has become Grok Build. For a new install, use Grok Build; this row is for a `cursor-agent` already on this computer.
-- **Kimi Code** replaces the earlier `kimi-cli`; both start with `kimi`.
+- **Kimi Code** replaces the earlier `kimi-cli`; both start with `kimi`. Its chat is experimental. Sign in from a terminal first (`kimi login`); a chat runs [`kimi acp`](https://moonshotai.github.io/kimi-code/en/reference/kimi-acp.html), shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
+- **Qwen Code.** Sign in from a terminal first (run `qwen`, then `/auth`). A chat runs [`qwen --acp`](https://qwenlm.github.io/qwen-code-docs/en/users/integration-zed), shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
 - **Muse Code.** Another program is also named `muse`. If a different one starts, check which `muse` your path finds first.
 - **Mistral Vibe** runs on Windows, though its makers support Linux and macOS first.
 - **CodeBuddy Code** asks at sign-in whether to use its China or international site.
