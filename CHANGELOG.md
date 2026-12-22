@@ -4,6 +4,44 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.24] - 2026-12-22
+
+### Added
+- **New session → Clone from URL…** clones an https or ssh address into a folder you choose and starts the session there. Git never stops to ask a question, a password in the address is not kept, and Cancel removes only the folder it made.
+- Changes can publish a repository with no remote to GitHub (private by default), switch or create a branch, continue a merge or rebase, amend an unpublished commit on a branch that is not the default, and force push with lease after a recognized rewrite.
+- After a restart, a terminal shows what it printed before above its new start.
+- Reply to one of your own messages in a chat, quoting it.
+- A running Claude Code chat can be given more working folders.
+- Open an attached file from the message box.
+- The chat says what a run of CI checks on its pull request came to.
+- Format a file when you save it by hand, if turned on in Settings.
+- The editor shows who last changed a line (inline Git blame).
+- The preview of a CSV or TSV table can change a cell, and the keyboard moves between cells.
+- A changed HTML file can be seen as its pages before and after.
+- An image dropped or pasted into a Markdown file is saved beside it and linked.
+- A local PDF opens again at the page, zoom and place where it was read.
+- Settings for the notification sound and its volume, muting one project's notifications, a project's sidebar mark as letters or an emoji, each agent's start view, blue and orange for added and removed lines, the zoom browser pages open at, how wide the chat grows, bold terminal text in bright colors, and which browser data to clear and how far back.
+- Tie a pull request to a session by hand; **Ctrl+J** finds sessions by pull request title or number.
+- Browser tab and secret requests can be answered from **Your turn**.
+- Screen readers announce session requests and finished turns.
+
+### Changed
+- The model menu lists only the newest model of each family, stays inside the window, and its search results scroll. Claude Code's effort settings are read as it reads them for newer models.
+- The permission button of a Claude Code chat shows the mode Claude Code reports. A command that would start it in Bypass permissions when Settings do not allow that is not started, and a session that reports a mode Settings do not allow is stopped.
+- The settings a Claude Code command passes with `--settings`, including a path starting with `~/`, are kept alongside the app's own, and the session's settings file is readable only by you.
+- A reason given when you decline a request reaches the agent.
+- The shortcut sheet shows one set of keys for each shortcut.
+- The file tab's diff is named for what it compares with.
+- The README walks through the first two sessions and covers macOS; the docs describe installing, updating and removing the macOS app, and Windows memory that shrinks with some AMD graphics drivers.
+
+### Fixed
+- The model button of a running session shows the model its agent reports, also after `/model` inside the agent, instead of the model chosen for the next start.
+- A chat switched to a model alias such as `opus`, whose running Claude Code read it as an older model, starts again once its turn ends, so it runs the model the menu names.
+- When an agent has no record of a conversation, Oyakata says so and starts a new one in the same place.
+- A resting session whose timer wakes before the rest is over is looked at again.
+- Chat rows not drawn yet are estimated at the chosen width, so the list does not jump.
+- Searching sessions for the word "undefined" no longer finds every session without a pull request.
+
 ## [0.1.23] - 2026-12-20
 
 ### Added
