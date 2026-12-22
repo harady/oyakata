@@ -214,8 +214,18 @@ function forget(id: string): void {
  * A new process starts under this ID: what the last one reported is not its, nor is it one the
  * client has still to take up, as the last one may have been. The client asked for it, so its
  * output goes there from the start.
+ *
+ * One still running under the ID ends: a start answered so late that the app had given it up, say,
+ * and asked again. Left, it would run on unseen beside the new one, in the same conversation.
  */
 function startsAnew(id: string): void {
+  const last = terminals.get(id)
+  terminals.delete(id)
+  try {
+    last?.p.kill()
+  } catch {
+    // Ended already.
+  }
   lastEvents.delete(id)
   lastStatusLines.delete(id)
   notTakenUp.delete(id)
