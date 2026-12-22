@@ -26,9 +26,14 @@ export interface BotInboxEntry {
 }
 
 /** How long the first thing to come in waits for others, to be given together. */
-export const BOT_GATHER_MS = 10 * 60_000
+export const BOT_GATHER_MS = 3 * 60_000
 /** The same once half of the day's wakes are used. */
-export const BOT_GATHER_SLOW_MS = 30 * 60_000
+export const BOT_GATHER_SLOW_MS = 15 * 60_000
+/**
+ * How long what the person asked for waits (an item they took up from the bot's suggestion): only
+ * for a second tap or two to come with it. It wakes the bot, with all that is kept, and counts as a wake.
+ */
+export const BOT_GATHER_URGENT_MS = 30_000
 /** Failed wakes in a row after which the bot is paused, and the person told. */
 export const BOT_FAILURES_TO_PAUSE = 3
 /** Failed looks in a row after which it stops looking around (its wakes go on), and the person is told. */
@@ -84,6 +89,8 @@ export interface BotWakeInput {
   now: number
   /** When the first of what is kept came; null when nothing is. */
   firstAt: number | null
+  /** When the first of what the person asked for came, if any of it is kept: it does not wait as long. */
+  urgentAt?: number | null
   /** Its wakes today, and how many it has. */
   wakes: number
   allowed: number
@@ -123,7 +130,8 @@ export type BotWakeDecision =
 
 /**
  * Whether to wake a bot now. What comes in waits BOT_GATHER_MS from the first of it (BOT_GATHER_SLOW_MS
- * once half of today's wakes are used), and then the end of the turn its work conversation is at.
+ * once half of today's wakes are used; BOT_GATHER_URGENT_MS from what the person asked for), and then
+ * the end of the turn its work conversation is at.
  * Not while it is paused, its wakes for today are used or its agent's plan is past its limit.
  */
 export function botWakeDecision(input: BotWakeInput): BotWakeDecision {
@@ -131,7 +139,8 @@ export function botWakeDecision(input: BotWakeInput): BotWakeDecision {
   const stop = botStop(input)
   if (stop) return { kind: 'stopped', stop }
   const gather = input.wakes * 2 >= input.allowed ? (input.gather?.slow ?? BOT_GATHER_SLOW_MS) : (input.gather?.first ?? BOT_GATHER_MS)
-  const until = input.firstAt + gather
+  const urgent = input.urgentAt != null ? input.urgentAt + Math.min(BOT_GATHER_URGENT_MS, gather) : Infinity
+  const until = Math.min(input.firstAt + gather, urgent)
   if (input.now < until) return { kind: 'gather', until }
   if (input.busy) return { kind: 'busy' }
   return { kind: 'now' }
