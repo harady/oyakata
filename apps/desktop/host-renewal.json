@@ -1,7 +1,7 @@
 {
   "renewal": 2,
-  "why": "Only the agents' list of names and commands grew (new experimental chats); the host does the same with the sessions it already runs, so running sessions need not move",
-  "script": "927f9eea9d9ebd4a",
+  "why": "Only one sentence in the agents' guide grew (a bot can be named by its name); sending by name is done by the app, and sessions on the host already running work as before, so they need not move",
+  "script": "16e518828007094b",
   "terminalLibrary": "1.1.0, patch 18151dfd08c5191c, Windows part npm:node-pty@1.2.0-beta.13",
   "electron": "45.6.1"
 }
