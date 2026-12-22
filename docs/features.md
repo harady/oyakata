@@ -278,6 +278,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Read conversations in the phone's browser or add the page to your home screen. Rename or unpair phones in Settings.
 - Open **Your turn** to answer a prompt, respond to an item or mark a reply as read. Check the session's file changes and read diffs before answering.
 - The phone lists sessions under a heading for each project once there are two or more.
+- Press and hold a session in the phone's list to pick it, tap others to add them, then **Archive** or **Mark as read** the picked ones. Archiving asks first, as on the computer, and **Undo** brings them back for a few seconds. Removing sessions stays on the computer.
 - Send a message or start a session in a recently used folder; in a folder that is in a Git repository, choose **New worktree** to start in a worktree of its own. Claude Code and Codex also accept photos and files (up to 640 KB each, four to a message) from the phone.
 - On the phone, a session's changes also show its open pull request's checks, as the computer last read them.
 - On the phone, the changes screen can commit all that is not committed as one commit, with words you write. It commits only the files it was shown, as they were then: a list or a file that changed since it was read, more files than a phone lists, or a file that looks like a secret is left for the computer. Pushing and pull requests stay on the computer.

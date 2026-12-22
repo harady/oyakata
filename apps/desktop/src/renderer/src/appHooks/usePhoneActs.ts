@@ -1,11 +1,11 @@
 import { useEffect, type RefObject } from 'react'
-import type { AppState, MobileAct, SessionMailAct, SessionCommandAct } from '@oyakata/core'
+import { unarchiveSession, type AppState, type MobileAct, type Session, type SessionMailAct, type SessionCommandAct } from '@oyakata/core'
 import * as terminals from '../terminalPool'
 import { waitingFirstMessage } from '../firstMessages'
 import { startProblem } from '../missingAgent'
 import { takeUp } from '../takeUp'
 
-export function usePhoneActs(stateRef: RefObject<AppState | null>) {
+export function usePhoneActs(stateRef: RefObject<AppState | null>, put: { archive: RefObject<(sessions: Session[]) => void>; update: (fn: (s: AppState) => AppState) => void }) {
   // What a phone asked this window to do in a session's terminal: send a message, type keys, or
   // stop (Esc), as the chat here does. A session not drawn here is taken up first, unseen.
   useEffect(() => {
@@ -57,6 +57,17 @@ export function usePhoneActs(stateRef: RefObject<AppState | null>) {
       // Another message while the agent starts for the one before (its process may run already): after it.
       for (let i = 0; i < 150 && waitingFirstMessage(sessionId); i++) await wait(100)
       if (waitingFirstMessage(sessionId)) return false
+    }
+    // Put away from a phone's list, or brought back (its Undo): a session is not taken up for it.
+    if (act.kind === 'archive') {
+      if (session.archived || session.draft) return false
+      put.archive.current([session])
+      return true
+    }
+    if (act.kind === 'unarchive') {
+      if (!session.archived) return false
+      put.update((s) => unarchiveSession(s, sessionId))
+      return true
     }
     if (!(await takeUp(session))) return false
     if (act.kind === 'escape') {

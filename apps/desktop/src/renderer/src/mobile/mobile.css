@@ -99,3 +99,11 @@ body { -webkit-text-size-adjust: 100%; }
 .phone .picker { max-height: 244px; overscroll-behavior: contain; }
 .phone .picker li { min-height: 44px; justify-content: center; padding: 6px 12px; }
 .phone .picker li.picker-heading { min-height: 0; padding: 8px 12px 2px; }
+
+/* Picking sessions (a long press): a check at the row's start, and a bar at the foot with what to do. */
+.phone-session.picked { background: var(--hover, rgba(127, 127, 127, 0.16)); }
+.ps-check { flex: none; width: 20px; height: 20px; border: 2px solid var(--muted); border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; line-height: 1; }
+.phone-session.picked .ps-check { background: var(--accent, #4b8bf5); border-color: var(--accent, #4b8bf5); color: #fff; }
+.phone-pickbar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 8px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--panel); }
+.phone-pickbar .pb-count { flex: 1; min-width: 0; }
+.phone-pickbar .mini { min-height: 40px; }
