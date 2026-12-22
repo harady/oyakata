@@ -1,0 +1,23 @@
+import { useEffect, useState } from 'react'
+
+const NONE: Readonly<Record<string, string[]>> = {}
+
+/**
+ * The repositories in those of `folders` that are in none themselves, by the folder: looked for while
+ * the side panel is open, and again when the agent starts or ends a turn, as it may have made one.
+ */
+export function useRepositoriesInside(folders: readonly string[], open: boolean, busy: boolean): Readonly<Record<string, string[]>> {
+  const [found, setFound] = useState(NONE)
+  const key = open ? folders.join('\n') : ''
+  useEffect(() => {
+    if (!key) return
+    let live = true
+    const asked = key.split('\n')
+    void window.oyakata.repositoriesInside(asked).then((next) => {
+      // Those found before stay, so a session shown again has its list at once.
+      if (live) setFound((was) => ({ ...was, ...Object.fromEntries(asked.map((folder) => [folder, next[folder] ?? []])) }))
+    }, () => {})
+    return () => { live = false }
+  }, [key, busy])
+  return found
+}

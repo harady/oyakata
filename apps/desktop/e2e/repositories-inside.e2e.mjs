@@ -1,0 +1,88 @@
+// End-to-end check of a session in a folder that holds repositories and is in none itself: the Changes
+// tab shows those of each repository, one can be shown alone to commit there, and Files stays the whole
+// folder. Real git in a temporary folder and a plain terminal. Hidden like layout.e2e.mjs.
+//
+//   pnpm build && pnpm e2e repositories-inside
+
+import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { closeApp, tempFolder } from './testData.mjs'
+import { captureWindow } from './captureWindow.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
+mkdirSync(shotsDir, { recursive: true })
+const userData = tempFolder()
+const shop = join(userData, 'shop')
+const web = join(shop, 'web')
+const api = join(shop, 'services', 'api')
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd, encoding: 'utf8', windowsHide: true })
+for (const root of [web, api]) {
+  mkdirSync(root, { recursive: true })
+  git(root, 'init', '-q', '-b', 'main')
+  writeFileSync(join(root, 'server.js'), 'listen(1)\n')
+  git(root, 'add', '.')
+  git(root, 'commit', '-q', '-m', 'First')
+}
+writeFileSync(join(shop, 'notes.txt'), 'plan\n')
+writeFileSync(join(api, 'server.js'), 'listen(2)\n')
+writeFileSync(join(userData, 'state.json'), JSON.stringify({
+  version: 2,
+  chosenPermissions: true,
+  sessions: [{ id: 's_shell', vendor: 'shell', cwd: shop, title: 'Shell', createdAt: 1 }],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_shell' } }],
+  activeWorkbenchId: 'wb_main',
+}))
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : `  ${detail}`}`)
+  if (!ok) failed++
+}
+const until = async (fn, ms = 20000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 150))) {
+    try {
+      if (await fn()) return true
+    } catch {
+      // Not there yet.
+    }
+  }
+  return false
+}
+
+const app = await electron.launch({ executablePath: createRequire(join(appDir, 'package.json'))('electron'), args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+try {
+  const page = await app.firstWindow()
+  await page.waitForSelector('.pane', { timeout: 40000 })
+  await page.locator('.side-toggle').click()
+  const side = page.locator('.right-side')
+  const choice = side.getByRole('combobox', { name: 'Folder' })
+  const names = () => choice.locator('option').allInnerTexts()
+  check('the folder and the repositories in it can be chosen', await until(async () => (await names()).join() === 'shop,services/api,web' && (await choice.inputValue()) === shop), JSON.stringify(await names().catch(() => null)))
+  check('its files are those of the whole folder', await until(async () => (await side.getByText('notes.txt').count()) === 1))
+
+  await side.getByRole('tab', { name: 'Changes' }).click()
+  const places = side.locator('.changes-place')
+  check('the changes are those of each repository, under its name', await until(async () => (await places.locator('h2').allInnerTexts()).join() === 'services/api,web' &&
+    (await places.nth(0).locator('.changes-name', { hasText: 'server.js' }).count()) === 1 && /No changes/.test(await places.nth(1).innerText())), await side.innerText())
+  check('the folder itself, which has none, is not offered there', (await names()).join() === 'All folders,services/api,web', JSON.stringify(await names()))
+  await captureWindow(app, join(shotsDir, 'repositories-inside.png'))
+
+  await places.nth(0).getByRole('button', { name: 'services/api', exact: true }).click()
+  check('one alone, to commit there', await until(async () => (await choice.inputValue()) === api && (await side.getByRole('button', { name: 'Commit', exact: true }).count()) === 1), await side.innerText())
+  await side.locator('.changes-name', { hasText: 'server.js' }).click()
+  await side.getByRole('button', { name: '↗', exact: true }).or(side.locator('button', { hasText: '↗' })).first().click()
+  check('a file opened from it leaves it shown', await until(async () => (await page.locator('.file-view, .cm-editor').count()) > 0 && (await choice.inputValue()) === api), await side.innerText())
+} finally {
+  check('the app closes by itself', await closeApp(app, 'run'))
+}
+
+if (failed) {
+  console.log(`${failed} check(s) failed`)
+  process.exit(1)
+}
+console.log('all checks passed')
