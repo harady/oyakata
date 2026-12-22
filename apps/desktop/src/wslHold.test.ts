@@ -21,11 +21,9 @@ test('only a distribution of WSL is held, by the process its host runs as', () =
   holdOpen({ kind: 'ssh', name: 'box' }, 42, start)
   holdOpen({ kind: 'wsl', name: 'Ubuntu' }, 1, start)
   holdOpen({ kind: 'wsl', name: 'Ubuntu' }, Number.NaN, start)
-  assert.deepEqual(started, [])
+  assert.equal(started.length, 0)
   holdOpen({ kind: 'wsl', name: 'Ubuntu' }, 42, start)
-  assert.equal(started.length, 1)
-  assert.equal(started[0]?.at(-1), '42')
-  assert.ok(started[0]?.includes('Ubuntu'))
+  assert.deepEqual(started, [['wsl.exe', '-d', 'Ubuntu', '--exec', 'sh', '-c', WAIT_FOR_HOST, 'sh', '42']])
 })
 
 test('it waits until the host has ended, once for each host', { skip: process.platform !== 'linux' && 'for a Linux shell', timeout: 30_000 }, async () => {
