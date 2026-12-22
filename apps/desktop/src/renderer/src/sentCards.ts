@@ -9,10 +9,10 @@ import { loadJson, saveJson } from './storage.ts'
 const KEY = 'oyakata.sentCards'
 /** Sessions kept at most: the oldest are let go. */
 const KEPT_SESSIONS = 40
-/** Longest text kept: a message pasted whole is not worth the storage. One longer is not kept at all, never cut: a cut one put back in the box would look whole. */
-const TEXT_MAX = 20_000
-/** The conversation's messages named with each, at most (the latest): a longer conversation is not worth the storage either. */
-const BEFORE_MAX = 200
+/** Longest text kept. One longer is not kept at all, never cut: a cut one put back in the box would look whole. */
+const TEXT_MAX = 200_000
+/** The conversation's messages named with each, at most: only those of the same words are named (see chat.tsx), so this is never reached in use. */
+const BEFORE_MAX = 2000
 
 type Kept = Record<string, { text: string; before?: string[]; files?: number; lost?: boolean }[]>
 

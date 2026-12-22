@@ -45,14 +45,14 @@ test('a message keeps the conversation\'s messages it was sent after, so an earl
   const s = store()
   keepSentCards('s_a', [{ id: 1, text: 'continue', before: ['u1', 'u2', 'u3'] }], s.read, s.write)
   assert.deepEqual(restoredSentCards('s_a', s.read)[0]?.before, ['u1', 'u2', 'u3'])
-  const many = Array.from({ length: 300 }, (_, i) => `u${i}`)
+  const many = Array.from({ length: 2500 }, (_, i) => `u${i}`)
   keepSentCards('s_b', [{ id: 1, text: 'x', before: many }], s.read, s.write)
-  assert.deepEqual(restoredSentCards('s_b', s.read)[0]?.before, many.slice(-200))
+  assert.deepEqual(restoredSentCards('s_b', s.read)[0]?.before, many.slice(-2000))
 })
 
 test('a message too long to keep is not kept, never cut', () => {
   const s = store()
-  const long = 'a'.repeat(20_010)
+  const long = 'a'.repeat(200_010)
   keepSentCards('s_a', [{ id: 1, text: long, before: [] }, { id: 2, text: 'short', before: [] }], s.read, s.write)
   assert.deepEqual(restoredSentCards('s_a', s.read).map((c) => c.text), ['short'])
   assert.deepEqual(restoredSentCards('s_a', () => ({ s_a: [{ text: long }] })), [])
