@@ -43,6 +43,7 @@ const history = [
   // Several calls between two replies, one of them failed.
   { type: 'assistant', uuid: 'h4r', message: { content: [{ type: 'tool_use', id: 'toolu_r1', name: 'Read', input: { file_path: 'docs/roadmap.md' } }, { type: 'tool_use', id: 'toolu_r2', name: 'Grep', input: { pattern: 'TODO' } }, { type: 'tool_use', id: 'toolu_r3', name: 'Bash', input: { command: 'pnpm test', description: 'Run the tests' } }] } },
   { type: 'user', uuid: 'h4s', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_r1', content: [{ type: 'text', text: '# Roadmap' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } }] }, { type: 'tool_result', tool_use_id: 'toolu_r2', content: 'no matches' }, { type: 'tool_result', tool_use_id: 'toolu_r3', content: 'exit 1', is_error: true }] } },
+  { type: 'assistant', uuid: 'h4l', message: { content: [{ type: 'text', text: 'Lines written:\n\nalpha\nbeta\ngamma\n\ntwo  \nspaces  \nhere\n\nback\\\nslash\\\nhere' }] } },
   { type: 'assistant', uuid: 'h4c', message: { content: [{ type: 'text', text: 'To check it:\n\n```ts\nconst a = 1\nconst b = 2\n```\n\nThen run:\n\n```\npnpm test\n```\n\nIt reads:\n\n```\ndocs/requirements.md\n```' }] } },
   // The agent's task list, one item done and one under way.
   { type: 'assistant', uuid: 'h4t', message: { content: [{ type: 'tool_use', id: 'toolu_todo', name: 'TodoWrite', input: { todos: [{ content: 'Read the roadmap', status: 'completed', activeForm: 'Reading the roadmap' }, { content: 'Draft the summary', status: 'in_progress', activeForm: 'Drafting the summary' }, { content: 'Check the links', status: 'pending', activeForm: 'Checking the links' }] } }] } },
@@ -648,6 +649,13 @@ try {
   check('and that it finished', (await tool.getAttribute('class')).includes('done'))
   check('the answer’s table is a real table', (await chat.locator('.md table td').count()) === 4)
   check('bold text is rendered', (await chat.locator('.md strong').innerText()) === 'roadmap.md')
+  // Lines an agent writes one under the other, with no list marks, stay as lines: three lines written with a single line break,
+  // with two trailing spaces and with a backslash take three lines each (not five).
+  const lined = await chat.locator('.md p').evaluateAll((ps) => {
+    const height = (text) => ps.find((p) => p.textContent.startsWith(text))?.getBoundingClientRect().height ?? 0
+    return { one: height('Lines written'), single: height('alpha'), spaces: height('two'), slash: height('back') }
+  })
+  check('lines written one under the other stay lines, however the break is written', lined.one > 0 && [lined.single, lined.spaces, lined.slash].every((h) => Math.abs(h - lined.one * 3) < lined.one * 0.5), JSON.stringify(lined))
   const replyWithTable = chat.locator('.md[data-quotable]', { has: page.locator('table') })
   await replyWithTable.hover()
   await replyWithTable.getByRole('button', { name: 'Copy message' }).click()
