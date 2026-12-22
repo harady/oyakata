@@ -158,7 +158,7 @@ test('a head this computer does not have is not its own work; a git that cannot 
 test('what the asker has just read is the baseline: only what came after is told', async () => {
   const { watches, woken, state, tick } = setup()
   // Asked while a check already fails: that is known, and not told; a new failure is.
-  watches.add({ root: '/r', number: 7, by: 'bot_b1', baseline: read({ checks: fail('1') }).snapshot })
+  watches.add({ root: '/r', number: 7, by: 'bot_b1', baseline: read({ checks: fail('1') })!.snapshot })
   state.next = new Map([[7, read({ checks: fail('1') })]])
   tick()
   await watches.look()

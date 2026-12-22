@@ -37,6 +37,8 @@ import {
   renameSession,
   sessionsToSleep,
   sleepWorkbench,
+  setWorkbenchFolded,
+  behindMoreWorkbench,
   listedWorkbenches,
   moveWorkbench,
   updateSettings,
@@ -462,14 +464,21 @@ function SidebarLists(props: {
   const orderedNow = listedWorkbenches(props.state).filter((w) => !botWorkbenches.has(w.id))
   // The bot whose workbench is shown: named by its group when that is folded, not by the workbenches'.
   const shownBot = props.bots.find((b) => b.workbenchId === activeWorkbench(props.state).id)
+  // Behind "Show more": asleep, or put there by hand; but one a window shows is kept in the list while it is.
+  const behindWb = (w: Workbench) => behindMoreWorkbench(w) && w.id !== props.state.activeWorkbenchId && !props.elsewhere.has(w.id)
   const held = workbenchSort === 'recent' && heldWorkbenches
-  const workbenchOrder = held ? [...orderedNow].sort((a, b) => Number(!!a.asleep) - Number(!!b.asleep) || held.indexOf(a.id) - held.indexOf(b.id)) : orderedNow
-  const asleepCount = workbenchOrder.filter((w) => w.asleep).length
+  const workbenchOrder = (held ? [...orderedNow].sort((a, b) => held.indexOf(a.id) - held.indexOf(b.id)) : [...orderedNow]).sort((a, b) => Number(behindWb(a)) - Number(behindWb(b)))
+  const asleepCount = workbenchOrder.filter(behindWb).length
+  // What waits in those behind it (also those asleep), said on its row while it is closed.
+  const behindAttention = workbenchOrder.filter(behindWb).reduce((sum, w) => {
+    const a = workbenchAttention(w, statusOf)
+    return { needsApproval: sum.needsApproval + a.needsApproval, waiting: sum.waiting + a.waiting }
+  }, { needsApproval: 0, waiting: 0 })
   const sleepingOpen = isFolded('open:wb-asleep')
   // Those awake, then, while it is open, those asleep, and last the "Show more" row (null), so its button is under what it shows.
   const workbenchRows: (Workbench | null)[] = [
-    ...workbenchOrder.filter((w) => !w.asleep),
-    ...(sleepingOpen ? workbenchOrder.filter((w) => w.asleep) : []),
+    ...workbenchOrder.filter((w) => !behindWb(w)),
+    ...(sleepingOpen ? workbenchOrder.filter(behindWb) : []),
     ...(asleepCount ? [null] : []),
   ]
   const projectChoices = () => groupSessions(listed, { ...DEFAULT_LIST_VIEW, sortBy: 'name', ascending: true }, listContext)
@@ -879,6 +888,7 @@ function SidebarLists(props: {
                     if (sleepingOpen) requestAnimationFrame(() => button.scrollIntoView({ block: 'nearest' }))
                   }}>
                     {sleepingOpen ? t('Show less') : t('Show more ({n})', { n: asleepCount })}
+                    {!sleepingOpen && <AttentionBadge summary={behindAttention} />}
                     <ArrowIcon up={sleepingOpen} />
                   </button>
                 </li>
@@ -1421,6 +1431,10 @@ function SidebarLists(props: {
             const ids = sessionsToSleep(props.state, menuWorkbench.id)
             props.update((s) => sleepWorkbench(s, menuWorkbench.id))
             terminals.sleepSessions(ids)
+          }}
+          more={menuWorkbench.asleep ? undefined : {
+            behind: menuWorkbench.foldedAt !== undefined,
+            toggle: () => props.update((s) => setWorkbenchFolded(s, menuWorkbench.id, menuWorkbench.foldedAt !== undefined ? null : Date.now())),
           }}
           onOpen={() => window.oyakata.openWindow(menuWorkbench.id)}
           onRename={() => setEditingWb(menuWorkbench.id)}
