@@ -13,13 +13,19 @@ import {
   scheduleStopRefusal,
   sessionNewRefusal,
   type CliReply,
+  type PullRequestSnapshot,
   type ScheduleAddRequest,
   type ScheduleCaller,
   type ScheduleRequest,
   type VendorId,
+  WATCH_LONGEST_MS,
 } from '@oyakata/core'
 import { appState, sessionById } from './appState'
 import { defaultPermission } from './agentCheck'
+import { readWatchedPullRequests } from './pullRequests'
+import { pullRequestWatches } from './pullRequestWatching'
+import { taskWatcher } from './pullRequestWatches'
+import { repositoryRoot } from './worktrees'
 import { removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks } from './scheduledTasks'
 
 /** Tasks added and run lately by commands: limited as sessions started are, so a loop cannot flood. */
@@ -45,6 +51,9 @@ async function callerFor(sessionId: string, ended: boolean, vendor: VendorId, cw
   if (!state || !session) return null
   return { session, ended, defaults: newSessionDefaults(state.settings, vendor), agentDefaults: { caller, started }, allowSkipping: allowsSkippingPermissions(state.settings) }
 }
+
+/** Tasks that wait for a pull request at one time: each is read every couple of minutes while it waits. */
+export const PULL_REQUEST_TASKS_MAX = 10
 
 const GONE: CliReply = { ok: false, message: 'oyakata: this session is no longer in the app' }
 
@@ -92,6 +101,13 @@ async function add(sessionId: string, request: ScheduleAddRequest, ended: boolea
   if ('error' in permission) return { ok: false, message: permission.error }
   const limit = counted(sessionId)
   if (limit) return { ok: false, message: limit }
+  // The pull request is looked at once now: it must be there (in the task's repository), and not over.
+  let waitsFor: { root: string; baseline: PullRequestSnapshot } | undefined
+  if (request.pullRequest) {
+    const wait = await pullRequestToWaitFor(folder, request.pullRequest.number)
+    if ('error' in wait) return { ok: false, message: `oyakata: ${wait.error}` }
+    waitsFor = wait
+  }
   const task = saveScheduledTask({
     id: newId('t'),
     name: request.name,
@@ -103,8 +119,28 @@ async function add(sessionId: string, request: ScheduleAddRequest, ended: boolea
     // The mode is always kept, so a later change of the app's default does not loosen the task.
     launch: { model: request.model, effort: request.effort, permission: permission.permission },
     precheck: request.precheck,
+    pullRequest: request.pullRequest,
     createdAt: Date.now(),
   })
   if (!task) return { ok: false, message: 'oyakata: the task could not be saved' }
+  if (request.pullRequest && waitsFor) {
+    const added = pullRequestWatches()?.add({ root: waitsFor.root, number: request.pullRequest.number, by: taskWatcher(task.id), signals: request.pullRequest.signals, forMs: WATCH_LONGEST_MS, baseline: waitsFor.baseline })
+    if (!added?.ok) {
+      removeScheduledTask(task.id)
+      return { ok: false, message: `oyakata: ${added ? added.error : 'the app is still loading'}` }
+    }
+  }
   return { ok: true, message: `Added the scheduled task "${task.name}" (${task.id})${permission.note ? `, ${permission.note}` : ''}` }
+}
+
+/** The repository and the state of a pull request a task is to wait for, or why it cannot. */
+async function pullRequestToWaitFor(folder: string, number: number): Promise<{ root: string; baseline: PullRequestSnapshot } | { error: string }> {
+  if (!pullRequestWatches()) return { error: 'the app is still loading' }
+  if (scheduledTasks().tasks.filter((t) => t.pullRequest).length >= PULL_REQUEST_TASKS_MAX) return { error: `${PULL_REQUEST_TASKS_MAX} tasks wait for a pull request already; remove one first` }
+  const root = await repositoryRoot(folder)
+  if (!root) return { error: 'the folder is not in a git repository, so --on-pr has no pull request to look at' }
+  const read = (await readWatchedPullRequests(root, [number])).get(number)
+  if (!read) return { error: `#${number} was not found in this repository (is gh installed and signed in?)` }
+  if (read.snapshot.state === 'merged' || read.snapshot.state === 'closed') return { error: `#${number} is ${read.snapshot.state} already` }
+  return { root, baseline: read.snapshot }
 }

@@ -125,3 +125,25 @@ test('a session pauses or removes only a task it could have added', () => {
     assert.equal(scheduleStopRefusal(never, more, 'remove'), null)
   }
 })
+
+test('schedule add reads the pull request a task also runs for', () => {
+  const pr = (...flags: string[]) => {
+    const read = add('--manual', '--prompt', 'Look', ...flags)
+    return 'kind' in read && read.kind === 'schedule' && read.action === 'add' ? read.pullRequest : read
+  }
+  assert.deepEqual(pr('--on-pr', '12'), { number: 12 })
+  assert.deepEqual(pr('--on-pr', '#12', '--on', 'checks, review,checks'), { number: 12, signals: ['checks', 'review'] })
+  assert.equal(pr(), undefined)
+  for (const flags of [['--on-pr', 'abc'], ['--on-pr', '0'], ['--on-pr', '5', '--on', 'push'], ['--on-pr', '5', '--on', ''], ['--on', 'checks']]) {
+    const read = pr(...flags)
+    assert.ok(read && typeof read === 'object' && 'ok' in read && read.ok === false, flags.join(' '))
+  }
+  const shell = parseCliArgs(['schedule', 'add', '--name', 'Check', '--agent', 'shell', '--manual', '--prompt', 'ls', '--on-pr', '3'])
+  assert.ok('ok' in shell && shell.ok === false)
+})
+
+test('the list says which pull request a task also runs for', () => {
+  const task: ScheduledTask = { id: 't1', name: 'Fix', enabled: true, schedule: { kind: 'manual' }, vendor: 'claude', cwd: '/r', prompt: 'p', pullRequest: { number: 7, signals: ['checks'] }, createdAt: 1 }
+  assert.match(scheduleListText([task], {}, 2, false), /also when #7 changes \(checks\)/)
+  assert.match(scheduleListText([{ ...task, pullRequest: { number: 7 } }], {}, 2, false), /\(checks, review, merged\)/)
+})
