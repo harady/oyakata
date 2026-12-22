@@ -134,9 +134,9 @@ test('the breakdown by session: a session is one row, the biggest cost first, a 
     rows.map((r) => [r.label, r.detail, r.costUsd, r.share, r.partlyUnpriced, r.lastAt]),
     [
       ['Search', 'frontend', 40, 40 / 60, false, 9],
-      ['api', 'api', 10, 10 / 60, false, undefined],
-      ['docs', 'docs', 10, 10 / 60, true, undefined],
-      ['api', 'api', undefined, undefined, false, undefined],
+      ['api', undefined, 10, 10 / 60, false, undefined],
+      ['docs', undefined, 10, 10 / 60, true, undefined],
+      ['api', undefined, undefined, undefined, false, undefined],
     ],
   )
   assert.equal(rows[0]?.sessionId, 's1')

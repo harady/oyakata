@@ -125,7 +125,7 @@ try {
   let rows = await rowsOf(dialog)
   check(
     'by session: named after its session (its subagent in it), a conversation with none by its folder, one with no price last',
-    JSON.stringify(rows) === JSON.stringify(['Search rebuild frontend |  | $70 | 3.5M | 1 h ago', 'api api |  | $20 | 2M | 30 min ago', 'docs docs | Not in the total or the share | No price | 1K | 3 h ago']),
+    JSON.stringify(rows) === JSON.stringify(['Search rebuild frontend |  | $70 | 3.5M | 1 h ago', 'api |  | $20 | 2M | 30 min ago', 'docs | Not in the total or the share | No price | 1K | 3 h ago']),
     JSON.stringify(rows),
   )
   check('the total is of those with a price', (await dialog.locator('.usage-breakdown-total').textContent()) === 'Total $90 estimated API cost')

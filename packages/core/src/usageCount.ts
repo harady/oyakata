@@ -296,7 +296,7 @@ export type UsageGroupBy = 'session' | 'project' | 'model'
 export interface UsageBreakdownRow {
   key: string
   label: string
-  /** Under the name: a session's folder. */
+  /** Under a session's name: its folder. (A conversation with no session here is named after its folder.) */
   detail?: string
   vendor?: 'claude' | 'codex'
   /** The session to open, for a row that is one. */
@@ -335,7 +335,7 @@ export function usageBreakdown(conversations: readonly UsageConversation[], by: 
             : row(c.sessionId ? 'session:' + c.sessionId : `${c.vendor}:${c.id}`, () => ({
                 key: c.sessionId ? 'session:' + c.sessionId : `${c.vendor}:${c.id}`,
                 label: c.title || usageFolderLabel(c.cwd),
-                detail: usageFolderLabel(c.cwd),
+                detail: c.title ? usageFolderLabel(c.cwd) : undefined,
                 vendor: c.vendor,
                 sessionId: c.sessionId,
                 partlyUnpriced: false,
