@@ -1,0 +1,52 @@
+/* Changed lines: in tool rows, and the files a finished turn changed. */
+.line-counts { flex-shrink: 0; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 12px; }
+.line-counts .added { color: var(--diff-add); }
+.line-counts .removed { color: var(--diff-del); }
+.diff-box { margin: 4px 0 4px 18px; }
+.diff-tools { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-bottom: 2px; color: var(--muted); font-size: 11px; }
+.diff-tools .diff-count { margin-right: auto; }
+.diff-tools .mini { min-width: 24px; padding: 0 6px; font-family: 'Cascadia Mono', Consolas, monospace; }
+.diff-tools .mini[aria-pressed='true'] { background: var(--off-soft); color: var(--ink); border-color: var(--line); }
+.diff { position: relative; margin: 0; max-height: 320px; overflow: auto; background: var(--off-soft); border: 1px solid var(--line); border-radius: 6px; padding: 6px 0; font-family: var(--editor-font, 'Cascadia Mono', Consolas, monospace); font-size: var(--chat-code, 12px); line-height: 1.5; }
+.diff:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.diff-line { display: block; padding: 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Notes on a diff's lines, for an agent */
+.diff-line { position: relative; }
+.diff-note-add { position: absolute; left: 0; top: 0; width: 15px; height: 1.45em; padding: 0; border: 0; border-radius: 3px; background: var(--accent); color: var(--on-accent); font: 700 12px/1 var(--app-font, var(--default-app-font)); cursor: pointer; opacity: 0; user-select: none; }
+.diff-note-add::before { content: '+'; }
+.diff-line:hover > .diff-note-add, .diff-note-add:focus-visible { opacity: 1; }
+.diff-notes { display: block; margin: 3px 0 5px; white-space: normal; font-family: var(--app-font, var(--default-app-font)); font-size: 12px; color: var(--ink); }
+.diff-notes.moved { margin: 4px 0 6px 18px; }
+.diff-note { display: block; margin: 3px 0; padding: 5px 8px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; background: var(--panel); }
+.diff-note.sent { border-left-color: var(--done); opacity: .75; }
+.diff-note-head { display: flex; align-items: center; gap: 6px; min-height: 18px; }
+.diff-note-line { font-weight: 700; color: var(--muted); font-size: 11px; }
+.diff-note-sent { padding: 0 5px; border-radius: 4px; background: var(--done-soft); color: var(--done); font-size: 10.5px; }
+.diff-note-tools { margin-left: auto; display: flex; gap: 4px; }
+.diff-note-tools .mini { font-size: 11px; }
+.diff-note-quote { display: block; margin: 2px 0; color: var(--muted); font-family: var(--editor-font, 'Cascadia Mono', Consolas, monospace); font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff-note-body { display: block; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
+.diff-note.editing textarea { display: block; width: 100%; box-sizing: border-box; resize: vertical; min-height: 54px; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font: inherit; background: var(--field); color: inherit; }
+.diff-note-actions { display: flex; gap: 6px; margin-top: 5px; }
+.diff-note-actions .primary { padding: 3px 10px; font-size: 12px; }
+.notes-bar { display: flex; align-items: center; gap: 8px; margin: 6px 8px 4px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-size: 12px; }
+.notes-count { flex: 1; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.options-chip.notes-send { font-weight: 700; }
+.changes-tag.notes { background: var(--accent-soft); color: var(--ink); }
+.menu-sep { height: 1px; margin: 4px 6px; background: var(--line); }
+.diff.nowrap .diff-line { white-space: pre; overflow-wrap: normal; width: max-content; min-width: 100%; box-sizing: border-box; }
+.diff-line.add { background: color-mix(in srgb, var(--diff-add) 14%, transparent); }
+.diff-line.del { background: color-mix(in srgb, var(--diff-del) 14%, transparent); }
+.diff-line.ctx { color: var(--muted); }
+.diff-line.gap { color: var(--muted); text-align: center; }
+.diff-line.current { box-shadow: inset 3px 0 0 var(--focus); }
+.diff-no { display: inline-block; min-width: 3.5ch; margin-right: 6px; text-align: right; color: var(--muted); opacity: .8; user-select: none; }
+.turn-changes { border: 1px solid var(--line); border-radius: 8px; background: var(--side); padding: 4px 10px; font-size: var(--chat-text, 13px); }
+.turn-changes > summary { display: flex; gap: 8px; align-items: baseline; cursor: pointer; list-style: none; }
+.turn-changes > summary::-webkit-details-marker { display: none; }
+.changed-files { list-style: none; margin: 6px 0 2px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.changed-file { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.changed-file-name { flex: 1; min-width: 0; text-align: left; border: 0; background: transparent; padding: 0; color: var(--ink); font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--chat-code, 12px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.changed-file-name:hover { text-decoration: underline; }
+.changed-files .diff-box { margin-left: 0; }
+

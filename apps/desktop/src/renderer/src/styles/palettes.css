@@ -1,0 +1,128 @@
+/* The shortcut sheet (Ctrl+/) and the jump palette (Ctrl+Shift+J), over the app. */
+.palette-overlay { position: fixed; inset: 0; z-index: 50; display: flex; justify-content: center; align-items: flex-start; padding-top: 10vh; background: rgba(0, 0, 0, .18); }
+.palette { width: min(640px, calc(100vw - 32px)); max-height: 70vh; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 40px rgba(0, 0, 0, .2); overflow: hidden; }
+/* It holds the keyboard so keys stay off the terminal behind; that is no reason for a ring. */
+.palette:focus { outline: none; }
+.palette-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px 4px; }
+.palette-head h1 { font-size: 15px; margin: 0; }
+.shortcut-search { display: flex; align-items: center; gap: 8px; padding: 8px 16px 4px; }
+.shortcut-search .palette-input { flex: 1; min-width: 0; margin: 0; }
+.shortcut-groups { overflow-y: auto; padding: 4px 16px 16px; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 24px; }
+.shortcut-groups h2 { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 12px 0 4px; }
+.shortcut-groups dl { margin: 0; }
+.shortcut-row { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; border-bottom: 1px solid var(--off-soft); }
+/* The label keeps at least half the row; the keys and the hidden Change button wrap under each other instead of squeezing it to one word a line. */
+.shortcut-row dt { flex: 1 1 auto; min-width: 50%; }
+.shortcut-row dd { margin: 0; flex: 0 1 auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.shortcut-change { opacity: 0; }
+.shortcut-row:hover .shortcut-change, .shortcut-row:focus-within .shortcut-change { opacity: 1; }
+.shortcut-capture { width: 140px; }
+.shortcut-fixed { margin-left: 8px; font-size: 11px; color: var(--muted, #888); }
+.shortcut-problem { flex-basis: 100%; text-align: right; color: var(--danger, #c0392b); font-size: 11px; }
+.shortcut-action { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; text-decoration: underline; cursor: pointer; }
+.palette kbd { font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: var(--field); color: var(--ink); }
+.palette-input { margin: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); padding: 8px 12px; font: inherit; font-size: 14px; outline: 0; }
+.palette-input:focus { border-color: var(--focus); }
+.palette-section { margin: 2px 16px 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.palette-list { list-style: none; margin: 0; padding: 0 6px 8px; overflow-y: auto; }
+.palette-list li[role="option"] { display: flex; align-items: baseline; gap: 10px; padding: 6px 10px; border-radius: 8px; cursor: pointer; min-width: 0; }
+.palette-list li.on { background: var(--off-soft); }
+.palette-mark { width: 14px; flex-shrink: 0; text-align: center; }
+.palette-title { flex-shrink: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.palette-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+.palette-digit { margin-left: auto; flex-shrink: 0; }
+.palette-more { align-self: flex-start; margin: 0 16px 8px; }
+.palette-project-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 10px 8px; }
+.palette-project-menu { margin: 0 10px 8px; max-height: 180px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.palette-empty { padding: 10px 16px; color: var(--muted); }
+
+/* The terminal already reads the OS palette for its text and selection. */
+@media (forced-colors: active) { .xterm { forced-color-adjust: none; } }
+
+/* Finding text in a terminal (Ctrl+F): a box over its top right corner, right under the tabs. */
+.terminal-search { position: absolute; right: 14px; margin-top: 6px; z-index: 5; display: flex; align-items: center; gap: 2px; padding: 3px 4px 3px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px var(--shadow); }
+.terminal-search input { width: 180px; border: 0; outline: 0; background: transparent; font: inherit; font-size: 12px; color: var(--ink); }
+.terminal-search .ts-count { min-width: 64px; text-align: right; padding: 0 6px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.terminal-search .mini.on { background: var(--off-soft); border-color: var(--line); color: var(--ink); }
+.file-editor .document-find { position: static; align-self: end; max-width: calc(100% - 16px); margin: 6px 8px 0; box-shadow: none; }
+.document-find input { min-width: 0; }
+::highlight(document-find) { background-color: var(--run-soft); color: var(--ink); }
+.chat [data-chat-find-current] { outline: 1px solid var(--run); outline-offset: 3px; }
+::highlight(chat-find) { background-color: var(--run-soft); color: var(--ink); }
+/* The newest words of a reply being written, on their way to full ink (streamingFade.ts). */
+::highlight(reply-fade-0) { color: color-mix(in srgb, var(--ink) 10%, transparent); }
+::highlight(reply-fade-1) { color: color-mix(in srgb, var(--ink) 28%, transparent); }
+::highlight(reply-fade-2) { color: color-mix(in srgb, var(--ink) 46%, transparent); }
+::highlight(reply-fade-3) { color: color-mix(in srgb, var(--ink) 64%, transparent); }
+::highlight(reply-fade-4) { color: color-mix(in srgb, var(--ink) 82%, transparent); }
+
+/* How full the context is: a small ring and the share, before the model chip. */
+.context-chip { display: inline-flex; align-items: center; gap: 4px; }
+.context-ring .ring-back { stroke: var(--line); }
+.context-ring .ring-fill { stroke: currentColor; }
+.context-breakdown { padding: 8px 9px 4px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ink); }
+.context-heading, .context-row { display: flex; justify-content: space-between; gap: 8px; line-height: 1.65; }
+.context-heading span, .context-row span:last-child { color: var(--muted); white-space: nowrap; }
+.context-row span:first-child { overflow-wrap: anywhere; }
+.context-track { margin: 6px 0 9px; height: 6px; border-radius: 3px; overflow: hidden; background: var(--line); }
+.context-track > div { height: 100%; border-radius: inherit; background: var(--accent); }
+.context-deferred { margin-top: 8px; border-top: 1px solid var(--line); color: var(--muted); }
+.context-deferred p { font-size: 11px; line-height: 1.45; margin: 8px 0 5px; }
+.options-chip.context-chip.filling { color: var(--warn); }
+.options-chip.context-chip.full { color: var(--ask); }
+
+/* The New session page's switch for a worktree of its own: on, it reads as chosen. */
+.pane-account { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
+.options-chip.account-chip.on, .options-chip.worktree-chip.on { background: var(--off-soft); border-color: var(--line); color: var(--ink); }
+.branch-icon { vertical-align: -1px; }
+.plus-icon { vertical-align: -.13em; }
+.options-chip.worktree-chip:disabled { opacity: .45; cursor: default; }
+/* Sessions that finished or asked for the user while they were not looking: bold, in the list and on the tab. */
+.session.unread .s-title, .tab.unread .tab-title { font-weight: 700; color: var(--ink); }
+/* Pinned sessions stay at the top of their group; the pin says why. */
+.s-pin { flex-shrink: 0; color: var(--muted); }
+/* A line under the name, in the row's own width: what the agent says it is doing now. */
+.session.has-note { flex-wrap: wrap; row-gap: 0; }
+.s-note { flex: 0 0 100%; min-width: 0; padding-left: 20px; font-size: 11px; line-height: 1.3; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The pull request of a session's branch: its number, in the color of its state. */
+.s-pr { flex-shrink: 0; display: inline-flex; align-items: center; gap: 2px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.s-pr.pr-open { color: var(--done); }
+.s-pr.pr-draft { color: var(--muted); }
+.s-pr.pr-merged { color: var(--work); }
+.s-pr.pr-closed { color: var(--ask); }
+/* What the reviewers decided: a mark after the number (the words are in its tooltip). */
+.s-pr .pr-review-approved { color: var(--done); }
+.s-pr .pr-review-changes { color: var(--ask); }
+.s-pr .pr-auto-merge { width: 10px; height: 10px; }
+/* Renaming a session in place, as a workbench is renamed. */
+.session-edit { width: 100%; }
+/* Archived sessions, folded at the end of the list. */
+.project.archived .session { opacity: .75; }
+.setting .checks { display: flex; flex-direction: column; gap: 6px; }
+.setting .checks .check { justify-content: space-between; gap: 12px; }
+
+/* Small motions, all short and only of position and opacity (nothing laid out again on each
+   frame), run by the browser itself, and none when the system asks for less motion. */
+/* A pane just made (split off, or opened) comes in; the panes beside it take their new sizes at once. */
+.pane.pane-new { animation: pane-in .18s ease-out; }
+@keyframes pane-in { from { opacity: 0; transform: scale(.985); } }
+/* A project's sessions and the workbenches, as their list is opened. */
+.side-section .sessions, .workbench-list { animation: list-in .16s ease-out; }
+@keyframes list-in { from { opacity: 0; transform: translateY(-4px); } }
+/* The working marks turn: in the sidebar, on tabs, in the pane header and in the chat. */
+.st-working .st-icon, .st-background .st-icon, .tab-status.ts-working, .tab-status.ts-background { display: inline-block; }
+/* Turned a quarter at a time by one clock (see spin.ts), not by the browser on every frame. */
+@media (prefers-reduced-motion: reduce) {
+  .pane.pane-new, .side-section .sessions, .workbench-list { animation: none; }
+}
+/* Settings → Phone: the pairing QR code; the phones paired. */
+.setting-note.warn { color: var(--ask); }
+.mobile-url { font-size: 12px; overflow-wrap: anywhere; }
+.mobile-pairing { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.mobile-qr { width: 200px; height: 200px; border: 1px solid var(--line); border-radius: 6px; }
+.mobile-devices { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.mobile-devices li { display: flex; align-items: baseline; gap: 8px; }
+.md-when { font-size: 12px; }
+.md-name { border: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.md-name:hover { text-decoration: underline; }
+
