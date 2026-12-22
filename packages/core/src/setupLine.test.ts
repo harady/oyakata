@@ -33,6 +33,10 @@ test('Qwen Code signs in through its own terminal command', () => {
   assert.equal(setupLine('qwen', 'sign-in', 'win32', 'qwen'), 'qwen')
 })
 
+test('Goose is set up with its own configure command', () => {
+  assert.equal(setupLine('goose', 'sign-in', 'win32', 'goose'), 'goose configure')
+})
+
 test('OpenCode offers terminal sign-in once installed', () => {
   assert.equal(setupLine('opencode', 'install', 'win32', 'opencode'), null)
   assert.equal(setupLine('opencode', 'sign-in', 'win32', 'opencode'), 'opencode auth login')

@@ -26,7 +26,7 @@ The list is in the order the app shows it (`packages/core/src/vendors.ts`).
 | OpenCode | `opencode` | Chat or terminal | [ACP setup](https://opencode.ai/docs/cli/acp/) · `opencode auth login` |
 | Gemini CLI | `gemini` | Terminal only | [Repository](https://github.com/google-gemini/gemini-cli) |
 | Cursor CLI | `cursor-agent` | Terminal only | [Grok Build overview](https://docs.grok.com/build/overview) (see the note) |
-| Goose | `goose` | Terminal only | [Repository](https://github.com/aaif-goose/goose) |
+| Goose | `goose` | Chat (Experimental) or terminal | [Repository](https://github.com/aaif-goose/goose) · set up with `goose configure` |
 | Kilo Code | `kilo` | Terminal only | [CLI docs](https://kilo.ai/docs/code-with-ai/platforms/cli) |
 | Qwen Code | `qwen` | Chat (Experimental) or terminal | [Repository](https://github.com/QwenLM/qwen-code) · sign in with `qwen` |
 | Kimi Code | `kimi` | Chat (Experimental) or terminal | [Getting started](https://moonshotai.github.io/kimi-code/en/guides/getting-started.html) · `kimi login` |
@@ -54,6 +54,7 @@ Notes:
 - **OpenCode.** For a provider that needs sign-in, run `opencode auth login` in a terminal first. A chat runs `opencode acp` and loads the conversation on restart. Choose the model, mode and effort from the options the running agent offers. **Continue in terminal** opens a copy with `opencode --session <id>`.
 - **Gemini CLI.** Its free sign-in moved to Antigravity, so Antigravity is listed first. Gemini CLI keeps working with an API key.
 - **Cursor CLI** has become Grok Build. For a new install, use Grok Build; this row is for a `cursor-agent` already on this computer.
+- **Goose**: its chat is experimental. Choose a model provider first, in a terminal (`goose configure`); a chat runs [`goose acp`](https://goose-docs.ai/docs/guides/acp-providers), asks before each tool call (**Bypass permissions** never asks), shows its approval requests and loads the conversation on restart. A session started with no provider set up fails and says so. Start a separate terminal session to use interactive commands.
 - **Kimi Code** replaces the earlier `kimi-cli`; both start with `kimi`. Its chat is experimental. Sign in from a terminal first (`kimi login`); a chat runs [`kimi acp`](https://moonshotai.github.io/kimi-code/en/reference/kimi-acp.html), shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
 - **Qwen Code.** Sign in from a terminal first (run `qwen`, then `/auth`). A chat runs [`qwen --acp`](https://qwenlm.github.io/qwen-code-docs/en/users/integration-zed), shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
 - **Muse Code.** Another program is also named `muse`. If a different one starts, check which `muse` your path finds first.

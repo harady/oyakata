@@ -18,6 +18,9 @@ const ACP_COMMANDS: Partial<Record<VendorId, (options?: LaunchOptions) => string
   kimi: () => ['acp'],
   // Qwen Code: `qwen --acp` runs it as an ACP agent over stdio, as editors start it (`--experimental-acp` is its older name).
   qwen: () => ['--acp'],
+  // Goose 1.64: `goose acp` runs it as an ACP agent over stdio. The model's provider is set up
+  // beforehand with `goose configure`; a session started without one fails (see acpSetupWords).
+  goose: () => ['acp'],
   // Antigravity CLI 1.5.25: `agy acp` ("Start the Agent Client Protocol (ACP) stdio server").
   // `--dangerously-skip-permissions` auto-approves every tool request. Plan, Accept edits and Auto
   // are not flags of this command: the session lists them and `session/set_mode` sets one.
@@ -89,6 +92,9 @@ export function acpCommandLineOf(start: AcpStart | undefined, own: string, comma
  */
 export function acpSessionMode(vendor: VendorId, permission?: string): string | null {
   if (vendor === 'grok') return permission === 'plan' ? 'plan' : null
+  // Goose starts in `auto`, which approves every tool call: the chat asks (`approve`) unless
+  // never asking was chosen.
+  if (vendor === 'goose') return permission === 'bypassPermissions' ? 'auto' : 'approve'
   if (vendor !== 'antigravity' || !permission || permission === 'bypassPermissions') return null
   if (permission === 'acceptEdits') return 'accept-edits'
   if (permission === 'auto' || permission === 'plan') return permission
@@ -107,6 +113,16 @@ const ACP_SIGN_IN: Partial<Record<VendorId, string>> = {
 
 export function acpSignInWords(vendor: VendorId): string | undefined {
   return ACP_SIGN_IN[vendor]
+}
+
+/**
+ * What a chat says when its agent could not start for want of set-up done outside the app, from the
+ * agent's own error. Goose answers a session started with no model provider with an internal error
+ * rather than a request to sign in.
+ */
+export function acpSetupWords(vendor: VendorId, error: string): string | undefined {
+  if (vendor === 'goose' && /provider|model|GOOSE_/i.test(error)) return `${error}. Goose has no model provider set up. Run goose configure in a terminal, then try again.`
+  return undefined
 }
 
 /**
@@ -247,6 +263,7 @@ const ACP_PERMISSIONS: Partial<Record<VendorId, readonly string[]>> = {
   opencode: [], // Its primary agents are advertised at runtime, independently of permissions.
   kimi: [], // It keeps its own approval policy; a request is answered in the chat.
   qwen: [], // It keeps its own approval mode; a request is answered in the chat.
+  goose: ['default', 'bypassPermissions'], // It asks (`approve`), or never asks (`auto`); both are session modes.
   // Never asking is its flag, the others a session mode (acpSessionMode); it also asks by default.
   antigravity: ['acceptEdits', 'auto', 'plan', 'bypassPermissions'],
   // Grok Build: it asks, plans (a mode), or never asks (its flag).

@@ -93,7 +93,7 @@ export const VENDORS: readonly Vendor[] = [
   // Its maker's command-line agent has become Grok Build, so no setup page or install command is
   // offered: this entry is for a `cursor-agent` already here.
   { id: 'cursor', label: 'Cursor CLI', command: 'cursor-agent', extra: true },
-  { id: 'goose', label: 'Goose', command: 'goose', extra: true },
+  { id: 'goose', label: 'Goose', command: 'goose', extra: true, experimentalChat: true, signIn: 'goose configure', setupUrl: 'https://github.com/aaif-goose/goose' },
   { id: 'kilo', label: 'Kilo Code', command: 'kilo', extra: true },
   { id: 'qwen', label: 'Qwen Code', command: 'qwen', extra: true, experimentalChat: true, signIn: 'qwen', setupUrl: 'https://github.com/QwenLM/qwen-code' },
   // Kimi Code CLI replaces the earlier kimi-cli; both start with `kimi`.

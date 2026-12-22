@@ -26,6 +26,7 @@ import {
   parseAcpLine,
   usesAcp,
   acpSignInWords,
+  acpSetupWords,
   signInCommand,
   type AcpEvent,
 } from './index.ts'
@@ -137,6 +138,22 @@ test('what the app sends', () => {
     { type: 'text', text: 'Look' },
   ])
   assert.deepEqual(JSON.parse(acpCancelLine('s-1')), { jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: 's-1' } })
+})
+
+test('Goose: how it starts, how it asks, and what it says when no provider is set up', () => {
+  assert.deepEqual(acpAgentArgs('goose'), ['acp'])
+  assert.equal(usesAcp({ vendor: 'goose', chatOnly: true }), true)
+  assert.equal(usesAcp({ vendor: 'goose' }), false)
+  // It starts approving everything: the chat asks, unless never asking was chosen.
+  assert.equal(acpSessionMode('goose', undefined), 'approve')
+  assert.equal(acpSessionMode('goose', 'default'), 'approve')
+  assert.equal(acpSessionMode('goose', 'bypassPermissions'), 'auto')
+  assert.equal(acpCarriesPermission('goose', 'plan'), false)
+  assert.equal(acpCarriesPermission('goose', 'bypassPermissions'), true)
+  assert.equal(signInCommand('goose', 'goose'), 'goose configure')
+  assert.match(acpSetupWords('goose', 'Failed to resolve provider and model: GOOSE_PROVIDER not found') ?? '', /goose configure in a terminal/)
+  assert.equal(acpSetupWords('goose', 'The folder is not there'), undefined)
+  assert.equal(acpSetupWords('opencode', 'No model'), undefined)
 })
 
 test('which agents run over ACP, and how they start', () => {
