@@ -6,11 +6,11 @@ A Claude Code or Codex session starts as a **chat** or in a **terminal**. One st
 
 Type in the box at the bottom and press **Enter**. **Shift+Enter** starts a new line. With **Settings → General → Send messages with** turned on, **Ctrl+Enter** (**Cmd+Enter** on a Mac) sends instead, and Enter starts a new line. **Esc** stops the agent's current step.
 
-- An empty box recalls your previous message with the **Up arrow**.
+- In an empty box with no attachments or queued messages, the **Up arrow** recalls your previous message.
 - When the box suggests a next prompt (shown in grey), **Tab** or the **Right arrow** accepts it.
 - Type `/` to list the agent's commands and skills, and `@` to mention a file in the session's folder (in Claude Code, a folder too). Arrows move, **Enter** or **Tab** picks, **Esc** closes the list. In a Claude chat with no terminal, the list also has the skills Claude Code says it takes when it starts: its bundled ones, and those of its plugins and MCP servers.
 - The **＋** menu in the box attaches files or photos and opens either list. In a running Claude Code session that has a terminal, while the box is empty, it also adds a working folder.
-- To ask in a **side chat**, which does not enter the main conversation, type `/btw` and the question (in Codex, `/side` also works). In a chat with no terminal, the side chat opens above the box and answers from a copy of the conversation that has no tools and is not saved; it can be closed without a trace. Where Claude Code runs in a terminal, it answers on its own screen. Ctrl+; (Cmd+; on a Mac) opens the side chat, and **Ask in side chat** beside text selected in a reply opens it with that text quoted. The side chat steps back through the last 20 answers with ‹ ›, copies an answer, and **Put in the message box** adds the question and its answer to the box to read over and send. With an agent that has no side chat, the shortcut says so.
+- To ask in a **side chat**, which does not enter the main conversation, type `/btw` and the question (in Codex, `/side` also works). Codex uses a temporary copy of the conversation, as does Claude Code in a session started as a chat. Antigravity answers in plan mode and keeps the copy in its conversation history. In these chats, **Ctrl+;** (**Cmd+;** on a Mac) opens the side chat above the box, and **Ask in side chat** beside text selected in a reply opens it with that text quoted. For Claude Code running in a terminal, use `/btw` to get the answer on its own screen. The side chat steps back through the last 20 answers with ‹ ›, copies an answer, and **Put in the message box** adds the question and its answer to the box to read over and send. With an agent that has no side chat, the shortcut says so.
 - In a Claude chat with no terminal, `/mcp` opens a panel above the box that shows how each of its MCP servers stands (connected, sign-in needed, failed, off) and turns one off or on, connects it again, or signs in to it (through Claude Code's own `claude mcp login`, after which the chat connects it again). Adding and removing servers is in Settings → Agents → Project tools. Where Claude Code runs in a terminal, `/mcp` opens its own screen.
 - Hover over a message you sent to see how long ago it was; point at that for the exact date and time.
 
@@ -22,7 +22,7 @@ You do not have to wait for a turn to finish. What happens to a message sent in 
 - Select **×** to cancel a queued message before it is sent. Its text and files go back into the box, in front of anything you have typed, so you can change it and send it again. **Up** on the first line of the box does the same with the last queued message. **Copy message** puts a message's text on the clipboard.
 - Select **Steer** (or press **Ctrl+Shift+Enter**) to hand queued messages to Claude Code without stopping it. It reads them after its current step. To stop the step yourself, press **Esc** or select **■**. For an agent that takes one turn at a time, such as Grok Build or Antigravity, the queued action is **Interrupt & send**. It stops the current step and sends the queued messages.
 - Hover over the message box to see what **Enter** and **Ctrl+Enter** do with a draft while the agent works. With **Send messages with** turned on, the two shortcuts are **Ctrl+Enter** and **Ctrl+Alt+Enter**. The actions follow your **Settings → Agents** choice and the agent's capabilities. On Mac, use **Cmd** in place of **Ctrl** and **Option** in place of **Alt**.
-- A message the conversation never shows is marked **Not delivered?**. Select **Put back in the box** to send it again, or **×** to drop it.
+- A message the conversation never shows is marked **Not delivered?**. Select **Put back in the box** to return the text to your draft, then send it again when ready. Select **×** to drop it.
 
 ![A queued message above the box, with actions to copy, cancel or send it](images/chat-queued.png)
 
@@ -38,7 +38,7 @@ You do not have to wait for a turn to finish. What happens to a message sent in 
 
 ## Reply to part of an answer
 
-Select text in the agent's reply and choose **Add to chat**. The selection is quoted in the box, so you can answer that part. Only the agent's replies can be selected this way, not tool calls or your own messages. To go on from a message you sent, choose **Reply** under it: a line above the box names it (× takes it off), and the next message goes with its first 500 characters quoted. A command (`/` or `!`) goes as typed, and the reply waits for the message after it. Text selected in a terminal can be quoted too (the same button beside the selection): it goes to the chat last used in the workbench, as plain quoted text, and nothing is offered where the workbench has no chat. A quote is cut at 20,000 characters.
+Select text in the agent's reply and choose **Add to chat**. The selection is quoted in the box, so you can answer that part. Only the agent's replies can be selected this way, not tool calls or your own messages. To go on from a message you sent, choose **Reply** under it: a line above the box names it (× takes it off), and the next message goes with an excerpt of up to 500 characters quoted. A command (`/` or `!`) goes as typed, and the reply waits for the message after it. Text selected in a terminal can be quoted too (the same button beside the selection): it goes to the chat last used in the workbench, as plain quoted text, and nothing is offered where the workbench has no chat. A quote is cut at 20,000 characters.
 
 Code blocks have a **Copy code** button. Replies and your own messages have a **Copy message** button.
 
@@ -50,7 +50,7 @@ These sit at the bottom right of the pane, under the box. Select one to open its
 
 For a Claude Code or Codex session started in a terminal, right-click its tab and pick **Chat** or **Terminal** under **Show as**, or press **Ctrl+Shift+F11**. Where its chat asks you to approve something, **Show terminal** opens the same prompt in the terminal.
 
-A session started as a chat has no terminal of its own. **Continue in terminal**, in its tab's right-click menu, opens a new terminal tab with a copy of the conversation; the chat stays. For a Claude Code or Codex terminal session, **Continue in chat** stops the terminal and continues the conversation as a chat.
+A session started as a chat has no terminal of its own. Once the agent has given the conversation an ID, right-click the tab and choose **Continue in terminal** to open a new terminal tab with a copy of the conversation. The chat stays open. For a Claude Code or Codex terminal session, **Continue in chat** stops the terminal and continues the conversation as a chat.
 
 ## Move a chat to a worktree
 

@@ -35,9 +35,9 @@ Oyakata never signs in for you and never handles the agent's credentials. It run
 
 ## An agent is not found
 
-An agent that cannot be found is marked **Not installed**, and the line under the list says that the program is not installed here, with a link to the vendor's own setup guide. In **Settings → Agents**, the agent's row says that the command was not found.
+An agent that cannot be found is marked **Not installed**. The line under the list shows **Setup guide** and **Install** when available. In **Settings → Agents**, check the agent's row for its command.
 
-1. Install the agent by following the vendor's guide. [Agents](agents.md) links each one.
+1. If **Install** is available, it opens a terminal with the command filled in. Review it and press **Enter** to run it. Otherwise, follow the vendor's installation instructions. See [Agents](agents.md) for setup links.
 2. Open a terminal and run the command by name, such as `claude --version`. If the terminal does not find it either, the program is not on your `PATH`: fix that first. A terminal that was already open before the install may need to be reopened.
 3. If Oyakata was open during the install, select **Check again** in **Settings → Agents**. If the program is still not found, choose **Quit completely** (closing the window is not enough) and start Oyakata again.
 4. If the program lives somewhere else, or has a different name on your computer, set its command in **Settings → Agents**. Use the full path or the name your terminal finds.
