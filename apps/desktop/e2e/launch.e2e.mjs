@@ -170,7 +170,7 @@ try {
   await draft.getByRole('radio', { name: /Codex/ }).click()
   check('picking an agent frames the pane in its color', (await page.locator('.pane').first().getAttribute('data-vendor')) === 'codex')
   await draft.locator('.model-chip').click()
-  const codexModels = await page.locator('.options-menu .menu-list > .menu-item').count()
+  const codexModels = await page.locator('.options-menu .menu-list > :is(.menu-item, .menu-scroll > .menu-item)').count()
   console.log(`     Codex models offered from its cache: ${codexModels - 1}`)
   await page.keyboard.press('Escape')
   await draft.getByRole('radio', { name: /^Claude/ }).click()
@@ -182,7 +182,7 @@ try {
   await draft.locator('.model-chip').click()
   const draftMenu = page.locator('.options-menu').first()
   await draftMenu.locator('.menu-item', { hasText: 'Haiku' }).waitFor({ timeout: 30_000 })
-  check('Claude Code offers its model aliases', (await draftMenu.locator(':scope > .menu-list > .menu-item[role="menuitemradio"]').count()) === 5)
+  check('Claude Code offers its model aliases', (await draftMenu.locator(':scope > .menu-list > :is(.menu-item, .menu-scroll > .menu-item)[role="menuitemradio"]').count()) === 5)
   const byLabel = (menu, label) => menu.locator('.menu-item').filter({ has: page.locator('.mi-label', { hasText: new RegExp(`^${label.replace(/[.()]/g, '\\$&')}$`) }) })
   await byLabel(draftMenu, 'Opus 5.5').click()
   await draft.locator('.model-chip').click()
@@ -314,7 +314,7 @@ try {
   check('the menu opens above the chip', menuBox.y + menuBox.height <= modelBox.y + 1)
   // The model list comes from the sign-in check, which may still be running.
   await menu.locator('.menu-item', { hasText: 'Haiku' }).waitFor({ timeout: 30_000 })
-  const items = await menu.locator(':scope > .menu-list > .menu-item[role="menuitemradio"] .mi-label').allInnerTexts()
+  const items = await menu.locator(':scope > .menu-list > :is(.menu-item, .menu-scroll > .menu-item)[role="menuitemradio"] .mi-label').allInnerTexts()
   check(
     'the menu names the default and what each alias is now, in Claude Code’s order',
     items.join(',') === 'Default (Opus 5.5),Opus 5.5,Fable 5.2,Sonnet 5.5,Haiku 5.5',
