@@ -53,12 +53,15 @@ import { ShownBlock } from './chatBlocks'
 import { useTranscriptView } from './chatViewState'
 import { ChatPeek } from './chatPeek'
 import { blockKey, useChatWindow } from './chatWindow'
+import { keepSentCards, restoredSentCards } from './sentCards'
 
 // App imports the type from here.
 export type { RewindRequest }
 
 /** How long a sent message may stay unshown, the agent no longer busy, before it counts as not delivered. */
 const SENT_SETTLE_MS = 8000
+/** The same for the first message of a conversation: the agent may need this long just to start (a slow computer, a first run). */
+const FIRST_SENT_SETTLE_MS = 30_000
 /** Each session's messages not shown yet, kept while its chat is not on the page. */
 const sentCards = new Map<string, SentMessage[]>()
 
@@ -147,11 +150,13 @@ export function ChatView(props: {
   // Messages sent from the box that the conversation does not show yet.
   const [sent, setSent] = useState<SentMessage[]>(() => {
     const first = waitingFirstMessage(session.id)
-    return first ? [{ id: 1, text: first.text, files: first.files, before: [] }] : (sentCards.get(session.id) ?? [])
+    return first ? [{ id: 1, text: first.text, files: first.files, before: [] }] : (sentCards.get(session.id) ?? restoredSentCards(session.id))
   })
   useEffect(() => {
     if (sent.length) sentCards.set(session.id, sent)
     else sentCards.delete(session.id)
+    // Kept beyond a restart too: what the agent had not read goes with its process (see sentCards.ts).
+    keepSentCards(session.id, sent)
   }, [session.id, sent])
   const nextSent = useRef(Math.max(0, ...sent.map((m) => m.id)) + 1)
   // Messages typed while the agent works, kept back by the app (heldMessages.ts) until its turn ends.
@@ -192,12 +197,14 @@ export function ChatView(props: {
   const latestItems = useRef(items)
   latestItems.current = items
   const waitingCount = sent.filter((m) => !m.lost).length
+  // A conversation with nothing in it yet is the agent's first start, which can take a while.
+  const settleMs = items.length === 0 ? FIRST_SENT_SETTLE_MS : SENT_SETTLE_MS
   const queuedByStream = useStreamMessagesQueued(session.id)
   useEffect(() => {
     if (busy || firstWaiting || queuedByStream || !loaded || !waitingCount) return
-    const timer = setTimeout(() => setSent((list) => list.flatMap((m) => (m.lost ? [m] : undelivered(m, latestItems.current) ? [{ ...m, lost: true }] : []))), SENT_SETTLE_MS)
+    const timer = setTimeout(() => setSent((list) => list.flatMap((m) => (m.lost ? [m] : undelivered(m, latestItems.current) ? [{ ...m, lost: true }] : []))), settleMs)
     return () => clearTimeout(timer)
-  }, [busy, firstWaiting, loaded, queuedByStream, waitingCount])
+  }, [busy, firstWaiting, loaded, queuedByStream, waitingCount, settleMs])
 
   // Files and images waiting in the message box, added by dropping them anywhere on the chat
   // or pasting them into the box.
