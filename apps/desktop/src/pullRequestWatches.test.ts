@@ -1,0 +1,156 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { PullRequestWatches, headOfOurs, parseWatch, WATCH_LOOK_MS, WATCHES_PER_BOT, type WatchRead } from './main/pullRequestWatches.ts'
+
+const fail = (run: string) => [{ name: 'test', state: 'fail' as const, link: `https://github.com/o/r/actions/runs/${run}/job/1` }]
+const read = (over: Record<string, unknown> = {}): WatchRead => ({
+  title: 'A change',
+  url: 'https://github.com/o/r/pull/7',
+  snapshot: { state: 'open', head: 'h1', checks: [], comments: [], actor: 'me', ...over },
+})
+
+function setup() {
+  let now = 1_000_000
+  const reads: Array<{ root: string; numbers: number[] }> = []
+  const woken: Array<{ by: string; text: string }> = []
+  const state = { next: new Map<number, WatchRead>(), accept: true }
+  const watches = new PullRequestWatches({
+    now: () => now,
+    read: async (root, numbers) => { reads.push({ root, numbers }); return state.next },
+    wake: (by, text) => { if (!state.accept) return false; woken.push({ by, text }); return true },
+  })
+  const file = join(mkdtempSync(join(tmpdir(), 'oyakata-prw-')), 'pr-watches.json')
+  watches.restore(file, () => true)
+  return { watches, reads, woken, state, file, tick: (ms = WATCH_LOOK_MS) => { now += ms } }
+}
+
+test('nothing runs while nothing is watched, and one read serves every pull request of a repository', async () => {
+  const { watches, reads, state, tick } = setup()
+  await watches.look()
+  assert.equal(reads.length, 0)
+  watches.add({ root: '/r', number: 7, by: 'bot_b1' })
+  watches.add({ root: '/r', number: 8, by: 'bot_b2' })
+  watches.add({ root: '/other', number: 1, by: 'bot_b1' })
+  state.next = new Map([[7, read()], [8, read()]])
+  tick()
+  await watches.look()
+  assert.deepEqual(reads.map((r) => [r.root, r.numbers]), [['/r', [7, 8]], ['/other', [1]]])
+  watches.stop()
+})
+
+test('a bot is woken once for a new failure, with the news fenced, and not again for the same', async () => {
+  const { watches, woken, state, tick } = setup()
+  watches.add({ root: '/r', number: 7, by: 'bot_b1' })
+  state.next = new Map([[7, read()]])
+  await watches.look()
+  assert.equal(woken.length, 0)
+  tick()
+  state.next = new Map([[7, read({ checks: fail('2') })]])
+  await watches.look()
+  assert.equal(woken.length, 1)
+  assert.equal(woken[0]?.by, 'bot_b1')
+  assert.match(woken[0]?.text ?? '', /written by someone else: begin/)
+  tick()
+  await watches.look()
+  assert.equal(woken.length, 1)
+  watches.stop()
+})
+
+test('it is kept through a restart without telling again', async () => {
+  const one = setup()
+  one.watches.add({ root: '/r', number: 7, by: 'bot_b1' })
+  one.state.next = new Map([[7, read()]])
+  await one.watches.look()
+  one.tick()
+  one.state.next = new Map([[7, read({ checks: fail('2') })]])
+  await one.watches.look()
+  one.watches.stop()
+  const two = setup()
+  two.watches.restore(one.file, () => true)
+  assert.equal(two.watches.all().length, 1)
+  two.state.next = new Map([[7, read({ checks: fail('2') })]])
+  await two.watches.look()
+  assert.equal(two.woken.length, 0)
+  two.watches.stop()
+})
+
+test('events close together are one message; a bot that cannot be woken is tried again', async () => {
+  const { watches, woken, state, tick } = setup()
+  watches.add({ root: '/r', number: 7, by: 'bot_b1' })
+  state.next = new Map([[7, read()]])
+  await watches.look()
+  tick()
+  state.accept = false
+  state.next = new Map([[7, read({ checks: fail('2') })]])
+  await watches.look()
+  assert.equal(woken.length, 0)
+  state.accept = true
+  tick()
+  state.next = new Map([[7, read({ checks: fail('2') })]])
+  await watches.look()
+  assert.equal(woken.length, 1)
+  watches.stop()
+})
+
+test('a merged pull request is told and the watch goes; a watch past its time says so and goes', async () => {
+  const { watches, woken, state, tick } = setup()
+  watches.add({ root: '/r', number: 7, by: 'bot_b1' })
+  watches.add({ root: '/r', number: 8, by: 'bot_b1', forMs: 60_000 })
+  state.next = new Map([[7, read()], [8, read()]])
+  await watches.look()
+  tick()
+  state.next = new Map([[7, read({ state: 'merged' }), ], [8, read()]])
+  await watches.look()
+  assert.equal(watches.all().length, 0)
+  assert.equal(woken.length, 2)
+  assert.match(woken.map((w) => w.text).join('\n'), /was merged/)
+  assert.match(woken.map((w) => w.text).join('\n'), /time is up/)
+})
+
+test('reads that fail eight times in a row end the watch', async () => {
+  const { watches, woken, state, tick } = setup()
+  watches.add({ root: '/r', number: 7, by: 'bot_b1' })
+  state.next = new Map()
+  for (let i = 0; i < 8; i++) { tick(); await watches.look() }
+  assert.equal(watches.all().length, 0)
+  assert.match(woken[0]?.text ?? '', /could not be read/)
+})
+
+test('one bot has a few watches at most; only a bot can watch; removing works', () => {
+  const { watches } = setup()
+  assert.equal(watches.add({ root: '/r', number: 1, by: 'not a bot!' }).ok, false)
+  for (let i = 1; i <= WATCHES_PER_BOT; i++) assert.equal(watches.add({ root: '/r', number: i, by: 'bot_b1' }).ok, true)
+  assert.equal(watches.add({ root: '/r', number: 99, by: 'bot_b1' }).ok, false)
+  assert.equal(watches.add({ root: '/r', number: 3, by: 'bot_b1' }).ok, true)
+  assert.equal(watches.remove('bot_b1', '/r', 3), true)
+  assert.equal(watches.remove('bot_b1', '/r', 3), false)
+  watches.botRemoved('bot_b1')
+  assert.equal(watches.all().length, 0)
+  watches.stop()
+})
+
+test('a damaged entry is dropped, and what is kept is read back', () => {
+  assert.equal(parseWatch({ id: 'x', root: '/r', number: 0, by: 'bot_b1', until: 1 }), null)
+  assert.equal(parseWatch('no'), null)
+  const w = parseWatch({ id: 'x', root: '/r', number: 7, by: 'bot_b1', until: 5, signals: ['review', 'nonsense'], memory: { started: true, seen: [1, 'a'] } })
+  assert.deepEqual(w?.signals, ['review'])
+  assert.deepEqual(w?.memory.seen, [1])
+  const { watches, file } = setup()
+  watches.add({ root: '/r', number: 7, by: 'bot_b1' })
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).watches.length, 1)
+  watches.stop()
+})
+
+test('a head this computer does not have is not its own work; a git that cannot answer decides nothing', async () => {
+  const head = 'a'.repeat(40)
+  const git = (answers: Record<string, { ok: boolean; out: string }>) => async (args: string[]) => answers[args[0]!] ?? { ok: false, out: '' }
+  const here = { 'rev-parse': { ok: true, out: 'x' } }
+  assert.equal(await headOfOurs(git({ ...here, 'cat-file': { ok: false, out: '' } }), head), false)
+  assert.equal(await headOfOurs(git({ ...here, 'cat-file': { ok: true, out: '' }, branch: { ok: true, out: '  feat/x\n' } }), head), true)
+  assert.equal(await headOfOurs(git({ ...here, 'cat-file': { ok: true, out: '' }, branch: { ok: true, out: '' } }), head), false)
+  assert.equal(await headOfOurs(git({}), head), undefined)
+  assert.equal(await headOfOurs(git(here), 'not a commit'), undefined)
+})

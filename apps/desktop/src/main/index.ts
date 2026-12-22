@@ -91,6 +91,7 @@ import { startScheduledTasks } from './scheduledTasks'
 import { allItems, answerKeptItem, cancelBotItems, itemAnswerSent, itemAnswerStarting, itemsSessionStartedWork, keptItemsGiven, onItemsChanged, seeKeptItem, startItems } from './items'
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
 import { botWakesRemoved, startBotWakes, tellBot } from './botWakes'
+import { pullRequestWatchesRemoved, startPullRequestWatches } from './pullRequestWatching'
 import { lookAroundOnce, stopLookAround } from './lookAround'
 import { stopMemoryTidy, tidyMemoryOnce } from './memoryTidy'
 import { agentInstalled } from './agentPresence'
@@ -964,6 +965,10 @@ app.whenReady().then(async () => {
   onBotRemoved(botWakesRemoved)
   restoreBotWatches(join(app.getPath('userData'), 'bot-watches.json'))
   onBotRemoved(botWatchesRemoved)
+  // The pull requests bots asked to be woken for are looked at while there are any (see pullRequestWatches.ts).
+  startPullRequestWatches(join(app.getPath('userData'), 'pull-request-watches.json'), (id) => listBots().some((b) => b.id === id),
+    (botId, text) => tellBot(botId, { kind: 'pull-request', fromTitle: 'Pull request', text }))
+  onBotRemoved(pullRequestWatchesRemoved)
   onBotRemoved(stopLookAround)
   onBotRemoved(stopMemoryTidy)
   onWorkStarted(itemsSessionStartedWork)

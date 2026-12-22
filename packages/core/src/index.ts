@@ -289,6 +289,11 @@ export interface Workbench {
    * do not start when the app opens. Opening the workbench wakes it.
    */
   asleep?: boolean
+  /**
+   * Put behind the list's "Show more" by hand, as of this time, with its sessions running as before.
+   * One shown on a screen stays in the list while it is.
+   */
+  foldedAt?: number
   /** When it was last switched to or away from (ms since 1970), for the list's "Recently used" order. */
   usedAt?: number
   /** Its colour, for the dots that say which workbench a session is open in (see workbenchColors.ts). */
@@ -396,7 +401,21 @@ export function listedWorkbenches(state: AppState): Workbench[] {
   const sorted = [...state.workbenches]
   if (sort === 'recent') sorted.sort((a, b) => (b.usedAt ?? 0) - (a.usedAt ?? 0))
   if (sort === 'name') sorted.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
-  return [...sorted.filter((w) => !w.asleep), ...sorted.filter((w) => w.asleep)]
+  return [...sorted.filter((w) => !behindMoreWorkbench(w)), ...sorted.filter(behindMoreWorkbench)]
+}
+
+/** Whether a workbench is behind the list's "Show more": asleep, or put there by hand (before one shown on a screen is kept in the list). */
+export function behindMoreWorkbench(w: Pick<Workbench, 'asleep' | 'foldedAt'>): boolean {
+  return w.asleep === true || w.foldedAt !== undefined
+}
+
+/** Puts a workbench behind "Show more" as of `at`, or brings it back to the list (null). Its sessions are not touched. */
+export function setWorkbenchFolded(state: AppState, id: string, at: number | null): AppState {
+  if (!state.workbenches.some((w) => w.id === id && w.foldedAt !== (at ?? undefined))) return state
+  return mapWorkbench(state, id, (w) => {
+    const { foldedAt: _foldedAt, ...rest } = w
+    return at === null ? rest : { ...rest, foldedAt: at }
+  })
 }
 
 /** Notes the pane in use in a workbench (see Workbench.focusedPaneId); the state as it was when it is noted already, or not one of its panes. */
@@ -1039,7 +1058,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // written), or a session with no ID, would stop every read of the state, the app's start too: it is left out.
   const entries = <T,>(list: unknown[], keep: (x: object) => boolean): T[] => list.filter((x): x is T => !!x && typeof x === 'object' && keep(x))
   const savedSessions = entries<Session>(s.sessions, (x) => typeof (x as { id?: unknown }).id === 'string')
-  const savedWorkbenches = entries<{ id: string; name: string; layout: unknown; asleep?: unknown; usedAt?: unknown; recentLocalPages?: unknown; recentLocalPageTimes?: unknown; color?: unknown; focusedPaneId?: unknown; from?: unknown }>(s.workbenches, () => true)
+  const savedWorkbenches = entries<{ id: string; name: string; layout: unknown; asleep?: unknown; foldedAt?: unknown; usedAt?: unknown; recentLocalPages?: unknown; recentLocalPageTimes?: unknown; color?: unknown; focusedPaneId?: unknown; from?: unknown }>(s.workbenches, () => true)
   if (savedWorkbenches.length === 0) return null
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
@@ -1116,6 +1135,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
       name: w.name,
       layout,
       ...(w.asleep === true ? { asleep: true } : {}),
+      ...(typeof w.foldedAt === 'number' && Number.isFinite(w.foldedAt) ? { foldedAt: w.foldedAt } : {}),
       ...(typeof w.usedAt === 'number' && Number.isFinite(w.usedAt) ? { usedAt: w.usedAt } : {}),
       ...(isWorkbenchColor(w.color) ? { color: w.color } : {}),
       ...parseLocalHistory(w.recentLocalPages, w.recentLocalPageTimes),

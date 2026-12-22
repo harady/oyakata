@@ -198,14 +198,21 @@ export function watchMessage(pr: { number: number; url: string; title?: string }
   }
   const own: string[] = []
   const theirs: string[] = []
+  // A line whose words did not fit is left out, not kept as an empty heading.
+  const add = (heading: string, text: string) => { if (text) theirs.push(heading + text) }
   if (pr.title) theirs.push(`Title: ${take(pr.title, 250).replace(/\n/g, ' ')}`)
   for (const e of events) {
     if (e.kind === 'checks') {
       own.push(`- Checks failed on it: ${e.names.length} (${e.names.length === 1 ? 'one' : 'several'}).`)
-      theirs.push(...e.names.map((n) => `Failed check: ${take(n, 120).replace(/\n/g, ' ')}`), ...e.links.slice(0, 5).map((l) => `Page: ${take(l, 300).replace(/\s/g, '')}`))
+      for (const n of e.names) add('Failed check: ', take(n, 120).replace(/\n/g, ' '))
+      for (const l of e.links.slice(0, 5)) add('Page: ', take(l, 300).replace(/\s/g, ''))
     } else if (e.kind === 'review') {
       own.push(`- ${e.comments.length} new comment${e.comments.length === 1 ? '' : 's'} on it.`)
-      for (const c of e.comments) theirs.push(`Comment on ${take(c.path, 200).replace(/\n/g, ' ')}${c.line ? `:${c.line}` : ''} by @${take(c.author, 60).replace(/\s/g, '')}:\n${take(c.body, 1500)}`)
+      for (const c of e.comments) {
+        const path = take(c.path, 200).replace(/\n/g, ' ')
+        const body = take(c.body, 1500)
+        if (body) theirs.push(`Comment${path ? ` on ${path}${c.line ? `:${c.line}` : ''}` : ''} by @${take(c.author, 60).replace(/\s/g, '')}:\n${body}`)
+      }
     } else if (e.kind === 'merged') own.push('- It was merged.')
     else own.push('- It was closed without being merged.')
   }
