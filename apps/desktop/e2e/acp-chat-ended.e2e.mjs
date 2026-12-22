@@ -37,7 +37,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     const m = JSON.parse(rest.slice(0, i))
     if (m.method === 'initialize') out({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } })
     else if (m.method === 'session/new') out({ id: m.id, result: { sessionId } })
-    else if (m.method === 'session/load' && existsSync(${JSON.stringify(refuses)})) out({ id: m.id, error: { code: -32000, message: 'Refused to load' } })
+    else if (m.method === 'session/load' && existsSync(${JSON.stringify(refuses)})) out({ id: m.id, error: { code: -32603, message: 'Refused to load' } })
     else if (m.method === 'session/load') {
       for (const h of history) update({ sessionUpdate: h.role + '_message_chunk', content: { type: 'text', text: h.text } })
       out({ id: m.id, result: null })
