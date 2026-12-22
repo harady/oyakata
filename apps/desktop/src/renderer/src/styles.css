@@ -1398,6 +1398,32 @@ button.p-branch:hover { text-decoration: underline; }
 .usage-switch button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .usage-card { border-top: 1px solid var(--line); padding: 8px 0 2px; }
 .usage-card-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+/* The usage breakdown by session: its entry at the foot of the usage panel, and the dialog it opens. */
+.usage-breakdown-open { display: flex; width: 100%; align-items: center; justify-content: space-between; margin-top: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: var(--text); font-size: 12px; text-align: left; }
+.usage-breakdown-open:hover { border-color: var(--accent); }
+.modal.usage-breakdown { width: min(900px, calc(100vw - 32px)); max-height: 85vh; display: flex; flex-direction: column; overflow: hidden; font-size: 12px; }
+.modal.usage-breakdown:focus { outline: none; }
+.usage-breakdown .modal-head { gap: 10px; }
+.usage-breakdown .modal-head h1 { flex: 1; min-width: 0; font-size: 16px; }
+.usage-breakdown-note, .usage-breakdown-foot { color: var(--muted); margin: 4px 0 8px; }
+.usage-breakdown-foot { margin: 8px 0 0; }
+.usage-breakdown-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.usage-breakdown-reading { color: var(--muted); }
+.usage-breakdown-total { margin-left: auto; font-weight: 600; }
+.usage-breakdown-table { overflow-y: auto; min-height: 0; flex: 1; }
+.usage-breakdown-row { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(80px, 1.6fr) 90px 70px 90px; align-items: center; gap: 12px; padding: 7px 6px; border-top: 1px solid var(--line); }
+.usage-breakdown-row.head { color: var(--muted); border-top: 0; position: sticky; top: 0; background: var(--panel); }
+.usage-breakdown-row.opens { cursor: pointer; }
+.usage-breakdown-row.opens:hover, .usage-breakdown-row.opens:focus-visible { background: var(--accent-soft); }
+.usage-breakdown-row .num { text-align: right; font-variant-numeric: tabular-nums; }
+.usage-breakdown-row .usage-meter { width: 100%; }
+.usage-breakdown-name { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.usage-breakdown-name > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.usage-breakdown-name .label, .usage-breakdown-name .detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.usage-breakdown-name .detail { color: var(--muted); }
+.usage-breakdown-unpriced { color: var(--muted); }
+.usage-breakdown-part { color: var(--muted); margin-left: 2px; }
+.usage-breakdown-empty { color: var(--muted); padding: 12px 6px; }
 .usage-plan { border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; font-size: 11px; color: var(--muted); }
 .usage-read { margin-left: auto; color: var(--muted); font-size: 11px; }
 .usage-page { border: 0; background: none; padding: 0 4px; border-radius: 4px; color: var(--muted); cursor: pointer; }

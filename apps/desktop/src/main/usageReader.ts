@@ -9,7 +9,7 @@
 
 import { createReadStream } from 'node:fs'
 import { readdir, stat } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { join } from 'node:path'
 import { PassThrough, pipeline } from 'node:stream'
 import { createZstdDecompress } from 'node:zlib'
 import {
@@ -282,6 +282,3 @@ export function usageBySession(cache: UsageReadCache, from: number): SessionUsag
   }
   return [...sessions.values()]
 }
-
-/** A short name for where a conversation worked: its folder's last part. */
-export const usageFolderName = (cwd: string | undefined): string => (cwd ? basename(cwd.replace(/[\\/]+$/, '')) : '')
