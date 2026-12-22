@@ -21,6 +21,7 @@ import { hooksDir, hookSetup, removeQuietly } from './sessionHooks'
 import { leaveSessionHost, sessionHostRunning, stopSessionHostAndWait } from './sessionHost'
 import { keepMailForNextStart } from './sessionMail'
 import { stopBotWakes } from './botWakes'
+import { stopPullRequestWatches } from './pullRequestWatching'
 import { stopLookArounds } from './lookAround'
 import { stopMemoryTidies } from './memoryTidy'
 import { saveTerminalHistoryNow } from './terminalHistory'
@@ -271,6 +272,7 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     keepMailForNextStart()
     // No bot is woken as the app goes: what is kept for them waits for the next start.
     stopBotWakes()
+    stopPullRequestWatches()
     // A bot looking around stops, and what it would suggest is dropped.
     stopLookArounds()
     stopMemoryTidies()
