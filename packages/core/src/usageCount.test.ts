@@ -8,6 +8,8 @@ import {
   noTokens,
   recordCwd,
   tokensInAll,
+  usageBreakdown,
+  usageFolderLabel,
   usageCostUsd,
   usageModelName,
   type UsageRequest,
@@ -112,4 +114,42 @@ test('the folder a record works in', () => {
   assert.equal(recordCwd(turn('x')), 'C:\\work\\api')
   assert.equal(recordCwd('{"cwd":"/home/a \\"b\\""}'), '/home/a "b"')
   assert.equal(recordCwd('{"type":"user"}'), undefined)
+})
+
+const out = (n: number) => ({ ...noTokens(), output: n, calls: 1 })
+
+test('the breakdown by session: a session is one row, the biggest cost first, a model with no price apart', () => {
+  const { rows, totalUsd } = usageBreakdown(
+    [
+      { vendor: 'claude', id: 'c1', sessionId: 's1', title: 'Search', cwd: '/work/frontend', lastAt: 5, models: { 'claude-opus-5-5': out(1_000_000) } },
+      { vendor: 'claude', id: 'c0', sessionId: 's1', title: 'Search', cwd: '/work/frontend', lastAt: 9, models: { 'claude-opus-5-5': out(1_000_000) } },
+      { vendor: 'codex', id: 'x1', cwd: 'C:\\work\\api\\', models: { 'gpt-6.2-sol': out(1_000_000) } },
+      { vendor: 'claude', id: 'c2', cwd: '/work/api', models: { 'new-model': out(5) } },
+      { vendor: 'claude', id: 'c3', cwd: '/work/docs', models: { 'claude-opus-5-5': out(500_000), 'new-model': out(5) } },
+    ],
+    'session',
+  )
+  assert.equal(totalUsd, 40 + 10 + 10)
+  assert.deepEqual(
+    rows.map((r) => [r.label, r.detail, r.costUsd, r.share, r.partlyUnpriced, r.lastAt]),
+    [
+      ['Search', 'frontend', 40, 40 / 60, false, 9],
+      ['api', 'api', 10, 10 / 60, false, undefined],
+      ['docs', 'docs', 10, 10 / 60, true, undefined],
+      ['api', 'api', undefined, undefined, false, undefined],
+    ],
+  )
+  assert.equal(rows[0]?.sessionId, 's1')
+  assert.equal(rows[1]?.sessionId, undefined, 'a conversation with no session here')
+})
+
+test('the breakdown by project folder and by model', () => {
+  const conversations = [
+    { vendor: 'claude' as const, id: 'a', cwd: '/work/api', models: { 'claude-opus-5-5': out(1_000_000), 'claude-opus-5-5@fast': out(1_000_000) } },
+    { vendor: 'codex' as const, id: 'b', cwd: '/work/api', models: { 'gpt-6.2-sol': out(1_000_000) } },
+  ]
+  assert.deepEqual(usageBreakdown(conversations, 'project').rows.map((r) => [r.label, r.costUsd]), [['api', 20 + 40 + 10]])
+  assert.deepEqual(usageBreakdown(conversations, 'model').rows.map((r) => [r.label, r.costUsd]), [['claude-opus-5-5', 60], ['gpt-6.2-sol', 10]])
+  assert.equal(usageFolderLabel('/work/api/'), 'api')
+  assert.equal(usageFolderLabel(undefined), '')
 })

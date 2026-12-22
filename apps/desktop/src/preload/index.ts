@@ -222,6 +222,9 @@ const api: OyakataApi = {
   hasWindowsWslShell: () => ipcRenderer.invoke('shell:wsl-available'),
   findGitBash: () => ipcRenderer.invoke('shell:git-bash-path'),
   readUsage: (commands, force, refreshAgy, accounts, hidden) => ipcRenderer.invoke('usage:read', commands, force === true, refreshAgy === true, accounts, hidden),
+  openUsageBreakdown: () => ipcRenderer.send('usage:breakdown-open'),
+  closeUsageBreakdown: () => ipcRenderer.send('usage:breakdown-close'),
+  usageBreakdown: (from) => ipcRenderer.invoke('usage:breakdown', from),
   onUsage: (listener) => {
     const handler = (_e: IpcRendererEvent, list: VendorUsage[]) => listener(list)
     ipcRenderer.on('usage:changed', handler)

@@ -1,0 +1,88 @@
+// Reads the agents' conversation records for the usage breakdown, off the main process (see
+// usageReader.ts): started when the breakdown opens, stopped when it closes. What it counted is kept
+// in a file of the app's own, so the next time only what is new is read.
+
+import { readFile, rename, writeFile } from 'node:fs/promises'
+import { parentPort } from 'node:worker_threads'
+import {
+  emptyUsageCache,
+  listUsageRecords,
+  readUsageRecord,
+  tidyUsageCache,
+  usageBySession,
+  usageRecordChanged,
+  USAGE_READ_BYTES_PER_SECOND,
+  type UsageReadCache,
+} from './usageReader'
+import { claudeHomes, codexHomes, setAccountHomes, type AccountHomes } from './vendorHome'
+import type { UsageWorkerReply, UsageWorkerRequest } from './usageBreakdown'
+
+/** How far back records are read: the longest time the breakdown shows. */
+const READ_BACK_MS = 31 * 24 * 3_600_000
+/** How often what was counted is written down while reading. */
+const SAVE_EVERY_MS = 15_000
+
+let cache: UsageReadCache | null = null
+let file = ''
+let reading: Promise<void> | null = null
+let stopped = false
+const progress = { done: 0, total: 0, reading: false, readAt: 0 }
+
+async function load(path: string): Promise<UsageReadCache> {
+  try {
+    const kept = JSON.parse(await readFile(path, 'utf8')) as UsageReadCache
+    if (kept?.version === 1 && kept.records && typeof kept.records === 'object') return kept
+  } catch {
+    // None yet, or not readable: counted again.
+  }
+  return emptyUsageCache()
+}
+
+async function save(): Promise<void> {
+  if (!cache || !file) return
+  const part = file + '.part'
+  await writeFile(part, JSON.stringify(tidyUsageCache(cache, Date.now())), { mode: 0o600 })
+  await rename(part, file)
+}
+
+async function readAll(homes: AccountHomes): Promise<void> {
+  setAccountHomes(homes)
+  cache ??= await load(file)
+  const now = Date.now()
+  const records = await listUsageRecords({ claude: claudeHomes(), codex: codexHomes() }, now - READ_BACK_MS)
+  const due = records.filter((r) => usageRecordChanged(r, cache!.records[r.key]))
+  Object.assign(progress, { done: 0, total: due.length, reading: true })
+  let savedAt = Date.now()
+  const pace = { bytesPerSecond: USAGE_READ_BYTES_PER_SECOND, stopped: () => stopped }
+  for (const record of due) {
+    if (stopped) break
+    try {
+      cache.records[record.key] = await readUsageRecord(record, cache.records[record.key], pace)
+    } catch {
+      // Gone or unreadable as it was read: left for next time.
+    }
+    progress.done++
+    if (Date.now() - savedAt > SAVE_EVERY_MS) {
+      await save().catch(() => undefined)
+      savedAt = Date.now()
+    }
+  }
+  if (!stopped) progress.readAt = Date.now()
+  progress.reading = false
+  await save().catch(() => undefined)
+}
+
+const reply = (message: UsageWorkerReply) => parentPort?.postMessage(message)
+
+parentPort?.on('message', (message: UsageWorkerRequest) => {
+  if (message.type === 'read') {
+    file = message.file
+    stopped = false
+    reading ??= readAll(message.homes).finally(() => (reading = null))
+  } else if (message.type === 'stop') {
+    stopped = true
+    void (reading ?? Promise.resolve()).then(() => reply({ type: 'stopped' }))
+  } else if (message.type === 'ask') {
+    reply({ type: 'answer', id: message.id, conversations: cache ? usageBySession(cache, message.from) : [], progress: { ...progress } })
+  }
+})

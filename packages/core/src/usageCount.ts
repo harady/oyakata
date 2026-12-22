@@ -274,3 +274,106 @@ export function usageCostUsd(model: string, t: UsageTokens): number | undefined 
 
 /** A model's name as shown, without how it was priced. */
 export const usageModelName = (model: string): string => model.split('@')[0]!
+
+/** One conversation's use in a time, as the breakdown is given it: named after its session here, if it has one. */
+export interface UsageConversation {
+  vendor: 'claude' | 'codex'
+  /** The conversation's ID with its agent. */
+  id: string
+  /** The session here it belongs to, and that session's name. */
+  sessionId?: string
+  title?: string
+  /** The folder it worked in. */
+  cwd?: string
+  lastAt?: number
+  /** Model (and how it was priced) → tokens. */
+  models: Record<string, UsageTokens>
+}
+
+export type UsageGroupBy = 'session' | 'project' | 'model'
+
+/** A row of the breakdown: a session (or a conversation with none here), a project folder, or a model. */
+export interface UsageBreakdownRow {
+  key: string
+  label: string
+  /** Under the name: a session's folder. */
+  detail?: string
+  vendor?: 'claude' | 'codex'
+  /** The session to open, for a row that is one. */
+  sessionId?: string
+  /** What it would cost on the API, of the tokens with a price; none when no token of it has a price. */
+  costUsd?: number
+  /** Some of its tokens have no price, and are not in its cost. */
+  partlyUnpriced: boolean
+  tokens: number
+  lastAt?: number
+  /** Its part of the total cost, 0 to 1; none without a cost. */
+  share?: number
+}
+
+/** The last part of a folder's path. */
+export const usageFolderLabel = (cwd: string | undefined): string => (cwd ? (cwd.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? cwd) : '')
+
+/**
+ * The breakdown by session, project folder or model: biggest cost first, then those with no price by
+ * their tokens. A session's conversations (one taken up again, its earlier ones) are one row.
+ */
+export function usageBreakdown(conversations: readonly UsageConversation[], by: UsageGroupBy): { rows: UsageBreakdownRow[]; totalUsd: number } {
+  const rows = new Map<string, UsageBreakdownRow & { priced: boolean }>()
+  const row = (key: string, make: () => UsageBreakdownRow) => {
+    let r = rows.get(key)
+    if (!r) rows.set(key, (r = { ...make(), priced: false }))
+    return r
+  }
+  for (const c of conversations) {
+    for (const [model, t] of Object.entries(c.models)) {
+      const r =
+        by === 'model'
+          ? row('model:' + usageModelName(model), () => ({ key: 'model:' + usageModelName(model), label: usageModelName(model), vendor: c.vendor, partlyUnpriced: false, tokens: 0 }))
+          : by === 'project'
+            ? row('project:' + (c.cwd ?? ''), () => ({ key: 'project:' + (c.cwd ?? ''), label: usageFolderLabel(c.cwd), detail: c.cwd, partlyUnpriced: false, tokens: 0 }))
+            : row(c.sessionId ? 'session:' + c.sessionId : `${c.vendor}:${c.id}`, () => ({
+                key: c.sessionId ? 'session:' + c.sessionId : `${c.vendor}:${c.id}`,
+                label: c.title || usageFolderLabel(c.cwd),
+                detail: usageFolderLabel(c.cwd),
+                vendor: c.vendor,
+                sessionId: c.sessionId,
+                partlyUnpriced: false,
+                tokens: 0,
+              }))
+      const cost = usageCostUsd(model, t)
+      if (cost === undefined) r.partlyUnpriced = true
+      else {
+        r.costUsd = (r.costUsd ?? 0) + cost
+        r.priced = true
+      }
+      r.tokens += tokensInAll(t)
+      if (c.lastAt && (!r.lastAt || c.lastAt > r.lastAt)) r.lastAt = c.lastAt
+    }
+  }
+  const all = [...rows.values()].filter((r) => r.tokens > 0)
+  const totalUsd = all.reduce((sum, r) => sum + (r.costUsd ?? 0), 0)
+  for (const r of all) {
+    // Unpriced only: not "partly".
+    if (!r.priced) r.partlyUnpriced = false
+    if (r.costUsd !== undefined && totalUsd > 0) r.share = r.costUsd / totalUsd
+  }
+  all.sort((a, b) => (b.costUsd ?? -1) - (a.costUsd ?? -1) || b.tokens - a.tokens)
+  return { rows: all.map(({ priced: _, ...r }) => r), totalUsd }
+}
+
+/** How far the reading of the records has got. */
+export interface UsageReadProgress {
+  /** Records read of those to read, in this pass. */
+  done: number
+  total: number
+  reading: boolean
+  /** When a pass last read all there was to read; 0 before one has. */
+  readAt: number
+}
+
+/** What the breakdown is given: each conversation's use as counted so far, and how far reading has got. */
+export interface UsageBreakdownAnswer {
+  conversations: UsageConversation[]
+  progress: UsageReadProgress
+}

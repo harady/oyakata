@@ -11,7 +11,6 @@ import {
   tidyUsageCache,
   usageBucket,
   usageBySession,
-  usageFolderName,
   usageRecordChanged,
   USAGE_HOURS_MS,
   USAGE_KEEP_MS,
@@ -61,7 +60,6 @@ test('a conversation and its subagents count as one, each reply once', async () 
     const [s] = usageBySession(cache, 0)
     assert.equal(s?.session, SESSION)
     assert.equal(s?.cwd, '/work/api')
-    assert.equal(usageFolderName(s?.cwd), 'api')
     assert.equal(s?.models['claude-opus-5-5']?.calls, 3)
     assert.equal(outputOf(cache, SESSION), 25)
     assert.equal(s?.lastAt, Date.parse('2026-12-20T11:00:00Z'))

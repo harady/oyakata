@@ -63,6 +63,7 @@ import { countAgentStart } from '../telemetry'
 import { setTrayWords } from '../tray'
 import { builtInUpdateFolder } from '../updater'
 import { readUsage } from '../usage'
+import { startUsageReading, stopUsageReading, usageBreakdownNow } from '../usageBreakdown'
 import { addViewer, chatsShownChanged, inFront, readWorkbench } from '../viewers'
 import { badge, copyToClipboard, foldLater, foldState, openWantedWindows, openWorkbenchWindow, pagesUp, pointerOutside, runMenuAction, setMenuBar, settingsOnLoad, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, tellTabDragged, trayWords } from '../windowManager'
 import { playSound } from '../notificationSound'
@@ -545,6 +546,10 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     typeof vendorSessionId === 'string' ? claudeMessageName(vendorSessionId) : null,
   )
 
+  // The usage breakdown by session: its records are read only while it is open.
+  ipcMain.on('usage:breakdown-open', () => startUsageReading())
+  ipcMain.on('usage:breakdown-close', () => stopUsageReading())
+  ipcMain.handle('usage:breakdown', (_e, from: unknown) => usageBreakdownNow(from))
   ipcMain.handle('usage:read', (e, commands: unknown, force: unknown, refreshAgy: unknown, accounts: unknown, hidden: unknown) => {
     const clean: Partial<Record<VendorId, string>> = {}
     if (commands && typeof commands === 'object') {

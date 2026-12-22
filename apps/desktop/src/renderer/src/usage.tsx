@@ -27,6 +27,7 @@ import { MenuItem, MenuList, menuKeys, useAgentCheck } from './agents'
 import { firstScreen } from './firstScreen'
 import { currentLanguage, t } from './i18n'
 import { KeepAwakeChip } from './keepAwake'
+import { UsageBreakdown } from './usageBreakdown'
 import { setUsageVisible, USAGE_VENDORS, useHiddenUsageVendors } from './usageVisibility'
 import { loadItem, saveItem } from './storage'
 
@@ -60,7 +61,7 @@ const STATE_DETAIL: Record<Exclude<VendorUsage['state'], 'ok'>, () => string> = 
   unavailable: () => t('The last reading could not be taken.'),
 }
 
-export function UsageBar(props: { state: AppState; bots: readonly Bot[]; update: (fn: (s: AppState) => AppState) => void }) {
+export function UsageBar(props: { state: AppState; bots: readonly Bot[]; update: (fn: (s: AppState) => AppState) => void; onOpenSession: (id: string) => void }) {
   const hidden = useHiddenUsageVendors()
   // A bot's wake limit uses the usual account only, even when its agent is hidden.
   const needed = new Set(props.bots.filter((bot) => !bot.paused && bot.limits.usagePercent > 0).map((bot) => bot.vendor))
@@ -93,6 +94,7 @@ export function UsageBar(props: { state: AppState; bots: readonly Bot[]; update:
   const [now, setNow] = useState(() => Date.now())
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState(false)
+  const [breakdown, setBreakdown] = useState(false)
   const [show, setShowState] = useState<Show>(loadShow)
   const [display, setDisplayState] = useState<UsageDisplay>(loadDisplay)
   const [menuLeft, setMenuLeft] = useState<number | null>(null)
@@ -299,7 +301,25 @@ export function UsageBar(props: { state: AppState; bots: readonly Bot[]; update:
           {sorted.map((u) => (
             <VendorDetail key={usageKey(u.vendor, u.account)} usage={u} account={accountName(u)} now={now} show={show} display={display} />
           ))}
+          <button
+            className="usage-breakdown-open"
+            aria-haspopup="dialog"
+            onClick={() => {
+              setOpen(false)
+              setBreakdown(true)
+            }}
+          >
+            <span>{t('Usage by session')}</span>
+            <span aria-hidden="true">›</span>
+          </button>
         </div>
+      )}
+      {breakdown && (
+        <UsageBreakdown
+          onClose={() => setBreakdown(false)}
+          onOpenSession={props.onOpenSession}
+          sessionIds={new Set(props.state.sessions.filter((s) => !s.archived).map((s) => s.id))}
+        />
       )}
     </footer>
   )
