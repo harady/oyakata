@@ -78,9 +78,12 @@ try {
   await phone.waitForLoadState('domcontentloaded')
   await phone.locator('.phone-session', { hasText: 'Repo work' }).click()
   await phone.locator('.phone-changes').waitFor()
-  await phone.locator('.phone-changes').click()
   const screen = phone.getByRole('dialog', { name: 'Changes' })
-  await screen.waitFor()
+  check('the changes screen opens', await until(async () => {
+    if (await screen.count()) return true
+    await phone.locator('.phone-changes').click({ timeout: 2000 }).catch(() => {})
+    return (await screen.count()) > 0
+  }, 30_000))
   check('the screen lists the two changed files', await until(async () => (await screen.locator('.phone-file').count()) === 2))
 
   // A commit with a stamp of another list is refused, and nothing is committed.
