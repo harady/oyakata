@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ChatAttachment, ChatEntry } from '@oyakata/core'
-import { acpAskAside, acpCancel, acpChatItems, acpCommandNames, acpEnded, acpSend, acpSetOptions, acpStarted, acpWatch } from './main/acpSessions.ts'
+import { acpAskAside, acpCancel, acpCommandNames, acpEnded, acpSend, acpSetOptions, acpStarted, acpWatch } from './main/acpSessions.ts'
 import { onApprovals, pendingApprovals } from './main/approvals.ts'
 import type { Terminal } from './main/sessionHost.ts'
 
@@ -363,14 +363,19 @@ test('a silent command cut off by a limit does not say it was done, and any reas
     onSession: () => {}, onStatus: (e) => statuses.push(e.name), onInfo: () => {}, onCommands: () => {}, onFailed: (m) => assert.fail(m),
   })
   const answer = (result: unknown) => feed(rpc({ id: sent().at(-1)!.id, result }))
+  const shown = () => {
+    let all: ChatEntry[] = []
+    acpWatch('s_cut', 'page', (entries) => (all = entries))
+    return all
+  }
   answer({ protocolVersion: 1 })
   answer({ sessionId: 'acp-1' })
   feed(rpc({ method: 'session/update', params: { sessionId: 'acp-1', update: { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: '' }] } } }))
   for (const [stopReason, says] of [['end_turn', /compacted/], ['max_tokens', /cut off/], ['max_turn_requests', /limit of steps/], [['max_tokens'], /compacted/], [{ toString: null }, /compacted/]] as const) {
-    const before = acpChatItems('s_cut')!.length
+    const before = shown().length
     acpSend('s_cut', '/compact', [])
     answer({ stopReason })
-    const notices = acpChatItems('s_cut')!.slice(before).flatMap((i) => (i.kind === 'notice' ? [i.text] : []))
+    const notices = shown().slice(before).flatMap((i) => (i.kind === 'notice' ? [i.text] : []))
     assert.equal(notices.length, 1)
     assert.match(notices[0]!, says)
     assert.equal(statuses.at(-1), 'Stop')
