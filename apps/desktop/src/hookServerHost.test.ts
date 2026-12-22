@@ -29,6 +29,26 @@ test('the hook endpoint answers only under a name of this computer', async () =>
   }
 })
 
+test('a request whose address cannot be read is answered as any unknown one', async () => {
+  const events: string[] = []
+  const server = await startHookServer((event) => events.push(event.name))
+  const ask = (path: string, method: string) =>
+    new Promise<number | undefined>((done, fail) => {
+      const req = request({ host: '127.0.0.1', port: server.keys.port, path, method }, (res) => done(res.resume().statusCode))
+      req.on('error', fail)
+      req.end()
+    })
+  try {
+    for (const path of ['//', '///', '/unknown']) {
+      assert.equal(await ask(path, 'GET'), 404)
+      assert.equal(await ask(path, 'POST'), 404)
+    }
+    assert.deepEqual(events, [])
+  } finally {
+    server.close()
+  }
+})
+
 test('started again, the endpoint takes a token a session’s command was given before, by its kept hash only', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'oyakata-cli-tokens-'))
   const before = await startHookServer(() => {})
