@@ -1,8 +1,8 @@
-// Run only on a fresh GitHub-hosted Windows runner (.github/workflows/windows-installed.yml).
+// Run only on a fresh GitHub-hosted runner, Windows or Linux (.github/workflows/windows-installed.yml).
 // An older published version is installed and used (a chat, two workbenches, an unsent draft, a setting,
 // a scheduled task, a bot where the version has bots, a paired phone), then a much newer installer is run
-// over it, as winget or a person who skipped many versions would. Everything made must still be there.
-// The app uses its everyday folders here.
+// over it, as winget, apt or a person who skipped many versions would. Everything made must still be there.
+// The app uses its everyday folders here. CHECK_ROOT holds the two installers: old and new, .exe or .deb.
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -10,25 +10,39 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { chromium } from 'playwright-core'
 import { spawnHidden, spawnSyncHidden } from '../src/shared/hiddenChild.ts'
 
-const { RUNNER_ENVIRONMENT, GITHUB_ACTIONS, CHECK_ROOT: root, APPDATA, LOCALAPPDATA } = process.env
-assert(GITHUB_ACTIONS === 'true' && RUNNER_ENVIRONMENT === 'github-hosted' && process.platform === 'win32' && root)
+const { RUNNER_ENVIRONMENT, GITHUB_ACTIONS, CHECK_ROOT: root, APPDATA, LOCALAPPDATA, HOME } = process.env
+const windows = process.platform === 'win32'
+assert(GITHUB_ACTIONS === 'true' && RUNNER_ENVIRONMENT === 'github-hosted' && root)
 assert(process.env.OYAKATA_HIDDEN === '1')
-const data = join(APPDATA, 'Oyakata')
-const installed = join(LOCALAPPDATA, 'Programs', 'oyakata')
-const exe = join(installed, 'Oyakata.exe')
+const data = windows ? join(APPDATA, 'Oyakata') : join(HOME, '.config', 'Oyakata')
 const work = join(root, 'sample')
-assert(!existsSync(installed) && !existsSync(data), 'Expected a clean runner')
+assert(!existsSync(data), 'Expected a clean runner')
 mkdirSync(work, { recursive: true })
 const phonePort = 47_931
 const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(node_|git_|github_|gh_|actions_|runner_)/i.test(name)))
-// Only Windows programs on PATH, as for windows-installed.mjs: the agent stand-in refuses developer tools.
-for (const name of Object.keys(env)) if (/^path$/i.test(name)) delete env[name]
-const { SystemRoot } = process.env
-env.PATH = [join(SystemRoot, 'System32'), join(SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0'), SystemRoot].join(';')
+if (windows) {
+  // Only Windows programs on PATH, as for windows-installed.mjs: the agent stand-in refuses developer tools.
+  for (const name of Object.keys(env)) if (/^path$/i.test(name)) delete env[name]
+  const { SystemRoot } = process.env
+  env.PATH = [join(SystemRoot, 'System32'), join(SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0'), SystemRoot].join(';')
+}
 env.CODEX_HOME = join(root, 'codex')
 env.OYAKATA_MOBILE_PORT = String(phonePort)
 const run = (file, args) => spawnSyncHidden(file, args, { env, stdio: 'ignore', timeout: 180_000 }).status
-const version = () => spawnSyncHidden('powershell.exe', ['-NoProfile', '-Command', `(Get-Item -LiteralPath '${exe}').VersionInfo.ProductVersion`], { encoding: 'utf8', timeout: 60_000 }).stdout.trim()
+const ask = (file, args) => spawnSyncHidden(file, args, { encoding: 'utf8', timeout: 60_000 }).stdout.trim()
+const installed = join(LOCALAPPDATA ?? '', 'Programs', 'oyakata')
+let exe = join(installed, 'Oyakata.exe')
+function install(name, updated) {
+  if (windows) return assert.equal(run(join(root, `${name}.exe`), updated ? ['/S', '--updated'] : ['/S']), 0, `The ${name} installer failed`)
+  const file = join(root, `${name}.deb`)
+  assert.equal(run('sudo', ['apt-get', 'install', '-y', file]), 0, `The ${name} package did not install`)
+  const files = ask('dpkg', ['-L', ask('dpkg-deb', ['-f', file, 'Package'])]).split('\n')
+  exe = files.find((path) => /^\/opt\/[^/]+\/(@oyakata)?oyakata(desktop)?$/i.test(path))
+  assert(exe, `No program among: ${files.filter((path) => path.startsWith('/opt/')).slice(0, 40).join(' ')}`)
+}
+const version = () => windows
+  ? ask('powershell.exe', ['-NoProfile', '-Command', `(Get-Item -LiteralPath '${exe}').VersionInfo.ProductVersion`])
+  : ask('dpkg-query', ['-W', '-f=${Version}', ask('dpkg-deb', ['-f', join(root, 'old.deb'), 'Package'])])
 const read = (name) => JSON.parse(readFileSync(join(data, name), 'utf8'))
 async function until(test, reason, seconds = 60) {
   for (const end = Date.now() + seconds * 1000; Date.now() < end; await wait(250)) if (await test()) return
@@ -68,13 +82,14 @@ const phone = (path, options) => fetch(`http://127.0.0.1:${phonePort}${path}`, o
 const answer = 'Hello from the sample chat!'
 const draft = 'Not sent yet: check the release notes'
 const chat = join(import.meta.dirname, 'windows-chat.ps1')
+const shell = windows ? 'powershell.exe' : 'pwsh'
 
-assert.equal(run(join(root, 'old.exe'), ['/S']), 0, 'Silent installation failed')
+install('old', false)
 const before = version()
 mkdirSync(data, { recursive: true })
 writeFileSync(join(data, 'state.json'), JSON.stringify({
   version: 2, chosenPermissions: true,
-  settings: { commands: { codex: `powershell.exe -NoProfile -NonInteractive -File "${chat}"` }, trustedFolders: [work], updateChannel: 'latest', terminalFontSize: 17 },
+  settings: { commands: { codex: `${shell} -NoProfile -NonInteractive -File "${chat}"` }, trustedFolders: [work], updateChannel: 'latest', terminalFontSize: 17 },
   sessions: [{ id: 's_shell', vendor: 'shell', title: 'Kept shell', cwd: work, createdAt: 1 }],
   workbenches: [
     { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } },
@@ -124,7 +139,7 @@ const oldPhones = read('mobile-devices.json')
 assert.equal(oldState.sessions.length, 2, 'The older version did not keep both sessions')
 console.log(`${before}: ${oldState.sessions.length} sessions, ${oldState.workbenches.length} workbenches, ${oldTasks.length} task, ${hasBots ? 'a bot' : 'no bots in this version'}, ${oldPhones.length} phone`)
 
-assert.equal(run(join(root, 'new.exe'), ['/S', '--updated']), 0, 'The newer installer failed')
+install('new', true)
 const after = version()
 assert.notEqual(after, before, 'The version did not change')
 
@@ -171,9 +186,9 @@ await visit(async (page) => {
     await page.locator('.sidebar').getByText('Second bench', { exact: true }).first().click()
     const rows = page.locator('.pane .xterm-rows').first()
     await rows.waitFor()
-    await until(async () => />\s*$/.test(await rows.innerText()), 'The shell shows no prompt', 60)
+    await until(async () => /[>$#]\s*$/.test((await rows.innerText()).trimEnd()), 'The shell shows no prompt', 60)
     await page.locator('.pane .xterm').first().click()
-    await page.keyboard.type('echo ("still" + "-here")')
+    await page.keyboard.type(windows ? 'echo ("still" + "-here")' : "echo still''-here")
     await page.keyboard.press('Enter')
     await until(async () => (await rows.innerText()).includes('still-here'), 'The command did not answer', 30)
   })
@@ -197,7 +212,7 @@ await check('the paired phone is saved as it was', () => {
   }
 })
 
-assert.equal(run(join(installed, 'Uninstall Oyakata.exe'), ['/S']), 0, 'Uninstaller failed')
+if (windows) assert.equal(run(join(installed, 'Uninstall Oyakata.exe'), ['/S']), 0, 'Uninstaller failed')
 assert.deepEqual(problems, [], `Lost in the upgrade from ${before} to ${after}`)
 console.log(`Upgraded from ${before} to ${after}: all that was made is kept`)
 process.exit(0)

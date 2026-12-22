@@ -1,14 +1,14 @@
-# A local Codex stand-in for windows-installed.mjs. Only Windows PowerShell is needed.
+# A local Codex stand-in for windows-installed.mjs and installed-upgrade.mjs. Windows PowerShell is enough on Windows.
 $ErrorActionPreference = 'Stop'
 if ($args -contains '--version') { 'codex-cli 0.179.0'; exit }
 if ($args -contains 'login') { 'Logged in using ChatGPT'; exit }
 if ($args -notcontains 'app-server') { exit }
-if ((Get-Command node.exe,git.exe -ErrorAction SilentlyContinue)) { throw 'Unexpected developer tools' }
+if ($env:OS -eq 'Windows_NT' -and (Get-Command node.exe,git.exe -ErrorAction SilentlyContinue)) { throw 'Unexpected developer tools' }
 function Write-Frame($frame) {
     [Console]::WriteLine(($frame | ConvertTo-Json -Depth 12 -Compress))
 }
 $thread = [guid]::NewGuid().ToString()
-$day = Join-Path $env:CODEX_HOME 'sessions\2026\01\02'
+$day = Join-Path $env:CODEX_HOME 'sessions/2026/01/02'
 [void][IO.Directory]::CreateDirectory($day)
 $record = Join-Path $day "rollout-2026-01-02T03-04-05-$thread.jsonl"
 function Add-Record($type, $payload) {
