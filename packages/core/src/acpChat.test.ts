@@ -50,10 +50,10 @@ test('a replayed history shows the user’s words and the replies, each in its c
 
 test('a turn cut off by a limit says so, and one that ended by itself does not', () => {
   for (const [stopReason, words] of [['max_tokens', /cut off/], ['max_turn_requests', /limit of steps/]] as const) {
-    const last = acpChatCutOff(NEW_ACP_CHAT, { stopReason }).items.at(-1)
+    const last = acpChatCutOff(NEW_ACP_CHAT, { stopReason })?.items.at(-1)
     assert.ok(last?.kind === 'notice' && words.test(last.text))
   }
-  for (const result of [{ stopReason: 'end_turn' }, { stopReason: 'cancelled' }, { stopReason: 'constructor' }, {}, null, undefined]) assert.equal(acpChatCutOff(NEW_ACP_CHAT, result), NEW_ACP_CHAT)
+  for (const result of [{ stopReason: 'end_turn' }, { stopReason: 'cancelled' }, { stopReason: 'constructor' }, { stopReason: ['max_tokens'] }, { stopReason: { toString: null } }, {}, null, undefined]) assert.equal(acpChatCutOff(NEW_ACP_CHAT, result), null)
 })
 
 test('a failed tool call is marked, and a stopped or failed turn says so', () => {

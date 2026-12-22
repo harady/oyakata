@@ -303,7 +303,8 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
       (result, error) => {
         s.turn = false
         const end = acpTurnEndStatus(result, error)
-        s.chat = acpChatCutOff(acpChatTurnEnded(s.chat, end.name, error, { text, listed: listedByAgent(sessionId, text), ...(s.context ? { context: s.context } : {}) }), result)
+        // Cut off by a limit, a command such as /compact did not do what it was asked.
+        s.chat = acpChatCutOff(s.chat, result) ?? acpChatTurnEnded(s.chat, end.name, error, { text, listed: listedByAgent(sessionId, text), ...(s.context ? { context: s.context } : {}) })
         tell(s)
         // What the turn asked and was not answered goes with it.
         releaseSession(sessionId)

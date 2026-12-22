@@ -113,11 +113,11 @@ const CUT_OFF: Readonly<Record<string, string>> = {
   max_turn_requests: 'The agent reached its limit of steps for one turn and stopped. Ask it to continue.',
 }
 
-/** The chat after a turn that ended, with a word on it when a limit cut it off (`result` answers its prompt). */
-export function acpChatCutOff(chat: AcpChat, result: unknown): AcpChat {
-  const reason = typeof result === 'object' && result !== null && 'stopReason' in result ? String(result.stopReason) : ''
-  const text = Object.hasOwn(CUT_OFF, reason) ? CUT_OFF[reason] : undefined
-  if (!text) return chat
+/** The chat after a turn that a limit cut off, saying so; null when it ended any other way (`result` answers its prompt). */
+export function acpChatCutOff(chat: AcpChat, result: unknown): AcpChat | null {
+  const reason = typeof result === 'object' && result !== null && 'stopReason' in result ? result.stopReason : undefined
+  const text = typeof reason === 'string' && Object.hasOwn(CUT_OFF, reason) ? CUT_OFF[reason] : undefined
+  if (!text) return null
   const n = chat.n + 1
   return { items: [...chat.items, { kind: 'notice', id: `acp-cut-off-${n}`, text }], open: null, n }
 }
