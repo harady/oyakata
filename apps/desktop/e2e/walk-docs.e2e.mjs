@@ -53,42 +53,52 @@ try {
   await dump('first screen')
   await shot('walk-01-first.png')
 
-  // 1. Other folders of a project: Settings -> Repository preferences -> Project -> Other folders
-  await step('open settings with Ctrl+,', async () => { await page.keyboard.press('Control+,'); await page.getByText('Repository preferences').first().waitFor({ timeout: 8000 }) })
-  await dump('settings', 'body', 3500)
-  await shot('walk-02-settings.png')
-  await step('Repository preferences: Project picker', async () => {
-    const sec = page.getByText('Repository preferences').first()
-    await sec.scrollIntoViewIfNeeded()
-    await dump('around repository preferences', 'body', 200)
-    const proj = page.getByRole('combobox', { name: /Project/ }).first()
-    console.log('project combobox count', await page.getByRole('combobox', { name: /Project/ }).count())
-    await proj.waitFor({ timeout: 4000 })
-  })
-  await step('Other folders: Add', async () => {
-    const add = page.getByRole('button', { name: /Add folder|Add/ })
-    console.log('add buttons', await add.allInnerTexts())
-    await page.getByText('Other folders', { exact: true }).first().scrollIntoViewIfNeeded()
+  // 1. Other folders of a project
+  await step('open settings with Ctrl+,', async () => { await page.keyboard.press('Control+,'); await page.getByRole('button', { name: /^New sessions$/ }).or(page.getByText('New sessions', { exact: true })).first().waitFor({ timeout: 8000 }) })
+  await step('New sessions tab', async () => { await page.getByText('New sessions', { exact: true }).first().click(); await page.waitForTimeout(800) })
+  await dump('settings: New sessions', 'body', 6000)
+  await shot('walk-02-settings-new-sessions.png')
+  await step('Other folders row', async () => {
+    const row = page.getByText('Other folders', { exact: true }).first()
+    await row.scrollIntoViewIfNeeded({ timeout: 5000 })
     await shot('walk-03-other-folders.png')
   })
+  // Settings -> Agents -> Other agents -> Add your own
+  await step('Agents tab', async () => { await page.getByText('Agents', { exact: true }).first().click(); await page.waitForTimeout(800) })
+  await dump('settings: Agents', 'body', 6000)
+  await step('Other agents folded: open and Add your own', async () => {
+    await page.getByText('Other agents', { exact: true }).first().click()
+    await page.waitForTimeout(500)
+    await page.getByRole('button', { name: /Add your own/ }).click({ timeout: 4000 })
+    await page.waitForTimeout(500)
+    await shot('walk-03b-add-your-own.png')
+  })
+  await dump('after Add your own', 'body', 3500)
 
-  // 2. New session page and the Other agents folder
+  // 2. New session page
   await step('New session', async () => { await page.keyboard.press('Escape'); await page.keyboard.press('Control+n'); await page.locator('.new-page').waitFor({ timeout: 8000 }) })
-  await dump('new session page', '.new-page', 3500)
   await shot('walk-04-new-session.png')
-  await step('Other agents opens', async () => { await page.locator('details.other-agents summary').click(); await shot('walk-05-other-agents.png'); await dump('other agents', 'details.other-agents', 2000) })
 
   // 3. Bots
-  await step('Bots group and New bot', async () => { await page.getByText('New bot').first().click({ timeout: 5000 }); await page.waitForTimeout(800) })
-  await dump('after New bot', 'body', 3500)
+  await step('New bot', async () => { await page.getByText('New bot').first().click({ timeout: 5000 }); await page.waitForTimeout(2500) })
+  await dump('bot dialog', '[role=dialog], .modal, .dialog', 3000)
+  await dump('whole page for the bot dialog', 'body', 4500)
   await shot('walk-06-new-bot.png')
+  await step('pick a template', async () => {
+    const start = page.getByText('Start from').first()
+    await start.waitFor({ timeout: 3000 })
+    console.log('templates visible:', (await page.locator('[role=dialog] button, .dialog button, .modal button').allInnerTexts()).join(' | '))
+  })
 
-  // 4. History
+  // 4. History: a past conversation to search
   await step('right sidebar with Ctrl+Shift+L', async () => { await page.keyboard.press('Escape'); await page.keyboard.press('Control+Shift+L'); await page.waitForTimeout(800) })
-  await dump('right sidebar', 'body', 1500)
-  await step('History tab', async () => { await page.getByRole('tab', { name: /History/ }).click({ timeout: 4000 }); await page.waitForTimeout(800) })
-  await dump('history', 'body', 2500)
-  await shot('walk-07-history.png')
+  await step('History tab and a search', async () => {
+    await page.getByText('History', { exact: true }).first().click({ timeout: 4000 })
+    await page.getByPlaceholder('Search conversations').fill('onboarding')
+    await page.waitForTimeout(2500)
+    await dump('history search', 'body', 1800)
+    await shot('walk-07-history.png')
+  })
 } finally {
   console.log('FAIL walk ends failed on purpose so the pictures come back')
   await app.close()
