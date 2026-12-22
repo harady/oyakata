@@ -624,7 +624,8 @@ export function startHidden(session: Session): void {
   const e = ensure(session)
   const d = openHiddenDrawing(session, e)
   restoreDrawing(session.id, e, d)
-  if (e.status === 'not-started' && !e.starting && !held.has(session.id)) void start(session, e, d)
+  if (held.has(session.id)) heldStarts.set(session.id, session)
+  else if (e.status === 'not-started' && !e.starting) void start(session, e, d)
 }
 
 export function openHiddenDrawing(session: Session, e: Entry): Drawing {
@@ -773,10 +774,15 @@ export function onSetupDone(listener: (shellId: string) => void): () => void {
   return () => setupDoneListeners.delete(listener)
 }
 
+/** Sessions asked to start unseen while held. One made just now may not be listed yet when it is let go. */
+const heldStarts = new Map<string, Session>()
+
 function release(sessionId: string): void {
+  const asked = heldStarts.get(sessionId)
+  heldStarts.delete(sessionId)
   if (!held.delete(sessionId)) return
-  const session = sessionsSource().find((s) => s.id === sessionId)
-  if (session) startHidden(session)
+  const session = sessionsSource().find((s) => s.id === sessionId) ?? asked
+  if (session && !session.archived) startHidden(session)
 }
 
 /**
@@ -928,6 +934,7 @@ export function showSession(sessionId: string): void {
 export function restart(session: Session, options: { fresh?: boolean } = {}): void {
   // Started by hand: it waits for nothing.
   held.delete(session.id)
+  heldStarts.delete(session.id)
   restartsAfterTurn.delete(session.id)
   forgetResumeAgain(session.id)
   const e = ensure(session)
@@ -1033,6 +1040,9 @@ function forgetTerminal(sessionId: string): void {
   forgetWorking(sessionId)
   // Gone (removed, archived): it does not start by itself when its folder comes back.
   refusedForFolder.delete(sessionId)
+  // Nor when the setup it waited for succeeds.
+  held.delete(sessionId)
+  heldStarts.delete(sessionId)
   startedIn.delete(sessionId)
   outputAt.delete(sessionId)
   inputFreeAt.delete(sessionId)
