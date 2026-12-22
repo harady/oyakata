@@ -266,7 +266,7 @@ for (const language of ['en', 'ja']) {
       if (language === 'ja') check('the New session tab closes by its Japanese name', (await page.locator('.tab-x').evaluateAll((xs) => xs.map((x) => x.getAttribute('aria-label')))).every((label) => !/New session/.test(label ?? '')))
       await look('the New session page')
       // The dialog that makes a bot, with its role filled in at length.
-      await page.locator('.new-page button.new-bot').click()
+      await page.locator('.side-section.bots .bots-new').click()
       const botDialog = page.locator('dialog.create-bot')
       await botDialog.waitFor()
       await botDialog.getByLabel(language === 'ja' ? '名前' : 'Name', { exact: true }).fill('Morning news reader with a long name')
