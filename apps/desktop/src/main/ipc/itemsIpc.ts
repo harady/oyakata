@@ -1,7 +1,7 @@
 import type { IpcMain } from 'electron'
-import { suggestionTakenUp } from '../botWakes'
+import { suggestionTakenUp, tellBot } from '../botWakes'
 import { listBots } from '../bots'
-import { allItems, answerKeptItem, changeSavedItem, itemAnswerSent, seeKeptItem } from '../items'
+import { allItems, answerKeptItem, changeSavedItem, itemAnswerSent, itemSessionsWorking, seeKeptItem } from '../items'
 
 /**
  * Items (see items.ts) for the window: the list, and the person's answers. An answer is kept on
@@ -18,6 +18,7 @@ export function registerItemsIpc(ipcMain: IpcMain): void {
   })
   ipcMain.on('items:seen', (_e, n: unknown, closedAt: unknown) => seeKeptItem(n, closedAt))
   ipcMain.handle('items:take', (_e, n: unknown) => takeSuggestion(n))
+  ipcMain.handle('items:assign', (_e, n: unknown, to: unknown, anyway: unknown) => assignItem(n, to, anyway === true))
   ipcMain.handle('items:dismiss', (_e, n: unknown) => {
     const item = allItems().find((i) => i.n === n)
     if (!item?.suggested) return { ok: false, error: 'It is no longer a suggestion.' }
@@ -35,5 +36,27 @@ function takeSuggestion(n: unknown): { ok: true } | { ok: false; error: string }
   const result = changeSavedItem(item.n, { kind: 'take' }, 'person')
   if (!result.ok) return { ok: false, error: result.error }
   suggestionTakenUp()
+  return { ok: true }
+}
+
+/**
+ * The person moves an item to the bot `to`, or to themselves ('person'). While whoever had it is at
+ * work, that is said first (`busy`, their name) and nothing changes until asked for `anyway`. A bot
+ * that had it is told to leave it; the one it goes to is woken for it, within its limits.
+ */
+function assignItem(n: unknown, to: unknown, anyway: boolean): { ok: true } | { ok: false; error: string; busy?: string } {
+  const item = allItems().find((i) => i.n === n)
+  if (!item) return { ok: false, error: 'There is no such item.' }
+  const bot = listBots().find((b) => b.id === to)
+  if (to !== 'person' && !bot) return { ok: false, error: 'Its bot is gone.' }
+  const owner = item.owner
+  const was = owner !== 'person' && 'bot' in owner ? listBots().find((b) => b.id === owner.bot) : undefined
+  const at = was ? [was.homeSessionId, was.workSessionId] : owner !== 'person' && 'session' in owner ? [owner.session] : []
+  if (!anyway && itemSessionsWorking(at.filter((id): id is string => !!id))) return { ok: false, error: 'It is at work.', busy: was?.name ?? '' }
+  const name = bot?.name ?? 'the person'
+  const result = changeSavedItem(item.n, { kind: 'assign', to: bot ? { bot: bot.id } : 'person', name, ...(bot?.homeSessionId ? { askTo: bot.homeSessionId } : {}) }, 'person')
+  if (!result.ok) return { ok: false, error: result.error }
+  if (was) tellBot(was.id, { kind: 'item', item: item.n, text: `The person moved item ${item.n} "${item.title}" to ${name}. It is not yours any more: stop working on it.` })
+  if (bot) suggestionTakenUp()
   return { ok: true }
 }

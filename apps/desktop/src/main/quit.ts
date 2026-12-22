@@ -22,6 +22,7 @@ import { leaveSessionHost, sessionHostRunning, stopSessionHostAndWait } from './
 import { keepMailForNextStart } from './sessionMail'
 import { stopBotWakes } from './botWakes'
 import { stopLookArounds } from './lookAround'
+import { stopMemoryTidies } from './memoryTidy'
 import { saveTerminalHistoryNow } from './terminalHistory'
 import { stopTray } from './tray'
 import { stopUpdater } from './updater'
@@ -272,6 +273,7 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     stopBotWakes()
     // A bot looking around stops, and what it would suggest is dropped.
     stopLookArounds()
+    stopMemoryTidies()
     // A write of the state still on its way finishes first, so the one made as the app quits is
     // the last (an earlier one put in place after it would undo what came since). What is not
     // written yet is written then.

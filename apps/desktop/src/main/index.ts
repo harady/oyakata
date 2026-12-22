@@ -92,6 +92,7 @@ import { allItems, answerKeptItem, cancelBotItems, itemAnswerSent, itemAnswerSta
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
 import { botWakesRemoved, startBotWakes, tellBot } from './botWakes'
 import { lookAroundOnce, stopLookAround } from './lookAround'
+import { stopMemoryTidy, tidyMemoryOnce } from './memoryTidy'
 import { agentInstalled } from './agentPresence'
 import { initMobile, mobileApproval, mobileChanged, mobilePaired, mobilePush, mobilePushItem, mobileStatus, startMobile } from './mobile'
 import { initRelay, relayAfterSleep, relayPhonesChanged, relayStatus, setRelay } from './relay'
@@ -957,12 +958,14 @@ app.whenReady().then(async () => {
     pause: pauseBot,
     stopLooking: stopBotLooking,
     look: lookAroundOnce,
+    tidy: tidyMemoryOnce,
     changed: () => send('bots:changed'),
   })
   onBotRemoved(botWakesRemoved)
   restoreBotWatches(join(app.getPath('userData'), 'bot-watches.json'))
   onBotRemoved(botWatchesRemoved)
   onBotRemoved(stopLookAround)
+  onBotRemoved(stopMemoryTidy)
   onWorkStarted(itemsSessionStartedWork)
   // Each page is told when the tasks or their runs change.
   startScheduledTasks(app.getPath('userData'), startScheduledRun, (sessionId) => workingNow.has(sessionId), () => {

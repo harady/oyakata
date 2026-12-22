@@ -106,7 +106,7 @@ export function ItemsPage(props: {
               <ul>
                 {inGroup.map((item) => (
                   <ItemRow key={item.n} item={item} open={opened === item.n} onToggle={() => setOpened(opened === item.n ? null : item.n)}
-                    ownerName={ownerName} byName={byName} sessions={props.sessions} onOpenSession={props.onOpenSession} />
+                    ownerName={ownerName} byName={byName} bots={bots} sessions={props.sessions} onOpenSession={props.onOpenSession} />
                 ))}
               </ul>
             </details>
@@ -123,6 +123,7 @@ function ItemRow(props: {
   onToggle: () => void
   ownerName: (owner: ItemOwner) => string
   byName: (by: string) => string
+  bots: readonly Bot[]
   sessions: readonly Session[]
   onOpenSession: (sessionId: string) => void
 }) {
@@ -136,6 +137,22 @@ function ItemRow(props: {
     setBusy(true)
     setError('')
     const done = await (take ? window.oyakata.takeItem(item.n) : window.oyakata.dismissItem(item.n)).catch(() => ({ ok: false as const, error: 'It could not be saved.' }))
+    setBusy(false)
+    if (!done.ok) setError(t(done.error))
+  }
+  const owner = item.owner === 'person' ? 'person' : 'bot' in item.owner ? item.owner.bot : ''
+  const move = async (to: string) => {
+    if (busy || to === owner) return
+    setBusy(true)
+    setError('')
+    const failed = () => ({ ok: false as const, error: 'It could not be saved.' })
+    let done: Awaited<ReturnType<typeof window.oyakata.assignItem>> = await window.oyakata.assignItem(item.n, to).catch(failed)
+    if (!done.ok && done.busy !== undefined) {
+      const name = done.busy || props.ownerName(item.owner)
+      done = confirm(t('{name} is at work now and may still be on this item. Move it anyway?', { name }))
+        ? await window.oyakata.assignItem(item.n, to, true).catch(failed)
+        : { ok: true }
+    }
     setBusy(false)
     if (!done.ok) setError(t(done.error))
   }
@@ -164,6 +181,17 @@ function ItemRow(props: {
               {error && <p role="alert" className="create-bot-error">{error}</p>}
             </div>
           )}
+          {!isClosed(item) && !item.suggested && props.bots.length > 0 && (
+            <p>
+              <span className="items-label">{t('Owner')}</span>
+              <select aria-label={t('Owner')} value={owner} disabled={busy} onChange={(e) => void move(e.target.value)}>
+                {owner === '' && <option value="">{props.ownerName(item.owner)}</option>}
+                <option value="person">{t('You')}</option>
+                {props.bots.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </select>
+            </p>
+          )}
+          {!item.suggested && error && <p role="alert" className="create-bot-error">{error}</p>}
           {item.goal && <p><span className="items-label">{t('Goal')}</span> {item.goal}</p>}
           {item.waitingFor?.until !== undefined && <p><span className="items-label">{t('Until')}</span> {timeText(item.waitingFor.until)}</p>}
           {item.ask && (

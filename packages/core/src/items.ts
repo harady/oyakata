@@ -71,6 +71,8 @@ export interface Item {
    * taking up itself, so the two are saved together and the bot is owed it until it is told.
    */
   owed?: number
+  /** With `owed`: what the bot is owed is an item the person moved to it, not a suggestion taken up. */
+  moved?: true
 }
 
 export const ITEM_LIMITS = {
@@ -112,6 +114,8 @@ export type ItemChange =
   | { kind: 'suggest'; title: string; why: string; ask: string }
   /** The person takes up a suggested item: it is its bot's to do now. */
   | { kind: 'take' }
+  /** The person moves it to a bot, or takes it themselves. `name`: the new owner, for the log. `askTo`: the session an answer to an open question goes to now. */
+  | { kind: 'assign'; to: { bot: string } | 'person'; name: string; askTo?: string }
 
 export interface ItemWorld {
   now: number
@@ -177,7 +181,7 @@ export function itemsGiven(items: readonly Item[], given: readonly number[]): re
   if (!items.some((i) => i.owed !== undefined && given.includes(i.n))) return items
   return items.map((item) => {
     if (item.owed === undefined || !given.includes(item.n)) return item
-    const { owed: _owed, ...rest } = item
+    const { owed: _owed, moved: _moved, ...rest } = item
     return rest
   })
 }
@@ -256,6 +260,30 @@ export function changeItem(items: readonly Item[], n: number, change: ItemChange
   if (!owner && !((change.kind === 'note' || change.kind === 'link') && linked)) {
     return refuse(`item ${n} is not this session's to change; its owner changes it (a session it links to may add notes and links)`)
   }
+  if (change.kind === 'assign') {
+    if (actor !== 'person') return refuse('only the person moves an item to another owner')
+    if (was.suggested) return refuse(`item ${n} is a suggestion the person has not taken up`)
+    if (isClosed(was)) return refuse(`item ${n} is ${was.state === 'done' ? 'done' : 'canceled'}`)
+    const same = change.to === 'person' ? was.owner === 'person' : was.owner !== 'person' && 'bot' in was.owner && was.owner.bot === change.to.bot
+    if (same) return refuse(`item ${n} is ${change.name}’s already`)
+    // Its state, links and question stay; a bot it goes to is owed the news of it.
+    const { owed: _owed, moved: _moved, ...kept } = was
+    // An open question goes with it only where its answer can reach the new owner. Else it is dropped
+    // (kept in the log): answered, it would go back to the one told to leave the item.
+    const { ask: open, ...rest } = kept
+    const goes = open && change.to !== 'person' && change.askTo ? { ...open, by: change.askTo } : undefined
+    const item: Item = {
+      ...rest,
+      owner: change.to,
+      ...(goes ? { ask: goes } : {}),
+      ...(open && !goes ? { state: 'active' as const } : {}),
+      ...(change.to !== 'person' ? { owed: now, moved: true as const } : {}),
+    }
+    const next = [...items]
+    const at = logged(item, actor, `Moved to ${change.name}`, now)
+    next[index] = open && !goes ? logged(at, actor, `The open question was dropped: ${open.question}`, now) : at
+    return { ok: true, items: next, item: next[index]!, said: `Item ${n} moved to ${change.name}` }
+  }
   if (change.kind === 'answer' && actor !== 'person') return refuse('only the person answers an item’s question')
   if (change.kind === 'seen') {
     if (actor !== 'person') return refuse('only the person sees an item done')
@@ -279,7 +307,7 @@ export function changeItem(items: readonly Item[], n: number, change: ItemChange
   const open = ({ ask: _ask, waitingFor: _waiting, result: _result, closedAt: _closed, doneUnseen: _unseen, suggested: _suggested, ...rest }: Item): Item => rest
   /** The same, to be closed: nothing of it is owed its bot any more. */
   const ended = (item: Item): Item => {
-    const { owed: _owed, ...rest } = open(item)
+    const { owed: _owed, moved: _moved, ...rest } = open(item)
     return rest
   }
   switch (change.kind) {
@@ -475,6 +503,7 @@ export function parseItem(value: unknown): Item | null {
   }
   const owed = time(value.owed)
   if (owed !== undefined && !isClosed(item)) item.owed = owed
+  if (value.moved === true && item.owed !== undefined) item.moved = true
   if (state === 'waiting' && isRecord(value.waitingFor)) {
     const w = text(value.waitingFor.text, ITEM_LIMITS.waiting)
     if (w) item.waitingFor = { text: w, ...(time(value.waitingFor.until) !== undefined ? { until: time(value.waitingFor.until) } : {}) }
