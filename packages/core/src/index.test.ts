@@ -19,6 +19,7 @@ import {
   parseState,
   savedState,
   withoutDrafts,
+  draftIds,
   removeSession,
   removeWorkbench,
   sessionsInLayout,
@@ -240,7 +241,7 @@ test('a draft switches agents with their own options, and starts with a title fr
   }
 })
 
-test('drafts no workbench shows are removed, and drafts are not kept on disk', () => {
+test('drafts no workbench shows are removed, and drafts are read only when asked for', () => {
   const { state } = openDraft(createInitialState(), { vendor: 'claude', cwd: '/w' }, 's_new')
   assert.equal(pruneDrafts(state), state)
   const closed = updateLayout(state, state.activeWorkbenchId, (l) => setPaneSession(l, panesOf(l)[0]!.id, null))
@@ -250,7 +251,7 @@ test('drafts no workbench shows are removed, and drafts are not kept on disk', (
   assert.deepEqual(panes(loaded), [null, null])
 })
 
-test('a draft stays, with what was chosen on it, in the state the windows share; read from disk it is left out', () => {
+test('a draft stays, with what was chosen on it, in the state the windows share; one left with nothing typed is let go', () => {
   const opened = openDraft(createInitialState(), { vendor: 'codex', cwd: '/w' }, 's_new').state
   const state = updateDraft(opened, 's_new', { useWorktree: true })
   const shared = parseState(JSON.parse(JSON.stringify(savedState(state))), { drafts: true })!
@@ -260,11 +261,16 @@ test('a draft stays, with what was chosen on it, in the state the windows share;
   assert.equal(draft.vendor, 'codex')
   assert.equal(draft.cwd, '/w')
   assert.deepEqual(panes(shared), panes(state))
-  const fromDisk = withoutDrafts(JSON.parse(JSON.stringify(savedState(state))))
-  assert.equal(parseState(fromDisk, { drafts: true })!.sessions.length, 0)
+  const saved = JSON.parse(JSON.stringify(savedState(state)))
+  assert.deepEqual(draftIds(saved), ['s_new'])
+  assert.equal(withoutDrafts(saved, () => false), saved)
+  const without = parseState(withoutDrafts(saved, (id) => id === 's_new'), { drafts: true })!
+  assert.equal(without.sessions.length, 0)
+  assert.deepEqual(panes(without), [null, null])
   // A state with no draft is given back as it is.
   const plain = { version: 2, sessions: [], workbenches: [] }
-  assert.equal(withoutDrafts(plain), plain)
+  assert.equal(withoutDrafts(plain, () => true), plain)
+  assert.deepEqual(draftIds(null), [])
 })
 
 test('a session whose folder moved can be moved after it; one in a worktree or still being set up stays', () => {

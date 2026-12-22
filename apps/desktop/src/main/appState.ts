@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { mkdir, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { accountFolders, cleanAccount, parseSettings, parseState, setCustomAgents, validCustomAgents, withoutDrafts, type AppSettings, type Session, type SessionStatus } from '@oyakata/core'
+import { accountFolders, cleanAccount, draftIds, parseSettings, parseState, setCustomAgents, validCustomAgents, type AppSettings, type Session, type SessionStatus } from '@oyakata/core'
 import { attentionMarks, noteState, withAttention } from './attention'
 import { setSessionFolders } from './changes'
 import { readJsonKeepingUnreadable, renameInTime, renameSyncInTime, writeFileInPlaceSync } from './fileInPlace'
@@ -43,6 +43,13 @@ let stateNow: unknown = undefined
 /** How long a change waits before it is written, so a burst of changes is written once. */
 const STATE_WRITE_MS = 300
 let stateTimer: ReturnType<typeof setTimeout> | null = null
+let pagesFromBefore: string[] = []
+
+/** The New session pages an earlier run left: a window shows again those with a task typed (see useStateSync.ts). */
+export function newPagesFromBefore(): string[] {
+  appState()
+  return pagesFromBefore
+}
 
 /** The state, read from its file the first time. */
 export function appState(): unknown {
@@ -51,9 +58,9 @@ export function appState(): unknown {
     noteFirstRun(app.getPath('userData'), statePath())
     let read: unknown = null
     try {
-      // New session pages written before are not opened again: nothing was started on them.
       // A file that is not JSON is put aside (not written over by the next save).
-      read = withoutDrafts(readJsonKeepingUnreadable(statePath()))
+      read = readJsonKeepingUnreadable(statePath())
+      pagesFromBefore = draftIds(read)
     } catch {
       // Not readable: none (the page starts afresh, and does not end the host's sessions).
     }

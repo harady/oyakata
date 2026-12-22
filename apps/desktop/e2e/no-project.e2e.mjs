@@ -1,6 +1,7 @@
 // End-to-end check of starting a session with no project: "No project" in the New session page's
 // folder list gives the session a folder of its own (outside the app's data), the sidebar groups
 // such sessions under "No project", and the folder is not offered again among the folders to pick.
+// A page left with a task typed keeps its folder when the app is started again.
 // Drives a build of the app with Playwright, hidden like layout.e2e.mjs. No real agent is started:
 // the command is a small stand-in that stays running.
 //
@@ -53,7 +54,8 @@ const until = async (fn, ms = 20000) => {
 }
 
 const env = { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_SCRATCH_ROOT: scratchRoot }
-const app = await electron.launch({ executablePath: electronPath, args: [appDir], env })
+const launch = () => electron.launch({ executablePath: electronPath, args: [appDir], env })
+let app = await launch()
 const shot = async (name) => {
   const png = await app.evaluate(async ({ BrowserWindow }) => {
     const contents = BrowserWindow.getAllWindows()[0].webContents
@@ -102,6 +104,20 @@ try {
     const names = await titles.allTextContents()
     return names.includes('Claude') && names.includes('Claude 2') && readdirSync(scratchRoot).length === 2
   }))
+
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
+  await again.waitFor()
+  await noProject.click()
+  check('a third page gets a folder too', await until(async () => (await noProject.isChecked()) && readdirSync(scratchRoot).length === 3))
+  await again.getByRole('textbox').first().fill('a short talk')
+  await page.waitForTimeout(1000)
+  await app.close()
+  app = await launch()
+  const restarted = (await app.firstWindow()).locator('.new-page')
+  await restarted.waitFor({ timeout: 40000 })
+  await restarted.page().waitForTimeout(1500)
+  check('started again, the page still has its task and its own folder', (await restarted.getByRole('textbox').first().inputValue()) === 'a short talk' &&
+    (await restarted.getByRole('radio', { name: /^No project/ }).isChecked()) && readdirSync(scratchRoot).length === 3)
 } finally {
   await app.close().catch(() => {})
 }

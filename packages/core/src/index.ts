@@ -66,7 +66,7 @@ export interface Session {
   /**
    * Set while the session is still being set up on the New session page: its
    * agent, folder and options are picked there, and nothing runs yet. Drafts
-   * are not listed in the sidebar and are not kept across restarts.
+   * are not listed in the sidebar. After a restart, only those with a task typed are shown again.
    */
   draft?: true
   /** On the New session page: start in a new worktree of the folder's repository. */
@@ -969,15 +969,22 @@ export function savedState(state: AppState): unknown {
 }
 
 /**
- * The state as read from disk, with no drafts (New session pages): nothing was started on them,
- * and the app opens without them. Only the app's state while it runs has them, which every window
- * shares (see parseState's `drafts`).
+ * The state without the drafts (New session pages) `left` names. The app opens without those an
+ * earlier run left with nothing typed on them; a page's words are in the window's storage, so the
+ * window says which those are.
  */
-export function withoutDrafts(raw: unknown): unknown {
-  if (!raw || typeof raw !== 'object') return raw
-  const s = raw as { sessions?: unknown }
-  if (!Array.isArray(s.sessions) || !s.sessions.some((x) => x && typeof x === 'object' && (x as { draft?: unknown }).draft)) return raw
-  return { ...s, sessions: s.sessions.filter((x) => !(x && typeof x === 'object' && (x as { draft?: unknown }).draft)) }
+export function withoutDrafts(raw: unknown, left: (id: string) => boolean): unknown {
+  const drafts = new Set(draftIds(raw).filter(left))
+  if (!drafts.size) return raw
+  const s = raw as { sessions: { id?: unknown }[] }
+  return { ...s, sessions: s.sessions.filter((x) => !drafts.has(x?.id as string)) }
+}
+
+/** The drafts (New session pages) in a state as saved. */
+export function draftIds(raw: unknown): string[] {
+  const sessions = (raw as { sessions?: unknown } | null | undefined)?.sessions
+  if (!Array.isArray(sessions)) return []
+  return (sessions as ({ id?: unknown; draft?: unknown } | null)[]).flatMap((x) => (x?.draft && typeof x.id === 'string' ? [x.id] : []))
 }
 
 /**

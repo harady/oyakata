@@ -47,7 +47,7 @@ import { useMissingGitHint } from './gitHead'
 import { currentLanguage, t } from './i18n'
 import { useSendWithModifierEnter } from './sendKeyChoice'
 import { MissingAgentNote, useMissingAgent, missingMessage } from './missingAgent'
-import { keepNewSession, keptNewSession, newSessionText, saveNewSessionText } from './newSessionKept'
+import { keepNewSession, keptNewSession, newSessionScratch, newSessionText, saveNewSessionScratch, saveNewSessionText } from './newSessionKept'
 import type { WorktreeList } from '../../shared/api'
 
 export interface DraftWorktreeAttempt {
@@ -129,7 +129,7 @@ export function NewSessionPage(props: {
   const alternateView = primaryView === 'chat' ? 'terminal' : 'chat'
   const viewLabel = (view: SessionView) => view === 'chat' ? t('Start chat') : t('Start in the terminal')
   const shell = session.vendor === 'shell'
-  const [madeScratch, setMadeScratch] = useState(left?.madeScratch)
+  const [madeScratch, setMadeScratch] = useState(() => newSessionScratch(session.id))
   const [makingScratch, setMakingScratch] = useState(false)
   const scratchSelected = !!madeScratch && session.cwd === madeScratch
   // A folder carried over from another session must never be shared.
@@ -184,8 +184,8 @@ export function NewSessionPage(props: {
     if (props.worktreeDraft) setChoice({ name: props.worktreeDraft.name, from: '' })
   }, [props.worktreeDraft])
   useEffect(
-    () => keepNewSession(session.id, { attachments, choice, cwd: session.cwd, worktreeDraft: props.worktreeDraft, madeScratch }),
-    [session.id, attachments, choice, session.cwd, props.worktreeDraft, madeScratch],
+    () => keepNewSession(session.id, { attachments, choice, cwd: session.cwd, worktreeDraft: props.worktreeDraft }),
+    [session.id, attachments, choice, session.cwd, props.worktreeDraft],
   )
   const listPoints = () => {
     if (session.cwd) void window.oyakata.worktreeStartingPoints(session.cwd).then(setPoints)
@@ -282,6 +282,7 @@ export function NewSessionPage(props: {
     setMakingScratch(true)
     void window.oyakata.createScratchFolder().then((p) => {
       setMadeScratch(p)
+      saveNewSessionScratch(session.id, p)
       pickListedFolder(p)
     }).catch(() => undefined).finally(() => setMakingScratch(false))
   }
