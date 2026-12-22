@@ -44,6 +44,7 @@ import {
 import { dropApproval, holdStreamApproval, pendingApprovals, releaseSession } from './approvals'
 import { botOfSession } from './bots'
 import { CodexTasks } from './codexTasks'
+import { givenFoldersOf } from './givenFolders'
 import type { Terminal } from './sessionHost'
 import { sameFolder } from './worktrees'
 import type { CodexFollowUp, CodexFollowUpEdit, CodexReviewResult, CodexTurnDiff } from '../shared/api'
@@ -145,7 +146,7 @@ export interface CodexServerStart {
   version: string
   /** The pointer to the `oyakata` command's guide (see agentGuide.ts), when Codex's settings set no developer instructions. */
   developerInstructions?: string
-  /** Folders it may write in besides its own: a bot's folders (see codexThreadOptions). */
+  /** Folders it may write in besides its own: a bot's folders, or its project's others (see codexThreadOptions). */
   writableRoots?: string[]
 }
 
@@ -890,7 +891,7 @@ function startTurn(
 export function codexServerSetTurnOptions(sessionId: string, overrides: Record<string, unknown>): boolean {
   const s = sessions.get(sessionId)
   if (!s) return false
-  s.nextTurn = { ...s.nextTurn, ...withCodexWritableRoots(overrides, botOfSession(sessionId)?.projects ?? []) }
+  s.nextTurn = { ...s.nextTurn, ...withCodexWritableRoots(overrides, [...(botOfSession(sessionId)?.projects ?? []), ...givenFoldersOf(sessionId)]) }
   const next = overridePermission(overrides)
   if (next) {
     s.reportPermissions({ codexNextPermission: next })

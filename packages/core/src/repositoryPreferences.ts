@@ -2,7 +2,7 @@ import type { AppState, Session } from './index.ts'
 import { mergeMethodOf, type MergeMethod } from './pullRequests.ts'
 import { projectKey } from './projects.ts'
 import type { AppSettings } from './settings.ts'
-import { cleanStartingPoint, projectFolder } from './worktrees.ts'
+import { cleanStartingPoint, isFolderIn, projectFolder } from './worktrees.ts'
 import { cleanLaunchOptions, type LaunchOptions } from './launch.ts'
 import type { VendorId } from './vendors.ts'
 
@@ -25,6 +25,8 @@ export interface RepositoryPreference {
   launch?: Partial<Record<VendorId, LaunchOptions>>
   /** Its sessions send no notification, sound or phone alert; their unread marks stay. */
   muted?: true
+  /** Other folders its agents may read and change too (see projectFolders.ts). */
+  folders?: string[]
 }
 
 /** What a mark written in letters shows: the first two characters, or the emoji it starts with. */
@@ -39,6 +41,27 @@ export function cleanBadgeText(raw: unknown): string | undefined {
 /** Whether a mark's text is an emoji, which has its own colors. */
 export function isEmojiText(text: string): boolean {
   return /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3]/u.test(text)
+}
+
+/** How many folders a project may have beside its own. */
+export const PROJECT_FOLDERS_MAX = 16
+
+/** Whether a folder can be one of a project's: a full path on this computer. */
+export function usableProjectFolder(folder: unknown): folder is string {
+  return typeof folder === 'string' && folder === folder.trim() && folder.length <= 1024 && !/[\0\r\n]/.test(folder) && /^(?:\/(?![\\/])|[A-Za-z]:[\\/])/.test(folder)
+}
+
+/** A project's other folders as saved: usable ones, each once, without the project's own. */
+export function cleanProjectFolders(raw: unknown, own?: string): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  const out: string[] = []
+  const same = (a: string, b: string) => isFolderIn(a, b) && isFolderIn(b, a)
+  for (const folder of raw) {
+    if (!usableProjectFolder(folder) || (own && same(folder, own)) || out.some((f) => same(f, folder))) continue
+    out.push(folder)
+    if (out.length === PROJECT_FOLDERS_MAX) break
+  }
+  return out.length ? out : undefined
 }
 
 function cleanProjectLaunch(raw: unknown): RepositoryPreference['launch'] {
@@ -65,7 +88,8 @@ function cleanPreference(raw: unknown): RepositoryPreference | undefined {
   const agent = typeof r.agent === 'string' && /^[\w.-]{1,64}$/.test(r.agent) ? (r.agent as VendorId) : undefined
   const launch = cleanProjectLaunch(r.launch)
   const muted = r.muted === true
-  if (!base && !badge && !mergeMethod && !agent && !launch && !muted) return undefined
+  const folders = cleanProjectFolders(r.folders, r.folder)
+  if (!base && !badge && !mergeMethod && !agent && !launch && !muted && !folders) return undefined
   return {
     folder: r.folder,
     ...(base ? { base } : {}),
@@ -74,6 +98,7 @@ function cleanPreference(raw: unknown): RepositoryPreference | undefined {
     ...(agent ? { agent } : {}),
     ...(launch ? { launch } : {}),
     ...(muted ? { muted } : {}),
+    ...(folders ? { folders } : {}),
   }
 }
 

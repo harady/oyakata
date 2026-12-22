@@ -5,10 +5,10 @@
 // The branch is read when useGitHead reads it, and again when the pane gets the focus.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
-import { folderName } from '@oyakata/core'
+import { folderName, type FolderLeftOutWhy } from '@oyakata/core'
 import type { SessionWorktree } from '@oyakata/core'
 import { BranchIcon } from './agentMark'
-import { MenuItem, MenuList, menuKeys } from './agents'
+import { MenuItem, MenuList, menuKeys, useAgentInfo } from './agents'
 import { MenuSub } from './menuSub'
 import { openFileWith } from './files'
 import { headDetail, headLabel, useGitHead } from './gitHead'
@@ -20,16 +20,22 @@ import { revealLabel } from './terminalSearch'
 export const ADD_FOLDER_EVENT = 'oyakata:add-working-folder'
 export type AddFolderRequest = { sessionId: string; offer: (run: () => void) => void }
 
-type Chip = 'folder' | 'worktree' | 'local' | 'branch'
+type Chip = 'folder' | 'folders' | 'worktree' | 'local' | 'branch'
 type Action = { label: string; run: () => void }
-/** A line of a menu, or a rule between its groups. */
-type Entry = Action | 'sep'
+/** A line of a menu, one that only says something, or a rule between its groups. */
+type Entry = Action | { note: string } | 'sep'
 type Open = {
   chip: Chip
   from: HTMLElement
   entries: Entry[]
   /** The branch menu's list of branches to ask the agent to switch to, with the one checked out now. */
   switching?: { current: string | undefined; ask: (branch: string) => void }
+}
+
+const LEFT_OUT: Record<FolderLeftOutWhy, string> = {
+  missing: '{folder} is not there, so the agent was not given it.',
+  untrusted: 'You have not trusted {folder}, so the agent was not given it. Add it again in Settings → New sessions.',
+  unsupported: '{folder}: this agent cannot be given other folders here.',
 }
 
 /** Groups of lines, with a rule between those that have any. */
@@ -65,6 +71,8 @@ export function PaneLocation(props: {
     }
   }, [folder])
   const tree = head && found?.folder === folder ? found.tree : undefined
+  // The other folders of its project, as the running agent was started with them.
+  const others = useAgentInfo(props.sessionId)?.folders
 
   const [open, setOpen] = useState<Open | null>(null)
   // Counts what was asked for, so an answer that comes late opens nothing.
@@ -100,6 +108,11 @@ export function PaneLocation(props: {
         [reveal[1]!, ...add],
         props.onOpenShell ? [{ label: t('Open in terminal pane'), run: props.onOpenShell }] : [],
       ])
+    } else if (chip === 'folders' && others) {
+      entries = [
+        ...others.given.map((path) => ({ label: folderName(path), run: folderActions(path)[0]!.run })),
+        ...others.leftOut.map(({ path, why }) => ({ note: t(LEFT_OUT[why], { folder: folderName(path) }) })),
+      ]
     } else if (chip === 'worktree' && tree) {
       entries = folderActions(tree.path)
     } else if (chip === 'local') {
@@ -146,6 +159,12 @@ export function PaneLocation(props: {
     <>
       <div className="pane-location">
         {chip('folder', 'loc-folder', folder, props.label ?? folderName(tree ? tree.root : folder))}
+        {others && others.given.length + others.leftOut.length > 0 && chip(
+          'folders',
+          'loc-kind',
+          [...others.given, ...others.leftOut.map((f) => f.path)].join('\n'),
+          `+${others.given.length}${others.leftOut.length ? ` · ${t('{n} not given', { n: others.leftOut.length })}` : ''}`,
+        )}
         {tree !== undefined && (tree
           ? chip('worktree', 'loc-tree', tree.path, `${t('Worktree')} ${folderName(tree.path)}`)
           : chip('local', 'loc-kind', undefined, t('Local')))}
@@ -189,6 +208,7 @@ function ChipMenu(props: { open: Open; folder: string; onClose: () => void }) {
         )}
         {open.entries.map((entry, i) => entry === 'sep'
           ? <div key={`sep${i}`} className="menu-sep" role="separator" />
+          : 'note' in entry ? <p key={entry.note} className="menu-note">{entry.note}</p>
           : <MenuItem key={entry.label} label={entry.label} onPick={() => { onClose(); entry.run() }} />)}
       </MenuList>
     </div>

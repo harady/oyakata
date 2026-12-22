@@ -13,6 +13,7 @@ import {
   shellLaunch,
   windowsShellPreset,
   trustFolder,
+  otherProjectFolders,
   type WindowsShellPreset,
   quickCommandsFor,
   setQuickCommand,
@@ -1197,6 +1198,7 @@ export function App() {
     worktreeAttempts,
     worktreeDraft,
     defaultSessionAgent: defaultVendor(state.settings),
+    otherFoldersOf: (folder: string) => otherProjectFolders(state.settings, { cwd: folder }),
     onDraftVendor: (session: Session, vendor: VendorId) =>
       update((s) => updateDraft(s, session.id, { vendor, launch: newSessionDefaults(s.settings, vendor, session.cwd) })),
     onSetDefaultAgent: (vendor: VendorId) => update((s) => updateSettings(s, { defaultVendor: vendor })),

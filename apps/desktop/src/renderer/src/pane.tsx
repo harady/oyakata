@@ -90,6 +90,8 @@ type PaneProps = {
   onNewShellDraft: (paneId: string) => void
   defaultSessionView: (vendor: VendorId) => SessionView
   defaultSessionAgent: VendorId
+  /** The other folders of the project a folder is (see core's projectFolders.ts). */
+  otherFoldersOf: (folder: string) => string[]
   worktreeAttempts: ReadonlyMap<string, DraftWorktreeAttempt>
   worktreeDraft?: { id: string; name: string }
   onDraftVendor: (session: Session, vendor: VendorId) => void
@@ -192,7 +194,7 @@ type PaneProps = {
 }
 
 /** What a pane needs for the New session page. */
-type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftAccount' | 'accountsFor' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel' | 'onDraftSetup' | 'onNewBot' | 'worktreeAttempts' | 'worktreeDraft'>
+type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'otherFoldersOf' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftAccount' | 'accountsFor' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel' | 'onDraftSetup' | 'onNewBot' | 'worktreeAttempts' | 'worktreeDraft'>
 
 /** A split lays its children out with draggable borders between them; a pane shows a session. */
 export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: boolean }) {
@@ -1083,6 +1085,7 @@ export function Pane(props: {
               defaultView={props.draft.defaultSessionView}
               defaultAgent={props.draft.defaultSessionAgent}
               folders={props.draft.folders}
+              otherFoldersOf={props.draft.otherFoldersOf}
               commandFor={props.commandFor}
               shownFor={props.shownFor}
               onPickVendor={(vendor) => props.draft.onDraftVendor(session, vendor)}
