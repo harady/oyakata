@@ -6,6 +6,8 @@
 #   gh workflow run agent-cli-check.yml -f agent=opencode
 #   gh workflow run agent-cli-check.yml -f agent=copilot -f os=windows-latest
 #
+#   gh workflow run agent-cli-check.yml -f agent=opencode -f talk=true    one message, with its free models
+#
 # The answers are in the run's summary, and as a JSON file among its artifacts. To check a new agent,
 # add how it installs and its ACP command to scripts/acp-cli-check.mjs and to the list below.
 name: Agent CLI check
@@ -22,6 +24,10 @@ on:
         type: choice
         default: ubuntu-latest
         options: [ubuntu-latest, windows-latest, macos-latest]
+      talk:
+        description: 'Also send one message, where a session opens with no sign-in (OpenCode free models)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -47,7 +53,8 @@ jobs:
         shell: bash
         env:
           AGENT: ${{ inputs.agent }}
-        run: node scripts/acp-cli-check.mjs "$AGENT" --install --out "acp-check-$AGENT.json"
+          TALK: ${{ inputs.talk && '--talk' || '' }}
+        run: node scripts/acp-cli-check.mjs "$AGENT" --install $TALK --out "acp-check-$AGENT.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:

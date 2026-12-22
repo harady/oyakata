@@ -6,7 +6,10 @@
 // Run by the "Agent CLI check" workflow on a GitHub runner, started by hand. Not on your own
 // computer: it installs the CLI where it runs.
 //
-//   node scripts/acp-cli-check.mjs <agent> [--install] [--out report.json]
+// With --talk, an agent that opens a session unsigned (OpenCode, with its free models) is also sent one
+// message, and its reply is written down: a whole turn of a real conversation, with no key.
+//
+//   node scripts/acp-cli-check.mjs <agent> [--install] [--talk] [--out report.json]
 
 import { spawn, spawnSync } from 'node:child_process'
 import { appendFileSync, mkdtempSync, writeFileSync } from 'node:fs'
@@ -34,7 +37,7 @@ const AGENTS = {
 const [agent, ...rest] = process.argv.slice(2)
 const spec = AGENTS[agent]
 if (!spec) {
-  console.error(`Usage: node scripts/acp-cli-check.mjs <${Object.keys(AGENTS).join('|')}> [--install] [--out file]`)
+  console.error(`Usage: node scripts/acp-cli-check.mjs <${Object.keys(AGENTS).join('|')}> [--install] [--talk] [--out file]`)
   process.exit(2)
 }
 const outFile = rest.includes('--out') ? rest[rest.indexOf('--out') + 1] : null
@@ -82,6 +85,8 @@ child.on('error', (err) => { ended = { error: err.message } })
 
 const waiting = new Map()
 let updates = 0
+const kinds = {}
+let reply = ''
 let buffer = ''
 child.stdout.on('data', (d) => {
   buffer += d
@@ -98,7 +103,14 @@ child.stdout.on('data', (d) => {
     } else if (message.method && message.id !== undefined) {
       // The agent asks something of the app (a permission, a file): the check offers nothing.
       child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: message.id, error: { code: -32601, message: 'Not offered by this check' } }) + '\n')
-    } else if (message.method) updates++
+    } else if (message.method) {
+      updates++
+      const update = message.params?.update
+      if (message.method === 'session/update' && update?.sessionUpdate) {
+        kinds[update.sessionUpdate] = (kinds[update.sessionUpdate] ?? 0) + 1
+        if (update.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text') reply += update.content.text
+      }
+    }
   }
 })
 let nextId = 0
@@ -127,6 +139,13 @@ if (!hello.timeout && !hello.error) {
   }))
   // A sign-in asked for: what the app would say to the user.
   if (opened.error) report.appSays = acpSignInWords(agent) ?? null
+  // One turn of a conversation, where the session opened with no sign-in.
+  if (rest.includes('--talk') && opened.result?.sessionId) {
+    const asked = 'Reply with exactly one word: pong'
+    const t = Date.now()
+    const turn = await ask('session/prompt', { sessionId: opened.result.sessionId, prompt: [{ type: 'text', text: asked }] }, 240_000)
+    report.talk = { asked, ...answer(turn, (r) => ({ stopReason: r.stopReason })), seconds: Math.round((Date.now() - t) / 100) / 10, reply: reply.trim().slice(0, 500), updates: kinds }
+  }
 }
 report.updates = updates
 finish()
@@ -176,6 +195,12 @@ function summary(r) {
     s += row('Config options', JSON.stringify(r.sessionNew.configOptions ?? []))
   }
   if ('appSays' in r) s += row('The app says', r.appSays ?? 'nothing of its own for this agent')
+  if (r.talk) {
+    s += row('Asked', r.talk.asked)
+    s += row('Turn', r.talk.error || r.talk.timeout ? said(r.talk) : `${r.talk.stopReason} in ${r.talk.seconds} s`)
+    s += row('Reply', r.talk.reply || '(none)')
+    s += row('Updates', JSON.stringify(r.talk.updates))
+  }
   if (r.stderrTail) s += `\n<details><summary>Its error output</summary>\n\n\`\`\`\n${r.stderrTail}\n\`\`\`\n</details>\n`
   return s + '\n'
 }
