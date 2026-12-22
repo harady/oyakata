@@ -93,6 +93,14 @@ async function setLook(note: PageNote, name: AdjustName, value: string): Promise
   if (!was?.base) return
   const got = adjustValuesOf(await runAdjust(note, 'set', name, value))
   if (!adjusts.has(note.id)) return
+  if (got && got !== 'busy' && adjustChanges(was.base, got).length === 0) {
+    // Back to every look it had: the part is let go as it was, for another note to adjust.
+    await runAdjust(note, 'reset')
+    if (!adjusts.has(note.id)) return
+    adjusts.set(note.id, { ...was, now: was.base, problem: null })
+    changed()
+    return
+  }
   adjusts.set(note.id, got && got !== 'busy' ? { ...was, now: got, problem: null } : { ...was, problem: got === 'busy' ? 'busy' : 'missing' })
   changed()
 }
