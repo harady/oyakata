@@ -3,7 +3,7 @@
 // in a file of the app's own, so the next time only what is new is read.
 
 import { readFile, rename, writeFile } from 'node:fs/promises'
-import { parentPort } from 'node:worker_threads'
+import { parentPort, threadId } from 'node:worker_threads'
 import {
   emptyUsageCache,
   listUsageRecords,
@@ -40,7 +40,9 @@ async function load(path: string): Promise<UsageReadCache> {
 
 async function save(): Promise<void> {
   if (!cache || !file) return
-  const part = file + '.part'
+  // A file of its own: a worker still writing down its counts after the breakdown closed and opened
+  // again does not write into the same one as the next.
+  const part = `${file}.${threadId}.part`
   await writeFile(part, JSON.stringify(tidyUsageCache(cache, Date.now())), { mode: 0o600 })
   await rename(part, file)
 }
