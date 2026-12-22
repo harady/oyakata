@@ -385,6 +385,22 @@ export function fullestWindow(usage: VendorUsage, now: number): UsageWindow | nu
   return best
 }
 
+/**
+ * What the bar shows of Antigravity: the fuller of the Gemini windows (week, 5h), which is what its
+ * users mostly spend. The fullest window of the other groups (Claude/GPT) is added next to it only
+ * once it is past normal, so a quiet one does not hide Gemini. With no Gemini window readable, the
+ * fullest window of all, as for other vendors. The list that opens shows every window.
+ */
+export function antigravityBarWindows(usage: VendorUsage, now: number): UsageWindow[] {
+  const all = currentWindows(usage, now)
+  const isGemini = (w: UsageWindow) => w.label.startsWith('Gemini')
+  const fullest = (list: UsageWindow[]) => list.reduce<UsageWindow | null>((best, w) => (!best || w.usedPercent > best.usedPercent ? w : best), null)
+  const gemini = fullest(all.filter(isGemini))
+  if (!gemini) return all.length ? [fullest(all)!] : []
+  const other = fullest(all.filter((w) => !isGemini(w)))
+  return other && usageLevel(other.usedPercent) !== 'normal' ? [gemini, other] : [gemini]
+}
+
 export type UsageLevel = 'normal' | 'warn' | 'high'
 
 export function usageLevel(percent: number): UsageLevel {
