@@ -113,6 +113,8 @@ export function NewSessionPage(props: {
         return next
       })
       setCheckedAgain((c) => ({ ...c, [vendor]: (c[vendor] ?? 0) + 1 }))
+      // The agent may be one of those listed as not installed: the list is looked at again too.
+      findExtrasAgain()
     }
   }
   // As it was left, when another tab was shown in its place meanwhile.
@@ -291,7 +293,7 @@ export function NewSessionPage(props: {
     props.onPickFolder(p)
     setFolderQuery('')
   })
-  const foundExtras = useFoundExtras(props.commandFor)
+  const { found: foundExtras, again: findExtrasAgain } = useFoundExtras(props.commandFor)
   const missingExtras = foundExtras ? allVendors().filter((v) => v.extra && !foundExtras.has(v.id) && v.id !== session.vendor) : []
 
   if (attempt?.creating) {
@@ -336,12 +338,14 @@ export function NewSessionPage(props: {
                 <summary>{t('Other agents')}</summary>
                 <ul>
                   {missingExtras.map((v) => (
-                    <li key={v.id} className="pick-item agent missing" title={t('Runs {command}', { command: props.commandFor(v.id) })}>
-                      <AgentMark vendor={v.id} size={16} />
-                      <span className="pi-text">
-                        <span className="pi-label">{v.label}</span>
-                      </span>
-                      <span className="pi-hint">{t('Not installed')}</span>
+                    <li key={v.id}>
+                      <button type="button" className="pick-item agent missing" title={t('Runs {command}', { command: props.commandFor(v.id) })} onClick={() => props.onPickVendor(v.id)}>
+                        <AgentMark vendor={v.id} size={16} />
+                        <span className="pi-text">
+                          <span className="pi-label">{v.label}</span>
+                        </span>
+                        <span className="pi-hint">{t('Not installed')}</span>
+                      </button>
                     </li>
                   ))}
                 </ul>
@@ -754,14 +758,17 @@ function PullRequestChoice(props: { folder: string | undefined; text: string; on
  * The other well-known agents whose program is here (by the command each starts with), looked
  * for all at once; null until known.
  */
-function useFoundExtras(commandFor: (vendor: VendorId) => string): ReadonlySet<VendorId> | null {
+function useFoundExtras(commandFor: (vendor: VendorId) => string): { found: ReadonlySet<VendorId> | null; again: () => void } {
   const extras = allVendors().filter((v) => v.extra)
   const key = extras.map((v) => commandFor(v.id)).join('\n')
   const [found, setFound] = useState<ReadonlySet<VendorId> | null>(null)
+  const [rounds, setRounds] = useState(0)
+  const asked = useRef(0)
   useEffect(() => {
     let live = true
     const commands = key.split('\n')
-    void window.oyakata.findAgents(commands).then((names) => {
+    // The first look may use what was found before; a look asked for again does not.
+    void window.oyakata.findAgents(commands, rounds > 0).then((names) => {
       if (!live) return
       const first = (c: string) => c.trim().split(/\s+/)[0] ?? ''
       setFound(new Set(allVendors().filter((v) => v.extra).filter((_, i) => names.includes(first(commands[i]!))).map((v) => v.id)))
@@ -769,8 +776,21 @@ function useFoundExtras(commandFor: (vendor: VendorId) => string): ReadonlySet<V
     return () => {
       live = false
     }
-  }, [key])
-  return found
+  }, [key, rounds])
+  const again = useCallback(() => {
+    asked.current = Date.now()
+    setRounds((n) => n + 1)
+  }, [])
+  // Coming back to the app (from a terminal where something was installed) looks again, not more than every ten seconds.
+  useEffect(() => {
+    const onFocus = () => {
+      if (Date.now() - asked.current < 10_000) return
+      again()
+    }
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [again])
+  return { found, again }
 }
 
 function DefaultAgentMenu(props: { anchor: HTMLButtonElement; onClose: () => void; onPick: () => void }) {

@@ -10,7 +10,7 @@ How much Oyakata can show for an agent depends on the agent. There are three lev
 | **Chat or terminal** | The session starts in a terminal, or as a chat with no terminal, using the agent's own protocol for editors (the Agent Client Protocol). In chat, the agent reports its status. In a terminal, Oyakata reads Grok Build's conversation record and estimates the other agents' status from output. Grok Build and Antigravity also report subscription usage. What a restart continues depends on the agent. |
 | **Terminal only** | The session runs in a terminal. Its status is a guess from the terminal output (**Working** after you press Enter, **Done** once the output stops for a few seconds), a restart does not continue the conversation, and there is no chat view or model options. |
 
-GitHub Copilot CLI, OpenCode and the programs in the third level are offered in the new session list once found on this computer, unless you cleared **Show on the New session page** for it in **Settings → Agents**. One that is not found is listed under **Other agents** there as **Not installed**.
+GitHub Copilot CLI, OpenCode and the programs in the third level are offered in the new session list once found on this computer, unless you cleared **Show on the New session page** for it in **Settings → Agents**. One that is not found is listed under **Other agents** there as **Not installed**. Choose it to see its setup guide and, where its maker publishes a one-line installer, an **Install** button that types the command in a terminal for you to run; **Check again** finds it once installed, with no restart.
 
 ## The agents
 

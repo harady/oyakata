@@ -73,6 +73,7 @@ export function readShellEnv(shell: string, execPath: string, timeoutMs = SHELL_
 }
 
 let taken: Promise<boolean> | null = null
+let renewing: Promise<void> | null = null
 
 /** The shell's folders first, then those of `current` it does not have, each once. */
 export function mergePath(shell: string, current: string | undefined, delimiter = ':'): string {
@@ -84,6 +85,26 @@ export function mergePath(shell: string, current: string | undefined, delimiter 
     out.push(dir)
   }
   return out.join(delimiter)
+}
+
+/**
+ * Reads the person's shell's PATH again and adds the folders it has now: a program installed since
+ * the app started may be in one (an installer adds its folder to the shell's startup file). Not on
+ * Windows (see windowsPath.ts), nor when the first reading was not made.
+ */
+export function renewLoginShellPath(): Promise<void> {
+  if (!taken || process.platform === 'win32') return Promise.resolve()
+  renewing ??= (async () => {
+    try {
+      if (!(await taken)) return
+      const shell = process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash')
+      const env = await readShellEnv(shell, process.execPath)
+      if (env?.PATH) process.env.PATH = mergePath(env.PATH, process.env.PATH)
+    } finally {
+      renewing = null
+    }
+  })()
+  return renewing
 }
 
 /**

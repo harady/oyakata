@@ -10,7 +10,7 @@
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 
@@ -21,6 +21,9 @@ mkdirSync(shotsDir, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const work = join(userData, 'work')
 mkdirSync(work)
+// A folder on the PATH the app starts with, empty at first: a program put there later is one "installed since".
+const bin = join(userData, 'bin')
+mkdirSync(bin)
 // A stand-in for GitHub Copilot: it says it is ready, and repeats what it is given. It reads as a
 // plain program does, not in raw mode, so on Linux and macOS the terminal hands it Enter as \n.
 const fake = join(userData, 'fake-copilot.mjs')
@@ -45,7 +48,7 @@ const check = (name, ok, detail = '') => {
   if (!ok) failed++
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
 }
-const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH ?? ''}`, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
 const page = await app.firstWindow()
 const shot = async (name) => {
   const b64 = await app.evaluate(async ({ BrowserWindow }) => {
@@ -75,6 +78,24 @@ try {
   check('each saying it is not installed', (await muse.count()) === 1 && (await muse.textContent()).includes('Not installed'))
   check('and not offered to start', (await others.getByRole('radio').count()) === 0 && (await agents.getByRole('radio', { name: /Muse Code/ }).count()) === 0)
   await shot('agents-1-new-session.png')
+
+  // A row under Other agents can be chosen: it says the program is not installed here, and once it is, Check again finds it.
+  await muse.getByRole('button').click()
+  const next = draft.locator('.agent-next')
+  check('choosing one says it is not installed here', await next.getByText('Muse Code is not installed here.').waitFor({ timeout: 20000 }).then(() => true, () => false))
+  check('and offers to look again', await next.getByRole('button', { name: 'Check again' }).isVisible())
+  writeFileSync(join(bin, 'muse.cmd'), '@echo off\r\n')
+  writeFileSync(join(bin, 'muse'), '#!/bin/sh\n', { mode: 0o755 })
+  await next.getByRole('button', { name: 'Check again' }).click()
+  check('installed since, it is found at once, not left as not installed', await agents.getByRole('radio', { name: /Muse Code/ }).waitFor({ timeout: 20000 }).then(() => true, () => false))
+  check('with no note that it is missing', await next.getByText('is not installed here.').count() === 0)
+  await shot('agents-1b-other-agent-chosen.png')
+  // One with an official install line and guide: choosing it offers both (the button only types the command).
+  const aider = others.locator('li', { hasText: 'Aider' })
+  if (!(await aider.isVisible())) await others.locator('summary').click()
+  await aider.getByRole('button').click()
+  check('an agent with an official install line offers Install and its Setup guide', await next.getByRole('button', { name: 'Install' }).waitFor({ timeout: 20000 }).then(() => true, () => false) && (await next.getByRole('link', { name: 'Setup guide' }).isVisible()))
+  await copilot.click()
 
   // Started, it runs in a terminal and is given the first message.
   await copilot.click()
