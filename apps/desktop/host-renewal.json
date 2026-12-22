@@ -1,7 +1,7 @@
 {
   "renewal": 2,
-  "why": "The host reads only 'session send' with the shared command parser; the new 'pr' command is answered by the app, so a running host needs nothing from it.",
-  "script": "b43353ad1e019ec9",
+  "why": "The chat reducer drops the guide note from replayed messages; the host behaves the same, so the number stays",
+  "script": "238d55974fc96539",
   "terminalLibrary": "1.1.0, patch 18151dfd08c5191c, Windows part npm:node-pty@1.2.0-beta.13",
   "electron": "45.6.1"
 }
