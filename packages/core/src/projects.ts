@@ -4,6 +4,8 @@
 import type { AppState, Session } from './index.ts'
 import { needsAttention, STATUS_LABEL, type SessionStatus } from './status.ts'
 import { projectFolder } from './worktrees.ts'
+import { isHere, parsePlace } from './place.ts'
+import { isDrivePath } from './terminalLinks.ts'
 
 export type GroupBy = 'folder' | 'status' | 'date' | 'none'
 export type SortBy = 'updated' | 'created' | 'name'
@@ -73,10 +75,16 @@ export interface SessionGroup {
   sessions: Session[]
 }
 
-/** A folder path reduced to a key: separators unified, trailing ones dropped, case folded on Windows and macOS. */
+/**
+ * A folder path reduced to a key: separators unified, trailing ones dropped, case folded on Windows
+ * and macOS. A folder on another machine (see place.ts) is folded as that machine's disks are, not
+ * this computer's: one with a drive letter is on Windows, and any other on Linux, which does not.
+ */
 export function projectKey(path: string, platform: string): string {
   const unified = path.replace(/\\/g, '/').replace(/\/+$/, '') || '/'
-  return platform === 'win32' || platform === 'darwin' ? unified.toLowerCase() : unified
+  const remote = isHere(path) ? null : parsePlace(path)
+  const folds = remote ? isDrivePath(remote.path) : platform === 'win32' || platform === 'darwin'
+  return folds ? unified.toLowerCase() : unified
 }
 
 /** Where each project-less session gets a folder of its own: <home>/Oyakata/scratch/<name>, outside the app's own data. */
