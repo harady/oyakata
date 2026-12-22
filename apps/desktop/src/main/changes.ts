@@ -438,6 +438,15 @@ function describeNewFile(path: string, text: string | null): BranchFile {
   return file
 }
 
+/** The branch checked out in a folder; undefined when HEAD is detached or it is in no repository. */
+export async function checkedOutBranch(folder: unknown): Promise<string | undefined> {
+  if (!folderOk(folder)) return undefined
+  const repo = await repoOf(folder)
+  if (!repo) return undefined
+  const ref = await gitIn(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD'], 10_000)
+  return ref.ok ? ref.out.trim() : undefined
+}
+
 /** The changes of a session's folder. None outside git, or when git cannot tell. */
 export async function branchChanges(folder: unknown, scope?: unknown, comparison?: unknown): Promise<BranchChanges> {
   if (!folderOk(folder)) return NONE

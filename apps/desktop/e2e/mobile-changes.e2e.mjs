@@ -165,6 +165,19 @@ try {
   }, 30_000), (await list.innerText()).replace(/\s+/g, ' ').slice(0, 300))
   check('those not passed are named, the failed one a link to its page', (await pr.locator('li').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim()).join(' | ') === '✕ screen checks | ● unit tests' && (await pr.getByRole('link', { name: 'screen checks' }).getAttribute('href')) === 'https://github.com/example/web/actions/runs/1/job/2')
   check('nothing to merge or run again', (await pr.getByRole('button').count()) === 0)
+  // Switched to another branch, or to none, the folder is not the pull request's any more.
+  const refreshed = async (gone) => until(async () => {
+    await list.getByRole('button', { name: 'Refresh' }).click()
+    return ((await pr.count()) === 0) === gone
+  })
+  git('switch', '-q', '-c', 'feature/other')
+  check('on another branch its checks are not shown', await refreshed(true))
+  git('switch', '-q', 'feature/page')
+  check('back on it they are', await refreshed(false))
+  git('switch', '-q', '--detach')
+  check('nor with no branch checked out', await refreshed(true))
+  git('switch', '-q', 'feature/page')
+  await refreshed(false)
   check('no file’s diff is asked for yet', asked.every((a) => a === '(list)'), asked.join())
   await shot('mobile-changes-2-files.png')
 

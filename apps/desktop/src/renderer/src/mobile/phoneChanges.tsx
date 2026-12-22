@@ -150,6 +150,12 @@ export function PhoneChanges(props: { session: MobileSession }) {
 
 /** The pull request's checks as the computer last saw them; each not passed opens its page on GitHub. */
 function Checks({ checks }: { checks: MobileChecks }) {
+  // How long ago they were read goes on while the screen stays open.
+  const [, setTick] = useState(0)
+  useEffect(() => {
+    const timer = setInterval(() => setTick((n) => n + 1), 30_000)
+    return () => clearInterval(timer)
+  }, [])
   const summary = ([
     [checks.failed, '{n} failed'],
     [checks.running, '{n} running'],
