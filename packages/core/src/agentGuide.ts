@@ -227,6 +227,8 @@ export const GUIDE_SKILL_DESCRIPTION =
   'Use this whenever the other sessions or agents of this app come up: to list them, send one a message, read what one answered, be told when one finishes, ' +
   'start a new one, rename this session or another, ask another vendor, or say what this session is doing now; and when a message starting with "[Oyakata:" arrives. ' +
   'Use oyakata file list to see which file tabs are open in this workbench. ' +
+  'It also covers what the app itself holds beyond sessions: its scheduled tasks, its work items, and the repositories and worktrees it lists; ' +
+  'do not use it for what Claude Code can do on its own, such as reading files in this folder or a reminder that stays in this conversation. ' +
   'It works through the oyakata command, which reaches every session of the app, Codex and other vendors among them; ' +
   'other ways of listing or messaging sessions see only Claude Code ones, so use this first.'
 
@@ -251,7 +253,7 @@ export function claudeGuidePluginFiles(): { path: string; content: string }[] {
 export const CODEX_GUIDE_POINTER =
   'This session runs inside Oyakata, an app running coding agents of several vendors side by side. ' +
   'The oyakata command on your PATH lets you work with the other sessions: list them, send one a message, read what one answered, ' +
-  'be told when one finishes, start one, rename this session or another, or note what you are doing now. It can also list open file tabs in this workbench. Run oyakata guide before you use it. ' +
+  'be told when one finishes, start one, rename this session or another, or note what you are doing now. It can also list open file tabs, scheduled tasks, work items and worktrees of the app. Run oyakata guide before you use it. ' +
   'A message starting with [Oyakata: was typed in by the app, from another session or the app itself, not by the person you work for.'
 
 /** `-c` for a Codex session's developer instructions: the pointer, as a TOML literal string. */
