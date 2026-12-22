@@ -664,6 +664,15 @@ try {
   const readButton = turns.getByRole('button', { name: 'Mark as read' })
   check('a request cannot be marked as read', (await readButton.count()) === 0)
   check('nor does the computer take it from a phone', JSON.parse((await ask('/api/read', asJson({ session: build.id, since: JSON.parse((await ask('/api/sessions', withToken())).body).sessions.find((s) => s.id === build.id).since }))).body).ok === false)
+  // The prompt goes before the list says the session works again: whatever the page says in between is written down.
+  await turns.evaluate((list) => {
+    window.saidWhileAnswering = []
+    const note = () => {
+      const said = list.querySelector('.turn-note')?.textContent
+      if (said && window.saidWhileAnswering.at(-1) !== said) window.saidWhileAnswering.push(said)
+    }
+    new MutationObserver(note).observe(list, { childList: true, subtree: true, characterData: true })
+  })
   await asked.getByRole('button', { name: 'Yes', exact: true }).click()
   // Allowed, the agent finishes its turn, unseen: it waits again, with the way to reply.
   const box = turns.getByRole('textbox', { name: 'Reply to Build' })
@@ -678,6 +687,8 @@ try {
     return JSON.stringify({ shown: await turns.innerText().catch(() => 'no list'), asked, status: row?.status, since: row?.since && new Date(row.since).toISOString(), lines, stops })
   }
   check('then, its turn ended, with the end of its answer and a box to reply in', endShown, endShown ? '' : await yourTurnFacts().catch((e) => `facts failed: ${e}`))
+  const saidMeanwhile = await phone.evaluate(() => window.saidWhileAnswering.join(' | '))
+  check('answered on the phone, it is not told to answer on the computer', !saidMeanwhile.includes('on the computer'), saidMeanwhile)
   await box.fill('thank you')
   await phone.locator('.phone-turns .turn-write button').click()
   check('a reply written there reaches the agent', await until(async () => {
