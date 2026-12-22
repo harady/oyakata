@@ -1,0 +1,39 @@
+{
+  "tasks": [
+    {
+      "id": "task-daily",
+      "name": "Daily check",
+      "enabled": true,
+      "schedule": {
+        "kind": "daily",
+        "hour": 9,
+        "minute": 30
+      },
+      "vendor": "claude",
+      "cwd": "/data/repo",
+      "prompt": "Check the repository.",
+      "worktree": true,
+      "createdAt": 1797966786696
+    },
+    {
+      "id": "task-hourly",
+      "name": "Hourly shell",
+      "enabled": false,
+      "schedule": {
+        "kind": "hourly",
+        "minute": 15
+      },
+      "vendor": "shell",
+      "cwd": "/data/work",
+      "prompt": "echo hello",
+      "background": true,
+      "createdAt": 1797966786696
+    }
+  ],
+  "runs": {},
+  "checkedAt": {
+    "task-daily": 1797966789212,
+    "task-hourly": 1797966789220
+  },
+  "waiting": {}
+}
