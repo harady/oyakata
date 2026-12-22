@@ -246,9 +246,10 @@ async function pushKeysNow(): Promise<{ publicKey: string; privateKey: string }>
   if (pushKeys) return pushKeys
   const made = await newVapidKeys()
   pushKeys ??= made
+  // One that could not be read is not written over.
+  if (isUnread(pushKeysFile)) return pushKeys
   try {
     mkdirSync(dirname(pushKeysFile), { recursive: true })
-    if (isUnread(pushKeysFile)) return
     writeWholeSync(`${pushKeysFile}.tmp`, JSON.stringify(pushKeys, null, 2), 0o600)
     renameSyncInTime(`${pushKeysFile}.tmp`, pushKeysFile)
   } catch {
