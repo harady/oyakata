@@ -341,6 +341,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'Folders in {folder}': '{folder} の中のフォルダー',
   'Up one folder': '上のフォルダー',
   'No folders in it': 'この中にフォルダーはありません',
+  '{n} more folders are not listed. Type the path of one to open it.': 'ほかに {n} 個あります。開くにはパスを入力してください。',
   'Downloading…': 'ダウンロード中…',
   'Use this folder': 'このフォルダーを使う',
   'There is no such folder.': 'フォルダーがありません。',

@@ -191,6 +191,7 @@ export function FarFolder(props: {
                 </button>
               ))}
               {!shown.folders.length && <p className="hint">{t('No folders in it')}</p>}
+              {!!shown.more && <p className="hint">{t('{n} more folders are not listed. Type the path of one to open it.', { n: shown.more })}</p>}
             </div>
           )}
           <div className="clone-actions">

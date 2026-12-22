@@ -431,7 +431,8 @@ export function NewSessionPage(props: {
                 >
                   <span className="pi-text">
                     <span className="pi-label">{folderName(f)}</span>
-                    <span className="pi-detail">{far?.path ?? f}</span>
+                    {/* Cut at its start, and still read from left to right (its first slash too). */}
+                    <span className="pi-detail"><bdi dir="ltr">{far?.path ?? f}</bdi></span>
                   </span>
                   {far?.machine && <span className="pi-hint">{far.machine.name}</span>}
                   {f === shownFolder && (
