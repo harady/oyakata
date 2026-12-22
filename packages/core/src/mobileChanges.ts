@@ -48,6 +48,38 @@ export function mobileChanges(changes: BranchChanges): MobileChanges {
   }
 }
 
+/**
+ * A short stamp of what is not committed, as a phone was shown it: the page sends it with the commit,
+ * and the app commits only if what it finds now has the same stamp (a file changed, or one more, since
+ * is told, not committed without being seen).
+ */
+export function uncommittedStamp(changes: Pick<MobileChanges, 'uncommitted' | 'total' | 'more'>): string {
+  const text = [changes.total.files, changes.more ? 'more' : '', ...changes.uncommitted.map((f) => `${f.path}\t${f.added}\t${f.removed}`)].join('\n')
+  // cyrb53: not a secret, only a short way to say "the same list".
+  let h1 = 0xdeadbeef
+  let h2 = 0x41c6ce57
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i)
+    h1 = Math.imul(h1 ^ c, 2654435761)
+    h2 = Math.imul(h2 ^ c, 1597334677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)
+}
+
+/** Why a phone's commit was not made, said so the page can say it in words. */
+export type MobileCommitWhy = 'none' | 'changed' | 'many' | 'secret' | 'git'
+
+/** A phone's commit as it came, checked (words of at most 2,000 characters, and the stamp it was shown); null when it is not one. */
+export function parseMobileCommit(raw: unknown): { message: string; stamp: string } | null {
+  const a = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
+  if (!a || typeof a.message !== 'string' || typeof a.stamp !== 'string') return null
+  const message = a.message.trim()
+  if (!message || message.length > 2000 || message.includes('\0') || !/^[0-9a-z]{1,20}$/.test(a.stamp)) return null
+  return { message, stamp: a.stamp }
+}
+
 const isChange = (line: DiffLine) => line.kind === 'add' || line.kind === 'del'
 
 export function mobileFileDiff(patch: RecordedPatch): MobileFileDiff {

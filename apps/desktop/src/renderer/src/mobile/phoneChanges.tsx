@@ -7,11 +7,11 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { mobileChangesPath, type BranchFile, type ChangeGroup, type MobileChanges, type MobileChecks, type MobileFileAsk, type MobileFileDiff, type MobileSession } from '@oyakata/core'
+import { mobileChangesPath, uncommittedStamp, type MobileCommitWhy, type BranchFile, type ChangeGroup, type MobileChanges, type MobileChecks, type MobileFileAsk, type MobileFileDiff, type MobileSession } from '@oyakata/core'
 import { DiffView } from '../chatDiff'
 import { t } from '../i18n'
 import { agoText } from '../usage'
-import { readFromComputer } from './bridge'
+import { commitPhoneChanges, phoneHas, readFromComputer } from './bridge'
 import './phoneChanges.css'
 
 /** Asks for a session's changes, or with `file` the diff of that one; undefined when the computer did not answer. */
@@ -140,11 +140,59 @@ export function PhoneChanges(props: { session: MobileSession }) {
                 setFile(chosen)
               }} />
             ))}
+            {changes && changes.uncommitted.length > 0 && phoneHas('commit') && <CommitBox sessionId={id} changes={changes} onDone={() => void look()} />}
           </div>
         </Over>
       )}
       {open && file && <FileDiff key={JSON.stringify(file)} sessionId={id} file={file} changes={changes} />}
     </>
+  )
+}
+
+const COMMIT_WHY: Record<MobileCommitWhy, string> = {
+  none: 'There is nothing to commit.',
+  changed: 'The changes changed after this list was read. Refresh and look again.',
+  many: 'There are more changed files than a phone lists. Commit them on the computer.',
+  secret: 'A changed file looks like a secret or a key. Commit on the computer.',
+  git: 'Git could not make the commit.',
+}
+
+/** All that is not committed, as one commit with words the person writes. Pushing stays on the computer. */
+function CommitBox(props: { sessionId: string; changes: MobileChanges; onDone: () => void }) {
+  const [open, setOpen] = useState(false)
+  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [said, setSaid] = useState('')
+  const count = props.changes.uncommitted.length
+  const send = async () => {
+    if (!message.trim() || busy) return
+    setBusy(true)
+    setSaid('')
+    const done = await commitPhoneChanges(props.sessionId, message, uncommittedStamp(props.changes))
+    setBusy(false)
+    if (done.ok) {
+      setMessage('')
+      setOpen(false)
+      setSaid(t('Committed. Push it from the computer.'))
+    } else setSaid(done.why === 'git' && done.error ? t(done.error) : t(COMMIT_WHY[done.why]))
+    props.onDone()
+  }
+  return (
+    <section className="phone-commit" aria-label={t('Commit')}>
+      {!open ? (
+        <button type="button" className="phone-new" onClick={() => { setOpen(true); setSaid('') }}>{t('Commit all changes')}</button>
+      ) : (
+        <>
+          <p>{t(count === 1 ? 'Commit 1 file as one commit' : 'Commit {n} files as one commit', { n: count })}</p>
+          <textarea value={message} rows={3} maxLength={2000} placeholder={t('Commit message')} aria-label={t('Commit message')} disabled={busy} onChange={(e) => setMessage(e.target.value)} />
+          <div className="phone-commit-buttons">
+            <button type="button" className="phone-new" disabled={busy || !message.trim()} onClick={() => void send()}>{busy ? t('Committing…') : t('Commit')}</button>
+            <button type="button" className="phone-new" disabled={busy} onClick={() => setOpen(false)}>{t('Cancel')}</button>
+          </div>
+        </>
+      )}
+      {said && <p className="phone-note" role="status">{said}</p>}
+    </section>
   )
 }
 

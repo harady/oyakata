@@ -236,6 +236,20 @@ export function commitStagedChanges(folder: unknown, revision: unknown, message:
   })
 }
 
+/** Stages every change of the checkout and commits it as one (the hooks run as they do for any commit). */
+export function commitEverything(folder: unknown, message: unknown): Promise<PublishResult> {
+  if (typeof message !== 'string' || !message.trim() || message.includes('\0') || message.length > 16000) {
+    return Promise.resolve(failed('Write a commit message.'))
+  }
+  return inCheckout(folder, async (repo): Promise<PublishResult> => {
+    const state = await snapshot(repo)
+    if (!state || state.occupied) return stale()
+    const staged = await writeGit(repo, ['add', '-A', '--'])
+    if (!staged.ok) return failed('Git could not stage the changes.')
+    return commitIndex(repo, message, false)
+  })
+}
+
 async function commitIndex(repo: Repo, message: string, amend: boolean): Promise<PublishResult> {
   // Keep the configured hooks and pass no paths, so unstaged edits stay outside the commit.
   const args = ['commit', ...(amend ? ['--amend'] : [])]
