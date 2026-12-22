@@ -12,6 +12,7 @@
 
 import { cleanLaunchOptions, type LaunchOptions } from './launch.ts'
 import type { VendorId } from './index.ts'
+import { PULL_REQUEST_SIGNALS, type PullRequestSignal } from './pullRequestWatch.ts'
 
 export type Schedule =
   | { kind: 'hourly'; minute: number }
@@ -59,6 +60,12 @@ export interface ScheduledTask {
   precheck?: string
   /** How long a missed run is eligible to catch up. Unset means a week. */
   catchUpMinutes?: number
+  /**
+   * A pull request of the folder's repository that also starts a run when it changes (whatever the
+   * schedule says; a manual task runs only for it): each run gets what changed, fenced as written by
+   * others, after the prompt. Cleared by the app when the pull request is over or the watch ends.
+   */
+  pullRequest?: { number: number; signals?: PullRequestSignal[] }
   createdAt: number
 }
 
@@ -322,6 +329,14 @@ export function addRuns(runs: readonly ScheduledRun[], added: readonly Scheduled
   return all.length > SCHEDULED_RUNS_KEPT ? all.slice(-SCHEDULED_RUNS_KEPT) : all
 }
 
+/** A task's pull request trigger as kept, or undefined when it is not one. */
+export function cleanPullRequestTrigger(value: unknown): ScheduledTask['pullRequest'] {
+  const v = value as { number?: unknown; signals?: unknown } | null
+  if (!v || typeof v !== 'object' || !Number.isSafeInteger(v.number) || (v.number as number) <= 0) return undefined
+  const signals = (Array.isArray(v.signals) ? v.signals : []).filter((s): s is PullRequestSignal => (PULL_REQUEST_SIGNALS as readonly string[]).includes(s as string))
+  return { number: v.number as number, ...(signals.length ? { signals } : {}) }
+}
+
 /** A task as saved or as the page gave it, checked; null when it is not one. */
 export function parseTask(value: unknown): ScheduledTask | null {
   const t = value as Record<string, unknown> | null
@@ -332,6 +347,7 @@ export function parseTask(value: unknown): ScheduledTask | null {
   const botId = typeof t.botId === 'string' && /^[\w-]{1,64}$/.test(t.botId) && t.vendor !== 'shell' ? t.botId : undefined
   const launch = t.vendor === 'shell' || botId ? undefined : cleanLaunchOptions(t.launch)
   const catchUpMinutes = cleanCatchUpMinutes(t.catchUpMinutes)
+  const pullRequest = cleanPullRequestTrigger(t.pullRequest)
   return {
     id: t.id,
     name: typeof t.name === 'string' && t.name.trim() ? t.name.trim().slice(0, 120) : t.prompt.trim().slice(0, 60),
@@ -347,6 +363,7 @@ export function parseTask(value: unknown): ScheduledTask | null {
     ...(t.reuseSession === true && t.vendor !== 'shell' && t.worktree !== true && !botId ? { reuseSession: true } : {}),
     ...(cleanPrecheck(t.precheck) ? { precheck: cleanPrecheck(t.precheck) } : {}),
     ...(catchUpMinutes !== undefined ? { catchUpMinutes } : {}),
+    ...(pullRequest && t.vendor !== 'shell' ? { pullRequest } : {}),
     createdAt: typeof t.createdAt === 'number' ? t.createdAt : Date.now(),
   }
 }

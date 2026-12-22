@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { PullRequestWatches, headOfOurs, parseWatch, WATCH_LOOK_MS, WATCHES_PER_BOT, type WatchRead } from './main/pullRequestWatches.ts'
+import { PullRequestWatches, headOfOurs, parseWatch, taskOfWatcher, taskWatcher, WATCH_LOOK_MS, WATCHES_PER_BOT, type WatchRead } from './main/pullRequestWatches.ts'
 
 const fail = (run: string) => [{ name: 'test', state: 'fail' as const, link: `https://github.com/o/r/actions/runs/${run}/job/1` }]
 const read = (over: Record<string, unknown> = {}): WatchRead => ({
@@ -177,4 +177,45 @@ test('without a baseline the first look is the baseline, as before', async () =>
   await watches.look()
   assert.equal(woken.length, 0)
   watches.stop()
+})
+
+test('a scheduled task can be watched for: woken as a bot is, and told when its watch is over', async () => {
+  let now = 1_000_000
+  let next: 'open' | 'merged' = 'open'
+  const woken: string[] = []
+  const ended: Array<[string, string]> = []
+  const watches = new PullRequestWatches({
+    now: () => now,
+    read: async () => new Map([[7, read({ state: next })]]),
+    wake: (by) => { woken.push(by); return true },
+    ended: (watch, why) => { ended.push([watch.by, why]) },
+  })
+  watches.restore(join(mkdtempSync(join(tmpdir(), 'oyakata-prw-')), 'w.json'), () => true)
+  assert.equal(taskOfWatcher(taskWatcher('t_1')), 't_1')
+  assert.equal(taskOfWatcher('bot_b1'), undefined)
+  assert.equal(taskOfWatcher('task:'), undefined)
+  assert.equal(taskOfWatcher('task:a b'), undefined)
+  assert.equal(watches.add({ root: '/r', number: 7, by: 'someone' }).ok, false)
+  assert.equal(watches.add({ root: '/r', number: 7, by: taskWatcher('t_1') }).ok, true)
+  await watches.look()
+  assert.deepEqual(woken, [])
+  next = 'merged'
+  now += WATCH_LOOK_MS
+  await watches.look()
+  assert.deepEqual(woken, ['task:t_1'])
+  assert.deepEqual(ended, [['task:t_1', 'ended']])
+  assert.equal(watches.all().length, 0)
+  watches.stop()
+})
+
+test('a watch for a task is kept through a restart only while the task exists', () => {
+  const { watches, file } = setup()
+  watches.add({ root: '/r', number: 7, by: taskWatcher('t_1') })
+  watches.add({ root: '/r', number: 8, by: taskWatcher('t_2') })
+  watches.add({ root: '/r', number: 9, by: 'bot_b1' })
+  watches.stop()
+  const again = setup()
+  again.watches.restore(file, (by) => by !== taskWatcher('t_2'))
+  assert.deepEqual(again.watches.all().map((w) => w.by).sort(), ['bot_b1', 'task:t_1'])
+  again.watches.stop()
 })

@@ -4,6 +4,7 @@ import { projectKey } from './projects.ts'
 import type { AppSettings } from './settings.ts'
 import { cleanStartingPoint, isFolderIn, projectFolder } from './worktrees.ts'
 import { cleanLaunchOptions, type LaunchOptions } from './launch.ts'
+import { parsePlace } from './place.ts'
 import type { VendorId } from './vendors.ts'
 
 export const PROJECT_BADGES = [
@@ -48,7 +49,10 @@ export const PROJECT_FOLDERS_MAX = 16
 
 /** Whether a folder can be one of a project's: a full path on this computer. */
 export function usableProjectFolder(folder: unknown): folder is string {
-  return typeof folder === 'string' && folder === folder.trim() && folder.length <= 1024 && !/[\0\r\n]/.test(folder) && /^(?:\/(?![\\/])|[A-Za-z]:[\\/])/.test(folder)
+  if (typeof folder !== 'string' || folder !== folder.trim() || folder.length > 1024 || /[\0\r\n]/.test(folder)) return false
+  // A full path, here or on another machine (see place.ts).
+  const place = parsePlace(folder)
+  return !!place && /^(?:\/(?![\\/])|[A-Za-z]:[\\/])/.test(place.path)
 }
 
 /** A project's other folders as saved: usable ones, each once, without the project's own. */

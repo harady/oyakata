@@ -7,6 +7,8 @@
 // those that are there on disk, so words that merely look like paths stay plain text.
 // Web addresses are left to the URL links.
 
+import { isHere } from './place.ts'
+
 /**
  * Kinds of file that run, or open something else, when opened: these are shown in their
  * folder instead of opened. A link in a program's output must not start a program. Scripts
@@ -155,10 +157,12 @@ function contextLinesAt(masked: string): Reading[] {
 /**
  * Whether a path names a place on another computer (`//host/share`, `\\host\share`,
  * `\\?\UNC\…`). Looking at one makes Windows connect to that computer, and may hand it the
- * user's sign-in; it can also hang for a long while when the computer does not answer.
+ * user's sign-in; it can also hang for a long while when the computer does not answer. A place
+ * with a machine at its head (`wsl://…`, `ssh://…`: see place.ts) is another machine's too:
+ * none of this computer's files, so nothing looks at it here.
  */
 export function isNetworkPath(path: string): boolean {
-  return /^[\\/]{2}/.test(path.trim())
+  return /^[\\/]{2}/.test(path.trim()) || !isHere(path)
 }
 
 /** A Windows path from a drive letter (`C:\…` or `C:/…`), which looks like a web scheme. */

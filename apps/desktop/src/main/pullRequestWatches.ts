@@ -1,4 +1,4 @@
-// The pull requests bots (and, later, schedules) asked to be woken for, kept in the data folder through
+// The pull requests bots and scheduled tasks asked to be woken for, kept in the data folder through
 // a restart, and looked at every couple of minutes while there is any. What a look decides is in the
 // core (pullRequestWatch.ts); this keeps the list, reads each repository once per round, and wakes.
 // Nothing runs while no watch is kept: no timer, no read.
@@ -28,12 +28,17 @@ export const WATCH_LOOK_MS = 2 * 60_000
 /** Watches one bot may keep, so a bot cannot make the app read without end. */
 export const WATCHES_PER_BOT = 10
 
+/** Who a watch wakes: a bot (its ID), or a scheduled task (`task:` and its ID). */
+export const taskWatcher = (taskId: string): string => `task:${taskId}`
+export const taskOfWatcher = (by: string): string | undefined => (/^task:[\w-]{1,64}$/.test(by) ? by.slice(5) : undefined)
+export const isWatcher = (by: unknown): by is string => isBotId(by) || (typeof by === 'string' && taskOfWatcher(by) !== undefined)
+
 export interface StoredWatch {
   id: string
   /** A folder of the repository the pull request is in. */
   root: string
   number: number
-  /** The bot to wake. */
+  /** The bot or task to wake. */
   by: string
   signals: PullRequestSignal[]
   until: number
@@ -50,7 +55,9 @@ export interface WatchDeps {
   /** Reads the pull requests of one repository, all in one round; a number missing from the answer could not be read. */
   read: (root: string, numbers: number[]) => Promise<Map<number, WatchRead>>
   /** Wakes the bot with the text; false when it cannot be woken now (it is tried again at the next look). */
-  wake: (botId: string, text: string) => boolean | Promise<boolean>
+  wake: (by: string, text: string) => boolean | Promise<boolean>
+  /** A watch is over (the pull request ended, or the watch did), after what it had to say was sent. */
+  ended?: (watch: StoredWatch, why: WatchEnd) => void
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -62,7 +69,7 @@ export function parseWatch(value: unknown): StoredWatch | null {
   if (!isRecord(value)) return null
   const { id, root, number, by, until, createdAt } = value
   if (typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id) || typeof root !== 'string' || !root) return null
-  if (!Number.isSafeInteger(number) || (number as number) <= 0 || !isBotId(by) || typeof until !== 'number' || !Number.isFinite(until)) return null
+  if (!Number.isSafeInteger(number) || (number as number) <= 0 || !isWatcher(by) || typeof until !== 'number' || !Number.isFinite(until)) return null
   const signals = strings(value.signals).filter((s): s is PullRequestSignal => (PULL_REQUEST_SIGNALS as readonly string[]).includes(s))
   const m = isRecord(value.memory) ? value.memory : {}
   const memory: PullRequestWatchMemory = {
@@ -102,7 +109,7 @@ export class PullRequestWatches {
   }
 
   /** Takes up again what was kept in `file`; the watches that ran out meanwhile are looked at once more and end. */
-  restore(file: string, botExists: (botId: string) => boolean): void {
+  restore(file: string, exists: (by: string) => boolean): void {
     this.file = file
     let raw: unknown
     try {
@@ -113,7 +120,7 @@ export class PullRequestWatches {
     const kept = isRecord(raw) && Array.isArray(raw.watches) ? raw.watches : []
     this.list = kept.flatMap((w) => {
       const watch = parseWatch(w)
-      return watch && botExists(watch.by) ? [watch] : []
+      return watch && exists(watch.by) ? [watch] : []
     })
     this.arm()
   }
@@ -122,9 +129,9 @@ export class PullRequestWatches {
     return this.list
   }
 
-  /** Starts watching a pull request for a bot; the one already watched by it is made as new asks. */
+  /** Starts watching a pull request for a bot or a task; the one already watched by it is made as new asks. */
   add(ask: { root: string; number: number; by: string; signals?: readonly PullRequestSignal[]; forMs?: number; draft?: boolean; baseline?: PullRequestSnapshot }): { ok: true; watch: StoredWatch } | { ok: false; error: string } {
-    if (!isBotId(ask.by)) return { ok: false, error: 'Only a bot can watch a pull request.' }
+    if (!isWatcher(ask.by)) return { ok: false, error: 'Only a bot or a scheduled task can watch a pull request.' }
     if (!ask.root || !Number.isSafeInteger(ask.number) || ask.number <= 0) return { ok: false, error: 'That is not a pull request.' }
     const signals = (ask.signals ?? PULL_REQUEST_SIGNALS).filter((s) => (PULL_REQUEST_SIGNALS as readonly string[]).includes(s))
     if (!signals.length) return { ok: false, error: 'Nothing was asked to be told.' }
@@ -223,6 +230,11 @@ export class PullRequestWatches {
       if (end !== 'ended') await Promise.resolve(this.deps.wake(w.by, watchEndMessage(pr, end))).catch(() => false)
       this.list = this.list.filter((x) => x !== w)
       this.folds.delete(w.id)
+      try {
+        this.deps.ended?.(w, end)
+      } catch (err) {
+        console.warn('Oyakata could not close a pull request watch:', err)
+      }
     }
   }
 

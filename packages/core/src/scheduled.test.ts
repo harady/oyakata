@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addRuns, cleanCatchUpMinutes, lastLine, cleanPrecheck, decideDue, dueBetween, nextDue, parseCron, parseSchedule, SCHEDULED_RUNS_KEPT, type ScheduledRun, type Schedule } from './scheduled.ts'
+import { addRuns, cleanCatchUpMinutes, lastLine, cleanPrecheck, decideDue, dueBetween, nextDue, parseCron, parseSchedule, parseTask, SCHEDULED_RUNS_KEPT, type ScheduledRun, type Schedule } from './scheduled.ts'
 
 // Local times, so the checks read the same in any time zone. 2026-12-07 is a Monday.
 const at = (y: number, mo: number, d: number, h = 0, mi = 0, s = 0) => new Date(y, mo - 1, d, h, mi, s).getTime()
@@ -117,4 +117,12 @@ test('the last line a background run wrote is kept plain and short', () => {
   assert.equal(lastLine('start\r\n\x1b[32mdone 3 files\x1b[0m\r\n\r\n'), 'done 3 files')
   assert.equal(lastLine(''), '')
   assert.equal(lastLine('x'.repeat(300)).length, 201)
+})
+
+test('a task keeps its pull request trigger only when it is a number, with the signals it knows', () => {
+  const base = { id: 't1', name: 'Fix', schedule: { kind: 'manual' }, vendor: 'claude', cwd: '/r', prompt: 'p' }
+  assert.deepEqual(parseTask({ ...base, pullRequest: { number: 9, signals: ['checks', 'push', 3] } })?.pullRequest, { number: 9, signals: ['checks'] })
+  assert.deepEqual(parseTask({ ...base, pullRequest: { number: 9 } })?.pullRequest, { number: 9 })
+  for (const bad of [{ number: 0 }, { number: 1.5 }, { number: '4' }, 'x', null]) assert.equal(parseTask({ ...base, pullRequest: bad })?.pullRequest, undefined)
+  assert.equal(parseTask({ ...base, vendor: 'shell', pullRequest: { number: 9 } })?.pullRequest, undefined)
 })

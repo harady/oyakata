@@ -4,7 +4,6 @@
 // timer, none with no task to run) and when the computer wakes; each run is started through
 // `start` (a window's page starts the session).
 
-import { powerMonitor } from 'electron'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { addRuns, lastLine, decideDue, nextDue, parseTask, quoteShellArg, sessionEnv, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
@@ -46,6 +45,8 @@ let isWorking: (sessionId: string) => boolean = () => false
 /** Gives a bot a task's prompt, as what came in for it; false when there is no such bot. */
 let giveBot: (botId: string, taskName: string, prompt: string) => boolean = () => false
 let changed: () => void = () => {}
+/** Told when a task that waited for a pull request no longer does (removed, or changed to another pull request). */
+let triggerDropped: (taskId: string) => void = () => {}
 let timer: ReturnType<typeof setTimeout> | null = null
 let looking = false
 /** Background runs at work (their tasks): there is no session to ask. */
@@ -89,7 +90,7 @@ function save(): void {
  * `working` says whether a session's agent is still at work (a run still going); `onChange` is told
  * when the tasks or their runs change.
  */
-export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void, give: typeof giveBot = () => false): void {
+export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void, give: typeof giveBot = () => false, dropped: typeof triggerDropped = () => {}): void {
   file = join(dataDir, 'scheduled-tasks.json')
   saved = existsSync(file) ? load() : { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
   stopping = false
@@ -97,8 +98,10 @@ export function startScheduledTasks(dataDir: string, start: typeof startRun, wor
   isWorking = working
   changed = onChange
   giveBot = give
+  triggerDropped = dropped
   // Back from sleep: what came due meanwhile is looked at at once.
-  powerMonitor.on('resume', () => void lookNow())
+  // (Loaded when asked, so this file can be run by a test outside the app.)
+  void import('electron').then((e) => e.powerMonitor?.on('resume', () => void lookNow()), () => {})
   void lookNow()
 }
 
@@ -257,7 +260,7 @@ function checkFailure(task: ScheduledTask): Promise<string | null> {
 }
 
 /** `check`: a run the schedule asked for looks at the task's check first; one asked for by hand does not. */
-async function run(task: ScheduledTask, dueAt: number, check = false): Promise<ScheduledRun | null> {
+async function run(task: ScheduledTask, dueAt: number, check = false, trigger?: string): Promise<ScheduledRun | null> {
   // Its check and a background run are started here, not by a page that would say it: a folder that is gone is said as it is, not as a command that could not start.
   if (((check && task.precheck) || (task.vendor === 'shell' && task.background)) && !existsSync(task.cwd)) {
     const failed: ScheduledRun = { taskId: task.id, dueAt, at: Date.now(), status: 'failed', detail: `The folder is not there: ${task.cwd}` }
@@ -278,7 +281,7 @@ async function run(task: ScheduledTask, dueAt: number, check = false): Promise<S
   if (task.botId) {
     const given = giveBot(task.botId, task.name, task.prompt)
     const record: ScheduledRun = given
-      ? { taskId: task.id, dueAt, at: Date.now(), status: 'completed', detail: 'Given to the bot', ...(check ? {} : { manual: true }) }
+      ? { taskId: task.id, dueAt, at: Date.now(), status: 'completed', detail: trigger ? `Given to the bot: ${trigger}` : 'Given to the bot', ...(check || trigger ? {} : { manual: true }) }
       : { taskId: task.id, dueAt, at: Date.now(), status: 'failed', detail: 'The bot is not there any more' }
     if (saved.tasks.some((x) => x.id === task.id)) saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [record])
     return record
@@ -294,7 +297,7 @@ async function run(task: ScheduledTask, dueAt: number, check = false): Promise<S
     started = { ok: false, error: err instanceof Error ? err.message : String(err) }
   }
   const record: ScheduledRun = started.ok
-    ? { taskId: task.id, dueAt, at: Date.now(), status: 'started', sessionId: started.sessionId, ...(check ? {} : { manual: true }) }
+    ? { taskId: task.id, dueAt, at: Date.now(), status: 'started', sessionId: started.sessionId, ...(trigger ? { detail: trigger } : {}), ...(check || trigger ? {} : { manual: true }) }
     : { taskId: task.id, dueAt, at: Date.now(), status: 'failed', detail: started.error }
   // Removed while it was being started: its record has nowhere to go, but the session it started
   // still works, so it keeps its place until it ends.
@@ -328,6 +331,8 @@ export function saveScheduledTask(value: unknown, editing = false): ScheduledTas
   const task = editing ? { ...parsed, enabled: before!.enabled } : parsed
   saved.tasks = at < 0 ? [...saved.tasks, task] : saved.tasks.map((t, i) => (i === at ? task : t))
   saved.checkedAt[task.id] = Date.now()
+  // What it waited for is not what it waits for now (or it waits for nothing): the watch is dropped.
+  if (before?.pullRequest && JSON.stringify(before.pullRequest) !== JSON.stringify(task.pullRequest)) triggerDropped(task.id)
   // The run it waits for belongs to its old schedule: paused, or with another schedule, it is dropped.
   if (!task.enabled || task.schedule.kind === 'manual' || (before && JSON.stringify(before.schedule) !== JSON.stringify(task.schedule))) delete saved.waiting[task.id]
   save()
@@ -339,6 +344,7 @@ export function removeScheduledTask(id: unknown): void {
   // Its run may still be at work: it keeps its place until it ends, though the task is gone.
   const last = saved.runs[id]?.findLast((r) => r.status === 'started' && !!r.sessionId && !r.manual)
   if (last?.sessionId && (Date.now() - last.at < SETTLE_MS || isWorking(last.sessionId))) saved.orphans = { ...saved.orphans, [last.sessionId]: last.at }
+  if (saved.tasks.some((t) => t.id === id && t.pullRequest)) triggerDropped(id)
   saved.tasks = saved.tasks.filter((t) => t.id !== id)
   delete saved.waiting[id]
   delete saved.runs[id]
@@ -361,4 +367,42 @@ export async function runScheduledTaskNow(id: unknown): Promise<ScheduledRun | n
   const record = await run(task, now)
   save()
   return record
+}
+
+/** Whether a task is still going on with its last run (a session at work, or a command in the background). */
+function goingOn(task: ScheduledTask): boolean {
+  const last = saved.runs[task.id]?.findLast((r) => r.status === 'started')
+  return backgroundRunning.has(task.id) || !!(last?.sessionId && isWorking(last.sessionId))
+}
+
+/** Whether a task exists (a pull request is watched for it only while it does). */
+export function scheduledTaskExists(id: string): boolean {
+  return saved.tasks.some((t) => t.id === id)
+}
+
+/**
+ * Runs a task for news of the pull request it waits for: its prompt, then what came (which says it
+ * was written by others). False when it cannot run now, so the news is held and told at the next
+ * look; true when it ran or failed to (its history says), or when nothing is to run (the task is gone
+ * or paused: what came is let go).
+ * No check of its own is looked at: the news is the reason to run.
+ */
+export async function wakeTaskForPullRequest(id: string, news: string): Promise<boolean> {
+  const task = saved.tasks.find((t) => t.id === id)
+  if (!task || !task.enabled) return true
+  if (stopping || goingOn(task)) return false
+  const now = Date.now()
+  // A run that could not start is in the task's history as failed; the news is not held for it again and again.
+  await run({ ...task, prompt: `${task.prompt}\n\n${news}` }, now, false, `Pull request #${task.pullRequest?.number ?? '?'}`)
+  save()
+  return true
+}
+
+/** A task no longer waits for a pull request (it is over, or its watch ended). */
+export function endPullRequestWait(id: string): void {
+  const task = saved.tasks.find((t) => t.id === id)
+  if (!task?.pullRequest) return
+  const { pullRequest: _gone, ...rest } = task
+  saved.tasks = saved.tasks.map((t) => (t.id === id ? rest : t))
+  save()
 }

@@ -107,3 +107,24 @@ body { -webkit-text-size-adjust: 100%; }
 .phone-pickbar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 8px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--panel); }
 .phone-pickbar .pb-count { flex: 1; min-width: 0; }
 .phone-pickbar .mini { min-height: 40px; }
+
+/* A press lands within 44px each way, whatever size the control is drawn: the area is widened by a
+   box that is not seen, centred on it, so nothing moves. */
+.phone .phone-back,
+.phone .phone-new,
+.phone .phone-gear,
+.phone .phone-changes,
+.phone .phone-files-line,
+.phone .composer-box .send,
+.phone .composer-box .photo-button,
+.phone .chat-reply-button,
+.phone .mini { position: relative; }
+.phone .phone-back::after,
+.phone .phone-new::after,
+.phone .phone-gear::after,
+.phone .phone-changes::after,
+.phone .phone-files-line::after,
+.phone .composer-box .send::after,
+.phone .composer-box .photo-button::after,
+.phone .chat-reply-button::after,
+.phone .mini::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
