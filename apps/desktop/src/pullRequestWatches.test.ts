@@ -154,3 +154,27 @@ test('a head this computer does not have is not its own work; a git that cannot 
   assert.equal(await headOfOurs(git({}), head), undefined)
   assert.equal(await headOfOurs(git(here), 'not a commit'), undefined)
 })
+
+test('what the asker has just read is the baseline: only what came after is told', async () => {
+  const { watches, woken, state, tick } = setup()
+  // Asked while a check already fails: that is known, and not told; a new failure is.
+  watches.add({ root: '/r', number: 7, by: 'bot_b1', baseline: read({ checks: fail('1') })!.snapshot })
+  state.next = new Map([[7, read({ checks: fail('1') })]])
+  tick()
+  await watches.look()
+  assert.equal(woken.length, 0)
+  tick()
+  state.next = new Map([[7, read({ checks: fail('2') })]])
+  await watches.look()
+  assert.equal(woken.length, 1)
+  watches.stop()
+})
+
+test('without a baseline the first look is the baseline, as before', async () => {
+  const { watches, woken, state } = setup()
+  watches.add({ root: '/r', number: 7, by: 'bot_b1' })
+  state.next = new Map([[7, read({ checks: fail('1') })]])
+  await watches.look()
+  assert.equal(woken.length, 0)
+  watches.stop()
+})

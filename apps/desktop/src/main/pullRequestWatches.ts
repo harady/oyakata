@@ -123,7 +123,7 @@ export class PullRequestWatches {
   }
 
   /** Starts watching a pull request for a bot; the one already watched by it is made as new asks. */
-  add(ask: { root: string; number: number; by: string; signals?: readonly PullRequestSignal[]; forMs?: number; draft?: boolean }): { ok: true; watch: StoredWatch } | { ok: false; error: string } {
+  add(ask: { root: string; number: number; by: string; signals?: readonly PullRequestSignal[]; forMs?: number; draft?: boolean; baseline?: PullRequestSnapshot }): { ok: true; watch: StoredWatch } | { ok: false; error: string } {
     if (!isBotId(ask.by)) return { ok: false, error: 'Only a bot can watch a pull request.' }
     if (!ask.root || !Number.isSafeInteger(ask.number) || ask.number <= 0) return { ok: false, error: 'That is not a pull request.' }
     const signals = (ask.signals ?? PULL_REQUEST_SIGNALS).filter((s) => (PULL_REQUEST_SIGNALS as readonly string[]).includes(s))
@@ -142,6 +142,8 @@ export class PullRequestWatches {
       createdAt: now,
       memory: newWatchMemory(),
     }
+    // What the asker has just read is the baseline: the first round tells only what is new since.
+    if (ask.baseline) lookAtWatch(watch, watch.memory, ask.baseline, now)
     this.list.push(watch)
     this.keep()
     this.arm()

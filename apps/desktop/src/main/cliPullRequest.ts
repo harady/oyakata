@@ -1,0 +1,56 @@
+// `oyakata pr watch`, answered here: the watches are the main process's (pullRequestWatches.ts).
+// Only a bot's conversation may ask: what it is told comes through its inbox, as a schedule's does.
+
+import { isBotId, pullRequestAsked, sessionNewRefusal, type CliReply, type PullRequestWatchRequest } from '@oyakata/core'
+import { toldFor } from './botWakes'
+import { readWatchedPullRequests } from './pullRequests'
+import { pullRequestWatches } from './pullRequestWatching'
+import { repositoryRoot } from './worktrees'
+
+/** Watches asked for lately: limited as sessions started are, so a loop cannot flood GitHub. */
+let recent: { at: number; by: string }[] = []
+
+const refuse = (message: string): CliReply => ({ ok: false, message: `oyakata: ${message}` })
+
+function span(ms: number): string {
+  return ms >= 86_400_000 ? `${Math.round(ms / 86_400_000)}d` : ms >= 3_600_000 ? `${Math.round(ms / 3_600_000)}h` : `${Math.max(1, Math.round(ms / 60_000))}m`
+}
+
+export async function pullRequestWatchCommand(sessionId: string, request: PullRequestWatchRequest, folder: string | undefined): Promise<CliReply> {
+  const by = toldFor(sessionId)
+  if (!isBotId(by)) return refuse('only a bot\'s conversation can watch a pull request: what is told to it comes through the bot\'s inbox')
+  const watches = pullRequestWatches()
+  if (!watches) return refuse('the app is still loading')
+  if (request.action === 'list') {
+    const mine = watches.all().filter((w) => w.by === by)
+    if (!mine.length) return { ok: true, message: 'This bot watches no pull request.' }
+    const now = Date.now()
+    return { ok: true, message: mine.map((w) => `#${w.number} (${w.signals.join(', ')}) for ${span(Math.max(0, w.until - now))} more`).join('\n') }
+  }
+  if (!folder) return refuse('the folder of this session is not known')
+  const root = await repositoryRoot(folder)
+  if (!root) return refuse('this session\'s folder is not in a git repository')
+  if (request.action === 'unwatch') {
+    // An address of another repository is not this repository's watch of the same number.
+    if (request.repo) {
+      const there = (await readWatchedPullRequests(root, [request.number])).get(request.number)
+      if (!there || pullRequestAsked(there.url)?.repo?.toLowerCase() !== request.repo.toLowerCase()) return refuse(`#${request.number} of ${request.repo} is not a pull request of this session's repository`)
+    }
+    return watches.remove(by, root, request.number)
+      ? { ok: true, message: `No longer watching #${request.number}.` }
+      : refuse(`this bot does not watch #${request.number}`)
+  }
+  const at = Date.now()
+  recent = recent.filter((r) => at - r.at < 60_000)
+  if (sessionNewRefusal(recent, by, at)) return refuse('too many pull requests asked to watch in the last minute; try again shortly')
+  recent.push({ at, by })
+  // The pull request is looked at once now: it must be there (and in this repository), and not over.
+  const read = (await readWatchedPullRequests(root, [request.number])).get(request.number)
+  if (!read) return refuse(`#${request.number} was not found in this repository (is gh installed and signed in?)`)
+  if (request.repo && pullRequestAsked(read.url)?.repo?.toLowerCase() !== request.repo.toLowerCase()) return refuse(`#${request.number} of ${request.repo} is not a pull request of this session's repository`)
+  if (read.snapshot.state === 'merged' || read.snapshot.state === 'closed') return refuse(`#${request.number} is ${read.snapshot.state} already`)
+  const added = watches.add({ root, number: request.number, by, signals: request.signals, forMs: request.forMs, baseline: read.snapshot })
+  if (!added.ok) return refuse(added.error.replace(/\.$/, '').replace(/^./, (c) => c.toLowerCase()))
+  const w = added.watch
+  return { ok: true, message: `Watching #${w.number} (${w.signals.join(', ')}) for ${span(w.until - Date.now())}: you are woken in this conversation when it changes${read.snapshot.state === 'draft' ? ' (a draft is quiet until it is ready for review)' : ''}.` }
+}
