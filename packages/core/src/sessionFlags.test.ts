@@ -17,6 +17,14 @@ import {
   cleanupDays,
   unreadCount,
   withAttentionMarks,
+  removeSession,
+  sessionBefore,
+  putSessionBack,
+  tabsOf,
+  splitPane,
+  setTabPinned,
+  closePane,
+  sessionsInLayout,
   type AppState,
   type Session,
 } from './index.ts'
@@ -194,4 +202,42 @@ test('when the person\'s turn ended is kept only while the session waits for the
   const restored = unarchiveSession(archiveSession(marked, 'a'), 'a')
   assert.equal(setSessionUnread(restored, 'a', true, false, marked.sessions[0]!.yourTurnAt).sessions[0]!.yourTurnAt, 7)
   assert.equal(withAttentionMarks(marked, { unread: [], lastActive: {}, yourTurnAt: { a: 7 } }).sessions[0]!.yourTurnAt, undefined)
+})
+
+test('a removed session comes back as it was: in the list where it was, in its pane at its place, shown and pinned as it was', () => {
+  const p = pane('a')
+  let layout = setPaneSession(setPaneSession(p, p.id, 'b'), p.id, 'c')
+  layout = setTabPinned(layout, p.id, 'b', true)
+  layout = setPaneSession(layout, p.id, 'b')
+  const state: AppState = {
+    version: 2,
+    sessions: [session('a', 1), session('b', 2, { vendorSessionId: 'conv-b', pinned: true }), session('c', 3)],
+    workbenches: [{ id: 'w1', name: 'Main', layout }, { id: 'w2', name: 'Other', layout: pane('b') }],
+    activeWorkbenchId: 'w1',
+  }
+  const before = sessionBefore(state, 'b')!
+  const removed = removeSession(state, 'b')
+  assert.equal(removed.sessions.some((s) => s.id === 'b'), false)
+  const back = putSessionBack(removed, before)
+  assert.deepEqual(back.sessions, state.sessions)
+  assert.deepEqual(findPane(back.workbenches[0]!.layout, p.id), findPane(state.workbenches[0]!.layout, p.id))
+  assert.deepEqual(tabsOf(findPane(back.workbenches[1]!.layout, state.workbenches[1]!.layout.id)!), ['b'])
+  // Once there, it is not put back twice.
+  assert.equal(putSessionBack(back, before), back)
+})
+
+test('a removed session whose pane has gone comes back in another pane, and one not shown comes back only to the list', () => {
+  const first = pane('a')
+  const { layout, paneId } = splitPane(first, first.id, 'right', 'b')
+  const state: AppState = { version: 2, sessions: [session('a', 1), session('b', 2), session('z', 3)], workbenches: [{ id: 'w1', name: 'Main', layout }], activeWorkbenchId: 'w1' }
+  const before = sessionBefore(state, 'b')!
+  const gone = removeSession(state, 'b')
+  const closed = { ...gone, workbenches: [{ ...gone.workbenches[0]!, layout: closePane(gone.workbenches[0]!.layout, paneId) }] }
+  const back = putSessionBack(closed, before)
+  assert.deepEqual(sessionsInLayout(back.workbenches[0]!.layout), ['a', 'b'])
+  const unseen = sessionBefore(state, 'z')!
+  assert.deepEqual(unseen.places, [])
+  const z = putSessionBack(removeSession(state, 'z'), unseen)
+  assert.deepEqual(z.sessions.map((s) => s.id), ['a', 'b', 'z'])
+  assert.deepEqual(z.workbenches, state.workbenches)
 })

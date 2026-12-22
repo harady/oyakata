@@ -40,6 +40,9 @@ import {
   acpSetConfigLine,
   acpSetModeLine,
   acpSignInWords,
+  isCustomAgentId,
+  isSessionConversationId,
+  acpAnnouncesOptions,
   acpTurnEndStatus,
   chatInput,
   parseAcpLine,
@@ -62,6 +65,11 @@ import { rememberAgentDefaults } from './agentOwnDefaults.ts'
 import type { Terminal } from './sessionHost.ts'
 
 interface AcpSession {
+  /**
+   * Its conversation was asked to be loaded, but a new one was opened instead (an agent added in
+   * the settings that does not load one): nothing of a turn cut short is there to go on with.
+   */
+  fresh?: true
   p: Terminal
   lines: JsonLineSplitter
   nextId: number
@@ -69,7 +77,8 @@ interface AcpSession {
   /** The agent's session, once opened. */
   acpSessionId: string | null
   /** Prompts waiting for the session to open. */
-  queued: { text: string; images: string[]; again?: () => { text: string; images: string[] } }[]
+  /** What waits to be sent; one to go on with a turn cut short is let go of if the conversation turns out new (see fresh). */
+  queued: { text: string; images: string[]; again?: () => { text: string; images: string[] }; restart?: true }[]
   /** A prompt is being answered (a turn is under way). */
   turn: boolean
   chat: AcpChat
@@ -129,6 +138,19 @@ function withImageAddresses(update: AcpUpdate): AcpUpdate {
   const addresses = acpImageAddresses(imageFiles, images)
   return addresses.length ? { ...rest, images: addresses } : rest
 }
+
+/** Whether an agent's hello (`initialize`) says it loads a session it had (`session/load`). */
+/** Why a chat stops when its agent names its session in a way the app cannot keep. */
+const UNKEPT_ID = 'The agent named its session in a way Oyakata cannot keep, so its chat cannot follow it.'
+
+/**
+ * Whether the app can keep a session ID an agent gave, for an agent added in the settings, which
+ * names them as it likes; the agents the app knows name theirs as it expects.
+ */
+const keepsId = (vendor: VendorId, id: string): boolean => !isCustomAgentId(vendor) || isSessionConversationId(vendor, id)
+
+const acpLoadsSessions = (hello: unknown): boolean =>
+  (hello as { agentCapabilities?: { loadSession?: unknown } } | null)?.agentCapabilities?.loadSession === true
 
 export function isAcpSession(sessionId: string): boolean {
   return sessions.has(sessionId)
@@ -222,14 +244,16 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
   }
   const drainQueue = (): boolean => {
     if (!s.acpSessionId || s.turn || s.aside) return false
-    const next = s.queued.shift()
-    if (!next) return false
+    if (!s.queued.length) return false
+    let next = s.queued.shift()
+    while (next?.restart && s.fresh) next = s.queued.shift()
     if (!s.queued.length) s.onQueued?.(false)
+    if (!next) return false
     const m = next.again ? next.again() : next
     prompt(sessionId, m.text, m.images)
     return true
   }
-  if (start.vendor === 'opencode') {
+  if (acpAnnouncesOptions(start.vendor)) {
     s.reportOptions = (options) => {
       s.options = options
       on.onInfo({ acpOptions: options })
@@ -284,13 +308,16 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
           (result, err) => {
             const copy = (result as { sessionId?: unknown } | undefined)?.sessionId
             if (typeof copy !== 'string') return on.onFailed(err ?? 'The agent did not copy the conversation')
+            if (!keepsId(start.vendor, copy)) return on.onFailed(UNKEPT_ID)
             request(
               (id) => acpLoadSessionLine(id, copy, start.cwd),
               (loaded, loadErr) => (loadErr ? on.onFailed(loadErr) : opened(copy, loaded)),
             )
           },
         )
-      } else if (start.resume) {
+      } else if (start.resume && (!isCustomAgentId(start.vendor) || acpLoadsSessions(hello))) {
+        // An agent added in the settings is asked to load its conversation only when it says it
+        // can; else its chat starts a new one.
         const resume = start.resume
         // Loading replays the history as updates, which fill the chat; then the answer comes.
         request(
@@ -298,11 +325,15 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
           (result, err) => (err ? on.onFailed(err) : opened(resume, result)),
         )
       } else {
+        if (start.resume) s.fresh = true
         request(
           (id) => acpNewSessionLine(id, start.cwd),
           (result, err) => {
             const id = (result as { sessionId?: unknown } | undefined)?.sessionId
-            if (typeof id === 'string') opened(id, result)
+            // An ID the app cannot keep would leave the chat not following what the agent says:
+            // said at once, before anything is sent.
+            if (typeof id === 'string' && !keepsId(start.vendor, id)) on.onFailed(UNKEPT_ID)
+            else if (typeof id === 'string') opened(id, result)
             else on.onFailed(err ?? 'The agent did not open a session')
           },
         )
@@ -470,9 +501,17 @@ function promptFrom(s: AcpSession, text: string, attachments: readonly ChatAttac
 }
 
 /** Sends a message from the chat, with its images; other files are named at its top. False when it does not run. */
-export function acpSend(sessionId: string, text: string, attachments: readonly ChatAttachment[]): boolean {
+export function acpSend(sessionId: string, text: string, attachments: readonly ChatAttachment[], source?: unknown): boolean {
   const s = sessions.get(sessionId)
   if (!s) return false
+  // Asked to go on with a turn cut short, in a conversation that is not the one it was cut in.
+  if (source === 'restart' && s.fresh) return false
+  // Before the session opens it is not known whether the conversation is the one it was cut in: it waits, marked.
+  if (source === 'restart' && !s.acpSessionId) {
+    s.queued.push({ text, images: [], again: () => promptFrom(s, text, attachments), restart: true })
+    if (s.queued.length === 1) s.onQueued?.(true)
+    return true
+  }
   // Before the session opens the agent has not yet said whether it takes images: the message waits, and is built when it is sent.
   if (!s.acpSessionId && attachments.some((a) => a.image)) {
     s.queued.push({ text, images: [], again: () => promptFrom(s, text, attachments) })

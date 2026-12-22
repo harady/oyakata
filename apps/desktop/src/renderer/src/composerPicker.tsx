@@ -4,16 +4,17 @@
 // picker. The lists come from the main process and are kept while the box is shown.
 
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
-import { applyPick, builtInCommands, enterPicksCommand, messageOpensOwnScreen, pickerTrigger, groupCommands, rankFiles, runsChatOnly, withFolderMentions, type CommandItem, type MobileQuickCommand, type PickerTrigger, type Session } from '@oyakata/core'
+import { applyPick, builtInCommands, enterPicksCommand, messageOpensOwnScreen, pickerTrigger, groupCommands, rankFiles, runsChatOnly, sessionMentions, vendorById, withFolderMentions, type CommandItem, type MobileQuickCommand, type PickerTrigger, type Session } from '@oyakata/core'
 import { t } from './i18n'
 import { chatTerminal } from './chatTerminal'
+import { sessionsSource } from './terminalState'
 
 /** A folder's file list is read again when the picker opens after this long. */
 const FILES_FRESH_MS = 30_000
 /** The same on a phone, where the whole list comes over the network (about 1 MB for a large folder). */
 const PHONE_FILES_FRESH_MS = 5 * 60_000
 
-type Item = { key: string; token: string; label: string; detail?: string; kind: 'command' | 'skill' | 'file' | 'quick'; opensInTerminal?: boolean }
+type Item = { key: string; token: string; label: string; detail?: string; kind: 'command' | 'skill' | 'session' | 'file' | 'quick'; opensInTerminal?: boolean }
 
 export interface Picker {
   includeFolders: boolean
@@ -123,12 +124,25 @@ export function usePicker(session: Session, text: string, setText: (value: strin
       items = [...saved, ...items]
     }
   } else if (trigger?.kind === 'file') {
-    items = rankFiles(paths ?? [], trigger.query).map((path) => ({
+    const found = rankFiles(paths ?? [], trigger.query).map((path): Item => ({
       key: `file:${path}`,
       token: `@${path.endsWith('/') ? path.slice(0, -1) : path}`,
       label: path,
       kind: 'file',
     }))
+    // Not before the files have come: Enter would take a session for a file not listed yet.
+    const sessions = paths === null ? [] : sessionMentions(sessionsSource(), session.id, trigger.query).map((s): Item => ({
+      key: `session:${s.id}`,
+      token: s.token,
+      label: s.title,
+      detail: vendorById(s.vendor).label,
+      kind: 'session',
+    }))
+    items = [...sessions, ...found]
+    // A file stays the first choice, as before, unless what was typed only begins a session's name.
+    const q = trigger.query.toLowerCase()
+    const namesSession = q !== '' && sessions[0]?.label.toLowerCase().startsWith(q) && !found[0]?.label.toLowerCase().split('/').filter(Boolean).pop()?.startsWith(q)
+    preferred = found.length && !namesSession ? sessions.length : 0
   }
   const open = trigger !== null && items.length > 0
   const at = Math.min(index ?? preferred, Math.max(0, items.length - 1))
@@ -213,9 +227,10 @@ export function PickerList(props: { picker: Picker }) {
     <ul className="picker" role="listbox" ref={list} aria-label={picker.trigger.kind === 'file' ? t(picker.includeFolders ? 'Files and folders' : 'Files') : t('Commands and skills')}>
       {picker.items.map((item, i) => (
         <Fragment key={item.key}>
-          {item.kind !== 'file' && item.kind !== picker.items[i - 1]?.kind && (
+          {item.kind !== picker.items[i - 1]?.kind && (item.kind !== 'file' || i > 0) && (
             <li className="picker-heading" role="presentation">
-              {item.kind === 'quick' ? t('Quick commands') : item.kind === 'skill' ? t('Skills') : t('Commands')}
+              {item.kind === 'quick' ? t('Quick commands') : item.kind === 'skill' ? t('Skills') : item.kind === 'command' ? t('Commands')
+                : item.kind === 'session' ? t('Sessions') : t(picker.includeFolders ? 'Files and folders' : 'Files')}
             </li>
           )}
           <li

@@ -36,6 +36,7 @@ import {
   sameAccountFolder,
   type VendorAccount,
   setupLine,
+  acpCommandLine,
 } from '@oyakata/core'
 import { ChipMenu, MenuItem, MenuList, SessionOptionsChips, useAgentCheck, useAgentUpdate } from './agents'
 import { AgentMark, BranchIcon } from './agentMark'
@@ -47,6 +48,9 @@ import { useMissingGitHint } from './gitHead'
 import { currentLanguage, t } from './i18n'
 import { useSendWithModifierEnter } from './sendKeyChoice'
 import { MissingAgentNote, useMissingAgent, missingMessage } from './missingAgent'
+
+/** No lookup: a chat that starts the same program as the terminal is looked for once, as the terminal. */
+const noLookup = async (): Promise<boolean> => false
 import { keepNewSession, keptNewSession, newSessionScratch, newSessionText, saveNewSessionScratch, saveNewSessionText } from './newSessionKept'
 import type { WorktreeList } from '../../shared/api'
 
@@ -82,16 +86,12 @@ export function NewSessionPage(props: {
   onStart: (message: string, view: SessionView, attachments: readonly PendingAttachment[], useWorktree: boolean, choice?: WorktreeChoiceValue) => Promise<string | null>
   onToggleWorktree: (on: boolean) => void
   onSetup: (step: SetupStep) => void
-  /** Opens the dialog that makes a bot (see bots.tsx). */
-  onNewBot: () => void
 }) {
   const { session, attempt } = props
   const [defaultMenu, setDefaultMenu] = useState<{ vendor: VendorId; anchor: HTMLButtonElement } | null>(null)
   const account = session.account?.folder
   const command = props.commandFor(session.vendor)
   const program = useMissingAgent(session.vendor, command)
-  // Only a fresh program lookup can block a start. The sign-in answer may predate installation.
-  const missing = program.missing
   // Each agent's checks asked again and answered, so its row and its next step read the new answer
   // (whichever agent is chosen by then), and the agents asked again and not yet answered.
   const [checkedAgain, setCheckedAgain] = useState<Partial<Record<VendorId, number>>>({})
@@ -106,6 +106,8 @@ export function NewSessionPage(props: {
       } else {
         await program.check(true)
       }
+      // A chat that starts another program looks for that one again too.
+      if (ownChat) await chatProgram.check(true)
     } finally {
       setCheckingAgain((s) => {
         const next = new Set(s)
@@ -117,13 +119,26 @@ export function NewSessionPage(props: {
       findExtrasAgain()
     }
   }
+  const chat = canStartAsChat(session.vendor)
+  const primaryView = newSessionView(undefined, session.vendor, props.defaultView(session.vendor))
+  const alternateView = primaryView === 'chat' ? 'terminal' : 'chat'
+  // A chat may start another program than the terminal (an agent of one's own with a chat command):
+  // each button looks for the one it starts.
+  const chatCommand = acpCommandLine(session.vendor, command)?.command
+  const ownChat = !!chatCommand && chatCommand !== command
+  const chatProgram = useMissingAgent(session.vendor, chatCommand ?? command, ownChat ? undefined : noLookup)
+  const programFor = (view: SessionView) => (view === 'chat' && ownChat ? chatProgram : program)
+  // Only a fresh program lookup can block a start. The sign-in answer may predate installation.
+  const missing = programFor(primaryView).missing
+  // Either way's program, when only the other way's is missing (see the Check again beside it).
+  const someMissing = missing || (chat && programFor(alternateView).missing)
   // Chosen though not installed, and installed in a terminal meanwhile: coming back to the window
   // looks again (not more than every ten seconds), as the note's Check again does.
   const checkAgainRef = useRef(checkAgain)
   checkAgainRef.current = checkAgain
   const lastFocusCheck = useRef(0)
   useEffect(() => {
-    if (!missing) return
+    if (!someMissing) return
     const onFocus = () => {
       if (Date.now() - lastFocusCheck.current < 10_000) return
       lastFocusCheck.current = Date.now()
@@ -131,7 +146,7 @@ export function NewSessionPage(props: {
     }
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
-  }, [missing])
+  }, [someMissing])
   // As it was left, when another tab was shown in its place meanwhile.
   const [left] = useState(() => keptNewSession(session.id))
   const [text, setTextShown] = useState(() => newSessionText(session.id) ?? attempt?.message ?? '')
@@ -141,9 +156,6 @@ export function NewSessionPage(props: {
   }
   const ref = useRef<HTMLTextAreaElement>(null)
   const label = vendorById(session.vendor).label
-  const chat = canStartAsChat(session.vendor)
-  const primaryView = newSessionView(undefined, session.vendor, props.defaultView(session.vendor))
-  const alternateView = primaryView === 'chat' ? 'terminal' : 'chat'
   const viewLabel = (view: SessionView) => view === 'chat' ? t('Start chat') : t('Start in the terminal')
   const shell = session.vendor === 'shell'
   const [madeScratch, setMadeScratch] = useState(() => newSessionScratch(session.id))
@@ -262,11 +274,11 @@ export function NewSessionPage(props: {
   // A new worktree asked for, and whether the folder is in git still being found out: starting waits.
   const checking = Boolean(session.useWorktree) && repository === undefined
   const start = (view: SessionView) => {
-    if (!ready || starting || attempt?.creating) return
+    if (!folderReady || starting || attempt?.creating) return
     if (checking || (loading && !shell)) return setQueued(view)
     setFailed(null)
     setStarting(true)
-    void program.check().then((absent) => absent ? null : props.onStart(text, view, files, worktree, worktree ? choice : undefined)).then((error) => {
+    void programFor(view).check().then((absent) => absent ? null : props.onStart(text, view, files, worktree, worktree ? choice : undefined)).then((error) => {
       setStarting(false)
       if (error) setFailed(error)
     })
@@ -486,17 +498,22 @@ export function NewSessionPage(props: {
         </div>
         <div className="new-foot">
           {chat ? (
-            <button className="link-button" disabled={!ready || starting} onClick={() => start(alternateView)}>
-              {viewLabel(alternateView)} <kbd>{keysForPlatform(modifierSends ? 'Ctrl+Alt+↵' : 'Ctrl+↵')}</kbd>
-            </button>
+            <span className="new-alternate">
+              <button className="link-button" disabled={!folderReady || programFor(alternateView).missing || starting}
+                title={programFor(alternateView).missing ? missingMessage(session.vendor) : undefined} onClick={() => start(alternateView)}>
+                {viewLabel(alternateView)} <kbd>{keysForPlatform(modifierSends ? 'Ctrl+Alt+↵' : 'Ctrl+↵')}</kbd>
+              </button>
+              {/* Only the other way's program is missing (an agent of one's own whose chat starts another one):
+                  the note above says nothing, so it is looked for again from here once installed. */}
+              {!missing && programFor(alternateView).missing && (
+                <button className="link-button" disabled={checkingAgain.has(session.vendor)} title={missingMessage(session.vendor)} onClick={() => void checkAgain()}>
+                  {checkingAgain.has(session.vendor) ? t('Checking…') : t('Check again')}
+                </button>
+              )}
+            </span>
           ) : (
             <span />
           )}
-          {/* A session that keeps its role and memory: made from here, as there is no list of them until the first.
-              In this row, it takes no room from the choices, and the keyboard goes from the box back to them as before. */}
-          <button className="link-button new-bot" title={t('A session that keeps its role and what it learns from one conversation to the next.')} onClick={props.onNewBot}>
-            {t('Create a bot')}
-          </button>
           <span className="new-chips">
             {/* With which of the agent's accounts: shown only once one was added in the settings. */}
             {(props.accounts.length > 0 || session.account) && (
@@ -770,23 +787,26 @@ function PullRequestChoice(props: { folder: string | undefined; text: string; on
 }
 
 /**
- * The other well-known agents whose program is here (by the command each starts with), looked
- * for all at once; null until known.
+ * The other well-known agents whose program is here (by the command each starts with, or its chat
+ * command: an agent of one's own may start a chat with another program), looked for all at once;
+ * null until known.
  */
 function useFoundExtras(commandFor: (vendor: VendorId) => string): { found: ReadonlySet<VendorId> | null; again: () => void } {
   const extras = allVendors().filter((v) => v.extra)
-  const key = extras.map((v) => commandFor(v.id)).join('\n')
+  const key = [...extras.map((v) => commandFor(v.id)), ...extras.map((v) => acpCommandLine(v.id, commandFor(v.id))?.command ?? '')].join('\n')
   const [found, setFound] = useState<ReadonlySet<VendorId> | null>(null)
   const [rounds, setRounds] = useState(0)
   const asked = useRef(0)
   useEffect(() => {
     let live = true
     const commands = key.split('\n')
+    const listed = allVendors().filter((v) => v.extra)
     // The first look may use what was found before; a look asked for again does not.
-    void window.oyakata.findAgents(commands, rounds > 0).then((names) => {
+    void window.oyakata.findAgents(commands.filter(Boolean), rounds > 0).then((names) => {
       if (!live) return
-      const first = (c: string) => c.trim().split(/\s+/)[0] ?? ''
-      setFound(new Set(allVendors().filter((v) => v.extra).filter((_, i) => names.includes(first(commands[i]!))).map((v) => v.id)))
+      const first = (c: string | undefined) => c?.trim().split(/\s+/)[0] ?? ''
+      const here = (c: string | undefined) => !!first(c) && names.includes(first(c))
+      setFound(new Set(listed.filter((_, i) => here(commands[i]) || here(commands[listed.length + i])).map((v) => v.id)))
     })
     return () => {
       live = false
@@ -1016,7 +1036,7 @@ function AgentOption(props: { vendor: VendorId; command: string; account?: strin
       <AgentMark vendor={props.vendor} size={16} />
       <span className="pi-text">
         <span className="pi-label">{props.vendor === 'shell' ? t('Shell') : v.label}</span>
-        {v.experimentalChat && <span className="pi-hint">{t('Experimental')}</span>}
+        {(v.experimentalChat || v.acp) && <span className="pi-hint">{t('Experimental')}</span>}
         {note && <span className="pi-hint">{note}</span>}
       </span>
       {props.isDefault && <span className="pi-hint">{t('Default')}</span>}
