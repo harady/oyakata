@@ -148,6 +148,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 - Pin a project or session to the top of the list. Less active sessions appear under **Show more**.
 - Archive a session to stop it and keep its conversation.
+- Just after you remove a session, **Undo** brings it back to the list and its tab, where it goes on with its conversation. A removal that deleted the session's worktree is not undone.
 - Archive a project once all its sessions have stopped. It returns to the list when you restore it or start a session there.
 - Ctrl+click to select several sessions, or Shift+click for a range. Right-click to remove the group or, if all have the same archive status, to archive or restore it.
 
