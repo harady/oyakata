@@ -1,0 +1,115 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  addTokens,
+  ClaudeRecordCounter,
+  CLAUDE_RECENT_REPLIES,
+  CodexRecordCounter,
+  noTokens,
+  recordCwd,
+  tokensInAll,
+  usageCostUsd,
+  usageModelName,
+  type UsageRequest,
+} from './usageCount.ts'
+
+const claudeLine = (id: string, usage: Record<string, unknown>, more: Record<string, unknown> = {}) =>
+  JSON.stringify({ type: 'assistant', timestamp: '2026-12-20T10:00:00.000Z', requestId: 'req_' + id, cwd: 'C:\\work\\api', message: { id, model: 'claude-opus-5-5', usage, content: [{ type: 'text', text: 'not kept' }] }, ...more })
+
+const usage = { input_tokens: 2, cache_creation_input_tokens: 300, cache_read_input_tokens: 1000, output_tokens: 50, cache_creation: { ephemeral_1h_input_tokens: 200, ephemeral_5m_input_tokens: 100 } }
+
+const all = (counter: { line(l: string): UsageRequest | undefined }, lines: string[]) => lines.map((l) => counter.line(l)).filter((r): r is UsageRequest => !!r)
+
+test('a Claude Code reply is counted once, however many lines it is written on', () => {
+  const c = new ClaudeRecordCounter()
+  const got = all(c, [claudeLine('msg_1', usage), claudeLine('msg_1', usage), JSON.stringify({ type: 'user', message: { content: 'hi' } }), claudeLine('msg_2', usage), claudeLine('msg_1', usage)])
+  assert.equal(got.length, 2)
+  assert.deepEqual(got[0], {
+    at: '2026-12-20T10:00:00.000Z',
+    model: 'claude-opus-5-5',
+    tokens: { input: 2, cacheWrite5m: 100, cacheWrite1h: 200, cacheRead: 1000, output: 50, webSearches: 0, calls: 1 },
+  })
+})
+
+test('a later read of the same record goes on from the replies it remembered', () => {
+  const first = new ClaudeRecordCounter()
+  all(first, [claudeLine('msg_1', usage)])
+  const again = new ClaudeRecordCounter(first.remembered())
+  assert.equal(all(again, [claudeLine('msg_1', usage), claudeLine('msg_2', usage)]).length, 1)
+})
+
+test('it remembers the latest replies only', () => {
+  const c = new ClaudeRecordCounter()
+  for (let i = 0; i <= CLAUDE_RECENT_REPLIES; i++) c.line(claudeLine('msg_' + i, usage))
+  assert.equal(c.remembered().length, CLAUDE_RECENT_REPLIES)
+  assert.equal(c.remembered()[0], 'msg_1')
+})
+
+test('Claude Code: what is not a reply, a reply it made up, and an older cache count', () => {
+  const c = new ClaudeRecordCounter()
+  assert.equal(c.line('not json "usage" "assistant"'), undefined)
+  assert.equal(c.line(JSON.stringify({ type: 'assistant', timestamp: 't', message: { id: 'm', model: '<synthetic>', usage } })), undefined)
+  const old = c.line(claudeLine('msg_old', { input_tokens: 1, cache_creation_input_tokens: 70, output_tokens: 3 }))
+  assert.deepEqual(old?.tokens, { input: 1, cacheWrite5m: 70, cacheWrite1h: 0, cacheRead: 0, output: 3, webSearches: 0, calls: 1 })
+})
+
+test('Claude Code: fast mode and a long Haiku prompt are priced so', () => {
+  assert.equal(new ClaudeRecordCounter().line(claudeLine('a', { ...usage, speed: 'fast' }))?.model, 'claude-opus-5-5@fast')
+  const haiku = JSON.stringify({ type: 'assistant', timestamp: 't', message: { id: 'h', model: 'claude-haiku-5-5', usage: { input_tokens: 100_001, output_tokens: 1 } } })
+  assert.equal(new ClaudeRecordCounter().line(haiku)?.model, 'claude-haiku-5-5@long')
+})
+
+const codexLine = (total: number, last: Record<string, number> | null, at = '2026-12-20T10:00:00.000Z') =>
+  JSON.stringify({ timestamp: at, type: 'event_msg', payload: { type: 'token_count', info: last && { total_token_usage: { input_tokens: total, output_tokens: 1 }, last_token_usage: last }, rate_limits: {} } })
+const turn = (model: string) => JSON.stringify({ timestamp: 't', type: 'turn_context', payload: { cwd: 'C:\\work\\api', model } })
+
+test('a Codex request is counted when the running total moves, not when the same count is written again', () => {
+  const c = new CodexRecordCounter()
+  const got = all(c, [
+    turn('gpt-6.3-astra'),
+    codexLine(100, { input_tokens: 100, cached_input_tokens: 60, output_tokens: 7 }),
+    codexLine(100, { input_tokens: 100, cached_input_tokens: 60, output_tokens: 7 }),
+    codexLine(0, null),
+    codexLine(250, { input_tokens: 150, cached_input_tokens: 0, output_tokens: 2 }),
+  ])
+  assert.equal(got.length, 2)
+  assert.deepEqual(got[0], { at: '2026-12-20T10:00:00.000Z', model: 'gpt-6.3-astra', tokens: { input: 40, cacheWrite5m: 0, cacheWrite1h: 0, cacheRead: 60, output: 7, webSearches: 0, calls: 1 } })
+  // A later read goes on from where it was.
+  const again = new CodexRecordCounter(c.state())
+  assert.equal(all(again, [codexLine(250, { input_tokens: 150, cached_input_tokens: 0, output_tokens: 2 })]).length, 0)
+  assert.equal(all(again, [codexLine(300, { input_tokens: 50, cached_input_tokens: 0, output_tokens: 2 })])[0]?.model, 'gpt-6.3-astra')
+})
+
+test('a Codex request with a long input is priced so', () => {
+  const c = new CodexRecordCounter()
+  c.line(turn('gpt-6.2-sol'))
+  assert.equal(c.line(codexLine(300_000, { input_tokens: 272_001, cached_input_tokens: 0, output_tokens: 1 }))?.model, 'gpt-6.2-sol@long')
+})
+
+test('the cost on the API: by the price table, fast mode doubled, and none for a model not in it', () => {
+  const t = { ...noTokens(), input: 1_000_000, cacheWrite5m: 1_000_000, cacheWrite1h: 1_000_000, cacheRead: 1_000_000, output: 1_000_000, webSearches: 2, calls: 1 }
+  assert.equal(usageCostUsd('claude-opus-5-5', t), 4 + 5 + 8 + 0.2 + 20 + 0.02)
+  assert.equal(usageCostUsd('claude-opus-5-5@fast', t), 2 * (4 + 5 + 8 + 0.2 + 20) + 0.02)
+  assert.equal(usageCostUsd('claude-haiku-4-5-20251001', { ...noTokens(), output: 1_000_000 }), 5, 'a dated ID is priced as its base')
+  assert.equal(usageCostUsd('gpt-6.3-astra', { ...noTokens(), input: 1_000_000, cacheRead: 1_000_000, output: 1_000_000 }), 8 + 0.4 + 40)
+  assert.equal(usageCostUsd('gpt-6.3-astra@long', { ...noTokens(), input: 1_000_000 }), 16)
+  assert.equal(usageCostUsd('some-new-model', t), undefined)
+  assert.equal(usageCostUsd('claude-opus-5-5[1m]', { ...noTokens(), output: 1_000_000 }), 20, 'with a tag')
+  assert.equal(usageCostUsd('claude-opus-5-7', t), undefined, 'not a newer model that begins the same')
+  assert.equal(usageCostUsd('claude-opus-5-5x', t), undefined)
+  assert.equal(usageModelName('claude-opus-5-5@fast'), 'claude-opus-5-5')
+})
+
+test('tokens add up', () => {
+  const t = addTokens(noTokens(), { input: 1, cacheWrite5m: 2, cacheWrite1h: 3, cacheRead: 4, output: 5, webSearches: 6, calls: 1 })
+  addTokens(t, t)
+  assert.equal(tokensInAll(t), 30)
+  assert.equal(t.calls, 2)
+})
+
+test('the folder a record works in', () => {
+  assert.equal(recordCwd(claudeLine('m', usage)), 'C:\\work\\api')
+  assert.equal(recordCwd(turn('x')), 'C:\\work\\api')
+  assert.equal(recordCwd('{"cwd":"/home/a \\"b\\""}'), '/home/a "b"')
+  assert.equal(recordCwd('{"type":"user"}'), undefined)
+})
