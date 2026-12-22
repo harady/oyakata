@@ -37,7 +37,7 @@ export const terminal: Readonly<Record<string, string>> = {
   'Local preview address': 'ローカルプレビューのURL',
   'Start project preview {name}': 'プロジェクトのプレビュー「{name}」を開始',
   'Project preview · {command}': 'プロジェクトのプレビュー · {command}',
-  'Could not read the project preview configuration.': 'プロジェクトのプレビュー設定を読み込めませんでした。',
+  'Could not read the project preview configuration.': 'プロジェクトのプレビュー設定を読み込めませんでした。設定ファイルの書き方を確かめてください。',
   'Enter a local HTTP or HTTPS URL without credentials, a query, or a fragment.': '認証情報、クエリ、フラグメントを含まないローカルの HTTP または HTTPS URL を入力してください。',
   'Please continue from where you left off.': '続きからお願いします。',
   '{n} sessions are working. Quit anyway? They stop now, and are asked to go on when Oyakata starts again.': '{n} 件のセッションが作業中です。それでも終了しますか？いったん止まり、次に Oyakata を起動したときに、続きを頼みます。',

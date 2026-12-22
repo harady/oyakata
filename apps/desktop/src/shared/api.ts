@@ -417,6 +417,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Phone
    * whether there are older ones. A list found lately is given again unless `fresh`.
    */
   pastConversations(limit: number, fresh?: boolean, vendors?: readonly HistoryVendor[]): Promise<{ conversations: PastConversation[]; more: boolean }>
+  /** Starts the agents that keep their own conversations to ask for them; true when `pastConversations` now has other ones. */
+  askPastConversations(vendors: readonly HistoryVendor[], fresh?: boolean): Promise<boolean>
   /** The folders the agents' recent conversations began in that are still there, newest first (up to 8; read only). */
   recentAgentFolders(): Promise<string[]>
   /**

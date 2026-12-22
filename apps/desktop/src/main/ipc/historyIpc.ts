@@ -1,6 +1,7 @@
 import { shell, type IpcMain } from 'electron'
 import { execFileHidden } from '../../shared/hiddenChild'
 import { conversationGone } from '../conversationGone'
+import { askAgentConversations } from '../acpHistory'
 import { removeConversation } from '../conversationRemoval'
 import { pipeCommand } from '../pipeCommand'
 import { subagentTurns } from '../subagentRecords'
@@ -19,6 +20,7 @@ function codexDelete(id: string, home: string): Promise<void> {
 export function registerHistoryIpc(ipcMain: IpcMain): void {
   // Past conversations of the agents, from their own files (the History tab, the jump palette).
   ipcMain.handle('history:list', (_e, limit: unknown, fresh: unknown, vendors: unknown) => listPastConversations(limit, fresh, vendors))
+  ipcMain.handle('history:ask', (_e, vendors: unknown, fresh: unknown) => askAgentConversations(vendors, fresh))
   ipcMain.handle('history:search', (_e, word: unknown, vendors: unknown) => searchPastConversations(word, vendors))
   ipcMain.handle('history:folders', () => recentAgentFolders())
   ipcMain.handle('history:details', (_e, file: unknown, vendor: unknown) => pastConversationDetails(file, vendor))

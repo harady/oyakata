@@ -2,8 +2,8 @@
 // How it is written: see i18n.ja.ts.
 
 export const browser: Readonly<Record<string, string>> = {
-  'This page could not be loaded.': 'このページを読み込めませんでした。',
-  'This page stopped working.': 'このページは動かなくなりました。',
+  'This page could not be loaded.': 'このページを読み込めませんでした。アドレスと接続を確かめて、もう一度読み込んでください。',
+  'This page stopped working.': 'このページは動かなくなりました。再読み込みしてください。',
   'Reload ignoring cache': 'キャッシュを無視して再読み込み',
   'Page size': 'ページの表示サイズ',
   'Custom page size…': 'ページの表示サイズを指定…',
@@ -16,7 +16,7 @@ export const browser: Readonly<Record<string, string>> = {
   'Clear site data…': 'サイトデータを消去…',
   'Clear site data': 'サイトデータを消去',
   'Browsing data cleared.': '閲覧データを消去しました。',
-  'Could not finish clearing the selected browsing data.': '選択した閲覧データをすべて消去できませんでした。',
+  'Could not finish clearing the selected browsing data.': '選択した閲覧データをすべて消去できませんでした。もう一度お試しください。',
   'Time range': '期間',
   'Last hour': '過去 1 時間',
   'Last 24 hours': '過去 24 時間',
@@ -34,7 +34,7 @@ export const browser: Readonly<Record<string, string>> = {
   'Clearing…': '消去中…',
   'Site data cleared.': 'サイトデータを消去しました。',
   'The tab has moved to a different site. Open the menu again to clear its data.': 'タブが別のサイトに移動しました。消去するにはメニューを開き直してください。',
-  'Could not finish clearing the selected site data.': '選択したサイトデータをすべて消去できませんでした。',
+  'Could not finish clearing the selected site data.': '選択したサイトデータをすべて消去できませんでした。もう一度お試しください。',
   'Find in page': 'ページ内を検索',
   'Fit to pane': 'ペインに合わせる',
   'Shrink wide pages to fit': '幅の広いページを縮めて合わせる',
@@ -44,7 +44,7 @@ export const browser: Readonly<Record<string, string>> = {
   '{received} of {total}': '{received} / {total}',
   'Show in folder': 'フォルダーに表示',
   'Dismiss download': '一覧から閉じる',
-  'The download action could not be completed.': 'ダウンロードの操作を完了できませんでした。',
+  'The download action could not be completed.': 'ダウンロードの操作を完了できませんでした。もう一度お試しください。',
   'Reset page width': 'ページの表示幅を戻す',
   'Reset zoom': 'ズームをリセット',
   'Reset zoom ({percent}%)': 'ズームをリセット（{percent}%）',
