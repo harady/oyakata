@@ -897,3 +897,11 @@ test('a Grok chat goes on in a terminal from a copy of its conversation', () => 
   assert.equal(plan.command, `grok --resume ${conv} --fork-session --session-id ${id}`)
   assert.equal(plan.assignedId, id)
 })
+
+test('reads the model a set_model request now runs, which an older Claude Code reads an alias as', () => {
+  assert.deepEqual(
+    one('{"type":"control_response","response":{"subtype":"success","request_id":"options-1","response":{"model":"claude-opus-5-5"}}}'),
+    { kind: 'control-response', requestId: 'options-1', ok: true, model: 'claude-opus-5-5' },
+  )
+  assert.deepEqual(one(INTERRUPT_OK), { kind: 'control-response', requestId: 'int-1', ok: true })
+})

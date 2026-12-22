@@ -48,7 +48,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     typeof sessionId === 'string' && typeof taskId === 'string' &&
     (chatKind(sessionId) === 'codex' ? codexStopTask(sessionId, taskId) : streamStopTask(sessionId, taskId)))
   ipcMain.handle('stream:set-options', (_e, sessionId: unknown, change: unknown) => {
-    if (typeof sessionId !== 'string' || !change || typeof change !== 'object') return false
+    if (typeof sessionId !== 'string' || !change || typeof change !== 'object') return { ok: false }
     const c = change as { model?: unknown; permission?: unknown }
     const model = c.model === null ? null : isValidOptionValue(c.model) ? c.model : undefined
     const permission = typeof c.permission === 'string' && /^[A-Za-z]{1,40}$/.test(c.permission) ? c.permission : undefined

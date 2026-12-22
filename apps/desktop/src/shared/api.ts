@@ -1235,7 +1235,7 @@ export interface OyakataApi {
   streamTaskOutput(sessionId: string, taskId: string): Promise<string | null>
   streamStopTask(sessionId: string, taskId: string): Promise<boolean>
   /** Changes a running stream-mode session's model or permission mode, without starting it again. */
-  streamSetOptions(sessionId: string, change: { model?: string | null; permission?: string }): Promise<boolean>
+  streamSetOptions(sessionId: string, change: { model?: string | null; permission?: string }): Promise<{ ok: boolean; model?: string }>
   /** A model, effort or permission for a running Codex chat session's next turn (see codexTurnOverrides), without starting it again. */
   codexSetTurnOptions(sessionId: string, overrides: Record<string, unknown>): Promise<boolean>
   /** A new model, effort or mode for a running ACP chat (see acpLiveChange), without starting it again. False when it cannot take it so. */

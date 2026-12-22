@@ -109,7 +109,7 @@ export type ClaudeStreamEvent =
    */
   | { kind: 'context'; model?: string; usedTokens: number; compacted?: true }
   /** The answer to a request the app sent. The context request distinguishes the full window from the compaction threshold. */
-  | { kind: 'control-response'; requestId: string; ok: boolean; error?: string; fullWindow?: number; autoCompactWindow?: number; breakdown?: ClaudeContextBreakdown; mcpServers?: LiveMcpServer[]; flagDirectories?: string[]
+  | { kind: 'control-response'; requestId: string; ok: boolean; error?: string; fullWindow?: number; autoCompactWindow?: number; breakdown?: ClaudeContextBreakdown; mcpServers?: LiveMcpServer[]; flagDirectories?: string[]; model?: string
       /** The permission mode it runs in, as its answer to the hello names it (checked with 2.1.353), as one of its permission choices. */
       permissionMode?: string }
   /**
@@ -289,6 +289,8 @@ function controlResponse(r: unknown): ClaudeStreamEvent[] {
     const breakdown = size && size > 0 ? contextBreakdown(r.response, size) : undefined
     const permissionMode = isRecord(r.response) ? streamPermissionMode(r.response.current_permission_mode) : undefined
     const flagDirectories = isRecord(r.response) && Array.isArray(r.response.sources) ? flagSettingsDirectories(r.response.sources) : undefined
+    // The model a set_model request now runs: an alias is read by the version that runs, so it can be an older one.
+    const model = isRecord(r.response) ? str(r.response.model) : undefined
     const answered: ClaudeStreamEvent[] = [{
       kind: 'control-response', requestId, ok: true,
       ...(fullWindow || breakdown ? { fullWindow: size } : {}),
@@ -297,6 +299,7 @@ function controlResponse(r: unknown): ClaudeStreamEvent[] {
       ...(mcpServers ? { mcpServers } : {}),
       ...(permissionMode ? { permissionMode } : {}),
       ...(flagDirectories ? { flagDirectories } : {}),
+      ...(model ? { model } : {}),
     }]
     if (isRecord(r.response) && Array.isArray(r.response.commands)) answered.push({ kind: 'commands', commands: claudeSessionCommands(r.response.commands) })
     return [...answered, ...open]
