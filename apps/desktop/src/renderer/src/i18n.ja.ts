@@ -594,6 +594,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Close other tabs': 'ほかのタブを閉じる',
   'Fast mode': '高速モード',
   'Faster replies on models that support it': '対応するモデルで、返事を速くする',
+  '{model} runs at standard speed, even with this on': '{model} は、オンにしても標準の速度で動きます',
   Fast: '高速',
   Speed: '速度',
   Context: 'コンテキスト',

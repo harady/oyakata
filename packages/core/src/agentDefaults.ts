@@ -101,6 +101,10 @@ export function parseClaudeModelCatalog(text: string, provider?: string): Claude
     if (isValidOptionValue(alias) && isValidOptionValue(id) && !aliasOf.has(id)) aliasOf.set(id, alias)
   }
 
+  // The models fast mode works for have an entry for it. Said only for a claude.ai or Console login
+  // (another provider can run other models fast), and not by a catalog from before the entry.
+  const saysFast = provider === 'firstParty' && list.some((m) => obj(obj(m)?.fast_mode))
+
   const main: ModelChoice[] = []
   const more: ModelChoice[] = []
   const seen = new Set<string>()
@@ -116,6 +120,7 @@ export function parseClaudeModelCatalog(text: string, provider?: string): Claude
     const choice: ModelChoice = alias ? { id: alias, label, model: id, latest: str(m.short_name) ?? label } : { id, label }
     if (efforts.length) choice.efforts = efforts
     if (isValidOptionValue(runtime?.default_effort)) choice.defaultEffort = runtime.default_effort
+    if (saysFast) choice.fast = Boolean(obj(m.fast_mode))
     // Like Claude Code's own picker, the main list holds each family's newest (the aliases) only; an older
     // model of the main section goes under "Other model". A catalog with no aliases keeps its main section.
     if (alias || (m.section === 'main' && aliasOf.size === 0)) main.push(choice)

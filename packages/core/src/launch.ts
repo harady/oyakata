@@ -57,6 +57,8 @@ export interface ModelChoice {
   more?: boolean
   /** Speed tiers this model offers besides the standard speed, as the vendor lists them (Codex). */
   speeds?: SpeedChoice[]
+  /** Whether fast mode makes this model faster (Claude Code); unset when the agent's list does not say. */
+  fast?: boolean
 }
 
 export interface SpeedChoice {
@@ -329,6 +331,14 @@ export function speedChoices(models: readonly ModelChoice[], modelId: string | u
 /** Whether the vendor has a fast mode to switch (Claude Code). */
 export function hasFastMode(vendor: VendorId): boolean {
   return vendor === 'claude'
+}
+
+/**
+ * Whether a model is known to run at standard speed even with fast mode on, as Opus 5.6 does.
+ * False when the list does not say, or does not name the model.
+ */
+export function ignoresFastMode(model: ModelChoice | undefined): boolean {
+  return model?.fast === false
 }
 
 /**

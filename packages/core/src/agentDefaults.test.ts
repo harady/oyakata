@@ -8,6 +8,7 @@ import {
   effortChoices,
   findModel,
   grokDefaults,
+  ignoresFastMode,
   parseClaudeAuth,
   parseClaudeModelCatalog,
 } from './index.ts'
@@ -172,6 +173,21 @@ test('Claude Code 2.1.354: Opus 5.6 and Sonnet 5.6 by their aliases, starting at
   // A level saved for 5.6 is its own.
   d = claudeDefaults({ env: {}, settings: [{ ...user, modelSettings: { 'claude-opus-5-6': { effortLevel: 'low' } } }], accountModel, models })
   assert.deepEqual(defaultEffort(findModel(models, 'opus'), d), { effort: 'low', from: 'settings' })
+})
+
+test('which models fast mode works for comes from the catalog, when it says', () => {
+  const fast_mode = { type: 'toggle', name: 'Fast mode', options: [{ id: 'fast' }, { id: 'off' }] }
+  const catalog = (models: object[]) => JSON.stringify({ catalog: { config: { models, provider_alias_targets: { opus: { default: 'claude-opus-5-6' } } } } })
+  const text = catalog([{ id: 'claude-opus-5-6', name: 'Opus 5.6' }, { id: 'claude-opus-5-5', name: 'Opus 5.5', fast_mode }])
+  const ignored = (json: string, provider?: string) => {
+    const { models } = parseClaudeModelCatalog(json, provider)!
+    return ['opus', 'claude-opus-5-5', 'opus[1m]'].map((id) => ignoresFastMode(findModel(models, id)))
+  }
+  assert.deepEqual(ignored(text, 'firstParty'), [true, false, false])
+  // Another provider can run Opus 5.6 fast, and an older catalog has no such entry: nothing is claimed.
+  assert.deepEqual(ignored(text, 'vertex'), [false, false, false])
+  assert.deepEqual(ignored(text), [false, false, false])
+  assert.deepEqual(ignored(catalog([{ id: 'claude-opus-5-6' }, { id: 'claude-opus-5-5' }]), 'firstParty'), [false, false, false])
 })
 
 test('which models a top-level effortLevel in the user settings no longer counts for', () => {
