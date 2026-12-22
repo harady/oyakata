@@ -73,6 +73,14 @@ test('Copilot keeps the chat ID across restarts without sharing it with a termin
   assert.deepEqual(planLaunch(session('copilot'), NEW), { command: 'copilot', resumed: false })
 })
 
+test('Kilo Code keeps the chat ID across restarts without sharing it with a terminal', () => {
+  const chat = { ...session('kilo', ID), chatOnly: true as const }
+  const saved = parseState({ ...createInitialState(), sessions: [chat] })!
+  assert.equal(saved.sessions[0]?.vendorSessionId, ID)
+  assert.equal(continueInTerminal(saved, chat.id), null)
+  assert.deepEqual(planLaunch(session('kilo'), NEW), { command: 'kilo', resumed: false })
+})
+
 test('Kimi Code keeps the chat ID across restarts without sharing it with a terminal', () => {
   const chat = { ...session('kimi', ID), chatOnly: true as const }
   const saved = parseState({ ...createInitialState(), sessions: [chat] })!
@@ -80,6 +88,39 @@ test('Kimi Code keeps the chat ID across restarts without sharing it with a term
   assert.equal(saved.sessions[0]?.chatOnly, true)
   assert.equal(continueInTerminal(saved, chat.id), null)
   assert.deepEqual(planLaunch(session('kimi'), NEW), { command: 'kimi', resumed: false })
+})
+
+test('Muse Code keeps the chat ID across restarts without sharing it with a terminal', () => {
+  const chat = { ...session('muse', ID), chatOnly: true as const }
+  const saved = parseState({ ...createInitialState(), sessions: [chat] })!
+  assert.equal(saved.sessions[0]?.vendorSessionId, ID)
+  assert.equal(continueInTerminal(saved, chat.id), null)
+  assert.deepEqual(planLaunch(session('muse'), NEW), { command: 'muse', resumed: false })
+})
+
+test('Kiro keeps the chat ID across restarts without sharing it with a terminal', () => {
+  const chat = { ...session('kiro', ID), chatOnly: true as const }
+  const saved = parseState({ ...createInitialState(), sessions: [chat] })!
+  assert.equal(saved.sessions[0]?.vendorSessionId, ID)
+  assert.equal(saved.sessions[0]?.chatOnly, true)
+  assert.equal(continueInTerminal(saved, chat.id), null)
+  assert.deepEqual(planLaunch(session('kiro'), NEW), { command: 'kiro-cli chat --tui', resumed: false })
+})
+
+test('Auggie keeps the chat ID across restarts without sharing it with a terminal', () => {
+  const chat = { ...session('auggie', ID), chatOnly: true as const }
+  const saved = parseState({ ...createInitialState(), sessions: [chat] })!
+  assert.equal(saved.sessions[0]?.vendorSessionId, ID)
+  assert.equal(continueInTerminal(saved, chat.id), null)
+  assert.deepEqual(planLaunch(session('auggie'), NEW), { command: 'auggie', resumed: false })
+})
+
+test('Droid keeps the chat ID across restarts without sharing it with a terminal', () => {
+  const chat = { ...session('droid', ID), chatOnly: true as const }
+  const saved = parseState({ ...createInitialState(), sessions: [chat] })!
+  assert.equal(saved.sessions[0]?.vendorSessionId, ID)
+  assert.equal(continueInTerminal(saved, chat.id), null)
+  assert.deepEqual(planLaunch(session('droid'), NEW), { command: 'droid', resumed: false })
 })
 
 test('Qwen Code keeps the chat ID across restarts without sharing it with a terminal', () => {
