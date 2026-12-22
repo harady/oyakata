@@ -95,7 +95,7 @@ export const VENDORS: readonly Vendor[] = [
   { id: 'cursor', label: 'Cursor CLI', command: 'cursor-agent', extra: true },
   { id: 'goose', label: 'Goose', command: 'goose', extra: true },
   { id: 'kilo', label: 'Kilo Code', command: 'kilo', extra: true },
-  { id: 'qwen', label: 'Qwen Code', command: 'qwen', extra: true },
+  { id: 'qwen', label: 'Qwen Code', command: 'qwen', extra: true, experimentalChat: true, signIn: 'qwen', setupUrl: 'https://github.com/QwenLM/qwen-code' },
   // Kimi Code CLI replaces the earlier kimi-cli; both start with `kimi`.
   { id: 'kimi', label: 'Kimi Code', command: 'kimi', extra: true, experimentalChat: true, signIn: 'kimi login', setupUrl: 'https://moonshotai.github.io/kimi-code/en/guides/getting-started.html' },
   { id: 'amp', label: 'Amp', command: 'amp', extra: true },

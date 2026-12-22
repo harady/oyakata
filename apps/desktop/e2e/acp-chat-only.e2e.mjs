@@ -35,6 +35,7 @@ const askAgain = join(userData, 'ask-again')
 const historyFile = join(userData, 'history.json')
 const COPILOT_SESSION = '0a0b0c0d-4444-4444-8444-055566677788'
 const KIMI_SESSION = '0a0b0c0d-5555-4555-8555-166677788899'
+const QWEN_SESSION = '0a0b0c0d-6666-4666-8666-277788899900'
 const OPEN_COPY = 'ses_sampleCopy123'
 const OPEN_SESSION = 'ses_sampleOpenCode123'
 const SESSION = '0a0b0c0d-2222-7222-8333-944455566677'
@@ -56,12 +57,13 @@ writeFileSync(
   fake,
   `import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 const args = process.argv.slice(2)
-const copilot = args.includes('--acp')
+const copilot = args.includes('--acp') && !args.includes('--qwen')
 const kimi = args.includes('--kimi')
+const qwen = args.includes('--qwen')
 const openCode = args.includes('--opencode')
 const agentInfo = openCode ? { name: 'OpenCode', version: existsSync(${JSON.stringify(oldVersion)}) ? '1.19.6' : '2.6.1' } : undefined
-const sessionId = copilot ? '${COPILOT_SESSION}' : kimi ? '${KIMI_SESSION}' : openCode ? '${OPEN_SESSION}' : '${SESSION}'
-const historyPath = ${JSON.stringify(historyFile)} + (copilot ? '.copilot' : kimi ? '.kimi' : openCode ? '.open' : '')
+const sessionId = copilot ? '${COPILOT_SESSION}' : kimi ? '${KIMI_SESSION}' : qwen ? '${QWEN_SESSION}' : openCode ? '${OPEN_SESSION}' : '${SESSION}'
+const historyPath = ${JSON.stringify(historyFile)} + (copilot ? '.copilot' : kimi ? '.kimi' : qwen ? '.qwen' : openCode ? '.open' : '')
 const configOptions = [
   { id: 'model', name: 'Model', type: 'select', currentValue: 'sample/small', options: [{ group: 'sample', name: 'Sample', options: [{ value: 'sample/small', name: 'Small model' }, { value: 'sample/large', name: 'Large model' }] }] },
   { id: 'mode', name: 'Mode', type: 'select', currentValue: 'build', options: [{ value: 'build', name: 'Build' }, { value: 'plan', name: 'Plan' }] },
@@ -120,7 +122,7 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
       const text = m.params.prompt.filter((p) => p.type === 'text').map((p) => p.text).join('').split('\\n').pop()
       remember('user', text)
       update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Thinking' } })
-      if ((openCode || copilot || kimi) && text === 'sign-in test') {
+      if ((openCode || copilot || kimi || qwen) && text === 'sign-in test') {
         out({ id: m.id, error: { code: -32000, message: 'Authentication required' } })
       } else if (copilot && text === '/usage') {
         await reply(m.id, 'Usage from Copilot')
@@ -178,7 +180,7 @@ const writeState = (extra = {}) =>
       sessions: [{ id: 's_agy', vendor: 'antigravity', cwd: work, title: 'Antigravity chat only', createdAt: 1, view: 'chat', chatOnly: true, ...extra }],
       workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_agy' } }],
       activeWorkbenchId: 'wb_main',
-      settings: { commands: { copilot: `node '${fake}'`, antigravity: `node '${fake}'`, opencode: `node '${fake}' --opencode`, kimi: `node '${fake}' --kimi` } },
+      settings: { commands: { copilot: `node '${fake}'`, antigravity: `node '${fake}'`, opencode: `node '${fake}' --opencode`, kimi: `node '${fake}' --kimi`, qwen: `node '${fake}' --qwen` } },
     }),
   )
 writeState({ launch: { model: 'm-low', effort: 'low', permission: 'plan' } })
@@ -721,6 +723,41 @@ try {
   await page.locator('.pane .tab[aria-selected="true"]').click({ button: 'right' })
   await page.locator('.tab-menu').waitFor()
   check('Kimi Code does not offer a terminal copy it cannot make', await page.locator('.tab-menu').getByText('Continue in terminal').count() === 0)
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
+  const qwenDraft = page.locator('.new-page')
+  await qwenDraft.getByRole('radio', { name: /Qwen Code/ }).click()
+  await qwenDraft.locator('[aria-label="Folder"] .pick-item').first().click()
+  check('Qwen Code is marked experimental in the list', (await qwenDraft.getByRole('radio', { name: /Qwen Code/ }).innerText()).includes('Experimental'))
+  check('and still offers the terminal', await qwenDraft.getByRole('button', { name: /Start in the terminal/ }).isVisible())
+  await captureWindow(app, join(shotsDir, 'qwen-new-session.png'))
+  await qwenDraft.getByRole('textbox').fill('hello Qwen')
+  await qwenDraft.getByRole('button', { name: /Start chat/ }).click()
+  const qwenChat = page.locator('.chat-list')
+  const qwenBox = page.locator('.composer textarea')
+  check('Qwen Code starts over `qwen --acp` and replies', await until(async () =>
+    runs().some((args) => args.join(' ') === '--qwen --acp') && (await qwenChat.innerText()).includes('Got it: hello Qwen.')))
+  await idle(page)
+  await qwenBox.fill('run')
+  await qwenBox.press('Enter')
+  const qwenApproval = page.locator('.composer .approval')
+  check('Qwen Code waits for approval', await until(async () => qwenApproval.isVisible()))
+  await qwenApproval.getByRole('button', { name: 'Yes', exact: true }).click()
+  check('and continues after it', await until(async () => (await qwenChat.innerText()).includes('Ran it: allow.')))
+  await idle(page)
+  await qwenBox.fill('sign-in test')
+  await qwenBox.press('Enter')
+  check('Qwen Code explains sign-in after an authentication error', await until(async () => (await qwenChat.innerText()).includes('/auth')))
+  await captureWindow(app, join(shotsDir, 'qwen-acp-chat.png'))
+  await app.close()
+  app = await launch()
+  page = await app.firstWindow()
+  check('Qwen Code reloads its own conversation after restart', await until(async () =>
+    sent().some((m) => m.method === 'session/load' && m.params.sessionId === QWEN_SESSION) &&
+    (await page.locator('.chat-list').innerText()).includes('Got it: hello Qwen.'), 40000))
+  await page.locator('.pane .tab[aria-selected="true"]').click({ button: 'right' })
+  await page.locator('.tab-menu').waitFor()
+  check('Qwen Code does not offer a terminal copy it cannot make', await page.locator('.tab-menu').getByText('Continue in terminal').count() === 0)
 } finally {
   await app.close().catch(() => {})
 }
