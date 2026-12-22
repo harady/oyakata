@@ -97,9 +97,10 @@ function sessionFlagsSource(platform: string): string {
  * The `-c` overrides that add the status hooks and trust them, as separate
  * arguments (not yet quoted for a shell). `sha256Hex` hashes a string.
  *
- * Returns null when the relay path cannot be written without quotes, for
- * example when it contains a space. The session then falls back to
- * activity-based status.
+ * A space in a relay path is escaped (a backtick in PowerShell, a backslash in
+ * sh), which keeps the path out of quotes. Returns null when the path holds a
+ * quote or anything else that would need more than that, and the session then
+ * falls back to activity-based status.
  */
 export function codexHookArgs(
   relayPath: string,
@@ -110,8 +111,11 @@ export function codexHookArgs(
   statusHooks = true,
 ): string[] | null {
   // The path ends up inside a TOML literal string and a shell command.
-  const plain = /^[\w:\\/.~-]+$/
+  const plain = /^[\w:\\/.~ -]+$/
   if (!plain.test(relayPath) || (permissionRelayPath !== undefined && !plain.test(permissionRelayPath))) return null
+  const escapeSpaces = (path: string) => path.replace(/ /g, platform === 'win32' ? '` ' : '\\ ')
+  relayPath = escapeSpaces(relayPath)
+  if (permissionRelayPath !== undefined) permissionRelayPath = escapeSpaces(permissionRelayPath)
   const args: string[] = []
   const trust: string[] = []
   for (const [event, label] of Object.entries(CODEX_STATUS_HOOKS)) {

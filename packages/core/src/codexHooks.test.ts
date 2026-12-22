@@ -61,7 +61,7 @@ test('PermissionRequest can go to a relay that waits for the chat, trusted with 
   assert.ok(args.includes(`hooks.Stop=[{hooks=[{type='command',command='${relay}',timeout=3}]}]`))
   const hash = sha256Hex(codexHookIdentity('permission_request', waiting, CODEX_PERMISSION_TIMEOUT_SEC))
   assert.ok(args.at(-1)!.includes(`'C:\\<session-flags>\\config.toml:permission_request:0:0'={trusted_hash='sha256:${hash}'}`))
-  assert.equal(codexHookArgs(relay, 'win32', sha256Hex, 'C:\\a b\\x.cmd'), null)
+  assert.equal(codexHookArgs(relay, 'win32', sha256Hex, "C:\\a'b\\x.cmd"), null)
 })
 
 test('the permission relay hands the answer to Codex and waits for it', () => {
@@ -73,9 +73,18 @@ test('the permission relay hands the answer to Codex and waits for it', () => {
   assert.equal(codexPermissionRelay('http://example.com/hook', 'win32'), null)
 })
 
+test('a space in the path is escaped, and the trust is for the escaped command', () => {
+  const win = codexHookArgs('C:\\Users\\Jane Doe\\hook.cmd', 'win32', sha256Hex)!
+  assert.equal(win[1], "hooks.UserPromptSubmit=[{hooks=[{type='command',command='C:\\Users\\Jane` Doe\\hook.cmd',timeout=3}]}]")
+  const hash = sha256Hex(codexHookIdentity('stop', 'C:\\Users\\Jane` Doe\\hook.cmd'))
+  assert.ok(win.at(-1)!.includes(`trusted_hash='sha256:${hash}'`))
+  assert.ok(codexHookArgs('/home/jane doe/hook.sh', 'linux', sha256Hex)![1]!.includes("command='/home/jane\\ doe/hook.sh'"))
+})
+
 test('paths that would need quoting are refused', () => {
-  assert.equal(codexHookArgs('C:\\Users\\Jane Doe\\hook.cmd', 'win32', sha256Hex), null)
+  assert.equal(codexHookArgs("C:\\Users\\O'Neil\\hook.cmd", 'win32', sha256Hex), null)
   assert.equal(codexHookArgs("/tmp/it's/hook.sh", 'linux', sha256Hex), null)
+  assert.equal(codexHookArgs('C:\\a "b"\\hook.cmd', 'win32', sha256Hex), null)
 })
 
 test('the relay posts stdin to the endpoint, and refuses odd endpoints', () => {

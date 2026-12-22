@@ -37,7 +37,7 @@ By system first, then by agent. If you hit one that is not here, see [Troublesho
 ### Codex
 
 - In a terminal session, Codex prints a startup note that its `-c` options make it run without its shared background server. The session works as usual.
-- A terminal session falls back to the activity estimate if the app's data folder path has a space or a quote.
+- A terminal session falls back to the activity estimate if the app's data folder path has a quote (a space is fine).
 - The hooks deliver their events with `curl` (Windows 10 and later, macOS and most Linux systems have it). Without it the events are not delivered, and the status is not estimated either.
 - The activity estimate cannot tell "done" from "asking for approval": both show Done.
 - In a terminal session, its chips catch up at the end of each turn, when the conversation file has the turn's settings.
