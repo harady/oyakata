@@ -75,7 +75,7 @@ try {
   await places.nth(0).getByRole('button', { name: 'services/api', exact: true }).click()
   check('one alone, to commit there', await until(async () => (await choice.inputValue()) === api && (await side.getByRole('button', { name: 'Commit', exact: true }).count()) === 1), await side.innerText())
   await side.locator('.changes-name', { hasText: 'server.js' }).click()
-  await side.getByRole('button', { name: '↗', exact: true }).or(side.locator('button', { hasText: '↗' })).first().click()
+  await side.getByRole('button', { name: 'Open file', exact: true }).click()
   check('a file opened from it leaves it shown', await until(async () => (await page.locator('.file-view, .cm-editor').count()) > 0 && (await choice.inputValue()) === api), await side.innerText())
 } finally {
   check('the app closes by itself', await closeApp(app, 'run'))
