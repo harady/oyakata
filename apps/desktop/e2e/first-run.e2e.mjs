@@ -229,6 +229,20 @@ try {
     return (await wc.capturePage()).toPNG().toString('base64')
   })
   writeFileSync(join(shots, 'first-run-agents.png'), Buffer.from(png, 'base64'))
+  // The same page in a narrow window: the prompt must stay under the folder choices and not be cut.
+  const [width, height] = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize())
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(640, 760))
+  await page.waitForTimeout(500)
+  const cut = await folderNote.evaluate((el) => el.scrollWidth > el.clientWidth || el.getBoundingClientRect().right > window.innerWidth)
+  check('in a narrow window the folder prompt is whole', !cut)
+  const narrowPng = await app.evaluate(async ({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((r) => setTimeout(r, 400))
+    return (await wc.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shots, 'first-run-agents-narrow.png'), Buffer.from(narrowPng, 'base64'))
+  await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setSize(w, h), [width, height])
 
   // Checked again, with another agent chosen before the answer comes: the answer still reaches its
   // row, and its next step when chosen again.
