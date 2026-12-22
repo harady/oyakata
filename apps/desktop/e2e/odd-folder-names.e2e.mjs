@@ -131,6 +131,13 @@ try {
   const path = typeof made === 'object' && made ? made.path : ''
   check('a worktree is made under it, with the file', !!path && existsSync(join(path, FILE)), JSON.stringify(made))
 
+  // A repository with no commit yet has nothing to start a worktree from, and says so.
+  const fresh = join(base, 'まだ空の repo')
+  mkdirSync(fresh, { recursive: true })
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: fresh })
+  const none = await page.evaluate((folder) => window.oyakata.createWorktree(folder), fresh).catch((err) => ({ ok: false, error: String(err) }))
+  check('a repository with no commit says so', none.ok === false && /no commits yet/.test(none.error), JSON.stringify(none))
+
   // The session host stops and is started again from the same data folder.
   const info = join(userData, 'session-host.json')
   const first = json(info)?.pid
