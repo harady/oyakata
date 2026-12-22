@@ -141,7 +141,7 @@ test('what the app sends', () => {
   // A note for the agent goes after the text, so a message starting with a command still starts with it.
   assert.deepEqual(JSON.parse(acpPromptLine(3, 's-1', 'Hi', [], 'Note')).params.prompt, [
     { type: 'text', text: 'Hi' },
-    { type: 'text', text: 'Note' },
+    { type: 'text', text: '<oyakata-note>\nNote\n</oyakata-note>' },
   ])
   assert.deepEqual(JSON.parse(acpCancelLine('s-1')), { jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: 's-1' } })
 })
