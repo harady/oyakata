@@ -1557,7 +1557,7 @@ button.p-branch:hover { text-decoration: underline; }
 /* A tab's right-click menu, placed at the pointer */
 .options-menu.tab-menu { width: 240px; }
 /* Wide enough for what its search box says it finds. */
-.options-menu.tab-menu.with-search { width: 260px; }
+.options-menu.tab-menu.with-search { width: 280px; }
 /* Above the picture viewer (z-index 110), which can ask for this menu on its picture. */
 .tab-menu.link-menu { z-index: 120; max-height: calc(100vh - 8px); overflow-y: auto; }
 
