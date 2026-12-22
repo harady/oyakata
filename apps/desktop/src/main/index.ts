@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, powerMonitor, protocol, session, shell } from 'electron'
 // First of the app's own: every handler set up after it hears only the app's page.
 import './ipcGuard'
+import { APP_HOST, APP_SCHEME } from './ipcSender'
 // It counts the window's calls to every handler set up after it.
 import { startProfile } from './debugProfile'
 import { registerIpc } from './ipc/appIpc'
@@ -398,8 +399,9 @@ function ptyFolder(): string {
   return unpacked !== dir && existsSync(unpacked) ? unpacked : dir
 }
 
-// The chat's images are served by the app (see chatImages.ts); a scheme of its own must be named before the app is ready.
+// The app's page and previews use their own schemes, named before the app is ready.
 protocol.registerSchemesAsPrivileged([
+  { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
   { scheme: HTML_SCHEME, privileges: { standard: true, secure: true } },
   { scheme: CHAT_IMAGE_SCHEME, privileges: { standard: true, secure: true, corsEnabled: true } },
   { scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } },
@@ -504,6 +506,9 @@ app.whenReady().then(async () => {
   await Promise.race([loginShellEnv, new Promise((r) => setTimeout(r, LOGIN_SHELL_WAIT_MS))])
   setChatImageFolder(join(app.getPath('userData'), 'chat-images'))
   startMadeWorktrees(join(app.getPath('userData'), 'worktrees-made.json'))
+  protocol.registerSource(APP_SCHEME, {
+    routes: [{ match: { host: APP_HOST }, source: { type: 'directory', root: join(__dirname, '../renderer'), index: '' } }],
+  })
   protocol.handle(CHAT_IMAGE_SCHEME, (request) => serveChatImage(request.url, request.headers.get('origin')))
   // Before any window: what a reply shows never reaches another computer's files. It is the
   // session's one request listener: no other may be set for it (it would replace this one).

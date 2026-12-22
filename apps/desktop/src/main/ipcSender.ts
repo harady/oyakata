@@ -1,14 +1,10 @@
 // Whether a message to the main process comes from the app's own page (see ipcGuard.ts). Kept
 // apart from Electron, so it is checked without it (ipcSender.test.ts).
 
-import { resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
-
-/** Where the app's page is loaded from: the development server's address under development, else the built file. */
-export interface AppPage {
-  devServer?: string
-  file: string
-}
+export const APP_SCHEME = 'oyakata-app'
+export const APP_HOST = 'desktop'
+export const APP_ORIGIN = `${APP_SCHEME}://${APP_HOST}`
+export const APP_PAGE = `${APP_ORIGIN}/index.html`
 
 /** A frame as Electron describes it: what it shows. */
 export interface SenderFrame {
@@ -22,27 +18,17 @@ export interface PageMessage<Page extends { isDestroyed(): boolean; mainFrame: S
 }
 
 /** Whether a frame at this address shows the app's page, whatever its query (the theme, for one) and fragment. */
-export function isAppPageUrl(url: string, page: AppPage): boolean {
-  let at: URL
+export function isAppPageUrl(url: string, page: string): boolean {
   try {
-    at = new URL(url)
+    const at = new URL(url)
+    const expected = new URL(page)
+    // Node reports a custom scheme's origin as "null". Compare the full addresses instead.
+    at.search = expected.search = ''
+    at.hash = expected.hash = ''
+    return at.href === expected.href
   } catch {
     return false
   }
-  if (page.devServer) {
-    const server = new URL(page.devServer)
-    return at.origin === server.origin && at.pathname === server.pathname
-  }
-  if (at.protocol !== 'file:') return false
-  let path: string
-  try {
-    path = fileURLToPath(at)
-  } catch {
-    return false
-  }
-  // Windows does not tell letters' cases apart in a path (a drive's letter may come either way).
-  const same = (a: string, b: string) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b)
-  return same(resolve(path), resolve(page.file))
 }
 
 /**

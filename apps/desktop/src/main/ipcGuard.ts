@@ -9,12 +9,11 @@
 // (quit.ts sets up its own as it loads).
 
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
-import { join } from 'node:path'
 import { windowOf } from './mainContext'
-import { type AppPage, isAppPageUrl, refusalOf } from './ipcSender'
+import { APP_PAGE, isAppPageUrl, refusalOf } from './ipcSender'
 
 /** The app's page, as its windows load it (see loadPage in windowManager.ts). */
-export const appPage: AppPage = { devServer: process.env.ELECTRON_RENDERER_URL, file: join(__dirname, '../renderer/index.html') }
+export const appPage = process.env.ELECTRON_RENDERER_URL || APP_PAGE
 
 /** Refusals written to the log: the first ones only, so a page sending again and again cannot fill it. */
 const LOGGED_MAX = 20

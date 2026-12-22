@@ -1096,6 +1096,8 @@ export interface OyakataApi {
   startTurn(sessionId: string, since: number): Promise<boolean>
   /** The sessions the window shows in its panes: those the person can see are read (see main/attention.ts). */
   setShownSessions(sessionIds: string[]): void
+  /** Desktop drafts and preferences saved before the app's page moved. */
+  previousPageStorage(): Promise<[string, string][]>
   /** The page kept something in its storage: written to disk a moment later (see main/pageStorage.ts). */
   pageStorageChanged(): void
   /** Unsaved file edits and writes still in progress in this window. */
