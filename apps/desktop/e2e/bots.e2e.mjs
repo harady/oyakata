@@ -306,7 +306,7 @@ try {
   // Its menu: its settings, a new conversation, and removing it.
   const menu = page.locator('.options-menu.tab-menu')
   await row.click({ button: 'right' })
-  check('its row has a menu', await until(async () => (await menu.locator('.menu-item').allInnerTexts()).join('|') === 'New conversation|Bot settings…|Remove bot…'))
+  check('its row has a menu', await until(async () => (await menu.locator('.menu-item').allInnerTexts()).join('|') === 'Show in this workbench|New conversation|Bot settings…|Remove bot…'))
   await menu.getByRole('menuitem', { name: 'Bot settings…' }).click()
   await dialog.waitFor()
   check('its settings show what it has, its agent fixed', (await dialog.getByLabel('Name').inputValue()) === 'News' && (await dialog.getByLabel('Role').inputValue()) === 'Read the news every morning.' && (await dialog.locator('.bot-picks .agent-chip').isDisabled()))
