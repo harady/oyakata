@@ -345,7 +345,7 @@ function reviewRow(raw: unknown, pull: string): PullRequestReviewComment | null 
   if (!raw || typeof raw !== 'object') return null
   const r = raw as { id?: number; in_reply_to_id?: number; path?: string; line?: number; original_line?: number;
     body?: string; user?: { login?: string; type?: string }; author_association?: string; reactions?: { total_count?: number }; pull_request_url?: string }
-  if (typeof r.pull_request_url !== 'string' || r.pull_request_url.toLowerCase() !== `https://api.github.com/${pull}` ||
+  if (typeof r.pull_request_url !== 'string' || r.pull_request_url.toLowerCase() !== `https://api.github.com/${pull}`.toLowerCase() ||
       !Number.isSafeInteger(r.id) || r.id! <= 0 || typeof r.path !== 'string' || typeof r.body !== 'string') return null
   const line = r.line ?? r.original_line
   return { id: r.id!, replyTo: Number.isSafeInteger(r.in_reply_to_id) ? r.in_reply_to_id : undefined,
@@ -1198,7 +1198,7 @@ async function readWatchComments(root: string, url: string, number: number): Pro
   for (const raw of reviews) {
     const r = raw as { id?: number; body?: string; state?: string; user?: { login?: string; type?: string }; author_association?: string; pull_request_url?: string } | null
     if (!r || !Number.isSafeInteger(r.id) || r.id! <= 0 || typeof r.body !== 'string' || r.state === 'PENDING' ||
-        typeof r.pull_request_url !== 'string' || r.pull_request_url.toLowerCase() !== `https://api.github.com/${pull}`) continue
+        typeof r.pull_request_url !== 'string' || r.pull_request_url.toLowerCase() !== `https://api.github.com/${pull}`.toLowerCase()) continue
     out.push({ id: -r.id!, path: '', body: r.body.slice(0, 8000), ...person(r) })
   }
   for (const raw of talk) {
