@@ -2,8 +2,37 @@
 // passed to t() (see i18n.ts). Keep {placeholders} as they are.
 // Wording follows the words Japanese users already know from similar tools
 // (新しいセッション, 設定, 権限をバイパス, …).
+//
+// New words go in the file of their area in ja/ (ja/common.ts when more than one uses them), so that
+// changes to different parts of the app do not meet here. Those below move there bit by bit. A text
+// is translated once, whichever file it is in: i18nJa.test.ts looks.
+import { app } from './ja/app.ts'
+import { bots } from './ja/bots.ts'
+import { browser } from './ja/browser.ts'
+import { chat } from './ja/chat.ts'
+import { common } from './ja/common.ts'
+import { files } from './ja/files.ts'
+import { git } from './ja/git.ts'
+import { phone } from './ja/phone.ts'
+import { sessions } from './ja/sessions.ts'
+import { settings } from './ja/settings.ts'
+import { terminal } from './ja/terminal.ts'
+import { usage } from './ja/usage.ts'
 
 export const ja: Readonly<Record<string, string>> = {
+  ...app,
+  ...sessions,
+  ...chat,
+  ...terminal,
+  ...bots,
+  ...git,
+  ...files,
+  ...browser,
+  ...phone,
+  ...usage,
+  ...settings,
+  ...common,
+
   // The app's own words where an agent's usually go (see ownWords.ts).
   'A tool': 'ツール',
   Tool: 'ツール',
@@ -1198,6 +1227,8 @@ export const ja: Readonly<Record<string, string>> = {
   "Its conversation then goes on from where it was. If the agent cannot find it there, it stops; New conversation in this session, in the tab’s right-click menu, starts a new one.":
     'そのとき会話は続きから再開します。エージェントが会話を見つけられないときは止まるので、タブを右クリックして［このセッションで新しい会話］から始めてください。',
   'Choose the folder…': 'フォルダーを選択…',
+  '{folder} is in no git repository, so it gets no worktree. Start in one of its repositories instead. To use the others too, first add them to that one in Settings > Repository preferences > Other folders.': '{folder} は git のリポジトリではないので、ワークツリーを作れません。中のリポジトリのどれかで始めてください。ほかのリポジトリも一緒に使うときは、先に「設定 > リポジトリごとの設定 > ほかのフォルダー」で、始めるリポジトリに追加します。',
+  'Start in this repository': 'このリポジトリで始める',
   'A worktree needs a folder in a git repository': 'ワークツリーは、git のリポジトリのフォルダーでだけ使えます',
   'Creating a worktree…': 'ワークツリーを作成中…',
   'New worktrees': '新規ワークツリー',
@@ -1428,6 +1459,12 @@ export const ja: Readonly<Record<string, string>> = {
   'Enabled in project': 'プロジェクトで有効',
   'Disabled in project': 'プロジェクトで無効',
   'No project plugins found.': 'プロジェクトのプラグインが見つかりませんでした。',
+  'Instruction files of the project': 'プロジェクトの指示ファイル',
+  'Instruction files for every project': 'すべてのプロジェクト共通の指示ファイル',
+  'What Claude Code has learned here': 'Claude Code がここで覚えたこと',
+  'Create {name}': '{name} を作成',
+  'Instruction files could not be read.': '指示ファイルを読み込めませんでした。',
+  'The file could not be created.': 'ファイルを作成できませんでした。',
   'Open a session in a folder to see its project tools.': 'フォルダーでセッションを開くと、プロジェクトのツールを確認できます。',
   Menu: 'メニュー',
 
@@ -1735,6 +1772,11 @@ export const ja: Readonly<Record<string, string>> = {
   'Mention a file': 'ファイルをメンション',
   'Mention a file or folder': 'ファイルやフォルダーを指定',
   'Files and folders': 'ファイルとフォルダー',
+  'Pull requests and issues': 'プルリクエストと課題',
+  Issue: '課題',
+  open: 'オープン',
+  merged: 'マージ済み',
+  closed: 'クローズ',
   'Stops the current step, so the agent reads the queued messages now (Ctrl+Shift+Enter)': '今の作業の区切りを待たずに止めて、キュー内のメッセージをすぐ読んでもらいます（Ctrl+Shift+Enter）',
   'Sends the queued messages now, while the agent works (Ctrl+Shift+Enter)': 'エージェントの作業中に今すぐ送信します（Ctrl+Shift+Enter）',
   '{agent} does not take images. It gets their file paths instead.': '{agent} は画像を受け取れません。代わりに画像のファイルの場所を送ります。',
@@ -1889,6 +1931,9 @@ export const ja: Readonly<Record<string, string>> = {
   Update: 'アップデート',
   'Opens a terminal with the command typed. You press Enter.': '命令を打った状態のターミナルを開きます。Enter はご自分で押してください。',
   'Goose has no model provider set up. Run goose configure in a terminal, then try again.': 'Goose のモデルの提供元が設定されていません。ターミナルで goose configure を実行してから、もう一度お試しください。',
+  'Owner': '担当',
+  '{name} is at work now and may still be on this item. Move it anyway?': '{name} は作業中で、この案件を進めているかもしれません。それでも移しますか？',
+  'There is no such item.': 'その案件はありません。',
   'Kimi Code is not signed in. Run kimi login in a terminal, then try again.': 'Kimi Code にサインインしていません。ターミナルで kimi login を実行してから、もう一度お試しください。',
   'Qwen Code is not signed in. Run qwen in a terminal and use /auth, then try again.': 'Qwen Code にサインインしていません。ターミナルで qwen を起動して /auth を実行してから、もう一度お試しください。',
   'GitHub Copilot is not signed in. Run copilot login in a terminal, then try again.': 'GitHub Copilot にサインインしていません。ターミナルで copilot login を実行してから、もう一度お試しください。',
