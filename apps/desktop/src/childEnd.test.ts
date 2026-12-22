@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { killTree, withDeadline } from './shared/childEnd.ts'
+import { killTree, killTreesSync, withDeadline } from './shared/childEnd.ts'
 import { spawnHidden } from './shared/hiddenChild.ts'
 
 const alive = (pid: number) => {
@@ -65,4 +65,35 @@ test('a deadline stops only what does not end in time', async () => {
   await new Promise((r) => setTimeout(r, 120))
   assert.equal(early.timedOut(), false)
   assert.equal(stopped, 1)
+})
+
+// A shell with job control puts what it runs in the background in a group of its own, in the
+// session it leads: ending the shell's group leaves it (as a terminal's shell does). Found by session on Linux.
+const sessions = { skip: process.platform !== 'linux' ? 'sessions are found by number on Linux only' : false }
+
+const startShell = async (script: string) => {
+  const shell = spawnHidden('bash', ['-c', script], { stdio: ['ignore', 'pipe', 'ignore'], detached: true })
+  const numbers = await new Promise<number[]>((resolve) => {
+    let text = ''
+    shell.stdout!.on('data', (d: Buffer) => {
+      text += String(d)
+      const lines = text.split('\n').filter(Boolean)
+      if (lines.length >= 2) resolve(lines.map(Number))
+    })
+  })
+  return { shell, pid: shell.pid!, jobs: numbers }
+}
+
+test('ending a terminal ends what its shell ran in the background, and only that session', sessions, async () => {
+  // The first job stays in the shell's session (a group of its own); the second leaves it (setsid).
+  const { pid, jobs } = await startShell('set -m; sleep 300 & echo ; setsid sleep 300 & echo ; wait')
+  const [inSession, outOfSession] = jobs as [number, number]
+  try {
+    assert.ok(alive(inSession) && alive(outOfSession))
+    killTreesSync([pid])
+    assert.equal(await until(() => !alive(inSession), 10_000), true, 'the job it ran in the background is left running')
+    assert.equal(alive(outOfSession), true, 'a program that left the session was ended')
+  } finally {
+    for (const n of [inSession, outOfSession, pid]) if (alive(n)) process.kill(n, 'SIGKILL')
+  }
 })

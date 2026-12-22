@@ -1,7 +1,7 @@
 {
   "renewal": 1,
-  "why": "The host's script changed only in shared code it is built with: new session options (--model, --effort) that the app reads, a setup page per language, and the phone's file sending, project headings and new-worktree switch. The host passes a command's words on to the app as before and reads only those of session send, which are unchanged; its own files, pipe protocol and hooks are unchanged. Nothing running must move.",
-  "script": "4ac26ea656ba9765",
+  "why": "Ending a terminal also ends what its shell ran in the background. Sessions already running keep the old behaviour until their host restarts; replacing every host for it is not worth ending running sessions.",
+  "script": "9a5839f7ad3afcb0",
   "terminalLibrary": "1.1.0, patch 18151dfd08c5191c, Windows part npm:node-pty@1.2.0-beta.13",
   "electron": "45.6.1"
 }
