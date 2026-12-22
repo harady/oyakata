@@ -5,7 +5,8 @@
 // (a build, a test, a watcher), and a plain terminal ends. So a host is kept as long as the app can
 // work with it, and replaced only by a version that says it must be: one that raises HOST_RENEWAL.
 //
-// Raise HOST_RENEWAL (and record it: `node scripts/host-changes.mjs --decided "<why>"`) when
+// Raise HOST_RENEWAL (and record it: `node scripts/host-changes.mjs --decided "<why>"`; a change that
+// leaves the number records nothing, see scripts/host-changes.mjs) when
 // - what was fixed in the host must reach the sessions running: it ends by itself, loses what a
 //   session holds, lets in what it should not, or harms other programs;
 // - the app comes to rely on something the hosts running do not do, and cannot tell or make up for
