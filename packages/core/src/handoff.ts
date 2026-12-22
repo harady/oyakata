@@ -9,6 +9,7 @@
 // to the project.
 
 import type { ChatItem } from './chat.ts'
+import type { PastTurn } from './history.ts'
 import { allVendors, type VendorId } from './index.ts'
 
 /** Longest first message, in characters. Terminals and agent TUIs take a paste this size well. */
@@ -47,6 +48,14 @@ function itemLine(item: ChatItem, from: string): string | null {
       // The agent's own thoughts on the way: its answers and calls say what came of them.
       return null
   }
+}
+
+/**
+ * Turns read from a conversation file that keeps what was said but not how (Grok Build's,
+ * Antigravity's: see latestTurnsOf), as the items a brief is written from.
+ */
+export function pastTurnItems(turns: readonly PastTurn[]): ChatItem[] {
+  return turns.map((turn, i): ChatItem => (turn.who === 'user' ? { kind: 'user', id: `turn-${i}`, text: turn.text, images: [] } : { kind: 'text', id: `turn-${i}`, text: turn.text }))
 }
 
 export interface HandoffInput {

@@ -2,6 +2,7 @@ import type { IpcMain } from 'electron'
 import { acpAgentArgs, type ChatEntry, type VendorId } from '@oyakata/core'
 import { acpUnwatch, acpWatch, isAcpSession } from '../acpSessions'
 import { sessionById } from '../appState'
+import { handoffSource } from '../handoffSource'
 import { findInChat, glimpseChat, outlineChat, readChatPart, readConversation, readNewerChat, readOlderChat, readToolDetail, unwatchChat, watchChat } from '../chatWatch'
 import { sessionFolders } from '../mainContext'
 
@@ -86,6 +87,15 @@ export function registerChatIpc(ipcMain: IpcMain): void {
       return await readToolDetail(vendor, vendorSessionId, toolIds.filter((id): id is string => typeof id === 'string'))
     } catch {
       return []
+    }
+  })
+  ipcMain.handle('chat:handoff-source', async (_e, sessionId: unknown) => {
+    const session = typeof sessionId === 'string' ? sessionById(sessionId) : undefined
+    if (!session) return { items: [], path: null }
+    try {
+      return await handoffSource(session)
+    } catch {
+      return { items: [], path: null }
     }
   })
   ipcMain.handle('chat:read', async (_e, vendor: unknown, vendorSessionId: unknown) => {

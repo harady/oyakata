@@ -506,6 +506,11 @@ export function acpWatch(sessionId: string, key: string, send: ChatSend): boolea
   return true
 }
 
+/** The conversation of a chat run over ACP, as built while it runs (and replayed when it was loaded); null when it is not running. */
+export function acpChatItems(sessionId: string): readonly ChatItem[] | null {
+  return sessions.get(sessionId)?.chat.items ?? null
+}
+
 export function acpUnwatch(sessionId: string, key: string): void {
   const waiting = waitingWatchers.get(sessionId)
   waiting?.delete(key)

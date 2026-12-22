@@ -4,8 +4,9 @@
 //   pnpm build && pnpm e2e
 //
 // Runs hidden like layout.e2e.mjs. No real agent is started: a Claude Code
-// conversation file is written in a temporary CLAUDE_CONFIG_DIR, and both
-// vendor commands are set to a stand-in for the source terminal and the new chat.
+// conversation file is written in a temporary CLAUDE_CONFIG_DIR and a Grok Build
+// one in a temporary GROK_HOME, and the vendor commands are set to a stand-in for
+// the source terminal and the new chat.
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
@@ -34,6 +35,19 @@ const lines = [
   { type: 'user', uuid: 'h5', message: { role: 'user', content: 'Please fix that test next' } },
 ]
 writeFileSync(transcript, lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
+
+// A Grok Build conversation, as its own file keeps it (Grok Build 1.0.92's form).
+const GROK_ID = '7a2b3c4d-5e6f-4a1b-8c2d-0123456789ab'
+const grokHome = join(userData, 'grok-home')
+const grokDir = join(grokHome, 'sessions', 'e2e-project', GROK_ID)
+mkdirSync(grokDir, { recursive: true })
+const grokFile = join(grokDir, 'chat_history.jsonl')
+writeFileSync(grokFile, [
+  { type: 'system', content: 'You are Grok.' },
+  { type: 'user', content: [{ type: 'text', text: '<user_query>\nMake the search page faster\n</user_query>' }], prompt_index: 0 },
+  { type: 'assistant', content: 'The index is now built once.' },
+  { type: 'user', content: [{ type: 'text', text: '<user_query>\nNow cache the results\n</user_query>' }], prompt_index: 1 },
+].map((l) => JSON.stringify(l)).join('\n') + '\n')
 
 // The source draws a prompt. The destination writes down the prompt it receives over app-server.
 const fake = join(userData, 'fake-agent.mjs')
@@ -80,10 +94,13 @@ writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
     version: 2,
-    sessions: [{ id: 's_claude', vendor: 'claude', cwd: repo, title: 'Dark mode', createdAt: 0, vendorSessionId: ID }],
-    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_claude' } }],
+    sessions: [
+      { id: 's_claude', vendor: 'claude', cwd: repo, title: 'Dark mode', createdAt: 0, vendorSessionId: ID },
+      { id: 's_grok', vendor: 'grok', cwd: repo, title: 'Search', createdAt: 0, vendorSessionId: GROK_ID },
+    ],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_claude', tabs: ['s_claude', 's_grok'] } }],
     activeWorkbenchId: 'wb_main',
-    settings: { commands: { claude: `node '${fake}' claude`, codex: `node '${fake}' codex` } },
+    settings: { commands: { claude: `node '${fake}' claude`, codex: `node '${fake}' codex`, grok: `node '${fake}' grok` } },
   }),
 )
 
@@ -97,7 +114,7 @@ const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig, CODEX_HOME: join(userData, 'codex-home'), OYAKATA_E2E_OUT: userData },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig, CODEX_HOME: join(userData, 'codex-home'), GROK_HOME: grokHome, OYAKATA_E2E_OUT: userData },
 })
 const page = await app.firstWindow()
 const shot = async (name) => {
@@ -112,7 +129,7 @@ const shot = async (name) => {
 
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('claude stand-in ready'), null, { timeout: 30_000 })
-  await page.locator('.pane .tab.on').first().click({ button: 'right' })
+  await page.locator('.pane .tab[data-vendor="claude"]').click({ button: 'right' })
   const menu = page.getByRole('menu', { name: 'Tab', exact: true })
   const handOff = menu.getByRole('menuitem', { name: 'Hand off to', exact: true })
   check('the tab’s menu groups hand-off into a single row', (await handOff.count()) === 1 &&
@@ -125,9 +142,9 @@ try {
   await shot('handoff-1-menu.png')
   await sub.getByRole('menuitemradio', { name: 'Codex', exact: true }).click()
 
-  await page.waitForFunction(() => document.querySelectorAll('.pane .tab').length === 2, null, { timeout: 10_000 })
+  await page.waitForFunction(() => document.querySelectorAll('.pane .tab').length === 3, null, { timeout: 10_000 })
   const tabs = await page.locator('.pane .tab').evaluateAll((els) => els.map((e) => e.dataset.vendor + (e.classList.contains('on') ? ' on' : '')))
-  check('Codex opens in a tab after Claude Code, and no pane is split', (await page.locator('.pane').count()) === 1 && tabs.join(',') === 'claude,codex on', tabs.join(','))
+  check('Codex opens in a tab after Claude Code, and no pane is split', (await page.locator('.pane').count()) === 1 && tabs.join(',') === 'claude,codex on,grok', tabs.join(','))
   const title = await page.locator('.pane .tab.on .tab-title').innerText()
   check('its title says where it came from', title === 'Dark mode → Codex', title)
 
@@ -143,9 +160,27 @@ try {
   check('Claude Code was not sent anything', !existsSync(join(userData, 'claude.txt')))
   await page.waitForTimeout(600)
   const sessions = saved().sessions
-  check('the new session is saved as a chat in the same folder', sessions.length === 2 && sessions[1].vendor === 'codex' && sessions[1].cwd === repo && sessions[1].chatOnly === true)
+  check('the new session is saved as a chat in the same folder', sessions.length === 3 && sessions[2].vendor === 'codex' && sessions[2].cwd === repo && sessions[2].chatOnly === true)
   check('the source conversation file is untouched', readFileSync(transcript, 'utf8') === lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
   await shot('handoff-2-tab.png')
+
+  // From Grok Build, whose conversation the chat view does not read: the brief comes from its own file.
+  await page.locator('.pane .tab[data-vendor="grok"]').click({ button: 'right' })
+  const grokHandOff = page.getByRole('menu', { name: 'Tab', exact: true }).getByRole('menuitem', { name: 'Hand off to', exact: true })
+  check('a Grok Build conversation can be handed off too', (await grokHandOff.count()) === 1)
+  await grokHandOff.hover()
+  const grokSub = page.getByRole('menu', { name: 'Hand off to', exact: true })
+  await grokSub.waitFor()
+  await grokSub.getByRole('menuitemradio', { name: 'Codex', exact: true }).click()
+  const grokDeadline = Date.now() + 30_000
+  const briefs = () => (existsSync(out) ? readFileSync(out, 'utf8') : '')
+  while (!briefs().includes('started with Grok Build') && Date.now() < grokDeadline) await page.waitForTimeout(300)
+  const fromGrok = briefs().slice(briefs().indexOf('I am handing you a task that was started with Grok Build'))
+  check('Codex gets a brief from Grok Build’s conversation', fromGrok.startsWith('I am handing you a task that was started with Grok Build'), fromGrok.slice(0, 120))
+  check('with what was said, in order, past what Grok Build was told', /User: Make the search page faster\nGrok Build: The index is now built once\.\nUser: Now cache the results/.test(fromGrok) && !fromGrok.includes('You are Grok'))
+  check('and where Grok Build’s file is', fromGrok.includes(grokFile))
+  check('Grok Build was not sent anything', !existsSync(join(userData, 'grok.txt')))
+  check('Grok Build’s file is untouched', readFileSync(grokFile, 'utf8').includes('Now cache the results'))
 } finally {
   await app.close().catch(() => {})
 }

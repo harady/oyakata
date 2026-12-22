@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import {
   defaultSessionView,
-  canHandOffFrom,
+  canHandOffNow,
   type WindowsShellPreset,
   isWebTab,
   isScheduledTab,
@@ -1000,7 +1000,7 @@ export function Pane(props: {
           onNewConversation={!menuSession.draft && menuSession.vendorSessionId && canResume(menuSession.vendor) && ['running', 'waiting', 'exited'].includes(props.statusOf(menuSession.id)) ? () => {
             if (confirm(t('Start a new conversation in "{title}"? The current one will no longer be resumed here.', { title: menuSession.title }))) props.onStartFresh(menuSession)
           } : undefined}
-          handOffTargets={!menuSession.draft && menuSession.vendorSessionId && canHandOffFrom(menuSession.vendor) ? handOffTargets(menuSession.vendor) : undefined}
+          handOffTargets={canHandOffNow(menuSession) ? handOffTargets(menuSession.vendor) : undefined}
           onHandOff={(vendor) => props.onHandOff(menuSession, vendor)}
           onClose={closeTabMenu}
         />
