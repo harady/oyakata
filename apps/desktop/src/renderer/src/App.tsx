@@ -214,7 +214,7 @@ import { startAgentRenames } from './agentRename'
 import { ImageViewer } from './imageViewer'
 import { MediaViewer } from './mediaViewer'
 import { RequestedChangeContext } from './requestedChange'
-import { RightSidebar, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
+import { ALL_FOLDERS, RightSidebar, sideWidth, toggleSide, toggleSideTab, useSide } from './rightSidebar'
 import { hasFileEdits, setEditorFinalNewline, setEditorFormatter } from './editorDocument'
 import { formattingChanges } from './editorFormat'
 import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
@@ -231,7 +231,7 @@ import { Sidebar } from './sidebar'
 import { LayoutView, markPanesShown, Pane } from './pane'
 import { setUpWorktree } from './appHooks/setUpWorktree'
 import { useGoneFolders } from './appHooks/useGoneFolders'
-import { usePullRequests } from './appHooks/usePullRequests'
+import { usePullRequests, type RepositoryPullRequest } from './appHooks/usePullRequests'
 import { useHeldRelease } from './appHooks/useHeldRelease'
 import { useScheduledStarts } from './appHooks/useScheduledStarts'
 import { usePhoneActs } from './appHooks/usePhoneActs'
@@ -478,7 +478,7 @@ export function App() {
     [update],
   )
   const { folderGone, setGoneFolders } = useGoneFolders(state)
-  const { setPulls, pullRequestOf, checksOf, readChecks } = usePullRequests(state, stateRef)
+  const { setPulls, pullRequestOf, pullRequestsOf, checksOf, checksAt, readChecks } = usePullRequests(state, stateRef)
   // Each session's status, as where it runs keeps it. What a change calls for (unread, the
   // computer's notification, "Last updated") is decided by the main process (see main/attention.ts).
   useEffect(() => terminals.onStatus((id, status) => setStatuses((prev) => ({ ...prev, [id]: status }))), [])
@@ -764,7 +764,7 @@ export function App() {
   }, [shown, update])
 
   const archiveFinishedRef = useRef<(sessions: Session[]) => void>(() => {})
-  useArchiveFinishedPullRequests({ enabled: archivesFinishedPullRequests(state?.settings), sessions: state?.sessions, pullRequestOf, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking, archive: (sessions) => archiveFinishedRef.current(sessions) })
+  useArchiveFinishedPullRequests({ enabled: archivesFinishedPullRequests(state?.settings), sessions: state?.sessions, pullRequestOf, pullRequestsOf, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking, archive: (sessions) => archiveFinishedRef.current(sessions) })
   // Auto-fix: the sessions it is on for (kept until the app closes, not saved: a person turns it on again).
   const [autoFixIds, setAutoFixIds] = useState<ReadonlySet<string>>(new Set())
   useCiResultWatch(state?.sessions, pullRequestOf, checksOf)
@@ -1558,12 +1558,12 @@ export function App() {
     window.oyakata.copyText(message)
     return t('Its agent is not running: the message was copied, to paste once it runs.')
   }
-  const fixChecks = async (s: Session): Promise<string | null> => {
-    const pr = pullRequestOf(s)
+  const fixChecks = async (s: Session, of?: RepositoryPullRequest): Promise<string | null> => {
+    const pr = of ? of.pr : pullRequestOf(s)
     if (!pr || !s.worktree) return t('There is no pull request.')
-    const made = await window.oyakata.fixChecksText(s.worktree.root, pr.number)
+    const made = await window.oyakata.fixChecksText(of?.root ?? s.worktree.root, pr.number)
     if (!made.ok) return t(made.error)
-    return draftForAgent(s, made.text)
+    return draftForAgent(s, of ? aboutFolder(s, of.path, made.text) : made.text)
   }
 
   const updatePullRequestState = async (root: string, branch: string, pr: PullRequest) => {
@@ -1983,6 +1983,8 @@ export function App() {
             pullRequestOf={pullRequestOf}
             checksOf={checksOf}
             onFixChecks={fixChecks}
+            pullRequestsOf={pullRequestsOf}
+            checksAt={checksAt}
             autoFixOn={(s) => autoFixIds.has(s.id)}
             onToggleAutoFix={(s) => setAutoFixIds((was) => { const next = new Set(was); if (!next.delete(s.id)) next.add(s.id); return next })}
             onPullRequestState={updatePullRequestState}
@@ -2032,6 +2034,7 @@ export function App() {
         {side.open && <ErrorBoundary place="right-sidebar">
           <RightSidebar
             folder={sideFolder}
+            allFolders={sideChosen === ALL_FOLDERS}
             folders={sideChoices.map((path) => ({ path, name: shownSession ? placeName(shownSession, path) : path }))}
             onFolder={(folder) => shownSession && showFolderBeside(shownSession.id, folder)}
             busy={sideBusy}

@@ -118,7 +118,8 @@ The order is: the permission mode last used in that folder, then the project's o
 For work that spans repositories, such as a website and its server, add the other folders to the project you start from. A session still starts in the project's own folder; each agent is given the others by its own option when it starts, so a change here applies the next time a session starts or restarts.
 
 - Oyakata asks once whether you trust a folder before adding it. A folder that is not trusted, or not there, is not given to an agent; the lower left of the pane shows how many were given and how many were not.
-- To see an added folder's files and changes, and to commit, push or open a pull request there, choose it at the top of the sidebar at the right.
+- To see an added folder's files and changes, and to commit, push or open a pull request there, choose it at the top of the sidebar at the right. **All folders** shows the changes of all of them together.
+- In the sidebar, a session with a worktree in several repositories shows how many of them have a pull request for its branch, such as 1/2. Auto-fix and the notices about checks follow the pull request of the project's own repository.
 - A session started in a new worktree on a new branch gets one in each other repository too, with the same name and branch; if one cannot be made, none is. They are removed with the session, after the same questions about changes. A setup command runs only in the session's own.
 - Folders that are in no repository, or whose repository has no commit yet, are changed where they are. So are all the others when the worktree is on an existing branch or a pull request's.
 - Claude Code also reads the `CLAUDE.md` of these folders. Codex can write in them in the Workspace permission mode, besides the `writable_roots` in your own Codex settings.
