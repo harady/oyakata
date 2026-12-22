@@ -511,7 +511,10 @@ export async function sessionsCommand(callerId: string, request: SessionListRequ
   // A bot is also named by its own name, where no session is: its conversation may have been renamed or removed.
   const namedBot = 'error' in found ? botNamed(listBots(), request.to) : undefined
   if ('error' in found && !namedBot) return { ok: false, message: found.error }
-  const target = 'error' in found ? { id: namedBot!.homeSessionId ?? namedBot!.id, vendor: namedBot!.vendor, title: namedBot!.name, ...(namedBot!.launch ? { launch: namedBot!.launch } : {}) } as Session : found.session
+  // Named so, it stands for its conversation: in its own folder, whose settings say what it may do.
+  const target: Session = 'error' in found
+    ? { id: namedBot!.homeSessionId ?? namedBot!.id, vendor: namedBot!.vendor, cwd: namedBot!.folder, title: namedBot!.name, createdAt: namedBot!.createdAt, ...(namedBot!.launch ? { launch: namedBot!.launch } : {}) }
+    : found.session
   // Each one's agent runs in the default its settings set, when none is passed to it.
   const [callerDefault, targetDefault] = await Promise.all([defaultPermission(caller.vendor, caller.cwd, caller.account?.folder), defaultPermission(target.vendor, target.cwd, target.account?.folder)])
   // A bot keeps what is sent to it whether its conversation runs or not: it is woken for it.
