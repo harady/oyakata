@@ -100,6 +100,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - **Edit message** sends the revised text from that point in the same tab for Claude Code or a new tab for Codex. Files and drafts stay as they were.
 - In Antigravity, `/fork` copies the conversation into a new tab. Grok Build cannot copy a conversation.
 - In a Claude Code chat, **Undo** after `/clear` restores the conversation until you start the next one.
+- Under **Project tools** in the settings, a folder's instruction files (`AGENTS.md`, `CLAUDE.md` and the like), those for every project and Claude Code's memory for the folder open from one list. [Settings](settings.md#agents) has the details.
 - **Hand off** sends the conversation so far from Claude Code, Codex, Grok Build, or any chat run over ACP (Antigravity, OpenCode, Copilot, Kimi, Qwen and the like) to another vendor's agent in the same folder. The new session gets the same permissions or fewer.
 
 ## Terminal
