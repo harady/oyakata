@@ -1,7 +1,7 @@
 {
-  "renewal": 1,
-  "why": "parseState (core) now leaves null or id-less entries out of the saved lists; the host never reads the saved state, so a running host loses nothing and needs no replacing",
-  "script": "2a4a3ff84a1547c1",
+  "renewal": 2,
+  "why": "The hosts before could hold back for good what a session started again prints, and leave its last process running beside the new one: running sessions move to the new host once, with 0.1.28",
+  "script": "21719dd23f22181d",
   "terminalLibrary": "1.1.0, patch 18151dfd08c5191c, Windows part npm:node-pty@1.2.0-beta.13",
   "electron": "45.6.1"
 }
