@@ -63,6 +63,8 @@ export type MobileAct =
   | { kind: 'message'; text: string; photos?: string[]; attachments?: ChatAttachment[]; start?: true; untilSent?: true }
   | { kind: 'keys'; steps: KeyStep[] }
   | { kind: 'escape' }
+  | { kind: 'archive' }
+  | { kind: 'unarchive' }
 
 /** A phone's answer to an approval as it came, checked; null when it is not one. */
 export function parseMobileAnswer(raw: unknown): ApprovalAnswer | null {
@@ -137,6 +139,7 @@ export function parseMobileAct(raw: unknown): MobileAct | null {
     return photos.length ? { kind: 'message', text: a.text, photos: photos as string[] } : { kind: 'message', text: a.text }
   }
   if (a.kind === 'escape') return { kind: 'escape' }
+  if (a.kind === 'archive' || a.kind === 'unarchive') return { kind: a.kind }
   if (a.kind === 'keys' && Array.isArray(a.steps) && a.steps.length > 0 && a.steps.length <= 200) {
     const steps: KeyStep[] = []
     for (const s of a.steps) {
@@ -252,7 +255,7 @@ export function mobileItemAsks(items: readonly Item[], titleOf: (sessionId: stri
  * of different versions as a rule when a relay serves the page: add a name here with each new thing
  * a page asks for, and have the page offer it only where phoneFeatures has it.
  */
-export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done', 'agent-presence', 'files', 'new-worktree'] as const
+export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done', 'agent-presence', 'files', 'new-worktree', 'archive'] as const
 
 /** Only the computer adds Enter. A paste must not carry another Enter or a terminal key. */
 export function isMobileTerminalLine(text: unknown): text is string {

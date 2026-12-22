@@ -518,3 +518,8 @@ export function installPhoneBridge(): void {
     },
   })
 }
+
+/** Puts a session away (as Archive does on the computer), or brings it back; whether the computer did. */
+export async function archivePhoneSession(sessionId: string, back = false): Promise<boolean> {
+  return phoneHas('archive') && (await post('/api/act', { session: sessionId, act: { kind: back ? 'unarchive' : 'archive' } }))?.ok === true
+}

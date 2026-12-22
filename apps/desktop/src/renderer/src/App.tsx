@@ -695,7 +695,8 @@ export function App() {
       offReopen()
     }
   }, [])
-  usePhoneActs(stateRef)
+  const archiveFinishedRef = useRef<(sessions: Session[]) => void>(() => {})
+  usePhoneActs(stateRef, { archive: archiveFinishedRef, update })
   // The folder each session's side panel shows, when it is not the session's own: another of its project's.
   const [sideFolders, setSideFolders] = useState<ReadonlyMap<string, string>>(() => new Map())
   const showFolderBeside = (sessionId: string, folder: string) => setSideFolders((now) => new Map(now).set(sessionId, folder))
@@ -763,7 +764,6 @@ export function App() {
     })
   }, [shown, update])
 
-  const archiveFinishedRef = useRef<(sessions: Session[]) => void>(() => {})
   useArchiveFinishedPullRequests({ enabled: archivesFinishedPullRequests(state?.settings), sessions: state?.sessions, pullRequestOf, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking, archive: (sessions) => archiveFinishedRef.current(sessions) })
   // Auto-fix: the sessions it is on for (kept until the app closes, not saved: a person turns it on again).
   const [autoFixIds, setAutoFixIds] = useState<ReadonlySet<string>>(new Set())
