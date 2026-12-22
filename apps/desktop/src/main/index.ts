@@ -68,7 +68,7 @@ import { readOlderChat, readToolDetail, unwatchChat, watchChat } from './chatWat
 import { answerApproval, describeApprovalAgent, forgetApprovalAgent, holdApproval, noteApprovalAgent, onApprovals, pendingApprovals, releaseSession, SETTLING_EVENTS } from './approvals'
 import { holdSecret, secretFolderName, setupSecrets, sweepSecrets } from './secrets'
 import { browserCommand, requestTab, setupAgentBrowser, browserFolderName, sweepBrowserPictures } from './agentBrowser'
-import { startMadeWorktrees, worktreeOf } from './worktrees'
+import { repositoryRoot, startMadeWorktrees, worktreeOf } from './worktrees'
 import { agentEndedHere, runsHere } from './sessionRuntime'
 import { cliTokensDir, contextOf, forgetEndedCliTokens, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir } from './sessionHooks'
 import { HTML_SCHEME } from './htmlPreview'
@@ -259,11 +259,35 @@ function phoneChatOf(sessionId: string): { vendor: 'claude' | 'codex'; vendorSes
  */
 const computerName = () => (hiddenWindow ? 'Test PC' : hostname())
 
+/**
+ * Whether each folder a phone may start in is in a Git repository (so it can offer a new worktree), found
+ * once a folder, off the thread that builds what a phone is shown, and told to the phones when it is known.
+ */
+const gitFolders = new Map<string, boolean>()
+const gitFolderChecks = new Set<string>()
+function markGitFolders(folders: { path: string; git?: true }[]): void {
+  for (const folder of folders) {
+    const known = gitFolders.get(folder.path)
+    if (known) folder.git = true
+    else if (known === undefined && !gitFolderChecks.has(folder.path)) {
+      gitFolderChecks.add(folder.path)
+      void repositoryRoot(folder.path)
+        .then((root) => gitFolders.set(folder.path, root !== null))
+        .catch(() => gitFolders.set(folder.path, false))
+        .finally(() => {
+          gitFolderChecks.delete(folder.path)
+          if (gitFolders.get(folder.path)) mobileChanged()
+        })
+    }
+  }
+}
+
 /** What a phone is shown: the sessions as the state has them, with their status here. */
 function phoneSnapshot(): MobileSnapshot {
   const state = parseState(appState())
   if (!state) return { sessions: [], language: ui.language, start: { folders: [], agents: [] }, ...PHONE_SAYS }
   const shown = mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', ui.language)
+  markGitFolders(shown.start.folders)
   // A bot's work conversation is listed only while it asks the person's permission: then it is their turn, and its note opens it.
   const botWork = new Set(listBots().flatMap((b) => (b.workSessionId ? [b.workSessionId] : [])))
   shown.sessions = shown.sessions.filter((s) => !botWork.has(s.id) || botWorkShown(s.status))
@@ -788,7 +812,7 @@ app.whenReady().then(async () => {
         const state = parseState(appState())
         const cwd = state ? mobileStartFolder(state, start) : null
         if (!cwd) return { ok: false, error: 'That agent or folder is not available.' }
-        return startScheduledRun({ id: PHONE_START_TASK_ID, name: '', enabled: true, schedule: { kind: 'manual' }, vendor: start.vendor, cwd, prompt: start.prompt, createdAt: Date.now() })
+        return startScheduledRun({ id: PHONE_START_TASK_ID, name: '', enabled: true, schedule: { kind: 'manual' }, vendor: start.vendor, cwd, prompt: start.prompt, createdAt: Date.now(), ...(start.worktree ? { worktree: true } : {}) })
       },
       pendingApprovals: () => pendingApprovals(),
       lastAnswer: async (sessionId) => {

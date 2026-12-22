@@ -152,7 +152,8 @@ export function parseMobileAct(raw: unknown): MobileAct | null {
 /** What the phone is sent: the sessions to list, and the language to speak. */
 /** What a phone may start a session from: the folders last worked in, and the agents to run in one. */
 export interface MobileStartChoices {
-  folders: { path: string; name: string }[]
+  /** `git`: the folder is in a Git repository, so a session can start in a new worktree of it (said by an app that knows; see `new-worktree`). */
+  folders: { path: string; name: string; git?: true }[]
   agents: { id: VendorId; label: string }[]
 }
 
@@ -250,7 +251,7 @@ export function mobileItemAsks(items: readonly Item[], titleOf: (sessionId: stri
  * of different versions as a rule when a relay serves the page: add a name here with each new thing
  * a page asks for, and have the page offer it only where phoneFeatures has it.
  */
-export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done', 'agent-presence', 'files'] as const
+export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done', 'agent-presence', 'files', 'new-worktree'] as const
 
 /** Only the computer adds Enter. A paste must not carry another Enter or a terminal key. */
 export function isMobileTerminalLine(text: unknown): text is string {
@@ -296,13 +297,15 @@ export interface MobileStart {
   vendor: VendorId
   folder: string
   prompt: string
+  /** In a new worktree of the folder's repository, named and branched as the app does for a new session. */
+  worktree?: true
 }
 
 export function parseMobileStart(raw: unknown): MobileStart | null {
   const a = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
   if (!a || typeof a.vendor !== 'string' || typeof a.folder !== 'string' || typeof a.prompt !== 'string') return null
   if (!a.vendor || a.folder.length > 1000 || !a.prompt.trim() || a.prompt.length > 100_000) return null
-  return { vendor: a.vendor as VendorId, folder: a.folder, prompt: a.prompt }
+  return { vendor: a.vendor as VendorId, folder: a.folder, prompt: a.prompt, ...(a.worktree === true ? { worktree: true as const } : {}) }
 }
 
 function startChoices(state: AppState): MobileStartChoices {

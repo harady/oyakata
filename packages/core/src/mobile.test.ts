@@ -261,3 +261,9 @@ test('the phone lists by project only when there are several, with the sessions 
   // An older app does not say the project: the list stays flat.
   assert.equal(phoneProjectGroups(sessions.map(({ project: _p, projectName: _n, ...rest }) => rest)), null)
 })
+
+test('a phone may ask for a new worktree, and nothing else of the kind', () => {
+  assert.deepEqual(parseMobileStart({ vendor: 'claude', folder: '/work/app', prompt: 'hi', worktree: true }), { vendor: 'claude', folder: '/work/app', prompt: 'hi', worktree: true })
+  assert.deepEqual(parseMobileStart({ vendor: 'claude', folder: '/work/app', prompt: 'hi', worktree: 'yes' }), { vendor: 'claude', folder: '/work/app', prompt: 'hi' })
+  assert.deepEqual(parseMobileStart({ vendor: 'claude', folder: '/work/app', prompt: 'hi', branch: 'x', path: '/etc' }), { vendor: 'claude', folder: '/work/app', prompt: 'hi' })
+})

@@ -743,15 +743,18 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; link: Re
   const [vendor, setVendor] = useState(agents[0]?.id ?? '')
   const [folder, setFolder] = useState(folders[0]?.path ?? '')
   const [prompt, setPrompt] = useState('')
+  // In a new worktree: offered for a folder in a Git repository, off at first.
+  const [fresh, setFresh] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const chosen = agents.find((a) => a.id === vendor)?.id
   const agent = useMissingAgent(chosen, '', missingOnComputer)
+  const worktree = fresh && phoneHas('new-worktree') && folders.some((f) => f.path === folder && f.git)
   const ready = !agent.missing && !props.off && !!vendor && !!folder && !!prompt.trim() && !busy
   const start = async () => {
     setBusy(true)
     setError('')
-    const result = await startPhoneSession({ vendor: vendor as (typeof agents)[number]['id'], folder, prompt })
+    const result = await startPhoneSession({ vendor: vendor as (typeof agents)[number]['id'], folder, prompt, ...(worktree ? { worktree: true as const } : {}) })
     setBusy(false)
     if (result.ok) props.onStarted(result.sessionId)
     else setError(result.error || t('It could not be started.'))
@@ -775,6 +778,12 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; link: Re
               {folders.map((f) => <option key={f.path} value={f.path}>{f.name}</option>)}
             </select>
           </label>
+          {phoneHas('new-worktree') && folders.some((f) => f.path === folder && f.git) && (
+            <label className="phone-worktree">
+              <input type="checkbox" checked={fresh} onChange={(e) => setFresh(e.currentTarget.checked)} />
+              {t('New worktree')}
+            </label>
+          )}
           <label>{t('First message')}
             <textarea rows={5} value={prompt} onChange={(e) => setPrompt(e.currentTarget.value)} />
           </label>
