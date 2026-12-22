@@ -19,6 +19,7 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 | **Insert final newline on save** | Adds a line end at the end of a file when saving, if it has none. | Off |
 | **Format on save** | Formats JSON, CSS, SCSS, Less, HTML, JavaScript and TypeScript files with the editor’s own formatters when you press Ctrl+S or **Save**. Auto save leaves the text as it is. Formatters of the project, such as Prettier, are not run. | Off |
 | **Subscription usage** | Hiding an agent stops usage checks for its accounts, except for the usual account while an active bot needs it for its wake limit. Show the agent again to refresh. Click the bar and choose **Used** (% used) or **Left** (% left). | All shown, Used |
+| **Show Bots in the sidebar** | Shows the Bots group with no bot made yet too, with a **New bot** line to start one. Turn it off to hide the group until you make a bot; a group with bots in it stays. | On |
 | **Chat text size** | The size of the text in the chat view: Standard or Large. | Standard |
 | **Chat width** | How wide the chat's messages and message box grow in a large window: Standard, Wide, or Full. | Standard |
 | **Send messages with** | Turn on to send a message with Ctrl+Enter (Cmd+Enter on macOS) and use Enter for a new line. Applies to the message box, the new session page and side chats. While on, Ctrl+Alt+Enter does what Ctrl+Enter does otherwise (the other way to send while an agent works, or the other view on the new session page). | Off: Enter sends, Shift+Enter adds a new line |
@@ -105,11 +106,21 @@ Shown for the projects that have a session. Pick the **Project**, then:
 | Setting | What it changes | Default |
 | --- | --- | --- |
 | **Create worktrees from** | The branch new worktrees of that repository start from. | Use the repository default |
+| **Other folders** | Folders beside the project's own that its agents can read and change too. | None |
 | **Sidebar badge** | A mark shown beside the project in the sidebar: a Circle, Square or Diamond of a color, or Letters (up to two letters on that color, or one emoji). | None |
 | **Default agent** | The agent a new session in that project starts with. | Use the general default |
 | **Model, Effort and Permissions** | For the project's default agent, what new sessions there start with. A field left at Default follows the general default. | General default |
 
 The order is: the permission mode last used in that folder, then the project's own, then the general default in **New sessions**. In a project with its own model or effort, the model and effort you start a session with are saved to that project, so they are offered there next time.
+
+#### Other folders of a project
+
+For work that spans repositories, such as a website and its server, add the other folders to the project you start from. A session still starts in the project's own folder; each agent is given the others by its own option when it starts, so a change here applies the next time a session starts or restarts.
+
+- Oyakata asks once whether you trust a folder before adding it. A folder that is not trusted, or not there, is not given to an agent; the lower left of the pane shows how many were given and how many were not.
+- The other folders are changed where they are. A new worktree is made for the project's own folder only.
+- Claude Code also reads the `CLAUDE.md` of these folders. Codex can write in them in the Workspace permission mode, besides the `writable_roots` in your own Codex settings.
+- Grok Build can be given them in a terminal, not in a chat. OpenCode and other agents get them in a chat if they say they support it.
 
 ## Agents
 
@@ -134,7 +145,7 @@ For each agent (Claude Code, Codex, Grok Build, Antigravity) there is a row with
 
 **Shell** has a row of its own, with only the shell and arguments that Shell sessions run and, on Windows, **Shell preset** (System default, Windows PowerShell, Command Prompt, and WSL and Git Bash when found). Agents keep starting in the default shell. Shell is always shown on the New session page.
 
-**Other agents** (folded away) lists other well-known agent CLIs: the command each starts with, and whether it is found on this computer. Once found, they appear on the New session page. Most run only in a terminal. For OpenCode, **Start sessions in** also offers **Chat**. **Add your own** adds a program of your own, with a name and the command it starts with (up to 12); **Remove** takes it away again.
+**Other agents** (folded away) lists other well-known agent CLIs: the command each starts with, and whether it is found on this computer. Once found, they appear on the New session page. Most run only in a terminal. For OpenCode, **Start sessions in** also offers **Chat**. **Add your own** adds a program of your own, with a name and the command it starts with (up to 12); **Remove** takes it away again. For one that speaks the Agent Client Protocol, **Chat command (ACP, experimental)** in its row takes the command line that starts it so (such as `mytool acp`); it can then also start as a chat. See [Supported agents](agents.md#an-agent-that-is-not-listed).
 
 Under **Project tools**, choose a **Session folder** and select **Show project tools** to see the MCP servers (`.mcp.json`), skills and plugins the folder declares. The agent decides which entries it loads. For Claude Code, **Check servers** starts the servers to check their status and shows actions such as **Sign in** and **Remove** where available. Use **Add a server** to set up another one.
 

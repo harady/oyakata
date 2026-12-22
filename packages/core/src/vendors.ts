@@ -63,6 +63,8 @@ export interface Vendor {
   usageUrl?: string
   /** What a person types in a terminal to sign in (the app never runs it). */
   signIn?: string
+  /** For an agent added in the settings: the command line that starts it as an ACP agent, for a chat. */
+  acp?: string
   /**
    * The vendor's own command that installs its CLI, for PowerShell on Windows and a shell
    * elsewhere (one its page does not give is left out). The app types it in a terminal and never presses Enter.
@@ -141,12 +143,18 @@ export const VENDORS: readonly Vendor[] = [
   { id: 'shell', label: 'Shell', command: '' },
 ]
 
-/** A program the person added in the settings. It starts in a terminal, like the other extras. */
+/**
+ * A program the person added in the settings. It starts in a terminal, like the other extras, and
+ * also as a chat when it has an ACP command (experimental): the app knows nothing of it but what it
+ * says over the protocol.
+ */
 export interface CustomAgent {
   id: CustomAgentId
   label: string
   /** The command line it starts with, in the session's folder. */
   command: string
+  /** The command line that starts it as an ACP agent (`mytool acp`), for a chat; none: a terminal only. */
+  acp?: string
 }
 
 const CUSTOM_AGENT_ID = /^custom-[a-z0-9]+(?:-[a-z0-9]+)*$/
@@ -162,13 +170,16 @@ export function validCustomAgents(raw: unknown): CustomAgent[] | undefined {
   for (const item of raw) {
     if (result.length >= CUSTOM_AGENTS_MAX) break
     if (!item || typeof item !== 'object') continue
-    const { id, label, command } = item as Record<string, unknown>
+    const { id, label, command, acp } = item as Record<string, unknown>
     if (typeof id !== 'string' || typeof label !== 'string' || typeof command !== 'string') continue
     const name = label.trim()
     const line = command.trim()
     if (!CUSTOM_AGENT_ID.test(id) || id.length > 40 || result.some((a) => a.id === id)) continue
     if (!name || name.length > 40 || !line || line.length > 512 || /[\u0000-\u001f]/.test(name + line)) continue
-    result.push({ id: id as CustomAgentId, label: name, command: line })
+    // A chat command that cannot be used is dropped, and the agent kept for its terminal.
+    const chat = typeof acp === 'string' ? acp.trim() : ''
+    const usable = chat.length > 0 && chat.length <= 512 && !/[\u0000-\u001f]/.test(chat)
+    result.push({ id: id as CustomAgentId, label: name, command: line, ...(usable ? { acp: chat } : {}) })
   }
   return result.length ? result : undefined
 }
@@ -182,7 +193,7 @@ export function newCustomAgentId(label: string, taken: readonly string[]): Custo
 }
 
 export function setCustomAgents(list: readonly CustomAgent[] | undefined): void {
-  customVendors = (list ?? []).map((a): Vendor => ({ id: a.id, label: a.label, command: a.command, extra: true }))
+  customVendors = (list ?? []).map((a): Vendor => ({ id: a.id, label: a.label, command: a.command, extra: true, ...(a.acp ? { acp: a.acp } : {}) }))
 }
 
 /** The agents the app knows and the ones added in the settings, in the order the lists show them. */

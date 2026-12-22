@@ -1,5 +1,5 @@
 import { app, type IpcMain } from 'electron'
-import { acpAgentArgs, acpCommandLine, acpCopiesForTerminal, acpForksChat, acpLiveConfigIds, acpLiveModes, type ChatAttachment, cleanCodexGoalChange, cleanCodexTurnOverrides, cleanStartingPoint, isValidOptionValue, parseState, vendorCommand, vendorEnv } from '@oyakata/core'
+import { acpAgentArgs, acpAnnouncesOptions, acpCommandLine, acpCopiesForTerminal, acpForksChat, acpLiveConfigIds, acpLiveModes, type ChatAttachment, cleanCodexGoalChange, cleanCodexTurnOverrides, cleanStartingPoint, isValidOptionValue, parseState, vendorCommand, vendorEnv } from '@oyakata/core'
 import type { AcpSideQuestion, ClaudeSideQuestion, CodexSideQuestion } from '../../shared/api'
 import { copyAcpConversation } from '../acpCopy'
 import { acpCancel, acpSend, acpSetOptions } from '../acpSessions'
@@ -30,7 +30,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     const acp = kind === 'acp'
     const codex = kind === 'codex'
     if (codex) return codexServerSend(sessionId, text, clean, source)
-    const sent = acp ? acpSend(sessionId, text, clean) : streamSend(sessionId, text, clean)
+    const sent = acp ? acpSend(sessionId, text, clean, source) : streamSend(sessionId, text, clean)
     if (sent && (text.trim() || clean.length)) notePrompt(sessionId, source)
     return sent
   })
@@ -66,7 +66,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     const clean = items.filter((c): c is { configId: string; value: string } => {
       const { configId, value } = (c ?? {}) as { configId?: unknown; value?: unknown }
       return typeof configId === 'string' && ids.includes(configId) &&
-        (vendor === 'opencode' ? typeof value === 'string' && value.length <= 512 : isValidOptionValue(value))
+        (acpAnnouncesOptions(vendor) ? typeof value === 'string' && value.length <= 512 : isValidOptionValue(value))
     })
     if (clean.length !== items.length) return false
     if (mode !== undefined && (typeof mode !== 'string' || !acpLiveModes(vendor).includes(mode))) return false
