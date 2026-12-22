@@ -45,7 +45,8 @@ import {
   type PullRequestToWorkOn,
 } from '@oyakata/core'
 import { isFullPath, isLocalPath } from './pathChecks'
-import { repositoryRoot, SAFE_GIT_ENV } from './worktrees'
+import { git, repositoryRoot, SAFE_GIT_ENV } from './worktrees'
+import type { WatchRead } from './pullRequestWatches'
 import { GITHUB_REACTIONS, type GithubReferencesReply, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestMergeView, type PullRequestPartsReply, type PullRequestReviewers, type ProjectPullRequestsReply, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type RepositoryDraft, type ReviewCommentWrite } from '../shared/api'
 
 /** After a failed lookup (no gh, signed out, offline, rate limited), the repository is left alone this long. */
@@ -1133,4 +1134,99 @@ export async function fixChecksText(root: unknown, number: unknown): Promise<{ o
     }),
   )
   return { ok: true, text: fixChecksMessage({ number, title: pr.title ?? '', url: pr.url }, checks, logs) }
+}
+
+// What a look at the pull requests bots watch reads (see pullRequestWatches.ts): one `gh pr list` for
+// a repository, whatever the number of its watched pull requests. A pull request's comments are read
+// again only when GitHub says it was updated, and the branch only when its head moved.
+const WATCH_LIST_FIELDS = 'number,title,url,state,isDraft,headRefOid,updatedAt,statusCheckRollup'
+const watchRead = new Map<string, { updatedAt: string; comments: AutoFixComment[] }>()
+const watchHeads = new Map<string, { head: string; known: boolean }>()
+let watchActor: string | undefined
+
+/** The checks of GitHub's rollup that failed, as the watch tells them: with the page of each, which tells one run from the next. */
+function rollupChecks(rollup: unknown): PullRequestCheck[] {
+  if (!Array.isArray(rollup)) return []
+  return rollup.slice(0, 200).flatMap((item): PullRequestCheck[] => {
+    if (!item || typeof item !== 'object') return []
+    const o = item as Record<string, unknown>
+    const name = String(o.name ?? o.context ?? '').replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 200)
+    const status = typeof o.status === 'string' ? o.status.toUpperCase() : ''
+    const state = status && status !== 'COMPLETED' ? 'pending' : checkStateOf(typeof o.conclusion === 'string' && o.conclusion ? o.conclusion : o.state)
+    const link = String(o.detailsUrl ?? o.targetUrl ?? '')
+    return name && state ? [{ name, state, ...(/^https:\/\/\S{1,500}$/.test(link) ? { link } : {}) }] : []
+  })
+}
+
+export async function readWatchedPullRequests(root: string, numbers: number[]): Promise<Map<number, WatchRead>> {
+  const out = new Map<number, WatchRead>()
+  const list = await gh(root, ['pr', 'list', '--state', 'all', '--limit', '100', '--json', WATCH_LIST_FIELDS], 8 * 1024 * 1024)
+  if (list.failed) return out
+  let rows: unknown[]
+  try {
+    const parsed: unknown = JSON.parse(list.out)
+    rows = Array.isArray(parsed) ? parsed : []
+  } catch {
+    return out
+  }
+  const byNumber = new Map<number, Record<string, unknown>>()
+  for (const r of rows) if (r && typeof r === 'object' && Number.isSafeInteger((r as { number?: unknown }).number)) byNumber.set((r as { number: number }).number, r as Record<string, unknown>)
+  // One older than the list holds is read by itself.
+  for (const n of numbers) {
+    if (byNumber.has(n)) continue
+    const one = await gh(root, ['pr', 'view', String(n), '--json', WATCH_LIST_FIELDS], 2 * 1024 * 1024)
+    if (one.failed) continue
+    try {
+      const row: unknown = JSON.parse(one.out)
+      if (row && typeof row === 'object') byNumber.set(n, row as Record<string, unknown>)
+    } catch { /* not readable this time */ }
+  }
+  for (const n of numbers) {
+    const row = byNumber.get(n)
+    const url = typeof row?.url === 'string' ? row.url : ''
+    const head = typeof row?.headRefOid === 'string' ? row.headRefOid : ''
+    if (!row || !/^https:\/\/github\.com\//.test(url) || !head) continue
+    const state = row.state === 'MERGED' ? 'merged' : row.state === 'CLOSED' ? 'closed' : row.isDraft === true ? 'draft' : 'open'
+    const key = `${root}\n${n}`
+    let comments: AutoFixComment[] | undefined
+    let headKnown: boolean | undefined
+    if (state === 'open' || state === 'draft') {
+      const updatedAt = typeof row.updatedAt === 'string' ? row.updatedAt : ''
+      const had = watchRead.get(key)
+      if (had && had.updatedAt === updatedAt) comments = had.comments
+      else {
+        const read = await listPullRequestReviewComments(root, n)
+        if (read.ok) {
+          comments = read.comments
+          watchRead.set(key, { updatedAt, comments })
+        }
+      }
+      // Someone else's push: the head is on no branch of this computer (a fetch alone brings it to none).
+      const seen = watchHeads.get(key)
+      if (seen?.head === head) headKnown = seen.known
+      else if (/^[0-9a-f]{7,64}$/.test(head)) {
+        const on = await git(root, ['branch', '--contains', head], 10_000, undefined, { optional: true })
+        if (on.ok) {
+          headKnown = on.out.trim() !== ''
+          watchHeads.set(key, { head, known: headKnown })
+        }
+      }
+    }
+    if (comments && watchActor === undefined) {
+      const who = await pullRequestReviewActor(root, n)
+      if (who.ok) watchActor = who.login
+    }
+    out.set(n, {
+      title: typeof row.title === 'string' ? row.title : undefined,
+      url,
+      snapshot: {
+        state, head, checks: rollupChecks(row.statusCheckRollup),
+        // Without knowing whose comments are one's own, none is told.
+        ...(comments && watchActor !== undefined ? { comments } : {}),
+        actor: watchActor ?? '',
+        ...(headKnown !== undefined ? { headKnown } : {}),
+      } satisfies PullRequestSnapshot,
+    })
+  }
+  return out
 }
