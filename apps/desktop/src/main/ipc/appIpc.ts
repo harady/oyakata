@@ -317,7 +317,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('agent:statuses', () => [...statuses].map(([id, s]) => [id, s.status]))
   ipcMain.handle('session:resources', async () => {
     const room = await readSystemRoom()
-    return { room, processes: [...foundTerminalPids(), ...[...ptys].map(([id, terminal]) => ({ id, pid: terminal.pid }))] }
+    // Another machine's processes are not this computer's: their numbers name others here.
+    return { room, processes: [...foundTerminalPids(), ...[...ptys].filter(([, terminal]) => !terminal.machine).map(([id, terminal]) => ({ id, pid: terminal.pid }))] }
   })
   ipcMain.handle('host:restart', () => restartHostFromApp())
   // A session to show where another window shows its workbench: that window comes to the front, and shows it.
