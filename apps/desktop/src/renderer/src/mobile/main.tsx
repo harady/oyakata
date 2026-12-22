@@ -830,8 +830,16 @@ function TerminalComposer({ id, disabled }: { id: string; disabled: boolean }) {
   )
 }
 
-function PhoneTerminal({ id, off }: { id: string; off: boolean }) {
-  const [text, setText] = useState<string | null>()
+/** Why there is no terminal to show, and what to do about it on the computer, when that is known. */
+function unavailableTerminal(status?: MobileSession['status']): string {
+  if (status === 'not-started') return t('This terminal is unavailable. Open it on the computer to use it.')
+  if (status === 'exited') return t('This terminal has ended. Restart it on the computer.')
+  return t('This terminal is unavailable.')
+}
+
+function PhoneTerminal({ id, status, off }: { id: string; status: MobileSession['status']; off: boolean }) {
+  // null: the computer has no terminal to show; false: it did not answer.
+  const [text, setText] = useState<string | null | false>()
   const output = useRef<HTMLPreElement>(null)
   const atEnd = useRef(true)
   useEffect(() => {
@@ -849,7 +857,7 @@ function PhoneTerminal({ id, off }: { id: string; off: boolean }) {
       if (!phoneChangesShown()) {
         const reply = await readFromComputer(path, signal) as { text?: unknown } | undefined
         if (signal.aborted) return
-        setText(typeof reply?.text === 'string' ? reply.text : null)
+        setText(!reply ? false : typeof reply.text === 'string' ? reply.text : null)
       }
       timer = setTimeout(() => void read(signal), TERMINAL_POLL_MS)
     }
@@ -886,7 +894,7 @@ function PhoneTerminal({ id, off }: { id: string; off: boolean }) {
           atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 2
         }}>{text}</pre>
       ) : (
-        <p className="phone-note" role="status">{text === undefined ? t('Loading output…') : text === null ? t('This terminal is unavailable.') : t('No output available.')}</p>
+        <p className="phone-note" role="status">{text === undefined ? t('Loading output…') : text === null || text === false ? unavailableTerminal(text === false ? undefined : status) : t('No output available.')}</p>
       )}
       {phoneHas('terminal-message') && <TerminalComposer id={id} disabled={off || typeof text !== 'string'} />}
     </section>
@@ -916,7 +924,7 @@ function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.R
           <ChatView key={session.id} session={session} status={s.status} agentMissing={agent.missing} onShowTerminal={() => {}} />
         </div>
       ) : !s.hasChat && phoneHas('terminal-screen') ? (
-        <PhoneTerminal key={s.id} id={s.id} off={props.off || agent.missing} />
+        <PhoneTerminal key={s.id} id={s.id} status={s.status} off={props.off || agent.missing} />
       ) : (
         <p className="phone-note">{s.hasChat ? t('Its chat shows once it has a conversation.') : t('This session has no chat. Open it on the computer.')}</p>
       )}
