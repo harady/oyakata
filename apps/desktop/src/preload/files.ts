@@ -1,0 +1,47 @@
+// The part of the bridge (see index.ts) that is about files and folders, and their previews.
+
+import { ipcRenderer, type IpcRendererEvent } from 'electron'
+import type { FilesApi } from '../shared/api'
+
+export const filesApi: FilesApi = {
+  setFileEdits: (dirty, saving) => ipcRenderer.send('editor:dirty', dirty, saving),
+  imagePreview: (path) => ipcRenderer.invoke('attachment:preview', path),
+  openFile: (path, cwd, how, at) => ipcRenderer.invoke('file:open', path, cwd, how, at),
+  sessionPdfUrl: (path, cwd) => ipcRenderer.invoke('file:pdf', path, cwd),
+  openMedia: (path, cwd) => ipcRenderer.invoke('media:open', path, cwd),
+  closeMedia: (url) => ipcRenderer.send('media:close', url),
+  editors: () => ipcRenderer.invoke('editors:list'),
+  imageFile: (path, cwd) => ipcRenderer.invoke('file:image', path, cwd),
+  imagePeek: (path, cwd) => ipcRenderer.invoke('file:image-peek', path, cwd),
+  missingFolders: (folders) => ipcRenderer.invoke('folder:missing', folders),
+  folderEntries: (folder, sub) => ipcRenderer.invoke('files:list', folder, sub),
+  copyIntoFolder: (folder, sub, sources) => ipcRenderer.invoke('files:copyIn', folder, sub, sources),
+  folderStatus: (folder) => ipcRenderer.invoke('files:status', folder),
+  documentImage: (document, ref) => ipcRenderer.invoke('files:document-image', document, ref),
+  openHtmlPreview: (path) => ipcRenderer.invoke('html-preview:open', path),
+  saveHtmlFigure: (document, title) => ipcRenderer.invoke('html-preview:save-figure', document, title),
+  closeHtmlPreview: (token) => ipcRenderer.send('html-preview:close', token),
+  onHtmlPreviewChanged: (listener) => {
+    const handler = (_e: IpcRendererEvent, token: string) => listener(token)
+    ipcRenderer.on('html-preview:changed', handler)
+    return () => ipcRenderer.removeListener('html-preview:changed', handler)
+  },
+  addDocumentImage: (document, source) => ipcRenderer.invoke('files:add-image', document, source),
+  readTextFile: (path) => ipcRenderer.invoke('files:read', path),
+  fileEditorDiff: (path) => ipcRenderer.invoke('files:editor-diff', path),
+  fileEditorBlame: (path) => ipcRenderer.invoke('files:editor-blame', path),
+  createFolderEntry: (folder, sub, name, directory) => ipcRenderer.invoke('files:create-entry', folder, sub, name, directory),
+  renameFolderEntry: (folder, path, name) => ipcRenderer.invoke('files:rename-entry', folder, path, name),
+  trashFolderEntry: (folder, path) => ipcRenderer.invoke('files:trash-entry', folder, path),
+  searchFolderText: (folder, sub, query) => ipcRenderer.invoke('files:find-text', folder, sub, query),
+  writeTextFile: (path, text, expected, bom, anew) => ipcRenderer.invoke('files:write', path, text, expected, bom, anew === true),
+  watchFolder: (folder) => ipcRenderer.invoke('files:watch', folder),
+  unwatchFolder: (folder) => ipcRenderer.send('files:unwatch', folder),
+  onFolderChanged: (listener) => {
+    const handler = (_e: IpcRendererEvent, folder: string) => listener(folder)
+    ipcRenderer.on('files:changed', handler)
+    return () => ipcRenderer.removeListener('files:changed', handler)
+  },
+  fileExists: (path, cwd) => ipcRenderer.invoke('file:exists', path, cwd),
+  findFileContents: (folder, query) => ipcRenderer.invoke('files:find-contents', folder, query),
+}

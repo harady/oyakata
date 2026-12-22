@@ -1,0 +1,88 @@
+// The part of the bridge (see ../api.ts) that is about pull requests and issues on GitHub.
+
+import type { GitHubBudgetRow, GithubReference, MergeMethod, ProjectPullRequest, PullRequest, PullRequestActivity, PullRequestCheck, PullRequestCommit, PullRequestFile, PullRequestToMerge } from '@oyakata/core'
+
+export type PullRequestStateReply = { ok: true; pullRequest: PullRequest } | { ok: false; error: string }
+
+/** A pull request's commits or files, as read for its view; `more` when there are more than were read. */
+export type PullRequestPartsReply =
+  | { ok: true; part: 'commits'; commits: PullRequestCommit[]; more: boolean }
+  | { ok: true; part: 'files'; files: PullRequestFile[]; more: boolean }
+  | { ok: false; error: string }
+
+/** A pull request as it stands for merging, and the account the merge would be made as. */
+export type PullRequestMergeView = { ok: true; merge: PullRequestToMerge; login: string } | { ok: false; error: string }
+
+/** Who has been asked to review a pull request, and who else could be. */
+export type PullRequestReviewers = { ok: true; requested: string[]; candidates: string[]; login: string } | { ok: false; error: string }
+
+/** A project's open pull requests, as read for its list. */
+export type ProjectPullRequestsReply = { ok: true; root: string; pulls: ProjectPullRequest[] } | { ok: false; error: string }
+
+/** What the `#` in a message box lists: the repository's latest pull requests and issues. */
+export type GithubReferencesReply = { ok: true; references: GithubReference[] } | { ok: false; error: string }
+
+export interface GitHubIssue {
+  number: number
+  title: string
+  state: 'open' | 'closed'
+  url: string
+  updatedAt: string
+}
+
+export interface PullRequestReviewComment {
+  id: number
+  replyTo?: number
+  path: string
+  line?: number
+  body: string
+  author: string
+  reactions: number
+  /** GitHub's author_association of the author, and whether the author is a bot (a GitHub App). */
+  association?: string
+  bot?: boolean
+}
+
+export type ReviewCommentWrite = { id: number; login: string; url: string } & (
+  { kind: 'reply'; body: string } | { kind: 'reaction'; reaction: typeof GITHUB_REACTIONS[number] }
+)
+
+/** What the window can ask for and is told of pull requests and issues on GitHub. */
+export interface PullRequestsApi {
+  /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
+  pullRequests(roots: string[], links?: { root: string; branch: string; number: number }[]): Promise<Record<string, Record<string, PullRequest>>>
+  /** A pull request a person typed to tie to a session's branch (a number or its page's address), as found in that repository. */
+  checkPullRequestToTie(root: string, text: string): Promise<{ ok: true; pullRequest: PullRequest } | { ok: false; error: string; number?: number }>
+  /** The checks (CI) of some pull requests (each its repository and number), by `<root>\n<number>`. */
+  pullRequestChecks(items: { root: string; number: number }[]): Promise<Record<string, PullRequestCheck[]>>
+  listPullRequestReviewComments(root: string, number: number): Promise<{ ok: true; comments: PullRequestReviewComment[] } | { ok: false; error: string }>
+  pullRequestReviewActor(root: string, number: number): Promise<{ ok: true; login: string } | { ok: false; error: string }>
+  writePullRequestReviewComment(root: string, number: number, request: ReviewCommentWrite): Promise<{ ok: true } | { ok: false; error: string }>
+  pullRequestActivity(root: string, number: number): Promise<{ ok: true; activity: PullRequestActivity } | { ok: false; error: string }>
+  /** A pull request's commits or the files it changes (with their diffs), read when its view shows them. */
+  pullRequestParts(root: string, number: number, part: 'commits' | 'files'): Promise<PullRequestPartsReply>
+  changePullRequestState(root: string, branch: string, confirmedUrl: string, state: 'open' | 'closed'): Promise<PullRequestStateReply>
+  /** The branch's pull request as it stands for merging (read when the person opens the merge). */
+  pullRequestMergeView(root: string, branch: string, confirmedUrl: string): Promise<PullRequestMergeView>
+  /** Merges the branch's pull request, only if its head is still the commit the person saw. The branch is kept. */
+  mergePullRequest(root: string, branch: string, confirmedUrl: string, method: MergeMethod, head: string): Promise<PullRequestStateReply>
+  /**
+   * Turns GitHub's auto-merge on (merged this way once checks and reviews allow, only while its
+   * head is the commit the person saw) or off (method null) for the branch's pull request.
+   */
+  autoMergePullRequest(root: string, branch: string, confirmedUrl: string, method: MergeMethod | null, head: string): Promise<PullRequestStateReply>
+  pullRequestReviewers(root: string, branch: string, confirmedUrl: string): Promise<PullRequestReviewers>
+  /** Asks these people to review the branch's pull request; who is asked now, or why not. */
+  requestPullRequestReviewers(root: string, branch: string, confirmedUrl: string, logins: string[]): Promise<{ ok: true; requested: string[] } | { ok: false; error: string }>
+  githubIssues(folder: string): Promise<{ ok: true; issues: GitHubIssue[] } | { ok: false; error: string }>
+  /** The latest pull requests and issues of the folder's repository, for the `#` in a message box. */
+  githubReferences(folder: string): Promise<GithubReferencesReply>
+  /** The open pull requests of the folder's repository: as read in the last half minute, or read now when `again`. */
+  projectPullRequests(folder: string, again?: boolean): Promise<ProjectPullRequestsReply>
+  githubBudget(): Promise<{ ok: true; rows: GitHubBudgetRow[] } | { ok: false; error: string }>
+  /** The message asking an agent to fix a pull request's failing checks (with the ends of their logs), or why there is none. */
+  pullRequestCheckLog(root: string, number: number, link: string): Promise<{ ok: true; text: string } | { ok: false; error: string }>
+  fixChecksText(root: string, number: number): Promise<{ ok: true; text: string } | { ok: false; error: string }>
+  /** Opens the page of a branch's pull request in the browser. False when none was found. */
+  openPullRequest(root: string, branch: string): Promise<boolean>
+}
