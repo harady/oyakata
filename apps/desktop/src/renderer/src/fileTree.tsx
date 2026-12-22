@@ -14,6 +14,7 @@ import { FileTreeDialog, type FileTreeAction } from './fileTreeDialog'
 import { t } from './i18n'
 import * as terminals from './terminalPool'
 import { pathsOf } from './terminalSearch'
+import { buildRows, onlyFolderIn, type Row } from './fileTreeRows'
 
 /** The folders opened in each folder's tree, kept while the app runs (a tree shown again opens as it was). */
 const openedIn = new Map<string, Set<string>>()
@@ -25,17 +26,6 @@ const LETTER: Partial<Record<FileMark, [string, string]>> = {
   untracked: ['U', 'New'],
   deleted: ['D', 'Deleted'],
   conflict: ['!', 'Conflict'],
-}
-
-interface Row {
-  path: string
-  name: string
-  depth: number
-  folder: boolean
-  link?: boolean
-  mark: FileMark | null
-  /** A row saying the folder has more than is shown. */
-  more?: true
 }
 
 /**
@@ -62,6 +52,9 @@ function oneAtATime(read: () => Promise<void>): () => void {
   return run
 }
 
+/** A folder and the folders above it, top first (a folder inside a compact row opens with them). */
+const chainTo = (path: string) => path.split('/').map((_, i, all) => all.slice(0, i + 1).join('/'))
+
 const joinPath = (folder: string, path: string) => `${folder.replace(/[\\/]+$/, '')}${folder.includes('\\') ? '\\' : '/'}${path.replace(/\//g, folder.includes('\\') ? '\\' : '/')}`
 
 /** Why a file or folder dropped in was not copied, in words. */
@@ -82,12 +75,17 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
   const [dropAt, setDropAt] = useState<string | null>(null)
   const openedRef = useRef(opened)
   openedRef.current = opened
+  const listingsRef = useRef(listings)
+  listingsRef.current = listings
   const list = useRef<HTMLUListElement>(null)
 
   const readFolder = useCallback(
     async (sub: string) => {
       const listing = await window.oyakata.folderEntries(folder, sub).catch(() => null)
       setListings((m) => new Map(m).set(sub, listing))
+      // A folder holding only a folder is shown with it on one row: the inner one is read too.
+      const inner = onlyFolderIn(listing)
+      if (inner !== null) await readFolder(`${sub}/${inner}`.replace(/^\//, ''))
     },
     [folder],
   )
@@ -95,7 +93,10 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
   useEffect(() => {
     let live = true
     const readAll = oneAtATime(async () => {
-      await Promise.all(['', ...openedRef.current].map(readFolder))
+      // The top and the open folders, and the folders joined on a row (shown closed too), whose
+      // names change when something comes into them.
+      const joined = [...listingsRef.current].filter(([, l]) => onlyFolderIn(l) !== null).map(([sub]) => sub)
+      await Promise.all([...new Set(['', ...openedRef.current, ...joined])].map(readFolder))
     })
     const readMarks = oneAtATime(async () => {
       const status = await window.oyakata.folderStatus(folder).catch(() => null)
@@ -113,18 +114,34 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
     }
   }, [folder, readFolder])
 
+  /** Opens or closes a row's folder. Opened, all the folders of a compact row are (it may split later). */
   const toggle = useCallback(
-    (path: string) => {
+    (paths: readonly string[]) => {
       setOpened((was) => {
         const next = new Set(was)
-        if (next.has(path)) next.delete(path)
+        if (next.has(paths[0]!)) next.delete(paths[0]!)
         else {
-          next.add(path)
-          void readFolder(path)
+          for (const p of paths) next.add(p)
+          void readFolder(paths[0]!)
         }
         openedIn.set(folder, next)
         return next
       })
+    },
+    [folder, readFolder],
+  )
+
+  /** Opens a folder (with the folders above it), whatever it was. */
+  const reveal = useCallback(
+    (path: string) => {
+      setOpened((was) => {
+        const next = new Set(was)
+        for (const p of chainTo(path)) next.add(p)
+        openedRef.current = next
+        openedIn.set(folder, next)
+        return next
+      })
+      void readFolder(path)
     },
     [folder, readFolder],
   )
@@ -142,26 +159,12 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
   )
 
   // The rows shown: each folder's files under it while it is open.
-  const rows = useMemo(() => {
-    const out: Row[] = []
-    const add = (sub: string, depth: number) => {
-      const listing = listings.get(sub)
-      if (!listing) return
-      for (const e of listing.entries) {
-        const path = sub ? `${sub}/${e.name}` : e.name
-        out.push({ path, name: e.name, depth, folder: e.folder, link: e.link, mark: marks ? markFor(marks, path, e.folder) : null })
-        if (e.folder && opened.has(path)) add(path, depth + 1)
-      }
-      if (listing.more) out.push({ path: `${sub}/…`, name: t('More files are not shown'), depth, folder: false, mark: null, more: true })
-    }
-    add('', 0)
-    return out
-  }, [listings, opened, marks])
+  const rows = useMemo(() => buildRows(listings, opened, (path, isFolder) => (marks ? markFor(marks, path, isFolder) : null), t('More files are not shown')), [listings, opened, marks])
 
   const choose = (row: Row, keep = false) => {
     if (row.more) return
     if (row.folder) {
-      if (!keep) toggle(row.path)
+      if (!keep) toggle(row.parts.map((p) => p.path))
       return
     }
     const path = joinPath(folder, row.path)
@@ -194,7 +197,7 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
     void window.oyakata.copyIntoFolder(folder, into, sources).then((done) => {
       if (!done) return alert(t('The files could not be copied here.'))
       // The folder copied into is opened, to show what came.
-      if (into && !openedRef.current.has(into)) toggle(into)
+      if (into && !openedRef.current.has(into)) reveal(into)
       else void readFolder(into)
       if (done.skipped.length) alert(t('Not copied: {names}', { names: done.skipped.map((s) => `${s.name} (${t(SKIPPED[s.why])})`).join(', ') }))
     })
@@ -206,16 +209,21 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
     if (row?.more) return
     setFocused(row?.path ?? '')
     const from = e.currentTarget
-    const sub = dropTarget(row)
+    // On a name of a compact row ("main" of "src/main/java"): that folder, as if it were a row of its own.
+    // Off any name (the slash, the space beside it, a key press), it is the last folder, which the row's own path names.
+    const hit = (e.target as HTMLElement).closest<HTMLElement>('[data-segment]')?.dataset.segment
+    const segment = row && row.parts.length > 1 ? (row.parts.find((p) => p.path === hit) ?? row.parts[row.parts.length - 1]) : undefined
+    const at = segment && row ? { ...row, path: segment.path, name: segment.name, parts: [segment] } : row
+    const sub = dropTarget(at)
     const item = (kind: FileTreeAction, label: string) => ({ label, run: () => setAction({ kind, sub, from }) })
     const fileActions = [item('file', 'New file…'), item('folder', 'New folder…')]
-    if (!row || row.folder) fileActions.push(item('search', 'Find in folder…'))
+    if (!at || at.folder) fileActions.push(item('search', 'Find in folder…'))
     // On an entry: its own name and its removal, to the trash (never for good), as the file managers do.
-    if (row) {
-      const own = (kind: FileTreeAction, label: string) => ({ label, run: () => setAction({ kind, sub, from, target: { path: row.path, name: row.name, folder: row.folder } }) })
+    if (at) {
+      const own = (kind: FileTreeAction, label: string) => ({ label, run: () => setAction({ kind, sub, from, target: { path: at.path, name: at.name, folder: at.folder } }) })
       fileActions.push(own('rename', 'Rename…'), own('delete', 'Move to trash…'))
     }
-    const link: terminals.TerminalLink = { kind: 'file', target: row ? joinPath(folder, row.path) : folder, sessionId: '', cwd: folder }
+    const link: terminals.TerminalLink = { kind: 'file', target: at ? joinPath(folder, at.path) : folder, sessionId: '', cwd: folder }
     window.dispatchEvent(new CustomEvent(terminals.LINK_MENU_EVENT, { detail: { link, x: e.clientX, y: e.clientY, fileActions } }))
   }
 
@@ -238,11 +246,12 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
     else if (e.key === 'Home') next = rows[0]?.path
     else if (e.key === 'End') next = rows[rows.length - 1]?.path
     else if (e.key === 'ArrowRight' && row?.folder) {
-      if (opened.has(row.path)) next = rows[at + 1]?.depth === row.depth + 1 ? rows[at + 1]!.path : undefined
-      else toggle(row.path)
+      if (row.open) next = rows[at + 1]?.depth === row.depth + 1 ? rows[at + 1]!.path : undefined
+      else toggle(row.parts.map((p) => p.path))
     } else if (e.key === 'ArrowLeft' && row) {
-      if (row.folder && opened.has(row.path)) toggle(row.path)
-      else if (row.path.includes('/')) next = row.path.slice(0, row.path.lastIndexOf('/'))
+      const top = row.parts[0]?.path ?? row.path
+      if (row.folder && row.open) toggle(row.parts.map((p) => p.path))
+      else if (top.includes('/')) next = top.slice(0, top.lastIndexOf('/'))
     } else if (e.key === 'Enter' && row) choose(row)
     else return
     e.preventDefault()
@@ -277,7 +286,7 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
             data-path={row.path}
             role="treeitem"
             aria-level={row.depth + 1}
-            aria-expanded={row.folder ? opened.has(row.path) : undefined}
+            aria-expanded={row.folder ? row.open : undefined}
             aria-keyshortcuts={row.more ? undefined : 'Control+Alt+Shift+C'}
             tabIndex={row.path === tabbable ? 0 : -1}
             className={`file-row${row.mark ? ` mark-${row.mark}` : ''}${row.more ? ' more' : ''}${row.folder && dropAt === row.path ? ' drop-into' : ''}`}
@@ -297,9 +306,18 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
             onDrop={(e) => onDrop(e, row)}
           >
             <span className="file-twist" aria-hidden="true">
-              {row.folder ? (opened.has(row.path) ? '▾' : '▸') : ''}
+              {row.folder ? (row.open ? '▾' : '▸') : ''}
             </span>
-            <span className="file-name">{row.name}</span>
+            <span className="file-name">
+              {row.parts.length > 1
+                ? row.parts.map((part, i) => (
+                    <span key={part.path}>
+                      {i > 0 && '/'}
+                      <span data-segment={part.path}>{part.name}</span>
+                    </span>
+                  ))
+                : row.name}
+            </span>
             {row.link && <span className="file-link">{t('Link')}</span>}
             {letter && (
               <span className="file-mark" title={t(letter[1])}>
@@ -325,7 +343,7 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
         setAction(null)
         action.from.focus()
       }} onCreated={(path) => {
-        if (action.sub && !openedRef.current.has(action.sub)) toggle(action.sub)
+        if (action.sub && !openedRef.current.has(action.sub)) reveal(action.sub)
         else void readFolder(action.sub)
         if (action.kind === 'file') props.onOpen(path, true)
       }} onFound={(match) => props.onOpen(match.path, true, { line: match.line, column: match.column })} />}
