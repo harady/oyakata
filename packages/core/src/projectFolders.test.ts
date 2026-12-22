@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { acpLoadSessionLine, acpNewSessionLine, acpTakesFolders } from './acp.ts'
 import { createInitialState } from './index.ts'
-import { aboutFolder, folderArgs, foldersToGive, otherProjectFolders, trustedProjectFolders, viewableFolders, withoutFolders } from './projectFolders.ts'
+import { aboutFolder, folderArgs, foldersToGive, otherProjectFolders, viewableFolders, withoutFolders } from './projectFolders.ts'
 import { PROJECT_FOLDERS_MAX, cleanProjectFolders, setRepositoryPreference } from './repositoryPreferences.ts'
 import { parseSettings, trustFolder } from './settings.ts'
 
@@ -42,7 +42,6 @@ test('a folder that is not there, or that nobody trusted, is left out and said',
 
 test('the side panel can show a session its own folder and the trusted ones of its project', () => {
   const state = trustFolder(setRepositoryPreference(createInitialState(), '/work/web', { folders: ['/work/api', '/strange'] }, 'linux'), '/work/api')
-  assert.deepEqual(trustedProjectFolders(state.settings), ['/work/api'])
   assert.deepEqual(viewableFolders(state.settings, { cwd: '/work/web' }), ['/work/web', '/work/api'])
   assert.deepEqual(viewableFolders(undefined, { cwd: '/work/web' }), ['/work/web'])
 })

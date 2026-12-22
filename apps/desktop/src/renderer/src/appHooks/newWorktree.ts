@@ -1,0 +1,23 @@
+// The worktree a new session starts in, and those of the same name made with it in the repositories
+// of its project's other folders (see projectFolders.ts in the core).
+
+import { chatTakesFolders, otherProjectFolders, terminalTakesFolders, worktreeOptions, type AppSettings, type SessionView, type SessionWorktree, type VendorId } from '@oyakata/core'
+import type { CreateWorktreeResult } from '../../../shared/api'
+
+type Chosen = Omit<NonNullable<Parameters<typeof window.oyakata.createWorktree>[1]>, 'folder' | 'branchPrefix' | 'others'>
+
+/**
+ * Makes the worktree for a session of `vendor` started in `folder`. On a new branch, the project's
+ * other repositories get one too, if the agent can be given them; on a branch there already or a pull
+ * request's, which are one repository's, they are worked on where they are.
+ */
+export function makeWorktree(settings: AppSettings | undefined, folder: string, start: { vendor: VendorId; view?: SessionView }, chosen: Chosen = {}): Promise<CreateWorktreeResult> {
+  const takes = start.view === 'chat' ? chatTakesFolders(start.vendor) : terminalTakesFolders(start.vendor)
+  const others = takes && chosen.branch === undefined && chosen.pullRequest === undefined ? otherProjectFolders(settings, { cwd: folder }) : []
+  return window.oyakata.createWorktree(folder, { ...worktreeOptions(settings), ...chosen, ...(others.length ? { others } : {}) })
+}
+
+/** A worktree just made, as its session keeps it. */
+export function worktreeMade(made: Extract<CreateWorktreeResult, { ok: true }>): SessionWorktree {
+  return { root: made.root, path: made.path, branch: made.branch, ...(made.keepsBranch ? { keepsBranch: true as const } : {}), ...(made.others?.length ? { others: made.others } : {}) }
+}

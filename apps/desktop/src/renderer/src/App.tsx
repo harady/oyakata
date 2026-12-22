@@ -14,8 +14,8 @@ import {
   windowsShellPreset,
   trustFolder,
   otherProjectFolders,
+  placeName,
   aboutFolder,
-  trustedProjectFolders,
   viewableFolders,
   type WindowsShellPreset,
   quickCommandsFor,
@@ -949,7 +949,7 @@ export function App() {
   const folderOfFile = (path: string): string | null => {
     const lower = (p: string) => p.replace(/[\\/]+$/, '').toLowerCase()
     const file = path.toLowerCase()
-    const holding = [...state.sessions.map((s) => s.cwd), ...trustedProjectFolders(state.settings)].filter((cwd) => cwd && (file.startsWith(`${lower(cwd)}\\`) || file.startsWith(`${lower(cwd)}/`)))
+    const holding = [...new Set(state.sessions.flatMap((s) => viewableFolders(state.settings, s)))].filter((cwd) => cwd && (file.startsWith(`${lower(cwd)}\\`) || file.startsWith(`${lower(cwd)}/`)))
     return holding.sort((a, b) => b.length - a.length)[0] ?? null
   }
   // (A file shown: the session's folder it is in.)
@@ -2032,7 +2032,7 @@ export function App() {
         {side.open && <ErrorBoundary place="right-sidebar">
           <RightSidebar
             folder={sideFolder}
-            folders={sideChoices}
+            folders={sideChoices.map((path) => ({ path, name: shownSession ? placeName(shownSession, path) : path }))}
             onFolder={(folder) => shownSession && showFolderBeside(shownSession.id, folder)}
             busy={sideBusy}
             workingFolders={() => (stateRef.current?.sessions ?? [])

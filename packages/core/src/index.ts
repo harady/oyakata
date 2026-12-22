@@ -953,6 +953,20 @@ function usableLayout(raw: unknown): LayoutNode | null {
   return new Set(ids).size === ids.length && panesOf(layout).length > 0 ? layout : null
 }
 
+/** The session no longer has these worktrees made with its own (by their path): they were deleted. */
+export function withoutOtherWorktrees(state: AppState, id: string, paths: readonly string[]): AppState {
+  if (!paths.length) return state
+  return {
+    ...state,
+    sessions: state.sessions.map((s) => {
+      if (s.id !== id || !s.worktree?.others) return s
+      const { others, ...tree } = s.worktree
+      const left = others.filter((o) => !paths.includes(o.path))
+      return { ...s, worktree: left.length ? { ...tree, others: left } : tree }
+    }),
+  }
+}
+
 /** A saved session's worktree, under whichever key it was written (see savedState); undefined unless it is whole. */
 export function savedWorktree(saved: { worktree?: unknown; existingWorktree?: unknown; worktreeOnBranch?: unknown }): SessionWorktree | undefined {
   const { worktree, existingWorktree, worktreeOnBranch } = saved
