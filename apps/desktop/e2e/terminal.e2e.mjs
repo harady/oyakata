@@ -301,7 +301,9 @@ try {
     JSON.stringify(await app.evaluate(() => globalThis.oyakataTestOpened)))
   const urlPoint = await pointAt('https')
   await page.mouse.move(urlPoint.x, urlPoint.y)
-  await until(page, async () => (await host.getAttribute('title')) === 'Click for link actions\nhttps://example.com/docs', 4000)
+  check('pointing at a web address shows how it opens and where it goes',
+    await until(page, async () => (await host.getAttribute('title')) === 'Click for link actions\nhttps://example.com/docs', 4000),
+    await host.getAttribute('title'))
   await page.mouse.click(urlPoint.x, urlPoint.y)
   await linkMenu.waitFor({ timeout: 4000 }).catch(() => {})
   const urlItems = await linkMenu.locator('.mi-label').allInnerTexts()
@@ -311,6 +313,18 @@ try {
   check('copying the URL keeps its terminal link menu open', await linkMenu.isVisible())
   await page.keyboard.press('Escape')
   check('Escape still dismisses the link menu', (await linkMenu.count()) === 0)
+  // A link a program marks (OSC 8) shows other words than where it goes: the hint says where.
+  await page.keyboard.type(`node -e "process.stdout.write('\\x1b]8;;https://example.org/real-target\\x07Click here\\x1b]8;;\\x07\\n')"\r`)
+  await until(page, async () => (await pointAt('Click', 'Click here')) !== null, 8000)
+  const markedPoint = await pointAt('Click', 'Click here')
+  check('a marked link is drawn', markedPoint !== null)
+  if (markedPoint) {
+    await page.mouse.move(markedPoint.x, markedPoint.y)
+    check('a link marked with other words says where it goes',
+      await until(page, async () => (await host.getAttribute('title')) === 'Click for link actions\nhttps://example.org/real-target', 4000),
+      await host.getAttribute('title'))
+    await page.mouse.move(0, 0)
+  }
   const setUrlClick = async (value) => {
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     const setting = page.getByRole('combobox', { name: 'Terminal URL clicks', exact: true })
