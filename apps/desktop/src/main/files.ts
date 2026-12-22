@@ -515,8 +515,8 @@ export async function writeTextFile(path: unknown, text: unknown, expected: unkn
     // Read and compared here, right before writing, with no step back to the page in between: an
     // agent writing the file while the page waited on the disk is never written over.
     if (expected !== null) {
-      const now = (await readFile(real)).toString('utf8')
-      if ((now.startsWith(BOM) ? now.slice(1) : now) !== expected) return { error: 'changed', mtimeMs: (await stat(real)).mtimeMs }
+      const now = await readFile(real)
+      if (!now.equals(Buffer.from(bom === true ? BOM + expected : expected, 'utf8'))) return { error: 'changed', mtimeMs: (await stat(real)).mtimeMs }
     }
     await writeFile(real, bom === true ? BOM + text : text, 'utf8')
     return { mtimeMs: (await stat(real)).mtimeMs }

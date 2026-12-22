@@ -1,7 +1,7 @@
 {
   "renewal": 1,
-  "why": "Ending a terminal also ends what its shell ran in the background. Sessions already running keep the old behaviour until their host restarts; replacing every host for it is not worth ending running sessions.",
-  "script": "9a5839f7ad3afcb0",
+  "why": "parseState (core) now leaves null or id-less entries out of the saved lists; the host never reads the saved state, so a running host loses nothing and needs no replacing",
+  "script": "2a4a3ff84a1547c1",
   "terminalLibrary": "1.1.0, patch 18151dfd08c5191c, Windows part npm:node-pty@1.2.0-beta.13",
   "electron": "45.6.1"
 }

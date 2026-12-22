@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { acpOwnDefaults } from './acpAgents.ts'
+import { acpCommandLine, acpCommandLineOf, acpOwnDefaults } from './acpAgents.ts'
 import { acpSelectOptions } from './acp.ts'
 import { splitAgyModel } from './launch.ts'
 
@@ -28,4 +28,19 @@ test('a value chosen for the chat is not the agent default', () => {
 
 test('an agent that takes its model as a flag has no default to learn this way', () => {
   assert.equal(acpOwnDefaults('grok', listed), undefined)
+})
+
+test('an ACP chat runs its command with the ACP words after it', () => {
+  assert.deepEqual(acpCommandLine('opencode', ''), { command: 'opencode', args: ['acp'], env: {} })
+  assert.deepEqual(acpCommandLine('opencode', ' /opt/bin/opencode '), { command: '/opt/bin/opencode', args: ['acp'], env: {} })
+  assert.equal(acpCommandLine('claude', ''), null)
+})
+
+test('an agent whose ACP server is a program of its own runs it, unless the user set the command', () => {
+  const kiro = { program: 'kiro-cli' }
+  assert.deepEqual(acpCommandLineOf(kiro, 'kiro-cli chat --tui', '', ['acp']), { command: 'kiro-cli', args: ['acp'], env: {} })
+  assert.deepEqual(acpCommandLineOf(kiro, 'kiro-cli chat --tui', 'kiro-cli chat --tui', ['acp']), { command: 'kiro-cli', args: ['acp'], env: {} })
+  assert.deepEqual(acpCommandLineOf(kiro, 'kiro-cli chat --tui', 'C:\\tools\\kiro-cli.exe', ['acp']).command, 'C:\\tools\\kiro-cli.exe')
+  const muse = { env: { MUSE_EXPERIMENTAL_ACP: 'on' } }
+  assert.deepEqual(acpCommandLineOf(muse, 'muse', '', ['acp']), { command: 'muse', args: ['acp'], env: { MUSE_EXPERIMENTAL_ACP: 'on' } })
 })

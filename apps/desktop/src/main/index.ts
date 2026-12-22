@@ -176,7 +176,7 @@ import { streamCommands } from './claudeStreamSessions'
 //   OYAKATA_HOST_SCRIPT=<file>  the session host started is this one, an earlier version's say, not this build's own
 //   OYAKATA_HOST_AS_INSTALLED=1  go on with a session host of an earlier version as an installed app does (see hostRenewal.ts)
 //   OYAKATA_HOST_RUNTIME=0   the session host runs on the app's own runtime, from its files (as on a system it makes no copy for)
-//   OYAKATA_HIDDEN=1     automated tests: the window stays off screen, out of the taskbar, and never takes focus;
+//   OYAKATA_HIDDEN=1     automated tests: the window stays invisible, out of the taskbar, and never takes focus;
 //                        copying keeps the text in the app (globalThis.oyakataTestClipboard), never on the computer's clipboard;
 //                        no icon is put in the notification area (globalThis.oyakataTestTray stands in for it)
 
@@ -221,6 +221,15 @@ if (!isFirstInstance) {
 // A test run asked to (OYAKATA_NO_GPU=1, set by the gate while a person is at the computer) draws in
 // software, so the graphics card stays the person's. Otherwise it draws as the app does for real.
 if (hiddenWindow && process.env.OYAKATA_NO_GPU === '1') app.disableHardwareAcceleration()
+// macOS moves off-screen windows back onto the display. Before any test window is shown
+// (including terminals and windows made by the checks), let it paint without covering
+// the desktop or intercepting clicks. Playwright still sends input directly to the page.
+if (hiddenWindow && process.platform === 'darwin') {
+  app.on('browser-window-created', (_event, window) => {
+    window.setOpacity(0)
+    window.setIgnoreMouseEvents(true)
+  })
+}
 // A test run never shows the system's error box for an error nothing caught (it would be on the
 // screen of the person at the computer, and wait for them): it is written to the log, and to the
 // file a run of the checks names (OYAKATA_E2E_UNCAUGHT), which fails the check that caused it.

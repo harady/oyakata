@@ -1,0 +1,63 @@
+# Installs a coding agent's real CLI on one of GitHub's runners the way its makers say to, starts it as
+# the app would in a chat (its ACP server), and writes down what it answers up to where it asks for a
+# sign-in: its version, its hello (what it can do, how it signs in) and what it says when a session is
+# opened in an empty folder. Nothing is signed in and no key is given. It runs only when asked for:
+#
+#   gh workflow run agent-cli-check.yml -f agent=opencode
+#   gh workflow run agent-cli-check.yml -f agent=copilot -f os=windows-latest
+#
+#   gh workflow run agent-cli-check.yml -f agent=opencode -f talk=true    one message, with its free models
+#
+# The answers are in the run's summary, and as a JSON file among its artifacts. To check a new agent,
+# add how it installs and its ACP command to scripts/acp-cli-check.mjs and to the list below.
+name: Agent CLI check
+
+on:
+  workflow_dispatch:
+    inputs:
+      agent:
+        description: 'The agent to check'
+        type: choice
+        options: [opencode, copilot, gemini, cursor, kimi, qwen, goose]
+      os:
+        description: 'The runner'
+        type: choice
+        default: ubuntu-latest
+        options: [ubuntu-latest, windows-latest, macos-latest]
+      talk:
+        description: 'Also send one message, where a session opens with no sign-in (OpenCode free models)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      # Where the makers' own install scripts put their programs.
+      - name: Let installed programs be found
+        shell: bash
+        run: |
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+      - name: Install and check
+        shell: bash
+        env:
+          AGENT: ${{ inputs.agent }}
+          TALK: ${{ inputs.talk && '--talk' || '' }}
+        run: node scripts/acp-cli-check.mjs "$AGENT" --install $TALK --out "acp-check-$AGENT.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: acp-check-${{ inputs.agent }}-${{ inputs.os }}
+          path: acp-check-*.json
+          if-no-files-found: ignore

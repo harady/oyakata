@@ -82,6 +82,15 @@ test('Kimi Code keeps the chat ID across restarts without sharing it with a term
   assert.deepEqual(planLaunch(session('kimi'), NEW), { command: 'kimi', resumed: false })
 })
 
+test('Qwen Code keeps the chat ID across restarts without sharing it with a terminal', () => {
+  const chat = { ...session('qwen', ID), chatOnly: true as const }
+  const saved = parseState({ ...createInitialState(), sessions: [chat] })!
+  assert.equal(saved.sessions[0]?.vendorSessionId, ID)
+  assert.equal(saved.sessions[0]?.chatOnly, true)
+  assert.equal(continueInTerminal(saved, chat.id), null)
+  assert.deepEqual(planLaunch(session('qwen'), NEW), { command: 'qwen', resumed: false })
+})
+
 test('only OpenCode keeps its ACP ID through a restart', () => {
   const { state, session: s } = addSession(createInitialState(), { vendor: 'opencode', cwd: '/w' })
   const id = 'ses_123abcABC'
