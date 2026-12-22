@@ -186,7 +186,7 @@ import {
 import { formatChatQuote, formatFileQuote, insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
-import { moveFocusArea } from './focusAreas'
+import { landKeyboardInWindow, moveFocusArea } from './focusAreas'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
 import { WorkLocationDialog } from './workLocation'
 import { startProblem } from './missingAgent'
@@ -1878,7 +1878,11 @@ export function App() {
       if (key === '0') return newWorkbench()
       // The one in that place of the list, as it is shown.
       const target = listedWorkbenches(state)[Number(key) - 1]
-      if (target) switchWorkbench(target.id)
+      if (target) {
+        switchWorkbench(target.id)
+        // The pane the keyboard was in goes with the workbench: do not leave it on the page.
+        setTimeout(() => landKeyboardInWindow(), 150)
+      }
     },
     removeHoveredWorkbench: (id?: string) => {
       if (id) removeWorkbenchWithConfirmation(id)
