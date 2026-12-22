@@ -56,7 +56,8 @@ else if (args[0] === 'acp') {
         out({ id: m.id, result: { sessionId: ${JSON.stringify(SESSION)} } })
         update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'usage', description: 'Show session token usage and account quota' }] })
       } else if (m.method === 'session/prompt') {
-        const text = m.params.prompt.map((p) => p.text ?? '').join('')
+        // Only the first block is what was typed: a note Oyakata adds to a first message comes after it.
+        const text = (m.params.prompt[0]?.text ?? '')
         appendFileSync(${JSON.stringify(promptLog)}, text + '\\n')
         turn = turn.then(async () => {
           if (text === '/usage') {
