@@ -21,7 +21,7 @@ import { initRelay, relayAfterSleep, relayPhonesChanged, relayStatus, setRelay }
 import { phoneChanges } from './phoneChanges'
 import { phoneCommit } from './phoneCommit'
 import { phoneFile, phoneFolder } from './phoneFiles'
-import { writeFoundTerminal } from './sessionHost'
+import { writeFoundTerminal, type RecentOutput } from './sessionHost'
 import { chatsShownChanged, phoneChats } from './viewers'
 import { appState, savedSettings, sessionById } from './appState'
 import { lastAnswer } from './sessionRead'
@@ -125,7 +125,11 @@ export function noteItemsToldBefore(): void {
 }
 
 /** Starts the phone's page, and the way in through a relay, where they are on. */
-export function startPhone({ phoneTerminal, recentOutput }: { phoneTerminal: (id: string) => boolean | null | undefined; recentOutput: (id: string) => string | undefined | Promise<string | undefined> }): void {
+export function startPhone({ phoneTerminal, recentOutput }: {
+  /** Whether a session is one whose terminal screen a phone may see, and type a line in. */
+  phoneTerminal: (id: string) => boolean | null | undefined
+  recentOutput: (id: string) => Promise<RecentOutput | null>
+}): void {
   initMobile({
     userData: app.getPath('userData'),
     pageDir: join(__dirname, '../renderer'),
