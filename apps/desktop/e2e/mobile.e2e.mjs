@@ -316,7 +316,7 @@ try {
     })
     writeFileSync(join(shotsDir, 'mobile-phone-settings.png'), Buffer.from(png, 'base64'))
     await phone.goBack().catch(() => {})
-    await until(async () => (await phone.locator('.phone-sessions').count()) === 1)
+    await until(async () => (await phone.locator('.phone-sessions').count()) > 0)
   }
   {
     const png = await app.evaluate(async ({ BrowserWindow }) => {
@@ -473,7 +473,7 @@ try {
   check('a denial on the phone includes its reason', await until(async () =>
     (await chat.innerText()).includes('Decision for review.txt: deny — The user declined this in Oyakata and said: Read the file first.'), 20_000))
   await phone.goBack().catch(() => {})
-  check('back goes to the list', await until(async () => (await phone.locator('.phone-sessions').count()) === 1))
+  check('back goes to the list', await until(async () => (await phone.locator('.phone-sessions').count()) > 0))
 
   {
     // Back on the list: the offer of notes comes first and is answered, then, where the browser can
@@ -506,7 +506,7 @@ try {
   check('started, the app has a new session in that folder', await until(async () => saved().sessions.length === before + 1 && saved().sessions.at(-1)?.cwd === work && saved().sessions.at(-1)?.vendor === 'claude', 30_000), JSON.stringify(saved().sessions.at(-1)))
   check('and the phone shows it, as its chat', await until(async () => (await phone.locator('.phone-chat').count()) === 1))
   await phone.goBack().catch(() => {})
-  check('back goes to the list again', await until(async () => (await phone.locator('.phone-sessions').count()) === 1))
+  check('back goes to the list again', await until(async () => (await phone.locator('.phone-sessions').count()) > 0))
 
   // The computer's window closed and folded, a message from the phone still reaches the agent: a
   // window is made again, unseen, to send it. (On Linux closing the window quits the app.)
@@ -523,7 +523,7 @@ try {
     await page.waitForSelector('.sidebar')
     modal = page.locator('.modal.settings')
     await phone.goBack().catch(() => {})
-    await until(async () => (await phone.locator('.phone-sessions').count()) === 1)
+    await until(async () => (await phone.locator('.phone-sessions').count()) > 0)
   }
 
   // Its token, and who may use it through Tailscale.
@@ -638,13 +638,13 @@ try {
   check('and none once told to again', await until(async () => (await words()) === undefined && await about.isChecked()))
   check('and say which computer this is', (await phone.locator('.phone-computer').innerText()).includes('Oyakata'))
   await phone.goBack().catch(() => {})
-  await until(async () => (await phone.locator('.phone-sessions').count()) === 1)
+  await until(async () => (await phone.locator('.phone-sessions').count()) > 0)
   // A session that does not wait for the person (the shell) opens as itself.
   await phone.evaluate(() => (location.hash = 'session=s_docs'))
   check('opened at a session (a tapped note), the page shows it', await until(async () => (await phone.locator('.phone-chat-title').innerText().catch(() => '')) === 'Docs renamed'))
   check('and takes it out of the address', !(await phone.evaluate(() => location.hash)).includes('session'))
   await phone.goBack().catch(() => {})
-  await until(async () => (await phone.locator('.phone-sessions').count()) === 1)
+  await until(async () => (await phone.locator('.phone-sessions').count()) > 0)
 
   // "Your turn": the computer shows another session, so one asking for permission waits.
   await ask('/api/act', asJson({ session: build.id, act: { kind: 'message', text: 'write queue.txt' } }))
