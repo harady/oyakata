@@ -4593,11 +4593,14 @@ var hooks = null;
 var lastEvents = new Map();
 var lastStatusLines = new Map();
 function forget(id) {
+	startingPipes.delete(id);
 	terminals.delete(id);
 	lastEvents.delete(id);
 	lastStatusLines.delete(id);
 }
+var startingPipes = new Map();
 function startsAnew(id) {
+	startingPipes.delete(id);
 	const last = terminals.get(id);
 	terminals.delete(id);
 	try {
@@ -4830,6 +4833,7 @@ function spawnTerminal(id, rid, spawn) {
 	status.started();
 }
 function spawnPipe(id, rid, spawn) {
+	startingPipes.set(id, rid);
 	let child;
 	try {
 		child = startAsSession(() => spawnHidden(spawn.file, spawn.args, {
@@ -4844,6 +4848,7 @@ function spawnPipe(id, rid, spawn) {
 		}));
 		keptToCores(child.pid);
 	} catch (err) {
+		startingPipes.delete(id);
 		send({
 			t: "spawned",
 			rid,
@@ -4856,6 +4861,18 @@ function spawnPipe(id, rid, spawn) {
 		child.once("spawn", () => resolve(child.pid ?? null));
 		child.once("error", () => resolve(null));
 	}).then((pid) => {
+		const overtaken = startingPipes.get(id) !== rid;
+		if (!overtaken) startingPipes.delete(id);
+		if (overtaken && pid !== null) {
+			killTreesSync([pid]);
+			send({
+				t: "spawned",
+				rid,
+				ok: false,
+				error: "Started again before it had started"
+			});
+			return;
+		}
 		if (pid === null) {
 			send({
 				t: "spawned",
