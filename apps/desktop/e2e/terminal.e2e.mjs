@@ -166,7 +166,8 @@ writeFileSync(
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_shell', tabs: ['s_shell', 's_claude', 's_capped'] } }],
     activeWorkbenchId: 'wb_main',
     settings: {
-      commands: { claude: `node '${agent}'` },
+      // Double quotes: on Windows its sign-in check runs in cmd.exe, which takes no others.
+      commands: { claude: `node "${agent}"` },
       shell: shellCommand,
       recentModels: { claude: ['missing-model', 'sonnet', 'claude-opus-4-6', 'older-b', 'older-c'], codex: ['codex-model'] },
     },
