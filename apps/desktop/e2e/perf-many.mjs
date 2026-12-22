@@ -10,9 +10,9 @@
 // are much slower than the few (SLOWER times, for what should not depend on how many there are).
 // Every number is printed, to be kept where the next change can be compared with it.
 //
-//   pnpm build && pnpm e2e many-workbenches
+//   pnpm build && pnpm perf:many
 //
-// Runs hidden like layout.e2e.mjs. The sessions are a stand-in agent that draws its screen and waits.
+// Not part of pnpm e2e (it takes minutes). Runs hidden. The sessions are a stand-in agent that draws its screen and waits.
 
 import { _electron as electron } from 'playwright-core'
 import { writeFileSync } from 'node:fs'
