@@ -88,7 +88,7 @@ const startShell = async (script: string) => {
 
 test('ending a terminal ends what its shell ran in the background, and only that session', sessions, async () => {
   // The first job stays in the shell's session (a group of its own); the second leaves it (setsid).
-  const { pid, jobs } = await startShell('set -m; sleep 300 & echo ; setsid sleep 300 & echo ; wait')
+  const { pid, jobs } = await startShell(`set -m; sh -c 'echo $$; exec sleep 300' & sleep 0.3; setsid sh -c 'echo $$; exec sleep 300' & wait`)
   const [inSession, outOfSession] = jobs as [number, number]
   try {
     assert.ok(alive(inSession) && alive(outOfSession))
