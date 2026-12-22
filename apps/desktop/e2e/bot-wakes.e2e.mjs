@@ -176,7 +176,7 @@ try {
   await captureWindow(app, join(shotsDir, 'bot-wakes-limit.png'))
   await newsRow.click({ button: 'right' })
   const menu = page.locator('.options-menu.tab-menu')
-  check('its menu offers ten more wakes today', await until(async () => (await menu.locator('.menu-item').allInnerTexts()).join('|') === 'New conversation|Bot settings…|Allow 10 more wakes today|Remove bot…'), (await menu.locator('.menu-item').allInnerTexts()).join('|'))
+  check('its menu offers ten more wakes today', await until(async () => (await menu.locator('.menu-item').allInnerTexts()).join('|') === 'Show in this workbench|New conversation|Bot settings…|Allow 10 more wakes today|Remove bot…'), (await menu.locator('.menu-item').allInnerTexts()).join('|'))
   await menu.getByRole('menuitem', { name: 'Allow 10 more wakes today' }).click()
   check('ten more allowed today, it is given what was kept', await until(() => heard(workId).length === 2 && heard(workId)[1].includes('Third.'), 30_000), JSON.stringify(heard(workId)))
   check('in the same work conversation', (await botNow()).workSessionId === workId)
@@ -288,6 +288,16 @@ try {
   await asPlain('session', 'send', '--to', 'News', 'Another day.')
   check('shown in a pane, it is given what comes in on a new day too', await until(() => heard(shownId).some((t) => t.includes('Another day.')), 30_000), JSON.stringify(heard(shownId)))
   check('and stays there', (await nextId()) === shownId && (await inPane()))
+
+  // A scheduled task for a bot gives it its prompt, and the run says so; one for a bot that is gone fails.
+  const botTask = (id, botId) => ({ id, name: 'Morning look', enabled: true, schedule: { kind: 'manual' }, vendor: 'claude', cwd: bot.folder, prompt: 'Look at the open items.', botId, createdAt: Date.now() })
+  await page.evaluate((t) => window.oyakata.saveScheduledTask(t), botTask('t_for_bot', bot.id))
+  const givenRun = await page.evaluate(() => window.oyakata.runScheduledTaskNow('t_for_bot'))
+  check('a scheduled task for a bot is recorded as given to it', givenRun?.status === 'completed' && givenRun.detail === 'Given to the bot', JSON.stringify(givenRun))
+  check('and the bot is given its prompt, named as a scheduled task', await until(() => heard(shownId).some((t) => t.includes('Scheduled task "Morning look"') && t.includes('Look at the open items.')), 30_000), JSON.stringify(heard(shownId).slice(-2)))
+  await page.evaluate((t) => window.oyakata.saveScheduledTask(t), botTask('t_for_gone', 'bot_gone'))
+  const goneRun = await page.evaluate(() => window.oyakata.runScheduledTaskNow('t_for_gone'))
+  check('one for a bot that is gone fails, saying so', goneRun?.status === 'failed' && /not there/.test(goneRun.detail ?? ''), JSON.stringify(goneRun))
 
   // A session that runs commands unasked sends to a bot only while none of its conversations may do more.
   const autoFile = join(data, 'where-s_auto.json')

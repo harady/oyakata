@@ -37,14 +37,29 @@ test('the day is counted from midnight on this computer, and the extra wakes are
   assert.equal(wakesAllowedToday({ wakesPerDay: 30 }, { day: '2026-12-17', wakes: 10 }, NOON), 30)
 })
 
-test('what comes in waits ten minutes for more, then the end of the turn the bot is at', () => {
+test('what comes in waits three minutes for more, then the end of the turn the bot is at', () => {
   assert.deepEqual(botWakeDecision({ ...base, firstAt: null }), { kind: 'nothing' })
   assert.deepEqual(botWakeDecision({ ...base, firstAt: NOON - 60_000 }), { kind: 'gather', until: NOON - 60_000 + BOT_GATHER_MS })
   assert.deepEqual(botWakeDecision(base), { kind: 'now' })
   assert.deepEqual(botWakeDecision({ ...base, busy: true }), { kind: 'busy' })
 })
 
-test('once half of the day’s wakes are used, what comes in waits thirty minutes', () => {
+test('what the person asked for waits only thirty seconds, and with it all that is kept', () => {
+  const fresh = { ...base, firstAt: NOON - 20_000, urgentAt: NOON - 20_000 }
+  assert.deepEqual(botWakeDecision(fresh), { kind: 'gather', until: NOON + 10_000 })
+  assert.deepEqual(botWakeDecision({ ...fresh, firstAt: NOON - 40_000, urgentAt: NOON - 40_000 }), { kind: 'now' })
+  // Something else kept earlier does not make it wait longer; nothing urgent leaves the wait as it was.
+  assert.deepEqual(botWakeDecision({ ...fresh, firstAt: NOON - 100_000 }), { kind: 'gather', until: NOON + 10_000 })
+  assert.deepEqual(botWakeDecision({ ...fresh, urgentAt: null }), { kind: 'gather', until: NOON - 20_000 + BOT_GATHER_MS })
+})
+
+test('a scheduled task is given to the bot under its name', () => {
+  const { text } = botWakeMessage([{ at: NOON, kind: 'schedule', fromTitle: 'Morning check', text: 'Look at the open items.' }])
+  assert.match(text, /Scheduled task "Morning check"/)
+  assert.match(text, /Look at the open items\./)
+})
+
+test('once half of the day’s wakes are used, what comes in waits fifteen minutes', () => {
   assert.deepEqual(botWakeDecision({ ...base, wakes: 14 }), { kind: 'now' })
   assert.deepEqual(botWakeDecision({ ...base, wakes: 15 }), { kind: 'gather', until: base.firstAt! + BOT_GATHER_SLOW_MS })
 })

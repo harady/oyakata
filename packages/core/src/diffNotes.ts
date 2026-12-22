@@ -126,11 +126,12 @@ export function diffNotesMessage(notes: readonly Pick<DiffNote, 'file' | 'line' 
 
 /**
  * The sessions notes on a folder's changes can go to: agents (not plain shells) working in that
- * folder, in a folder in it, or in one it is in; the one shown first, then the latest to work.
+ * folder, in a folder in it, or in one it is in, or given it as one of their project's
+ * (`givenTo`); the one shown first, then the latest to work.
  */
-export function diffNoteTargets(state: AppState, folder: string, shownId: string | null): Session[] {
+export function diffNoteTargets(state: AppState, folder: string, shownId: string | null, givenTo: (session: Session) => boolean = () => false): Session[] {
   return state.sessions
-    .filter((s) => !s.draft && !s.archived && s.vendor !== 'shell' && (isFolderIn(s.cwd, folder) || isFolderIn(folder, s.cwd)))
+    .filter((s) => !s.draft && !s.archived && s.vendor !== 'shell' && (isFolderIn(s.cwd, folder) || isFolderIn(folder, s.cwd) || givenTo(s)))
     .sort((a, b) => Number(b.id === shownId) - Number(a.id === shownId) || (b.lastActiveAt ?? b.createdAt) - (a.lastActiveAt ?? a.createdAt))
 }
 

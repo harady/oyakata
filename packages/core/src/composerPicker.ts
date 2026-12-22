@@ -137,12 +137,14 @@ import type { AppState, Session } from './index.ts'
 import { findSession, sessionReadRefusal } from './sessionSend.ts'
 import type { VendorId } from './vendors.ts'
 
-export type PickerTrigger = { kind: 'command' | 'file'; query: string; start: number }
+export type PickerTrigger = { kind: 'command' | 'file' | 'reference'; query: string; start: number }
 
 /**
  * The picker the text before the caret asks for: `/` at the very start (a
  * command or a skill) or after a space (a skill), `@` at the start or after a
- * space (a file). `start` is where the `/` or `@` is.
+ * space (a file), `#` at the start or after a space (a pull request or an issue of the repository).
+ * A `#` that begins a line asks only once something follows it, so a Markdown heading (`# Title`,
+ * `## Title`) never opens it. `start` is where the `/`, `@` or `#` is.
  */
 export function pickerTrigger(before: string): PickerTrigger | null {
   const lead = /^\/([^\s/]*)$/.exec(before)
@@ -151,7 +153,55 @@ export function pickerTrigger(before: string): PickerTrigger | null {
   if (mid) return { kind: 'command', query: mid[1] ?? '', start: before.length - (mid[1] ?? '').length - 1 }
   const at = /(?:^|\s)@([^\s]*)$/.exec(before)
   if (at) return { kind: 'file', query: at[1] ?? '', start: before.length - (at[1] ?? '').length - 1 }
+  const ref = /(^|\s)#([^\s#]*)$/.exec(before)
+  if (ref) {
+    const query = ref[2] ?? ''
+    const start = before.length - query.length - 1
+    // At the start of a line a lone # is the start of a heading.
+    const startsLine = start === 0 || before[start - 1] === '\n'
+    if (query || !startsLine) return { kind: 'reference', query, start }
+  }
   return null
+}
+
+/** A pull request or an issue of the repository, as the `#` picker lists it. */
+export interface GithubReference {
+  kind: 'pull' | 'issue'
+  number: number
+  title: string
+  state: 'open' | 'closed' | 'merged'
+  url: string
+}
+
+/** How many the picker lists at most. */
+export const REFERENCES_SHOWN = 30
+
+/**
+ * The references that answer what was typed after the `#`: a number (that one first, then the ones
+ * that begin with it) or words of the title. With nothing typed, the first ones as given (the
+ * latest first).
+ */
+export function rankReferences(list: readonly GithubReference[], query: string): GithubReference[] {
+  const q = query.trim().toLowerCase()
+  if (!q) return list.slice(0, REFERENCES_SHOWN)
+  const numeric = /^\d+$/.test(q)
+  const scored: { item: GithubReference; score: number; order: number }[] = []
+  list.forEach((item, order) => {
+    const number = String(item.number)
+    const score = numeric && number === q ? 0 : numeric && number.startsWith(q) ? 1 : item.title.toLowerCase().includes(q) ? 2 : -1
+    if (score >= 0) scored.push({ item, score, order })
+  })
+  // The ones that begin with a number go from the nearest (12, 120, 1203); the rest as given.
+  return scored.sort((a, b) => a.score - b.score || (a.score === 1 ? a.item.number - b.item.number : a.order - b.order)).slice(0, REFERENCES_SHOWN).map((x) => x.item)
+}
+
+/**
+ * What a pick puts in the message: the address and the title, on one line. The text of the title is
+ * someone else's, so it is cut short; the body is never put in: the agent reads the page itself.
+ */
+export function referenceToken(item: GithubReference): string {
+  const title = item.title.replace(/\s+/g, ' ').trim().slice(0, 80)
+  return title ? `${item.url} (${title})` : item.url
 }
 
 /**

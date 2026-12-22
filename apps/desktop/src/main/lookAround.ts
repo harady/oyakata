@@ -63,17 +63,33 @@ export async function botMemory(bot: Pick<Bot, 'folder'>): Promise<string> {
 export async function runLookAround(
   bot: Pick<Bot, 'folder' | 'projects' | 'vendor'>,
   input: LookAroundInput,
-  { command, env, signal }: { command: string; env: NodeJS.ProcessEnv; signal: AbortSignal },
+  run: { command: string; env: NodeJS.ProcessEnv; signal: AbortSignal },
 ): Promise<LookResult> {
+  const result = await runClaudeOnce(bot, lookAroundArgs(bot.projects), lookAroundPrompt(input), parseLookAroundReply, run)
+  return result.ok ? { ok: true, suggestions: result.value } : result
+}
+
+/**
+ * Runs Claude Code once in the bot's folder with `args`, given `prompt`, and takes its printed answer
+ * as `parse` reads it (null: not in the set form, and dropped). Only Claude Code for now.
+ */
+export async function runClaudeOnce<T>(
+  bot: Pick<Bot, 'folder' | 'vendor'>,
+  args: string[],
+  prompt: string,
+  parse: (printed: string) => T | null,
+  { command, env, signal }: { command: string; env: NodeJS.ProcessEnv; signal: AbortSignal },
+): Promise<{ ok: true; value: T } | { ok: false; error: string }> {
   if (bot.vendor !== 'claude') return { ok: false, error: 'Only Claude Code looks around for now.' }
   if (signal.aborted) return { ok: false, error: 'It was stopped.' }
   let child: ReturnType<typeof spawnHidden>
   try {
-    const { file, args } = pipeCommand(command || 'claude', env)
+    const pipe = pipeCommand(command || 'claude', env)
+    const file = pipe.file
     // Run in its own folder, so the folders it may read are that one and those it works in; in a
     // process group of its own (not on Windows, where a tree is ended by its root), so it ends with
     // whatever it started.
-    child = startAsSession(() => spawnHidden(file, [...args, ...lookAroundArgs(bot.projects)], { cwd: bot.folder, env, detached: process.platform !== 'win32' }))
+    child = startAsSession(() => spawnHidden(file, [...pipe.args, ...args], { cwd: bot.folder, env, detached: process.platform !== 'win32' }))
   } catch {
     return { ok: false, error: 'Its agent could not be started.' }
   }
@@ -89,12 +105,12 @@ export async function runLookAround(
     killTree(child, { group: true })
   }
   try {
-    return await new Promise<LookResult>((resolve) => {
+    return await new Promise<{ ok: true; value: T } | { ok: false; error: string }>((resolve) => {
       child.once('error', () => resolve({ ok: false, error: 'Its agent could not be started.' }))
       child.once('close', (code) => {
         if (code !== 0 || tooLong) return resolve({ ok: false, error: tooLong ? 'Its answer was too long.' : `Its agent stopped (${code}).` })
-        const suggestions = parseLookAroundReply(output)
-        resolve(suggestions ? { ok: true, suggestions } : { ok: false, error: 'Its answer was not in the set form, and was dropped.' })
+        const value = parse(output)
+        resolve(value !== null ? { ok: true, value } : { ok: false, error: 'Its answer was not in the set form, and was dropped.' })
       })
       timeout.signal.addEventListener('abort', () => { end(); resolve({ ok: false, error: 'It took too long.' }) }, { once: true })
       signal.addEventListener('abort', () => { end(); resolve({ ok: false, error: 'It was stopped.' }) }, { once: true })
@@ -106,7 +122,7 @@ export async function runLookAround(
         } else output += data
       })
       child.stdin?.on('error', () => {})
-      child.stdin?.end(lookAroundPrompt(input))
+      child.stdin?.end(prompt)
     })
   } finally {
     clearTimeout(timer)

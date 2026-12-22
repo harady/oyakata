@@ -116,6 +116,7 @@ import type { AppInfo, MemorySnapshot, ProjectTools, UpdateStatus } from '../../
 import { t, tAt } from './i18n'
 import { McpServers } from './mcpServers'
 import { SettingRow, SwitchRow } from './settingRow'
+import { ProjectFoldersSetting } from './projectFoldersSetting'
 import { PlusIcon } from './badges'
 import { KeepAwakeSetting } from './keepAwake'
 import { PhoneGroup } from './mobileSettings'
@@ -191,7 +192,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'branch-prefix': 'Branch prefix',
     'archive-finished-pull-requests': 'Archive when the pull request is finished',
     'hide-detached-worktrees': 'Hide detached worktrees',
-    'repository-preferences': ['Repository preferences', 'Create worktrees from', 'Sidebar badge'],
+    'repository-preferences': ['Repository preferences', 'Create worktrees from', 'Other folders', 'Sidebar badge'],
     'worktree-setup': 'Setup command for new worktrees',
     'github-budget': 'GitHub API budget',
   },
@@ -1030,6 +1031,7 @@ function RepositoryPreferencesSettings(props: { state: AppState; update: Update 
           </select>
         </SettingRow>
       )}
+      <ProjectFoldersSetting state={props.state} folder={folder} update={props.update} />
       <ProjectAgentSettings state={props.state} folder={folder} update={props.update} />
       <SettingRow name={t('Sidebar badge')} htmlFor="sidebar-project-badge">
         <div className="stepper">
