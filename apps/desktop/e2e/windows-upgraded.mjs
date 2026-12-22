@@ -21,10 +21,14 @@ assert(!existsSync(installed) && !existsSync(data), 'Expected a clean runner')
 mkdirSync(work, { recursive: true })
 const phonePort = 47_931
 const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(node_|git_|github_|gh_|actions_|runner_)/i.test(name)))
+// Only Windows programs on PATH, as for windows-installed.mjs: the agent stand-in refuses developer tools.
+for (const name of Object.keys(env)) if (/^path$/i.test(name)) delete env[name]
+const { SystemRoot } = process.env
+env.PATH = [join(SystemRoot, 'System32'), join(SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0'), SystemRoot].join(';')
 env.CODEX_HOME = join(root, 'codex')
 env.OYAKATA_MOBILE_PORT = String(phonePort)
 const run = (file, args) => spawnSyncHidden(file, args, { env, stdio: 'ignore', timeout: 180_000 }).status
-const version = () => spawnSyncHidden('pwsh.exe', ['-NoProfile', '-Command', `(Get-Item -LiteralPath '${exe}').VersionInfo.ProductVersion`], { encoding: 'utf8', timeout: 60_000 }).stdout.trim()
+const version = () => spawnSyncHidden('powershell.exe', ['-NoProfile', '-Command', `(Get-Item -LiteralPath '${exe}').VersionInfo.ProductVersion`], { encoding: 'utf8', timeout: 60_000 }).stdout.trim()
 const read = (name) => JSON.parse(readFileSync(join(data, name), 'utf8'))
 async function until(test, reason, seconds = 60) {
   for (const end = Date.now() + seconds * 1000; Date.now() < end; await wait(250)) if (await test()) return
@@ -82,7 +86,7 @@ writeFileSync(join(data, 'state.json'), JSON.stringify({
 let token = ''
 let hasBots = false
 await visit(async (page) => {
-  await page.getByRole('button', { name: 'New session', exact: true }).click()
+  await page.locator('.sidebar').getByRole('button', { name: /New session$/ }).first().click()
   const form = page.locator('.new-page')
   await form.getByRole('radio', { name: /^Codex/ }).click()
   await form.locator('.pick-item[title]', { hasText: 'sample' }).click()
