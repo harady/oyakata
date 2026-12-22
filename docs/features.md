@@ -123,6 +123,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Open a workbench in its own window, or drag a single tab out. Closing a detached tab's window puts the tab back.
 - Drag workbenches into your preferred order or sort by name or last use.
 - Put a workbench to sleep to stop its sessions and keep their conversations. Sessions shared with another awake workbench keep running.
+- Move a workbench behind **Show more** to tidy the list while its sessions keep running. The row there shows how many replies or approvals wait.
 
 ### Tabs and shortcuts
 

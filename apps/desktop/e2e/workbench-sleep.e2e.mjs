@@ -131,6 +131,20 @@ try {
       check('it is kept awake', await until(() => saved().workbenches.find((w) => w.id === 'wb_other')?.asleep === undefined))
       check('awake again, nothing is behind Show more', (await page.locator('.workbench-list .more-sessions').count()) === 0)
 
+      // Folding behind Show more keeps the sessions running.
+      await row(page, 'Other').locator('.workbench').click({ button: 'right' })
+      await page.locator('.workbench-menu .menu-item', { hasText: /^Move to .Show more./ }).click()
+      const folded = page.locator('.workbench-list .more-sessions button')
+      check('a workbench moved behind Show more leaves the list', await until(async () => (await folded.textContent().catch(() => '')) === 'Show more (1)') && (await row(page, 'Other').count()) === 0)
+      check('and it is saved as one stamp, not asleep', await until(() => { const w = saved().workbenches.find((x) => x.id === 'wb_other'); return typeof w?.foldedAt === 'number' && w.asleep === undefined }))
+      await sleep(1500)
+      check('its sessions keep running', shells() === 3, String(shells()))
+      await folded.click()
+      await row(page, 'Other').locator('.workbench').click({ button: 'right' })
+      await page.locator('.workbench-menu .menu-item', { hasText: /^Return to the list/ }).click()
+      check('returned, it is in the list again', await until(async () => (await row(page, 'Other').count()) === 1 && (await page.locator('.workbench-list .more-sessions').count()) === 0))
+      check('and the stamp is gone', await until(() => saved().workbenches.find((x) => x.id === 'wb_other')?.foldedAt === undefined))
+
       // The order: as arranged until another is chosen, and one dragged by hand stays where it is put.
       const names = () => page.locator('.workbench-list .wb-name').allInnerTexts()
       const sortBy = async (label) => {
