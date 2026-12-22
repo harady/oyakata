@@ -1,0 +1,28 @@
+// The part of the bridge (see index.ts) that is about pull requests and issues on GitHub.
+
+import { ipcRenderer } from 'electron'
+import type { PullRequestsApi } from '../shared/api'
+
+export const pullRequestsApi: PullRequestsApi = {
+  pullRequests: (roots, links) => ipcRenderer.invoke('pr:list', roots, links),
+  checkPullRequestToTie: (root, text) => ipcRenderer.invoke('pr:tie-check', root, text),
+  pullRequestChecks: (items) => ipcRenderer.invoke('pr:checks', items),
+  listPullRequestReviewComments: (root, number) => ipcRenderer.invoke('pr:review-comments', root, number),
+  pullRequestReviewActor: (root, number) => ipcRenderer.invoke('pr:review-actor', root, number),
+  writePullRequestReviewComment: (root, number, request) => ipcRenderer.invoke('pr:review-write', root, number, request),
+  pullRequestActivity: (root, number) => ipcRenderer.invoke('pr:activity', root, number),
+  pullRequestParts: (root, number, part) => ipcRenderer.invoke('pr:parts', root, number, part),
+  changePullRequestState: (root, branch, confirmedUrl, state) => ipcRenderer.invoke('pr:state', root, branch, confirmedUrl, state),
+  pullRequestMergeView: (root, branch, confirmedUrl) => ipcRenderer.invoke('pr:merge-view', root, branch, confirmedUrl),
+  mergePullRequest: (root, branch, confirmedUrl, method, head) => ipcRenderer.invoke('pr:merge', root, branch, confirmedUrl, method, head),
+  autoMergePullRequest: (root, branch, confirmedUrl, method, head) => ipcRenderer.invoke('pr:auto-merge', root, branch, confirmedUrl, method, head),
+  pullRequestReviewers: (root, branch, confirmedUrl) => ipcRenderer.invoke('pr:reviewers', root, branch, confirmedUrl),
+  requestPullRequestReviewers: (root, branch, confirmedUrl, logins) => ipcRenderer.invoke('pr:request-reviewers', root, branch, confirmedUrl, logins),
+  githubIssues: (folder) => ipcRenderer.invoke('github:issues', folder),
+  githubReferences: (folder) => ipcRenderer.invoke('github:references', folder),
+  projectPullRequests: (folder, again) => ipcRenderer.invoke('github:pull-requests', folder, again),
+  githubBudget: () => ipcRenderer.invoke('github:budget'),
+  pullRequestCheckLog: (root, number, link) => ipcRenderer.invoke('pr:check-log', root, number, link),
+  fixChecksText: (root, number) => ipcRenderer.invoke('pr:fix-checks', root, number),
+  openPullRequest: (root, branch) => ipcRenderer.invoke('pr:open', root, branch),
+}

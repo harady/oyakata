@@ -7,7 +7,7 @@
 import { powerMonitor } from 'electron'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { addRuns, cleanCatchUpMinutes, lastLine, cleanLaunchOptions, cleanPrecheck, decideDue, nextDue, parseSchedule, quoteShellArg, sessionEnv, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
+import { addRuns, lastLine, decideDue, nextDue, parseTask, quoteShellArg, sessionEnv, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
 import { withDeadline } from '../shared/childEnd'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 import { runHidden } from './hiddenRun'
@@ -71,35 +71,6 @@ function load(): Saved {
     return { tasks, runs: keep<ScheduledRun[]>(raw.runs), checkedAt: keep<number>(raw.checkedAt), waiting: keep<number>(raw.waiting), orphans: raw.orphans && typeof raw.orphans === 'object' ? (raw.orphans as Record<string, number>) : {} }
   } catch {
     return { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
-  }
-}
-
-/** A task as saved or as the page gave it, checked; null when it is not one. */
-export function parseTask(value: unknown): ScheduledTask | null {
-  const t = value as Record<string, unknown> | null
-  if (!t || typeof t !== 'object') return null
-  const schedule = parseSchedule(t.schedule)
-  if (!schedule || typeof t.id !== 'string' || !/^[\w-]{1,64}$/.test(t.id)) return null
-  if (typeof t.vendor !== 'string' || typeof t.cwd !== 'string' || !t.cwd || typeof t.prompt !== 'string' || !t.prompt.trim()) return null
-  const botId = typeof t.botId === 'string' && /^[\w-]{1,64}$/.test(t.botId) && t.vendor !== 'shell' ? t.botId : undefined
-  const launch = t.vendor === 'shell' || botId ? undefined : cleanLaunchOptions(t.launch)
-  const catchUpMinutes = cleanCatchUpMinutes(t.catchUpMinutes)
-  return {
-    id: t.id,
-    name: typeof t.name === 'string' && t.name.trim() ? t.name.trim().slice(0, 120) : t.prompt.trim().slice(0, 60),
-    enabled: t.enabled !== false,
-    schedule,
-    vendor: t.vendor as ScheduledTask['vendor'],
-    cwd: t.cwd,
-    prompt: t.prompt.slice(0, 20_000),
-    ...(launch ? { launch } : {}),
-    ...(botId ? { botId } : {}),
-    ...(t.worktree === true && t.background !== true && !botId ? { worktree: true } : {}),
-    ...(t.background === true && t.vendor === 'shell' ? { background: true } : {}),
-    ...(t.reuseSession === true && t.vendor !== 'shell' && t.worktree !== true && !botId ? { reuseSession: true } : {}),
-    ...(cleanPrecheck(t.precheck) ? { precheck: cleanPrecheck(t.precheck) } : {}),
-    ...(catchUpMinutes !== undefined ? { catchUpMinutes } : {}),
-    createdAt: typeof t.createdAt === 'number' ? t.createdAt : Date.now(),
   }
 }
 

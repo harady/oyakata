@@ -1,0 +1,106 @@
+// The part of the bridge (see ../api.ts) that is about files and folders, and their previews.
+
+import type { CopiedIn, FolderListing, RecordedPatch, SavedFile, TextFile } from '@oyakata/core'
+
+export interface FileContentMatch {
+  path: string
+  line: number
+  column: number
+  text: string
+  /** SHA-256 of the decoded text, without a leading BOM. */
+  revision: string
+  excerpt: string
+}
+
+export interface FileContentSearch {
+  matches: FileContentMatch[]
+  partial: boolean
+}
+
+export interface ChangePatch extends RecordedPatch {
+  /** A revision for the exact uncommitted text diff, when individual hunks can be staged. */
+  hunkRevision?: string
+  hunkTooLarge?: true
+  /** Ranges between the displayed hunks, addressed by their original row indices. */
+  unchanged?: { revision: string; gaps: ReadonlyArray<{ row: number; count: number }> }
+  revealed?: RecordedPatch['lines']
+}
+
+export type CreateFolderEntryReply = { path: string } | { error: 'name' | 'exists' | 'unavailable' | 'protected' }
+
+export type RenameFolderEntryReply = { path: string } | { error: 'name' | 'exists' | 'unavailable' | 'protected' }
+
+export interface FolderTextMatch {
+  path: string
+  relative: string
+  line: number
+  column: number
+  preview: string
+}
+
+export interface FolderTextSearch {
+  matches: FolderTextMatch[]
+  limited: boolean
+}
+
+/** What the window can ask for and is told of files and folders, and their previews. */
+export interface FilesApi {
+  /** A small picture of an image file, as a data URL; null when it is not one. */
+  imagePreview(path: string): Promise<string | null>
+  /**
+   * Opens a file (relative paths from the folder given), or, as asked, shows it in its folder
+   * (`reveal`) or opens it in VS Code (`editor`). An editor opens it at the line (and column) `at` names. Resolves to why it could not, or '' when it did.
+   */
+  openFile(path: string, cwd?: string, how?: 'open' | 'reveal' | 'editor' | `editor:${string}`, at?: { line: number; column?: number }): Promise<string>
+  sessionPdfUrl(path: string, cwd?: string): Promise<string | null>
+  openMedia(path: string, cwd?: string): Promise<string | null>
+  closeMedia(url: string): void
+  /** The code editors installed here (VS Code, Cursor, …), in the order they are offered. */
+  editors(): Promise<{ id: string; label: string }[]>
+  /** An image the chat names, as a data URL to show in the app; null when it cannot be shown (missing, too large). */
+  imageFile(path: string, cwd?: string): Promise<string | null>
+  /** A small picture and the size of a PNG or JPEG the chat names inside the session's folder, for a hover; null otherwise. */
+  imagePeek(path: string, cwd?: string): Promise<{ url: string; width: number; height: number; bytes: number } | null>
+  /** Of these folders, the ones that are not there. */
+  missingFolders(folders: string[]): Promise<string[]>
+  /** One folder of a session's folder (`sub` from its top, '' for the top); null when it cannot be read. */
+  folderEntries(folder: string, sub: string): Promise<FolderListing | null>
+  /** Copies files and folders dropped from the file manager into a folder of a session's folder, writing over nothing; null when it is not one. */
+  copyIntoFolder(folder: string, sub: string, sources: string[]): Promise<CopiedIn | null>
+  /** What git says of a session's folder's files (see parseFileMarks); null outside git. */
+  folderStatus(folder: string): Promise<{ out: string; under: string } | null>
+  /** Tells onFolderChanged when something in a session's folder changes, until unwatchFolder. False when it cannot be watched. */
+  watchFolder(folder: string): Promise<boolean>
+  unwatchFolder(folder: string): void
+  onFolderChanged(listener: (folder: string) => void): () => void
+  documentImage(document: string, ref: string): Promise<string | null>
+  openHtmlPreview(path: string): Promise<{ token: string; url: string } | null>
+  /** Keeps a figure's page where a preview tab can open it: the file's path, or null when it is too large. */
+  saveHtmlFigure(document: string, title?: string): Promise<string | null>
+  closeHtmlPreview(token: string): void
+  /** Fires (after writes settle) when the file behind an open preview changed on disk. */
+  onHtmlPreviewChanged(listener: (token: string) => void): () => void
+  /** A file of a session's folder as text to edit (see TextFile). */
+  /** Puts a dropped or pasted image beside a Markdown file; the link to it from there, or null. */
+  addDocumentImage(document: string, source: { path: string } | { data: Uint8Array; mime: string }): Promise<string | null>
+  readTextFile(path: string): Promise<TextFile>
+  fileEditorDiff(path: string): Promise<ChangePatch | null>
+  /** Who last changed each line of a file; null where it is not said (outside Git, too large, filtered). */
+  fileEditorBlame(path: string): Promise<import('@oyakata/core').BlameRow[] | null>
+  createFolderEntry(folder: string, sub: string, name: string, directory: boolean): Promise<CreateFolderEntryReply>
+  /** Gives the entry at `path` (from the folder's top, with `/`) another name in its folder; never over one there. */
+  renameFolderEntry(folder: string, path: string, name: string): Promise<RenameFolderEntryReply>
+  /** Moves the entry at `path` to the trash; false when it could not. */
+  trashFolderEntry(folder: string, path: string): Promise<boolean>
+  searchFolderText(folder: string, sub: string, query: string): Promise<FolderTextSearch | null>
+  /**
+   * Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same).
+   * A file not there is written only `anew`, and then only while nothing is there.
+   */
+  writeTextFile(path: string, text: string, expected: string | null, bom: boolean, anew?: boolean): Promise<SavedFile>
+  /** Whether a file is there (a relative path is taken from `cwd`); folders do not count. */
+  fileExists(path: string, cwd?: string): Promise<boolean>
+  findFileContents(folder: string, query: string): Promise<FileContentSearch>
+  /** Unsaved file edits and writes still in progress in this window. */
+  setFileEdits(dirty: boolean, saving: boolean): void
+}

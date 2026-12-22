@@ -60,6 +60,7 @@ asking, it cannot move a session that may do more than it may. Nothing is taken 
 The message goes to that agent after a line saying it came from this session. Claude Code and a
 Codex chat take it into the turn they are working on; others get it once their turn is over. Until
 it can go in, the app holds it. The answer says whether it was sent or held. At most 3 a minute. Not to a shell, nor to a session not running.
+A bot (see the app's Bots) can be named by its own name: what it is sent is kept for it and wakes it.
 
 ## Read what another session was asked and answered
 
