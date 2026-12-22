@@ -1,6 +1,7 @@
 // End-to-end check of the session host on another machine (src/main/farParts.ts and
 // src/host/connect.ts): what it needs is sent over the connection, it starts there, is spoken to
-// over the same kind of connection, runs on while the connection is cut, and is found again.
+// over the same kind of connection, runs on while the connection is cut, and is found again. A
+// conversation there is followed for the chat, with its images.
 //
 // On Linux only, where the other machine is this one: its programs get another home folder, once
 // started here through a shell, and once over SSH, by a server for this machine alone that runs as this
@@ -10,7 +11,8 @@
 //   pnpm build && node e2e/far-host.e2e.mjs
 
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { randomBytes, randomUUID } from 'node:crypto'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { userInfo } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -21,6 +23,9 @@ import { tempFolder } from './testData.mjs'
 loadAsBuilt()
 const { farCode, farId, prepareFar, FAR_NODE } = await import('../src/main/farParts.ts')
 const { farEnv, keepFarFilesOf, putFarFiles } = await import('../src/main/farSession.ts')
+const { startFarChat } = await import('../src/main/farChat.ts')
+const { chatMachineReached, setStartFarWorker, unwatchAllChats, watchChat } = await import('../src/main/chatWatch.ts')
+const { serveChatImage, setChatImageFolder } = await import('../src/main/chatImages.ts')
 
 const scripts = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'out', 'main')
 const ptyDir = join(scripts, 'far', 'node-pty')
@@ -145,8 +150,44 @@ const running = (pid) => {
 const ticks = (text) => [...text.matchAll(/tick-(\d+)-/g)].map((m) => Number(m[1]))
 
 const cache = join(root, 'cache')
+setChatImageFolder(join(root, 'images'))
 const id = farId(join(root, 'app'))
 let downloads = 0
+
+/** A conversation of Claude Code's there, in the folder the person's startup file names, read as the app's chat reads it. */
+async function checkChat(way, home, start, ready, env) {
+  const machine = { kind: 'ssh', name: way.replaceAll(' ', '-') }
+  const conversation = randomUUID()
+  const folder = join(home, 'elsewhere', 'projects', '-home-app')
+  mkdirSync(folder, { recursive: true })
+  const file = join(folder, `${conversation}.jsonl`)
+  const line = (o) => appendFileSync(file, `${JSON.stringify(o)}\n`)
+  const says = (text) => line({ type: 'user', uuid: randomUUID(), message: { role: 'user', content: text } })
+  const picture = randomBytes(200_000)
+  says('Look at é')
+  line({ type: 'assistant', uuid: 'a1', message: { content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: '/x.png' } }] } })
+  line({ type: 'user', uuid: 'r1', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: picture.toString('base64') } }] }] } })
+  const programs = []
+  setStartFarWorker((m) => (programs.push(startFarChat(start, ready, m, env)), programs.at(-1)))
+  const got = []
+  const said = (text) => JSON.stringify(got).includes(text)
+  const began = Date.now()
+  watchChat(way, 'claude', conversation, (entries) => got.push(...entries), 0, () => `ssh://${machine.name}/home/app`)
+  chatMachineReached(machine)
+  check(`${way}: a conversation there is read`, await until(() => said('Look at é')), JSON.stringify(got).slice(0, 500))
+  console.log(`  in ${Date.now() - began} ms`)
+  const address = got.flatMap((e) => e.images ?? [])[0]
+  const image = await serveChatImage(String(address))
+  check(`${way}: an image in it is fetched`, picture.equals(Buffer.from(await image.arrayBuffer())), `${address} ${image.status}`)
+  programs[0].stop()
+  says('Said during the cut')
+  check(`${way}: after a cut it is read on, once`, (await until(() => said('Said during the cut'))) && programs.length === 2 && got.filter((e) => JSON.stringify(e).includes('Look at é')).length === 1, `${programs.length} programs, ${JSON.stringify(got).slice(0, 500)}`)
+  unwatchAllChats()
+  const left = () => spawnSync('pgrep', ['-f', 'far.js chat'], { encoding: 'utf8' }).stdout.trim()
+  const ran = left()
+  programs[1].stop()
+  check(`${way}: it ends with its connection`, ran && (await until(() => !left())), `${ran} then ${left()}`)
+}
 
 async function checkWay(way, home, start) {
   const commands = []
@@ -168,6 +209,7 @@ async function checkWay(way, home, start) {
   check(`${way}: a session's own program is put there`, spawnSync(join(folder, 'relay.sh'), { encoding: 'utf8' }).stdout === 'relayed\n', folder)
   await keepFarFilesOf(start, ready, [])
   check(`${way}: and removed with the session`, !existsSync(folder))
+  await checkChat(way, home, start, ready, env)
 
   const first = connection(start, ready.connect)
   const hello = await first.hello()
@@ -222,7 +264,7 @@ const homes = ['shell', 'ssh'].map((name) => {
   mkdirSync(home)
   // Prints words of its own, as such files do though they should not: bash reads it when started
   // over SSH too. It adds a folder to PATH only for a shell someone types in, as Ubuntu's own does.
-  writeFileSync(join(home, '.bashrc'), 'echo "Welcome!"\ncase $- in *i*) ;; *) return;; esac\nPATH=$HOME/only-typed:$PATH\n')
+  writeFileSync(join(home, '.bashrc'), 'echo "Welcome!"\ncase $- in *i*) ;; *) return;; esac\nPATH=$HOME/only-typed:$PATH\nexport CLAUDE_CONFIG_DIR=$HOME/elsewhere\n')
   writeFileSync(join(home, '.bash_profile'), '. ~/.bashrc\n')
   return home
 })

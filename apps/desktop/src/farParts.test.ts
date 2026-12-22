@@ -36,6 +36,7 @@ function built(dir: string): { scripts: string; ptyDir: string } {
   put('host.js', 'require("./chunks/shared.js");"host"')
   put('connect.js', 'require("./chunks/shared.js");require("./chunks/own.js")')
   put('far.js', '"far"')
+  put('chat-worker.js', '"chat"')
   put('chunks/shared.js', '"shared"')
   put('chunks/own.js', '"own"')
   put('index.js', '"the app"')
@@ -56,6 +57,7 @@ test('the code holds the scripts of the host and of its connection, and the part
   const { scripts, ptyDir } = built(dir)
   const x64 = farCode(scripts, ptyDir, 'x64')
   assert.deepEqual(Object.keys(x64.files).sort(), [
+    'chat-worker.js',
     'chunks/own.js',
     'chunks/shared.js',
     'connect.js',

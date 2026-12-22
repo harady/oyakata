@@ -12,6 +12,7 @@ import { noteAgentsWorking } from './telemetry'
 import { send, statuses } from './mainContext'
 import { mobileChanged } from './mobile'
 import { noteCpuShare } from './sessionCpu'
+import { noteFarConversations } from './farConversations'
 import { accountHomes, makeAccountFolder, onAccountHomes, setAccountHomes } from './vendorHome'
 
 // The app's state as the main process keeps it, read from its file and written back.
@@ -71,6 +72,7 @@ export function appState(): unknown {
     noteWorkingState(read)
     noteCustomAgents(read)
     noteAccounts(read)
+    noteFar(read)
     noteCpuShare(read)
     stateNow = withAttention(read)
   }
@@ -89,6 +91,12 @@ function noteCustomAgents(state: unknown): void {
 }
 
 onAccountHomes(() => [...accountHomes().claude, ...accountHomes().codex].forEach(makeAccountFolder))
+
+/** The conversations of sessions on other machines, which are read there. */
+function noteFar(state: unknown): void {
+  const sessions = (state as { sessions?: unknown } | null)?.sessions
+  noteFarConversations(Array.isArray(sessions) ? sessions : [])
+}
 
 /** The folders of the agents' accounts, where this process looks for their conversations too. */
 function noteAccounts(state: unknown): void {
@@ -117,6 +125,7 @@ export function keepState(state: unknown): void {
   noteWorkingState(state)
   noteCustomAgents(state)
   noteAccounts(state)
+  noteFar(state)
   noteCpuShare(state)
   stateNow = withAttention(state)
   writeStateSoon()
