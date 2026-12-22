@@ -1,0 +1,23 @@
+{
+  "bots": [
+    {
+      "id": "bot_mxz30dxftd17fw",
+      "name": "Helper",
+      "color": "violet",
+      "role": "Keep the docs tidy.",
+      "folder": "/data/bots/helper",
+      "projects": [
+        "/data/work"
+      ],
+      "vendor": "claude",
+      "workbenchId": "wb_mxz30dxfg6si7r",
+      "homeSessionId": "s_mxz30dxfv6cyfl",
+      "limits": {
+        "wakesPerDay": 30,
+        "usagePercent": 80,
+        "workers": 3
+      },
+      "createdAt": 1797966800259
+    }
+  ]
+}

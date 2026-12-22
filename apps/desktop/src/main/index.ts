@@ -1,75 +1,27 @@
-import { app, BrowserWindow, dialog, powerMonitor, protocol, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, protocol, session, shell } from 'electron'
 // First of the app's own: every handler set up after it hears only the app's page.
 import './ipcGuard'
 import { APP_HOST, APP_SCHEME } from './ipcSender'
 // It counts the window's calls to every handler set up after it.
 import { startProfile } from './debugProfile'
 import { registerIpc } from './ipc/appIpc'
-import { mobilePort } from './mainContext'
 import { CHAT_IMAGE_SCHEME, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { MEDIA_SCHEME } from './mediaPreview'
 import { keepOffOtherComputers } from './otherComputerFiles'
-import { appendFileSync, existsSync, readdirSync, statSync } from 'node:fs'
-import { readFile, stat } from 'node:fs/promises'
-import { hostname } from 'node:os'
-import { dirname, isAbsolute, join, relative } from 'node:path'
-import {
-  applyStatePatch,
-  createInitialState,
-  diffState,
-  hasChatView,
-  paneHolding,
-  resumePastConversation,
-  savedState,
-  sessionOfConversation,
-  parseState,
-  mobileSnapshot,
-  mobileItemAsks,
-  mobileItemsDone,
-  mobileItemDone,
-  doneGist,
-  itemAsks,
-  itemsDoneUnseen,
-  botWorkShown,
-  newId,
-  type Item,
-  phoneMayMarkRead,
-  projectFolder,
-  quickCommandsFor,
-  vendorCommand,
-  mobileStartFolder,
-  PHONE_SAYS,
-  PHONE_START_TASK_ID,
-  type MobileSnapshot,
-  type MailNotNow,
-  type AppState,
-  type Session,
-  conversationIdFromHook,
-  devDataFolderName,
-  installsUpdatesOnQuit,
-  updateChannelOf,
-  updateModeOf,
-  compactsIdleClaude,
-  isNetworkPath,
-  keepAwakeMode,
-  subagentDescription,
-  subagentMetaPath,
-  isWorkbenchColor,
-  sessionsInLayout,
-} from '@oyakata/core'
+import { appendFileSync, existsSync, readdirSync } from 'node:fs'
+import { isAbsolute, join } from 'node:path'
+import { applyStatePatch, createInitialState, diffState, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, type MailNotNow, type AppState, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, updateChannelOf, updateModeOf, compactsIdleClaude, isNetworkPath, keepAwakeMode, isWorkbenchColor, sessionsInLayout } from '@oyakata/core'
 import { noteSubagentRecord } from './subagentRecords'
 import { logsFolder, startLog } from './appLog'
 import { watchMainThread } from './mainThreadWatch'
-import type { AgentEvent, TailscaleState } from '../shared/api'
-import { SubagentEnds } from '../shared/subagentEnds'
+import type { AgentEvent } from '../shared/api'
 import { cleanAttachments } from './attachments'
 import { DraftAttachments } from './draftAttachments'
-import { actInWindow, ANSWER_START_MS, INTO_TURN_ACT_MS, phoneAct, startBotWork, startScheduledRun } from './pageActs'
-import { readOlderChat, readToolDetail, unwatchChat, watchChat } from './chatWatch'
-import { answerApproval, describeApprovalAgent, forgetApprovalAgent, holdApproval, noteApprovalAgent, onApprovals, pendingApprovals, releaseSession, SETTLING_EVENTS } from './approvals'
+import { actInWindow, INTO_TURN_ACT_MS, phoneAct, startBotWork, startScheduledRun } from './pageActs'
+import { forgetApprovalAgent, holdApproval, noteApprovalAgent, onApprovals, releaseSession, SETTLING_EVENTS } from './approvals'
 import { holdSecret, secretFolderName, setupSecrets, sweepSecrets } from './secrets'
 import { browserCommand, requestTab, setupAgentBrowser, browserFolderName, sweepBrowserPictures } from './agentBrowser'
-import { repositoryRoot, startMadeWorktrees, worktreeOf } from './worktrees'
+import { startMadeWorktrees, worktreeOf } from './worktrees'
 import { agentEndedHere, runsHere } from './sessionRuntime'
 import { cliTokensDir, contextOf, forgetEndedCliTokens, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir } from './sessionHooks'
 import { HTML_SCHEME } from './htmlPreview'
@@ -80,44 +32,27 @@ import { startHookServer } from '../host/hookServer'
 import { startTelemetry } from './telemetry'
 import { proxyFromEnv } from './proxyFromEnv'
 import { startKeepAwake } from './keepAwake'
-import { delegated, noteStatus, notifyItemAsk, sendPhoneLine, setUnread, startAttention, turnEndedAt } from './attention'
+import { delegated, noteStatus, startAttention } from './attention'
 import { handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
-import { shownLines, terminalReadCommand } from './terminalRead'
+import { terminalReadCommand } from './terminalRead'
 import { mailCompacting, mailNotTaken, mailOnItsWay, mailStatusChanged, botWatchesRemoved, restoreBotWatches, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { watchClaudeNames } from './claudeNames'
 import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage, usageOf } from './usage'
 import { startScheduledTasks } from './scheduledTasks'
-import { allItems, answerKeptItem, cancelBotItems, itemAnswerSent, itemAnswerStarting, itemsSessionStartedWork, keptItemsGiven, onItemsChanged, seeKeptItem, startItems } from './items'
+import { allItems, cancelBotItems, itemsSessionStartedWork, keptItemsGiven, onItemsChanged, startItems } from './items'
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
 import { botWakesRemoved, startBotWakes, tellBot } from './botWakes'
+import { pullRequestWatchesRemoved, startPullRequestWatches } from './pullRequestWatching'
 import { lookAroundOnce, stopLookAround } from './lookAround'
 import { stopMemoryTidy, tidyMemoryOnce } from './memoryTidy'
-import { agentInstalled } from './agentPresence'
-import { initMobile, mobileApproval, mobileChanged, mobilePaired, mobilePush, mobilePushItem, mobileStatus, startMobile } from './mobile'
-import { initRelay, relayAfterSleep, relayPhonesChanged, relayStatus, setRelay } from './relay'
+import { mobileApproval, mobilePush } from './mobile'
 import { keepWindowsAway, windowsToOpen } from './windowPlace'
 import { OPENED_AT_LOGIN_ARG, openedAtLogin } from './openAtLogin'
-import { phoneChanges } from './phoneChanges'
-import { phoneCommit } from './phoneCommit'
-import { phoneFile, phoneFolder } from './phoneFiles'
 import { startTray } from './tray'
 import { startUpdater } from './updater'
-import {
-  foundTerminalOutput,
-  writeFoundTerminal,
-  hostHookKeys,
-  hostReads,
-  initSessionHost,
-  prepareSessionHost,
-  foundTerminal,
-  onFoundStatus,
-  setHostHookHandlers,
-  stopSessionHostForUninstall,
-  type HookHandlers,
-} from './sessionHost'
-import { electronRuntime } from './hostFiles'
+import { foundTerminalOutput, hostHookKeys, hostReads, prepareSessionHost, foundTerminal, onFoundStatus, setHostHookHandlers, stopSessionHostForUninstall, type HookHandlers } from './sessionHost'
 import { takeLoginShellEnv } from './loginShellEnv'
 import { isStreamSession, streamSend, streamStillAsks } from './claudeStreamSessions'
 import { chatKind } from './sessionKind'
@@ -127,31 +62,8 @@ import {
   codexServerTurnUnderWay,
   isCodexServerSession,
 } from './codexAppServerSessions'
-import {
-  claudeSessions,
-  codexSessions,
-  leadWindow,
-  movingSessions,
-  exitedSessions,
-  openWindows,
-  ptys,
-  send,
-  sendStatePatch,
-  sessionFolders,
-  statuses,
-  terminalWindows,
-  unconfirmedCodex,
-  isDevBuild,
-  productName,
-  baseWindowTitle,
-  hiddenWindow,
-  closesToTray,
-  PHONE_ACT_MS,
-  phoneUnsentAt,
-  say,
-  ui,
-} from './mainContext'
-import { inFront, workbenchShowsSession, chatsShownChanged, phoneChats, turnInFront } from './viewers'
+import { claudeSessions, codexSessions, leadWindow, movingSessions, exitedSessions, openWindows, ptys, send, sendStatePatch, sessionFolders, statuses, terminalWindows, unconfirmedCodex, isDevBuild, productName, baseWindowTitle, hiddenWindow, closesToTray, PHONE_ACT_MS, say, ui } from './mainContext'
+import { inFront, workbenchShowsSession, turnInFront } from './viewers'
 import { playChosenSound } from './notificationSound'
 import { createWindow, showNotification, showSessionWhenUp, showWindow } from './windowManager'
 import { registerQuitCleanup } from './quit'
@@ -166,10 +78,9 @@ import {
   workingNow,
   sessionAccountFolder,
 } from './appState'
-import { lastAnswer } from './sessionRead'
-import { discoveredCommands, folderFiles } from './composerSources'
-import { acpCommands } from './acpSessions'
-import { streamCommands } from './claudeStreamSessions'
+import { hostHome, setUpSessionHost } from './hostStart'
+import { itemsChangedForPhones, noteItemsToldBefore, startPhone } from './phoneHost'
+import { describeSubagent, noteSubagentStarted, stopEndedSubagents, watchedSubagents } from './subagentsSeen'
 
 // Development and test hooks:
 //   OYAKATA_USER_DATA    use a separate data folder (keeps tests away from your real state)
@@ -248,159 +159,6 @@ if (hiddenWindow)
       // The log has it.
     }
   })
-
-/** A test run's Tailscale, as OYAKATA_TEST_TAILSCALE gives it (JSON); none when it gives nothing. */
-function testTailscaleState(): TailscaleState {
-  try {
-    const given = JSON.parse(process.env.OYAKATA_TEST_TAILSCALE ?? '') as TailscaleState
-    if (given && typeof given === 'object' && typeof given.installed === 'boolean') return given
-  } catch {
-    // None given.
-  }
-  return { installed: false }
-}
-
-/** A session whose chat a phone can read, with its conversation; null for any other. */
-function phoneChatOf(sessionId: string): { vendor: 'claude' | 'codex'; vendorSessionId: string } | null {
-  const s = sessionById(sessionId)
-  return s && (s.vendor === 'claude' || s.vendor === 'codex') && s.vendorSessionId ? { vendor: s.vendor, vendorSessionId: s.vendorSessionId } : null
-}
-
-/**
- * The computer's name, as a phone's page shows it. A check's screenshots can be seen by anyone (on
- * the GitHub runner) and would show the name of the computer they were taken on: a check gets one made up.
- */
-const computerName = () => (hiddenWindow ? 'Test PC' : hostname())
-
-/**
- * Whether each folder a phone may start in is in a Git repository (so it can offer a new worktree), found
- * once a folder, off the thread that builds what a phone is shown, and told to the phones when it is known.
- */
-const gitFolders = new Map<string, boolean>()
-const gitFolderChecks = new Set<string>()
-function markGitFolders(folders: { path: string; git?: true }[]): void {
-  for (const folder of folders) {
-    const known = gitFolders.get(folder.path)
-    if (known) folder.git = true
-    else if (known === undefined && !gitFolderChecks.has(folder.path)) {
-      gitFolderChecks.add(folder.path)
-      void repositoryRoot(folder.path)
-        .then((root) => gitFolders.set(folder.path, root !== null))
-        .catch(() => gitFolders.set(folder.path, false))
-        .finally(() => {
-          gitFolderChecks.delete(folder.path)
-          if (gitFolders.get(folder.path)) mobileChanged()
-        })
-    }
-  }
-}
-
-/** What a phone is shown: the sessions as the state has them, with their status here. */
-function phoneSnapshot(): MobileSnapshot {
-  const state = parseState(appState())
-  if (!state) return { sessions: [], language: ui.language, start: { folders: [], agents: [] }, ...PHONE_SAYS }
-  const shown = mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', ui.language)
-  markGitFolders(shown.start.folders)
-  // A bot's work conversation is listed only while it asks the person's permission: then it is their turn, and its note opens it.
-  const botWork = new Set(listBots().flatMap((b) => (b.workSessionId ? [b.workSessionId] : [])))
-  shown.sessions = shown.sessions.filter((s) => !botWork.has(s.id) || botWorkShown(s.status))
-  for (const s of shown.sessions) if (phoneUnsentAt.has(s.id)) s.unsentAt = phoneUnsentAt.get(s.id)
-  const asks = mobileItemAsks(allItems(), (id) => state.sessions.find((s) => s.id === id)?.title)
-  const { done, rest } = mobileItemsDone(allItems())
-  return { ...shown, computer: { name: computerName(), version: app.getVersion() }, ...(asks.length ? { asks } : {}), ...(done.length ? { done } : {}), ...(rest.length ? { doneRest: rest } : {}) }
-}
-
-/** The items' questions, and the items done for the person, the phones were told of, so each new one is told once (see mobilePushItem). */
-const pushedAsks = new Set<string>()
-const doneKey = (item: Item) => `done ${item.n} ${item.closedAt}`
-function itemsChangedForPhones(items: readonly Item[]): void {
-  mobileChanged()
-  const now = new Set<string>()
-  for (const { n, title, ask } of itemAsks(items)) {
-    const key = `${n} ${ask.at}`
-    now.add(key)
-    if (!pushedAsks.has(key)) {
-      mobilePushItem({ n, title, body: ask.question })
-      notifyItemAsk({ n, title, question: ask.question, askedBy: ask.by })
-    }
-  }
-  for (const item of itemsDoneUnseen(items)) {
-    const key = doneKey(item)
-    now.add(key)
-    const ja = ui.language === 'ja'
-    if (!pushedAsks.has(key)) mobilePushItem({ n: item.n, title: ja ? `完了：${item.title}` : `Done: ${item.title}`, body: item.result ? doneGist(item.result).text : ja ? '完了しました' : 'It is done.' })
-  }
-  pushedAsks.clear()
-  for (const key of now) pushedAsks.add(key)
-}
-
-/**
- * A subagent the agent stopped sends no `SubagentStop`: the agent is told in its record instead.
- * Per session, the subagents that started and the record where the news of them comes.
- */
-const watchedSubagents = new Map<string, { ends: SubagentEnds; running: Set<string> }>()
-
-function noteSubagentStarted(sessionId: string, agentId: string, transcriptPath: string): void {
-  if (!isAbsolute(transcriptPath) || isNetworkPath(transcriptPath)) return
-  let w = watchedSubagents.get(sessionId)
-  if (!w || w.ends.path !== transcriptPath) {
-    w = { ends: new SubagentEnds(transcriptPath), running: new Set() }
-    watchedSubagents.set(sessionId, w)
-  }
-  w.running.add(agentId)
-}
-
-/** Whatever the session's hooks say next, the record may now tell of a subagent that ended. */
-function stopEndedSubagents(sessionId: string): void {
-  const w = watchedSubagents.get(sessionId)
-  if (!w?.running.size) return
-  for (const agentId of w.ends.take()) {
-    if (!w.running.delete(agentId)) continue
-    forgetApprovalAgent(sessionId, agentId)
-    send('agent:event', { name: 'SubagentStop', sessionId, agentId } as AgentEvent)
-  }
-}
-
-/**
- * What a subagent that just started was asked to do, from its record beside the conversation.
- * The record may be written a moment after the start, so it is looked for a few times.
- */
-async function describeSubagent(sessionId: string, agentId: string, transcriptPath: string): Promise<void> {
-  // Another computer's files are never looked at.
-  const path = isAbsolute(transcriptPath) && !isNetworkPath(transcriptPath) ? subagentMetaPath(transcriptPath, agentId) : null
-  if (!path) return
-  for (const wait of [0, 500, 2000]) {
-    if (wait) await new Promise((r) => setTimeout(r, wait))
-    try {
-      if ((await stat(path)).size > 64 * 1024) return
-      const description = subagentDescription(await readFile(path, 'utf8'))
-      if (description) {
-        describeApprovalAgent(sessionId, agentId, description)
-        return send('agent:child-described', sessionId, agentId, description)
-      }
-    } catch {
-      // Not written yet.
-    }
-  }
-}
-
-/**
- * Where the session host's copies go (see hostFiles.ts): for the app installed on Windows, beside
- * its other folders in the user's local app data, outside the installation folder; else (on macOS
- * and Linux, a development build, a test run) in the app's data folder.
- */
-function hostHome(): string {
-  const local = process.env.LOCALAPPDATA
-  if (app.isPackaged && !process.env.OYAKATA_USER_DATA && process.platform === 'win32' && local) return join(local, productName, 'host')
-  return join(app.getPath('userData'), 'host')
-}
-
-/** The terminal library's folder, as it is on disk (an installed app keeps it beside its archive, unpacked). */
-function ptyFolder(): string {
-  const dir = dirname(require.resolve('node-pty/package.json'))
-  const unpacked = dir.replace(/\.asar([\\/])/, '.asar.unpacked$1')
-  return unpacked !== dir && existsSync(unpacked) ? unpacked : dir
-}
 
 // The app's page and previews use their own schemes, named before the app is ready.
 protocol.registerSchemesAsPrivileged([
@@ -713,15 +471,7 @@ app.whenReady().then(async () => {
       mobileApproval({ kind: 'approval-cleared', id, sessionId })
     },
   })
-  initSessionHost({
-    dataDir: app.getPath('userData'),
-    script: process.env.OYAKATA_HOST_SCRIPT || join(__dirname, 'host.js'),
-    runtime: process.env.OYAKATA_HOST_RUNTIME === '0' ? null : electronRuntime(process.execPath, process.versions.electron),
-    home: hostHome(),
-    ptyDir: ptyFolder(),
-    linkRuntime: !app.isPackaged,
-    installed: app.isPackaged || process.env.OYAKATA_HOST_AS_INSTALLED === '1',
-  })
+  setUpSessionHost()
   const hostFound = prepareSessionHost()
   // What was held for sessions when the app last went goes to them once the app knows which the
   // host runs still (or that it could not find out): till then nothing held is typed in or written.
@@ -789,139 +539,7 @@ app.whenReady().then(async () => {
   watchCodexNames((names) => send('codex:names', names))
   cleanAttachments(app.getPath('userData'))
   void draftAttachments.prune().catch(() => {})
-  initMobile({
-    userData: app.getPath('userData'),
-    pageDir: join(__dirname, '../renderer'),
-    onDevices: () => {
-      relayPhonesChanged()
-      send('mobile:devices-changed')
-    },
-    snapshot: phoneSnapshot,
-    hooks: {
-      watchChat: (key, sessionId, from, fromEnd, sendEntries) => {
-        const s = phoneChatOf(sessionId)
-        return !!s && watchChat(key, s.vendor, s.vendorSessionId, sendEntries, from, () => sessionFolders.get(sessionId), undefined, fromEnd && 'light')
-      },
-      olderChat: async (sessionId, conversation, before) => {
-        const s = phoneChatOf(sessionId)
-        return s?.vendorSessionId === conversation ? await readOlderChat(s.vendor, conversation, before, true) : { entries: [], from: 0 }
-      },
-      chatDetail: async (sessionId, conversation, toolIds) => {
-        const s = phoneChatOf(sessionId)
-        return s?.vendorSessionId === conversation ? await readToolDetail(s.vendor, conversation, toolIds) : []
-      },
-      unwatchChat: (key) => unwatchChat(key),
-      // A message to a session that is not running (ended, or not started since the app opened) starts it.
-      act: (sessionId, act) => {
-        const status = statuses.get(sessionId)?.status ?? 'not-started'
-        return phoneAct(sessionId, act.kind === 'message' && (status === 'not-started' || status === 'exited') ? { ...act, start: true } : act)
-      },
-      itemSeen: (n, at) => seeKeptItem(n, at),
-      itemDone: (n, at) => mobileItemDone(allItems(), n, at),
-      markRead: (sessionId, since) => {
-        if (!phoneMayMarkRead(phoneSnapshot().sessions, sessionId, since)) return false
-        setUnread(sessionId, false)
-        return true
-      },
-      agentMissing: async (vendor) => (await agentInstalled(vendor, vendorCommand(savedSettings(), vendor))) === false,
-      // As a scheduled run starts: a window's page makes the session with the new-session defaults (see useScheduledStarts).
-      startSession: async (start) => {
-        const state = parseState(appState())
-        const cwd = state ? mobileStartFolder(state, start) : null
-        if (!cwd) return { ok: false, error: 'That agent or folder is not available.' }
-        return startScheduledRun({ id: PHONE_START_TASK_ID, name: '', enabled: true, schedule: { kind: 'manual' }, vendor: start.vendor, cwd, prompt: start.prompt, createdAt: Date.now(), ...(start.worktree ? { worktree: true } : {}) })
-      },
-      pendingApprovals: () => pendingApprovals(),
-      lastAnswer: async (sessionId) => {
-        const session = sessionById(sessionId)
-        return (session && (await lastAnswer(session, statuses.get(sessionId)?.status === 'needs-approval' ? undefined : turnEndedAt(sessionId)))) ?? ''
-      },
-      terminalScreen: async (id) => {
-        if (!phoneTerminal(id)) return null
-        const recent = await recentOutput(id)
-        if (!recent) return null
-        // Draw overprinted lines and hide session keys before sending any text, as terminal read does.
-        const { lines, more } = await shownLines(recent, 120)
-        return (more ? '…\n' : '') + lines.join('\n')
-      },
-      sendTerminalLine: (id, text) => {
-        // The agent may have exited into a shell since the last screen. Never send its reply there.
-        if (!phoneTerminal(id) || agentEndedHere(id)) return false
-        // One write to the current terminal, with no chat queuing, start or Enter retry.
-        return sendPhoneLine(id, text, ptys.get(id), writeFoundTerminal)
-      },
-      composerList: async (sessionId, kind) => {
-        const session = sessionById(sessionId)
-        if (!session) return []
-        if (kind === 'files') return folderFiles(session.cwd)
-        if (kind === 'quick-commands') {
-          const folder = projectFolder(session)
-          if (session.draft || session.archived || !folder) return []
-          return quickCommandsFor(savedSettings(), folder, process.platform).map(([, { name, command }]) => ({ name, command }))
-        }
-        return [...streamCommands(sessionId), ...acpCommands(sessionId), ...discoveredCommands(session.vendor, session.cwd, session.account?.folder)]
-      },
-      changes: (sessionId, file) => {
-        const session = sessionById(sessionId)
-        return phoneChanges(session?.cwd, file, session?.worktree)
-      },
-      commit: async (sessionId, message, stamp) => {
-        const session = sessionById(sessionId)
-        return session && !session.archived && !session.draft ? phoneCommit(session.cwd, stamp, message) : { ok: false, why: 'none' }
-      },
-      readFolder: async (sessionId, path) => {
-        const session = sessionById(sessionId)
-        return session && !session.archived ? phoneFolder(session.cwd, path) : null
-      },
-      readFile: async (sessionId, path) => {
-        const session = sessionById(sessionId)
-        return session && !session.archived ? phoneFile(session.cwd, path) : { kind: 'none', why: 'missing' }
-      },
-      answerItem: async (n, answer, askedAt) => {
-        const kept = answerKeptItem(n, answer, askedAt)
-        if (!kept.ok) return kept
-        const status = statuses.get(kept.sessionId)?.status ?? 'not-started'
-        const there = !!sessionById(kept.sessionId)
-        // Not running, it is started, and the answer sent once its agent is ready: what is told (here
-        // and in the item's log) is whether it went then, not that it was taken to send.
-        const starts = there && (status === 'not-started' || status === 'exited')
-        if (starts) itemAnswerStarting(n)
-        const act = { kind: 'message' as const, text: kept.message }
-        const sent = there && (starts
-          ? (await actInWindow(kept.sessionId, { ...act, start: true, untilSent: true }, ANSWER_START_MS).catch(() => false)) === true
-          : await phoneAct(kept.sessionId, act).catch(() => false))
-        itemAnswerSent(n, sent)
-        return { ok: true, sent }
-      },
-      answerApproval: (id, answer) => {
-        const asked = pendingApprovals().find((r) => r.id === id)
-        const ok = answerApproval(id, answer)
-        // Answered from the phone: the session's status takes it, as from the app's chat.
-        if (ok && asked && !pendingApprovals().some((r) => r.sessionId === asked.sessionId)) ptys.get(asked.sessionId)?.approvalAnswered()
-        return ok
-      },
-      chatsShown: (deviceId, ids) => {
-        if (ids.length) phoneChats.set(deviceId, ids)
-        else phoneChats.delete(deviceId)
-        chatsShownChanged()
-      },
-    },
-    // A test run never asks the real Tailscale, nor changes it: it has the one it is given (or none).
-    ...(hiddenWindow ? { testTailscale: testTailscaleState() } : {}),
-  })
-  // The phone's way in through a relay, where one is set up (see relay.ts): while the page is open.
-  initRelay({
-    userData: app.getPath('userData'),
-    mobilePort: () => (mobileStatus().open ? mobileStatus().port : 0),
-    isPaired: mobilePaired,
-    onChange: () => send('relay:status', relayStatus()),
-  })
-  powerMonitor.on('resume', relayAfterSleep)
-  if (savedSettings().mobile) {
-    void startMobile(mobilePort()).then((status) => {
-      if (status.open && savedSettings().mobileRelay === true) setRelay(true)
-    })
-  }
+  startPhone({ phoneTerminal, recentOutput })
   // Read before any page asks for them; each page is told when they change.
   startBots(app.getPath('userData'), () => send('bots:changed'), () => {
     const workbenches = (appState() as { workbenches?: { color?: unknown }[] } | null)?.workbenches
@@ -932,9 +550,7 @@ app.whenReady().then(async () => {
   // Each page is told when the items change.
   startItems(app.getPath('userData'), (sessionId) => workingNow.has(sessionId))
   onItemsChanged((items) => send('items:changed', items))
-  // The questions asked before the app started are not told again.
-  for (const { n, ask } of itemAsks(allItems())) pushedAsks.add(`${n} ${ask.at}`)
-  for (const item of itemsDoneUnseen(allItems())) pushedAsks.add(doneKey(item))
+  noteItemsToldBefore()
   onItemsChanged(itemsChangedForPhones)
   onBotRemoved(cancelBotItems)
   // Bots wake by themselves for what comes in for them (see botWakes.ts).
@@ -969,6 +585,10 @@ app.whenReady().then(async () => {
   onBotRemoved(botWakesRemoved)
   restoreBotWatches(join(app.getPath('userData'), 'bot-watches.json'))
   onBotRemoved(botWatchesRemoved)
+  // The pull requests bots asked to be woken for are looked at while there are any (see pullRequestWatches.ts).
+  startPullRequestWatches(join(app.getPath('userData'), 'pull-request-watches.json'), (id) => listBots().some((b) => b.id === id),
+    (botId, text) => tellBot(botId, { kind: 'pull-request', fromTitle: 'Pull request', text }))
+  onBotRemoved(pullRequestWatchesRemoved)
   onBotRemoved(stopLookAround)
   onBotRemoved(stopMemoryTidy)
   onWorkStarted(itemsSessionStartedWork)

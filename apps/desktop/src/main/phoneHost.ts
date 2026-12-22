@@ -1,0 +1,266 @@
+// What the phone's page is given and may ask for, put together from the app's parts, and its start.
+
+import { app, powerMonitor } from 'electron'
+import { mobilePort, ptys, send, sessionFolders, statuses, hiddenWindow, phoneUnsentAt, ui } from './mainContext'
+import { hostname } from 'node:os'
+import { join } from 'node:path'
+import { parseState, mobileSnapshot, mobileItemAsks, mobileItemsDone, mobileItemDone, doneGist, itemAsks, itemsDoneUnseen, botWorkShown, type Item, phoneMayMarkRead, projectFolder, quickCommandsFor, vendorCommand, mobileStartFolder, PHONE_SAYS, PHONE_START_TASK_ID, type MobileSnapshot } from '@oyakata/core'
+import type { TailscaleState } from '../shared/api'
+import { actInWindow, ANSWER_START_MS, phoneAct, startScheduledRun } from './pageActs'
+import { readOlderChat, readToolDetail, unwatchChat, watchChat } from './chatWatch'
+import { answerApproval, pendingApprovals } from './approvals'
+import { repositoryRoot } from './worktrees'
+import { agentEndedHere } from './sessionRuntime'
+import { notifyItemAsk, sendPhoneLine, setUnread, turnEndedAt } from './attention'
+import { shownLines } from './terminalRead'
+import { allItems, answerKeptItem, itemAnswerSent, itemAnswerStarting, seeKeptItem } from './items'
+import { listBots } from './bots'
+import { agentInstalled } from './agentPresence'
+import { initMobile, mobileChanged, mobilePaired, mobilePushItem, mobileStatus, startMobile } from './mobile'
+import { initRelay, relayAfterSleep, relayPhonesChanged, relayStatus, setRelay } from './relay'
+import { phoneChanges } from './phoneChanges'
+import { phoneCommit } from './phoneCommit'
+import { phoneFile, phoneFolder } from './phoneFiles'
+import { writeFoundTerminal, type RecentOutput } from './sessionHost'
+import { chatsShownChanged, phoneChats } from './viewers'
+import { appState, savedSettings, sessionById } from './appState'
+import { lastAnswer } from './sessionRead'
+import { discoveredCommands, folderFiles } from './composerSources'
+import { acpCommands } from './acpSessions'
+import { streamCommands } from './claudeStreamSessions'
+
+/** A test run's Tailscale, as OYAKATA_TEST_TAILSCALE gives it (JSON); none when it gives nothing. */
+function testTailscaleState(): TailscaleState {
+  try {
+    const given = JSON.parse(process.env.OYAKATA_TEST_TAILSCALE ?? '') as TailscaleState
+    if (given && typeof given === 'object' && typeof given.installed === 'boolean') return given
+  } catch {
+    // None given.
+  }
+  return { installed: false }
+}
+
+/** A session whose chat a phone can read, with its conversation; null for any other. */
+function phoneChatOf(sessionId: string): { vendor: 'claude' | 'codex'; vendorSessionId: string } | null {
+  const s = sessionById(sessionId)
+  return s && (s.vendor === 'claude' || s.vendor === 'codex') && s.vendorSessionId ? { vendor: s.vendor, vendorSessionId: s.vendorSessionId } : null
+}
+
+/**
+ * The computer's name, as a phone's page shows it. A check's screenshots can be seen by anyone (on
+ * the GitHub runner) and would show the name of the computer they were taken on: a check gets one made up.
+ */
+const computerName = () => (hiddenWindow ? 'Test PC' : hostname())
+
+/**
+ * Whether each folder a phone may start in is in a Git repository (so it can offer a new worktree), found
+ * once a folder, off the thread that builds what a phone is shown, and told to the phones when it is known.
+ */
+const gitFolders = new Map<string, boolean>()
+
+const gitFolderChecks = new Set<string>()
+
+function markGitFolders(folders: { path: string; git?: true }[]): void {
+  for (const folder of folders) {
+    const known = gitFolders.get(folder.path)
+    if (known) folder.git = true
+    else if (known === undefined && !gitFolderChecks.has(folder.path)) {
+      gitFolderChecks.add(folder.path)
+      void repositoryRoot(folder.path)
+        .then((root) => gitFolders.set(folder.path, root !== null))
+        .catch(() => gitFolders.set(folder.path, false))
+        .finally(() => {
+          gitFolderChecks.delete(folder.path)
+          if (gitFolders.get(folder.path)) mobileChanged()
+        })
+    }
+  }
+}
+
+/** What a phone is shown: the sessions as the state has them, with their status here. */
+function phoneSnapshot(): MobileSnapshot {
+  const state = parseState(appState())
+  if (!state) return { sessions: [], language: ui.language, start: { folders: [], agents: [] }, ...PHONE_SAYS }
+  const shown = mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', ui.language)
+  markGitFolders(shown.start.folders)
+  // A bot's work conversation is listed only while it asks the person's permission: then it is their turn, and its note opens it.
+  const botWork = new Set(listBots().flatMap((b) => (b.workSessionId ? [b.workSessionId] : [])))
+  shown.sessions = shown.sessions.filter((s) => !botWork.has(s.id) || botWorkShown(s.status))
+  for (const s of shown.sessions) if (phoneUnsentAt.has(s.id)) s.unsentAt = phoneUnsentAt.get(s.id)
+  const asks = mobileItemAsks(allItems(), (id) => state.sessions.find((s) => s.id === id)?.title)
+  const { done, rest } = mobileItemsDone(allItems())
+  return { ...shown, computer: { name: computerName(), version: app.getVersion() }, ...(asks.length ? { asks } : {}), ...(done.length ? { done } : {}), ...(rest.length ? { doneRest: rest } : {}) }
+}
+
+/** The items' questions, and the items done for the person, the phones were told of, so each new one is told once (see mobilePushItem). */
+const pushedAsks = new Set<string>()
+
+const doneKey = (item: Item) => `done ${item.n} ${item.closedAt}`
+
+export function itemsChangedForPhones(items: readonly Item[]): void {
+  mobileChanged()
+  const now = new Set<string>()
+  for (const { n, title, ask } of itemAsks(items)) {
+    const key = `${n} ${ask.at}`
+    now.add(key)
+    if (!pushedAsks.has(key)) {
+      mobilePushItem({ n, title, body: ask.question })
+      notifyItemAsk({ n, title, question: ask.question, askedBy: ask.by })
+    }
+  }
+  for (const item of itemsDoneUnseen(items)) {
+    const key = doneKey(item)
+    now.add(key)
+    const ja = ui.language === 'ja'
+    if (!pushedAsks.has(key)) mobilePushItem({ n: item.n, title: ja ? `完了：${item.title}` : `Done: ${item.title}`, body: item.result ? doneGist(item.result).text : ja ? '完了しました' : 'It is done.' })
+  }
+  pushedAsks.clear()
+  for (const key of now) pushedAsks.add(key)
+}
+
+/** The items' questions and the items done before the app started are not told again. */
+export function noteItemsToldBefore(): void {
+  for (const { n, ask } of itemAsks(allItems())) pushedAsks.add(`${n} ${ask.at}`)
+  for (const item of itemsDoneUnseen(allItems())) pushedAsks.add(doneKey(item))
+}
+
+/** Starts the phone's page, and the way in through a relay, where they are on. */
+export function startPhone({ phoneTerminal, recentOutput }: {
+  /** Whether a session is one whose terminal screen a phone may see, and type a line in. */
+  phoneTerminal: (id: string) => boolean | null | undefined
+  recentOutput: (id: string) => Promise<RecentOutput | null>
+}): void {
+  initMobile({
+    userData: app.getPath('userData'),
+    pageDir: join(__dirname, '../renderer'),
+    onDevices: () => {
+      relayPhonesChanged()
+      send('mobile:devices-changed')
+    },
+    snapshot: phoneSnapshot,
+    hooks: {
+      watchChat: (key, sessionId, from, fromEnd, sendEntries) => {
+        const s = phoneChatOf(sessionId)
+        return !!s && watchChat(key, s.vendor, s.vendorSessionId, sendEntries, from, () => sessionFolders.get(sessionId), undefined, fromEnd && 'light')
+      },
+      olderChat: async (sessionId, conversation, before) => {
+        const s = phoneChatOf(sessionId)
+        return s?.vendorSessionId === conversation ? await readOlderChat(s.vendor, conversation, before, true) : { entries: [], from: 0 }
+      },
+      chatDetail: async (sessionId, conversation, toolIds) => {
+        const s = phoneChatOf(sessionId)
+        return s?.vendorSessionId === conversation ? await readToolDetail(s.vendor, conversation, toolIds) : []
+      },
+      unwatchChat: (key) => unwatchChat(key),
+      // A message to a session that is not running (ended, or not started since the app opened) starts it.
+      act: (sessionId, act) => {
+        const status = statuses.get(sessionId)?.status ?? 'not-started'
+        return phoneAct(sessionId, act.kind === 'message' && (status === 'not-started' || status === 'exited') ? { ...act, start: true } : act)
+      },
+      itemSeen: (n, at) => seeKeptItem(n, at),
+      itemDone: (n, at) => mobileItemDone(allItems(), n, at),
+      markRead: (sessionId, since) => {
+        if (!phoneMayMarkRead(phoneSnapshot().sessions, sessionId, since)) return false
+        setUnread(sessionId, false)
+        return true
+      },
+      agentMissing: async (vendor) => (await agentInstalled(vendor, vendorCommand(savedSettings(), vendor))) === false,
+      // As a scheduled run starts: a window's page makes the session with the new-session defaults (see useScheduledStarts).
+      startSession: async (start) => {
+        const state = parseState(appState())
+        const cwd = state ? mobileStartFolder(state, start) : null
+        if (!cwd) return { ok: false, error: 'That agent or folder is not available.' }
+        return startScheduledRun({ id: PHONE_START_TASK_ID, name: '', enabled: true, schedule: { kind: 'manual' }, vendor: start.vendor, cwd, prompt: start.prompt, createdAt: Date.now(), ...(start.worktree ? { worktree: true } : {}) })
+      },
+      pendingApprovals: () => pendingApprovals(),
+      lastAnswer: async (sessionId) => {
+        const session = sessionById(sessionId)
+        return (session && (await lastAnswer(session, statuses.get(sessionId)?.status === 'needs-approval' ? undefined : turnEndedAt(sessionId)))) ?? ''
+      },
+      terminalScreen: async (id) => {
+        if (!phoneTerminal(id)) return null
+        const recent = await recentOutput(id)
+        if (!recent) return null
+        // Draw overprinted lines and hide session keys before sending any text, as terminal read does.
+        const { lines, more } = await shownLines(recent, 120)
+        return (more ? '…\n' : '') + lines.join('\n')
+      },
+      sendTerminalLine: (id, text) => {
+        // The agent may have exited into a shell since the last screen. Never send its reply there.
+        if (!phoneTerminal(id) || agentEndedHere(id)) return false
+        // One write to the current terminal, with no chat queuing, start or Enter retry.
+        return sendPhoneLine(id, text, ptys.get(id), writeFoundTerminal)
+      },
+      composerList: async (sessionId, kind) => {
+        const session = sessionById(sessionId)
+        if (!session) return []
+        if (kind === 'files') return folderFiles(session.cwd)
+        if (kind === 'quick-commands') {
+          const folder = projectFolder(session)
+          if (session.draft || session.archived || !folder) return []
+          return quickCommandsFor(savedSettings(), folder, process.platform).map(([, { name, command }]) => ({ name, command }))
+        }
+        return [...streamCommands(sessionId), ...acpCommands(sessionId), ...discoveredCommands(session.vendor, session.cwd, session.account?.folder)]
+      },
+      changes: (sessionId, file) => {
+        const session = sessionById(sessionId)
+        return phoneChanges(session?.cwd, file, session?.worktree)
+      },
+      commit: async (sessionId, message, stamp) => {
+        const session = sessionById(sessionId)
+        return session && !session.archived && !session.draft ? phoneCommit(session.cwd, stamp, message) : { ok: false, why: 'none' }
+      },
+      readFolder: async (sessionId, path) => {
+        const session = sessionById(sessionId)
+        return session && !session.archived ? phoneFolder(session.cwd, path) : null
+      },
+      readFile: async (sessionId, path) => {
+        const session = sessionById(sessionId)
+        return session && !session.archived ? phoneFile(session.cwd, path) : { kind: 'none', why: 'missing' }
+      },
+      answerItem: async (n, answer, askedAt) => {
+        const kept = answerKeptItem(n, answer, askedAt)
+        if (!kept.ok) return kept
+        const status = statuses.get(kept.sessionId)?.status ?? 'not-started'
+        const there = !!sessionById(kept.sessionId)
+        // Not running, it is started, and the answer sent once its agent is ready: what is told (here
+        // and in the item's log) is whether it went then, not that it was taken to send.
+        const starts = there && (status === 'not-started' || status === 'exited')
+        if (starts) itemAnswerStarting(n)
+        const act = { kind: 'message' as const, text: kept.message }
+        const sent = there && (starts
+          ? (await actInWindow(kept.sessionId, { ...act, start: true, untilSent: true }, ANSWER_START_MS).catch(() => false)) === true
+          : await phoneAct(kept.sessionId, act).catch(() => false))
+        itemAnswerSent(n, sent)
+        return { ok: true, sent }
+      },
+      answerApproval: (id, answer) => {
+        const asked = pendingApprovals().find((r) => r.id === id)
+        const ok = answerApproval(id, answer)
+        // Answered from the phone: the session's status takes it, as from the app's chat.
+        if (ok && asked && !pendingApprovals().some((r) => r.sessionId === asked.sessionId)) ptys.get(asked.sessionId)?.approvalAnswered()
+        return ok
+      },
+      chatsShown: (deviceId, ids) => {
+        if (ids.length) phoneChats.set(deviceId, ids)
+        else phoneChats.delete(deviceId)
+        chatsShownChanged()
+      },
+    },
+    // A test run never asks the real Tailscale, nor changes it: it has the one it is given (or none).
+    ...(hiddenWindow ? { testTailscale: testTailscaleState() } : {}),
+  })
+  // The phone's way in through a relay, where one is set up (see relay.ts): while the page is open.
+  initRelay({
+    userData: app.getPath('userData'),
+    mobilePort: () => (mobileStatus().open ? mobileStatus().port : 0),
+    isPaired: mobilePaired,
+    onChange: () => send('relay:status', relayStatus()),
+  })
+  powerMonitor.on('resume', relayAfterSleep)
+  if (savedSettings().mobile) {
+    void startMobile(mobilePort()).then((status) => {
+      if (status.open && savedSettings().mobileRelay === true) setRelay(true)
+    })
+  }
+}

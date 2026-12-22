@@ -127,6 +127,8 @@ test('a paired phone is named in one short line', () => {
 test('a phone asks only for what the chat does: a message, keys, or Esc', () => {
   assert.deepEqual(parseMobileAct({ kind: 'message', text: 'go on' }), { kind: 'message', text: 'go on' })
   assert.deepEqual(parseMobileAct({ kind: 'escape' }), { kind: 'escape' })
+  assert.deepEqual(parseMobileAct({ kind: 'archive' }), { kind: 'archive' })
+  assert.deepEqual(parseMobileAct({ kind: 'unarchive', session: 'x' }), { kind: 'unarchive' })
   // Photos are named by the ids the app gave, up to four, with words or without; never a path.
   assert.deepEqual(parseMobileAct({ kind: 'message', text: 'look', photos: ['abc12345_-XY'] }), { kind: 'message', text: 'look', photos: ['abc12345_-XY'] })
   assert.deepEqual(parseMobileAct({ kind: 'message', text: '', photos: ['abc12345'] }), { kind: 'message', text: '', photos: ['abc12345'] })

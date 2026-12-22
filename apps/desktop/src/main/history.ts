@@ -15,6 +15,8 @@ export interface PastBodySearch {
   matches: { file: string; snippet: string }[]
   /** False when it stopped before the last conversation (a newer search, or the time limit). */
   complete: boolean
+  /** Why it stopped early: enough conversations found, or the time limit (none for a newer search). */
+  stopped?: 'matches' | 'time'
 }
 
 export type HistoryResponse = { launchParent: string | null } | PastConversationList | PastConversationDetails | PastTranscript | PastConversation | { target: { file: string; vendor: HistoryVendor } | null } | { forgotten: true } | PastBodySearch | null

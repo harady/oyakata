@@ -4,6 +4,7 @@
 
 import { open } from 'node:fs/promises'
 import { StringDecoder } from 'node:string_decoder'
+import { BODY_MATCH_MAX, BODY_SEARCH_SECONDS } from '../shared/api.ts'
 
 const BLOCK = 4 * 1024 * 1024
 /** A line longer than this (an image, a huge tool result) is passed over. */
@@ -98,10 +99,6 @@ export interface BodyMatch {
   snippet: string
 }
 
-/** How much one search may read (a time, and a count of conversations found). */
-const TIME_MS = 15_000
-const MATCH_MAX = 40
-
 let current = 0
 
 /** Stops the search under way, if any (a new one starts, or the window asks). */
@@ -111,17 +108,19 @@ export function cancelBodySearch(): void {
 
 /**
  * Searches `files` (newest first) one by one, nothing in parallel. Stops at a newer search, at the
- * time limit, or after enough matches; `complete` is false when it stopped before the last file.
+ * time limit, or after enough matches; `complete` is false when it stopped before the last file,
+ * and `stopped` says why when it was not for a newer search (whose window has no use for the answer).
  */
-export async function searchBodies(files: readonly string[], word: string): Promise<{ matches: BodyMatch[]; complete: boolean }> {
+export async function searchBodies(files: readonly string[], word: string, seconds = BODY_SEARCH_SECONDS): Promise<{ matches: BodyMatch[]; complete: boolean; stopped?: 'matches' | 'time' }> {
   const mine = ++current
-  const until = Date.now() + TIME_MS
+  const until = Date.now() + seconds * 1000
   const stop = () => mine !== current || Date.now() > until
   const matches: BodyMatch[] = []
+  const partial = () => ({ matches, complete: false, ...(mine !== current ? {} : { stopped: matches.length >= BODY_MATCH_MAX ? 'matches' as const : 'time' as const }) })
   for (const file of files) {
-    if (stop() || matches.length >= MATCH_MAX) return { matches, complete: false }
+    if (stop() || matches.length >= BODY_MATCH_MAX) return partial()
     const snippet = await searchConversationFile(file, word, stop)
     if (snippet) matches.push({ file, snippet })
   }
-  return { matches, complete: !stop() }
+  return stop() ? partial() : { matches, complete: true }
 }

@@ -202,3 +202,12 @@ test('files Claude Code left as they are by a rewind are told from what it print
   assert.equal(claudeLeftFiles(`Files rewound to state at message ${NEW}\nWarning: 1 tracked path was skipped: its directory changed`), true)
   assert.equal(claudeLeftFiles(`Files rewound to state at message ${NEW}\nWarning: 12 tracked paths were skipped: their directory changed`), true)
 })
+
+test('Goose keeps the chat ID across restarts without sharing it with a terminal', () => {
+  const chat = { ...session('goose', ID), chatOnly: true as const }
+  const saved = parseState({ ...createInitialState(), sessions: [chat] })!
+  assert.equal(saved.sessions[0]?.vendorSessionId, ID)
+  assert.equal(saved.sessions[0]?.chatOnly, true)
+  assert.equal(continueInTerminal(saved, chat.id), null)
+  assert.deepEqual(planLaunch(session('goose'), NEW), { command: 'goose', resumed: false })
+})

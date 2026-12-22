@@ -26,7 +26,7 @@ The list is in the order the app shows it (`packages/core/src/vendors.ts`).
 | OpenCode | `opencode` | Chat or terminal | [ACP setup](https://opencode.ai/docs/cli/acp/) · `opencode auth login` |
 | Gemini CLI | `gemini` | Terminal only | [Repository](https://github.com/google-gemini/gemini-cli) |
 | Cursor CLI | `cursor-agent` | Terminal only | [Grok Build overview](https://docs.grok.com/build/overview) (see the note) |
-| Goose | `goose` | Terminal only | [Repository](https://github.com/aaif-goose/goose) |
+| Goose | `goose` | Chat (Experimental) or terminal | [Repository](https://github.com/aaif-goose/goose) · set up with `goose configure` |
 | Kilo Code | `kilo` | Chat (Experimental) or terminal | [CLI docs](https://kilo.ai/docs/code-with-ai/platforms/cli) · `kilo auth login` |
 | Qwen Code | `qwen` | Chat (Experimental) or terminal | [Repository](https://github.com/QwenLM/qwen-code) · sign in with `qwen` |
 | Kimi Code | `kimi` | Chat (Experimental) or terminal | [Getting started](https://moonshotai.github.io/kimi-code/en/guides/getting-started.html) · `kimi login` |
@@ -54,6 +54,7 @@ Notes:
 - **OpenCode.** For a provider that needs sign-in, run `opencode auth login` in a terminal first. A chat runs `opencode acp` and loads the conversation on restart. Choose the model, mode and effort from the options the running agent offers. **Continue in terminal** opens a copy with `opencode --session <id>`.
 - **Gemini CLI.** Its free sign-in moved to Antigravity, so Antigravity is listed first. Gemini CLI keeps working with an API key.
 - **Cursor CLI** has become Grok Build. For a new install, use Grok Build; this row is for a `cursor-agent` already on this computer.
+- **Goose**: its chat is experimental. Choose a model provider first, in a terminal (`goose configure`); a chat runs [`goose acp`](https://goose-docs.ai/docs/guides/acp-providers), asks before each tool call (**Bypass permissions** never asks), shows its approval requests and loads the conversation on restart. A session started with no provider set up fails and says so. Start a separate terminal session to use interactive commands.
 - **Kimi Code** replaces the earlier `kimi-cli`; both start with `kimi`. Its chat is experimental. Sign in from a terminal first (`kimi login`); a chat runs [`kimi acp`](https://moonshotai.github.io/kimi-code/en/reference/kimi-acp.html), shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
 - **Cline.** Its chat is experimental. Set it up from a terminal first: run `cline auth` and choose your own provider and API key (new Cline accounts can no longer be created, and the CLI works with any provider you connect); a chat runs [`cline --acp`](https://docs.cline.bot/usage/acp), shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
 - **Kilo Code.** Its chat is experimental. Add a provider from a terminal first (run `kilo auth login`, or `kilo` then `/connect`); a chat runs [`kilo acp`](https://kilo.ai/docs/code-with-ai/platforms/cli-reference), shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.

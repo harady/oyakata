@@ -1,0 +1,161 @@
+// The part of the bridge (see ../api.ts) that is about repositories, their branches and changes.
+
+import type { BranchChanges, ChangeGroup } from '@oyakata/core'
+import type { ChangePatch } from '../api'
+
+/**
+ * What a folder has checked out: a branch, or no branch (a detached HEAD) at a commit, with
+ * a branch that points at it when there is one (`origin/main`).
+ */
+export type GitHead = { branch: string } | { detached: true; commit: string; at: string | null }
+
+export type StageChangeResult = 'ok' | 'filtered' | 'failed'
+
+export type StageHunkResult = StageChangeResult | 'stale' | 'too-large'
+
+export interface ChangeContextRequest {
+  revision: string
+  row: number
+  shown: number
+}
+
+/** Where the committed list and its file diffs are read from. A string is a local branch name. */
+export type ChangesComparison = string | { commit: string; since?: true }
+
+export interface ComparisonCommit {
+  id: string
+  subject: string
+}
+
+export interface ImageChange {
+  /** null for an absent side; 'unavailable' for a side too large or unreadable. */
+  before: string | null
+  after: string | null
+}
+
+export type ConflictVersion = { text: string } | 'absent' | 'unavailable'
+
+export interface ChangeConflict {
+  base: ConflictVersion
+  current: ConflictVersion
+  incoming: ConflictVersion
+}
+
+/** Offered only inside the corresponding dialog. The revision binds the exact tips under review. */
+export type HistoryChange =
+  | { kind: 'amend'; revision: string; head: string; author: string; subject: string }
+  | { kind: 'lease'; revision: string; head: string; expected: string; replaced: number }
+
+export interface ChangesPublishState {
+  branch: string
+  revision: string
+  staged: string[]
+  commitRevision?: string
+  history?: HistoryChange
+  noRemotes: boolean
+  origin?: string
+  github?: string
+  /** Anything uncommitted, staged or not, untracked files included. */
+  dirty: boolean
+  /** Commits on this branch that origin does not have, and commits origin has that it does not. */
+  ahead: number
+  behind: number
+  /** The branch is the one origin takes new work on (its default branch). */
+  isDefault: boolean
+}
+
+export interface PullRequestDraft { login: string; base: string; title: string; body: string }
+
+export interface RepositoryDraft { login: string; name: string; private: boolean }
+
+export type RepositoryDraftResult = { ok: true; draft: RepositoryDraft } | { ok: false; error: string }
+
+/** A drafted commit message (`message`) or pull request text (`title`, `body`), for the person to edit. */
+export type ChangesTextDraftResult = { ok: true; message?: string; title?: string; body?: string } | { ok: false; error: string }
+
+export type PullRequestDraftResult = { ok: true; draft: PullRequestDraft } | { ok: false; error: string }
+
+/** A page to show (closed with closeHtmlPreview), null where the file does not exist, or 'unavailable'. */
+export type ChangePreviewSide = { token: string; url: string } | null | 'unavailable'
+
+export interface ChangePreviews { revision: string; before: ChangePreviewSide; after: ChangePreviewSide }
+
+/** `inUse`: held by another worktree of the repository. `remote`: only a remote has it yet. */
+export interface CheckoutBranches { current: string | undefined; local: string[]; remote: string[]; inUse: string[] }
+
+/** `detail` is what git said. The error `agents-at-work` asks for a confirmation. */
+export type SwitchBranchResult = { ok: true } | { ok: false; error: string; detail?: string }
+
+/** `detail` is Git's own lines about a failure, shown under the app's sentence. */
+export type PublishResult = { ok: true; url?: string } | { ok: false; error: string; detail?: string; repositoryCreated?: true | 'unknown' }
+
+export type OperationResult = 'ok' | 'failed' | 'filtered' | 'stale'
+
+export interface GitOperation { kind: 'merge' | 'rebase'; token: string; conflicts: string[] }
+
+/** What the window can ask for and is told of repositories, their branches and changes. */
+export interface GitApi {
+  /** Clones a Git address (https or ssh) into a new folder in `parent`: the folder, or git's own words when it cannot. */
+  cloneRepository(address: string, parent: string): Promise<{ ok: true; folder: string } | { ok: false; error: string; cancelled?: boolean }>
+  /** Stops the clone this window is making, and takes away the folder it made. */
+  cancelClone(): Promise<void>
+  /** Where the clone is, as git says it. */
+  onCloneProgress(listener: (progress: { step: string; percent: number | null }) => void): () => void
+  /** The main folder of the git repository a folder is in, or null when it is in none. */
+  repositoryRoot(folder: string): Promise<string | null>
+  /** The setup command in the repository's oyakata.yaml, and whether it was allowed as it is; null when none. */
+  repoSetup(root: string): Promise<{ command: string; hash: string; allowed: boolean } | null>
+  allowRepoSetup(root: string, hash: string): Promise<boolean>
+  gitMissing(): Promise<boolean>
+  /** What a folder has checked out now (see GitHead), or null outside git. */
+  gitHead(folder: string): Promise<GitHead | null>
+  /** The repositories in each of these folders that is in none itself, by the folder. */
+  repositoriesInside(folders: string[]): Promise<Record<string, string[]>>
+  /** Working changes and commits since the usual base, or just the chosen committed comparison. */
+  branchChanges(folder: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<BranchChanges>
+  /** Local branches of the session's repository available for comparison. */
+  comparisonBranches(folder: string): Promise<string[]>
+  /** The branches the session's checkout can be switched to. */
+  checkoutBranches(folder: string): Promise<CheckoutBranches | null>
+  /** Switches the checkout to a branch, or creates it; `working` are the folders of agents at work. */
+  switchBranch(folder: string, name: string, create: boolean, working: readonly string[], confirmed: boolean): Promise<SwitchBranchResult>
+  /** The recent commits reachable from the checked-out commit. */
+  comparisonCommits(folder: string): Promise<ComparisonCommit[]>
+  /** The branch, staged files and origin of a checkout, with the revisions its actions must match. */
+  changesPublishState(folder: string, dialog?: 'commit' | 'push'): Promise<ChangesPublishState | null>
+  confirmHistoryChange(folder: string, change: HistoryChange, message: string): Promise<PublishResult>
+  previewChangesRepository(folder: string, revision: string): Promise<RepositoryDraftResult>
+  publishChangesRepository(folder: string, revision: string, draft: RepositoryDraft): Promise<PublishResult>
+  /** `owner/name` of the folder's origin when it is on GitHub, whatever is checked out. */
+  githubRepositoryOf(folder: string): Promise<string | null>
+  /** Commit only what is staged, if the checkout still matches the reviewed revision. */
+  commitStagedChanges(folder: string, revision: string, message: string): Promise<PublishResult>
+  /** Push the checked-out branch to origin, if the checkout still matches the confirmed revision. */
+  pushChangesBranch(folder: string, revision: string): Promise<PublishResult>
+  /** Bring origin's new commits on the checked-out branch in by a fast-forward only, if the checkout still matches the confirmed revision. */
+  pullChangesBranch(folder: string, revision: string): Promise<PublishResult>
+  /** The account, base and default title a new pull request would use. */
+  previewChangesPullRequest(folder: string, revision: string): Promise<PullRequestDraftResult>
+  /** Create the pull request shown in the draft, for the pushed branch. */
+  publishChangesPullRequest(folder: string, revision: string, draft: PullRequestDraft): Promise<PublishResult>
+  /** Ask the session's agent (Claude Code) to draft a commit message or a pull request's text from the changes. */
+  draftChangesText(folder: string, revision: string, kind: 'commit' | 'pr', sessionId: string, base?: string): Promise<ChangesTextDraftResult>
+  /** Discard a file's uncommitted changes. */
+  discardChangeFile(folder: string, path: string, untracked: boolean): Promise<OperationResult>
+  gitOperation(folder: string): Promise<GitOperation | null>
+  continueGitOperation(folder: string, kind: GitOperation['kind'], token: string): Promise<OperationResult>
+  abortGitOperation(folder: string, kind: GitOperation['kind'], token: string): Promise<OperationResult>
+  stageChangeFile(folder: string, stage: boolean, path: string, oldPath?: string): Promise<StageChangeResult>
+  /** Stage one unstaged hunk, or unstage one staged hunk from the displayed revision. */
+  stageDiffHunk(folder: string, scope: 'staged' | 'unstaged', path: string, revision: string, hunk: number): Promise<StageHunkResult>
+  /** The pages before and after a changed HTML file, or 'unchanged' when they are still `known`. */
+  openChangePreviews(folder: string, group: ChangeGroup, path: string, oldPath: string | undefined, scope: import('@oyakata/core').UncommittedScope | undefined,
+    comparison: ChangesComparison | undefined, known: string | undefined): Promise<ChangePreviews | 'unchanged' | null>
+  /** Resolve a diff path to a file that still exists in this session's working folder. */
+  changeFilePath(folder: string, path: string): Promise<string | null>
+  /** The two image versions for one file in this changes view. */
+  changeImages(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<ImageChange | null>
+  changeConflict(folder: string, path: string): Promise<ChangeConflict | null>
+  /** One file's change in one of those groups, as lines; null when it cannot be shown line by line. */
+  changeDiff(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison, context?: ChangeContextRequest): Promise<ChangePatch | null>
+}

@@ -78,3 +78,7 @@ test('the agents with an update command offer it, on a single unsubmitted line',
   assert.equal(setupLine('claude', 'update', 'linux', 'claude\n'), null)
   assert.equal(setupLine('grok', 'update', 'linux', 'grok'), null)
 })
+
+test('Goose is set up with its own configure command', () => {
+  assert.equal(setupLine('goose', 'sign-in', 'win32', 'goose'), 'goose configure')
+})

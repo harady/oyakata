@@ -1,10 +1,22 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { StatePatch, AgentInfo, ApprovalRequest, SecretRequest, BrowserAccessRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, VendorUsage, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
-import type { AgentEvent, BrowserDownload, BrowserShortcut, KeepAwakeStatus, OyakataApi, SessionAnnouncement, StatusSource, TerminalSize, UpdateStatus } from '../shared/api'
+import type { StatePatch, AgentInfo, ApprovalRequest, SecretRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
+import type { AgentEvent, KeepAwakeStatus, OyakataApi, SessionAnnouncement, StatusSource, TerminalSize, UpdateStatus } from '../shared/api'
 import { botsApi } from './bots'
 import { phoneApi } from './phone'
+import { gitApi } from './git'
+import { pullRequestsApi } from './pullRequests'
+import { worktreesApi } from './worktrees'
+import { filesApi } from './files'
+import { browserApi } from './browser'
+import { usageApi } from './usage'
 
 const api: OyakataApi = {
+  ...usageApi,
+  ...browserApi,
+  ...filesApi,
+  ...worktreesApi,
+  ...pullRequestsApi,
+  ...gitApi,
   ...phoneApi,
   ...botsApi,
   platform: process.platform,
@@ -96,12 +108,6 @@ const api: OyakataApi = {
     ipcRenderer.on('pty:detached-terminals', handler)
     return () => ipcRenderer.removeListener('pty:detached-terminals', handler)
   },
-  sleepWorktree: (sessionId, path) => ipcRenderer.invoke('pty:sleep-worktree', sessionId, path),
-  onWorktreeSlept: (listener) => {
-    const handler = (_e: IpcRendererEvent, ids: string[]) => listener(ids)
-    ipcRenderer.on('pty:worktree-slept', handler)
-    return () => ipcRenderer.removeListener('pty:worktree-slept', handler)
-  },
   tabDragged: (tab) => ipcRenderer.send('tab:dragged', tab),
   onTabDragged: (listener) => {
     const handler = (_e: IpcRendererEvent, tab: { sessionId: string; workbenchId: string } | null) => listener(tab)
@@ -134,13 +140,6 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('pty:owns', handler)
   },
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
-  cloneRepository: (address, parent) => ipcRenderer.invoke('git:clone', address, parent),
-  cancelClone: () => ipcRenderer.invoke('git:clone-cancel'),
-  onCloneProgress: (listener) => {
-    const handler = (_e: IpcRendererEvent, progress: { step: string; percent: number | null }) => listener(progress)
-    ipcRenderer.on('git:clone-progress', handler)
-    return () => ipcRenderer.removeListener('git:clone-progress', handler)
-  },
   createScratchFolder: () => ipcRenderer.invoke('scratch:create'),
   agentMissing: (vendor, command, refresh) => ipcRenderer.invoke('agent:missing', vendor, command, refresh === true),
   checkAgent: (vendor, command, force, cwd, light, account) => ipcRenderer.invoke('agent:check', vendor, command, force === true, cwd, light === true, account),
@@ -150,15 +149,6 @@ const api: OyakataApi = {
   findAgents: (commands, force) => ipcRenderer.invoke('agent:find', commands, force === true),
   hasWindowsWslShell: () => ipcRenderer.invoke('shell:wsl-available'),
   findGitBash: () => ipcRenderer.invoke('shell:git-bash-path'),
-  readUsage: (commands, force, refreshAgy, accounts, hidden) => ipcRenderer.invoke('usage:read', commands, force === true, refreshAgy === true, accounts, hidden),
-  openUsageBreakdown: () => ipcRenderer.send('usage:breakdown-open'),
-  closeUsageBreakdown: () => ipcRenderer.send('usage:breakdown-close'),
-  usageBreakdown: (from) => ipcRenderer.invoke('usage:breakdown', from),
-  onUsage: (listener) => {
-    const handler = (_e: IpcRendererEvent, list: VendorUsage[]) => listener(list)
-    ipcRenderer.on('usage:changed', handler)
-    return () => ipcRenderer.removeListener('usage:changed', handler)
-  },
   setTheme: (theme) => ipcRenderer.send('theme:set', theme),
   menuAction: (action) => ipcRenderer.send('menu:action', action),
   setLanguage: (language) => ipcRenderer.send('language:set', language),
@@ -170,7 +160,6 @@ const api: OyakataApi = {
   startTurn: (sessionId: string, since: number) => ipcRenderer.invoke('start:turn', sessionId, since),
   previousPageStorage: () => ipcRenderer.invoke('page-storage:previous'),
   pageStorageChanged: () => ipcRenderer.send('page-storage:changed'),
-  setFileEdits: (dirty, saving) => ipcRenderer.send('editor:dirty', dirty, saving),
   setShownSessions: (ids) => ipcRenderer.send('attention:shown', ids),
   notePrompt: (id, source) => ipcRenderer.send('attention:prompt', id, source),
   setUnread: (sessionId, on, agentStart) => ipcRenderer.send('attention:set-unread', sessionId, on, agentStart),
@@ -204,60 +193,11 @@ const api: OyakataApi = {
     ipcRenderer.on('draft-attachments:changed', listener)
     return () => ipcRenderer.removeListener('draft-attachments:changed', listener)
   },
-  picturePagePart: (webContentsId, rect) => ipcRenderer.invoke('browser:picture-part', webContentsId, rect),
-  picturePage: (webContentsId, size) => ipcRenderer.invoke('browser:picture-page', webContentsId, size),
-  imagePreview: (path) => ipcRenderer.invoke('attachment:preview', path),
-  openFile: (path, cwd, how, at) => ipcRenderer.invoke('file:open', path, cwd, how, at),
-  sessionPdfUrl: (path, cwd) => ipcRenderer.invoke('file:pdf', path, cwd),
-  openMedia: (path, cwd) => ipcRenderer.invoke('media:open', path, cwd),
-  closeMedia: (url) => ipcRenderer.send('media:close', url),
   openChatImage: (address) => ipcRenderer.invoke('chat-image:open', address),
   chatImagePath: (image, source, readAt) => ipcRenderer.invoke('chat-image:path', image, source, readAt),
   grokImageNamed: (conversation, name) => ipcRenderer.invoke('chat-image:grok-named', conversation, name),
-  editors: () => ipcRenderer.invoke('editors:list'),
-  imageFile: (path, cwd) => ipcRenderer.invoke('file:image', path, cwd),
-  imagePeek: (path, cwd) => ipcRenderer.invoke('file:image-peek', path, cwd),
   chatEditorPath: (path, cwd) => ipcRenderer.invoke('file:chat-editor-path', path, cwd),
-  repositoryRoot: (folder) => ipcRenderer.invoke('worktree:root', folder),
-  repoSetup: (root) => ipcRenderer.invoke('worktree:repo-setup', root),
-  allowRepoSetup: (root, hash) => ipcRenderer.invoke('worktree:allow-repo-setup', root, hash),
   projectPreviews: (folder) => ipcRenderer.invoke('preview:configurations', folder),
-  createWorktree: (folder, options) => ipcRenderer.invoke('worktree:create', folder, options),
-  worktreeStartingPoints: (folder) => ipcRenderer.invoke('worktree:from', folder),
-  onBrowserOpen: (cb) => {
-    const listener = (_e: unknown, url: string) => cb(url)
-    ipcRenderer.on('browser:open', listener)
-    return () => ipcRenderer.removeListener('browser:open', listener)
-  },
-  onBrowserShortcut: (cb) => {
-    const listener = (_e: Electron.IpcRendererEvent, guestId: number, action: BrowserShortcut) => cb(guestId, action)
-    ipcRenderer.on('browser:shortcut', listener)
-    return () => ipcRenderer.removeListener('browser:shortcut', listener)
-  },
-  onBrowserAudible: (cb) => {
-    const listener = (_e: Electron.IpcRendererEvent, guestId: number, audible: boolean) => cb(guestId, audible)
-    ipcRenderer.on('browser:audible', listener)
-    return () => ipcRenderer.removeListener('browser:audible', listener)
-  },
-  setBrowserShortcutKeys: (choices) => ipcRenderer.send('browser:shortcut-keys', choices),
-  onBrowserReopen: (cb) => {
-    const listener = () => cb()
-    ipcRenderer.on('browser:reopen', listener)
-    return () => ipcRenderer.removeListener('browser:reopen', listener)
-  },
-  browserDownloads: (guestId) => ipcRenderer.invoke('browser:downloads', guestId),
-  onBrowserDownloads: (cb) => {
-    const listener = (_e: IpcRendererEvent, guestId: number, rows: BrowserDownload[]) => cb(guestId, rows)
-    ipcRenderer.on('browser:downloads-changed', listener)
-    return () => ipcRenderer.removeListener('browser:downloads-changed', listener)
-  },
-  actOnBrowserDownload: (guestId, id, action) => ipcRenderer.invoke('browser:download-action', guestId, id, action),
-  idleBrowserPosition: (guestId, url) => ipcRenderer.invoke('browser:idle-position', guestId, url),
-  pdfReadingPlace: (guestId) => ipcRenderer.invoke('browser:pdf-view', guestId),
-  clearBrowserSiteData: (guestId, origin, cookies) => ipcRenderer.invoke('browser:clear-site-data', guestId, origin, cookies),
-  clearBrowserStorage: (range, types) => ipcRenderer.invoke('browser:clear-storage', range, types),
-  forgetBrowserProfile: (profile) => ipcRenderer.invoke('browser:forget-profile', profile),
-  worktreePullRequest: (folder, text) => ipcRenderer.invoke('worktree:pull-request', folder, text),
   pastConversations: (limit, fresh, vendors) => ipcRenderer.invoke('history:list', limit, fresh, vendors),
   recentAgentFolders: () => ipcRenderer.invoke('history:folders'),
   searchPastConversations: (word, vendors) => ipcRenderer.invoke('history:search', word, vendors),
@@ -267,106 +207,11 @@ const api: OyakataApi = {
   conversationGone: (vendor, conversationId, command) => ipcRenderer.invoke('history:gone', vendor, conversationId, command),
   pastTranscript: (file, vendor) => ipcRenderer.invoke('history:transcript', file, vendor),
   agentChildTurns: (sessionId, agentId) => ipcRenderer.invoke('agent:child-turns', sessionId, agentId),
-  worktreeState: (root, path, branch) => ipcRenderer.invoke('worktree:state', root, path, branch),
-  worktreeLinks: (root, path, branch) => ipcRenderer.invoke('worktree:links', root, path, branch),
-  archivedWorktreeCandidates: () => ipcRenderer.invoke('worktree:cleanup-preview'),
-  cleanArchivedWorktree: (id, head, days) => ipcRenderer.invoke('worktree:cleanup', id, head, days),
-  archivedWorktreeReport: (days) => ipcRenderer.invoke('worktree:cleanup-report', days),
-  worktreeHasChanges: (root, path) => ipcRenderer.invoke('worktree:has-changes', root, path),
-  listWorktrees: (folder) => ipcRenderer.invoke('worktree:list', folder),
-  worktreeOf: (folder) => ipcRenderer.invoke('worktree:of', folder),
-  workLocationPlan: (sessionId, target) => ipcRenderer.invoke('work-location:plan', sessionId, target),
-  changeWorkLocation: (sessionId, target, revision) => ipcRenderer.invoke('work-location:change', sessionId, target, revision),
-  gitMissing: () => ipcRenderer.invoke('git:missing'),
-  gitHead: (folder) => ipcRenderer.invoke('folder:head', folder),
-  missingFolders: (folders) => ipcRenderer.invoke('folder:missing', folders),
-  repositoriesInside: (folders) => ipcRenderer.invoke('changes:repositories', folders),
-  branchChanges: (folder, scope, comparison) => ipcRenderer.invoke('changes:list', folder, scope, comparison),
-  comparisonBranches: (folder) => ipcRenderer.invoke('changes:branches', folder),
-  checkoutBranches: (folder) => ipcRenderer.invoke('changes:checkout-branches', folder),
-  switchBranch: (folder, name, create, working, confirmed) => ipcRenderer.invoke('changes:switch', folder, name, create, working, confirmed),
-  comparisonCommits: (folder) => ipcRenderer.invoke('changes:commits', folder),
-  changesPublishState: (folder, dialog) => ipcRenderer.invoke('changes:publish-state', folder, dialog),
-  confirmHistoryChange: (folder, change, message) => ipcRenderer.invoke('changes:confirm-history', folder, change, message),
-  previewChangesRepository: (folder, revision) => ipcRenderer.invoke('changes:preview-repository', folder, revision),
-  publishChangesRepository: (folder, revision, draft) => ipcRenderer.invoke('changes:publish-repository', folder, revision, draft),
-  githubRepositoryOf: (folder) => ipcRenderer.invoke('changes:github-repository', folder),
-  commitStagedChanges: (folder, revision, message) => ipcRenderer.invoke('changes:commit', folder, revision, message),
-  pushChangesBranch: (folder, revision) => ipcRenderer.invoke('changes:push', folder, revision),
-  pullChangesBranch: (folder, revision) => ipcRenderer.invoke('changes:pull', folder, revision),
-  previewChangesPullRequest: (folder, revision) => ipcRenderer.invoke('changes:preview-pr', folder, revision),
-  publishChangesPullRequest: (folder, revision, draft) => ipcRenderer.invoke('changes:create-pr', folder, revision, draft),
-  draftChangesText: (folder, revision, kind, sessionId, base) => ipcRenderer.invoke('changes:draft-text', folder, revision, kind, sessionId, base),
-  discardChangeFile: (folder, path, untracked) => ipcRenderer.invoke('changes:discard', folder, path, untracked),
-  gitOperation: (folder) => ipcRenderer.invoke('changes:operation', folder),
-  continueGitOperation: (folder, kind, token) => ipcRenderer.invoke('changes:continue', folder, kind, token),
-  abortGitOperation: (folder, kind, token) => ipcRenderer.invoke('changes:abort', folder, kind, token),
-  stageChangeFile: (folder, stage, path, oldPath) => ipcRenderer.invoke('changes:stage', folder, stage, path, oldPath),
-  stageDiffHunk: (folder, scope, path, revision, hunk) => ipcRenderer.invoke('changes:stage-hunk', folder, scope, path, revision, hunk),
-  folderEntries: (folder, sub) => ipcRenderer.invoke('files:list', folder, sub),
-  copyIntoFolder: (folder, sub, sources) => ipcRenderer.invoke('files:copyIn', folder, sub, sources),
-  folderStatus: (folder) => ipcRenderer.invoke('files:status', folder),
-  documentImage: (document, ref) => ipcRenderer.invoke('files:document-image', document, ref),
-  openChangePreviews: (folder, group, path, oldPath, scope, comparison, known) =>
-    ipcRenderer.invoke('html-preview:open-change', folder, group, path, oldPath, scope, comparison, known),
-  openHtmlPreview: (path) => ipcRenderer.invoke('html-preview:open', path),
-  saveHtmlFigure: (document, title) => ipcRenderer.invoke('html-preview:save-figure', document, title),
-  closeHtmlPreview: (token) => ipcRenderer.send('html-preview:close', token),
-  onHtmlPreviewChanged: (listener) => {
-    const handler = (_e: IpcRendererEvent, token: string) => listener(token)
-    ipcRenderer.on('html-preview:changed', handler)
-    return () => ipcRenderer.removeListener('html-preview:changed', handler)
-  },
-  addDocumentImage: (document, source) => ipcRenderer.invoke('files:add-image', document, source),
-  readTextFile: (path) => ipcRenderer.invoke('files:read', path),
-  fileEditorDiff: (path) => ipcRenderer.invoke('files:editor-diff', path),
-  fileEditorBlame: (path) => ipcRenderer.invoke('files:editor-blame', path),
-  createFolderEntry: (folder, sub, name, directory) => ipcRenderer.invoke('files:create-entry', folder, sub, name, directory),
-  renameFolderEntry: (folder, path, name) => ipcRenderer.invoke('files:rename-entry', folder, path, name),
-  trashFolderEntry: (folder, path) => ipcRenderer.invoke('files:trash-entry', folder, path),
-  searchFolderText: (folder, sub, query) => ipcRenderer.invoke('files:find-text', folder, sub, query),
-  changeFilePath: (folder, path) => ipcRenderer.invoke('files:change-path', folder, path),
-  writeTextFile: (path, text, expected, bom, anew) => ipcRenderer.invoke('files:write', path, text, expected, bom, anew === true),
-  watchFolder: (folder) => ipcRenderer.invoke('files:watch', folder),
-  unwatchFolder: (folder) => ipcRenderer.send('files:unwatch', folder),
-  onFolderChanged: (listener) => {
-    const handler = (_e: IpcRendererEvent, folder: string) => listener(folder)
-    ipcRenderer.on('files:changed', handler)
-    return () => ipcRenderer.removeListener('files:changed', handler)
-  },
-  changeImages: (folder, group, path, oldPath, scope, comparison) => ipcRenderer.invoke('changes:images', folder, group, path, oldPath, scope, comparison),
-  changeConflict: (folder, path) => ipcRenderer.invoke('changes:conflict', folder, path),
-  changeDiff: (folder, group, path, oldPath, scope, comparison, context) => ipcRenderer.invoke('changes:diff', folder, group, path, oldPath, scope, comparison, context),
-  pullRequests: (roots, links) => ipcRenderer.invoke('pr:list', roots, links),
-  checkPullRequestToTie: (root, text) => ipcRenderer.invoke('pr:tie-check', root, text),
-  pullRequestChecks: (items) => ipcRenderer.invoke('pr:checks', items),
-  listPullRequestReviewComments: (root, number) => ipcRenderer.invoke('pr:review-comments', root, number),
-  pullRequestReviewActor: (root, number) => ipcRenderer.invoke('pr:review-actor', root, number),
-  writePullRequestReviewComment: (root, number, request) => ipcRenderer.invoke('pr:review-write', root, number, request),
-  pullRequestActivity: (root, number) => ipcRenderer.invoke('pr:activity', root, number),
-  pullRequestParts: (root, number, part) => ipcRenderer.invoke('pr:parts', root, number, part),
-  changePullRequestState: (root, branch, confirmedUrl, state) => ipcRenderer.invoke('pr:state', root, branch, confirmedUrl, state),
-  pullRequestMergeView: (root, branch, confirmedUrl) => ipcRenderer.invoke('pr:merge-view', root, branch, confirmedUrl),
-  mergePullRequest: (root, branch, confirmedUrl, method, head) => ipcRenderer.invoke('pr:merge', root, branch, confirmedUrl, method, head),
-  autoMergePullRequest: (root, branch, confirmedUrl, method, head) => ipcRenderer.invoke('pr:auto-merge', root, branch, confirmedUrl, method, head),
-  pullRequestReviewers: (root, branch, confirmedUrl) => ipcRenderer.invoke('pr:reviewers', root, branch, confirmedUrl),
-  requestPullRequestReviewers: (root, branch, confirmedUrl, logins) => ipcRenderer.invoke('pr:request-reviewers', root, branch, confirmedUrl, logins),
-  githubIssues: (folder) => ipcRenderer.invoke('github:issues', folder),
-  githubReferences: (folder) => ipcRenderer.invoke('github:references', folder),
-  projectPullRequests: (folder, again) => ipcRenderer.invoke('github:pull-requests', folder, again),
-  githubBudget: () => ipcRenderer.invoke('github:budget'),
-  pullRequestCheckLog: (root, number, link) => ipcRenderer.invoke('pr:check-log', root, number, link),
-  fixChecksText: (root, number) => ipcRenderer.invoke('pr:fix-checks', root, number),
-  openPullRequest: (root, branch) => ipcRenderer.invoke('pr:open', root, branch),
-  removeWorktree: (root, path, branch, options) => ipcRenderer.invoke('worktree:remove', root, path, branch, options),
-  makeWorktreeAgain: (root, path, branch) => ipcRenderer.invoke('worktree:again', root, path, branch),
-  fileExists: (path, cwd) => ipcRenderer.invoke('file:exists', path, cwd),
   pickFiles: () => ipcRenderer.invoke('dialog:pickFiles'),
   composerCommands: (vendor, cwd, sessionId) => ipcRenderer.invoke('composer:commands', vendor, cwd, sessionId),
   acpCommandNames: (sessionId) => ipcRenderer.invoke('composer:acp-command-names', sessionId),
   acpCopyConversation: (sessionId) => ipcRenderer.invoke('acp:copy-conversation', sessionId),
   composerFiles: (cwd) => ipcRenderer.invoke('composer:files', cwd),
-  findFileContents: (folder, query) => ipcRenderer.invoke('files:find-contents', folder, query),
   messageName: (vendorSessionId) => ipcRenderer.invoke('agent:messageName', vendorSessionId),
   watchChat: (sessionId, vendor, vendorSessionId, from, fromEnd) => ipcRenderer.invoke('chat:watch', sessionId, vendor, vendorSessionId, from ?? 0, fromEnd === true),
   unwatchChat: (sessionId) => ipcRenderer.send('chat:unwatch', sessionId),
@@ -413,24 +258,6 @@ const api: OyakataApi = {
     ipcRenderer.on('secret:cleared', handler)
     return () => ipcRenderer.removeListener('secret:cleared', handler)
   },
-  pendingBrowserAccess: () => ipcRenderer.invoke('browser-access:pending'),
-  answerBrowserAccess: (id, allow) => ipcRenderer.invoke('browser-access:answer', id, allow),
-  onBrowserAccessRequest: (listener) => {
-    const handler = (_e: IpcRendererEvent, request: BrowserAccessRequest) => listener(request)
-    ipcRenderer.on('browser-access:request', handler)
-    return () => ipcRenderer.removeListener('browser-access:request', handler)
-  },
-  onBrowserAccessCleared: (listener) => {
-    const handler = (_e: IpcRendererEvent, id: string, sessionId: string) => listener(id, sessionId)
-    ipcRenderer.on('browser-access:cleared', handler)
-    return () => ipcRenderer.removeListener('browser-access:cleared', handler)
-  },
-  onAgentBrowserOpen: (listener) => {
-    const handler = (_e: IpcRendererEvent, id: string, sessionId: string, url: string) => listener(id, sessionId, url)
-    ipcRenderer.on('agentbrowser:open', handler)
-    return () => ipcRenderer.removeListener('agentbrowser:open', handler)
-  },
-  answerAgentBrowserOpen: (id, guestId) => ipcRenderer.send('agentbrowser:opened', id, guestId),
   spawn: (req) => ipcRenderer.invoke('pty:spawn', req),
   adoptable: (sessionId) => ipcRenderer.invoke('host:adoptable', sessionId),
   agentEnded: (sessionId) => ipcRenderer.invoke('host:agent-ended', sessionId),

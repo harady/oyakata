@@ -25,6 +25,9 @@ import {
   mobileFileProblem,
   isMobileTerminalLine,
   mobileDeviceName,
+  parseMobileDevices,
+  PUSH_PER_DEVICE,
+  type StoredMobileDevice,
   renamedMobileDevice,
   newVapidKeys,
   parseMobileAct,
@@ -58,20 +61,7 @@ import type { MobileDevice, MobilePairing, MobileStatus, TailscaleState } from '
 import { readJsonKeepingUnreadable, renameSyncInTime } from './fileInPlace.ts'
 import { pastedImageExtension, saveAttachment, saveFileAttachment } from './attachments.ts'
 
-interface Device {
-  id: string
-  name: string
-  /** The person typed this name: what the phone calls itself does not replace it. */
-  named?: true
-  tokenHash: string
-  createdAt: number
-  lastSeenAt?: number
-  /** Where to tell this phone that an agent needs the person: one for each address its page was opened at (at home, through the relay). */
-  push?: PushSubscriptionInfo[]
-}
-
-/** The most subscriptions a phone keeps; a new one beyond them takes the place of the oldest. */
-const PUSH_PER_DEVICE = 4
+type Device = StoredMobileDevice
 
 let server: Server | null = null
 let listening = { port: 0, error: '' }
@@ -192,26 +182,7 @@ const token = () => randomBytes(32).toString('base64url')
 
 function loadDevices(): void {
   try {
-    const raw = readJsonKeepingUnreadable(devicesFile)
-    devices = Array.isArray(raw)
-      ? raw.flatMap((d): Device[] => {
-          const x = d as Partial<Device>
-          const push = Array.isArray(x.push) ? x.push.flatMap((p) => subscriptionOf(p) ?? []).slice(-PUSH_PER_DEVICE) : []
-          return typeof x.id === 'string' && typeof x.tokenHash === 'string' && typeof x.createdAt === 'number'
-            ? [
-                {
-                  id: x.id,
-                  name: mobileDeviceName(x.name),
-                  ...(x.named === true ? { named: true as const } : {}),
-                  tokenHash: x.tokenHash,
-                  createdAt: x.createdAt,
-                  ...(typeof x.lastSeenAt === 'number' ? { lastSeenAt: x.lastSeenAt } : {}),
-                  ...(push.length ? { push } : {}),
-                },
-              ]
-            : []
-        })
-      : []
+    devices = parseMobileDevices(readJsonKeepingUnreadable(devicesFile), subscriptionOf)
   } catch {
     devices = []
   }

@@ -3,7 +3,7 @@
 // a pairing code (`#pair=…` in the address, from the QR code in Settings → Phone), it keeps the
 // token it gets for it and sends it with every request; it never uses cookies.
 
-import { answerPhoneItem, installPhoneBridge, markItemSeen, readItemDone, markTurnRead, phoneFetch, phoneHas, phoneLink, readFromComputer, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, sendTerminalLine, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
+import { answerPhoneItem, archivePhoneSession, installPhoneBridge, markItemSeen, readItemDone, markTurnRead, phoneFetch, phoneHas, phoneLink, readFromComputer, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, sendTerminalLine, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
 import { pause, tryNow } from './linkWatch'
 import { forgetRelay, keepRelay, RelayLink, relayInviteFromPage, RelayUnreached, type LinkFailure, type RelayWay } from './relayLink'
 import { closeNotes, onNoteTapped, refreshPush, showTurnBadge, tidyItemNotes, tidyNotes, turnPushOff } from './pagePush'
@@ -425,7 +425,7 @@ function App() {
         />
       )}
       {turns.length > 0 && <h2 className="phone-heading">{t('All sessions')}</h2>}
-      {phase.kind === 'live' && phase.snapshot && <SessionList sessions={sessions} onOpen={show} />}
+      {phase.kind === 'live' && phase.snapshot && <SessionList sessions={sessions} off={off} onOpen={show} />}
     </div>
   )
 }
@@ -692,13 +692,106 @@ function PhoneTurns(props: {
   )
 }
 
-function SessionList(props: { sessions: readonly MobileSession[]; onOpen: (id: string) => void }) {
-  if (props.sessions.length === 0) return <p className="phone-note">{t('No sessions.')}</p>
+const HOLD_TO_SELECT_MS = 500
+const UNDO_SHOWN_MS = 8000
+
+function SessionList(props: { sessions: readonly MobileSession[]; off: boolean; onOpen: (id: string) => void }) {
+  // Picking several (a long press starts it), to put away together or to mark read; null while not picking.
+  const [picked, setPicked] = useState<ReadonlySet<string> | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState('')
+  const [undo, setUndo] = useState<{ ids: string[] } | null>(null)
+  const hold = useRef<{ timer: number; id: string } | null>(null)
+  const justHeld = useRef(false)
+  const canPick = phoneHas('archive') && !props.off
+  const stopHold = () => {
+    if (hold.current) window.clearTimeout(hold.current.timer)
+    hold.current = null
+  }
+  useEffect(() => stopHold, [])
+  useEffect(() => {
+    if (!undo) return
+    const timer = window.setTimeout(() => setUndo(null), UNDO_SHOWN_MS)
+    return () => window.clearTimeout(timer)
+  }, [undo])
+  // A session that left the list (put away elsewhere) is no longer picked.
+  useEffect(() => {
+    setPicked((now) => {
+      if (!now) return now
+      const here = new Set(props.sessions.map((s) => s.id))
+      const kept = [...now].filter((id) => here.has(id))
+      return kept.length === now.size ? now : kept.length ? new Set(kept) : null
+    })
+  }, [props.sessions])
+  const toggle = (id: string) =>
+    setPicked((now) => {
+      const next = new Set(now ?? [])
+      if (!next.delete(id)) next.add(id)
+      return next.size ? next : null
+    })
+  const chosen = props.sessions.filter((s) => picked?.has(s.id))
+  const archive = async () => {
+    if (!chosen.length || busy) return
+    const working = chosen.some((s) => !['not-started', 'exited', 'waiting', 'quiet'].includes(s.status))
+    if (!window.confirm(working ? t('Archive {count} selected sessions? Any running processes stop. Worktree files are kept.', { count: chosen.length }) : t('Archive {count} selected sessions', { count: chosen.length }) + '?')) return
+    setBusy(true)
+    setNote('')
+    const done: string[] = []
+    for (const s of chosen) if (await archivePhoneSession(s.id)) done.push(s.id)
+    setBusy(false)
+    setPicked(null)
+    if (done.length) setUndo({ ids: done })
+    if (done.length < chosen.length) setNote(t('Some sessions could not be archived.'))
+  }
+  const markRead = async () => {
+    if (!chosen.length || busy) return
+    setBusy(true)
+    setNote('')
+    const turns = new Set(phoneTurns(chosen).filter((s) => s.status !== 'needs-approval').map((s) => s.id))
+    let failed = 0
+    for (const s of chosen) if (turns.has(s.id) && !(await markTurnRead(s))) failed++
+    setBusy(false)
+    setPicked(null)
+    if (failed) setNote(t('Some sessions could not be marked as read.'))
+  }
+  const back = async () => {
+    const ids = undo?.ids ?? []
+    setUndo(null)
+    for (const id of ids) await archivePhoneSession(id, true)
+  }
   const rows = (sessions: readonly MobileSession[]) => (
     <ul className="phone-sessions">
       {sessions.map((s) => (
         <li key={s.id}>
-          <button className={`phone-session ${s.unread ? 'unread' : ''}`} data-vendor={s.vendor} onClick={() => props.onOpen(s.id)}>
+          <button
+            className={`phone-session ${s.unread ? 'unread' : ''} ${picked?.has(s.id) ? 'picked' : ''}`}
+            data-vendor={s.vendor}
+            aria-pressed={picked ? picked.has(s.id) : undefined}
+            onPointerDown={() => {
+              if (!canPick || picked) return
+              stopHold()
+              hold.current = {
+                id: s.id,
+                timer: window.setTimeout(() => {
+                  hold.current = null
+                  justHeld.current = true
+                  setPicked(new Set([s.id]))
+                }, HOLD_TO_SELECT_MS),
+              }
+            }}
+            onPointerUp={stopHold}
+            onPointerLeave={stopHold}
+            onPointerCancel={stopHold}
+            onContextMenu={(e) => canPick && e.preventDefault()}
+            onClick={() => {
+              if (justHeld.current) {
+                justHeld.current = false
+                return
+              }
+              if (picked) toggle(s.id)
+              else props.onOpen(s.id)
+            }}>
+            {picked && <span className="ps-check" aria-hidden="true">{picked.has(s.id) ? '✓' : ''}</span>}
             <AgentMark vendor={s.vendor} size={18} />
             <span className="ps-text">
               <span className="ps-title">{s.title}</span>
@@ -714,15 +807,33 @@ function SessionList(props: { sessions: readonly MobileSession[]; onOpen: (id: s
   )
   // By project, as the sidebar on the computer lists them, once there are two or more.
   const groups = phoneProjectGroups(props.sessions)
-  if (!groups) return rows(props.sessions)
   return (
     <>
-      {groups.map((g) => (
-        <section key={g.key} className="phone-project">
-          <h3>{g.key === NO_PROJECT_KEY ? t('No project') : g.name}</h3>
-          {rows(g.sessions)}
-        </section>
-      ))}
+      {groups ? (
+        groups.map((g) => (
+          <section key={g.key} className="phone-project">
+            <h3>{g.key === NO_PROJECT_KEY ? t('No project') : g.name}</h3>
+            {rows(g.sessions)}
+          </section>
+        ))
+      ) : (
+        rows(props.sessions)
+      )}
+      {note && <p className="phone-note" role="status">{note}</p>}
+      {picked && (
+        <div className="phone-pickbar" role="toolbar">
+          <span className="pb-count">{t('{count} selected', { count: chosen.length })}</span>
+          <button type="button" className="mini" disabled={busy} onClick={() => void markRead()}>{t('Mark as read')}</button>
+          <button type="button" className="mini danger" disabled={busy} onClick={() => void archive()}>{t('Archive')}</button>
+          <button type="button" className="mini" disabled={busy} onClick={() => setPicked(null)}>{t('Cancel')}</button>
+        </div>
+      )}
+      {undo && !picked && (
+        <div className="phone-pickbar" role="status">
+          <span className="pb-count">{t('Archived {count} sessions', { count: undo.ids.length })}</span>
+          <button type="button" className="mini" onClick={() => void back()}>{t('Undo')}</button>
+        </div>
+      )}
     </>
   )
 }
@@ -919,8 +1030,8 @@ function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.R
         {props.lost}
       </header>
       {agent.missing && <MissingAgentNote vendor={s.vendor} onCheck={() => void agent.check()} />}
-      {phoneHas('changes') && <PhoneChanges key={s.id} session={s} />}
-      {phoneHas('read-files') && <PhoneFiles key={s.id} session={s} />}
+      {phoneHas('changes') && <PhoneChanges key={`changes-${s.id}`} session={s} />}
+      {phoneHas('read-files') && <PhoneFiles key={`files-${s.id}`} session={s} />}
       {s.hasChat && (s.vendorSessionId || waitingFirstMessage(s.id) || unsentFirstMessage(s.id) !== null) ? (
         <div className="phone-chat-body">
           <ChatView key={session.id} session={session} status={s.status} agentMissing={agent.missing} onShowTerminal={() => {}} />

@@ -270,11 +270,42 @@ export const BOT_CLAUDE_FILE = '@AGENTS.md\n@MEMORY.md\n'
 /** MEMORY.md as a new bot's folder has it, before the bot writes to it. */
 export const BOT_MEMORY_FILE = '# Memory\n\nWhat I keep from one conversation to the next, one short line each.\n'
 
+/** The most other bots a bot is told of, and how much of each one's role. */
+const OTHER_BOTS_MAX = 20
+const OTHER_BOT_ROLE_MAX = 120
+
+/** The bot of this name (letter case aside), as a message may name one. */
+export function botNamed<T extends Pick<Bot, 'name'>>(bots: readonly T[], name: string): T | undefined {
+  const key = name.trim().toLocaleLowerCase()
+  return bots.find((b) => b.name.toLocaleLowerCase() === key)
+}
+
+/** The other bots as a bot's role file lists them: whom work can be handed to, what for and where. */
+function otherBotsText(others: readonly Pick<Bot, 'name' | 'role' | 'projects'>[]): string {
+  if (others.length === 0) return ''
+  const lines = others.slice(0, OTHER_BOTS_MAX).map((b) => {
+    const first = [...(b.role.trim().split(/\r?\n/)[0] ?? '')]
+    const role = first.length > OTHER_BOT_ROLE_MAX ? `${first.slice(0, OTHER_BOT_ROLE_MAX).join('')}…` : first.join('')
+    return `- "${b.name}"${role ? `: ${role}` : ''}${b.projects.length > 0 ? ` (folders: ${b.projects.join(', ')})` : ''}`
+  })
+  if (others.length > OTHER_BOTS_MAX) lines.push(`- and ${others.length - OTHER_BOTS_MAX} more`)
+  return `
+## The other bots
+
+As of when this conversation started:
+
+${lines.join('\n')}
+
+- To hand work to one of them, send it to that bot by its name: \`oyakata session send --to "<name>" --message "<the whole task: what, where, and what done means>"\`. It keeps the message, wakes for it and remembers what it learns. Do not start a plain session in another bot's folder for it, and do not ask the person for a folder listed here.
+- Work handed to you: do it and tell whoever sent it what came of it. If it is not yours to do, say so to the sender once and leave it there.
+`
+}
+
 /**
  * AGENTS.md in a bot's folder: who it is, its role and how to keep its memory. Written again at
  * each start of its conversations, so what it or anyone writes there does not last.
  */
-export function botAgentsFile(bot: Pick<Bot, 'name' | 'role' | 'folder' | 'projects'>): string {
+export function botAgentsFile(bot: Pick<Bot, 'name' | 'role' | 'folder' | 'projects'>, others: readonly Pick<Bot, 'name' | 'role' | 'projects'>[] = []): string {
   const role = bot.role.trim() || 'No role was given yet. Ask the person what you are for.'
   const projects = bot.projects.length > 0 ? bot.projects.map((p) => `  - ${p}`).join('\n') : '  - None was given. Ask the person which folders to work in.'
   return `# ${bot.name}
@@ -297,7 +328,7 @@ ${role}
 - This folder is yours: ${bot.folder}
 - The folders you work in:
 ${projects}
-
+${otherBotsText(others)}
 ## Rules
 
 - The person sets your role, limits and permissions in Oyakata. Do not change them, and do not edit AGENTS.md or CLAUDE.md here.

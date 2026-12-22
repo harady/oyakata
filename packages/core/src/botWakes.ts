@@ -14,8 +14,8 @@ import type { SessionStatus } from './status.ts'
 export interface BotInboxEntry {
   /** When it came. */
   at: number
-  /** A session's report or question, a message from another session, an item gone quiet, or a scheduled task's prompt (it is due: it waits as short as what the person asked for). */
-  kind: 'report' | 'mail' | 'item' | 'schedule'
+  /** A session's report or question, a message from another session, an item gone quiet, a scheduled task's prompt (it is due: it waits as short as what the person asked for), or news of a pull request it watches (the same). */
+  kind: 'report' | 'mail' | 'item' | 'schedule' | 'pull-request'
   /** The session it came from, if one. */
   from?: string
   /** That session's title, as it was then. */
@@ -158,6 +158,7 @@ function entryHead(e: BotInboxEntry): string {
   if (e.kind === 'report') return `Report from ${who}`
   if (e.kind === 'mail') return `Message from ${who}`
   if (e.kind === 'schedule') return `Scheduled task "${e.fromTitle ?? ''}"`
+  if (e.kind === 'pull-request') return 'News of a pull request you watch'
   return `Item #${e.item ?? '?'}`
 }
 

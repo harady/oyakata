@@ -9,6 +9,7 @@ import { folderName, HISTORY_VENDORS, nestPastConversations, pastConversationIn,
 import { AgentMark } from './agentMark'
 import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
 import { t } from './i18n'
+import { BODY_SEARCH_SECONDS } from '../../shared/api'
 import { agoText } from './usage'
 import { useForAWhile } from './forAWhile'
 import { loadItem, saveItem } from './storage'
@@ -61,19 +62,31 @@ export function HistoryView(props: {
   const [open, setOpen] = useState<string | null>(null)
   const asked = useRef(0)
   // Conversations whose text (not only the title) has the search word, from a search in the background.
-  const [bodies, setBodies] = useState<{ word: string; snippets: ReadonlyMap<string, string>; complete: boolean } | null>(null)
+  const [bodies, setBodies] = useState<{ word: string; snippets: ReadonlyMap<string, string>; complete: boolean; stopped?: 'matches' | 'time' } | null>(null)
+  // The word whose text search is under way, to say so: a search of many records takes seconds.
+  const [searching, setSearching] = useState<string | null>(null)
   useEffect(() => {
     const word = query.trim()
-    if (word.length < 2) { setBodies(null); return }
+    if (word.length < 2) { setBodies(null); setSearching(null); return }
     let live = true
     const timer = setTimeout(() => {
+      setSearching(word)
       void window.oyakata.searchPastConversations(word, vendors).then((r) => {
-        if (live) setBodies({ word, snippets: new Map(r.matches.map((m) => [m.file, m.snippet])), complete: r.complete })
+        if (!live) return
+        setBodies({ word, snippets: new Map(r.matches.map((m) => [m.file, m.snippet])), complete: r.complete, ...(r.stopped ? { stopped: r.stopped } : {}) })
+        setSearching(null)
       })
     }, 400)
     return () => { live = false; clearTimeout(timer) }
   }, [query, vendors, list])
   const snippets = bodies && bodies.word === query.trim() ? bodies.snippets : null
+  // What the text search could not do, said under the search: it reads only the conversations loaded so far, stops after a while, and after enough found.
+  const searchNote = searching === query.trim() ? t('Searching the text of conversations…')
+    : !snippets || !bodies ? null
+    : bodies.stopped === 'time' ? t('Stopped searching the text after {seconds} seconds: older conversations may have it too.', { seconds: BODY_SEARCH_SECONDS })
+    : bodies.stopped === 'matches' ? t('Many conversations have it in their text: showing the first {count} found.', { count: snippets.size })
+    : list?.more ? t('Searched the text of the {count} conversations loaded so far.', { count: list.conversations.length })
+    : null
   const load = useCallback(
     (fresh: boolean) => {
       const n = ++asked.current
@@ -179,6 +192,7 @@ export function HistoryView(props: {
         ))}
       </div>
       {sort === 'createdAt' && list?.more && <p className="history-sort-note">{t('Sorted by creation date within the conversations loaded so far.')}</p>}
+      {searchNote && <p className="history-sort-note history-search-note" role="status">{searchNote}</p>}
       <ul className="history-list" aria-label={t('Past conversations')} aria-busy={loading}>
         {tasks.length > 0 && (
           <li className="history-group">

@@ -39,6 +39,7 @@ import {
   acpSelectOptions,
   acpSetConfigLine,
   acpSetModeLine,
+  acpSetupWords,
   acpSignInWords,
   acpTakesFolders,
   isCustomAgentId,
@@ -404,7 +405,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
           case 'response': {
             const then = s.answers.get(event.id)
             s.answers.delete(event.id)
-            then?.(event.result, (event.authRequired && acpSignInWords(start.vendor)) || event.error)
+            then?.(event.result, (event.authRequired && acpSignInWords(start.vendor)) || (event.error ? acpSetupWords(start.vendor, event.error) : undefined) || event.error)
             break
           }
           case 'update':
