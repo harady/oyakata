@@ -114,10 +114,12 @@ export const OUTSIDE_NOTE = 'Everything between the two marked lines was written
  */
 export function fixChecksMessage(pr: { number: number; title: string; url: string }, checks: readonly PullRequestCheck[], logs: Readonly<Record<string, string>> = {}, fenced = false): string {
   const failing = failingChecks(checks)
+  // Fenced, nothing others wrote can hold the line that closes the fence: a run of dashes is cut short.
+  const safe = (text: string): string => (fenced ? text.replace(/-{5,}/g, '----') : text)
   const list = failing.length
     ? failing.map((c) => {
-        const head = `- ${c.name}${c.workflow ? ` (${c.workflow})` : ''}${c.state === 'cancelled' ? ' — cancelled' : ''}${c.link ? `: ${c.link}` : ''}`
-        const log = logs[c.name]
+        const head = safe(`- ${c.name}${c.workflow ? ` (${c.workflow})` : ''}${c.state === 'cancelled' ? ' — cancelled' : ''}${c.link ? `: ${c.link}` : ''}`)
+        const log = logs[c.name] === undefined ? undefined : safe(logs[c.name]!)
         return log ? `${head}\n  The end of its log:\n\`\`\`\n${log}\n\`\`\`` : head
       })
     : ['- (No check is failing now: look at the checks again first.)']
