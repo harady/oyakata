@@ -1,6 +1,7 @@
 // End-to-end check that a half-written message is not lost when the app ends without quitting. The
 // app is killed a moment after the words were typed, as a crash or a power cut ends it; and right
-// after Windows says it is shutting down, when the app is ended without being told that it quits.
+// after Windows says it is shutting down (the message it sends each window, sent to this app's
+// alone), when the app is ended without being told that it quits.
 // Opened again, the box holds the words each time, and a message sent just before is not back in it.
 //
 //   pnpm build && node e2e/draft-through-crash.e2e.mjs
@@ -8,16 +9,21 @@
 // Runs hidden like layout.e2e.mjs. Claude Code is a stand-in that takes messages and answers nothing.
 
 import { strict as assert } from 'node:assert'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { _electron as electron } from 'playwright-core'
-import { closeApp, rootArgs, tempFolder } from './testData.mjs'
+import { chromium } from 'playwright-core'
+import { rootArgs, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const until = async (test, ms = 30_000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(150)) if (await test()) return true
+  return false
+}
 const userData = tempFolder('draft-crash-')
 const work = join(userData, 'work')
 mkdirSync(work)
@@ -49,50 +55,90 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
   settings: { commands: { claude: `node '${script}'` } },
 }))
 
+// Started here and driven over its debugging port: the driver that starts an app does not take it
+// being killed and started again on the same folder.
+let nextPort = 9500 + Math.floor(Math.random() * 400)
 const launch = async () => {
-  const app = await electron.launch({ executablePath: electronPath, args: [appDir, ...rootArgs], env: {
-    ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en',
-    OYAKATA_CLI_URL: '', OYAKATA_SESSION_ID: '', CLAUDE_CONFIG_DIR: join(userData, 'claude-config'),
-  } })
-  const page = await app.firstWindow()
+  const port = nextPort++
+  const main = spawn(electronPath, [appDir, ...rootArgs, `--remote-debugging-port=${port}`], {
+    env: {
+      ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en',
+      OYAKATA_CLI_URL: '', OYAKATA_SESSION_ID: '', CLAUDE_CONFIG_DIR: join(userData, 'claude-config'),
+    },
+    stdio: 'ignore',
+  })
+  let browser = null
+  let page = null
+  await until(async () => !!(browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => null)))
+  await until(() => (page = browser?.contexts()[0]?.pages()[0] ?? null))
   const box = page.locator('.chat[data-session-id="s-chat"] .composer textarea')
   await box.waitFor({ timeout: 30_000 })
-  return { app, box }
+  return { main, browser, page, box }
 }
+const ended = ({ main }) => until(() => main.exitCode !== null || main.signalCode !== null)
 /** Ends the app at once, with nothing said to it. */
 const kill = async (app) => {
-  const main = app.process()
-  const gone = new Promise((done) => main.once('exit', done))
-  main.kill('SIGKILL')
-  await gone
+  app.main.kill('SIGKILL')
+  await ended(app)
+  void app.browser.close().catch(() => {})
+}
+/** Tells the app's windows what Windows tells every window as it shuts down (WM_ENDSESSION); how many were told. */
+const sayShuttingDown = (pid) => {
+  const file = join(userData, 'end-session.ps1')
+  writeFileSync(file, `Add-Type @"
+using System; using System.Collections.Generic; using System.Runtime.InteropServices;
+public static class Session {
+  delegate bool Each(IntPtr window, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr l);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+  [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr w, IntPtr l, uint flags, uint wait, out IntPtr result);
+  public static int End(uint of) {
+    var windows = new List<IntPtr>(); IntPtr result;
+    EnumWindows((window, l) => { uint pid; GetWindowThreadProcessId(window, out pid); if (pid == of) windows.Add(window); return true; }, IntPtr.Zero);
+    foreach (var window in windows) SendMessageTimeout(window, 0x16, (IntPtr)1, IntPtr.Zero, 2, 5000, out result);
+    return windows.Count;
+  }
+}
+"@
+[Session]::End(${pid})
+`)
+  return Number(spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { encoding: 'utf8', windowsHide: true, timeout: 60_000 }).stdout.trim())
 }
 
-let { app, box } = await launch()
+let app = await launch()
 try {
-  await box.fill('What I was writing')
+  await app.box.fill('What I was writing')
   await sleep(2500)
   await kill(app)
-  ;({ app, box } = await launch())
-  assert.equal(await box.inputValue(), 'What I was writing', 'the words typed a moment before a crash are in the box again')
+  app = await launch()
+  assert.equal(await app.box.inputValue(), 'What I was writing', 'the words typed a moment before a crash are in the box again')
   console.log('PASS a half-written message is there after a crash')
 
-  await box.press('Enter')
-  for (const end = Date.now() + 20_000; Date.now() < end && !readFileSync(got, 'utf8').includes('What I was writing'); ) await sleep(100)
+  await app.box.press('Enter')
+  await until(() => readFileSync(got, 'utf8').includes('What I was writing'))
   assert.match(readFileSync(got, 'utf8'), /What I was writing/, 'the message reaches the agent')
   await sleep(2500)
   await kill(app)
-  ;({ app, box } = await launch())
-  assert.equal(await box.inputValue(), '', 'a message sent before a crash is not in the box again, to be sent twice')
+  app = await launch()
+  assert.equal(await app.box.inputValue(), '', 'a message sent before a crash is not in the box again, to be sent twice')
   console.log('PASS a message sent is not back in the box after a crash')
 
-  await box.fill('And one more thing')
-  await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].emit('session-end', {}) })
-  await sleep(300)
-  await kill(app)
-  ;({ app, box } = await launch())
-  assert.equal(await box.inputValue(), 'And one more thing', 'the words typed as Windows shuts down are in the box again')
-  console.log('PASS a half-written message is there after Windows shut down')
+  if (process.platform === 'win32') {
+    await app.box.fill('And one more thing')
+    await sleep(2500)
+    const written = () => statSync(join(userData, 'state.json')).mtimeMs
+    const before = written()
+    assert.ok(sayShuttingDown(app.main.pid) > 0, 'the windows of the app are told')
+    assert.ok(written() > before, 'told, the app writes its state at once, as it is not told that it quits')
+    await kill(app)
+    app = await launch()
+    assert.equal(await app.box.inputValue(), 'And one more thing', 'the words typed as Windows shuts down are in the box again')
+    console.log('PASS a half-written message is there after Windows shut down')
+  }
 } finally {
-  await closeApp(app)
+  void app.page.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
+  await ended(app)
+  void app.browser.close().catch(() => {})
 }
 console.log('draft-through-crash: ok')
+process.exit(0)
