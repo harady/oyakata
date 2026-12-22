@@ -170,7 +170,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - In a file tab's menu, turn on **Inline Git blame** to see who last changed the line you are on, when and in which commit.
 - Select text in the editor or a preview and choose **Add to chat** to quote it with its filename and line numbers. You can review it before sending.
 - Read PDFs and play local MP3, WAV, MP4 and WebM files in the app. A PDF opens again at the page, zoom and place where you left it, after a restart too.
-- Search and resume past Claude Code and Codex conversations across accounts in **History**. The search looks in what was said inside the conversations too, shows the words around the match, and says when it could not look in them all.
+- Search and resume past Claude Code and Codex conversations across accounts in **History**. The search looks in what was said inside the conversations too, shows the words around the match, and says when it could not look in them all. See [Searching past conversations](history.md).
 - You can remove a conversation that no session holds. Claude Code conversations go to the Trash, while Codex conversations are deleted permanently.
 
 ### Browser tabs
@@ -252,14 +252,13 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 ## Bots
 
-- A bot keeps a role and memory across conversations. Choose **New bot** in the Bots group of the sidebar and give it a name, a role and folders to work in, or start from a template (such as one that keeps the docs true or one that takes requests) and change what it filled in.
+- A bot keeps a role and memory across conversations. Choose **New bot** in the Bots group of the sidebar and give it a name, a role and folders to work in, or start from a template (such as **Docs keeper** or **Front desk**) and change what it filled in. See [Bots](bots.md).
 - Choose Claude Code or Codex and set its model, effort and permissions. The bot has access to the folders you assign.
 - Each bot works in `bots/<name>` under Oyakata's data folder. A Claude Code chat asks once whether you trust that folder.
 - At each conversation start, Oyakata restores the role you set in `AGENTS.md` so the bot cannot change it permanently. It rewrites `CLAUDE.md` to load that file and the bot's notes in `MEMORY.md`.
 - Between 3:00 and 8:00, once a day, a Claude Code bot whose `MEMORY.md` has 40 or more entries has its memory tidied: its agent, with no tools, says which entries to merge, retire or move into `memory/<topic>.md`. Oyakata only removes or moves whole entries (a quarter at most per run) and never rewrites them. The memory as it was is kept in `memory/.history` (the latest ten); copy one back to undo. A tidy counts as one of the bot's wakes toward its daily and usage limits.
 - A Claude Code bot can run `oyakata item`, `oyakata session list` and `oyakata session read` without a prompt when it runs each command separately.
-- The **Bots** group is in the sidebar before you make a bot, with a **New bot** line; hide it in **Settings** if you have no use for bots. Open a bot from it to see its workbench. Sessions it starts appear beside your conversation. To have the conversation in another workbench too, drag the bot's row onto a pane there, or choose **Show in this workbench** from its menu. A new conversation takes its place there.
-- The **Bots** group is in the sidebar before you make a bot, with a **New bot** line; hide it in **Settings** if you have no use for bots. Open a bot from it to see its workbench. Sessions it starts appear beside your conversation.
+- The **Bots** group is in the sidebar before you make a bot, with a **New bot** line; hide it with **Hide this group** if you have no use for bots. Open a bot from it to see its workbench. Sessions it starts appear beside your conversation. To have the conversation in another workbench too, drag the bot's row onto a pane there, or choose **Show in this workbench** from its menu. A new conversation takes its place there.
 - A bot knows the other bots (what each is for and its folders) and hands work to one by sending it to the bot's name, so the one that does it keeps what it learns.
 - A bot handles messages and reports from other sessions in a separate work conversation. What comes in is gathered for about three minutes (fifteen once half of the day's wakes are used) first, and a suggestion you took up waits only thirty seconds. If repeated failures pause it, **Your turn** tells you why and lets you resume it.
 - A bot can follow sessions it starts and check on stalled items. It keeps watching across conversations and app restarts.

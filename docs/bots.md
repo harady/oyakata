@@ -1,0 +1,22 @@
+# Bots
+
+A bot is a session that keeps its role and what it learns from one conversation to the next. Use one for a standing job, such as keeping the docs true.
+
+![The Create a bot dialog filled in from the Docs keeper template](images/bot-from-template.png)
+
+## Make a bot from a template
+
+1. In the sidebar, choose **New bot** in the **Bots** group. (With no bot made yet, the group shows this line; **Hide this group** removes it, and **Settings → General → Show Bots in the sidebar** brings it back.)
+2. Next to **Start from**, choose the chip that says **Nothing**. The menu lists **Loose ends**, **Docs keeper**, **Code reviewer**, **Front desk** and **Session watcher**; choose one. It fills in **Name** and **Role**, and you can change both.
+3. Under **Folders it works in**, choose **Add folder…** for each folder the bot should read and change.
+4. Choose its **Agent** (Claude Code or Codex), **Model** and **Permissions**, then **Create**.
+
+To make one from scratch, leave **Start from** on **Nothing** and write the **Name** and **Role** yourself.
+
+## What a bot keeps
+
+- Each bot works in `bots/<name>` under Oyakata's data folder. A Claude Code chat asks once whether you trust that folder.
+- At each conversation start, Oyakata restores the role you set in `AGENTS.md` so the bot cannot change it permanently, and loads the bot's notes in `MEMORY.md`.
+- Open a bot from the **Bots** group to see its workbench. Sessions it starts appear beside your conversation. To have the conversation in another workbench too, drag the bot's row onto a pane there, or choose **Show in this workbench** from its menu.
+
+More about what a bot may do and how often it wakes is in [Features](features.md#bots).

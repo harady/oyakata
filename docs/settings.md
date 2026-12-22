@@ -115,7 +115,16 @@ The order is: the permission mode last used in that folder, then the project's o
 
 #### Other folders of a project
 
-For work that spans repositories, such as a website and its server, add the other folders to the project you start from. A session still starts in the project's own folder; each agent is given the others by its own option when it starts, so a change here applies the next time a session starts or restarts.
+For work that spans repositories, such as a website and its server, add the other folders to the project you start from.
+
+![Repository preferences, with Other folders and its Add folder button](images/project-other-folders.png)
+
+1. Open **Settings** (Ctrl+,) and choose **New sessions**. Scroll to **Repository preferences**.
+2. Next to **Project**, choose the project you start from.
+3. Under **Other folders**, choose **Add folder…** and pick each folder.
+4. Start a session in that project. Its agent can read and change the other folders too.
+
+A session still starts in the project's own folder; each agent is given the others by its own option when it starts, so a change here applies the next time a session starts or restarts.
 
 - Oyakata asks once whether you trust a folder before adding it. A folder that is not trusted, or not there, is not given to an agent; the lower left of the pane shows how many were given and how many were not.
 - To see an added folder's files and changes, and to commit, push or open a pull request there, choose it at the top of the sidebar at the right. **All folders** shows the changes of all of them together.
