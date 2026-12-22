@@ -1,6 +1,6 @@
 import type { IpcMain } from 'electron'
 import { acpAgentArgs, type ChatEntry, type VendorId } from '@oyakata/core'
-import { acpUnwatch, acpWatch, isAcpSession } from '../acpSessions'
+import { acpChatItems, acpUnwatch, acpWatch, isAcpSession } from '../acpSessions'
 import { sessionById } from '../appState'
 import { handoffSource } from '../handoffSource'
 import { findInChat, glimpseChat, outlineChat, readChatPart, readConversation, readNewerChat, readOlderChat, readToolDetail, unwatchChat, watchChat } from '../chatWatch'
@@ -93,7 +93,7 @@ export function registerChatIpc(ipcMain: IpcMain): void {
     const session = typeof sessionId === 'string' ? sessionById(sessionId) : undefined
     if (!session) return { items: [], path: null }
     try {
-      return await handoffSource(session)
+      return await handoffSource(session, acpChatItems(session.id))
     } catch {
       return { items: [], path: null }
     }

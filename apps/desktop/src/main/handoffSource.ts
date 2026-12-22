@@ -5,8 +5,7 @@
 
 import { open } from 'node:fs/promises'
 import { latestTurnsOf, pastTurnItems, type ChatItem, type Session } from '@oyakata/core'
-import { acpChatItems } from './acpSessions'
-import { sessionConversationFile } from './sessionConversationFile'
+import { sessionConversationFile } from './sessionConversationFile.ts'
 
 /** How much of the end of a file is read: as much as of Claude Code's and Codex's (chatRead.ts). */
 const READ_BYTES = 16 * 1024 * 1024
@@ -14,10 +13,10 @@ const READ_BYTES = 16 * 1024 * 1024
 const TURNS = 400
 const TURN_CHARS = 3_000
 
-export async function handoffSource(session: Session): Promise<{ items: ChatItem[]; path: string | null }> {
+/** `live`: the conversation of the session's chat run over ACP, while it runs (acpChatItems). */
+export async function handoffSource(session: Session, live: readonly ChatItem[] | null): Promise<{ items: ChatItem[]; path: string | null }> {
   const found = session.vendor === 'grok' || session.vendor === 'antigravity' ? sessionConversationFile(session) : null
   const path = found?.file ?? null
-  const live = acpChatItems(session.id)
   if (live?.length) return { items: [...live], path }
   if (!found) return { items: [], path: null }
   const handle = await open(found.file, 'r')
