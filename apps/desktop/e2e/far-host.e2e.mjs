@@ -1,0 +1,223 @@
+// End-to-end check of the session host on another machine (src/main/farParts.ts and
+// src/host/connect.ts): what it needs is sent over the connection, it starts there, is spoken to
+// over the same kind of connection, runs on while the connection is cut, and is found again.
+//
+// On Linux only, where the other machine is this one: its programs get another home folder, once
+// started here through a shell, and once over SSH, by a server for this machine alone that runs as this
+// user, with keys made for the check. Elsewhere it only sees that the build has all that is sent.
+// Node is downloaded from nodejs.org, as the app does.
+//
+//   pnpm build && node e2e/far-host.e2e.mjs
+
+import { spawn, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { userInfo } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { loadAsBuilt } from '../src/mainImports.ts'
+import { tempFolder } from './testData.mjs'
+
+loadAsBuilt()
+const { farCode, farId, prepareFar, FAR_NODE } = await import('../src/main/farParts.ts')
+
+const scripts = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'out', 'main')
+const ptyDir = join(scripts, 'far', 'node-pty')
+if (!existsSync(join(scripts, 'connect.js'))) {
+  console.error(`No ${join(scripts, 'connect.js')}: run pnpm build first`)
+  process.exit(1)
+}
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : `  ${detail}`}`)
+  if (!ok) failed++
+}
+const wait = (ms) => new Promise((done) => setTimeout(done, ms))
+const until = async (what, ms = 20_000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await wait(20)) {
+    const got = what()
+    if (got) return got
+  }
+  return null
+}
+
+for (const processor of ['x64', 'arm64']) {
+  const code = farCode(scripts, ptyDir, processor)
+  const bytes = Object.values(code.files).reduce((sum, text) => sum + text.length * 0.75, 0)
+  check(`the build has the code for Linux on ${processor}`, bytes > 100_000 && bytes < 3_000_000 && code.files['connect.js'], `${Math.round(bytes)} bytes`)
+}
+if (process.platform !== 'linux') {
+  console.log('The rest is checked on Linux only.')
+  process.exit(failed ? 1 : 0)
+}
+
+const root = tempFolder('far-')
+const quoted = (command) => command.map((word) => `'${word.replaceAll("'", "'\\''")}'`).join(' ')
+
+/** A program started on the "other machine", as the app gives it to farParts.ts. */
+function program(file, args, env) {
+  const child = spawn(file, args, { env, stdio: ['pipe', 'pipe', 'pipe'] })
+  return {
+    input: child.stdin,
+    output: child.stdout,
+    errors: child.stderr,
+    ended: new Promise((done) => {
+      child.on('error', (err) => done({ code: null, why: err.message }))
+      child.on('close', (code) => done({ code }))
+    }),
+    stop: () => child.kill('SIGKILL'),
+  }
+}
+
+const plain = { PATH: process.env.PATH, LANG: 'C.UTF-8' }
+function throughShell(home) {
+  return (command) => program('/bin/sh', ['-c', `exec ${quoted(command)}`], { ...plain, HOME: home })
+}
+
+/** An SSH server for this machine only, and the way to it. */
+async function throughSsh(home) {
+  const sshd = ['/usr/sbin/sshd', '/usr/bin/sshd'].find((path) => existsSync(path))
+  if (!sshd) return null
+  const keys = join(root, 'ssh')
+  mkdirSync(keys, { mode: 0o700 })
+  for (const name of ['server', 'person']) spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', join(keys, name)])
+  const port = await new Promise((done) => {
+    const server = createServer().listen(0, '127.0.0.1', () => {
+      const { port } = server.address()
+      server.close(() => done(port))
+    })
+  })
+  const config = join(keys, 'sshd_config')
+  writeFileSync(
+    config,
+    [`Port ${port}`, 'ListenAddress 127.0.0.1', `HostKey ${join(keys, 'server')}`, `AuthorizedKeysFile ${join(keys, 'person.pub')}`, 'PidFile none', 'UsePAM no', 'StrictModes no', 'PasswordAuthentication no', 'KbdInteractiveAuthentication no', `SetEnv "HOME=${home}"`, ''].join('\n'),
+  )
+  const server = spawn(sshd, ['-D', '-e', '-f', config], { stdio: ['ignore', 'ignore', 'pipe'] })
+  let said = ''
+  server.stderr.setEncoding('utf8').on('data', (text) => (said += text))
+  process.on('exit', () => server.kill())
+  if (!(await until(() => said.includes('listening on')))) throw new Error(`the SSH server did not start: ${said}`)
+  const known = join(keys, 'known')
+  writeFileSync(known, `[127.0.0.1]:${port} ${readFileSync(join(keys, 'server.pub'), 'utf8')}`)
+  const args = ['-F', 'none', '-p', String(port), '-i', join(keys, 'person'), '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes', '-o', `UserKnownHostsFile=${known}`, '-o', 'StrictHostKeyChecking=yes', `${userInfo().username}@127.0.0.1`]
+  return (command) => program('ssh', [...args, quoted(command)], plain)
+}
+
+/** One connection to the host there. */
+function connection(start, command) {
+  const p = start(command)
+  const c = { got: [], raw: '', wrong: '', ended: null, stop: p.stop, say: (m) => p.input.write(`${JSON.stringify(m)}\n`) }
+  let rest = ''
+  p.input.on('error', () => {})
+  p.errors.setEncoding('utf8').on('data', (text) => (c.wrong += text))
+  p.output.setEncoding('utf8').on('data', (text) => {
+    c.raw += text
+    rest += text
+    for (let i = rest.indexOf('\n'); i >= 0; i = rest.indexOf('\n')) {
+      try {
+        c.got.push(JSON.parse(rest.slice(0, i)))
+      } catch {
+        // The sign-in script's own words.
+      }
+      rest = rest.slice(i + 1)
+    }
+  })
+  void p.ended.then((e) => (c.ended = e))
+  c.find = (t) => c.got.find((m) => m.t === t)
+  c.hello = () => until(() => c.find('hello') || (c.ended && { ended: c.ended, wrong: c.wrong }))
+  c.printed = () => c.got.filter((m) => m.t === 'data' || m.t === 'replay').map((m) => m.data).join('')
+  return c
+}
+
+const running = (pid) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+const ticks = (text) => [...text.matchAll(/tick-(\d+)-/g)].map((m) => Number(m[1]))
+
+const cache = join(root, 'cache')
+const id = farId(join(root, 'app'))
+let downloads = 0
+
+async function checkWay(way, home, start) {
+  const commands = []
+  const steps = new Set()
+  const from = (command) => (commands.push(command), start(command))
+  const o = { start: from, scripts, ptyDir, cache, get: (url, signal) => (downloads++, fetch(url, { signal })), id, progress: (step, done, total) => done === total && steps.add(step) }
+  const began = Date.now()
+  const ready = await prepareFar(o)
+  check(`${way}: a machine with nothing gets all of it`, commands.length === 3 && steps.has('send'), `${commands.length} commands, ${[...steps]}`)
+  console.log(`  in ${Date.now() - began} ms`)
+  commands.length = 0
+  await prepareFar(o)
+  check(`${way}: one that has it gets nothing again`, commands.length === 1, `${commands.length} commands`)
+  check(`${way}: only its user can look into it`, (statSync(join(home, '.oyakata')).mode & 0o077) === 0)
+
+  const first = connection(start, ready.connect)
+  const hello = await first.hello()
+  check(`${way}: the host starts and answers`, hello?.protocol === 1 && hello.fingerprint === ready.fingerprint, JSON.stringify(hello))
+  if (hello?.t !== 'hello') return
+  const data = join(home, '.oyakata', 'data', id)
+  const { token } = JSON.parse(readFileSync(join(data, 'session-host.json'), 'utf8'))
+  check(`${way}: its token stays there`, token.length > 30 && !first.raw.includes(token) && !first.wrong.includes(token))
+  const environment = readFileSync(`/proc/${hello.pid}/environ`, 'utf8')
+  check(`${way}: it keeps nothing of the connection`, !environment.includes('SSH_'), environment.replace(/\0/g, ' ').slice(0, 300))
+  const script = 'i=0; while [ $i -lt 3000 ]; do echo "tick-$i-"; i=$((i+1)); sleep 0.05; done'
+  first.say({ t: 'spawn', rid: 1, id: 's1', kind: 'terminal', spawn: { file: '/bin/sh', args: ['-c', script], cwd: home, env: { ...plain, HOME: home }, cols: 80, rows: 24, statusSource: 'none' } })
+  const spawned = await until(() => first.find('spawned'))
+  check(`${way}: a terminal runs there`, spawned?.ok && (await until(() => ticks(first.printed()).length > 5)), JSON.stringify(spawned))
+
+  // Cut: this end's program is ended from outside, with nothing said.
+  first.stop()
+  const seen = Math.max(...ticks(first.printed()))
+  await wait(1500)
+  const second = connection(start, ready.connect)
+  const again = await second.hello()
+  const kept = again?.terminals?.find((t) => t.id === 's1')
+  check(`${way}: after a cut, the same host has the same terminal`, again?.pid === hello.pid && kept?.pid === spawned?.pid, JSON.stringify(again))
+  second.say({ t: 'attach', id: 's1', pid: kept?.pid })
+  await until(() => ticks(second.printed()).length > seen + 25)
+  const all = ticks(second.printed())
+  check(`${way}: nothing it printed meanwhile is missing`, all.length > seen + 25 && all.every((n, i) => n === i), `${all.length} after ${seen}: ${all.slice(0, 5)}`)
+
+  second.say({ t: 'stop' })
+  await until(() => second.ended && !running(hello.pid) && !running(spawned.pid))
+  check(`${way}: asked to stop, it ends with what it ran, and the connection with it`, second.ended?.code === 0 && !running(hello.pid) && !running(spawned.pid), JSON.stringify(second.ended))
+
+  // As after the machine went down: the note of a host that is gone.
+  mkdirSync(data, { recursive: true })
+  writeFileSync(join(data, 'session-host.json'), JSON.stringify({ pid: hello.pid, pipe: join(data, 'oyakata-host-0000000000000000.sock'), protocol: 1, token }))
+  const third = connection(start, ready.connect)
+  const anew = await third.hello()
+  check(`${way}: a host that is gone is started anew`, anew?.t === 'hello' && anew.pid !== hello.pid, JSON.stringify(anew))
+  third.say({ t: 'stop' })
+  await until(() => third.ended)
+
+  // A system the terminal library does not load on.
+  const broken = join(dirname(ready.connect[1]), 'node_modules', 'node-pty', 'prebuilds', `linux-${process.arch}`, 'pty.node')
+  writeFileSync(broken, 'not a library')
+  const fourth = connection(start, ready.connect)
+  await until(() => fourth.ended)
+  check(`${way}: a host that cannot start says why`, fourth.ended?.code === 1 && /^oyakata: the session host ended as it started.*pty\.node/m.test(fourth.wrong), `${JSON.stringify(fourth.ended)} ${fourth.wrong}`)
+}
+
+const homes = ['shell', 'ssh'].map((name) => {
+  const home = join(root, `home ${name}`)
+  mkdirSync(home)
+  // As sign-in scripts do, though they should not: bash reads this one when started over SSH.
+  writeFileSync(join(home, '.bashrc'), 'echo "Welcome!"\n')
+  return home
+})
+await checkWay('through a shell', homes[0], throughShell(homes[0]))
+const ssh = await throughSsh(homes[1])
+if (ssh) await checkWay('over SSH', homes[1], ssh)
+else check('there is an SSH server to check with', !process.env.CI, 'no sshd')
+check(`Node ${FAR_NODE.version} is downloaded once`, downloads === 1, `${downloads} times`)
+
+console.log(failed ? `${failed} failed` : 'All passed')
+process.exit(failed ? 1 : 0)
