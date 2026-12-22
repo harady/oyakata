@@ -23,6 +23,13 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : `  ${detail}`}`)
   if (!ok) failures++
 }
+// The app's own page: not the hidden one that carries the earlier page storage across on a first start.
+const appPage = async (app) => {
+  let page = null
+  await until(() => (page = app.windows().find((w) => !w.url().endsWith('previous.html')) ?? null), 30_000)
+  if (!page) throw new Error('No app window')
+  return page
+}
 const until = async (fn, ms = 20_000) => {
   const end = Date.now() + ms
   while (Date.now() < end) {
@@ -130,7 +137,7 @@ for (const chatOnly of [true, false]) {
   } })
   let app = await launch()
   try {
-    let page = await app.firstWindow()
+    let page = await appPage(app)
     const chat = () => page.locator('.pane .chat')
     const undo = () => chat().getByRole('button', { name: 'Undo', exact: true })
     const line = () => chat().getByText('Context cleared')
@@ -161,7 +168,7 @@ for (const chatOnly of [true, false]) {
     await closeApp(app)
     const before = starts().length
     app = await launch()
-    page = await app.firstWindow()
+    page = await appPage(app)
     check(`${name}: after a restart it is still cleared, with the way back`, await until(async () => (await undo().count()) === 1 && (await reply('Three steps to the release').count()) === 0, 30_000), await page.locator('.pane').innerText())
     // Its agent kept running in the background, or is started again: never in the old conversation.
     await page.waitForTimeout(3000)
