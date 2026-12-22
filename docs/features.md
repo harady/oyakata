@@ -171,6 +171,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 ### Browser tabs
 
 - Choose **View → New browser tab** or **Open in Oyakata** on a link to view a page beside your agent.
+- To run a dev server from `.claude/launch.json`, right-click a chat tab, choose **Terminal → Quick commands…** and select a preview. Return to that chat to see each running preview and its port. Choose **Open in browser**, **Stop** or, for multiple previews, **Stop all previews**. Stopping a preview closes its terminal and leaves other programs on the requested port alone.
 - Pick elements on a page and send notes to an agent. **Include page details** adds each element's size, styles and HTML.
 - Press **Adjust** on a note to try an element's text size, weight, colors and padding on the page. The values you tried go with the note, and the page is put back when it is sent or deleted.
 - Use **Draw on the page** to annotate a screenshot with a pen, arrows or rectangles.
