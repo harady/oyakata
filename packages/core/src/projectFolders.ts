@@ -9,6 +9,7 @@ import { folderName, type Session, type VendorId } from './index.ts'
 import { cleanProjectFolders } from './repositoryPreferences.ts'
 import { folderTrustedHere, projectPreference, type AppSettings } from './settings.ts'
 import { isFolderIn, projectFolder, sameFolderIn } from './worktrees.ts'
+import { isHere } from './place.ts'
 
 type Place = Pick<Session, 'cwd' | 'worktree'>
 
@@ -40,9 +41,12 @@ function foldersOf(settings: AppSettings | undefined, session: Place, wanted: (f
   return folders.filter((folder) => !isFolderIn(folder, session.cwd))
 }
 
-/** The folders whose files and changes a session's side panel can show: its own, then its project's others. */
+/**
+ * The folders whose files and changes a session's side panel can show: its own, then its project's
+ * others. Only this computer's: another machine's (see place.ts) are not read from here.
+ */
 export function viewableFolders(settings: AppSettings | undefined, session: Place): string[] {
-  return [session.cwd, ...foldersOf(settings, session, (folder) => folderTrustedHere(settings, folder))]
+  return [session.cwd, ...foldersOf(settings, session, (folder) => folderTrustedHere(settings, folder))].filter(isHere)
 }
 
 /** A message for an agent about files of `folder`, which says where they are when that is not where it works. */
