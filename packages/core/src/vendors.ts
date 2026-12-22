@@ -53,6 +53,8 @@ export interface Vendor {
    * A CLI offered once its program is found on this computer.
    */
   extra?: true
+  /** Mark chat support as experimental in the New session agent picker. */
+  experimentalChat?: true
   /** The vendor's own page on installing its CLI and signing in, for someone who has not yet. */
   setupUrl?: string
   /** That page in another of the app's languages, only where the vendor publishes one; read it with `setupUrlIn`. */
@@ -92,7 +94,7 @@ export const VENDORS: readonly Vendor[] = [
   { id: 'cursor', label: 'Cursor CLI', command: 'cursor-agent', extra: true },
   { id: 'goose', label: 'Goose', command: 'goose', extra: true },
   { id: 'kilo', label: 'Kilo Code', command: 'kilo', extra: true },
-  { id: 'qwen', label: 'Qwen Code', command: 'qwen', extra: true },
+  { id: 'qwen', label: 'Qwen Code', command: 'qwen', extra: true, experimentalChat: true, signIn: 'qwen', setupUrl: 'https://github.com/QwenLM/qwen-code' },
   // Kimi Code CLI replaces the earlier kimi-cli; both start with `kimi`.
   { id: 'kimi', label: 'Kimi Code', command: 'kimi', extra: true },
   { id: 'amp', label: 'Amp', command: 'amp', extra: true },

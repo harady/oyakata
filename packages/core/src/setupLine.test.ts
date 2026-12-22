@@ -21,6 +21,10 @@ test('sign-in starts the command the agent is set to run', () => {
   assert.equal(setupLine('antigravity', 'sign-in', 'win32', 'agy'), 'agy')
 })
 
+test('Qwen Code signs in from its own screen', () => {
+  assert.equal(setupLine('qwen', 'sign-in', 'win32', 'qwen'), 'qwen')
+})
+
 test('OpenCode offers terminal sign-in once installed', () => {
   assert.equal(setupLine('opencode', 'install', 'win32', 'opencode'), null)
   assert.equal(setupLine('opencode', 'sign-in', 'win32', 'opencode'), 'opencode auth login')

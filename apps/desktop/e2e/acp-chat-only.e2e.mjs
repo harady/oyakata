@@ -33,6 +33,7 @@ const sentLog = join(userData, 'sent.log')
 const finishRefusal = join(userData, 'finish-refusal')
 const askAgain = join(userData, 'ask-again')
 const historyFile = join(userData, 'history.json')
+const QWEN_SESSION = '0a0b0c0d-6666-4666-8666-277788899900'
 const OPEN_COPY = 'ses_sampleCopy123'
 const OPEN_SESSION = 'ses_sampleOpenCode123'
 const SESSION = '0a0b0c0d-2222-7222-8333-944455566677'
@@ -54,10 +55,11 @@ writeFileSync(
   fake,
   `import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 const args = process.argv.slice(2)
+const qwen = args.includes('--qwen')
 const openCode = args.includes('--opencode')
 const agentInfo = openCode ? { name: 'OpenCode', version: existsSync(${JSON.stringify(oldVersion)}) ? '1.19.6' : '2.6.1' } : undefined
-const sessionId = openCode ? '${OPEN_SESSION}' : '${SESSION}'
-const historyPath = ${JSON.stringify(historyFile)} + (openCode ? '.open' : '')
+const sessionId = qwen ? '${QWEN_SESSION}' : openCode ? '${OPEN_SESSION}' : '${SESSION}'
+const historyPath = ${JSON.stringify(historyFile)} + (qwen ? '.qwen' : openCode ? '.open' : '')
 const configOptions = [
   { id: 'model', name: 'Model', type: 'select', currentValue: 'sample/small', options: [{ group: 'sample', name: 'Sample', options: [{ value: 'sample/small', name: 'Small model' }, { value: 'sample/large', name: 'Large model' }] }] },
   { id: 'mode', name: 'Mode', type: 'select', currentValue: 'build', options: [{ value: 'build', name: 'Build' }, { value: 'plan', name: 'Plan' }] },
@@ -116,7 +118,7 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
       const text = m.params.prompt.filter((p) => p.type === 'text').map((p) => p.text).join('').split('\\n').pop()
       remember('user', text)
       update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Thinking' } })
-      if (openCode && text === 'sign-in test') {
+      if ((openCode || qwen) && text === 'sign-in test') {
         out({ id: m.id, error: { code: -32000, message: 'Authentication required' } })
       } else if (text === 'run' || text === 'run again') {
         const id = text === 'run' ? 50 : 51
@@ -172,7 +174,7 @@ const writeState = (extra = {}) =>
       sessions: [{ id: 's_agy', vendor: 'antigravity', cwd: work, title: 'Antigravity chat only', createdAt: 1, view: 'chat', chatOnly: true, ...extra }],
       workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_agy' } }],
       activeWorkbenchId: 'wb_main',
-      settings: { commands: { antigravity: `node '${fake}'`, opencode: `node '${fake}' --opencode` } },
+      settings: { commands: { antigravity: `node '${fake}'`, opencode: `node '${fake}' --opencode`, qwen: `node '${fake}' --qwen` } },
     }),
   )
 writeState({ launch: { model: 'm-low', effort: 'low', permission: 'plan' } })
@@ -635,6 +637,41 @@ try {
   check('a stalled release offers an upgrade or the terminal', await until(async () =>
     /OpenCode 1\.19\.6.*2\.6\.1.*terminal/.test(await page.locator('.composer-error').innerText({ timeout: 1000 })), 40000))
   await captureWindow(app, join(shotsDir, 'opencode-upgrade.png'))
+
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
+  const qwenDraft = page.locator('.new-page')
+  await qwenDraft.getByRole('radio', { name: /Qwen Code/ }).click()
+  await qwenDraft.locator('[aria-label="Folder"] .pick-item').first().click()
+  check('Qwen Code is marked experimental in the list', (await qwenDraft.getByRole('radio', { name: /Qwen Code/ }).innerText()).includes('Experimental'))
+  check('and still offers the terminal', await qwenDraft.getByRole('button', { name: /Start in the terminal/ }).isVisible())
+  await captureWindow(app, join(shotsDir, 'qwen-new-session.png'))
+  await qwenDraft.getByRole('textbox').fill('hello Qwen')
+  await qwenDraft.getByRole('button', { name: /Start chat/ }).click()
+  const qwenChat = page.locator('.chat-list')
+  const qwenBox = page.locator('.composer textarea')
+  check('Qwen Code starts over `qwen --acp` and replies', await until(async () =>
+    runs().some((args) => args.join(' ') === '--qwen --acp') && (await qwenChat.innerText()).includes('Got it: hello Qwen.')))
+  await idle(page)
+  await qwenBox.fill('run')
+  await qwenBox.press('Enter')
+  const qwenApproval = page.locator('.composer .approval')
+  check('Qwen Code waits for approval', await until(async () => qwenApproval.isVisible()))
+  await qwenApproval.getByRole('button', { name: 'Yes', exact: true }).click()
+  check('and continues after it', await until(async () => (await qwenChat.innerText()).includes('Ran it: allow.')))
+  await idle(page)
+  await qwenBox.fill('sign-in test')
+  await qwenBox.press('Enter')
+  check('Qwen Code explains sign-in after an authentication error', await until(async () => (await qwenChat.innerText()).includes('/auth')))
+  await captureWindow(app, join(shotsDir, 'qwen-acp-chat.png'))
+  await app.close()
+  app = await launch()
+  page = await app.firstWindow()
+  check('Qwen Code reloads its own conversation after restart', await until(async () =>
+    sent().some((m) => m.method === 'session/load' && m.params.sessionId === QWEN_SESSION) &&
+    (await page.locator('.chat-list').innerText()).includes('Got it: hello Qwen.'), 40000))
+  await page.locator('.pane .tab[aria-selected="true"]').click({ button: 'right' })
+  await page.locator('.tab-menu').waitFor()
+  check('Qwen Code does not offer a terminal copy it cannot make', await page.locator('.tab-menu').getByText('Continue in terminal').count() === 0)
 } finally {
   await app.close().catch(() => {})
 }

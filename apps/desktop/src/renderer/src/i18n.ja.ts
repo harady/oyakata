@@ -1858,6 +1858,8 @@ export const ja: Readonly<Record<string, string>> = {
   'The agent reached its limit of steps for one turn and stopped. Ask it to continue.': 'エージェントが 1 ターンの手順の上限に達し、止まりました。「続けて」と送ると再開します。',
   Update: 'アップデート',
   'Opens a terminal with the command typed. You press Enter.': '命令を打った状態のターミナルを開きます。Enter はご自分で押してください。',
+  'Experimental': '試験的',
+  'Qwen Code is not signed in. Run qwen in a terminal and use /auth, then try again.': 'Qwen Code にサインインしていません。ターミナルで qwen を起動して /auth を実行してから、もう一度お試しください。',
   'OpenCode is not signed in. Run opencode auth login in a terminal, then try again.': 'OpenCode にサインインしていません。ターミナルで opencode auth login を実行してから、もう一度お試しください。',
   'Antigravity is not signed in. Run agy in a terminal and sign in, then try again.': 'Antigravity にサインインしていません。ターミナルで agy を実行してサインインしてから、もう一度お試しください。',
   'Grok Build is not signed in. Run grok in a terminal and sign in, then try again.': 'Grok Build にサインインしていません。ターミナルで grok を実行してサインインしてから、もう一度お試しください。',

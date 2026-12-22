@@ -25,6 +25,7 @@ import {
   nextStatus,
   parseAcpLine,
   usesAcp,
+  acpSignInWords,
   type AcpEvent,
 } from './index.ts'
 
@@ -138,6 +139,11 @@ test('what the app sends', () => {
 })
 
 test('which agents run over ACP, and how they start', () => {
+  assert.deepEqual(acpAgentArgs('qwen', { permission: 'bypassPermissions' }), ['--acp'])
+  assert.equal(usesAcp({ vendor: 'qwen', chatOnly: true }), true)
+  assert.equal(usesAcp({ vendor: 'qwen' }), false)
+  assert.deepEqual(acpStartLaunch({ vendor: 'qwen', chatOnly: true }, { permission: 'bypassPermissions' }), {})
+  assert.match(acpSignInWords('qwen') ?? '', /qwen in a terminal and use \/auth/)
   assert.deepEqual(acpAgentArgs('opencode'), ['acp'])
   assert.equal(usesAcp({ vendor: 'opencode', chatOnly: true }), true)
   assert.equal(usesAcp({ vendor: 'opencode' }), false)

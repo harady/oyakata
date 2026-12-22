@@ -44,6 +44,7 @@ The full list is in [docs/features.md](docs/features.md).
 | Grok Build | ✓ | ✓ | reported by the agent |
 | Antigravity | ✓ | ✓ | reported in a chat, estimated in a terminal |
 | OpenCode | ✓ | ✓ | reported in a chat, estimated in a terminal |
+| Qwen Code (experimental chat) | ✓ | ✓ | reported in a chat, estimated in a terminal |
 | Other agent CLIs found on your computer (GitHub Copilot, Gemini CLI, Cursor, Goose, Aider and more) | ✓ | | estimated from its output |
 | A shell of your choice | ✓ | | |
 
