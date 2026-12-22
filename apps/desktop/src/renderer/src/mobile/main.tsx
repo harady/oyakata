@@ -886,7 +886,7 @@ function PhoneTerminal({ id, off }: { id: string; off: boolean }) {
           atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 2
         }}>{text}</pre>
       ) : (
-        <p className="phone-note" role="status">{text === undefined ? t('Loading output…') : text === null ? t('This terminal is unavailable.') : t('No output available.')}</p>
+        <p className="phone-note" role="status">{text === undefined ? t('Loading output…') : text === null ? t('This terminal is unavailable. Open it on the computer to use it.') : t('No output available.')}</p>
       )}
       {phoneHas('terminal-message') && <TerminalComposer id={id} disabled={off || typeof text !== 'string'} />}
     </section>

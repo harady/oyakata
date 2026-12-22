@@ -188,6 +188,7 @@ try {
   await phone.locator('.phone-chat').waitFor()
   await phone.waitForTimeout(1500)
   check('a session whose folder is in no repository has no such line', (await bar.count()) === 0)
+  check('a shell not started says where it can be used', await until(async () => (await phone.locator('.phone-terminal').innerText()).includes('This terminal is unavailable. Open it on the computer to use it.')), await phone.locator('.phone-chat').innerText())
 
   // What the page never asks for, asked all the same.
   const token = await phone.evaluate(() => localStorage.getItem('oyakata-phone-token'))
