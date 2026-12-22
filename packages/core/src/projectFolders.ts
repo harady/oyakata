@@ -47,7 +47,7 @@ export function viewableFolders(settings: AppSettings | undefined, session: Plac
 
 /** A message for an agent about files of `folder`, which says where they are when that is not where it works. */
 export function aboutFolder(session: Pick<Session, 'cwd'>, folder: string, message: string): string {
-  return isFolderIn(session.cwd, folder) || isFolderIn(folder, session.cwd) ? message : `This is about the folder ${JSON.stringify(folder)}.\n\n${message}`
+  return isFolderIn(session.cwd, folder) ? message : `This is about the folder ${JSON.stringify(folder)}.\n\n${message}`
 }
 
 /** Why a folder of the project was not given to an agent. */

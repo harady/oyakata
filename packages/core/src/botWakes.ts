@@ -256,7 +256,9 @@ export function owedToBot(items: readonly Item[], botId: string, given: Readonly
   return items.flatMap((item) =>
     item.owed === undefined || isClosed(item) || item.owner === 'person' || !('bot' in item.owner) || item.owner.bot !== botId || given.has(owedKey(item))
       ? []
-      : [{ at: item.owed, kind: 'item' as const, item: item.n, text: `The person took up your suggestion, item ${item.n} "${item.title}". Do it now:\n${item.goal ?? item.title}` }],
+      : [{ at: item.owed, kind: 'item' as const, item: item.n, text: item.moved
+        ? `The person moved item ${item.n} "${item.title}" to you. It is yours now: read it (\`oyakata item show ${item.n}\`: its links, log and any open question) and take it on.\n${item.goal ?? item.title}`
+        : `The person took up your suggestion, item ${item.n} "${item.title}". Do it now:\n${item.goal ?? item.title}` }],
   )
 }
 

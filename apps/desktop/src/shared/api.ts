@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { Bot, BotChange, BotLookAround, BotDraft, BotStop, LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
+import type { GithubReference, Bot, BotChange, BotLookAround, BotDraft, BotStop, LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
 import type { BrowserAccessRequest, Item, MobileAct, SessionMailAct, SessionCommandAct, MailNotNow, ScheduledRun, ScheduledTask, StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, SecretRequest, BranchChanges, ChangeGroup, CopiedIn, FolderListing, SavedFile, TextFile, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, PullRequest, PullRequestToWorkOn, RecordedPatch, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, VendorUsage, ChatAttachment, ClaudeContextBreakdown, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PastTurn, PullRequestCheck, ChatItem } from '@oyakata/core'
 import type { UsageBreakdownAnswer } from '@oyakata/core'
 import type { TurnSource, AgentGoal, CodexGoalChange, GitHubBudgetRow, MergeMethod, PullRequestActivity, PullRequestCommit, PullRequestFile, PullRequestToMerge, ProjectPullRequest, ShortcutKeyChoices, SystemRoom, UpdateChannel, UpdateMode } from '@oyakata/core'
@@ -439,6 +439,9 @@ export type PullRequestMergeView = { ok: true; merge: PullRequestToMerge; login:
 export type PullRequestReviewers = { ok: true; requested: string[]; candidates: string[]; login: string } | { ok: false; error: string }
 /** A project's open pull requests, as read for its list. */
 export type ProjectPullRequestsReply = { ok: true; root: string; pulls: ProjectPullRequest[] } | { ok: false; error: string }
+/** What the `#` in a message box lists: the repository's latest pull requests and issues. */
+export type GithubReferencesReply = { ok: true; references: GithubReference[] } | { ok: false; error: string }
+
 export interface GitHubIssue {
   number: number
   title: string
@@ -558,6 +561,9 @@ export interface ProjectTools {
   plugins: { name: string; enabled: boolean }[]
 }
 
+/** A file that tells an agent how to work in a folder, or what Claude Code learned there. */
+export interface InstructionFile { scope: 'project' | 'user' | 'memory'; name: string; path: string; exists: boolean }
+
 /** A server of `claude mcp list`; `project` is declared in the folder's .mcp.json, and `off` is turned off there for this person. */
 export interface McpServerInfo extends McpServerRow { project: boolean; off: boolean }
 export type McpListResult = { ok: true; servers: McpServerInfo[] } | { ok: false; error: string }
@@ -580,6 +586,10 @@ export interface SessionAnnouncement {
 
 export interface OyakataApi {
   projectTools(folder: string): Promise<ProjectTools | null>
+  /** The instruction files and memory of a session's folder: those there, and the project's that can be made. */
+  instructionFiles(folder: string): Promise<InstructionFile[] | null>
+  /** Makes an empty AGENTS.md or CLAUDE.md in the folder. False when it was not made. */
+  createInstructionFile(folder: string, name: 'AGENTS.md' | 'CLAUDE.md'): Promise<boolean>
   /** Claude Code's MCP servers in a folder, as its own `claude mcp list` reports them (it checks each one). */
   mcpList(folder: string): Promise<McpListResult>
   mcpAdd(folder: string, request: McpAddRequest): Promise<McpResult>
@@ -725,6 +735,8 @@ export interface OyakataApi {
   itemSeen(n: number, closedAt: number): void
   /** Takes up a bot's suggestion: its bot is given it. */
   takeItem(n: number): Promise<{ ok: true } | { ok: false; error: string }>
+  /** Moves an item to a bot (its ID) or to the person ('person'). While its owner is at work it is not moved unless `anyway`: `busy` names them. */
+  assignItem(n: number, to: string, anyway?: boolean): Promise<{ ok: true } | { ok: false; error: string; busy?: string }>
   /** Dismisses a bot's suggestion. */
   dismissItem(n: number): Promise<{ ok: true } | { ok: false; error: string }>
   /** Adds a task or replaces the one with its ID; null when it is not a valid task. */
@@ -843,6 +855,8 @@ export interface OyakataApi {
   gitHead(folder: string): Promise<GitHead | null>
   /** Of these folders, the ones that are not there. */
   missingFolders(folders: string[]): Promise<string[]>
+  /** The repositories in each of these folders that is in none itself, by the folder. */
+  repositoriesInside(folders: string[]): Promise<Record<string, string[]>>
   /** Working changes and commits since the usual base, or just the chosen committed comparison. */
   branchChanges(folder: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<BranchChanges>
   /** Local branches of the session's repository available for comparison. */
@@ -951,6 +965,8 @@ export interface OyakataApi {
   /** Asks these people to review the branch's pull request; who is asked now, or why not. */
   requestPullRequestReviewers(root: string, branch: string, confirmedUrl: string, logins: string[]): Promise<{ ok: true; requested: string[] } | { ok: false; error: string }>
   githubIssues(folder: string): Promise<{ ok: true; issues: GitHubIssue[] } | { ok: false; error: string }>
+  /** The latest pull requests and issues of the folder's repository, for the `#` in a message box. */
+  githubReferences(folder: string): Promise<GithubReferencesReply>
   /** The open pull requests of the folder's repository: as read in the last half minute, or read now when `again`. */
   projectPullRequests(folder: string, again?: boolean): Promise<ProjectPullRequestsReply>
   githubBudget(): Promise<{ ok: true; rows: GitHubBudgetRow[] } | { ok: false; error: string }>
