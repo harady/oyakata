@@ -100,6 +100,24 @@ try {
   check('opened, it is not the first run any more', marked)
   check('which is kept apart from the state', existsSync(join(fresh, 'first-run.json')))
   await checkGuidance(page, 'en')
+  // With no folder yet, what is missing is said in the Folder card, right under its choices, not in the row of buttons at the foot.
+  const folderNote = page.locator('.new-page .new-card[aria-label="Folder"] .new-note')
+  const lastChoice = page.locator('.new-page .new-card[aria-label="Folder"] .pick-item.more').last()
+  const [noteBox, choiceBox] = [await folderNote.boundingBox(), await lastChoice.boundingBox()]
+  check('with no folder, the prompt sits right under the folder choices', (await folderNote.innerText()) === 'Choose a folder to start in.' && !!noteBox && !!choiceBox && noteBox.y >= choiceBox.y + choiceBox.height && noteBox.y - (choiceBox.y + choiceBox.height) < 30, JSON.stringify({ noteBox, choiceBox }))
+  check('and no longer among the buttons at the foot', (await page.locator('.new-page .new-foot .new-note').count()) === 0)
+  const [width, height] = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize())
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(640, 760))
+  await page.waitForTimeout(500)
+  check('in a narrow window the folder prompt is whole', !(await folderNote.evaluate((el) => el.scrollWidth > el.clientWidth || el.getBoundingClientRect().right > window.innerWidth)))
+  const narrowPng = await app.evaluate(async ({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    wc.invalidate()
+    await new Promise((r) => setTimeout(r, 400))
+    return (await wc.capturePage()).toPNG().toString('base64')
+  })
+  writeFileSync(join(shots, 'first-run-folder-prompt-narrow.png'), Buffer.from(narrowPng, 'base64'))
+  await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setSize(w, h), [width, height])
 
   // Each agent as its own CLI says.
   const readiness = (vendor, command) => page.evaluate(([v, c]) => window.oyakata.checkAgent(v, c, true).then((r) => r.readiness), [vendor, command])
