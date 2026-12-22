@@ -1826,6 +1826,7 @@ export const ja: Readonly<Record<string, string>> = {
   'Start in the terminal': 'ターミナルで開始',
   'Choose a folder to start in.': '始めるフォルダーを選んでください。',
   'A plain terminal': 'ふつうのターミナル',
+  'Experimental': '試験的',
   Shell: 'シェル',
   'Checking…': '確認中…',
   'Not installed': '未インストール',

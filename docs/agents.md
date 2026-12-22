@@ -22,7 +22,7 @@ The list is in the order the app shows it (`packages/core/src/vendors.ts`).
 | Codex | `codex` | Chat and terminal | [Codex CLI](https://learn.chatgpt.com/docs/codex/cli) · `codex login` |
 | Grok Build | `grok` | Chat or terminal | [Overview](https://docs.grok.com/build/overview) · sign in with `grok` |
 | Antigravity | `agy` | Chat or terminal | [Get started](https://antigravity.google/docs/getting-started?tab=cli) · sign in with `agy` |
-| GitHub Copilot CLI | `copilot` | Chat or terminal | [Install](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) · [`copilot login`](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli) |
+| GitHub Copilot CLI | `copilot` | Chat (Experimental) or terminal | [Install](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) · [`copilot login`](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli) |
 | OpenCode | `opencode` | Chat or terminal | [ACP setup](https://opencode.ai/docs/cli/acp/) · `opencode auth login` |
 | Gemini CLI | `gemini` | Terminal only | [Repository](https://github.com/google-gemini/gemini-cli) |
 | Cursor CLI | `cursor-agent` | Terminal only | [Grok Build overview](https://docs.grok.com/build/overview) (see the note) |
