@@ -7,7 +7,7 @@ import { lstat, readFile, realpath, unlink } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { addedFile, insidePath, isNetworkPath, parseNumstat, parseUnifiedDiff, type BranchChanges, type BranchFile, type ChangeGroup } from '@oyakata/core'
+import { addedFile, insidePath, isHere, isNetworkPath, parseNumstat, parseUnifiedDiff, type BranchChanges, type BranchFile, type ChangeGroup } from '@oyakata/core'
 import { HUNK_TEXT_MAX, indexedDiff, indexedHunkPatch } from './indexedHunk'
 import { readBoundedFile } from './readBoundedFile'
 import { git } from './worktrees'
@@ -24,6 +24,8 @@ export interface Repo {
  * (a folder, or a worktree's file naming its git folder).
  */
 export async function repoOf(folder: string): Promise<Repo | null> {
+  // Another machine's folder (see place.ts) is no folder here: resolving it would read it as one below the app's own.
+  if (!isHere(folder)) return null
   for (let dir = resolve(folder); ; ) {
     const dot = join(dir, '.git')
     try {

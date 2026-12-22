@@ -10,7 +10,7 @@ import { after, test } from 'node:test'
 import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
-const { createWorktrees, madeFrom } = await import('./main/worktrees.ts')
+const { cleanArchivedWorktree, createWorktrees, madeFrom, madeWorktree, makeWorktreeAgain } = await import('./main/worktrees.ts')
 
 const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-project-')))
 after(() => rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
@@ -80,4 +80,34 @@ test('on a branch that is there already, only the session’s own repository get
   assert.ok(made.ok, JSON.stringify(made))
   assert.equal(made.others, undefined)
   assert.deepEqual(branches(api), ['main'])
+})
+
+test('one cleaned up and made again can be taken away again, wherever the settings put it', async () => {
+  const web = repository(join(base, 'again', 'web'))
+  // Only what a remote has is cleaned up.
+  git(web, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+  const folder = join(base, 'again', 'trees')
+  mkdirSync(folder)
+  const cleanUp = async (tree: { root: string; path: string; branch: string }) => {
+    const head = git(tree.path, 'rev-parse', 'HEAD').trim()
+    assert.deepEqual(await cleanArchivedWorktree({ ...tree, savedPath: tree.path }, head, async () => true), { removed: true, branchDeleted: false })
+    assert.equal(madeFrom(tree.path), null)
+  }
+  const made = await createWorktrees(web, [], { folder })
+  assert.ok(made.ok, JSON.stringify(made))
+  await cleanUp(made)
+  // One that was there before its session stays the user's.
+  assert.deepEqual(await makeWorktreeAgain(web, made.path, made.branch), { ok: true })
+  assert.equal(madeWorktree(web, made.path, made.branch), null)
+  git(web, 'worktree', 'remove', made.path)
+  assert.deepEqual(await makeWorktreeAgain(web, made.path, made.branch, { keepBranch: false }), { ok: true })
+  assert.deepEqual(madeWorktree(web, made.path, made.branch), { root: web, path: made.path, branch: made.branch })
+
+  // On a branch of the user's: it is kept still, even one named and placed as the app does.
+  git(web, 'branch', 'worktree-mine')
+  const mine = await createWorktrees(web, [], { branch: 'worktree-mine' })
+  assert.ok(mine.ok, JSON.stringify(mine))
+  await cleanUp(mine)
+  assert.deepEqual(await makeWorktreeAgain(web, mine.path, mine.branch, { keepBranch: true }), { ok: true })
+  assert.equal(madeWorktree(web, mine.path, mine.branch)?.keepBranch, true)
 })

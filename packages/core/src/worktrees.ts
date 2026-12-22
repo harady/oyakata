@@ -11,6 +11,7 @@
 // it is named and how a session keeps it.
 
 import type { Session } from './index.ts'
+import { isPlaceIn } from './place.ts'
 
 /** Where in a repository its worktrees go: where `claude --worktree` puts its own. */
 export const WORKTREES_DIR = '.claude/worktrees'
@@ -159,20 +160,9 @@ export function cleanWorktree(raw: unknown): SessionWorktree | undefined {
   return tree
 }
 
-/**
- * A folder's path to compare: one kind of slash, no slash at the end, in one case. In one case
- * always, so that when in doubt (a case-sensitive disk) two folders read as one: what this decides
- * is whether a worktree is kept for a session in it, and keeping is the safe side.
- */
-function comparable(folder: string): string {
-  return folder.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
-}
-
-/** Whether `folder` is `parent` or a folder in it (leaning to yes; see comparable). */
+/** Whether `folder` is `parent` or a folder in it (leaning to yes; never on another machine: see place.ts). */
 export function isFolderIn(folder: string, parent: string): boolean {
-  const f = comparable(folder)
-  const p = comparable(parent)
-  return f === p || f.startsWith(`${p}/`)
+  return isPlaceIn(folder, parent)
 }
 
 /**

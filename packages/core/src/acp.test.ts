@@ -138,6 +138,11 @@ test('what the app sends', () => {
     { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgo=' },
     { type: 'text', text: 'Look' },
   ])
+  // A note for the agent goes after the text, so a message starting with a command still starts with it.
+  assert.deepEqual(JSON.parse(acpPromptLine(3, 's-1', 'Hi', [], 'Note')).params.prompt, [
+    { type: 'text', text: 'Hi' },
+    { type: 'text', text: 'Note' },
+  ])
   assert.deepEqual(JSON.parse(acpCancelLine('s-1')), { jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: 's-1' } })
 })
 

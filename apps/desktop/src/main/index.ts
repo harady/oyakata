@@ -40,11 +40,12 @@ import { mailCompacting, mailNotTaken, mailOnItsWay, mailStatusChanged, botWatch
 import { watchClaudeNames } from './claudeNames'
 import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage, usageOf } from './usage'
-import { startScheduledTasks } from './scheduledTasks'
+import { endPullRequestWait, scheduledTaskExists, startScheduledTasks, wakeTaskForPullRequest } from './scheduledTasks'
 import { allItems, cancelBotItems, itemsSessionStartedWork, keptItemsGiven, onItemsChanged, startItems } from './items'
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
 import { botWakesRemoved, startBotWakes, tellBot } from './botWakes'
 import { pullRequestWatchesRemoved, startPullRequestWatches } from './pullRequestWatching'
+import { taskWatcher } from './pullRequestWatches'
 import { lookAroundOnce, stopLookAround } from './lookAround'
 import { stopMemoryTidy, tidyMemoryOnce } from './memoryTidy'
 import { mobileApproval, mobilePush } from './mobile'
@@ -587,7 +588,8 @@ app.whenReady().then(async () => {
   onBotRemoved(botWatchesRemoved)
   // The pull requests bots asked to be woken for are looked at while there are any (see pullRequestWatches.ts).
   startPullRequestWatches(join(app.getPath('userData'), 'pull-request-watches.json'), (id) => listBots().some((b) => b.id === id),
-    (botId, text) => tellBot(botId, { kind: 'pull-request', fromTitle: 'Pull request', text }))
+    (botId, text) => tellBot(botId, { kind: 'pull-request', fromTitle: 'Pull request', text }),
+    { exists: scheduledTaskExists, wake: wakeTaskForPullRequest, ended: endPullRequestWait })
   onBotRemoved(pullRequestWatchesRemoved)
   onBotRemoved(stopLookAround)
   onBotRemoved(stopMemoryTidy)
@@ -595,7 +597,8 @@ app.whenReady().then(async () => {
   // Each page is told when the tasks or their runs change.
   startScheduledTasks(app.getPath('userData'), startScheduledRun, (sessionId) => workingNow.has(sessionId), () => {
     send('scheduled:changed')
-  }, (botId, taskName, prompt) => tellBot(botId, { kind: 'schedule', fromTitle: taskName, text: prompt }))
+  }, (botId, taskName, prompt) => tellBot(botId, { kind: 'schedule', fromTitle: taskName, text: prompt }),
+  (taskId) => pullRequestWatchesRemoved(taskWatcher(taskId)))
   // The windows open when the app last went, each where it was, showing its workbench. Opened at
   // login, it starts by its icon instead, its windows as if folded: they open when it is clicked.
   if (closesToTray && openedAtLogin(process.argv)) {

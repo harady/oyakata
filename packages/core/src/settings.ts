@@ -10,6 +10,7 @@
 import type { AppState, Session, SessionView, VendorId } from './index.ts'
 import { VENDORS, hasChatView, isCustomAgentId, validCustomAgents, vendorById, type CustomAgent } from './index.ts'
 import { acpAgentArgs } from './acpAgents.ts'
+import { machineKey } from './place.ts'
 import { cleanLaunchOptions, hasLaunchOptions, isValidOptionValue, permissionChoices, PERMISSION_LEVELS, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { accountEnv, cleanAccounts, hasAccounts, type AccountVendor, type VendorAccount } from './accounts.ts'
 import { cleanBranchPrefix, DEFAULT_BRANCH_PREFIX } from './worktrees.ts'
@@ -1607,6 +1608,9 @@ function trustKey(folder: string): string {
 }
 
 function insideTrusted(folder: string, trusted: string): boolean {
+  // A folder trusted on one machine says nothing of the same path on another.
+  const machine = machineKey(folder)
+  if (machine === null || machine !== machineKey(trusted)) return false
   const f = trustKey(folder)
   const t = trustKey(trusted)
   return !!t && (f === t || f.startsWith(`${t}/`))

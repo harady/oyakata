@@ -24,7 +24,10 @@ import type { ChangeConflict, ChangePatch, ChangesComparison, CodexReviewResult,
 
 // ---- The changes of each folder, shared by its chip and its frame --------------------------
 
+/** What a folder that has not been read yet stands for: told apart from "no changes" by being this very object. */
 const NONE: BranchChanges = { uncommitted: [], committed: [], base: null }
+/** A look shorter than this shows nothing, so that a fast one does not flicker. */
+const LOADING_DELAY_MS = 300
 
 // ---- The files marked "viewed": folded, and unmarked once they change ------------------------
 
@@ -77,14 +80,20 @@ export function refreshChanges(folder: string, unlessWithin = 0, scope: Uncommit
     looking.delete(key)
     if (askedAgain.delete(key)) refreshChanges(folder, 0, scope)
   }
-  void window.oyakata.branchChanges(folder, scope).then((changes) => {
+  const keep = (changes: BranchChanges) => {
     // The last reader may have left and a different view opened while Git was running.
-    if (readers.get(key) === listeners) {
-      found.set(key, changes)
-      for (const notify of listeners) notify()
-    }
+    if (readers.get(key) !== listeners) return
+    found.set(key, changes)
+    for (const notify of listeners) notify()
+  }
+  void window.oyakata.branchChanges(folder, scope).then((changes) => {
+    keep(changes)
     done()
-  }, done)
+  }, () => {
+    // A first look that failed is over too: it must not read as still loading.
+    if (!found.has(key)) keep({ ...NONE })
+    done()
+  })
 }
 
 function useChanges(folder: string, scope: UncommittedScope = 'all'): BranchChanges {
@@ -130,6 +139,16 @@ function useLookAgain(folder: string, trigger: unknown, onReturn?: () => void): 
 }
 
 // ---- The pieces --------------------------------------------------------------------------------
+
+/** Says a folder is still being read, once that has taken a moment. */
+function ReadingChanges() {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), LOADING_DELAY_MS)
+    return () => clearTimeout(timer)
+  }, [])
+  return slow ? <p className="changes-none" role="status">{t('Loading…')}</p> : null
+}
 
 /** All the folder's uncommitted and committed changes in one line: how many files, and the lines added and removed. */
 function ChangesTotal(props: { folder: string }) {
@@ -317,7 +336,8 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
     return listed ? changes.uncommitted.map((file) => file === listed ? { ...file, cliPreviewOnly: false } : file)
       : [{ ...selectedFile, cliPreviewOnly: true }, ...changes.uncommitted]
   }, [changes.uncommitted, selectedFile])
-  const empty = !comparison && !uncommitted.length && !changes.committed.length
+  const reading = changes === NONE
+  const empty = !reading && !comparison && !uncommitted.length && !changes.committed.length
   const gitHint = useMissingGitHint(empty && !changes.base && !lastTurn)
   const notes = lastTurn ? undefined : props.notes
   const comparePicker = (reviewSessionId || branches.length > 0 || commits.length > 0) && (
@@ -411,6 +431,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
             <option value="unstaged">{t('Unstaged changes')}</option>
           </select>
         </label>
+        {reading && <ReadingChanges key={folder + ':' + scope} />}
         {empty && <p className="changes-none" role="status">{gitHint ?? t('No changes')}</p>}
         {indexError?.folder === folder && indexError.scope === scope && <p className="changes-note" role="alert">{indexError.message}</p>}
         <ChangeGroupList key={scope} folder={props.folder} group="uncommitted" scope={scope} title={title} files={uncommitted} more={changes.more}
@@ -440,7 +461,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
           onOpenFile={props.onOpenFile}
         />}
         {/* No remote's default branch nor a local main to count from, or a shallow clone without it. */}
-        {!gitHint && !comparison && !changes.base && <p className="changes-note">{t('What the branch committed cannot be told: no base branch to compare with was found')}</p>}
+        {!reading && !gitHint && !comparison && !changes.base && <p className="changes-note">{t('What the branch committed cannot be told: no base branch to compare with was found')}</p>}
       </>}
     </ChangesFindScope>
   )
@@ -463,7 +484,7 @@ function FolderChanges(props: { folder: string; name: string; busy: boolean; onF
     <section className="changes-place" aria-label={props.name}>
       <h2><button type="button" title={t('Show only {folder}', { folder })} onClick={() => props.onFolder(folder)}>{props.name}</button></h2>
       <ChangesTotal folder={folder} />
-      {!changes.uncommitted.length && !changes.committed.length && <p className="changes-none" role="status">{t('No changes')}</p>}
+      {changes === NONE ? <ReadingChanges /> : !changes.uncommitted.length && !changes.committed.length && <p className="changes-none" role="status">{t('No changes')}</p>}
       <ChangeGroupList folder={folder} group="uncommitted" title={t('Not committed')} files={changes.uncommitted} more={changes.more} onOpenFile={props.onOpenFile} />
       <ChangeGroupList folder={folder} group="committed" title={changes.base ? t('Committed on this branch (since {base})', { base: changes.base }) : t('Committed on this branch')} files={changes.committed} onOpenFile={props.onOpenFile} />
     </section>

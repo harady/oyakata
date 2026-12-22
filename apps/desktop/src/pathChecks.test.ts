@@ -24,6 +24,16 @@ test('a full path is asked for in full, and a local one stays on this computer',
   for (const path of elsewhere) assert.equal(isLocalPath(path), false, path)
 })
 
+test('a session on another machine names none of this computer\'s files', async () => {
+  const { sessionPath } = await checks()
+  for (const path of ['/etc/hosts', '~/.gitconfig', 'src/a.ts', 'C:\\Windows\\win.ini']) {
+    assert.equal(sessionPath(path, 'wsl://Ubuntu/home/me/app'), null, path)
+    assert.equal(sessionPath(path, 'ssh://box/home/me/app'), null, path)
+  }
+  // A folder of another computer's share stays as it was.
+  assert.equal(sessionPath(full, '\\\\server\\share'), full)
+})
+
 test('a path a session names is made whole, or refused', async () => {
   const { sessionPath } = await checks()
   const cwd = resolve('folder')
