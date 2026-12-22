@@ -43,6 +43,8 @@ interface Watch {
   /** The session's folder, when known: where Claude Code will write its conversation. */
   folder?: () => string | undefined
   folderTold?: string
+  /** Its first read waits (see RESTART_WAIT_MS). */
+  waits?: boolean
   /** Read from the start, a long file is read from its end (see readNew in chatRead.ts). */
   fromEnd: FromEnd
 }
@@ -147,7 +149,7 @@ class ChatReader {
     const on: ChatLinkEvents = { message: (m) => this.received(m), stopped: (why) => this.stopped(why) }
     if (this.machine) {
       const program = startFarWorker(this.machine)
-      this.link = program && farChatLink(program, on)
+      this.link = program && farChatLink(program, this.machine, on)
     } else this.link = hereLink(on)
     // Whatever it was started for, what was being followed goes on in it from where it got to.
     if (this.link) this.followAll()
@@ -197,7 +199,7 @@ class ChatReader {
   }
 
   private followAll(): void {
-    for (const [key, w] of this.watching()) this.follow(key, w)
+    for (const [key, w] of this.watching()) if (!w.waits) this.follow(key, w)
   }
 
   /** Its machine is reached (again): what could not be read meanwhile is read on. */
@@ -284,7 +286,13 @@ export function watchChat(
   const w: Watch = { reader: readerOf(vendorSessionId, folder?.()), gen: ++gens, vendor, vendorSessionId, send, at: Number.isSafeInteger(from) && from > 0 ? from : 0, folder, fromEnd }
   watches.set(key, w)
   if (!restarts.note(key, label, RESTART_WAIT_MS)) w.reader.follow(key, w)
-  else setTimeout(() => watches.get(key) === w && w.reader.follow(key, w), RESTART_WAIT_MS)
+  else {
+    w.waits = true
+    setTimeout(() => {
+      w.waits = false
+      if (watches.get(key) === w) w.reader.follow(key, w)
+    }, RESTART_WAIT_MS)
+  }
   return true
 }
 

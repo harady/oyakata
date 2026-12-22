@@ -3,6 +3,7 @@
 // job in src/host/far.ts). What the worker is asked and what it passes on go over the connection
 // that started it, one line each; chatWatch.ts speaks to both alike.
 
+import { farImageHead } from './chatImages'
 import { machineName, type Machine } from './farConversations'
 import type { FarProgram, FarReady, StartFar } from './farParts'
 import type { ChatWorkerMessage, ChatWorkerRequest } from './chatWorker'
@@ -33,8 +34,14 @@ export function startFarChat(start: StartFar, far: Pick<FarReady, 'helper' | 'da
   return program
 }
 
-/** Speaks to the worker started there as to the one here. */
-export function farChatLink(program: FarProgram, on: ChatLinkEvents): ChatLink {
+/** Reads what the worker on `machine` said: of its images, only those it holds itself, or that hold their own data. */
+function messageOf(line: string, machine: Machine): ChatWorkerMessage {
+  const own = farImageHead(machineName(machine))
+  return JSON.parse(line, (key, value: unknown) => (key === 'images' && Array.isArray(value) ? value.filter((url) => typeof url === 'string' && (url.startsWith(own) || url.startsWith('data:image/'))) : value)) as ChatWorkerMessage
+}
+
+/** Speaks to the worker started on `machine` as to the one here. */
+export function farChatLink(program: FarProgram, machine: Machine, on: ChatLinkEvents): ChatLink {
   let over = false
   let wrong = ''
   const stopped = (why: string): void => {
@@ -45,7 +52,7 @@ export function farChatLink(program: FarProgram, on: ChatLinkEvents): ChatLink {
   }
   const read = eachLine((text) => {
     // A sign-in script may print words of its own first.
-    if (!over && text.startsWith(FAR_ANSWER)) on.message(JSON.parse(text.slice(FAR_ANSWER.length)) as ChatWorkerMessage)
+    if (!over && text.startsWith(FAR_ANSWER)) on.message(messageOf(text.slice(FAR_ANSWER.length), machine))
   })
   program.output.on('data', (chunk: Buffer) => {
     try {
