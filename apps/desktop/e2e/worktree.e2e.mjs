@@ -523,12 +523,11 @@ try {
     await questions.sayNoTo('not committed')
     await removeSessionRow(held.title)
     check('a retry asks about files left in the folder', await until(page, async () =>
-      (await questions.asked()).some((m) => m.includes('not committed') && m.includes('later.txt')) ||
-      !existsSync(draft), GIT_CHAIN_MS) && (await questions.asked()).some((m) => m.includes('later.txt')))
+      (await questions.asked()).some((m) => m.includes('not committed') && m.includes('later.txt')), GIT_CHAIN_MS))
     check('declining keeps the new draft, session and branch', existsSync(draft) && readFileSync(draft, 'utf8') === 'new draft\n' &&
       saved().sessions.some((s) => s.id === held.id) && branches().includes(held.worktree.branch))
     await questions.sayNoTo(null)
-    if (existsSync(draft)) await removeSessionRow(held.title)
+    await removeSessionRow(held.title)
     check('what the link leads to is still there after a try that left the worktree', stillElsewhere())
     check('let go of, removing it again takes the rest away, and its branch', await until(page, async () => !existsSync(held.worktree.path) && !branches().includes(held.worktree.branch) && !saved().sessions.some((s) => s.id === held.id), GIT_CHAIN_MS), (await questions.asked()).join(' | '))
     check('and nothing of what its link leads to', stillElsewhere())

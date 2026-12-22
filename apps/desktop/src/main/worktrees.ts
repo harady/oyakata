@@ -16,7 +16,7 @@
 
 import { execFileHidden } from '../shared/hiddenChild'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { access, copyFile, mkdir, readFile, realpath, rm } from 'node:fs/promises'
+import { access, copyFile, mkdir, opendir, readFile, realpath, rm, rmdir } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, isNetworkPath, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
 import type { WorkLocation, WorkLocationPlan, CreateWorktreeResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
@@ -765,8 +765,19 @@ const NAMED_FILES = 200
  */
 export async function worktreeState(root: string, path: string, branch: string): Promise<WorktreeState> {
   const state: WorktreeState = { changes: [], ignored: [], unmerged: null }
-  // Files left of one git has let go of are not looked at (git would read the main folder there).
-  if (existsSync(path) && (await registered(root, path)) !== false) {
+  const exists = existsSync(path)
+  if (exists && (await registered(root, path)) === false) {
+    // Git would report the parent repository here. Name what is actually left, including ignored files.
+    try {
+      for await (const entry of await opendir(path)) {
+        state.changes.push(entry.name + (entry.isDirectory() ? '/' : ''))
+        if (state.changes.length >= NAMED_FILES) break
+      }
+    } catch {
+      // An unreadable folder must never get partial consent. Only an empty folder can go without it.
+      state.changes = []
+    }
+  } else if (exists) {
     const status = await git(path, ['status', '--porcelain', '-z', '--ignored'], 30_000)
     const entries = status.out.split('\0')
     for (let i = 0; i < entries.length; i++) {
@@ -993,12 +1004,14 @@ async function removeWorktreeNow(root: string, path: string, branch: string, opt
     const removed = await removeByGit(root, path, options.discardChanges === true)
     if (!removed.ok) return removed
   }
-  // Left behind by git, now or an earlier time: what git had begun to delete (having found it
-  // clean, or been told to) goes. Still in use, it is said so, and the branch is kept for the next try.
+  // A file can arrive after the last check, even in a folder Git has already released.
+  // Without confirmation, let the filesystem remove only an empty folder.
   if (existsSync(path) && (await registered(root, path)) === false) {
     try {
-      await deleteFolder(path, 5, 500)
+      if (options.discardChanges === true) await deleteFolder(path, 5, 500)
+      else await rmdir(path)
     } catch (e) {
+      if (!options.discardChanges && (e as NodeJS.ErrnoException).code === 'ENOTEMPTY') return { ok: false, reason: 'changes' }
       if (e instanceof LinkHeld) return { ok: false, reason: 'link', error: e.path }
       return { ok: false, reason: 'error', error: `Some of its files are in use: ${e instanceof Error ? e.message : String(e)}` }
     }
