@@ -49,6 +49,7 @@ test('the side panel can show a session its own folder and the trusted ones of i
 test('a message about another folder says which, and one about the agent’s own does not', () => {
   assert.equal(aboutFolder({ cwd: '/work/web' }, '/work/web', 'Fix it'), 'Fix it')
   assert.equal(aboutFolder({ cwd: '/work/web/src' }, '/work/web', 'Fix it'), 'Fix it')
+  assert.equal(aboutFolder({ cwd: '/work' }, '/work/api', 'Fix it'), 'This is about the folder "/work/api".\n\nFix it', 'a repository in its folder: the files are named from there')
   assert.equal(aboutFolder({ cwd: '/work/web' }, '/work/api', 'Fix it'), 'This is about the folder "/work/api".\n\nFix it')
 })
 

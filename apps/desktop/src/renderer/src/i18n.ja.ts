@@ -1198,6 +1198,8 @@ export const ja: Readonly<Record<string, string>> = {
   "Its conversation then goes on from where it was. If the agent cannot find it there, it stops; New conversation in this session, in the tab’s right-click menu, starts a new one.":
     'そのとき会話は続きから再開します。エージェントが会話を見つけられないときは止まるので、タブを右クリックして［このセッションで新しい会話］から始めてください。',
   'Choose the folder…': 'フォルダーを選択…',
+  '{folder} is in no git repository, so it gets no worktree. Start in one of its repositories instead. To use the others too, first add them to that one in Settings > Repository preferences > Other folders.': '{folder} は git のリポジトリではないので、ワークツリーを作れません。中のリポジトリのどれかで始めてください。ほかのリポジトリも一緒に使うときは、先に「設定 > リポジトリごとの設定 > ほかのフォルダー」で、始めるリポジトリに追加します。',
+  'Start in this repository': 'このリポジトリで始める',
   'A worktree needs a folder in a git repository': 'ワークツリーは、git のリポジトリのフォルダーでだけ使えます',
   'Creating a worktree…': 'ワークツリーを作成中…',
   'New worktrees': '新規ワークツリー',

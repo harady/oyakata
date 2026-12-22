@@ -352,6 +352,7 @@ const api: OyakataApi = {
   gitMissing: () => ipcRenderer.invoke('git:missing'),
   gitHead: (folder) => ipcRenderer.invoke('folder:head', folder),
   missingFolders: (folders) => ipcRenderer.invoke('folder:missing', folders),
+  repositoriesInside: (folders) => ipcRenderer.invoke('changes:repositories', folders),
   branchChanges: (folder, scope, comparison) => ipcRenderer.invoke('changes:list', folder, scope, comparison),
   comparisonBranches: (folder) => ipcRenderer.invoke('changes:branches', folder),
   checkoutBranches: (folder) => ipcRenderer.invoke('changes:checkout-branches', folder),
