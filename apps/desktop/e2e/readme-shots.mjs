@@ -1,4 +1,4 @@
-// Takes the picture at the top of the README (docs/images/workbench.png) from a build of the app,
+// Takes the README's picture of a workbench (docs/images/workbench.png) from a build of the app,
 // with made-up sample data: one workbench per job, the sessions of a job side by side across
 // projects and vendors, one working, one asking for approval and one done.
 //
