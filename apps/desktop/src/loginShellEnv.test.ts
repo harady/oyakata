@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mergePath, parseShellEnv, readShellEnv } from './main/loginShellEnv.ts'
+import { applyShellEnv, mergePath, parseShellEnv, readShellEnv } from './main/loginShellEnv.ts'
 
 const MARK = '_OYAKATA_SHELL_ENV_'
 
@@ -43,4 +43,15 @@ test('a shell that cannot start gives nothing', async () => {
 test('the shell’s folders come first, then the others, each once', () => {
   assert.equal(mergePath('/opt/homebrew/bin:/usr/bin:/bin', '/usr/bin:/bin:/usr/sbin:/sbin'), '/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin')
   assert.equal(mergePath('/a::/b', undefined), '/a:/b')
+})
+
+test('a PATH read again brings the version managers\' values with it, as the first reading does', () => {
+  const target: Record<string, string | undefined> = { PATH: '/usr/bin', __MISE_DIFF: 'old', FNM_MULTISHELL_PATH: '/old' }
+  applyShellEnv({ PATH: '/opt/new/bin:/usr/bin', __MISE_DIFF: 'new', FNM_MULTISHELL_PATH: '/new' }, target)
+  assert.equal(target.PATH, '/opt/new/bin:/usr/bin')
+  assert.equal(target.__MISE_DIFF, 'new')
+  assert.equal(target.FNM_MULTISHELL_PATH, '/new')
+  // No PATH in the reading: nothing is touched.
+  applyShellEnv({ __MISE_DIFF: 'x' }, target)
+  assert.equal(target.__MISE_DIFF, 'new')
 })

@@ -71,7 +71,7 @@ export type SetupStep = 'install' | 'sign-in' | 'update'
  */
 export function setupLine(vendor: VendorId, step: SetupStep, platform: string, command: string): string | null {
   const { install, signIn } = vendorById(vendor)
-  if (step === 'install') return install ? (platform === 'win32' ? install.windows : install.others) : null
+  if (step === 'install') return (platform === 'win32' ? install?.windows : install?.others) ?? null
   if (step === 'update') return offersUpdate(vendor) && command && !/[\x00-\x1f\x7f]/.test(command) ? `${command} update` : null
   return signInCommand(vendor, command) ?? (signIn ? command : null)
 }

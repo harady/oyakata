@@ -151,6 +151,42 @@ try {
   const stopped = await app.until((m) => m.t === 'status' && m.status === 'waiting' && app.got.indexOf(m) > statusesBefore, 'waiting after the interrupt')
   check('a stopped turn makes it waiting, not failed', !!stopped)
 
+  // Started twice under one ID (the app had given up waiting for the first, say): only the last runs.
+  const waits = ['-e', "console.log('here ' + process.pid); setInterval(() => {}, 1000)"]
+  const runs = (p) => {
+    try {
+      process.kill(p, 0)
+      return true
+    } catch {
+      return false
+    }
+  }
+  const twice = []
+  for (const rid of [21, 22]) {
+    app.send({ t: 'spawn', rid, id: 's_twice', kind: 'pipe', spawn: { file: process.execPath, args: waits, cwd: dataDir, env, cols: 0, rows: 0 } })
+    twice.push((await app.until((m) => m.t === 'spawned' && m.rid === rid, 'spawned'))?.pid)
+  }
+  check('started again under its ID, a session’s last process ends', !!(await app.until((m) => m.t === 'exit' && m.id === 's_twice' && m.pid === twice[0], 'its exit')) && !runs(twice[0]))
+  check('and the new one runs, its output passed on', !!(await app.until((m) => m.t === 'data' && m.pid === twice[1] && m.data.includes('here ' + twice[1]), 'its output')) && runs(twice[1]))
+  app.send({ t: 'kill', id: 's_twice' })
+  check('and ends when asked', !!(await app.until((m) => m.t === 'exit' && m.pid === twice[1], 'its exit')))
+
+  // The same with both asked for at once, the first not started yet as the second is taken: the one
+  // asked for last is the one that runs, a terminal or a pipe.
+  let rid = 30
+  for (const [first, last] of [['pipe', 'terminal'], ['terminal', 'pipe'], ['pipe', 'pipe']]) {
+    const id = `s_${first}_${last}`
+    const [one, two] = [++rid, ++rid]
+    const ask = (rid, kind) => JSON.stringify({ t: 'spawn', rid, id, kind, spawn: { file: process.execPath, args: waits, cwd: dataDir, env, cols: 80, rows: 24 } }) + '\n'
+    app.socket.write(ask(one, first) + ask(two, last))
+    const answers = [await app.until((m) => m.t === 'spawned' && m.rid === one, 'the first answer'), await app.until((m) => m.t === 'spawned' && m.rid === two, 'the last answer')]
+    const printedBy = (pid) => app.got.some((m) => m.t === 'data' && m.pid === pid && m.data.includes('here'))
+    check(`asked for at once, a ${first} then a ${last}: the last runs`, answers[1]?.ok === true && !!(await app.until(() => printedBy(answers[1].pid), 'its output')) && runs(answers[1].pid), JSON.stringify(answers))
+    check('and the first does not', answers[0]?.ok === false || !!(await app.until((m) => m.t === 'exit' && m.pid === answers[0]?.pid, 'its exit')), JSON.stringify(answers))
+    app.send({ t: 'kill', id })
+    check('ended when asked, none is left', !!(await app.until((m) => m.t === 'exit' && m.pid === answers[1]?.pid, 'its exit')) && !answers.some((a) => a?.pid && runs(a.pid)))
+  }
+
   // The app goes, asking the host to stay; one that comes again takes the pipe up.
   app.send({ t: 'keep', forMs: 60_000 })
   app.socket.end()

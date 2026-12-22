@@ -11,8 +11,14 @@ test('each of the four agents has an installer for Windows and for elsewhere', (
 
 test('no command to type holds a line break, which would run it', () => {
   for (const { install } of VENDORS) {
-    if (install) assert.doesNotMatch(install.windows + install.others, /[\r\n]/)
+    if (install) assert.doesNotMatch((install.windows ?? '') + (install.others ?? ''), /[\r\n]/)
   }
+})
+
+test('an agent with an installer for one system only offers it there', () => {
+  assert.equal(setupLine('goose', 'install', 'win32', 'goose'), null)
+  assert.match(setupLine('goose', 'install', 'linux', 'goose') ?? '', /^curl .*download_cli\.sh \| bash$/)
+  assert.match(setupLine('copilot', 'install', 'win32', 'copilot') ?? '', /^winget install /)
 })
 
 test('sign-in starts the command the agent is set to run', () => {

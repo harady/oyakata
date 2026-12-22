@@ -5,6 +5,7 @@ import {
   activeWorkbench,
   type AgentChild,
   githubWorkItem,
+  hidesBotsSection,
   hidesDetachedWorktrees,
   projectFolder,
   repositoryPreference,
@@ -76,7 +77,8 @@ import { ScheduledTaskLinks } from './scheduled'
 import { BotFace, botStopText, useBotWakes } from './bots'
 import { resetTimeText } from './usageLimit'
 import { SubagentDialog } from './subagentDialog'
-import { ArrowIcon, AttentionBadge, AttentionDot, ClockIcon, ListIcon, MutedIcon, PinIcon, ProjectMark, PlusIcon, PullRequestBadge, StatusBadge, WindowIcon } from './badges'
+import type { RepositoryPullRequest } from './appHooks/usePullRequests'
+import { ArrowIcon, AttentionBadge, AttentionDot, ClockIcon, ListIcon, MutedIcon, PinIcon, ProjectMark, PlusIcon, PullRequestBadge, PullRequestsBadge, StatusBadge, WindowIcon } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
 import { askToRemove, showsChat } from './appHelpers'
 import { DRAG_TYPE } from './appTypes'
@@ -145,7 +147,11 @@ function SidebarLists(props: {
   /** Its checks (CI), when read. */
   checksOf: (session: Session) => readonly PullRequestCheck[] | undefined
   /** Puts a message asking its agent to fix the failing checks in its box: why it could not be, or null. */
-  onFixChecks: (session: Session) => Promise<string | null>
+  /** For a session that works in several repositories: the pull request in each (see usePullRequests). */
+  pullRequestsOf: (session: Session) => RepositoryPullRequest[]
+  checksAt: (root: string, number: number) => readonly PullRequestCheck[] | undefined
+  /** `of`: the one of another repository than the session's own. */
+  onFixChecks: (session: Session, of?: RepositoryPullRequest) => Promise<string | null>
   /** Whether auto-fix is on for a session, and turning it on or off. */
   autoFixOn: (session: Session) => boolean
   onToggleAutoFix: (session: Session) => void
@@ -218,6 +224,7 @@ function SidebarLists(props: {
   const [botMenu, setBotMenu] = useState<{ botId: string; x: number; y: number; from: HTMLElement } | null>(null)
   const closeBotMenu = useCallback(() => setBotMenu(null), [])
   const menuBot = botMenu ? props.bots.find((b) => b.id === botMenu.botId) : undefined
+  const menuBotHome = menuBot ? props.state.sessions.find((s) => s.id === menuBot.homeSessionId) : undefined
   const [showScheduledTasks, setShowScheduledTasks] = useState(false)
   const allItems = useItems()
   const openItems = allItems.filter((i) => !isClosed(i)).length
@@ -739,8 +746,8 @@ function SidebarLists(props: {
           onClose={() => setReadingChild(null)} />
       )}
 
-      {/* Bots: sessions that keep a role and a memory. Shown once there is one. */}
-      {props.bots.length > 0 && (
+      {/* Bots: sessions that keep a role and a memory. Shown with none made too, so there is a way in; hidden in the settings, or from its menu, for someone who has no use for them. */}
+      {(props.bots.length > 0 || !hidesBotsSection(props.state.settings)) && (
         <section className="side-section bots" aria-label={t('Bots')}>
           <div className="section-head">
             <button className="section-toggle" aria-expanded={!isFolded('section:bots')} onClick={() => toggleFolded('section:bots')}>
@@ -750,7 +757,15 @@ function SidebarLists(props: {
             </button>
             <button className="head-action" title={t('New bot')} aria-label={t('New bot')} onClick={props.onNewBot}><PlusIcon /></button>
           </div>
-          {!isFolded('section:bots') && (
+          {!isFolded('section:bots') && !props.bots.length && (
+            <div className="bots-empty">
+              <button type="button" className="bots-new" onClick={props.onNewBot}><PlusIcon /> {t('New bot')}</button>
+              <p>{t('A session that keeps its role and what it learns from one conversation to the next.')}</p>
+              <button type="button" className="link-button" onClick={() => props.update((s) => updateSettings(s, { hideBotsSection: true }))}
+                title={t('Turn it back on in Settings, under General.')}>{t('Hide this group')}</button>
+            </div>
+          )}
+          {!isFolded('section:bots') && props.bots.length > 0 && (
             <ul className="workbench-list bot-list">
               {props.bots.map((b) => {
                 const w = props.state.workbenches.find((x) => x.id === b.workbenchId)
@@ -779,6 +794,19 @@ function SidebarLists(props: {
                         {work.length ? (open ? '⌄' : '›') : ''}
                       </button>
                       <button className="workbench bot" data-bot-id={b.id}
+                        draggable={!!home && !home.archived}
+                        onDragStart={(e) => {
+                          // Its conversation is dragged as any session is: onto a pane of any workbench.
+                          if (!home) return
+                          e.dataTransfer.setData(DRAG_TYPE, home.id)
+                          e.dataTransfer.effectAllowed = 'move'
+                          draggedSessions.current = [home.id]
+                          props.onDragStart(home.id)
+                        }}
+                        onDragEnd={() => {
+                          endNestDrag()
+                          props.onDragEnd()
+                        }}
                         aria-current={w && w.id === props.state.activeWorkbenchId ? 'true' : undefined}
                         title={props.elsewhere.has(b.workbenchId) ? t('Open in another window. Click to go to it.') : t('Click to open its conversation')}
                         aria-keyshortcuts="Shift+F10 ContextMenu"
@@ -1227,8 +1255,17 @@ function SidebarLists(props: {
                             >
                               <AgentMark vendor={s.vendor} size={14} />
                               <span className="s-title">{s.title}</span>
-                              <PullRequestBadge pr={props.pullRequestOf(s)} />
-                              {props.pullRequestOf(s) && <ChecksMark root={s.worktree?.root} pr={props.pullRequestOf(s)!} checks={props.checksOf(s)} onFix={() => props.onFixChecks(s)} />}
+                              {s.worktree?.others?.length ? (
+                                <>
+                                  <PullRequestsBadge of={props.pullRequestsOf(s)} />
+                                  {props.pullRequestsOf(s).map((o) => o.pr && <ChecksMark key={o.root} root={o.root} pr={o.pr} checks={props.checksAt(o.root, o.pr.number)} onFix={() => props.onFixChecks(s, o)} />)}
+                                </>
+                              ) : (
+                                <>
+                                  <PullRequestBadge pr={props.pullRequestOf(s)} />
+                                  {props.pullRequestOf(s) && <ChecksMark root={s.worktree?.root} pr={props.pullRequestOf(s)!} checks={props.checksOf(s)} onFix={() => props.onFixChecks(s)} />}
+                                </>
+                              )}
                               {s.pinned && <PinIcon />}
                               {shownInWorkbenches.length > 0 && (
                                 <span className="wb-dots">
@@ -1398,6 +1435,7 @@ function SidebarLists(props: {
           target={{ tab: null, x: botMenu.x, y: botMenu.y, from: botMenu.from }}
           label={menuBot.name}
           actions={[
+            ...(menuBotHome && !menuBotHome.archived ? [{ label: t('Show in this workbench'), run: () => props.onShow(menuBotHome.id) }] : []),
             { label: t('New conversation'), run: () => props.onNewBotConversation(menuBot.id) },
             { label: t('Bot settings…'), run: () => props.onBotSettings(menuBot.id) },
             // Past its wakes for today: ten more, for today only.
@@ -1460,6 +1498,7 @@ function SidebarLists(props: {
           session={menuSession}
           onSplit={() => props.onShow(menuSession.id, true)}
           pullRequest={props.pullRequestOf(menuSession)}
+          otherPullRequests={props.pullRequestsOf(menuSession).slice(1)}
           onPullRequestActivity={(root, pr) => setPrActivity({ root, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onPullRequestState={props.onPullRequestState}
           onPullRequestLand={(kind, root, branch, pr) => setPrLand({ kind, root, branch, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}

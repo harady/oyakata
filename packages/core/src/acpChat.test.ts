@@ -30,6 +30,25 @@ test('a turn becomes the chat’s items: the user’s message, the tool call wit
   assert.equal(chat.open, null)
 })
 
+test('tool output and the final status can arrive in separate updates', () => {
+  const line = (fields: object) => JSON.stringify({
+    jsonrpc: '2.0', method: 'session/update',
+    params: { sessionId: 's-1', update: { sessionUpdate: 'tool_call_update', toolCallId: 'call_1', ...fields } },
+  })
+  const output = (text: string) => line({ content: [{ type: 'content', content: { type: 'text', text } }] })
+  const running = follow(NEW_ACP_CHAT, [TURN[1]!, output('first'), output('latest'), line({ title: 'Updated' })])
+  const tool = (chat: AcpChat) => chat.items.find((i) => i.kind === 'tool')!
+  assert.equal(tool(running).result, undefined)
+  for (const status of ['completed', 'failed']) {
+    const done = follow(running, [line({ status })])
+    assert.equal(tool(done).result, 'latest')
+    assert.equal(!!tool(done).isError, status === 'failed')
+    assert.equal(tool(follow(done, [output('final')])).result, 'final')
+  }
+  assert.equal(tool(follow(running, [TURN[3]!])).result, 'Command exited with code 0.')
+  assert.equal(tool(follow(running, [line({ status: 'completed', content: [] })])).result, '')
+})
+
 test('a replayed history shows the user’s words and the replies, each in its chunks', () => {
   const replay = [
     '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"Hel"}}}}',

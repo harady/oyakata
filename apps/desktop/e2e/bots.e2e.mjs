@@ -108,13 +108,20 @@ try {
   const page = await app.firstWindow()
   await page.waitForSelector('.sidebar-list', { timeout: 40_000 })
   const bots = page.locator('.side-section.bots')
-  check('with no bot, there is no Bots group', (await bots.count()) === 0)
+  check('with no bot, the Bots group is there with a way to make one', (await bots.count()) === 1 && await bots.locator('.bots-new', { hasText: 'New bot' }).isVisible())
 
-  // Made from the New session page.
-  await page.locator('.side-new').click()
-  await page.locator('.new-page button.new-bot', { hasText: 'Create a bot' }).click()
+  // Made from the group's own line.
+  await bots.locator('.bots-new').click()
   const dialog = page.locator('dialog.create-bot')
   await dialog.waitFor()
+  // A template fills in the name and the role, and picking none takes back what it wrote.
+  await dialog.locator('.template-chip').click()
+  await dialog.locator('.options-menu .mi-label', { hasText: 'Docs keeper' }).click()
+  check('a template fills in the name and role', await until(async () => (await dialog.getByLabel('Name').inputValue()) === 'Docs keeper' && /documentation true/.test(await dialog.getByLabel('Role').inputValue())))
+  await captureWindow(app, join(shotsDir, 'bots-template.png'))
+  await dialog.locator('.template-chip').click()
+  await dialog.locator('.options-menu .mi-label', { hasText: 'Nothing' }).click()
+  check('choosing none takes back what the template wrote', await until(async () => (await dialog.getByLabel('Name').inputValue()) === '' && (await dialog.getByLabel('Role').inputValue()) === ''))
   await dialog.locator('footer button.primary').click()
   check('a bot needs a name', await until(async () => (await dialog.locator('[role="alert"]').innerText().catch(() => '')) === 'Give the bot a name.'))
   await dialog.getByLabel('Name').fill('News')
@@ -306,7 +313,7 @@ try {
   // Its menu: its settings, a new conversation, and removing it.
   const menu = page.locator('.options-menu.tab-menu')
   await row.click({ button: 'right' })
-  check('its row has a menu', await until(async () => (await menu.locator('.menu-item').allInnerTexts()).join('|') === 'New conversation|Bot settings…|Remove bot…'))
+  check('its row has a menu', await until(async () => (await menu.locator('.menu-item').allInnerTexts()).join('|') === 'Show in this workbench|New conversation|Bot settings…|Remove bot…'))
   await menu.getByRole('menuitem', { name: 'Bot settings…' }).click()
   await dialog.waitFor()
   check('its settings show what it has, its agent fixed', (await dialog.getByLabel('Name').inputValue()) === 'News' && (await dialog.getByLabel('Role').inputValue()) === 'Read the news every morning.' && (await dialog.locator('.bot-picks .agent-chip').isDisabled()))
@@ -356,7 +363,7 @@ try {
   check('with Main removed, only the bot\'s workbench is left', await until(async () => (await workbenchNames()).length === 0), JSON.stringify(await workbenchNames()))
   await bots.locator('button.workbench.bot', { hasText: 'Tester' }).click({ button: 'right' })
   await menu.getByRole('menuitem', { name: 'Remove bot…' }).click()
-  check('removing that bot leaves a workbench of the usual kind', await until(async () => (await bots.count()) === 0 && JSON.stringify(await workbenchNames()) === '["Main"]'), JSON.stringify(await workbenchNames()))
+  check('removing that bot leaves a workbench of the usual kind', await until(async () => (await bots.locator('ul.bot-list').count()) === 0 && JSON.stringify(await workbenchNames()) === '["Main"]'), JSON.stringify(await workbenchNames()))
 } finally {
   await app.close().catch(() => {})
 }

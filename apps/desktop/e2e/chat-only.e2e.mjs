@@ -1537,38 +1537,54 @@ try {
     createServer((_req, res) => {
       writeFileSync('visited', process.env.PREVIEW_LABEL + ':' + process.argv[2])
       res.end('Project preview')
-    }).listen(port, '127.0.0.1', () => writeFileSync('port', String(port)))
+    }).listen(port, '127.0.0.1', () => writeFileSync(process.argv[2] === 'api' ? 'api.json' : 'app.json', JSON.stringify({ port, pid: process.pid })))
   `)
   const launchContents = '// Project preview\n' + JSON.stringify({
     version: '0.0.1',
     configurations: [{
       name: 'Sample app', runtimeExecutable: 'npm', runtimeArgs: ['run', 'dev', '--', 'two words'],
       cwd: 'sample app', port: previewServer.address().port, autoPort: true, env: { PREVIEW_LABEL: 'example' },
+    }, {
+      name: 'Sample API', program: 'serve.mjs', args: ['api'],
+      cwd: 'sample app', port: previewServer.address().port, autoPort: true,
     }],
   })
   writeFileSync(launchFile, launchContents)
-  await chatTab.click({ button: 'right' })
-  await page.locator('.tab-menu').getByRole('menuitem', { name: 'Copy', exact: true }).waitFor({ timeout: 3000 }).catch(() => {})
-  await page.locator('.tab-menu').getByRole('menuitem', { name: 'Terminal', exact: true }).hover()
-  await page.locator('.tab-menu').getByText('Quick commands…', { exact: true }).click()
-  const startProjectPreview = commands.getByRole('button', { name: 'Start project preview Sample app' })
-  await startProjectPreview.waitFor()
-  check('the project preview is listed without running it', !existsSync(join(appFolder, 'port')))
-  await startProjectPreview.click()
-  const portFile = join(appFolder, 'port')
-  if (!(await until(() => existsSync(portFile)))) throw new Error('The project preview did not listen')
-  const port = Number(readFileSync(portFile, 'utf8'))
-  check('a project preview uses an available port instead of the occupied one', port > 0 && port !== previewServer.address().port, port)
-  await chatTab.click()
-  await localPreviews.getByText('http://localhost:' + port, { exact: true }).waitFor()
+  const startProjectPreview = async (name, file) => {
+    await chatTab.click({ button: 'right' })
+    await page.locator('.tab-menu').getByRole('menuitem', { name: 'Terminal', exact: true }).hover()
+    await page.locator('.tab-menu').getByText('Quick commands…', { exact: true }).click()
+    const start = commands.getByRole('button', { name: 'Start project preview ' + name, exact: true })
+    await start.waitFor()
+    const info = join(appFolder, file)
+    check(name + ' is listed without running it', !existsSync(info))
+    await start.click()
+    const read = () => JSON.parse(readFileSync(info, 'utf8'))
+    if (!(await until(() => read().port > 0))) throw new Error(name + ' did not listen')
+    const { port, pid } = read()
+    check(name + ' uses an available port instead of the occupied one', port !== previewServer.address().port, port)
+    await chatTab.click()
+    const row = localPreviews.locator('.chat-command-preview').filter({ hasText: name })
+    await row.getByText('http://localhost:' + port, { exact: true }).waitFor()
+    return { port, pid, row }
+  }
+  const site = await startProjectPreview('Sample app', 'app.json')
   await localPreviews.getByRole('button', { name: 'Open in browser' }).click()
   const visited = join(appFolder, 'visited')
   check('the browser opens the assigned port and the launch uses the project folder, arguments and environment', await until(() =>
     existsSync(visited) && readFileSync(visited, 'utf8') === 'example:two words'))
   await chatTab.click()
+  const api = await startProjectPreview('Sample API', 'api.json')
+  const readPreview = async (url) => (await fetch(url, { signal: AbortSignal.timeout(2000) })).text()
+  check('both project previews are listed on distinct ports', site.port !== api.port && await site.row.isVisible() && await api.row.isVisible())
+  await captureWindow(app, join(shotsDir, 'chat-project-previews.png'))
   await localPreviews.getByRole('button', { name: 'Stop preview Sample app' }).click()
-  check('stopping the project preview removes its card and terminal', await until(async () =>
-    !(await localPreviews.count()) && !(await page.locator('.pane .tab-title').filter({ hasText: /^Sample app$/ }).count())))
+  check('stopping one project preview removes only its server, card and terminal', await until(async () =>
+    !pidIsRunning(site.pid) && !(await site.row.count()) && !(await page.locator('.pane .tab-title').filter({ hasText: /^Sample app$/ }).count()) &&
+    await api.row.isVisible() && await readPreview('http://127.0.0.1:' + api.port) === 'Project preview'))
+  await localPreviews.getByRole('button', { name: 'Stop preview Sample API' }).click()
+  check('stopping the last project preview removes the list and leaves the original listener alone', await until(async () =>
+    !pidIsRunning(api.pid) && !(await localPreviews.count()) && await readPreview(previewUrl) === 'Local preview'))
   check('running a project preview leaves the launch file intact', readFileSync(launchFile, 'utf8') === launchContents)
 
   const previewRepo = join(userData, 'preview repository')
@@ -1584,10 +1600,10 @@ try {
   mkdirSync(join(previewCheckout, '.claude'))
   const previewSubfolder = join(previewCheckout, 'nested')
   mkdirSync(previewSubfolder)
-  writeFileSync(join(previewCheckout, '.claude', 'launch.json'), launchContents)
+  writeFileSync(join(previewCheckout, '.claude', 'launch.json'), launchContents.replace('Sample app', 'Checkout app'))
   const checkoutPreviews = await page.evaluate((folder) => window.oyakata.projectPreviews(folder), previewSubfolder)
   check('a linked checkout uses its own launch configuration even from a subfolder',
-    checkoutPreviews.entries.length === 1 && checkoutPreviews.entries[0].name === 'Sample app')
+    checkoutPreviews.entries.length === 2 && checkoutPreviews.entries[0].name === 'Checkout app' && checkoutPreviews.entries[1].name === 'Sample API')
   await turnEnded()
 
   const sessionId = 's_chat'

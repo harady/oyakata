@@ -57,9 +57,15 @@ export function reduceAcpChat(chat: AcpChat, update: AcpUpdate): AcpChat {
       const was = at >= 0 ? (chat.items[at] as ChatTool) : null
       const name = update.kind ? (TOOL_NAMES[update.kind] ?? 'Tool') : (was?.name ?? 'Tool')
       const summary = update.title ?? update.paths?.[0] ?? was?.summary ?? ''
-      const tool: ChatTool = { ...was, kind: 'tool', id: update.toolCallId, name, summary }
+      // Output and status can arrive separately. A result would mark a running tool as done.
+      const tool: ChatTool & { pendingText?: string } = { ...was, kind: 'tool', id: update.toolCallId, name, summary }
+      if (update.text !== undefined) {
+        if (tool.result === undefined) tool.pendingText = clip(update.text)
+        else tool.result = clip(update.text)
+      }
       if (update.status === 'completed' || update.status === 'failed') {
-        tool.result = clip(update.text ?? was?.result ?? '')
+        tool.result ??= tool.pendingText ?? ''
+        delete tool.pendingText
         // It ended after all. Anything less said of a stopped call (a new title) leaves it stopped.
         delete tool.stopped
         if (update.status === 'failed') tool.isError = true

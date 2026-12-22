@@ -151,7 +151,10 @@ test('Goose: how it starts, how it asks, and what it says when no provider is se
   assert.equal(acpCarriesPermission('goose', 'plan'), false)
   assert.equal(acpCarriesPermission('goose', 'bypassPermissions'), true)
   assert.equal(signInCommand('goose', 'goose'), 'goose configure')
-  assert.match(acpSetupWords('goose', 'Failed to resolve provider and model: GOOSE_PROVIDER not found') ?? '', /goose configure in a terminal/)
+  assert.equal(acpSetupWords('goose', 'Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER'), 'Goose has no model provider set up. Run goose configure in a terminal, then try again.')
+  // Ordinary errors that mention a provider or a model are left as they are.
+  assert.equal(acpSetupWords('goose', 'The model is overloaded, try again later'), undefined)
+  assert.equal(acpSetupWords('goose', 'Rate limit exceeded for provider openai'), undefined)
   assert.equal(acpSetupWords('goose', 'The folder is not there'), undefined)
   assert.equal(acpSetupWords('opencode', 'No model'), undefined)
 })

@@ -47,7 +47,8 @@ writeFileSync(join(cwd, 'white.png'), Buffer.concat([
 ]))
 const messages = [
   { role: 'user', text: 'Show a section' },
-  { role: 'assistant', text: '[Cursor target](target.md#L40C4) and [Listen to the clip](voice.wav) and [Large picture](white.png)' },
+  { role: 'assistant', text: '[Cursor target](target.md#L40C4) and [Listen to the clip](voice.wav) and [Large picture](white.png) and [Play the clip](clip.webm)' },
+  { role: 'assistant', text: `A video the agent made: ![Demo clip](clip.webm)\n\nBy its full path: ![Same clip](${join(cwd, 'clip.webm').replaceAll('\\', '/')})\n\nAs a file address: ![Third clip](file:///${join(cwd, 'clip.webm').replaceAll('\\', '/').replace(/^\//, '')})\n\nA link, not an image: [Linked clip](file:///${join(cwd, 'clip.webm').replaceAll('\\', '/').replace(/^\//, '')})\n\nNot there: ![Gone clip](gone.webm)` },
 ]
 writeFileSync(join(logs, id + '.jsonl'), messages.map(({ role, text }, i) => JSON.stringify({
   type: role, uuid: 'r' + i, sessionId: id, cwd, message: { role, content: [{ type: 'text', text }] },
@@ -98,6 +99,49 @@ try {
     return Math.abs(line.getBoundingClientRect().top - actual.top) <= 2 &&
       Math.abs(range.getBoundingClientRect().left - actual.left) <= 2
   }
+  // A video the agent made plays in its reply: its first frame and controls, never by itself.
+  await page.waitForFunction(() => [...document.querySelectorAll('.md .chat-video video')].filter((v) => v.videoWidth === 160).length === 3, undefined, { timeout: 20_000 })
+  const clips = await page.locator('.md .chat-video video').evaluateAll((vs) => vs.map((v) => ({ paused: v.paused, autoplay: v.autoplay, controls: v.controls, height: v.getBoundingClientRect().height, src: v.src.slice(0, 20), label: v.getAttribute('aria-label') })))
+  assert.deepEqual(clips.map((c) => [c.paused, c.autoplay, c.controls, c.height <= 320, c.src, c.label]), [['Demo clip', 'Same clip', 'Third clip'].map((label) => [true, false, true, true, 'oyakata-media://play', label])].flat(), JSON.stringify(clips))
+  assert.equal(await page.locator('.md .chat-video-failed', { hasText: 'Gone clip' }).count(), 1)
+  assert.equal(await page.locator('.md a[href^="file:"]').count(), 0, 'a file address in a link is dropped as before, not kept as a raw address')
+  await page.locator('.md .chat-video video').first().click({ button: 'right' })
+  const clipMenu = page.locator('.link-menu')
+  await clipMenu.waitFor()
+  assert.ok(await clipMenu.getByText('Copy path').count(), 'right-click on a video offers its path')
+  await page.keyboard.press('Escape')
+  await clipMenu.waitFor({ state: 'detached' })
+  console.log('PASS a video in a reply plays in place: its first frame, controls, no autoplay, a missing file says so, and right-click gives its path')
+  // A paused frame can be marked and sent: the picture opens to be marked, and the message names the video and the time.
+  const markFrame = page.locator('.md .chat-video-mark').first()
+  assert.ok(await markFrame.isEnabled(), 'a paused video offers Annotate')
+  // Seeking to a later time: Annotate waits for the frame there, and the note names that time.
+  await page.locator('.md .chat-video video').first().evaluate((v) => { v.currentTime = 0.5 })
+  await page.waitForFunction(() => { const v = document.querySelector('.md .chat-video video'); return v && !v.seeking && Math.abs(v.currentTime - 0.5) < 0.01 && !document.querySelector('.md .chat-video-mark').disabled })
+  await markFrame.click()
+  const frameViewer = page.getByRole('dialog', { name: 'clip.webm' })
+  await frameViewer.waitFor({ timeout: 10_000 })
+  await frameViewer.getByRole('button', { name: 'Annotate', exact: true }).click()
+  const frameImage = await frameViewer.locator('.image-viewer-canvas img').boundingBox()
+  await page.mouse.click(frameImage.x + frameImage.width * 0.4, frameImage.y + frameImage.height * 0.4)
+  await page.keyboard.type('this bar is the wrong colour')
+  await frameViewer.getByRole('button', { name: 'Add to message' }).click()
+  await frameViewer.waitFor({ state: 'detached', timeout: 5_000 })
+  const frameDraft = await page.locator('.composer-box textarea').inputValue()
+  assert.match(frameDraft, /the frame of .*clip\.webm at 0:00\.5 /, frameDraft)
+  assert.ok(frameDraft.includes('1. this bar is the wrong colour'), frameDraft)
+  await page.locator('.composer-attachments img').first().waitFor({ timeout: 5_000 })
+  console.log('PASS a paused frame of a video is marked and goes to the message box with the video and the time')
+  // The player over the app, opened from the chat's link, sends its frame to that chat.
+  await page.locator('.md .file-link', { hasText: 'Play the clip' }).click()
+  const overlay = page.getByRole('dialog', { name: 'clip.webm' })
+  await overlay.waitFor()
+  const overlayMark = overlay.getByRole('button', { name: 'Annotate', exact: true })
+  await page.waitForFunction(() => { const b = [...document.querySelectorAll('.media-viewer button')].find((x) => x.textContent === 'Annotate'); return b && !b.disabled }, undefined, { timeout: 10_000 })
+  await overlayMark.click()
+  await page.getByRole('dialog', { name: 'clip.webm' }).locator('.image-viewer-canvas img').waitFor({ timeout: 10_000 })
+  await page.keyboard.press('Escape')
+  console.log('PASS the player over the app offers Annotate for a chat file link, and the frame opens to be marked')
   const openNormally = async () => {
     await page.keyboard.press(command('Control+p'))
     const palette = page.locator('.quick-open')
@@ -225,6 +269,7 @@ try {
   await page.locator('.file-tree .file-row[data-path="clip.webm"]').click()
   await page.waitForFunction(() => document.querySelector('.media-viewer video')?.videoWidth === 160)
   const video = page.locator('.media-viewer video')
+  assert.equal(await page.locator('.media-viewer button', { hasText: 'Annotate' }).count(), 0, 'a file opened outside a chat has no chat to send marks to')
   await video.evaluate(async (player) => { player.muted = true; await player.play() })
   await page.waitForFunction(() => document.querySelector('.media-viewer video')?.currentTime > 0)
   await captureWindow(app, join(shots, 'media-player.png'))
