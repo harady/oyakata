@@ -86,7 +86,7 @@ try {
   await menu.locator('.menu-item', { hasText: 'Effort' }).first().hover()
   const effortRow = page.locator('.options-menu.submenu .menu-item', { hasText: 'Default' }).first()
   await effortRow.waitFor({ timeout: 10_000 })
-  check('the default effort follows', (await effortRow.innerText()).includes('Default (High)'), await effortRow.innerText())
+  check('the default effort follows', (await effortRow.innerText()).includes('Default (high)'), await effortRow.innerText())
   await page.keyboard.press('Escape')
 } finally {
   await app.close().catch(() => {})
