@@ -176,7 +176,7 @@ try {
   await captureWindow(app, join(shotsDir, 'bot-wakes-limit.png'))
   await newsRow.click({ button: 'right' })
   const menu = page.locator('.options-menu.tab-menu')
-  check('its menu offers ten more wakes today', await until(async () => (await menu.locator('.menu-item').allInnerTexts()).join('|') === 'New conversation|Bot settings…|Allow 10 more wakes today|Remove bot…'), (await menu.locator('.menu-item').allInnerTexts()).join('|'))
+  check('its menu offers ten more wakes today', await until(async () => (await menu.locator('.menu-item').allInnerTexts()).join('|') === 'Show in this workbench|New conversation|Bot settings…|Allow 10 more wakes today|Remove bot…'), (await menu.locator('.menu-item').allInnerTexts()).join('|'))
   await menu.getByRole('menuitem', { name: 'Allow 10 more wakes today' }).click()
   check('ten more allowed today, it is given what was kept', await until(() => heard(workId).length === 2 && heard(workId)[1].includes('Third.'), 30_000), JSON.stringify(heard(workId)))
   check('in the same work conversation', (await botNow()).workSessionId === workId)
