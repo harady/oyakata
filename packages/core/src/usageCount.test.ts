@@ -12,6 +12,7 @@ import {
   usageFolderLabel,
   usageCostUsd,
   usageModelName,
+  type UsageConversation,
   type UsageRequest,
 } from './usageCount.ts'
 
@@ -144,9 +145,9 @@ test('the breakdown by session: a session is one row, the biggest cost first, a 
 })
 
 test('the breakdown by project folder and by model', () => {
-  const conversations = [
-    { vendor: 'claude' as const, id: 'a', cwd: '/work/api', models: { 'claude-opus-5-5': out(1_000_000), 'claude-opus-5-5@fast': out(1_000_000) } },
-    { vendor: 'codex' as const, id: 'b', cwd: '/work/api', models: { 'gpt-6.2-sol': out(1_000_000) } },
+  const conversations: UsageConversation[] = [
+    { vendor: 'claude', id: 'a', cwd: '/work/api', models: { 'claude-opus-5-5': out(1_000_000), 'claude-opus-5-5@fast': out(1_000_000) } },
+    { vendor: 'codex', id: 'b', cwd: '/work/api', models: { 'gpt-6.2-sol': out(1_000_000) } },
   ]
   assert.deepEqual(usageBreakdown(conversations, 'project').rows.map((r) => [r.label, r.costUsd]), [['api', 20 + 40 + 10]])
   assert.deepEqual(usageBreakdown(conversations, 'model').rows.map((r) => [r.label, r.costUsd]), [['claude-opus-5-5', 60], ['gpt-6.2-sol', 10]])
