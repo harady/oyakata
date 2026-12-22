@@ -1177,6 +1177,7 @@ export function Composer(props: {
           // The agents that take a picture (the others are not offered one from a phone).
           <PhotoButton
             disabled={!running || attachments.length >= MOBILE_MAX_PHOTOS}
+            files={phoneCan('files')}
             onPick={props.onAddFiles}
           />
         )}

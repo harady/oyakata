@@ -17,7 +17,11 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { dirname, extname, join, normalize, relative } from 'node:path'
 import {
   MOBILE_PAIR_MS,
+  MOBILE_FILE_BYTES,
   MOBILE_PHOTO_BYTES,
+  isImageFile,
+  mobileFileName,
+  mobileFileProblem,
   isMobileTerminalLine,
   mobileDeviceName,
   renamedMobileDevice,
@@ -47,7 +51,7 @@ import {
 } from '@oyakata/core'
 import type { MobileDevice, MobilePairing, MobileStatus, TailscaleState } from '../shared/api'
 import { readJsonKeepingUnreadable, renameSyncInTime } from './fileInPlace.ts'
-import { pastedImageExtension, saveAttachment } from './attachments.ts'
+import { pastedImageExtension, saveAttachment, saveFileAttachment } from './attachments.ts'
 
 interface Device {
   id: string
@@ -155,19 +159,19 @@ let pageDir = ''
 /** Where the app keeps its data (a photo from a phone is saved with the pasted images there). */
 let dataDir = ''
 /** Photos a phone sent, not yet put in a message: the file the app saved, by the id the phone was given. */
-const photos = new Map<string, { path: string; at: number }>()
+const photos = new Map<string, { path: string; at: number; image: boolean }>()
 const PHOTOS_KEPT = 32
 const PHOTO_KEPT_MS = 60 * 60_000
 
 /** The photos a phone's message names: the files the app saved, or null when one is gone. They stay until the message is sent. */
-function findPhotos(ids: readonly string[]): { path: string; image: true }[] | null {
+function findPhotos(ids: readonly string[]): { path: string; image: boolean }[] | null {
   const now = Date.now()
   for (const [id, p] of photos) if (now - p.at > PHOTO_KEPT_MS) photos.delete(id)
-  const found: { path: string; image: true }[] = []
+  const found: { path: string; image: boolean }[] = []
   for (const id of ids) {
     const p = photos.get(id)
     if (!p) return null
-    found.push({ path: p.path, image: true })
+    found.push({ path: p.path, image: p.image })
   }
   return found
 }
@@ -638,8 +642,23 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const path = dataDir ? saveAttachment(dataDir, new Uint8Array(data), body?.mime) : null
     if (!path) return send(res, 400, { error: 'Not a picture the app takes.' })
     const id = randomBytes(12).toString('base64url')
-    photos.set(id, { path, at: Date.now() })
+    photos.set(id, { path, at: Date.now(), image: true })
     // The oldest go first when there are too many.
+    for (const old of [...photos.keys()].slice(0, Math.max(0, photos.size - PHOTOS_KEPT))) photos.delete(old)
+    return send(res, 200, { ok: true, id })
+  }
+  if (req.method === 'POST' && url === '/api/file') {
+    // A file the phone sends (see MOBILE_FILE_BYTES), kept beside the pasted images under a name made safe and
+    // never run or opened; named in a message by an id like a photo, and never by a path.
+    const body = (await bodyFrom(device, req, 1024 * 1024)) as { name?: unknown; data?: unknown } | null
+    const data = typeof body?.data === 'string' ? Buffer.from(body.data, 'base64') : null
+    if (!data || typeof body?.name !== 'string' || mobileFileProblem(body.name, data.byteLength) === 'type') return send(res, 400, { error: 'Not a file the app takes.' })
+    if (data.byteLength > MOBILE_FILE_BYTES) return send(res, 413, { error: 'The file is too big.' })
+    const name = mobileFileName(body.name)
+    const path = dataDir ? saveFileAttachment(dataDir, new Uint8Array(data), name, MOBILE_FILE_BYTES) : null
+    if (!path) return send(res, 400, { error: 'Not a file the app takes.' })
+    const id = randomBytes(12).toString('base64url')
+    photos.set(id, { path, at: Date.now(), image: isImageFile(name) })
     for (const old of [...photos.keys()].slice(0, Math.max(0, photos.size - PHOTOS_KEPT))) photos.delete(old)
     return send(res, 200, { ok: true, id })
   }

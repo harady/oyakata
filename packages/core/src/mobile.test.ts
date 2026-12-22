@@ -10,6 +10,9 @@ import {
   parseMobileAct,
   parseMobileAnswer,
   mobileSnapshot,
+  mobileFileName,
+  mobileFileProblem,
+  MOBILE_FILE_BYTES,
   mobileStartFolder,
   PHONE_FEATURES,
   PHONE_SAYS,
@@ -211,4 +214,20 @@ test('a phone is sent the items done for the person with the start of how each e
   const many = mobileItemsDone(Array.from({ length: MOBILE_DONE_LISTED + 3 }, (_, i) => item(i + 1)))
   assert.equal(many.done.length, MOBILE_DONE_LISTED)
   assert.deepEqual(many.rest, [1, 2, 3].map((i) => ({ n: MOBILE_DONE_LISTED + i, at: MOBILE_DONE_LISTED + i })))
+})
+
+test('a file from a phone gets a safe name, and is refused when it is too big or runs when opened', () => {
+  assert.equal(mobileFileName('report.pdf'), 'report.pdf')
+  assert.equal(mobileFileName('../../etc/passwd'), 'passwd')
+  assert.equal(mobileFileName('C:\\Users\\me\\notes.txt'), 'notes.txt')
+  assert.equal(mobileFileName('a:b*c?.txt'), 'a_b_c_.txt')
+  assert.equal(mobileFileName('.hidden'), 'hidden')
+  assert.equal(mobileFileName('...'), 'file')
+  assert.equal(mobileFileName(42), 'file')
+  assert.ok(mobileFileName(`${'x'.repeat(300)}.csv`).length <= 84)
+  assert.equal(mobileFileProblem('data.csv', 1000), null)
+  assert.equal(mobileFileProblem('data.csv', MOBILE_FILE_BYTES + 1), 'big')
+  assert.equal(mobileFileProblem('Setup.EXE', 10), 'type')
+  assert.equal(mobileFileProblem('run.cmd', 10), 'type')
+  assert.equal(mobileFileProblem(undefined, 10), 'type')
 })

@@ -95,6 +95,29 @@ export const MOBILE_MAX_PHOTOS = 4
  */
 export const MOBILE_PHOTO_BYTES = 640 * 1024
 
+/**
+ * A file from a phone is the same size at most (it goes in one frame too, and is not shrunk), and counts
+ * with the photos toward MOBILE_MAX_PHOTOS in a message. Types a double press runs are not taken.
+ */
+export const MOBILE_FILE_BYTES = MOBILE_PHOTO_BYTES
+const MOBILE_FILE_REFUSED = /\.(exe|msi|scr|com|pif|lnk|bat|cmd)$/i
+
+/** A file's name from a phone, safe to keep on the computer: no folders, no control or reserved characters, not hidden, not long. */
+export function mobileFileName(name: unknown): string {
+  const last = (typeof name === 'string' ? name : '').split(/[\\/]/).pop() ?? ''
+  const cleaned = last.replace(/[\p{Cc}<>:"|?*]+/gu, '_').replace(/^[.\s]+|[.\s]+$/g, '')
+  const dot = cleaned.lastIndexOf('.')
+  const ext = dot > 0 && cleaned.length - dot <= 12 ? cleaned.slice(dot) : ''
+  const stem = (ext ? cleaned.slice(0, dot) : cleaned).slice(0, 80)
+  return stem ? stem + ext : 'file'
+}
+
+/** Why a file cannot be sent from a phone, or null when it can: too big, or a kind that runs when opened. */
+export function mobileFileProblem(name: unknown, size: number): 'big' | 'type' | null {
+  if (typeof name !== 'string' || MOBILE_FILE_REFUSED.test(mobileFileName(name))) return 'type'
+  return size > MOBILE_FILE_BYTES ? 'big' : null
+}
+
 /** A phone's act as it came, checked (a message of at most 100,000 characters, at most 200 keys); null when it is not one. */
 export function parseMobileAct(raw: unknown): MobileAct | null {
   const a = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
@@ -221,7 +244,7 @@ export function mobileItemAsks(items: readonly Item[], titleOf: (sessionId: stri
  * of different versions as a rule when a relay serves the page: add a name here with each new thing
  * a page asks for, and have the page offer it only where phoneFeatures has it.
  */
-export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done', 'agent-presence'] as const
+export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done', 'agent-presence', 'files'] as const
 
 /** Only the computer adds Enter. A paste must not carry another Enter or a terminal key. */
 export function isMobileTerminalLine(text: unknown): text is string {
