@@ -450,9 +450,22 @@ export function addSession(
   return { state: updateLayout(withSession, state.activeWorkbenchId, (l) => placeSession(l, session.id)), session }
 }
 
-/** Vendors a conversation can be handed from: those whose conversation file the chat view reads. */
-export function canHandOffFrom(vendor: VendorId): boolean {
-  return hasChatView(vendor)
+/**
+ * Sessions whose conversation can be handed on: those whose conversation file the app reads (Claude
+ * Code's, Codex's, Grok Build's, Antigravity's), and chats run over ACP, whose conversation the app
+ * builds itself as it runs.
+ */
+export function canHandOffFrom(session: Pick<Session, 'vendor' | 'chatOnly'>): boolean {
+  return hasChatView(session.vendor) || vendorSupports(session.vendor, 'read') || usesAcp(session)
+}
+
+/**
+ * Whether the conversation can be found now: by its ID, which a session has once its agent started
+ * it. Never as the folder's latest, which may be another's (Antigravity's CLI in a terminal tells
+ * none, so it is not handed on from there).
+ */
+export function canHandOffNow(session: Session): boolean {
+  return !session.draft && canHandOffFrom(session) && !!session.vendorSessionId
 }
 
 /**
@@ -467,7 +480,7 @@ export function handOffSession(
   id: string = newId('s'),
 ): { state: AppState; session: Session } | null {
   const from = state.sessions.find((s) => s.id === fromSessionId)
-  if (!from || toVendor === 'shell' || !canHandOffFrom(from.vendor)) return null
+  if (!from || toVendor === 'shell' || !canHandOffFrom(from)) return null
   const session: Session = {
     id,
     vendor: toVendor,

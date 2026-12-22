@@ -1341,6 +1341,10 @@ export function App() {
       // first, so the new session is opened with everything it needs.
       await waitForTurnEnd(terminals.statusOf, session.id)
       const text = await buildHandoff(session)
+      if (text === null) {
+        window.alert(t('The conversation of "{title}" cannot be read now, so it was not handed off.', { title: session.title }))
+        return
+      }
       const id = newId('s')
       update((s) => handOffSession(s, session.id, vendor, id)?.state ?? s)
       terminals.sendWhenReady(id, text, undefined, { vendor, attachments: [], source: 'composer' })

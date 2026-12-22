@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addSession, applyCodexThreadNames, createInitialState, handOffSession, handoffPrompt, parseHandoff, panesOf, activeWorkbench, tabsOf, type ChatItem } from './index.ts'
+import { addSession, applyCodexThreadNames, canHandOffNow, createInitialState, handOffSession, handoffPrompt, parseHandoff, panesOf, pastTurnItems, activeWorkbench, tabsOf, type ChatItem, type Session } from './index.ts'
 
 const items: ChatItem[] = [
   { kind: 'user', id: 'u1', text: 'Add dark mode to the settings page', images: [] },
@@ -56,8 +56,23 @@ test('handing off opens the other vendor in the same folder, in a tab after the 
   assert.deepEqual(tabsOf(panes[0]!), [one.session.id, done.session.id])
   assert.equal(panes[0]!.sessionId, done.session.id)
   assert.equal(handOffSession(one.state, one.session.id, 'shell'), null)
-  const grok = addSession(one.state, { vendor: 'grok', cwd: '/w' })
-  assert.equal(handOffSession(grok.state, grok.session.id, 'claude'), null, 'Grok has no readable conversation yet')
+  const opencode = addSession(one.state, { vendor: 'opencode', cwd: '/w', view: 'terminal' })
+  assert.equal(handOffSession(opencode.state, opencode.session.id, 'claude'), null, 'an agent in a terminal whose conversation the app cannot read')
+})
+
+test('a conversation is handed on from any agent whose conversation the app reads or runs as a chat', () => {
+  const s = (vendor: string, extra: Partial<Session> = {}) => ({ id: 's_a', title: 'A', vendor, cwd: '/w', createdAt: 0, ...extra }) as Session
+  const id = { vendorSessionId: '11111111-2222-4333-8444-555555555555' }
+  assert.deepEqual(['claude', 'codex', 'grok'].map((v) => [canHandOffNow(s(v)), canHandOffNow(s(v, id))]), [[false, true], [false, true], [false, true]], 'found by its ID once started')
+  assert.deepEqual([canHandOffNow(s('antigravity')), canHandOffNow(s('antigravity', id))], [false, true], 'never as its folder\'s latest, which may be another')
+  assert.equal(canHandOffNow(s('opencode', id)), false, 'OpenCode in a terminal keeps no conversation the app reads')
+  assert.equal(canHandOffNow(s('opencode', { ...id, chatOnly: true })), true, 'its chat, run over ACP, is built by the app')
+  assert.equal(canHandOffNow(s('claude', { ...id, draft: true })), false)
+})
+
+test('turns read from a file that keeps only what was said are items a brief is written from', () => {
+  const items = pastTurnItems([{ who: 'user', text: 'Cache the avatars' }, { who: 'agent', text: 'Done.' }])
+  assert.match(handoffPrompt({ from: 'Antigravity', items, cwd: '/w' }), /User: Cache the avatars\nAntigravity: Done\./)
 })
 
 test('handing off fills an empty pane rather than adding a tab', () => {
