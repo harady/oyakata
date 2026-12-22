@@ -117,6 +117,21 @@ export function NewSessionPage(props: {
       findExtrasAgain()
     }
   }
+  // Chosen though not installed, and installed in a terminal meanwhile: coming back to the window
+  // looks again (not more than every ten seconds), as the note's Check again does.
+  const checkAgainRef = useRef(checkAgain)
+  checkAgainRef.current = checkAgain
+  const lastFocusCheck = useRef(0)
+  useEffect(() => {
+    if (!missing) return
+    const onFocus = () => {
+      if (Date.now() - lastFocusCheck.current < 10_000) return
+      lastFocusCheck.current = Date.now()
+      void checkAgainRef.current()
+    }
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [missing])
   // As it was left, when another tab was shown in its place meanwhile.
   const [left] = useState(() => keptNewSession(session.id))
   const [text, setTextShown] = useState(() => newSessionText(session.id) ?? attempt?.message ?? '')

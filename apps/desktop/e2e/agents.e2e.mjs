@@ -96,6 +96,11 @@ try {
   if (!(await aider.isVisible())) await others.locator('summary').click()
   await aider.getByRole('button').click()
   check('an agent with an official install line offers Install and its Setup guide', await next.getByRole('button', { name: 'Install' }).waitFor({ timeout: 20000 }).then(() => true, () => false) && (await next.getByRole('link', { name: 'Setup guide' }).isVisible()))
+  // Installed in a terminal meanwhile: coming back to the window clears the note, with no click on Check again.
+  writeFileSync(join(bin, 'oyakata-aider-standin.cmd'), '@echo off\r\n')
+  writeFileSync(join(bin, 'oyakata-aider-standin'), '#!/bin/sh\n', { mode: 0o755 })
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  check('coming back to the window finds it installed since, the choice kept', await next.getByText('is not installed here.').waitFor({ state: 'detached', timeout: 20000 }).then(() => true, () => false) && (await agents.getByRole('radio', { name: /Aider/, checked: true }).count()) === 1)
   await copilot.click()
 
   // Started, it runs in a terminal and is given the first message.
