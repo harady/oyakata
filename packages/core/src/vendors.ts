@@ -113,7 +113,7 @@ export const VENDORS: readonly Vendor[] = [
     install: { windows: 'winget install charmbracelet.crush', others: 'npm install -g @charmland/crush' } },
   { id: 'cline', label: 'Cline', command: 'cline', extra: true, setupUrl: 'https://github.com/cline/cline',
     install: { windows: 'npm install -g cline', others: 'npm install -g cline' } },
-  { id: 'droid', label: 'Droid', command: 'droid', extra: true, setupUrl: 'https://github.com/Factory-AI/factory',
+  { id: 'droid', label: 'Droid', command: 'droid', extra: true, experimentalChat: true, signIn: 'droid', setupUrl: 'https://github.com/Factory-AI/factory',
     install: { windows: 'irm https://app.factory.ai/cli/windows | iex', others: 'curl -fsSL https://app.factory.ai/cli | sh' } },
   { id: 'kiro', label: 'Kiro', command: 'kiro-cli chat --tui', extra: true, setupUrl: 'https://kiro.dev/docs/getting-started/installation/',
     install: { others: 'curl -fsSL https://cli.kiro.dev/install | bash' } },

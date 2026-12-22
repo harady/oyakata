@@ -90,6 +90,14 @@ test('Auggie keeps the chat ID across restarts without sharing it with a termina
   assert.deepEqual(planLaunch(session('auggie'), NEW), { command: 'auggie', resumed: false })
 })
 
+test('Droid keeps the chat ID across restarts without sharing it with a terminal', () => {
+  const chat = { ...session('droid', ID), chatOnly: true as const }
+  const saved = parseState({ ...createInitialState(), sessions: [chat] })!
+  assert.equal(saved.sessions[0]?.vendorSessionId, ID)
+  assert.equal(continueInTerminal(saved, chat.id), null)
+  assert.deepEqual(planLaunch(session('droid'), NEW), { command: 'droid', resumed: false })
+})
+
 test('Qwen Code keeps the chat ID across restarts without sharing it with a terminal', () => {
   const chat = { ...session('qwen', ID), chatOnly: true as const }
   const saved = parseState({ ...createInitialState(), sessions: [chat] })!

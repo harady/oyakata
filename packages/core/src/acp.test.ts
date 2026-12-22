@@ -147,6 +147,13 @@ test('Auggie: how it starts, with its own updates off, and how to sign in', () =
   assert.match(acpSignInWords('auggie') ?? '', /auggie auth login in a terminal/)
 })
 
+test('Droid: how it starts, with its own updates off, and how to sign in', () => {
+  assert.deepEqual(acpCommandLine('droid', ''), { command: 'droid', args: ['exec', '--output-format', 'acp'], env: { DROID_DISABLE_AUTO_UPDATE: 'true', FACTORY_DROID_AUTO_UPDATE_ENABLED: 'false' } })
+  assert.equal(usesAcp({ vendor: 'droid', chatOnly: true }), true)
+  assert.equal(usesAcp({ vendor: 'droid' }), false)
+  assert.match(acpSignInWords('droid') ?? '', /droid in a terminal/)
+})
+
 test('which agents run over ACP, and how they start', () => {
   assert.deepEqual(acpAgentArgs('copilot', { permission: 'bypassPermissions' }), ['--acp'])
   assert.equal(usesAcp({ vendor: 'copilot', chatOnly: true }), true)

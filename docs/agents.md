@@ -34,7 +34,7 @@ The list is in the order the app shows it (`packages/core/src/vendors.ts`).
 | Aider | `aider` | Terminal only | [Install](https://aider.chat/docs/install.html) |
 | Crush | `crush` | Terminal only | [Repository](https://github.com/charmbracelet/crush) |
 | Cline | `cline` | Terminal only | [CLI overview](https://docs.cline.bot/usage/cli-overview) |
-| Droid | `droid` | Terminal only | [Quickstart](https://docs.factory.com/droid-cli/quickstart) |
+| Droid | `droid` | Chat (Experimental) or terminal | [Quickstart](https://docs.factory.com/droid-cli/quickstart) · sign in with `droid` |
 | Kiro | `kiro-cli chat --tui` | Terminal only | [Setup](https://kiro.dev/docs/cli/setup/) |
 | Auggie | `auggie` | Chat (Experimental) or terminal | [Install](https://docs.augmentcode.com/cli/setup-auggie/install-auggie-cli) · `auggie auth login` |
 | Muse Code | `muse` | Terminal only | [Docs](https://dev.meta.ai/docs/muse-code) |
@@ -56,6 +56,7 @@ Notes:
 - **Cursor CLI** has become Grok Build. For a new install, use Grok Build; this row is for a `cursor-agent` already on this computer.
 - **Kimi Code** replaces the earlier `kimi-cli`; both start with `kimi`. Its chat is experimental. Sign in from a terminal first (`kimi login`); a chat runs [`kimi acp`](https://moonshotai.github.io/kimi-code/en/reference/kimi-acp.html), shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
 - **Auggie**: its chat is experimental. Sign in from a terminal first (`auggie auth login`); a chat runs [`auggie --acp`](https://docs.augmentcode.com/cli/acp/agent) with its own updates off, shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
+- **Droid**: its chat is experimental. Sign in from a terminal first (run `droid`); a chat runs [`droid exec --output-format acp`](https://docs.factory.com/docs/ide-integrations) with its own updates off, shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
 - **Qwen Code.** Sign in from a terminal first (run `qwen`, then `/auth`). A chat runs [`qwen --acp`](https://qwenlm.github.io/qwen-code-docs/en/users/integration-zed), shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
 - **Muse Code.** Another program is also named `muse`. If a different one starts, check which `muse` your path finds first.
 - **Mistral Vibe** runs on Windows, though its makers support Linux and macOS first.
