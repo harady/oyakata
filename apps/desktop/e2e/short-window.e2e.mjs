@@ -289,7 +289,7 @@ for (const language of ['en', 'ja']) {
       await page.keyboard.press(command('Control+Shift+D'))
       await page.locator('.right-side').waitFor({ state: 'detached' })
       // The scheduled page.
-      const scheduled = page.locator('.sidebar').getByRole('button', { name: language === 'ja' ? /予定/ : 'Scheduled' }).first()
+      const scheduled = page.locator('.sidebar').getByRole('button', { name: language === 'ja' ? /スケジュール/ : 'Scheduled' }).first()
       if (await scheduled.count()) { await scheduled.click(); await look('the scheduled page') }
       // Every group of the settings.
       await page.getByRole('button', { name: language === 'ja' ? '設定' : 'Settings' }).first().click()

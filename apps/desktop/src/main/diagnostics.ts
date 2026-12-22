@@ -96,7 +96,7 @@ export async function saveDiagnosticBundle(w: BrowserWindow, from: DiagnosticSou
       type: 'info',
       title: ja ? '診断バンドル' : 'Diagnostic bundle',
       message: ja ? '次の内容を 1 つの zip にまとめて保存します' : 'This is what the zip will contain',
-      detail: `${ja ? 'セッションなどの名前・フォルダの場所・ユーザー名・メール・鍵らしい文字は伏せてあります。どこにも送信しません。' : 'Names, folder paths, the user name, mail addresses and anything like a key are hidden. Nothing is sent.'}\n\n${detail}`,
+      detail: `${ja ? 'セッションなどの名前・フォルダーの場所・ユーザー名・メール・鍵らしい文字は伏せてあります。どこにも送信しません。' : 'Names, folder paths, the user name, mail addresses and anything like a key are hidden. Nothing is sent.'}\n\n${detail}`,
       buttons,
       defaultId: 0,
       cancelId: 2,
