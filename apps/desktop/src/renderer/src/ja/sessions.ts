@@ -137,6 +137,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'Mute tab': 'タブをミュート',
   'Unmute tab': 'タブのミュートを解除',
   'Mute notifications': '通知をミュート',
+  'Project settings': 'プロジェクト設定',
   'Unmute notifications': '通知のミュートを解除',
   'Notifications muted': '通知はミュート中',
   'Fast mode': '高速モード',

@@ -242,11 +242,11 @@ export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (ven
       {!editing && (
         <div className="create-bot-template" role="group" aria-label={t('Start from')}>
           <span className="field-name">{t('Start from')}</span>
-          <ChipMenu className="template-chip" label={template?.name ?? t('Nothing')} title={t('Start from')}>
+          <ChipMenu className="template-chip" label={template?.name ?? t('No template')} title={t('Start from')}>
             {(close) => (
               <MenuList>
                 {[undefined, ...botTemplates()].map((choice, i) => (
-                  <MenuItem key={choice?.id ?? 'none'} label={choice?.name ?? t('Nothing')} digit={i + 1} checked={choice?.id === template?.id}
+                  <MenuItem key={choice?.id ?? 'none'} label={choice?.name ?? t('No template')} digit={i + 1} checked={choice?.id === template?.id}
                     onPick={() => { startFrom(choice); close() }} />
                 ))}
               </MenuList>

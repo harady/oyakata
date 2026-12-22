@@ -162,6 +162,8 @@ function SidebarLists(props: {
   onPullRequestChanged: (root: string, branch: string, was: PullRequest, now: PullRequest) => void
   /** Opens the New session page, with this folder chosen when given (a project's ＋). */
   onNew: (cwd?: string) => void
+  /** Opens the settings at a project's repository preferences. */
+  onProjectSettings: (folder: string) => void
   /** The bots made: listed in a group of their own, their workbenches and conversations out of the other lists. */
   bots: readonly Bot[]
   /**
@@ -1466,6 +1468,7 @@ function SidebarLists(props: {
           actions={[
             { label: t(shelf.pinned.includes(menuProject.key) ? 'Unpin' : 'Pin to the top'), run: () => changeShelf((latest) => setProjectPinned(latest, menuProject.key, !shelf.pinned.includes(menuProject.key))) },
             { label: t(muted(menuProject) ? 'Unmute notifications' : 'Mute notifications'), run: () => toggleMuted(menuProject) },
+            ...(menuProject.detail ? [{ label: t('Project settings'), run: () => props.onProjectSettings(menuProject.detail!) }] : []),
             { label: t('Archive'), run: () => archiveGroup(menuProject) },
           ]}
           onClose={closeProjectMenu}
