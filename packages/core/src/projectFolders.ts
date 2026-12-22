@@ -7,12 +7,27 @@
 
 import type { Session, VendorId } from './index.ts'
 import { cleanProjectFolders } from './repositoryPreferences.ts'
-import { projectPreference, type AppSettings } from './settings.ts'
+import { folderTrustedHere, projectPreference, type AppSettings } from './settings.ts'
 import { isFolderIn, projectFolder } from './worktrees.ts'
 
 /** The other folders of the project a session belongs to, but for those it runs in already. */
 export function otherProjectFolders(settings: AppSettings | undefined, session: Pick<Session, 'cwd' | 'worktree'>): string[] {
   return (projectPreference(settings, projectFolder(session))?.folders ?? []).filter((folder) => !isFolderIn(folder, session.cwd))
+}
+
+/** Every project's other folders that the user trusted: the app shows their files and changes, as it does a session's own. */
+export function trustedProjectFolders(settings: AppSettings | undefined): string[] {
+  return (settings?.repositoryPreferences ?? []).flatMap((project) => project.folders ?? []).filter((folder) => folderTrustedHere(settings, folder))
+}
+
+/** The folders whose files and changes a session's side panel can show: its own, then its project's others. */
+export function viewableFolders(settings: AppSettings | undefined, session: Pick<Session, 'cwd' | 'worktree'>): string[] {
+  return [session.cwd, ...otherProjectFolders(settings, session).filter((folder) => folderTrustedHere(settings, folder))]
+}
+
+/** A message for an agent about files of `folder`, which says where they are when that is not where it works. */
+export function aboutFolder(session: Pick<Session, 'cwd'>, folder: string, message: string): string {
+  return isFolderIn(session.cwd, folder) || isFolderIn(folder, session.cwd) ? message : `This is about the folder ${JSON.stringify(folder)}.\n\n${message}`
 }
 
 /** Why a folder of the project was not given to an agent. */

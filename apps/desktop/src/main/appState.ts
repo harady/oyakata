@@ -29,10 +29,11 @@ export function savedSettings(): AppSettings {
   }
 }
 
-/** The sessions' folders, the only ones whose changes are read (see changes.ts). */
+/** The sessions' folders and their projects' others, the only ones whose changes are read (see changes.ts). */
 export function noteSessionFolders(state: unknown): void {
-  const sessions = (state as { sessions?: unknown } | null)?.sessions
-  if (Array.isArray(sessions)) setSessionFolders(sessions.flatMap((s) => (s && typeof s.cwd === 'string' ? [s.cwd] : [])))
+  const { sessions, settings } = (state ?? {}) as { sessions?: unknown; settings?: unknown }
+  if (!Array.isArray(sessions)) return
+  setSessionFolders([...sessions.flatMap((s) => (s && typeof s.cwd === 'string' ? [s.cwd] : [])), ...trustedProjectFolders(parseSettings(settings))])
 }
 
 /**

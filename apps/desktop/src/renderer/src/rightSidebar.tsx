@@ -3,7 +3,7 @@
 // Opened and closed from the top bar; closed, nothing of it shows and nothing of it runs. Whether
 // it is open, its tab and its width are view preferences of this window, like the left sidebar's.
 
-import { keysForPlatform } from '@oyakata/core'
+import { folderName, keysForPlatform } from '@oyakata/core'
 import { useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react'
 import { ChangesView } from './changes'
 import { FileTree } from './fileTree'
@@ -98,6 +98,9 @@ export function SideToggle() {
  */
 export function RightSidebar(props: {
   folder: string | null
+  /** The folders it can show for this session, when its project has others: the session's own first. */
+  folders?: readonly string[]
+  onFolder?: (folder: string) => void
   busy: boolean
   onOpenFile: (path: string, keep: boolean, position?: FileLinkPosition) => void
   onPreviewHtml: (path: string) => void
@@ -124,9 +127,15 @@ export function RightSidebar(props: {
     <aside className="right-side" aria-label={t('Files, changes and history')}>
       <SideResizer width={sideWidth(s)} />
       <header className="right-side-head">
-        <span className="right-side-folder" title={folder ?? ''}>
-          {name || t('No folder')}
-        </span>
+        {folder && props.folders && props.folders.length > 1 && props.folders.includes(folder) ? (
+          <select className="right-side-folder" aria-label={t('Folder')} title={folder} value={folder} onChange={(e) => props.onFolder?.(e.currentTarget.value)}>
+            {props.folders.map((path) => <option key={path} value={path} title={path}>{folderName(path)}</option>)}
+          </select>
+        ) : (
+          <span className="right-side-folder" title={folder ?? ''}>
+            {name || t('No folder')}
+          </span>
+        )}
         <button className="mini" aria-label={t('Close')} title={t('Close')} onClick={toggleSide}>
           ×
         </button>
