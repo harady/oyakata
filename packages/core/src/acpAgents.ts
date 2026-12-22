@@ -8,6 +8,7 @@ import type { VendorId } from './index.ts'
 import type { AcpSelectOption } from './acp.ts'
 import type { AgentDefaults } from './agentDefaults.ts'
 import { splitAgyModel, type LaunchOptions } from './launch.ts'
+import { vendorById } from './vendors.ts'
 
 /** How each vendor's CLI is started as an ACP agent, with the options chosen for the session. */
 const ACP_COMMANDS: Partial<Record<VendorId, (options?: LaunchOptions) => string[]>> = {
@@ -38,6 +39,44 @@ const ACP_COMMANDS: Partial<Record<VendorId, (options?: LaunchOptions) => string
 /** The arguments after the CLI's own command that start it as an ACP agent; null when it is not run so. */
 export function acpAgentArgs(vendor: VendorId, options?: LaunchOptions): readonly string[] | null {
   return ACP_COMMANDS[vendor]?.(options) ?? null
+}
+
+/**
+ * What an agent's ACP server needs besides arguments after its command, for an agent whose ACP
+ * server is not its terminal command with more words: a program of its own (`vibe-acp`), a command
+ * whose terminal words ACP must not get (`kiro-cli chat --tui` for `kiro-cli acp`), or a variable
+ * that turns it on.
+ */
+export interface AcpStart {
+  /** Run in place of the agent's own command; a command the user set is theirs and kept. */
+  program?: string
+  /** Set for the ACP server only. */
+  env?: Readonly<Record<string, string>>
+}
+
+const ACP_STARTS: Partial<Record<VendorId, AcpStart>> = {}
+
+/** The command line an ACP chat runs: the program, its arguments, and what to add to its environment. */
+export interface AcpCommandLine {
+  command: string
+  args: readonly string[]
+  env: Readonly<Record<string, string>>
+}
+
+/**
+ * How a session's agent is started as an ACP agent, from the command it is run with (the one set in
+ * Settings, or empty for its own); null when it is not run so.
+ */
+export function acpCommandLine(vendor: VendorId, command: string, options?: LaunchOptions): AcpCommandLine | null {
+  const args = acpAgentArgs(vendor, options)
+  return args ? acpCommandLineOf(ACP_STARTS[vendor], vendorById(vendor).command, command, args) : null
+}
+
+/** acpCommandLine for one agent's start: its own command is replaced by its ACP program, one set by the user is not. */
+export function acpCommandLineOf(start: AcpStart | undefined, own: string, command: string, args: readonly string[]): AcpCommandLine {
+  const set = command.trim()
+  const isOwn = !set || set === own
+  return { command: start?.program && isOwn ? start.program : set || own, args, env: { ...start?.env } }
 }
 
 /**
