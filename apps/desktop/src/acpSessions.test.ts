@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { ChatAttachment, ChatEntry } from '@oyakata/core'
+import { setCustomAgents, type ChatAttachment, type ChatEntry } from '@oyakata/core'
 import { acpAskAside, acpCancel, acpChatItems, acpCommandNames, acpEnded, acpSend, acpSetOptions, acpStarted, acpUnwatchPage, acpWatch } from './main/acpSessions.ts'
 import { onApprovals, pendingApprovals } from './main/approvals.ts'
 import type { Terminal } from './main/sessionHost.ts'
@@ -596,3 +596,73 @@ test('an agent that ends in the middle of a turn leaves its last words, for the 
   assert.deepEqual(open.texts(), ['do it'])
   assert.deepEqual(later.texts(), ['do it'])
 })
+
+// An agent added in the settings with a chat command (see CustomAgent).
+const withTalker = (run: () => void) => {
+  setCustomAgents([{ id: 'custom-talker', label: 'Talker', command: 'talker', acp: 'talker acp' }])
+  try {
+    run()
+  } finally {
+    setCustomAgents(undefined)
+  }
+}
+const quiet = { onStatus: () => {}, onCommands: () => {}, onInfo: () => {} }
+
+test('an agent of one’s own that does not load its conversation opens a new one, and is not asked to go on with a turn cut short', () => withTalker(() => {
+  const { terminal, sent } = fakeTerminal()
+  const id = 's_talker_fresh'
+  const opened: string[] = []
+  const feed = acpStarted(id, terminal, { vendor: 'custom-talker', cwd: '/repo', version: '0.1.0', resume: 'talk-old' }, {
+    ...quiet, onSession: (s) => opened.push(s), onFailed: (m) => assert.fail(m),
+  })
+  try {
+    feed(rpc({ id: sent()[0]!.id, result: { protocolVersion: 1, agentCapabilities: {} } }))
+    assert.equal(sent().at(-1)!.method, 'session/new')
+    feed(rpc({ id: sent().at(-1)!.id, result: { sessionId: 'talk-new' } }))
+    assert.deepEqual(opened, ['talk-new'])
+    assert.equal(acpSend(id, 'Go on.', [], 'restart'), false)
+    assert.equal(sent().some((m) => m.method === 'session/prompt'), false)
+    assert.equal(acpSend(id, 'a message of the person', [], 'chat'), true)
+    assert.equal(sent().filter((m) => m.method === 'session/prompt').length, 1)
+  } finally {
+    acpEnded(id, terminal)
+  }
+}))
+
+test('an agent of one’s own that loads its conversation loads it, and goes on with a turn cut short', () => withTalker(() => {
+  const { terminal, sent } = fakeTerminal()
+  const id = 's_talker_load'
+  const feed = acpStarted(id, terminal, { vendor: 'custom-talker', cwd: '/repo', version: '0.1.0', resume: 'talk-old' }, {
+    ...quiet, onSession: () => {}, onFailed: (m) => assert.fail(m),
+  })
+  try {
+    feed(rpc({ id: sent()[0]!.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } }))
+    const load = sent().at(-1)!
+    assert.equal(load.method, 'session/load')
+    feed(rpc({ id: load.id, result: {} }))
+    assert.equal(acpSend(id, 'Go on.', [], 'restart'), true)
+    assert.equal(sent().filter((m) => m.method === 'session/prompt').length, 1)
+  } finally {
+    acpEnded(id, terminal)
+  }
+}))
+
+test('a session the app cannot keep the ID of stops the chat before anything is sent', () => withTalker(() => {
+  for (const sessionId of ['chat/42', '']) {
+    const { terminal, sent } = fakeTerminal()
+    const id = 's_talker_odd'
+    let failure = ''
+    const feed = acpStarted(id, terminal, { vendor: 'custom-talker', cwd: '/repo', version: '0.1.0' }, {
+      ...quiet, onSession: () => assert.fail('kept ' + sessionId), onFailed: (m) => { failure = m },
+    })
+    try {
+      acpSend(id, 'first message', [])
+      feed(rpc({ id: sent()[0]!.id, result: { protocolVersion: 1 } }))
+      feed(rpc({ id: sent().at(-1)!.id, result: { sessionId } }))
+      assert.match(failure, /cannot keep/, sessionId)
+      assert.equal(sent().some((m) => m.method === 'session/prompt'), false, sessionId)
+    } finally {
+      acpEnded(id, terminal)
+    }
+  }
+}))

@@ -65,7 +65,7 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
 )
 const chatCommand = real ?? `node '${fake}'`
 
-const writeState = (customAgents) =>
+const writeState = (customAgents, commands) =>
   writeFileSync(
     join(userData, 'state.json'),
     JSON.stringify({
@@ -74,7 +74,7 @@ const writeState = (customAgents) =>
       sessions: [{ id: 's_talk', vendor: 'custom-talker', cwd: work, title: 'Talker chat', createdAt: 1, view: 'chat', chatOnly: true }],
       workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_talk' } }],
       activeWorkbenchId: 'wb_main',
-      settings: { customAgents },
+      settings: { customAgents, ...(commands ? { commands } : {}) },
     }),
   )
 
@@ -169,6 +169,30 @@ try {
     await page.waitForSelector('.sidebar', { timeout: 40000 })
     await page.waitForTimeout(3000)
     check('without it, the session is not a chat', !saved().sessions.find((s) => s.id === 's_talk')?.chatOnly, JSON.stringify(saved().sessions))
+
+    // Each start button looks for the program it starts: the terminal's, or the chat command's.
+    for (const [terminal, chat, chatHere] of [['oyakata-missing-terminal', chatCommand, true], ['node --version', 'oyakata-missing-chat acp', false]]) {
+      await app.close()
+      // Set as its command in the settings: a test run does not look for an agent's own command.
+      writeState([{ id: 'custom-talker', label: 'Talker', command: 'talker', acp: chat }], { 'custom-talker': terminal })
+      app = await launch()
+      page = await app.firstWindow()
+      await page.waitForSelector('.sidebar', { timeout: 40000 })
+      await page.getByRole('button', { name: 'New session', exact: true }).click()
+      const draft = page.locator('.new-page')
+      await draft.waitFor()
+      const talker = draft.getByRole('radiogroup', { name: 'Agent' }).getByRole('radio', { name: /Talker/ })
+      check(`offered when its ${chatHere ? 'chat' : 'terminal'} program is here`, await talker.waitFor({ timeout: 20000 }).then(() => true, () => false))
+      check('marked experimental', await talker.getByText('Experimental', { exact: true }).isVisible().catch(() => false))
+      await talker.click()
+      await draft.locator('[aria-label="Folder"] .pick-item').first().click()
+      const chatButton = draft.getByRole('button', { name: /Start chat/ })
+      const terminalButton = draft.getByRole('button', { name: /Start in the terminal/ })
+      const enabled = async (b) => b.isEnabled({ timeout: 3000 }).catch(() => false)
+      check(`a chat can start ${chatHere ? 'with only its chat program here' : 'only once its chat program is here'}`, await until(async () => (await enabled(chatButton)) === chatHere, 20000))
+      check(`a terminal can start ${chatHere ? 'only once its terminal program is here' : 'with only its terminal program here'}`, await until(async () => (await enabled(terminalButton)) === !chatHere, 20000))
+      await captureWindow(app, join(shotsDir, `custom-acp-3-start-${chatHere ? 'chat' : 'terminal'}.png`))
+    }
   }
 } finally {
   await app.close().catch(() => {})

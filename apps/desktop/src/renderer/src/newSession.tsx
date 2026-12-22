@@ -36,6 +36,7 @@ import {
   sameAccountFolder,
   type VendorAccount,
   setupLine,
+  acpCommandLine,
 } from '@oyakata/core'
 import { ChipMenu, MenuItem, MenuList, SessionOptionsChips, useAgentCheck, useAgentUpdate } from './agents'
 import { AgentMark, BranchIcon } from './agentMark'
@@ -47,6 +48,9 @@ import { useMissingGitHint } from './gitHead'
 import { currentLanguage, t } from './i18n'
 import { useSendWithModifierEnter } from './sendKeyChoice'
 import { MissingAgentNote, useMissingAgent, missingMessage } from './missingAgent'
+
+/** No lookup: a chat that starts the same program as the terminal is looked for once, as the terminal. */
+const noLookup = async (): Promise<boolean> => false
 import { keepNewSession, keptNewSession, newSessionScratch, newSessionText, saveNewSessionScratch, saveNewSessionText } from './newSessionKept'
 import type { WorktreeList } from '../../shared/api'
 
@@ -90,8 +94,6 @@ export function NewSessionPage(props: {
   const account = session.account?.folder
   const command = props.commandFor(session.vendor)
   const program = useMissingAgent(session.vendor, command)
-  // Only a fresh program lookup can block a start. The sign-in answer may predate installation.
-  const missing = program.missing
   // Each agent's checks asked again and answered, so its row and its next step read the new answer
   // (whichever agent is chosen by then), and the agents asked again and not yet answered.
   const [checkedAgain, setCheckedAgain] = useState<Partial<Record<VendorId, number>>>({})
@@ -127,6 +129,14 @@ export function NewSessionPage(props: {
   const chat = canStartAsChat(session.vendor)
   const primaryView = newSessionView(undefined, session.vendor, props.defaultView(session.vendor))
   const alternateView = primaryView === 'chat' ? 'terminal' : 'chat'
+  // A chat may start another program than the terminal (an agent of one's own with a chat command):
+  // each button looks for the one it starts.
+  const chatCommand = acpCommandLine(session.vendor, command)?.command
+  const ownChat = !!chatCommand && chatCommand !== command
+  const chatProgram = useMissingAgent(session.vendor, chatCommand ?? command, ownChat ? undefined : noLookup)
+  const programFor = (view: SessionView) => (view === 'chat' && ownChat ? chatProgram : program)
+  // Only a fresh program lookup can block a start. The sign-in answer may predate installation.
+  const missing = programFor(primaryView).missing
   const viewLabel = (view: SessionView) => view === 'chat' ? t('Start chat') : t('Start in the terminal')
   const shell = session.vendor === 'shell'
   const [madeScratch, setMadeScratch] = useState(() => newSessionScratch(session.id))
@@ -245,11 +255,11 @@ export function NewSessionPage(props: {
   // A new worktree asked for, and whether the folder is in git still being found out: starting waits.
   const checking = Boolean(session.useWorktree) && repository === undefined
   const start = (view: SessionView) => {
-    if (!ready || starting || attempt?.creating) return
+    if (!folderReady || starting || attempt?.creating) return
     if (checking || (loading && !shell)) return setQueued(view)
     setFailed(null)
     setStarting(true)
-    void program.check().then((absent) => absent ? null : props.onStart(text, view, files, worktree, worktree ? choice : undefined)).then((error) => {
+    void programFor(view).check().then((absent) => absent ? null : props.onStart(text, view, files, worktree, worktree ? choice : undefined)).then((error) => {
       setStarting(false)
       if (error) setFailed(error)
     })
@@ -467,7 +477,8 @@ export function NewSessionPage(props: {
         </div>
         <div className="new-foot">
           {chat ? (
-            <button className="link-button" disabled={!ready || starting} onClick={() => start(alternateView)}>
+            <button className="link-button" disabled={!folderReady || programFor(alternateView).missing || starting}
+              title={programFor(alternateView).missing ? missingMessage(session.vendor) : undefined} onClick={() => start(alternateView)}>
               {viewLabel(alternateView)} <kbd>{keysForPlatform(modifierSends ? 'Ctrl+Alt+↵' : 'Ctrl+↵')}</kbd>
             </button>
           ) : (
@@ -751,20 +762,23 @@ function PullRequestChoice(props: { folder: string | undefined; text: string; on
 }
 
 /**
- * The other well-known agents whose program is here (by the command each starts with), looked
- * for all at once; null until known.
+ * The other well-known agents whose program is here (by the command each starts with, or its chat
+ * command: an agent of one's own may start a chat with another program), looked for all at once;
+ * null until known.
  */
 function useFoundExtras(commandFor: (vendor: VendorId) => string): ReadonlySet<VendorId> | null {
   const extras = allVendors().filter((v) => v.extra)
-  const key = extras.map((v) => commandFor(v.id)).join('\n')
+  const key = [...extras.map((v) => commandFor(v.id)), ...extras.map((v) => acpCommandLine(v.id, commandFor(v.id))?.command ?? '')].join('\n')
   const [found, setFound] = useState<ReadonlySet<VendorId> | null>(null)
   useEffect(() => {
     let live = true
     const commands = key.split('\n')
-    void window.oyakata.findAgents(commands).then((names) => {
+    const listed = allVendors().filter((v) => v.extra)
+    void window.oyakata.findAgents(commands.filter(Boolean)).then((names) => {
       if (!live) return
-      const first = (c: string) => c.trim().split(/\s+/)[0] ?? ''
-      setFound(new Set(allVendors().filter((v) => v.extra).filter((_, i) => names.includes(first(commands[i]!))).map((v) => v.id)))
+      const first = (c: string | undefined) => c?.trim().split(/\s+/)[0] ?? ''
+      const here = (c: string | undefined) => !!first(c) && names.includes(first(c))
+      setFound(new Set(listed.filter((_, i) => here(commands[i]) || here(commands[listed.length + i])).map((v) => v.id)))
     })
     return () => {
       live = false

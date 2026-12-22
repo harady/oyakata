@@ -30,7 +30,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     const acp = kind === 'acp'
     const codex = kind === 'codex'
     if (codex) return codexServerSend(sessionId, text, clean, source)
-    const sent = acp ? acpSend(sessionId, text, clean) : streamSend(sessionId, text, clean)
+    const sent = acp ? acpSend(sessionId, text, clean, source) : streamSend(sessionId, text, clean)
     if (sent && (text.trim() || clean.length)) notePrompt(sessionId, source)
     return sent
   })
