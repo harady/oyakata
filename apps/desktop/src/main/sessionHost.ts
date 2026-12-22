@@ -63,7 +63,13 @@ import { writePieces } from '../shared/pipeMessages'
 
 /** A running terminal, wherever it runs. */
 export interface Terminal {
+  /** Its process, on the machine it runs on. */
   readonly pid: number
+  /**
+   * The machine it runs on, as `wsl:<name>` or `ssh:<name>`, when it is not this computer: its
+   * process is that machine's, and no process here.
+   */
+  readonly machine?: string
   write(data: string): void
   resize(cols: number, rows: number): void
   kill(): void
@@ -164,6 +170,9 @@ class HostedTerminal implements Terminal {
   readonly data = new Listeners<{ data: string; again: boolean; size?: TerminalSize }>()
   readonly exit = new Listeners<TerminalExit>()
   private readonly statuses = new Listeners<TrackedStatus>()
+  get machine(): string | undefined {
+    return this.host.machine ?? undefined
+  }
   private readonly local: StatusTracker | null
   /**
    * What it printed, and its end, until somebody listens: with the app busy, they can come in the
@@ -371,6 +380,15 @@ class HostConnection {
     if (!this.closed) this.socket.write(messageLine(message))
   }
 
+  /**
+   * Whether what it passes on about a session may be taken: any, from this computer's host; from
+   * another machine's, only about a session whose terminal it runs (a hook there, or anything else
+   * there, may not speak for one of this computer's).
+   */
+  private runs(sessionId: unknown): boolean {
+    return !this.machine || (typeof sessionId === 'string' && this.sessions().includes(sessionId))
+  }
+
   /** The sessions whose terminals it runs, taken up or not. */
   sessions(): string[] {
     return [...new Set([...[...this.running.values()].filter((t) => !t.ended).map((t) => t.id), ...this.found.keys()])]
@@ -478,10 +496,10 @@ class HostConnection {
         return
       }
       case 'hook-event':
-        if (m.event && typeof m.event === 'object') hookHandlers?.event(m.event)
+        if (m.event && typeof m.event === 'object' && this.runs(m.event.sessionId)) hookHandlers?.event(m.event)
         return
       case 'status-line':
-        hookHandlers?.statusLine(m.payload, typeof m.sessionId === 'string' ? m.sessionId : '')
+        if (this.runs(m.sessionId)) hookHandlers?.statusLine(m.payload, typeof m.sessionId === 'string' ? m.sessionId : '')
         return
       case 'hook-permission': {
         const rid = m.rid
@@ -491,6 +509,7 @@ class HostConnection {
         this.prompts.set(rid, () => {})
         const held =
           typeof m.sessionId === 'string' &&
+          this.runs(m.sessionId) &&
           !!hookHandlers?.permission(m.sessionId, m.body, answer, (gone) => {
             if (this.prompts.has(rid)) this.prompts.set(rid, gone)
           })
@@ -1075,6 +1094,17 @@ export async function prepareSessionHost(): Promise<string[]> {
 export async function spawnTerminal(id: string, spawn: HostSpawn): Promise<Terminal> {
   const c = await host()
   return c ? c.spawn(id, spawn) : inProcess(spawn)
+}
+
+/**
+ * Starts a terminal, or a process spoken to in JSON lines (`pipe`), in the session host of another
+ * machine, reached already (see connectToMachine). `spawn` is as that machine runs it: its paths,
+ * its programs. Never here instead: a session of that machine runs there or not at all.
+ */
+export function spawnOnMachine(machine: Machine, id: string, spawn: HostSpawn, kind: HostProcessKind = 'terminal'): Promise<Terminal> {
+  const c = machineHosts.get(`${machine.kind}:${machine.name}`)
+  if (!c || c.closed) return Promise.reject(new Error(`The session host on ${machine.name} is not reached`))
+  return c.spawn(id, spawn, kind)
 }
 
 /**
