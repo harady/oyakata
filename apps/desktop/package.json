@@ -19,7 +19,7 @@
     "release:mac:signed": "node scripts/notary-check.cjs && electron-vite build && electron-builder --mac --publish always -c.forceCodeSigning=true",
     "dist:linux": "electron-vite build && electron-builder --linux --publish never",
     "release:linux": "electron-vite build && electron-builder --linux --publish always",
-    "dist:linux:arm64": "electron-vite build && electron-builder --linux AppImage deb rpm --arm64 --publish never",
+    "dist:linux:arm64": "electron-vite build && electron-builder --linux deb rpm --arm64 --publish never",
     "shots": "node ../../scripts/in-turn.mjs shots node e2e/doc-shots.mjs && node ../../scripts/in-turn.mjs shots node e2e/readme-shots.mjs",
     "perf": "node e2e/perf.mjs",
     "perf:big": "node e2e/perf-big.mjs",

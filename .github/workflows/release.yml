@@ -104,7 +104,7 @@ jobs:
             script: release:linux
           # Linux on Arm, built on GitHub's own Arm runner (free for a public repository), so the terminal
           # library is built for it as it is for x64, not cross-built. Its files are named for the
-          # processor (-arm64, -aarch64) and listed in latest-linux-arm64.yml, which an Arm copy reads
+          # processor (-arm64, -aarch64; a .deb and an .rpm, no AppImage: see scripts/linux-start-check.sh) and listed in latest-linux-arm64.yml, which an Arm copy reads
           # by itself (src/main/updateSource.ts), so an x64 copy is never offered one of them.
           - system: linux-arm64
             runner: ubuntu-22.04-arm
