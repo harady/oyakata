@@ -47,7 +47,7 @@ function useViewedMarks(): ViewedMarks {
   return useSyncExternalStore(viewedListeners.subscribe, currentMarks)
 }
 const found = new Map<string, BranchChanges>()
-const listeners = createListeners()
+const readers = new Map<string, Set<() => void>>()
 const looking = new Set<string>()
 /** Asked again while a look was under way: looked at once more when it ends, so nothing is missed. */
 const askedAgain = new Set<string>()
@@ -64,6 +64,8 @@ const LAST_TURN_OPTION = ':last-turn'
  */
 export function refreshChanges(folder: string, unlessWithin = 0, scope: UncommittedScope = 'all'): void {
   const key = `${folder}\0${scope}`
+  const listeners = readers.get(key)
+  if (!listeners) return
   if (unlessWithin && Date.now() - (lookedAt.get(key) ?? 0) < unlessWithin) return
   if (looking.has(key)) {
     askedAgain.add(key)
@@ -76,14 +78,31 @@ export function refreshChanges(folder: string, unlessWithin = 0, scope: Uncommit
     if (askedAgain.delete(key)) refreshChanges(folder, 0, scope)
   }
   void window.oyakata.branchChanges(folder, scope).then((changes) => {
-    found.set(key, changes)
-    listeners.tell()
+    // The last reader may have left and a different view opened while Git was running.
+    if (readers.get(key) === listeners) {
+      found.set(key, changes)
+      for (const notify of listeners) notify()
+    }
     done()
   }, done)
 }
 
 function useChanges(folder: string, scope: UncommittedScope = 'all'): BranchChanges {
-  return useSyncExternalStore(listeners.subscribe, () => found.get(`${folder}\0${scope}`) ?? NONE)
+  const key = `${folder}\0${scope}`
+  const subscribe = useCallback((notify: () => void) => {
+    const listeners = readers.get(key) ?? new Set<() => void>()
+    readers.set(key, listeners)
+    listeners.add(notify)
+    return () => {
+      listeners.delete(notify)
+      if (listeners.size) return
+      readers.delete(key)
+      found.delete(key)
+      lookedAt.delete(key)
+      askedAgain.delete(key)
+    }
+  }, [key])
+  return useSyncExternalStore(subscribe, () => found.get(key) ?? NONE)
 }
 
 /** Looks again when the window comes back, and when `trigger` changes (an agent's turn started or ended). */
