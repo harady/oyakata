@@ -78,6 +78,8 @@ parentPort?.on('message', (message: UsageWorkerRequest) => {
   if (message.type === 'read') {
     file = message.file
     stopped = false
+    // Reading from now on, for whoever asks before the records are even listed: not "nothing was used".
+    progress.reading = true
     reading ??= readAll(message.homes).finally(() => (reading = null))
   } else if (message.type === 'stop') {
     stopped = true

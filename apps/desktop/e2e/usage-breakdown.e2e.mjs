@@ -110,7 +110,7 @@ const openBreakdown = async () => {
   const bar = page.locator('footer.usage-bar')
   await bar.locator('.usage-summary').waitFor()
   await bar.locator('.usage-summary').click()
-  await page.getByRole('dialog', { name: 'Usage' }).getByRole('button', { name: 'Usage by session' }).click()
+  await page.getByRole('dialog', { name: 'Usage', exact: true }).getByRole('button', { name: 'Usage by session' }).click()
   const dialog = page.getByRole('dialog', { name: 'Usage breakdown' })
   await dialog.waitFor()
   // Read once all is read.
@@ -121,7 +121,7 @@ const openBreakdown = async () => {
 try {
   await page.waitForSelector('.pane .xterm-rows')
   let dialog = await openBreakdown()
-  check('the usage panel closes as the breakdown opens', (await page.getByRole('dialog', { name: 'Usage' }).count()) === 0)
+  check('the usage panel closes as the breakdown opens', (await page.getByRole('dialog', { name: 'Usage', exact: true }).count()) === 0)
   let rows = await rowsOf(dialog)
   check(
     'by session: named after its session (its subagent in it), a conversation with none by its folder, one with no price last',
