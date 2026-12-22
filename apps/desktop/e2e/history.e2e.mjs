@@ -504,6 +504,9 @@ try {
   const search2 = side.getByRole('searchbox', { name: 'Search conversations' })
   await search2.fill('Opencode plan')
   const asked = rows.filter({ hasText: 'Opencode plan' })
+  check('OpenCode is not started for History while no session of it was started here', await until(page, async () => (await rows.count()) === 0))
+  writeFileSync(join(userData, 'agents-started.json'), JSON.stringify(['opencode']))
+  await side.getByRole('button', { name: 'Refresh', exact: true }).click()
   check('a conversation OpenCode keeps is listed, asked of OpenCode itself', await until(page, async () => (await asked.count()) === 1))
   await asked.locator('.history-head').press('Shift+F10')
   check('its menu offers nothing that needs a record of it',

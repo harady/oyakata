@@ -95,6 +95,9 @@ export function HistoryView(props: {
         .pastConversations(limit, fresh, vendors)
         .then((l) => n === asked.current && setList(l))
         .finally(() => n === asked.current && setLoading(false))
+        // Then the agents that are asked for theirs, whose answer takes a moment longer.
+        .then(() => window.oyakata.askPastConversations(vendors, fresh))
+        .then((changed) => changed && n === asked.current ? window.oyakata.pastConversations(limit, false, vendors).then((l) => n === asked.current && setList(l)) : false)
     },
     [limit, vendors],
   )
