@@ -404,6 +404,14 @@ try {
     check('what is not a picture is refused', (await photo({ mime: 'text/html', data: png.toString('base64') })).status === 400)
     check('a picture too big for one frame is refused', (await photo({ mime: 'image/png', data: Buffer.alloc(700 * 1024, 1).toString('base64') })).status === 413)
     check('a photo needs the phone’s token', (await ask('/api/photo', { method: 'POST', body: '{}' })).status === 401)
+    // A file that is not a picture goes the same way: an id, a name made safe, nothing run or opened.
+    const file = (body) => ask('/api/file', asPhone(body))
+    const sentFile = JSON.parse((await file({ name: '../../notes.txt', data: Buffer.from('hello').toString('base64') })).body)
+    check('a file is given an id to name it by, not a path', sentFile.ok === true && /^[A-Za-z0-9_-]{16}$/.test(sentFile.id), JSON.stringify(sentFile))
+    check('and is kept under a safe name beside the pasted images', readdirSync(join(userData, 'attachments')).some((n) => /^phone-.*-notes\.txt$/.test(n)), readdirSync(join(userData, 'attachments')).join(','))
+    check('a file that runs when opened is refused', (await file({ name: 'setup.exe', data: Buffer.from('MZ').toString('base64') })).status === 400)
+    check('a file too big for one frame is refused', (await file({ name: 'big.bin', data: Buffer.alloc(700 * 1024, 1).toString('base64') })).status === 413)
+    check('a file needs the phone’s token', (await ask('/api/file', { method: 'POST', body: '{}' })).status === 401)
     const buildId = JSON.parse((await ask('/api/sessions', { headers: { authorization: `Bearer ${phoneToken}` } })).body).sessions.find((x) => x.title === 'Build').id
     const act = (body) => ask('/api/act', asPhone({ session: buildId, act: body }))
     check('a path from a phone is not taken for a photo', (await act({ kind: 'message', text: 'x', photos: ['/etc/passwd'] })).status === 400)
@@ -420,6 +428,14 @@ try {
     await phone.locator('.phone-chat input[type=file]').setInputFiles(Array.from({ length: 5 }, (_, i) => ({ name: `small${i}.png`, mimeType: 'image/png', buffer: Buffer.concat([png, Buffer.from([i])]) })))
     check('at most four go in a message, and it says so', await until(async () => (await phone.locator('.phone-chat .composer-attachments .attachment').count()) === 4 && (await phone.locator('.phone-chat .composer-note').allInnerTexts()).some((t) => t.includes('Up to 4')), 20_000), String(await phone.locator('.phone-chat .composer-attachments .attachment').count()))
     for (let i = 0; i < 4; i++) await phone.locator('.phone-chat .attachment-remove').first().click()
+    // A file that is not a picture goes in the box by the same button; one the computer would refuse says so before it is sent.
+    await phone.locator('.phone-chat input[type=file]').setInputFiles({ name: 'plan.txt', mimeType: 'text/plain', buffer: Buffer.from('a plan') })
+    check('a file that is not a picture goes in the box', await until(async () => (await phone.locator('.phone-chat .composer-attachments .attachment').count()) === 1, 20_000))
+    await phone.locator('.phone-chat .attachment-remove').first().click()
+    await phone.locator('.phone-chat input[type=file]').setInputFiles({ name: 'setup.exe', mimeType: 'application/octet-stream', buffer: Buffer.from('MZ') })
+    check('a kind of file that runs when opened says it is not sent', await until(async () => (await phone.locator('.phone-chat .composer-note').allInnerTexts()).some((t) => t.includes('does not send')), 20_000))
+    await phone.locator('.phone-chat input[type=file]').setInputFiles({ name: 'big.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(700 * 1024, 1) })
+    check('one too big says how much a phone sends', await until(async () => (await phone.locator('.phone-chat .composer-note').allInnerTexts()).some((t) => t.includes('is over 640 KB')), 20_000))
   }
   {
     // "@" lists the session's folder's files, "/" its commands; the computer supplies them, the page filters.
