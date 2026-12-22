@@ -49,7 +49,7 @@ export function PhoneFiles(props: { session: MobileSession }) {
 
   return (
     <>
-      <button type="button" className="phone-changes" onClick={() => {
+      <button type="button" className="phone-files-line" onClick={() => {
         history.pushState({ files: id }, '')
         setTrail([])
         setFile(null)

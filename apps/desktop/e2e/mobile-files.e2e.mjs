@@ -92,7 +92,7 @@ try {
   await phone.locator('.phone-session', { hasText: 'Work folder' }).click()
   await phone.locator('.phone-chat').waitFor()
 
-  const bar = phone.locator('.phone-changes', { hasText: 'Files' })
+  const bar = phone.locator('.phone-files-line')
   check('above the chat, a line opens the files', await until(async () => (await bar.count()) === 1))
   await bar.click()
   const list = phone.getByRole('dialog', { name: 'Files' })
