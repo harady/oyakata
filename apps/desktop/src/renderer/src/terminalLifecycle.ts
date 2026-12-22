@@ -8,6 +8,7 @@ import {
   windowsShellPreset,
   folderTrustedHere,
   FOLDER_NOT_TRUSTED,
+  otherProjectFolders,
   SKIPPING_NOT_ALLOWED,
   terminalHistoryEnd,
   terminalHistoryRoom,
@@ -277,6 +278,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
       vendor: session.vendor,
       cwd: session.cwd,
       command: '',
+      folders: otherProjectFolders(settingsSource(), session),
       cols: d.term.cols,
       rows: d.term.rows,
       adopt: true,
@@ -336,6 +338,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     vendor: session.vendor,
     cwd: session.cwd,
     command: plan.command,
+    folders: otherProjectFolders(settingsSource(), session),
     freshStart: !plan.resumed,
     cols: asked.cols,
     rows: asked.rows,
@@ -408,6 +411,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     vendor: session.vendor,
     cwd: session.cwd,
     command: vendorCommand(settingsSource(), session.vendor),
+    folders: otherProjectFolders(settingsSource(), session),
     cols: 0,
     rows: 0,
     fastMode: session.launch?.fast,
@@ -694,6 +698,8 @@ let inTurnRunning = false
  * (see startTurnFor); the shells, which start quickly, go ahead of them.
  */
 export function startInTurn(sessions: readonly Session[]): void {
+  // Each window comes here as it opens: with no session shown in it, it still hears how they all are.
+  wireIpc()
   void (async () => {
     const runs = await Promise.all(sessions.map((s) => window.oyakata.adoptable(s.id).catch(() => false)))
     const next = sessions.filter((_, i) => !runs[i])

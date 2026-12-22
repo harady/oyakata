@@ -34,7 +34,12 @@ export interface SessionWorktree {
    * deletes the worktree with it, never the branch.
    */
   keepsBranch?: true
+  /** Made with it, under the same name, in the repositories of its project's other folders (see projectFolders.ts). */
+  others?: OtherWorktree[]
 }
+
+/** A worktree made with a session's own, in another repository of its project. */
+export type OtherWorktree = Pick<SessionWorktree, 'root' | 'path' | 'branch'>
 
 // Three words for a name, as `claude --worktree` names one it is not given a name for.
 const ADJECTIVES = 'bright calm clever eager gentle happy keen lively merry nimble proud quick quiet steady swift tidy vivid warm wise brave'.split(' ')
@@ -133,7 +138,7 @@ export function githubWorkItem(value: unknown): { url: string; kind: 'issues' | 
 /** A session's worktree as stored, or undefined when it is not a usable one. */
 export function cleanWorktree(raw: unknown): SessionWorktree | undefined {
   if (!raw || typeof raw !== 'object') return undefined
-  const { root, path, branch, existing, keepsBranch, githubLink, pullRequest } = raw as { root?: unknown; path?: unknown; branch?: unknown; existing?: unknown; keepsBranch?: unknown; githubLink?: unknown; pullRequest?: unknown }
+  const { root, path, branch, existing, keepsBranch, githubLink, pullRequest, others } = raw as { root?: unknown; path?: unknown; branch?: unknown; existing?: unknown; keepsBranch?: unknown; githubLink?: unknown; pullRequest?: unknown; others?: unknown }
   const folder = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 1024 && !/[\0\r\n]/.test(v)
   if (!folder(root) || !folder(path)) return undefined
   // A branch the app made (and may delete) has a plain name. An existing worktree's is only shown:
@@ -147,6 +152,10 @@ export function cleanWorktree(raw: unknown): SessionWorktree | undefined {
   if (typeof pullRequest === 'number' && Number.isInteger(pullRequest) && pullRequest > 0 && pullRequest < 10_000_000) tree.pullRequest = pullRequest
   if (existing === true) tree.existing = true
   else if (keepsBranch === true) tree.keepsBranch = true
+  if (!tree.existing && Array.isArray(others)) {
+    const clean = others.slice(0, 16).map(cleanWorktree).filter((o) => o !== undefined).map((o) => ({ root: o.root, path: o.path, branch: o.branch }))
+    if (clean.length) tree.others = clean
+  }
   return tree
 }
 
@@ -179,6 +188,25 @@ export function worktreeToDelete(sessions: readonly Pick<Session, 'id' | 'cwd' |
 }
 
 /**
+ * All the worktrees that removing `session` deletes with it, its own last: those made with it go
+ * with it, but for one another session works in. None when its own stays.
+ */
+export function worktreesToDelete(sessions: readonly Pick<Session, 'id' | 'cwd' | 'worktree'>[], session: Pick<Session, 'id' | 'cwd' | 'worktree'>): SessionWorktree[] {
+  const tree = worktreeToDelete(sessions, session)
+  if (!tree) return []
+  const others = (tree.others ?? []).filter((o) => !sessions.some((s) => s.id !== session.id && isFolderIn(s.cwd, o.path)))
+  return [...others, tree]
+}
+
+/** `folder`, which is `from` or in it, at the same place in `to`. */
+export function sameFolderIn(folder: string, from: string, to: string): string {
+  const inside = folder.slice(from.replace(/[\\/]+$/, '').length).replace(/^[\\/]+|[\\/]+$/g, '')
+  if (!inside) return to
+  const sep = to.includes('\\') ? '\\' : '/'
+  return `${to.replace(/[\\/]+$/, '')}${sep}${inside.replace(/[\\/]+/g, sep)}`
+}
+
+/**
  * The folder a session belongs to as a project: for one in a worktree, the same folder in the
  * repository's main folder (its root, or the folder of it the session is in), so it is listed
  * with the sessions there; else its own.
@@ -186,9 +214,5 @@ export function worktreeToDelete(sessions: readonly Pick<Session, 'id' | 'cwd' |
 export function projectFolder(session: Pick<Session, 'cwd' | 'worktree'>): string {
   const tree = session.worktree
   if (!tree) return session.cwd
-  if (!isFolderIn(session.cwd, tree.path)) return tree.root
-  const inside = session.cwd.slice(tree.path.replace(/[\\/]+$/, '').length).replace(/^[\\/]+|[\\/]+$/g, '')
-  if (!inside) return tree.root
-  const sep = tree.root.includes('\\') ? '\\' : '/'
-  return `${tree.root.replace(/[\\/]+$/, '')}${sep}${inside.replace(/[\\/]+/g, sep)}`
+  return isFolderIn(session.cwd, tree.path) ? sameFolderIn(session.cwd, tree.path, tree.root) : tree.root
 }

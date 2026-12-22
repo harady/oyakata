@@ -1,8 +1,9 @@
 import type { RefObject } from 'react'
-import { githubWorkItem, type SessionWorktree, type SessionView, worktreeOptions, launchToStartAfterReading, startDraft, updateDraft, rememberAccount, rememberStart, rememberWorktree, pullRequestAsked, type AppState, type Session } from '@oyakata/core'
+import { githubWorkItem, type SessionWorktree, type SessionView, launchToStartAfterReading, startDraft, updateDraft, rememberAccount, rememberStart, rememberWorktree, pullRequestAsked, type AppState, type Session } from '@oyakata/core'
 import * as terminals from '../terminalPool'
 import type { WorktreeChoiceValue, DraftWorktreeAttempt } from '../newSession'
 import { t } from '../i18n'
+import { makeWorktree, worktreeMade } from './newWorktree'
 import { setUpWorktree } from './setUpWorktree'
 import { noteOlderBase } from '../worktreeSetupBar'
 
@@ -42,11 +43,11 @@ export function createDraftStart(ctx: { stateRef: RefObject<AppState | null>; up
       if (worktreeAttempts.get(session.id)?.creating) return null
       const attempt = { message, view, attachments, choice, creating: true }
       keepWorktreeAttempt(session.id, attempt)
-      const made = await window.oyakata.createWorktree(session.cwd, { ...worktreeOptions(stateRef.current?.settings), ...chosen })
+      const made = await makeWorktree(stateRef.current?.settings, session.cwd, { vendor: session.vendor, view }, chosen)
         .catch(() => ({ ok: false, error: 'Could not create the worktree.' } as const))
       // Closing the draft cancels the launch, even if Git has already begun making the checkout.
       if (!stateRef.current?.sessions.some((s) => s.id === session.id && s.draft)) {
-        if (made.ok) void window.oyakata.removeWorktree(made.root, made.path, made.branch, { dropBranch: true })
+        if (made.ok) for (const tree of [made, ...(made.others ?? [])]) void window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { dropBranch: true })
         return null
       }
       if (!made.ok) {
@@ -56,7 +57,7 @@ export function createDraftStart(ctx: { stateRef: RefObject<AppState | null>; up
       }
       keepWorktreeAttempt(session.id)
       if (made.olderBase) noteOlderBase(session.id, made.olderBase)
-      worktree = { cwd: made.cwd, root: made.root, path: made.path, branch: made.branch, ...(made.keepsBranch ? { keepsBranch: true as const } : {}) }
+      worktree = { cwd: made.cwd, ...worktreeMade(made) }
       if (link) worktree.githubLink = link.url
     } else {
       // A folder in a worktree there already: the session keeps which repository and branch it is

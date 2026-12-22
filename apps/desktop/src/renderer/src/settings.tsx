@@ -26,6 +26,7 @@ import {
   type UpdateMode,
   type UpdateChannel,
   archivesFinishedPullRequests,
+  hidesBotsSection,
   hidesDetachedWorktrees,
   notificationDelivery,
   cleanBadgeText,
@@ -115,6 +116,7 @@ import type { AppInfo, MemorySnapshot, ProjectTools, UpdateStatus } from '../../
 import { t, tAt } from './i18n'
 import { McpServers } from './mcpServers'
 import { SettingRow, SwitchRow } from './settingRow'
+import { ProjectFoldersSetting } from './projectFoldersSetting'
 import { PlusIcon } from './badges'
 import { KeepAwakeSetting } from './keepAwake'
 import { PhoneGroup } from './mobileSettings'
@@ -166,6 +168,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'browser-profiles': ['Browser profiles', 'Built-in browser'],
     'browser-data': ['Clear browsing data', 'Built-in browser', 'Cookies', 'Cache', 'Site data', 'Browsing history'],
     'usage-visibility': ['Subscription usage', 'Status bar', ...USAGE_VENDORS.map((vendor) => vendorById(vendor).label)],
+    'show-bots': ['Show Bots in the sidebar', 'Bots'],
     notifications: 'Notifications',
     ...(window.oyakata.platform === 'win32' || window.oyakata.platform === 'darwin' ? { 'open-at-login': ['Open at login', 'Startup'] } : {}),
     'keep-awake': 'Keep computer awake',
@@ -189,7 +192,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'branch-prefix': 'Branch prefix',
     'archive-finished-pull-requests': 'Archive when the pull request is finished',
     'hide-detached-worktrees': 'Hide detached worktrees',
-    'repository-preferences': ['Repository preferences', 'Create worktrees from', 'Sidebar badge'],
+    'repository-preferences': ['Repository preferences', 'Create worktrees from', 'Other folders', 'Sidebar badge'],
     'worktree-setup': 'Setup command for new worktrees',
     'github-budget': 'GitHub API budget',
   },
@@ -446,6 +449,10 @@ function GeneralGroup(props: { settings: AppSettings | undefined; shareUsageCoun
         note={keysForPlatform(t('For JSON, CSS, HTML, JavaScript and TypeScript, with the editor’s own formatters. It formats when you press Ctrl+S or Save; auto save leaves the text as it is.'))}
         checked={props.settings?.editorFormatOnSave === true}
         onChange={(on) => props.update((s) => updateSettings(s, { editorFormatOnSave: on }))} />
+      <SwitchRow {...settingTarget('show-bots')} name={t('Show Bots in the sidebar')}
+        note={t('Shown with no bot made too, so there is a way in. Turn off to hide the group until you make one.')}
+        checked={!hidesBotsSection(props.settings)}
+        onChange={(on) => props.update((s) => updateSettings(s, { hideBotsSection: !on }))} />
       <SettingRow {...settingTarget('usage-visibility')} name={t('Subscription usage')} nameId="usage-visibility-label"
         note={t('Hiding an agent removes it from the bar. Oyakata may still check its usual account’s usage, to keep an active bot within its limit.')}>
         <div className="stepper" role="group" aria-labelledby="usage-visibility-label">
@@ -1024,6 +1031,7 @@ function RepositoryPreferencesSettings(props: { state: AppState; update: Update 
           </select>
         </SettingRow>
       )}
+      <ProjectFoldersSetting state={props.state} folder={folder} update={props.update} />
       <ProjectAgentSettings state={props.state} folder={folder} update={props.update} />
       <SettingRow name={t('Sidebar badge')} htmlFor="sidebar-project-badge">
         <div className="stepper">
@@ -1447,6 +1455,7 @@ function ExtraAgentRow(props: { vendor: VendorId; settings: AppSettings | undefi
         below={<>
           {props.found && <ShownInList vendor={vendor} settings={props.settings} update={props.update} />}
           {props.found && <AgentSessionView vendor={vendor} settings={props.settings} update={props.update} />}
+          {props.onRemove && <ChatCommandField vendor={vendor} settings={props.settings} update={props.update} />}
           <EnvField vendor={vendor} settings={props.settings} update={props.update} />
         </>}>
         <div className="update-row">
@@ -1455,6 +1464,37 @@ function ExtraAgentRow(props: { vendor: VendorId; settings: AppSettings | undefi
         </div>
       </SettingRow>
     </li>
+  )
+}
+
+/**
+ * An agent of the person's own that also speaks the Agent Client Protocol: the command line that
+ * starts it so (`mytool acp`), which lets it open as a chat. Experimental: the app shows only what
+ * the agent says of itself.
+ */
+function ChatCommandField(props: { vendor: VendorId; settings: AppSettings | undefined; update: Update }) {
+  const custom = props.settings?.customAgents ?? []
+  const own = custom.find((a) => a.id === props.vendor)
+  const [draft, setDraft] = useState(own?.acp ?? '')
+  useEffect(() => setDraft(own?.acp ?? ''), [own?.acp])
+  if (!own) return null
+  const save = () => {
+    const acp = draft.trim()
+    if (acp === (own.acp ?? '')) return
+    props.update((s) => updateSettings(s, { customAgents: custom.map((a) => {
+      if (a.id !== own.id) return a
+      const { acp: _old, ...rest } = a
+      return acp ? { ...rest, acp } : rest
+    }) }))
+  }
+  const id = `agent-acp-${props.vendor}`
+  return (
+    <div className="agent-acp">
+      <label htmlFor={id}>{t('Chat command (ACP, experimental)')}</label>
+      <input id={id} value={draft} placeholder={t('For example mytool acp')} spellCheck={false} maxLength={512}
+        onChange={(e) => setDraft(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === 'Enter' && save()} />
+      <p className="hint">{t('For an agent that speaks the Agent Client Protocol: it can then open as a chat. Sign in to it in a terminal first.')}</p>
+    </div>
   )
 }
 

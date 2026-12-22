@@ -39,17 +39,19 @@ export interface ShownImage {
   readAt?: number
   /** The chat it was opened from, which marks on it can be sent to. */
   sessionId?: string
+  /** A frame of a video: the video file and the time in it, in seconds. The marks are sent with them. */
+  frame?: { video: string; at: number }
   /** The chat's images in the order shown, when there are several: the viewer steps through them. */
   group?: { images: ShownImage[]; at: number }
 }
 export const SHOW_IMAGE_EVENT = 'oyakata:show-image'
 export const SHOW_MEDIA_EVENT = 'oyakata:show-media'
-export interface ShownMedia { path: string; cwd?: string; type: string }
+export interface ShownMedia { path: string; cwd?: string; type: string; /** The chat it was opened from, which a marked frame of a video is sent to. */ sessionId?: string }
 
-export function showMedia(path: string, cwd?: string): boolean {
+export function showMedia(path: string, cwd?: string, sessionId?: string): boolean {
   const type = mediaType(path)
   if (!type) return false
-  window.dispatchEvent(new CustomEvent<ShownMedia>(SHOW_MEDIA_EVENT, { detail: { path, cwd, type } }))
+  window.dispatchEvent(new CustomEvent<ShownMedia>(SHOW_MEDIA_EVENT, { detail: { path, cwd, type, ...(sessionId ? { sessionId } : {}) } }))
   return true
 }
 export const OPEN_PDF_EVENT = 'oyakata:open-pdf'
@@ -121,7 +123,7 @@ export async function openPdf(path: string, cwd?: string): Promise<boolean> {
  * system picks. A relative path is taken from the session's folder.
  */
 export async function openFile(path: string, cwd?: string, origin?: ChatFileOrigin, position?: FileLinkPosition): Promise<string> {
-  if (showMedia(path, cwd)) return ''
+  if (showMedia(path, cwd, origin?.sessionId)) return ''
   if (isPdfFile(path) && await openPdf(path, cwd)) return ''
   if (VIEWABLE_IMAGE.test(path)) {
     const url = await window.oyakata.imageFile(path, cwd).catch(() => null)

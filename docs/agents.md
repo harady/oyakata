@@ -10,7 +10,7 @@ How much Oyakata can show for an agent depends on the agent. There are three lev
 | **Chat or terminal** | The session starts in a terminal, or as a chat with no terminal, using the agent's own protocol for editors (the Agent Client Protocol). In chat, the agent reports its status. In a terminal, Oyakata reads Grok Build's conversation record and estimates the other agents' status from output. Grok Build and Antigravity also report subscription usage. What a restart continues depends on the agent. |
 | **Terminal only** | The session runs in a terminal. Its status is a guess from the terminal output (**Working** after you press Enter, **Done** once the output stops for a few seconds), a restart does not continue the conversation, and there is no chat view or model options. |
 
-GitHub Copilot CLI, OpenCode and the programs in the third level are offered in the new session list once found on this computer, unless you cleared **Show on the New session page** for it in **Settings → Agents**. One that is not found is listed under **Other agents** there as **Not installed**.
+GitHub Copilot CLI, OpenCode and the programs in the third level are offered in the new session list once found on this computer, unless you cleared **Show on the New session page** for it in **Settings → Agents**. One that is not found is listed under **Other agents** there as **Not installed**. Choose it to see **Check again**, which finds it once installed with no restart, and, where Oyakata knows them, the maker's setup guide and an **Install** button that types its one-line installer in a terminal for you to run. Some agents, such as Muse Code and Auggie, have neither yet; their note offers only **Check again**.
 
 ## The agents
 
@@ -64,6 +64,13 @@ Notes:
 ## An agent that is not listed
 
 Add any command-line agent under **Settings → Agents → Other agents**: a name and the command line it starts with. It then behaves as a terminal-only agent, started in the session's folder.
+
+If it speaks the [Agent Client Protocol](https://agentclientprotocol.com) (ACP), also fill in **Chat command (ACP, experimental)** in its row: the command line that starts it as an ACP agent, such as `mytool acp`. It can then start as a chat too, marked **Experimental** on the New session page. Oyakata knows nothing of such an agent but what it says over the protocol:
+
+- The models, modes and options it names are offered in the chat, and its slash commands in the `/` list. Nothing else is.
+- It keeps its own approval policy; Oyakata's permission modes are not offered.
+- Sign in to it in a terminal first. If it is not signed in, the chat shows what the agent answered.
+- Its conversation is loaded again when the app restarts only if the agent says it can load one; otherwise the chat starts a new conversation.
 
 A plain shell is always available as **Shell**.
 

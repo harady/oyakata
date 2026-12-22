@@ -5,6 +5,7 @@ import { t } from './i18n'
 import { openFile } from './files'
 import { openInBrowser } from './browserOpen'
 import { settingsSource } from './terminalState'
+import { shownLinkAddress } from './linkAddress'
 
 // A link, and the event asking for its menu, are the chat view's too (see chatTerminal.ts).
 export { LINK_MENU_EVENT, PREVIEW_HTML_LINK_EVENT, type TerminalLink } from './chatTerminal'
@@ -69,6 +70,8 @@ export function pointAt(host: HTMLElement, e: MouseEvent | null, link: TerminalL
   else {
     const action = settingsSource()?.terminalUrlClick
     host.title = keysForPlatform(t(action === 'open' ? 'Click to open' : action === 'modifier' ? 'Ctrl+click to open' : 'Click for link actions'))
+    // Where it goes: a program can mark text that says one thing as a link to another (OSC 8).
+    host.title += `\n${shownLinkAddress(link.target)}`
   }
 }
 

@@ -500,7 +500,9 @@ writeFileSync(
   JSON.stringify({
     version: 2,
     // A conversation to resume, as after an app restart.
-    sessions: [{ id: 's_claude', vendor: 'claude', cwd: repo, title: 'Docs', createdAt: 0, vendorSessionId: '6f1e2d3c-4b5a-4987-8765-0123456789ab' }],
+    sessions: [{ id: 's_claude', vendor: 'claude', cwd: repo, title: 'Docs', createdAt: 0, vendorSessionId: '6f1e2d3c-4b5a-4987-8765-0123456789ab' },
+      // Another session with a conversation, for the @ picker; on no workbench.
+      { id: 's_notes', vendor: 'codex', cwd: repo, title: 'Zebra notes', createdAt: 0, vendorSessionId: '7a2f3e4d-5c6b-4a98-9876-123456789abc' }],
     workbenches: [
       { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_claude' } },
       { id: 'wb_other', name: 'Other', layout: { kind: 'pane', id: 'p_2', sessionId: null } },
@@ -1740,6 +1742,16 @@ try {
   await shot('chat-12-files.png')
   await input.press('Tab')
   check('Tab picks the file as @path', await soon(async () => (await input.inputValue()) === 'look at @README.md '), await input.inputValue())
+  // @ also offers the other sessions: what goes in names one and how to read it.
+  await input.fill('')
+  await input.type('see @Zebr')
+  await picker.waitFor({ timeout: 10_000 })
+  check('@ offers another session by name', await soon(async () => (await picker.locator('[aria-selected="true"] .picker-label').innerText()) === 'Zebra notes'),
+    (await picker.allInnerTexts()).join(' | '))
+  await shot('chat-13-sessions.png')
+  await input.press('Enter')
+  const mentioned = 'see session "Zebra notes" (oyakata session read "Zebra notes") '
+  check('picking it puts in its name and the command that reads it', await soon(async () => (await input.inputValue()) === mentioned), await input.inputValue())
   // The + menu offers attachments, a working folder, and either picker.
   await input.fill('')
   await chat.getByRole('button', { name: 'Add', exact: true }).click()

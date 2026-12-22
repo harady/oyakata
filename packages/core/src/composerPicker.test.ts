@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyPick, builtInCommands, enterPicksCommand, groupCommands, knownCommandIn, messageOpensOwnScreen, opensOwnScreen, pickerTrigger, rankCommands, rankFiles, readFrontMatter, withFolderMentions } from './index.ts'
+import { applyPick, builtInCommands, enterPicksCommand, groupCommands, knownCommandIn, messageOpensOwnScreen, opensOwnScreen, pickerTrigger, rankCommands, rankFiles, readFrontMatter, sessionMentions, withFolderMentions } from './index.ts'
 
 test('a command that opens the agent’s own screen is known, offered in the picker or not', () => {
   assert.equal(opensOwnScreen('claude', 'model'), true)
@@ -187,4 +187,13 @@ test('a message that starts with a command the app knows from an agent is named,
   assert.equal(knownCommandIn('look at /rewind'), null)
   assert.equal(knownCommandIn('/rewind/now'), null)
   assert.equal(knownCommandIn(''), null)
+})
+
+test('session mentions leave out the session itself and those that cannot be read, and name by ID when the name is shared', () => {
+  const at = (id: string, title: string, more: object = {}) => ({ id, title, vendor: 'claude', cwd: '/x', createdAt: 1, vendorSessionId: `v-${id}`, ...more }) as Parameters<typeof sessionMentions>[0][number]
+  const sessions = [at('s_self', 'Docs'), at('s_a', 'Fix docs'), at('s_b', 'Docs review'), at('s_twin1', 'Twin'), at('s_twin2', 'Twin'),
+    at('s_gone', 'Docs old', { archived: true }), at('s_new', 'Docs new', { vendorSessionId: undefined }), at('s_sh', 'Docs shell', { vendor: 'shell' })]
+  assert.deepEqual(sessionMentions(sessions, 's_self', 'docs').map((m) => m.id), ['s_b', 's_a'])
+  assert.equal(sessionMentions(sessions, 's_self', 'fix')[0]?.token, 'session "Fix docs" (oyakata session read "Fix docs")')
+  assert.equal(sessionMentions(sessions, 's_self', 'twin')[1]?.token, 'session "Twin" (oyakata session read "s_twin2")')
 })

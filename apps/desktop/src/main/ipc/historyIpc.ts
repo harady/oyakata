@@ -4,7 +4,7 @@ import { conversationGone } from '../conversationGone'
 import { removeConversation } from '../conversationRemoval'
 import { pipeCommand } from '../pipeCommand'
 import { subagentTurns } from '../subagentRecords'
-import { deletePastConversation, launchParentOf, listPastConversations, pastConversationDetails, pastTranscript, recentAgentFolders } from '../history'
+import { deletePastConversation, launchParentOf, listPastConversations, pastConversationDetails, pastTranscript, recentAgentFolders, searchPastConversations } from '../history'
 
 /** `codex delete` for one conversation, in the Codex folder that holds it: Codex clears its own lists too. */
 function codexDelete(id: string, home: string): Promise<void> {
@@ -19,6 +19,7 @@ function codexDelete(id: string, home: string): Promise<void> {
 export function registerHistoryIpc(ipcMain: IpcMain): void {
   // Past conversations of the agents, from their own files (the History tab, the jump palette).
   ipcMain.handle('history:list', (_e, limit: unknown, fresh: unknown, vendors: unknown) => listPastConversations(limit, fresh, vendors))
+  ipcMain.handle('history:search', (_e, word: unknown, vendors: unknown) => searchPastConversations(word, vendors))
   ipcMain.handle('history:folders', () => recentAgentFolders())
   ipcMain.handle('history:details', (_e, file: unknown, vendor: unknown) => pastConversationDetails(file, vendor))
   ipcMain.handle('history:delete', (_e, file: unknown, vendor: unknown) => deletePastConversation(file, vendor, (target) => removeConversation(target, { trash: (path) => shell.trashItem(path), codexDelete })))

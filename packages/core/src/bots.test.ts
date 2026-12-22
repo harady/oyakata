@@ -109,3 +109,11 @@ test("a bot's Claude Code conversation is given its folders and its own oyakata 
   assert.ok(given.allow.every((rule) => /^(Bash|PowerShell)\(oyakata (item|session list|session read) \*\)$/.test(rule)))
   assert.deepEqual(botClaudePermissions(bot({ projects: [] })).additionalDirectories, [])
 })
+
+test('what a bot was made to look at is kept, and read back', () => {
+  const made = cleanBotDraft({ name: 'Docs', vendor: 'claude', lookFocus: ' Docs out of date. ' }, [])
+  assert.ok(made.ok)
+  const kept = newBot(made.draft, { id: 'bot_c3', folder: `${ROOT}/bots/docs`, workbenchId: 'wb_3', homeSessionId: 's_3', now: 7 }, [])
+  assert.equal(parseBot(JSON.parse(JSON.stringify(kept)))?.lookFocus, 'Docs out of date.')
+  assert.equal(kept.lookAround, undefined)
+})

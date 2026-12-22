@@ -44,6 +44,8 @@ export interface AgentInfo {
   title?: string
   /** Whether the agent takes images in a prompt, when it says so (an ACP agent does in its hello). */
   images?: boolean
+  /** The other folders of its project it was started with, and those it was not given. */
+  folders?: import('./projectFolders.ts').GivenFolders
 }
 
 const obj = (v: unknown): Record<string, unknown> | undefined => (v && typeof v === 'object' ? (v as Record<string, unknown>) : undefined)

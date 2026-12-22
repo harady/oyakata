@@ -18,13 +18,13 @@
 // again and ends plain terminals.
 
 /** The number a host of this version says in its greeting, and the lowest one the app goes on with. */
-export const HOST_RENEWAL = 1
+export const HOST_RENEWAL = 2
 
 /**
  * The hosts of 0.1.11, the first that may run on: they say no number, so they are known by the
  * marks of their code (see hostFingerprint.ts), taken from its packages. Those before it can end by
  * themselves on Windows, when two terminals end at once. A system whose mark is not here has its
- * 0.1.11 host replaced once, as before.
+ * 0.1.11 host replaced once, as before. (With the number at 2 they are all replaced: 0.1.28 raised it.)
  */
 export const FIRST_KEPT_HOSTS: readonly string[] = [
   '151e5a3842673d1b', // Windows, x64 and Arm

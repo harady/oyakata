@@ -1,9 +1,18 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
-import { activeWorkbench, createInitialState, findPane, parseState, savedState, StateFollower, withoutDrafts, type AppState } from '@oyakata/core'
+import { activeWorkbench, createInitialState, findPane, parseState as parseStateOnly, savedState, setCustomAgents, StateFollower, validCustomAgents, withoutDrafts, type AppState } from '@oyakata/core'
 import type { ConversationVisits } from '../conversationVisits'
 import { restoreChatViews } from '../chatViewState'
 import { newSessionText } from '../newSessionKept'
 import { STATE_SEND_MS } from '../appHelpers'
+
+/**
+ * Reads the state, the agents added in the settings known first: a session of one of them that
+ * runs as a chat (over ACP) stays one only if its agent is known as it is read.
+ */
+function parseState(raw: unknown, options: { drafts: true }): AppState | null {
+  setCustomAgents(validCustomAgents((raw as { settings?: { customAgents?: unknown } } | null)?.settings?.customAgents))
+  return parseStateOnly(raw, options)
+}
 
 export function useStateSync(state: AppState | null, setState: Dispatch<SetStateAction<AppState | null>>, visits: ConversationVisits, setFocusedPaneId: Dispatch<SetStateAction<string | null>>) {
   // The state is the main process's, and each window shows it: loaded once, then each change

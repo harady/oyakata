@@ -23,11 +23,12 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 - On the **New session** page, choose an agent and a folder. To start another session, click **＋** on a pane's tab bar or press Ctrl+N.
 - A New session page with a task typed on it is there again after Oyakata restarts. Files attached to it are not kept.
-- **Install** and **Sign in** open a terminal with the agent's own command ready for you to run. [Supported agents](agents.md) lists the options for each agent.
+- **Install** and **Sign in** open a terminal with the agent's own command ready for you to run. [Supported agents](agents.md) lists the options for each agent. An agent not installed yet, under **Other agents**, can be chosen to get **Check again** and, for agents with a known setup page or installer, the same guide and **Install** button.
 - If Oyakata finds just one of Claude Code, Codex, Grok Build and Antigravity on first launch, it selects that agent. Change the default in **Settings → New sessions**.
 - Choose whether sessions start as a chat or in a terminal, for all agents in **Settings → New sessions** or for each one in **Settings → Agents**.
 - Start a chat with Claude Code, Codex, Grok Build, Antigravity, OpenCode or GitHub Copilot CLI, or, experimentally, Kimi Code or Qwen Code. You can also run these and other installed agents in a terminal.
 - With OpenCode 1.19.6, use the terminal or update to 2.6.1 or later for chat.
+- Run an agent of your own that speaks ACP as a chat (experimental) by giving it a [chat command](agents.md#an-agent-that-is-not-listed). The chat offers only the models, modes and commands the agent names.
 - Type a first message, optionally with images or files attached, or start with an empty conversation.
 
 ### Choose where to work
@@ -51,8 +52,9 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 ### Send a message
 
-- Type `/` for commands and skills or `@` to find a file. You can also attach files and images directly in the [message box](chat.md#attach-files-and-images).
+- Type `/` for commands and skills or `@` to find a file or another session (its name goes in with the command that reads it, so the agent reads the conversation only when it needs to). You can also attach files and images directly in the [message box](chat.md#attach-files-and-images).
 - If the agent cannot accept an image, Oyakata tells you when it will send the file path instead.
+- A video an agent writes into its reply as an image of a local file plays in place, with its controls and never by itself. Pause it and choose **Annotate** to mark a frame for the agent. See [videos in a reply](chat.md#videos-in-a-reply).
 - Select part of a reply to quote it in your next message. Click a file path in the reply to open the file.
 - With Claude Code or Codex, press `Ctrl+;` or type `/btw` to ask a side question outside the main conversation. Antigravity also supports `/btw` in chat.
 
@@ -98,7 +100,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - **Edit message** sends the revised text from that point in the same tab for Claude Code or a new tab for Codex. Files and drafts stay as they were.
 - In Antigravity, `/fork` copies the conversation into a new tab. Grok Build cannot copy a conversation.
 - In a Claude Code chat, **Undo** after `/clear` restores the conversation until you start the next one.
-- **Hand off** sends the conversation so far from Claude Code, Codex, Grok Build, or an Antigravity or OpenCode chat to another vendor's agent in the same folder. The new session gets the same permissions or fewer.
+- **Hand off** sends the conversation so far from Claude Code, Codex, Grok Build, or any chat run over ACP (Antigravity, OpenCode, Copilot, Kimi, Qwen and the like) to another vendor's agent in the same folder. The new session gets the same permissions or fewer.
 
 ## Terminal
 
@@ -148,6 +150,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 - Pin a project or session to the top of the list. Less active sessions appear under **Show more**.
 - Archive a session to stop it and keep its conversation.
+- Just after you remove a session, **Undo** brings it back to the list and its tab, where it goes on with its conversation. A removal that deleted the session's worktree is not undone.
 - Archive a project once all its sessions have stopped. It returns to the list when you restore it or start a session there.
 - Ctrl+click to select several sessions, or Shift+click for a range. Right-click to remove the group or, if all have the same archive status, to archive or restore it.
 
@@ -165,12 +168,13 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - In a file tab's menu, turn on **Inline Git blame** to see who last changed the line you are on, when and in which commit.
 - Select text in the editor or a preview and choose **Add to chat** to quote it with its filename and line numbers. You can review it before sending.
 - Read PDFs and play local MP3, WAV, MP4 and WebM files in the app. A PDF opens again at the page, zoom and place where you left it, after a restart too.
-- Search and resume past Claude Code and Codex conversations across accounts in **History**.
+- Search and resume past Claude Code and Codex conversations across accounts in **History**. The search looks in what was said inside the conversations too, and shows the words around the match.
 - You can remove a conversation that no session holds. Claude Code conversations go to the Trash, while Codex conversations are deleted permanently.
 
 ### Browser tabs
 
 - Choose **View → New browser tab** or **Open in Oyakata** on a link to view a page beside your agent.
+- To run a dev server from `.claude/launch.json`, right-click a chat tab, choose **Terminal → Quick commands…** and select a preview. Return to that chat to see each running preview and its port. Choose **Open in browser**, **Stop** or, for multiple previews, **Stop all previews**. Stopping a preview closes its terminal and leaves other programs on the requested port alone.
 - Pick elements on a page and send notes to an agent. **Include page details** adds each element's size, styles and HTML.
 - Press **Adjust** on a note to try an element's text size, weight, colors and padding on the page. The values you tried go with the note, and the page is put back when it is sent or deleted.
 - Use **Draw on the page** to annotate a screenshot with a pen, arrows or rectangles.
@@ -188,6 +192,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 - Start in an existing worktree or create one on a new branch, an existing branch or a pull request branch. If fetching the base fails, Oyakata warns you when it uses an earlier copy.
 - Right-click a Claude Code or Codex chat's tab and choose **Change working location…** to continue the same conversation in an existing worktree or back in the repository's own folder. Both folders must be on the same commit with no uncommitted changes (see [Move a chat to a worktree](chat.md#move-a-chat-to-a-worktree)).
+- Add other folders to a project, such as the repository of its server, and the agents that start in it can read and change them too; a new worktree is made in each repository. See [Other folders of a project](settings.md#other-folders-of-a-project).
 - Define a setup command for new worktrees in the project settings. Oyakata asks before running one supplied by a repository's `oyakata.yaml`.
 - Click the branch name to copy it or open it on GitHub. Choosing another branch drafts a switch request for the agent, which you can review and send.
 - Removing a session can remove the worktree created for it, with a prompt about uncommitted changes. Removing a session in an ordinary folder leaves the folder and branch alone.
@@ -242,13 +247,13 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 ## Bots
 
-- A bot keeps a role and memory across conversations. Choose **Create a bot** on the New session page and give it a name, a role and folders to work in.
+- A bot keeps a role and memory across conversations. Choose **New bot** in the Bots group of the sidebar and give it a name, a role and folders to work in, or start from a template (such as one that keeps the docs true or one that takes requests) and change what it filled in.
 - Choose Claude Code or Codex and set its model, effort and permissions. The bot has access to the folders you assign.
 - Each bot works in `bots/<name>` under Oyakata's data folder. A Claude Code chat asks once whether you trust that folder.
 - At each conversation start, Oyakata restores the role you set in `AGENTS.md` so the bot cannot change it permanently. It rewrites `CLAUDE.md` to load that file and the bot's notes in `MEMORY.md`.
 - A Claude Code bot can run `oyakata item`, `oyakata session list` and `oyakata session read` without a prompt when it runs each command separately.
-- Open a bot from **Bots** in the sidebar to see its workbench. Sessions it starts appear beside your conversation.
-- A bot handles messages and reports from other sessions in a separate work conversation. If repeated failures pause it, **Your turn** tells you why and lets you resume it.
+- The **Bots** group is in the sidebar before you make a bot, with a **New bot** line; hide it in **Settings** if you have no use for bots. Open a bot from it to see its workbench. Sessions it starts appear beside your conversation.
+- A bot handles messages and reports from other sessions in a separate work conversation. What comes in is gathered for about three minutes (fifteen once half of the day's wakes are used) first, and a suggestion you took up waits only thirty seconds. If repeated failures pause it, **Your turn** tells you why and lets you resume it.
 - A bot can follow sessions it starts and check on stalled items. It keeps watching across conversations and app restarts.
 - Turn on **Looking around** for a Claude Code bot to have it look for work on a schedule using read-only tools. Review its suggestions in **Items** and choose **Do it** or **Not this one**.
 - Right-click a bot for **Bot settings…** or **New conversation**. A new conversation keeps the bot's role and memory.
@@ -259,6 +264,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 ### Schedule a task
 
 - In **Scheduled**, choose an agent, a folder, a prompt and times on the computer's clock. Oyakata needs to be running.
+- Choose a bot instead of an agent to give it the prompt at each run: it wakes as for anything else that comes in for it (after thirty seconds, within its wake and usage limits) rather than a session starting.
 - Add a check command to skip a run when there is nothing to do.
 - If quitting interrupts that check, the run is due again the next time Oyakata starts, provided the task is still within its catch-up window.
 - Start a new session each time or reuse the previous one if available. Reuse is unavailable for shells and tasks that create a new worktree each run.
@@ -271,6 +277,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - The phone lists sessions under a heading for each project once there are two or more.
 - Send a message or start a session in a recently used folder; in a folder that is in a Git repository, choose **New worktree** to start in a worktree of its own. Claude Code and Codex also accept photos and files (up to 640 KB each, four to a message) from the phone.
 - On the phone, a session's changes also show its open pull request's checks, as the computer last read them.
+- On the phone, **Files** above a session's chat opens the session's folder to read only: folders, text files (the start of a long one) and pictures. Links, secrets such as `.env` files and keys, and anything outside the folder are not shown.
 - Type `/` for commands, skills and saved quick commands, or `@` for files.
 - For a session without chat, read recent terminal output. On supported versions, tap **Send** to enter a line in the running terminal.
 - Enable notifications to know when an agent needs you even with the page closed. Turn off **Show what it is about** to hide details on the lock screen.

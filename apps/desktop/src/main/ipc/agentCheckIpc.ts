@@ -10,6 +10,7 @@ import { isFullPath } from '../pathChecks'
 import { noteUsage } from '../telemetry'
 import { makeAccountFolder } from '../vendorHome'
 import { refreshWindowsPath } from '../windowsPath'
+import { renewLoginShellPath } from '../loginShellEnv'
 
 /** The folder of the account asked about. One just added may be asked about before the state with it arrives here. */
 export function accountFolder(vendor: VendorId, folder: unknown): string | undefined {
@@ -18,21 +19,31 @@ export function accountFolder(vendor: VendorId, folder: unknown): string | undef
   return folder
 }
 
+/** Asked to look again: a program installed since may be where the PATH read before did not reach. */
+async function readPathAgain(): Promise<void> {
+  if (isTestRun()) return
+  if (process.platform === 'win32') await refreshWindowsPath()
+  else await renewLoginShellPath()
+}
+
 export function registerAgentCheckIpc(ipcMain: IpcMain): void {
   // A newer release of an agent's program than the installed one, as its version: asked by the screens that show it.
   ipcMain.handle('agent:update', (_e, vendor: VendorId) => (typeof vendor === 'string' && offersUpdate(vendor) ? agentUpdate(vendor, vendorCommand(savedSettings(), vendor)) : null))
   // Which of the other agents' programs are here, all looked for at once.
-  ipcMain.handle('agent:find', (_e, commands: unknown, force: unknown) => findCommands(Array.isArray(commands) ? commands.slice(0, 64) : [], force === true))
+  ipcMain.handle('agent:find', async (_e, commands: unknown, force: unknown) => {
+    if (force === true) await readPathAgain()
+    return findCommands(Array.isArray(commands) ? commands.slice(0, 64) : [], force === true)
+  })
   // A launch must not depend on a cached sign-in check or start a CLI just to test it.
   ipcMain.handle('agent:missing', async (_e, vendor: VendorId, raw: unknown, refresh: boolean) => {
     const command = cleanCommand(raw)
     if (!command || vendor === 'shell' || typeof vendor !== 'string') return false
-    if (refresh && process.platform === 'win32' && !isTestRun()) await refreshWindowsPath()
+    if (refresh) await readPathAgain()
     return (await agentInstalled(vendor, command)) === false
   })
   ipcMain.handle('agent:check', async (_e, vendor: VendorId, command: unknown, force: boolean, cwd: unknown, light: unknown, account: unknown) => {
     // Asked again: it may have been installed since the app started.
-    if (force === true && process.platform === 'win32' && !isTestRun()) await refreshWindowsPath()
+    if (force === true) await readPathAgain()
     if (!hasLaunchOptions(vendor)) return { vendor, command: '', installed: null, signIn: 'unknown', models: [], defaults: {} }
     const folder = isFullPath(cwd) ? cwd : undefined
     const checked = await checkAgent(vendor, cleanCommand(command) ?? '', force, folder, light === true, accountFolder(vendor, account))
