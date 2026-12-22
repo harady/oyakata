@@ -648,6 +648,13 @@ try {
   check('and that it finished', (await tool.getAttribute('class')).includes('done'))
   check('the answer’s table is a real table', (await chat.locator('.md table td').count()) === 4)
   check('bold text is rendered', (await chat.locator('.md strong').innerText()) === 'roadmap.md')
+  // Lines an agent writes one under the other, with no list marks, stay as lines (a single line break is a break, not a space).
+  const lineHeights = await chat.locator('.md p').first().evaluate((p) => {
+    const one = p.getBoundingClientRect().height
+    p.textContent = 'a\nb\nc'
+    return { one, three: p.getBoundingClientRect().height, space: getComputedStyle(p).whiteSpace }
+  })
+  check('lines written one under the other stay lines in the chat', lineHeights.space === 'pre-line' && lineHeights.three > lineHeights.one * 2.5, JSON.stringify(lineHeights))
   const replyWithTable = chat.locator('.md[data-quotable]', { has: page.locator('table') })
   await replyWithTable.hover()
   await replyWithTable.getByRole('button', { name: 'Copy message' }).click()

@@ -353,7 +353,7 @@ export const MessageText = memo(function MessageText(props: { text: string; quot
     drawn.current = true
   }, [])
   return (
-    <div className="md" data-quotable={props.quotable ? '' : undefined} data-chat-find-current={props.findCurrent ? '' : undefined}>
+    <div className="md md-lines" data-quotable={props.quotable ? '' : undefined} data-chat-find-current={props.findCurrent ? '' : undefined}>
       {props.streaming
         // The line break react-markdown puts between two blocks, between two parts too.
         ? streamingBlocks(props.text).map((block, i) => <Fragment key={i}>{i > 0 && '\n'}<StreamingBlock text={block} /></Fragment>)

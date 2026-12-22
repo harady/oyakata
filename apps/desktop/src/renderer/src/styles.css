@@ -1014,6 +1014,8 @@ button.p-branch:hover { text-decoration: underline; }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
 .md p, .md ul, .md ol, .md pre, .md blockquote { margin: 0 0 8px; }
+/* In the chat, a line break the agent wrote stays one (as in its terminal): lines it puts one under the other, with no list marks, are not run together. */
+.md-lines p { white-space: pre-line; }
 .md h1, .md h2, .md h3, .md h4 { margin: 12px 0 6px; line-height: 1.3; }
 .md h1 { font-size: calc(var(--chat-text, 13px) + 4px); } .md h2 { font-size: calc(var(--chat-text, 13px) + 2px); } .md h3, .md h4 { font-size: var(--chat-text, 13px); }
 .md ul, .md ol { padding-inline-start: 22px; }
