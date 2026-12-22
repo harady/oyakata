@@ -99,3 +99,9 @@ test('a word is found after lines whose capital dotted I lengthens when lower-ca
     writeFileSync(file, [line('user', 'İ'.repeat(200)), line('assistant', 'the needle is here')].join('\n') + '\n')
     assert.ok((await searchConversationFile(file, 'needle', () => false))?.includes('needle'))
   }))
+
+test('a snippet is cut around the word even after capital dotted I letters', () => {
+  const text = 'İ'.repeat(200) + ' then the needle sits here, with words after it'
+  const snippet = snippetOf(text, 'needle')
+  assert.ok(snippet?.includes('needle'), String(snippet))
+})

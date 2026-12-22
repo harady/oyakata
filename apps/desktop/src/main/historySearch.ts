@@ -25,7 +25,8 @@ function leaves(value: unknown, into: string[], depth = 0): void {
 
 /** A short stretch of `text` around the first place `lower` (the word, lower case) is in it, or null. */
 export function snippetOf(text: string, lower: string): string | null {
-  const at = text.toLowerCase().indexOf(lower)
+  // In the text as it is: a position found in a lower-cased copy is off after a capital dotted I.
+  const at = text.search(new RegExp(lower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'))
   if (at < 0) return null
   const from = Math.max(0, at - SNIPPET_SIDE)
   const to = Math.min(text.length, at + lower.length + SNIPPET_SIDE)
