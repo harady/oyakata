@@ -472,6 +472,17 @@ try {
   check('a permission prompt shows on the phone', await card.waitFor({ timeout: 20_000 }).then(() => true, () => false))
   check('the phone names the agent asking', await until(async () => (await card.locator('.prompt-source').allTextContents()).join() === 'Notes helper'))
   {
+    // Every choice on the card can be pressed with a finger, and stays on the screen when the
+    // command it shows is long (its own box scrolls).
+    await card.locator('.approval-detail').first().evaluate((e) => { e.textContent = 'echo ' + 'long-command '.repeat(400) }).catch(() => {})
+    const small = await card.locator('button').evaluateAll((all) => all.filter((b) => { const r = b.getBoundingClientRect(); return r.height < 43.5 || r.width < 43.5 }).map((b) => b.textContent + ' ' + Math.round(b.getBoundingClientRect().width) + 'x' + Math.round(b.getBoundingClientRect().height)))
+    check('each choice on the phone’s permission card is at least 44px', small.length === 0, small.join(', '))
+    const reach = await card.locator('button').evaluateAll((all) => all.filter((b) => { const r = b.getBoundingClientRect(); return r.bottom > innerHeight || r.top < 0 }).length)
+    check('and the buttons stay on the screen with a long command', reach === 0, String(reach))
+    const order = await card.locator('.approval-actions > *').evaluateAll((all) => all.map((e) => e.textContent.trim().slice(0, 12)))
+    check('Yes comes first and No right after it', order[0] === 'Yes' && order[1].startsWith('No'), order.join(' | '))
+  }
+  {
     const png = await app.evaluate(async ({ BrowserWindow }) => {
       const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
       w.webContents.invalidate()
